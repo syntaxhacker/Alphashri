@@ -7,6 +7,7 @@ import * as palette from "@/ui/palette";
 import type { AnalyticsExpiry, OptionsAnalytics } from "@/api/optionsAnalytics";
 import { SURFACE_MAX_STRIKES } from "@/config/optionsAnalytics";
 import { surfaceGrid } from "@/utils/optionsAnalyticsMath";
+import { contrastRatio } from "@/utils/contrast";
 
 const chartStub = { setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() };
 vi.mock("@/utils/loadEcharts", () => ({
@@ -102,8 +103,9 @@ const noFrontData = (): OptionsAnalytics => ({
 type Series = {
   name?: string;
   data?: unknown[];
+  label?: { backgroundColor?: string; color?: string };
   itemStyle?: { color?: string; decal?: unknown };
-  markLine?: { data?: any[] };
+  markLine?: { data?: any[]; z?: number };
   markArea?: { data?: any[]; label?: { formatter?: string } };
 };
 type AxisLabel = {
@@ -195,13 +197,95 @@ describe("surfaceChart option builder — legibility", () => {
   test("keeps the ATM mark label inside the plot", () => {
     const option = build() as Option;
     const marks = option.series!.find((series) => series.name === "marks")!;
-    const atm = marks.markLine!.data![0];
+    const atm = marks.markLine!.data!.find((mark) => mark.label?.formatter === "ATM")!;
     expect(atm.label.position).toBe("insideEndTop");
     expect(atm.label.fontSize).toBeGreaterThanOrEqual(10);
+  });
+
+  test("draws the ATM line as a two-tone halo readable over light and dark cells", () => {
+    const option = build() as Option;
+    const marks = option.series!.find((series) => series.name === "marks")!;
+    const markData = marks.markLine!.data!;
+    // Wide dark underlay + light dash over it: PRIMARY alone vanished over the
+    // light orange end (1.11–2.04:1), so neither tone may be PRIMARY.
+    expect(markData).toHaveLength(2);
+    const [underlay, dash] = markData;
+    expect(underlay.xAxis).toBe("100");
+    expect(underlay.lineStyle.color).toBe(palette.SURFACE);
+    expect(underlay.lineStyle.type).toBe("solid");
+    expect(underlay.lineStyle.width).toBeGreaterThan(dash.lineStyle.width);
+    expect(underlay.label?.show).toBe(false);
+    expect(dash.xAxis).toBe("100");
+    expect(dash.lineStyle.color).toBe(palette.TEXT);
+    expect(dash.lineStyle.color).not.toBe(palette.PRIMARY);
+    expect(dash.lineStyle.type).toBe("dashed");
+    expect(dash.label.formatter).toBe("ATM");
+    // Z-order slot (ECharts 6): heatmap series z=2 with cell z2=0 and chip
+    // labels lifted to z2=2; markLine defaults to z=5 (above chips, striking
+    // through glyphs). Pinning markLine z=2 + item z2=1 puts the halo above
+    // cells but below chips, so solid chip backings occlude the dash.
+    expect(marks.markLine!.z).toBe(2);
+    expect(underlay.z2).toBe(1);
+    expect(dash.z2).toBe(1);
+
+    // No ATM strike → no halo entries at all.
+    const grid = surfaceGrid(data(), SURFACE_MAX_STRIKES);
+    const none = buildSurfaceOption({
+      grid,
+      atmStrike: null,
+      selectedRow: null,
+      ink: "#c8ccd4",
+    }) as Option;
+    const noneMarks = none.series!.find((series) => series.name === "marks")!;
+    expect(noneMarks.markLine!.data).toHaveLength(0);
+  });
+
+  test("paints IV chips on a solid SURFACE backing so the ATM dash hides behind glyphs", () => {
+    const option = build() as Option;
+    const heatmap = option.series!.find((series) => series.name === "IV")!;
+    // Solid (alpha 1) SURFACE, not BG@0.72: with the halo pinned below chip
+    // labels in z-order (see halo test), this backing is what occludes it.
+    expect(heatmap.label!.backgroundColor).toBe(palette.SURFACE);
+    expect(heatmap.label!.backgroundColor).not.toBe(palette.alpha(palette.BG, 0.72));
+    // Ink on the solid backing clears AA with margin (was 10.26:1 worst over
+    // the lightest cell; solid backing removes the cell from the equation).
+    expect(heatmap.label!.color).toBe(palette.TEXT);
+    expect(contrastRatio(palette.TEXT, palette.SURFACE)).toBeGreaterThanOrEqual(4.5);
   });
 });
 
 describe("SurfacePanel", () => {
+  test("root flex-fills its wrapper like Term/Smile so the footer pins inside", async () => {
+    render(() => (
+      <UIProvider>
+        <SurfacePanel data={data()} selectedExpiry="2026-11-19" />
+      </UIProvider>
+    ));
+    await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+
+    // Without h-full the root height resolves from content and the footer
+    // lands after an auto-height box — sliced at the wrapper's bottom
+    // clip (M1). Term/Smile roots carry the same h-full chain.
+    const root = screen.getByTestId("analytics-surface");
+    expect(root.className).toContain("h-full");
+    expect(root.className).toContain("min-h-0");
+    expect(root.className).toContain("flex-1");
+    const footer = screen.getByTestId("surface-footer");
+    expect(footer.parentElement).toBe(root);
+    expect(footer.className).toContain("shrink-0");
+    // No fixed 24px box: cell content is ~28px (label+value lines), so a
+    // fixed height clips glyphs against the wrapper's overflow-hidden.
+    expect(footer.className).toContain("sm:min-h-[24px]");
+    expect(footer.className).not.toContain("sm:h-[24px]");
+    // ≥6px clearance below glyphs inside the panel (flush-to-edge read as
+    // sliced at the panel bottom in verifier frames).
+    expect(footer.className).toContain("pb-1.5");
+    for (let node: HTMLElement | null = screen.getByTestId("surface-chart"); node && node !== root; ) {
+      expect(node.style.height).not.toMatch(/^\d+px$/);
+      node = node.parentElement as HTMLElement | null;
+    }
+  });
+
   test("draws quoted cells on the IV ramp and hatched cells off-ramp", async () => {
     render(() => (
       <UIProvider>
@@ -219,6 +303,9 @@ describe("SurfacePanel", () => {
     expect(missing.data).toHaveLength(1);
     expect(missing.itemStyle!.color).toBe(palette.SURFACE_ALT);
     expect(missing.itemStyle!.decal).toBeDefined();
+    // Hatch ink must clear 3:1 on SURFACE_ALT (TEXT_MUTED 5.60:1, matching
+    // payoffHeatmapOption); BORDER measured only 1.19:1 and vanished.
+    expect((missing.itemStyle!.decal as { color?: string }).color).toBe(palette.TEXT_MUTED);
 
     const visualMap = option().visualMap!;
     expect(visualMap.series).toEqual([0]);

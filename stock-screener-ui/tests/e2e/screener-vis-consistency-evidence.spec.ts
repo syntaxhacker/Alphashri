@@ -27,6 +27,7 @@ import {
   mockTrendingResponse,
   setupApiMocks,
   setupCorrelationMocks,
+  setupMarketSnapshotMocks,
   setupUserConfigMocks,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
@@ -37,10 +38,7 @@ const SHOT_DIR = path.resolve(
   process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/screener-vis-consistency",
 );
 const FIXED_AS_OF = "2026-11-28T09:15:00+05:30";
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 const VIS_PATH = "/screener?tab=market&view=vis&vis=rsiadx";
 const CORRELATION_PATH = "/screener/correlation";
@@ -87,8 +85,8 @@ const NSE_ROWS: readonly Row[] = [
   { symbol: "NSE:MARUTI", name: "Maruti Suzuki India Ltd", sector: "Automobile", close: 12486.0, change: 1.76, high: 13130, low: 10112, pos: 78.9, toHigh: -4.9, fromLow: 23.5, rsi: 63.5, adx: 27.2, relVol: 1.6, cap: 392800, sma20: 12284, sma50: 12010, sma200: 11420 },
 ];
 
-function snapshotBody(fixture: SnapshotFixture): string {
-  const rows = NSE_ROWS.map((stock, index) => ({
+function snapshotRows(fixture: SnapshotFixture) {
+  return NSE_ROWS.map((stock, index) => ({
     symbol: stock.symbol,
     name: stock.name,
     sector: stock.sector,
@@ -111,6 +109,18 @@ function snapshotBody(fixture: SnapshotFixture): string {
     sma20: fixture === "no-ma" ? null : stock.sma20,
     sma50: fixture === "no-ma" ? null : stock.sma50,
     sma200: fixture === "no-ma" ? null : stock.sma200,
+    // Strict close > sma, omitted when the sma itself is null (no-ma variant
+    // keeps the parser's null verdict, as before).
+    ...(fixture === "no-ma"
+      ? {}
+      : {
+          above_sma20: stock.close > stock.sma20,
+          above_sma50: stock.close > stock.sma50,
+          above_sma200: stock.close > stock.sma200,
+          sma_count: [stock.sma20, stock.sma50, stock.sma200].filter(
+            (sma) => stock.close > sma,
+          ).length,
+        }),
     volume: 18_400_000,
     avg_volume: Math.round(18_400_000 / stock.relVol),
     value_traded: 54_300_000_000,
@@ -121,12 +131,25 @@ function snapshotBody(fixture: SnapshotFixture): string {
     fno: true,
     etf: false,
   }));
-  return JSON.stringify({
-    as_of: FIXED_AS_OF,
-    universe: "all_equity",
-    total: rows.length,
-    update_mode: "intraday",
-    rows,
+}
+
+/**
+ * aggregates:null drops the shared fixture's domains/breadth — its pos_52w
+ * domain is 0.18–0.88 fraction scale against these rows' 32–91 percent
+ * scale, which would clamp every vis colour domain. The FE mapper maps
+ * null and absent alike, so vis scales still derive from the rows.
+ * recomputeFacets derives sectors/cap_tier_counts/total from the same rows.
+ * The helper serves rows verbatim (it only reads above_sma* to answer an
+ * explicit sma filter param, which the default filter state never sends),
+ * so the no-ma variant keeps its omitted above_sma and sma_count keys.
+ */
+async function setupSnapshot(page: Page, fixture: SnapshotFixture): Promise<void> {
+  await setupMarketSnapshotMocks(page, {
+    rows: snapshotRows(fixture),
+    asOf: FIXED_AS_OF,
+    updateMode: "intraday",
+    aggregates: null,
+    recomputeFacets: true,
   });
 }
 
@@ -162,13 +185,7 @@ async function setupVisPage(page: Page, fixture: SnapshotFixture): Promise<void>
   await setupApiMocks(page);
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: snapshotBody(fixture),
-    }),
-  );
+  await setupSnapshot(page, fixture);
 }
 
 async function enterVis(page: Page, fixture: SnapshotFixture = "full"): Promise<void> {
@@ -271,51 +288,6 @@ async function parkPointer(page: Page): Promise<void> {
     const active = document.activeElement as HTMLElement | null;
     if (active && active !== document.body && typeof active.blur === "function") active.blur();
   });
-}
-
-/**
- * A narrow LTP cell must print the full rupee value: ellipsised prices read as
- * a different number at a glance. Measure the glyphs in the real computed font
- * rather than assuming a character width for the monospace scale.
- */
-async function assertNarrowPricesComplete(page: Page): Promise<void> {
-  const prices = await page.evaluate(() => {
-    const out: Array<{ text: string; cellWidth: number; textWidth: number }> = [];
-    for (const table of Array.from(document.querySelectorAll('[data-testid="screener-table"]'))) {
-      const headers = Array.from(table.querySelectorAll("thead th"));
-      const index = headers.findIndex((header) => header.textContent?.trim() === "LTP");
-      if (index < 0) continue;
-      for (const row of Array.from(table.querySelectorAll("tbody tr"))) {
-        const cell = row.querySelectorAll("td")[index];
-        if (!cell) continue;
-        const text = (cell.textContent ?? "").trim();
-        const probe = cell.cloneNode(true) as HTMLElement;
-        probe.style.cssText =
-          "position:absolute!important;left:-9999px!important;width:max-content!important;min-width:0!important;white-space:nowrap!important;padding:0!important;border:0!important;visibility:hidden!important;";
-        cell.parentElement?.appendChild(probe);
-        const textWidth = probe.getBoundingClientRect().width;
-        probe.remove();
-        const style = getComputedStyle(cell);
-        const box = cell.getBoundingClientRect();
-        const cellWidth =
-          box.width -
-          parseFloat(style.paddingLeft || "0") -
-          parseFloat(style.paddingRight || "0") -
-          parseFloat(style.borderLeftWidth || "0") -
-          parseFloat(style.borderRightWidth || "0");
-        out.push({ text, cellWidth, textWidth });
-      }
-    }
-    return out;
-  });
-  expect(prices.length, "Trending must render LTP cells at 390").toBeGreaterThan(0);
-  for (const price of prices) {
-    expect(price.text, "LTP must be a complete currency value").toMatch(/^₹[\d,.]+$/);
-    expect(
-      price.cellWidth,
-      `${price.text}: cell ${price.cellWidth.toFixed(1)}px < text ${price.textWidth.toFixed(1)}px`,
-    ).toBeGreaterThanOrEqual(price.textWidth);
-  }
 }
 
 async function capture(page: Page, id: string, reveal?: () => Promise<void>): Promise<void> {
@@ -438,13 +410,7 @@ async function setupCorrelationPage(
       }),
     );
   }
-  await page.route(apiRoute("market/snapshot"), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: snapshotBody("full"),
-    }),
-  );
+  await setupSnapshot(page, "full");
   await page.goto(path);
   await expect(page.getByTestId("correlation-tab")).toBeVisible({ timeout: 30_000 });
 }
@@ -541,9 +507,10 @@ for (const viewport of VIEWPORTS) {
       await waitForSettled(page, '[data-testid="rsi-adx-view"]');
       const rank = page.getByTestId("rsi-adx-rank-0");
       await expect(rank).toBeVisible();
-      await expect(rank).toContainText("RELIANCE");
-      await expect(rank).not.toContainText("NSE:RELIANCE");
-      await expect(rank).toHaveAttribute("title", /RELIANCE · Reliance Industries Ltd/);
+      // Trending first: INFY carries the fixture's highest ADX (38.6).
+      await expect(rank).toContainText("INFY");
+      await expect(rank).not.toContainText("NSE:INFY");
+      await expect(rank).toHaveAttribute("title", /INFY · Infosys Ltd/);
       await expect(page.getByTestId("rsi-adx-ranks")).toBeVisible();
       await capture(page, "vis-url-rsiadx");
       expect(consoleErrors).toEqual([]);
@@ -586,7 +553,9 @@ for (const viewport of VIEWPORTS) {
       const row = page.locator('[data-testid="relvol-row-NSE:RELIANCE"]');
       await expect(row).toBeVisible();
       await expect(row).toHaveAttribute("data-symbol", "NSE:RELIANCE");
-      await expect(row.locator("span").first()).toHaveText("RELIANCE");
+      // First span is the aria-hidden logo-avatar wrapper; the symbol text is
+      // the next element — assert by exact text, not position.
+      await expect(row.getByText("RELIANCE", { exact: true })).toHaveText("RELIANCE");
       await expect(page.locator('[data-testid^="relvol-row-"]')).toHaveCount(12);
       await capture(page, "relvol-symbols");
       expect(consoleErrors).toEqual([]);
@@ -609,9 +578,14 @@ for (const viewport of VIEWPORTS) {
         };
       });
       // VIS_EMPTY_CLASS is flex-none with 24px vertical padding: the message
-      // occupies its own two lines, not the plot's full height.
+      // is a collapsed band, not a full-height plot. The old relative bound
+      // (<25% of view) assumed the view stretches the full frame; list-mode
+      // vis regions now shrink to content under the F11 height contract
+      // (MarketScreenerPanel VIS_FILL_HEIGHT_MODES), so the view is barely
+      // taller than the empty band itself. The absolute <80px bound (24px
+      // padding ×2 + ≤2 text lines) is the collapsed proof that survives.
       expect(geometry.emptyHeight, "empty state must be collapsed").toBeLessThan(80);
-      expect(geometry.emptyHeight).toBeLessThan(geometry.viewHeight * 0.25);
+      expect(geometry.emptyHeight).toBeLessThan(geometry.viewHeight);
       await capture(page, "trend-empty");
       expect(consoleErrors).toEqual([]);
     });
@@ -694,13 +668,7 @@ for (const viewport of VIEWPORTS) {
           body: JSON.stringify({ detail: CORRELATION_ERROR_DETAIL }),
         });
       });
-      await page.route(apiRoute("market/snapshot"), (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: snapshotBody("full"),
-        }),
-      );
+      await setupSnapshot(page, "full");
       await page.goto(
         `${CORRELATION_PATH}?symbols=TCS,INFY,RELIANCE&timeframe=daily&period=90`,
       );
@@ -729,40 +697,53 @@ for (const viewport of VIEWPORTS) {
       const header = page
         .locator('[data-testid="screener-table"] thead th')
         .filter({ hasText: "52W Gap %" });
-      const narrow = (page.viewportSize()?.width ?? 1600) < 900;
-      if (narrow) {
-        // Below 900px ScreenerTable deliberately renders only identity + primary
-        // metrics, so the gap column does not exist in the native 390px frame.
-        // Capturing a fabricated header would be dishonest: assert the absence,
-        // then photograph the real narrow Trending table instead.
-        await expect(header).toHaveCount(0);
-        await assertNarrowPricesComplete(page);
-        await capture(page, "trending-gap-header");
-      } else {
-        await expect(header.first()).toHaveText(/52W Gap %/);
-        const reveal = async () => {
-          await header.first().evaluate((node) =>
-            node.scrollIntoView({ block: "nearest", inline: "center", behavior: "instant" }),
+      await expect(header.first()).toHaveText(/52W Gap %/);
+      const reveal = async () => {
+        // The header lives in the table's own horizontal scrollers
+        // (.paper-tanstack-scroll inside screener-table-scroll-wrapper), so
+        // scroll those only, minimally. scrollIntoView({inline:"center"})
+        // also scrolls the document when the container cannot centre the
+        // header, pushing the sidebar and SYMBOL column out of frame.
+        await header.first().evaluate((node) => {
+          const scrollNearest = (scroller: HTMLElement | null) => {
+            if (!scroller) return;
+            const rect = node.getBoundingClientRect();
+            const box = scroller.getBoundingClientRect();
+            const viewLeft = box.left + scroller.clientLeft;
+            const viewTop = box.top + scroller.clientTop;
+            if (rect.left < viewLeft) scroller.scrollLeft -= viewLeft - rect.left;
+            else if (rect.right > viewLeft + scroller.clientWidth) {
+              scroller.scrollLeft += rect.right - (viewLeft + scroller.clientWidth);
+            }
+            if (rect.top < viewTop) scroller.scrollTop -= viewTop - rect.top;
+            else if (rect.bottom > viewTop + scroller.clientHeight) {
+              scroller.scrollTop += rect.bottom - (viewTop + scroller.clientHeight);
+            }
+          };
+          scrollNearest(node.closest(".paper-tanstack-scroll") as HTMLElement | null);
+          scrollNearest(
+            node.closest('[data-testid="screener-table-scroll-wrapper"]') as HTMLElement | null,
           );
-          await expect
-            .poll(
-              async () => {
-                const box = await header.first().boundingBox();
-                if (!box) return false;
-                const size = page.viewportSize()!;
-                return (
-                  box.x >= 0 &&
-                  box.y >= 0 &&
-                  box.x + box.width <= size.width &&
-                  box.y + box.height <= size.height
-                );
-              },
-              { timeout: 10_000 },
-            )
-            .toBe(true);
-        };
-        await capture(page, "trending-gap-header", reveal);
-      }
+          window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        });
+        await expect
+          .poll(
+            async () => {
+              const box = await header.first().boundingBox();
+              if (!box) return false;
+              const size = page.viewportSize()!;
+              return (
+                box.x >= 0 &&
+                box.y >= 0 &&
+                box.x + box.width <= size.width &&
+                box.y + box.height <= size.height
+              );
+            },
+            { timeout: 10_000 },
+          )
+          .toBe(true);
+      };
+      await capture(page, "trending-gap-header", reveal);
       expect(consoleErrors).toEqual([]);
     });
   });

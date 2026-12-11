@@ -5,11 +5,11 @@ from api.tv import get_scanner_data
 from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from trading.week52.config import LEGACY_TOUCH_BAND_MULTIPLIER
-from trading.week52.math import gap_pct_from_price_to_52w_high
+from trading.week52.math import calendar_days_between, gap_pct_from_price_to_52w_high
 
 from .screener_models import (
     MAX_WORKERS, PROFILES_WITH_52W_BUCKETS, _to_float, touched_52w_gap_threshold_pct,
-    classify_approach, exclude_etfs_from_screener, gap_pct_to_52w_high, is_likely_etf,
+    approach_rank, classify_approach, exclude_etfs_from_screener, gap_pct_to_52w_high, is_likely_etf,
     is_plausible_52w_gap, is_within_52w_touch_gap,
     min_52w_turnover_cr, min_52w_volume_m,
 )
@@ -61,6 +61,9 @@ def _build_stock_data(
         'sector': sector,
         'touched_52w': touched_52w,
         'days_ago': days_ago,
+        # Default unknown bucket; the classify site overwrites it when a bar
+        # check actually ran (fresh/retest/touched).
+        'approach_rank': approach_rank(None),
         'day_change': round(day_change, 2),
         'rsi': round(rsi, 1),
         'stoch_k': round(stoch_k, 1),
@@ -86,10 +89,10 @@ def _build_stock_data(
 
 def _passes_profile_filters(screener, stock_data, profile_filters):
     if screener in ('touched_52w_high', 'builtin:touched_52w_high'):
-        min_vol = _to_float(profile_filters.get('min_volume_m') if profile_filters else None, 0.1)
+        min_vol = _to_float(profile_filters.get('min_volume_m') if profile_filters else None, 0)
         if _to_float(stock_data.get('volume_m'), 0) < min_vol:
             return False
-        min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, 60)
+        min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, 0)
         if _to_float(stock_data.get('turnover_cr'), 0) < min_turnover:
             return False
 
@@ -98,6 +101,8 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
         vol = _to_float(stock_data.get('volume_m'), 0)
         if min_vol > 0 and vol < min_vol:
             return False
+        # Default 0 via min_52w_turnover_cr() (PROFILE_META-aligned; the
+        # SCREENER_52W_MIN_TURNOVER_CR env override still applies).
         min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, min_52w_turnover_cr())
         turnover = _to_float(stock_data.get('turnover_cr'), 0)
         if min_turnover > 0 and turnover < min_turnover:
@@ -112,9 +117,21 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
     if screener == 'market_open_gap':
         return abs(_to_float(stock_data.get('gap_pct'), 0)) >= num('min_gap_pct', 1) and _to_float(stock_data.get('volume_m'), 0) >= num('min_volume_m', 0)
     if screener == 'high_momentum':
-        return _to_float(stock_data.get('rsi'), 0) >= num('min_rsi', 0) and _to_float(stock_data.get('volume_m'), 0) >= num('min_volume_m', 0)
+        rsi = _to_float(stock_data.get('rsi'), 0)
+        if rsi < num('min_rsi', 0):
+            return False
+        max_rsi = profile_filters.get('max_rsi')
+        if max_rsi is not None and rsi > _to_float(max_rsi, 100):
+            return False
+        return _to_float(stock_data.get('volume_m'), 0) >= num('min_volume_m', 0)
     if screener == 'buyer_interest':
-        return _to_float(stock_data.get('wick_close_pct'), 0) >= num('min_wick_pct', 0) and _to_float(stock_data.get('volume_surge'), 0) >= num('min_vol_surge', 0)
+        wick_pct = _to_float(stock_data.get('wick_close_pct'), 0)
+        if wick_pct < num('min_wick_pct', 0):
+            return False
+        max_wick_pct = profile_filters.get('max_wick_pct')
+        if max_wick_pct is not None and wick_pct > _to_float(max_wick_pct, 100):
+            return False
+        return _to_float(stock_data.get('volume_surge'), 0) >= num('min_vol_surge', 0)
     if screener == 'buyer_interest_enhanced':
         direction = profile_filters.get('direction', 'both')
         wick_pct = _to_float(stock_data.get('wick_close_pct'), 50)
@@ -125,6 +142,9 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
         if direction == 'bearish' and not is_bearish_sentiment:
             return False
         if _to_float(stock_data.get('score'), 0) < num('min_score', 0):
+            return False
+        max_score = profile_filters.get('max_score')
+        if max_score is not None and _to_float(stock_data.get('score'), 0) > _to_float(max_score, 0):
             return False
         return _to_float(stock_data.get('volume_surge'), 0) >= num('min_vol_surge', 0)
     if screener == 'volatility_trend':
@@ -283,23 +303,36 @@ def _resolve_52w_gap(symbol, tv_52w_high, price, ranges=None):
         if gap is not None and is_plausible_52w_gap(gap):
             return tv_high, gap, 'tv'
     return None, None, None
-def _last_touch_days_ago(df, threshold):
-    """Days since a daily high last reached threshold. None if never in frame."""
+def _last_touch_days_ago(df, threshold, as_of=None):
+    """Calendar days from the last touch DATE to ``as_of`` (default today IST).
+
+    One published unit end-to-end (the LevelBook contract): civil-date
+    subtraction via ``calendar_days_between`` on the touch bar's IST session
+    date. Trading-bar distance is never substituted, and elapsed-24h
+    flooring is not used either — both drift across weekends and
+    session-close stamps. A numeric (dateless) index yields None, since the
+    age is then unknowable rather than a bar count.
+    """
+    if getattr(df.index.dtype, 'kind', '') in 'iuf':
+        return None
     touched = df[df['high'] >= threshold]
     if touched.empty:
         return None
-    last_touch = touched.index[-1]
-    if hasattr(last_touch, 'to_pydatetime'):
-        last_touch = last_touch.to_pydatetime()
-    last_touch = _ensure_ist(last_touch)
-    return max(0, (datetime.now(config.IST) - last_touch).days)
+    from chart_patterns._ist_date import ist_date
+
+    touch_date = ist_date(touched.index[-1])
+    if touch_date is None:
+        return None
+    as_of_iso = str(as_of)[:10] if as_of else datetime.now(config.IST).date().isoformat()
+    return calendar_days_between(touch_date.isoformat(), as_of_iso)
 
 
-def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None):
+def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None):
     """Pure computation of near-high and touch recency from daily bars.
 
-    Returns (days_since_near, days_since_touch):
-    - near: daily high within 98% of the 90d period high (legacy days_ago semantic)
+    Returns (days_since_near, days_since_touch), both calendar days from the
+    touch date to ``as_of`` (default today IST; a ``today_high`` touch is 0):
+    - near: daily high within the legacy band of the 90d period high
     - touch: daily high within eps of ref_high (the high the gap is measured
       against, so gap and touch can never disagree about the reference)
     """
@@ -314,19 +347,19 @@ def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None):
     if today_high is not None and today_high >= period_high * LEGACY_TOUCH_BAND_MULTIPLIER:
         days_since_near = 0
     else:
-        days_since_near = _last_touch_days_ago(df, period_high * LEGACY_TOUCH_BAND_MULTIPLIER)
+        days_since_near = _last_touch_days_ago(df, period_high * LEGACY_TOUCH_BAND_MULTIPLIER, as_of=as_of)
 
     # True-touch logic against the gap reference high.
     touch_threshold = ref_high * (1 - eps / 100)
     if today_high is not None and today_high >= touch_threshold:
         days_since_touch = 0
     else:
-        days_since_touch = _last_touch_days_ago(df, touch_threshold)
+        days_since_touch = _last_touch_days_ago(df, touch_threshold, as_of=as_of)
     return days_since_near, days_since_touch
 
 
-def _compute_days_ago(api, symbol, today_high=None):
-    """Fetch 90 days of daily data, find the period high, and return days since it was last touched."""
+def _compute_days_ago(api, symbol, today_high=None, as_of=None):
+    """Fetch 90 days of daily data, find the period high, and return calendar days since it was last touched."""
     df = _fetch_90d_daily(api, symbol)
     if df is None:
         return 0 if today_high is not None else None
@@ -342,7 +375,7 @@ def _compute_days_ago(api, symbol, today_high=None):
     if today_high is not None and today_high >= threshold:
         return 0
 
-    return _last_touch_days_ago(df, threshold)
+    return _last_touch_days_ago(df, threshold, as_of=as_of)
 
 
 def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52w_buckets, profile_filters, ranges=None):
@@ -385,6 +418,7 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
             'div_yield': round(div_yield, 2),
             'value_score': round(score, 1),
             'day_change': round(_to_float(row_data.get('change'), 0), 2),
+            'approach_rank': approach_rank(None),
         }
         stock_data['rationale'] = f"P/E {pe:.1f} | P/B {pb:.2f} | ROE {roe:.1f}% | Score {score:.0f}"
         return (stock_data, 'approaching')
@@ -602,6 +636,7 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
                 if touch_days is not None:
                     stock_data['days_since_touch'] = touch_days
                     stock_data['approach_type'] = classify_approach(touched_52w, touch_days)
+                    stock_data['approach_rank'] = approach_rank(stock_data['approach_type'])
 
             if _passes_profile_filters(screener, stock_data, profile_filters):
                 return (stock_data, 'touched' if (use_52w_buckets and touched_52w) else 'approaching')
@@ -706,11 +741,21 @@ def _enrich_with_touch_history(data, screener):
             if stock.get('days_ago') is None:
                 if hasattr(touch_dt, 'to_pydatetime'):
                     touch_dt = touch_dt.to_pydatetime()
+                # DB touch stamps are wall-clock recordings: compare civil
+                # dates (calendar days), not elapsed 24h periods. The
+                # reference date uses the stamp's own clock — naive stamps
+                # are server-local, so their "today" is the naive date.
+                aware = getattr(touch_dt, 'tzinfo', None) is not None
                 touch_dt = _ensure_ist(touch_dt)
-                stock['days_ago'] = max(
-                    0,
-                    (datetime.now(config.IST) - touch_dt).days,
+                ref_date = (
+                    datetime.now(config.IST).date() if aware else datetime.now().date()
                 )
+                days = calendar_days_between(
+                    touch_dt.date().isoformat(),
+                    ref_date.isoformat(),
+                )
+                if days is not None:
+                    stock['days_ago'] = days
         else:
             stock['last_touched'] = None
             stock['last_touched_price'] = None
@@ -742,6 +787,10 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     if screener == '52w_high' or screener_raw in ('52w_high', 'builtin:52w_high'):
         from .screener_52w import fetch_52w_high_data
         return fetch_52w_high_data(provider, mode, profile_filters)
+
+    if screener == '52w_low' or screener_raw in ('52w_low', 'builtin:52w_low'):
+        from .screener_52w import fetch_52w_low_data
+        return fetch_52w_low_data(provider, mode, profile_filters)
 
     api = None
     use_api = False
@@ -780,7 +829,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
         return {
             'approaching': [],
             'touched': [],
-            'last_updated': datetime.now().isoformat(),
+            'last_updated': datetime.now(config.IST).isoformat(),
             'provider': provider,
             'mode': mode,
             'screener': screener,
@@ -838,7 +887,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     return {
         'approaching': approaching,
         'touched': touched,
-        'last_updated': datetime.now().isoformat(),
+        'last_updated': datetime.now(config.IST).isoformat(),
         'provider': provider,
         'mode': mode,
         'screener': screener,

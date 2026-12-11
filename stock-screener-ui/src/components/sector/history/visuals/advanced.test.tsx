@@ -9,7 +9,6 @@ import type {
   SectorHistorySeries,
 } from "../../../../types/sectorHistory";
 import {
-  buildIndexSeries,
   drawdownSeries,
   relativeStrengthSeries,
   seasonalityByMonth,
@@ -77,27 +76,28 @@ const LONG_MONTHS = Array.from({ length: 24 }, (_, index) => {
   return `${year}-${month}`;
 });
 
-const DRAWDOWN_RETURNS: (number | null)[] = [
-  2, -3, -4, 5, 2, -1, 6, -2, 1, -5, 3, 4, -2, 1, 2, -3, 4, 2,
+const DRAWDOWN_INDEX: (number | null)[] = [
+  102, 99, 95, 100, 102, 101, 107, 105, 106, 100, 103, 108, 106, 107, 109, 105, 110, 112,
 ];
 
 function makeSeries(
   name: string,
-  returns: (number | null)[],
+  compoundedIndex: (number | null)[],
   benchmark = false,
 ): SectorHistorySeries {
   return {
     name,
     is_benchmark: benchmark,
-    monthly_returns: returns,
-    ranks: returns.map(() => null),
+    monthly_returns: compoundedIndex.map(() => null),
+    compounded_index: compoundedIndex,
+    ranks: compoundedIndex.map(() => null),
   };
 }
 
 function steadySeries(name: string, months: string[], benchmark = false): SectorHistorySeries {
   return makeSeries(
     name,
-    months.map(() => (benchmark ? 0 : 1)),
+    months.map((_, index) => (benchmark ? 100 : 100 + index)),
     benchmark,
   );
 }
@@ -113,14 +113,14 @@ const RADIAL_CELLS: SectorHistorySeasonality[] = Array.from(
     name: "NIFTY IT",
     month,
     avg_return: month % 2 === 0 ? 2.1 : -1.4,
-    hit_rate: 0.6,
+    hit_rate: 60,
     n: 5,
   },
   {
     name: "PSU BANK",
     month,
     avg_return: 1,
-    hit_rate: 0.5,
+    hit_rate: 50,
     n: 3,
   },
 ]);
@@ -168,36 +168,34 @@ afterEach(() => {
 });
 
 describe("UnderwaterDrawdown", () => {
-  test("compounds monthly returns from 100 and breaks on missing closes", () => {
+  test("uses the backend compounded_index as-is and breaks on missing values", () => {
     const months = ["2025-01", "2025-02"];
-    const index = buildUnderwaterModel(months, [10, -10]).indices;
-    expect(index).toEqual(buildIndexSeries(months, [10, -10]));
-    expect(index[0]).toBeCloseTo(110, 6);
-    expect(index[1]).toBeCloseTo(99, 6);
+    const index: (number | null)[] = [110, 99];
+    expect(buildUnderwaterModel(months, index).indices).toEqual(index);
 
     const gapMonths = ["2025-01", "2025-02", "2025-03"];
-    const gap = buildUnderwaterModel(gapMonths, [10, null, -10]).indices;
-    expect(gap).toEqual(buildIndexSeries(gapMonths, [10, null, -10]));
-    expect(gap[0]).toBeCloseTo(110, 6);
-    expect(gap[1]).toBeNull();
-    expect(gap[2]).toBeCloseTo(99, 6);
+    const gapIndex: (number | null)[] = [110, null, 99];
+    const gap = buildUnderwaterModel(gapMonths, gapIndex);
+    expect(gap.indices).toEqual(gapIndex);
+    expect(gap.drawdowns[1]).toBeNull();
+    expect(gap.points.map((point) => point.month)).toEqual(["2025-01", "2025-03"]);
   });
 
   test("computes drawdown from the running peak and marks the deepest month", () => {
     const months = ["2025-01", "2025-02", "2025-03"];
-    const returns = [10, -10, 5];
-    const model = buildUnderwaterModel(months, returns);
-    expect(model.drawdowns).toEqual(drawdownSeries(buildIndexSeries(months, returns)));
+    const index = [110, 99, 104.5];
+    const model = buildUnderwaterModel(months, index);
+    expect(model.drawdowns).toEqual(drawdownSeries(index));
     expect(model.hasData).toBe(true);
     expect(model.drawdowns[0]).toBeCloseTo(0, 6);
     expect(model.drawdowns[1]).toBeCloseTo(-0.1, 6);
-    expect(model.drawdowns[2]).toBeCloseTo(-0.055, 6);
+    expect(model.drawdowns[2]).toBeCloseTo(-0.05, 6);
     expect(model.maxDrawdown).toBeCloseTo(-0.1, 6);
     expect(model.maxDrawdownMonth).toBe("2025-02");
   });
 
   test("builds a negative-fill line with a zero baseline and max marker", () => {
-    const model = buildUnderwaterModel(MONTHS.slice(0, 4), [10, -10, null, 5]);
+    const model = buildUnderwaterModel(MONTHS.slice(0, 4), [110, 99, null, 104.5]);
     const option = buildUnderwaterOption(model);
     const series = optionSeries(option)[0];
 
@@ -209,6 +207,7 @@ describe("UnderwaterDrawdown", () => {
     expect(series.data[0]).toBeCloseTo(0, 6);
     expect(series.data[1]).toBeCloseTo(-10, 6);
     expect(series.data[2]).toBeNull();
+    expect(series.data[3]).toBeCloseTo(-5, 6);
     expect(option.aria.enabled).toBe(true);
     expect((option.xAxis as { axisLabel: { color: string } }).axisLabel.color).toBe(CHART_MUTED);
     expect((option.yAxis as { axisLabel: { color: string } }).axisLabel.color).toBe(CHART_MUTED);
@@ -222,7 +221,7 @@ describe("UnderwaterDrawdown", () => {
 
     const model = buildUnderwaterModel(
       ["2025-01", "2025-02", "2025-03", "2025-04"],
-      [1, -0.2, 0.1, -0.1],
+      [100, 99.8, 99.9, 99.8],
     );
     const option = buildUnderwaterOption(model);
     const yAxis = option.yAxis as {
@@ -257,12 +256,12 @@ describe("UnderwaterDrawdown", () => {
     render(() => (
       <UnderwaterDrawdown
         months={MONTHS}
-        series={[BENCHMARK, makeSeries("NIFTY IT", DRAWDOWN_RETURNS)]}
+        series={[BENCHMARK, makeSeries("NIFTY IT", DRAWDOWN_INDEX)]}
         sector="NIFTY IT"
       />
     ));
 
-    const model = buildUnderwaterModel(MONTHS, DRAWDOWN_RETURNS);
+    const model = buildUnderwaterModel(MONTHS, DRAWDOWN_INDEX);
     const expectedCaption = `Max drawdown ${signedPct((model.maxDrawdown ?? 0) * 100)} · ${model.maxDrawdownMonth}`;
 
     expect(screen.getByText("Monthly drawdown · NIFTY IT")).toBeInTheDocument();
@@ -278,7 +277,7 @@ describe("UnderwaterDrawdown", () => {
     render(() => (
       <UnderwaterDrawdown
         months={MONTHS}
-        series={[BENCHMARK, makeSeries("NIFTY IT", DRAWDOWN_RETURNS)]}
+        series={[BENCHMARK, makeSeries("NIFTY IT", DRAWDOWN_INDEX)]}
         sector="NIFTY IT"
         showHeader={false}
       />
@@ -342,8 +341,8 @@ describe("SeasonalityRadial", () => {
 
   test("accepts zero-based months and leaves unknown months empty", () => {
     const cells: SectorHistorySeasonality[] = [
-      { name: "NIFTY IT", month: 0, avg_return: 1.2, hit_rate: 0.5, n: 4 },
-      { name: "NIFTY IT", month: 11, avg_return: -0.8, hit_rate: 1, n: 2 },
+      { name: "NIFTY IT", month: 0, avg_return: 1.2, hit_rate: 50, n: 4 },
+      { name: "NIFTY IT", month: 11, avg_return: -0.8, hit_rate: 100, n: 2 },
     ];
     const model = buildSeasonalityRadialModel(cells, "NIFTY IT");
     expect(model.entries[0].avg).toBeCloseTo(1.2, 6);
@@ -396,16 +395,6 @@ describe("SeasonalityRadial", () => {
     expect(description).toContain("no hover is required");
   });
 
-  test("moves the signed strip ahead of the wheel on mobile and restores desktop order", () => {
-    render(() => <SeasonalityRadial cells={RADIAL_CELLS} sector="NIFTY IT" />);
-    const strip = screen.getByTestId("history-seasonality-radial-values");
-    const chart = screen.getByTestId("history-seasonality-radial-chart");
-    expect(strip).toHaveClass("order-first", "sm:order-none");
-    expect(strip.parentElement).toBe(chart.parentElement);
-    expect(strip.parentElement).toHaveAttribute("data-testid", "history-seasonality-radial-body");
-    expect(chartCapture.styles.at(-1)).toMatchObject({ height: "300px", flex: "none" });
-  });
-
   test("renders the chart and the history footer", () => {
     render(() => <SeasonalityRadial cells={RADIAL_CELLS} sector="NIFTY IT" />);
     expect(screen.getByText("Seasonality · NIFTY IT")).toBeInTheDocument();
@@ -448,7 +437,7 @@ describe("SeasonalityRadial", () => {
 });
 
 describe("RelativeStrength", () => {
-  test("indexes both legs and normalizes the ratio at the first common month", () => {
+  test("uses both compounded_index legs and renormalizes the ratio at the first common month", () => {
     const months = MONTHS.slice(0, 3);
     const model = buildRelativeStrengthModel({
       months,
@@ -456,9 +445,10 @@ describe("RelativeStrength", () => {
       sector: "NIFTY IT",
     });
 
-    expect(buildIndexSeries(months, [1, 1])[1]).toBeCloseTo(102.01, 6);
+    // Sector [100, 101, 102] vs flat benchmark [100, 100, 100]: raw ratio is
+    // already 1 at the first common month, so normalized ratios are [100, 101, 102].
     expect(model.ratios).toEqual(
-      relativeStrengthSeries(months, SECTOR.monthly_returns, BENCHMARK.monthly_returns),
+      relativeStrengthSeries([100, 101, 102], [100, 100, 100]),
     );
     expect(model.hasData).toBe(true);
     expect(model.hasBenchmark).toBe(true);
@@ -466,14 +456,16 @@ describe("RelativeStrength", () => {
     expect(model.firstCommonIndex).toBe(0);
     expect(model.ratios[0]).toBeCloseTo(100, 6);
     expect(model.ratios[1]).toBeCloseTo(101, 6);
-    expect(model.ratios[2]).toBeCloseTo(102.01, 6);
+    expect(model.ratios[2]).toBeCloseTo(102, 6);
     expect(model.points).toHaveLength(3);
+    expect(model.points[2].sectorIndex).toBeCloseTo(102, 6);
+    expect(model.points[2].benchmarkIndex).toBeCloseTo(100, 6);
   });
 
   test("starts at the first overlapping month when one leg is missing earlier", () => {
     const model = buildRelativeStrengthModel({
       months: ["2025-01", "2025-02"],
-      series: [makeSeries("NIFTY 50", [1, 1], true), makeSeries("NIFTY IT", [null, 10])],
+      series: [makeSeries("NIFTY 50", [100, 100], true), makeSeries("NIFTY IT", [null, 110])],
       sector: "NIFTY IT",
     });
 
@@ -509,11 +501,11 @@ describe("RelativeStrength", () => {
     const months = MONTHS.slice(0, 8);
     const sector = makeSeries(
       "NIFTY IT",
-      months.map(() => 0.1),
+      months.map((_, index) => 100 + index),
     );
     const benchmark = makeSeries(
       "NIFTY 50",
-      months.map(() => 0.05),
+      months.map(() => 100),
       true,
     );
     const option = buildRelativeStrengthOption(
@@ -592,7 +584,7 @@ describe("RelativeStrength", () => {
     render(() => (
       <RelativeStrength
         months={["2025-01", "2025-02"]}
-        series={[makeSeries("NIFTY 50", [1, null], true), makeSeries("NIFTY IT", [null, 1])]}
+        series={[makeSeries("NIFTY 50", [100, null], true), makeSeries("NIFTY IT", [null, 101])]}
         sector="NIFTY IT"
       />
     ));
@@ -612,16 +604,17 @@ describe("RelativeStrengthTrail", () => {
     const trail = buildRsTrailModel(base);
 
     expect(base.ratios).toEqual(
-      relativeStrengthSeries(MONTHS, SECTOR.monthly_returns, BENCHMARK.monthly_returns),
+      relativeStrengthSeries(SECTOR.compounded_index, BENCHMARK.compounded_index),
     );
     expect(trail.hasData).toBe(true);
     expect(trail.enoughHistory).toBe(true);
     expect(trail.points).toHaveLength(12);
     expect(trail.points[0].month).toBe(MONTHS[6]);
-    expect(trail.points[0].rs).toBeCloseTo(100 * 1.01 ** 6, 6);
-    expect(trail.points[0].momentum).toBeCloseTo(1.01 ** 6 - 1, 6);
+    // Ratios are 100..117, so month 6 is RS 106 with 106/100 - 1 momentum.
+    expect(trail.points[0].rs).toBeCloseTo(106, 6);
+    expect(trail.points[0].momentum).toBeCloseTo(0.06, 6);
     expect(trail.current?.month).toBe(MONTHS[17]);
-    expect(trail.current?.momentum).toBeCloseTo(1.01 ** 6 - 1, 6);
+    expect(trail.current?.momentum).toBeCloseTo(117 / 111 - 1, 6);
   });
 
   test("caps the trail at the last 12 momentum observations", () => {

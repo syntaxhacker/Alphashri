@@ -11,6 +11,7 @@ export function resolveTotals(totals: BacktestTotals | null): {
   totalCosts: number;
   winRate: number;
   trades: number;
+  pf?: number | null;
 } | null {
   if (!totals) return null;
   return {
@@ -18,7 +19,15 @@ export function resolveTotals(totals: BacktestTotals | null): {
     totalCosts: totals.total_costs ?? 0,
     winRate: totals.win_rate ?? 0,
     trades: totals.trades ?? 0,
+    pf: totals.pf,
   };
+}
+
+/** Backend pf: `null` is infinite (no losing trades); `undefined` means not sent. */
+export function formatPf(pf: number | null | undefined): string {
+  if (pf === null) return "∞";
+  if (pf === undefined) return "—";
+  return pf.toFixed(1);
 }
 
 export function formatCosts(totalCosts: number): string {
@@ -68,6 +77,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
             />
             <Metric label="Costs" value={`₹${(totalCosts / 1000).toFixed(1)}K`} tone="negative" testid="summary-costs" />
             <Metric label="WR" value={`${winRate.toFixed(0)}%`} testid="summary-wr" />
+            <Metric label="PF" value={formatPf(t.pf)} testid="summary-pf" />
             <Metric label="Trades" value={String(t.trades ?? 0)} testid="summary-trades" />
           </Stack>
         );

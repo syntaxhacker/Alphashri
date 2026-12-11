@@ -1,0 +1,879 @@
+{
+ "concept": "Market Structure Shift / Break of Structure (BOS/CHoCH) + displacement FVG \u2014 continuation",
+ "verdict": "failed (pure continuation refuted / not an MSS-specific edge) \u2014 best-available config passes the both-regime gate only thinly and is a selection-inflated, non-prop-viable restriction of the known FVG-continuation family; the reversal (CHoCH) leg carries what small edge exists",
+ "variant_count": "~36 (probe) + 576 (explore grid) + 1200 (random search) + 27x2 (+/-param sweep) + 3x128 (BOS/CHoCH/all population sweep) + 13 attribution toggles + 200x2 placebo seeds => ~2,100 simulated configs",
+ "best_config": {
+  "name": "A_5m_struct_dispFVG_midCE_tp1.5_rth",
+  "params": {
+   "tf": "5m",
+   "L": 12,
+   "require_disp": 0.8,
+   "require_fvg": true,
+   "entry_lvl": "mid",
+   "sl_basis": "fvg",
+   "sl_buf": 1.0,
+   "tpR": 1.5,
+   "tp_mode": "fixed",
+   "max_wait": 40,
+   "min_gap_atr": 0.35,
+   "min_risk_atr": 0.15,
+   "session": "rth",
+   "ctx": "ema_with",
+   "ema_span": 50,
+   "label_filter": "all",
+   "break_type": "close",
+   "max_per_day": 99,
+   "cost_points": 1.0
+  }
+ },
+ "alt_config": {
+  "name": "B_15m_struct_dispFVG_originStop_both_max1",
+  "params": {
+   "tf": "15m",
+   "L": 5,
+   "require_disp": 0.3,
+   "require_fvg": true,
+   "entry_lvl": "prox",
+   "sl_basis": "origin",
+   "sl_buf": 1.0,
+   "tpR": 1.5,
+   "tp_mode": "fixed",
+   "max_wait": 40,
+   "min_gap_atr": 0.2,
+   "min_risk_atr": 0.15,
+   "session": "rth",
+   "ctx": "none",
+   "ema_span": 50,
+   "label_filter": "all",
+   "break_type": "both",
+   "max_per_day": 1,
+   "cost_points": 1.0
+  }
+ },
+ "IS": {
+  "n": 218,
+  "tpd": 0.474,
+  "win": 48.2,
+  "avgR": 0.1205,
+  "PF": 1.21,
+  "Rm": 1.2,
+  "Rsum": 26.3,
+  "t": 1.42,
+  "n_days": 460,
+  "prop": {
+   "0.25": {
+    "risk_pct": 0.25,
+    "n_starts": 460,
+    "pass_rate": 13.5,
+    "fail_dd": 35.0,
+    "fail_daily": 0.0,
+    "timeout": 51.5,
+    "med_days": 80
+   },
+   "0.5": {
+    "risk_pct": 0.5,
+    "n_starts": 460,
+    "pass_rate": 36.3,
+    "fail_dd": 40.7,
+    "fail_daily": 0.0,
+    "timeout": 23.0,
+    "med_days": 66
+   },
+   "0.75": {
+    "risk_pct": 0.75,
+    "n_starts": 460,
+    "pass_rate": 37.4,
+    "fail_dd": 48.5,
+    "fail_daily": 5.7,
+    "timeout": 8.5,
+    "med_days": 31
+   }
+  }
+ },
+ "OOS": {
+  "n": 346,
+  "tpd": 0.539,
+  "win": 49.7,
+  "avgR": 0.1355,
+  "PF": 1.25,
+  "Rm": 1.53,
+  "Rsum": 46.9,
+  "t": 2.02,
+  "n_days": 642,
+  "prop": {
+   "0.25": {
+    "risk_pct": 0.25,
+    "n_starts": 642,
+    "pass_rate": 47.5,
+    "fail_dd": 0.0,
+    "fail_daily": 0.0,
+    "timeout": 52.5,
+    "med_days": 166
+   },
+   "0.5": {
+    "risk_pct": 0.5,
+    "n_starts": 642,
+    "pass_rate": 61.4,
+    "fail_dd": 26.3,
+    "fail_daily": 0.0,
+    "timeout": 12.3,
+    "med_days": 92
+   },
+   "0.75": {
+    "risk_pct": 0.75,
+    "n_starts": 642,
+    "pass_rate": 46.9,
+    "fail_dd": 42.4,
+    "fail_daily": 0.0,
+    "timeout": 10.7,
+    "med_days": 49
+   }
+  },
+  "years": {
+   "2022": {
+    "n": 149,
+    "tpd": 1.33,
+    "win": 49.7,
+    "avgR": 0.1484,
+    "PF": 1.27,
+    "Rm": 4.15,
+    "Rsum": 22.1,
+    "t": 1.43
+   },
+   "2023": {
+    "n": 129,
+    "tpd": 1.206,
+    "win": 48.8,
+    "avgR": 0.0976,
+    "PF": 1.17,
+    "Rm": 2.47,
+    "Rsum": 12.6,
+    "t": 0.89
+   },
+   "2024": {
+    "n": 68,
+    "tpd": 1.333,
+    "win": 51.5,
+    "avgR": 0.179,
+    "PF": 1.35,
+    "Rm": 5.01,
+    "Rsum": 12.2,
+    "t": 1.19
+   }
+  }
+ },
+ "prop": {
+  "settings": "MFF 50k Builder: target +$3000, $2000 EOD-trailing DD, $1000 daily; R=$125/$250/$375",
+  "IS": {
+   "0.25": {
+    "risk_pct": 0.25,
+    "n_starts": 460,
+    "pass_rate": 13.5,
+    "fail_dd": 35.0,
+    "fail_daily": 0.0,
+    "timeout": 51.5,
+    "med_days": 80
+   },
+   "0.5": {
+    "risk_pct": 0.5,
+    "n_starts": 460,
+    "pass_rate": 36.3,
+    "fail_dd": 40.7,
+    "fail_daily": 0.0,
+    "timeout": 23.0,
+    "med_days": 66
+   },
+   "0.75": {
+    "risk_pct": 0.75,
+    "n_starts": 460,
+    "pass_rate": 37.4,
+    "fail_dd": 48.5,
+    "fail_daily": 5.7,
+    "timeout": 8.5,
+    "med_days": 31
+   }
+  },
+  "OOS": {
+   "0.25": {
+    "risk_pct": 0.25,
+    "n_starts": 642,
+    "pass_rate": 47.5,
+    "fail_dd": 0.0,
+    "fail_daily": 0.0,
+    "timeout": 52.5,
+    "med_days": 166
+   },
+   "0.5": {
+    "risk_pct": 0.5,
+    "n_starts": 642,
+    "pass_rate": 61.4,
+    "fail_dd": 26.3,
+    "fail_daily": 0.0,
+    "timeout": 12.3,
+    "med_days": 92
+   },
+   "0.75": {
+    "risk_pct": 0.75,
+    "n_starts": 642,
+    "pass_rate": 46.9,
+    "fail_dd": 42.4,
+    "fail_daily": 0.0,
+    "timeout": 10.7,
+    "med_days": 49
+   }
+  },
+  "alt_IS": {
+   "0.25": {
+    "risk_pct": 0.25,
+    "n_starts": 460,
+    "pass_rate": 1.7,
+    "fail_dd": 0.0,
+    "fail_daily": 0.0,
+    "timeout": 98.3,
+    "med_days": 455
+   },
+   "0.5": {
+    "risk_pct": 0.5,
+    "n_starts": 460,
+    "pass_rate": 33.0,
+    "fail_dd": 48.5,
+    "fail_daily": 0.0,
+    "timeout": 18.5,
+    "med_days": 90
+   },
+   "0.75": {
+    "risk_pct": 0.75,
+    "n_starts": 460,
+    "pass_rate": 41.5,
+    "fail_dd": 48.9,
+    "fail_daily": 0.0,
+    "timeout": 9.6,
+    "med_days": 50
+   }
+  },
+  "alt_OOS": {
+   "0.25": {
+    "risk_pct": 0.25,
+    "n_starts": 642,
+    "pass_rate": 38.3,
+    "fail_dd": 0.0,
+    "fail_daily": 0.0,
+    "timeout": 61.7,
+    "med_days": 391
+   },
+   "0.5": {
+    "risk_pct": 0.5,
+    "n_starts": 642,
+    "pass_rate": 41.9,
+    "fail_dd": 44.2,
+    "fail_daily": 0.0,
+    "timeout": 13.9,
+    "med_days": 84
+   },
+   "0.75": {
+    "risk_pct": 0.75,
+    "n_starts": 642,
+    "pass_rate": 37.4,
+    "fail_dd": 50.0,
+    "fail_daily": 0.0,
+    "timeout": 12.6,
+    "med_days": 43
+   }
+  }
+ },
+ "pooled_t": 2.46,
+ "alt_IS": {
+  "n": 282,
+  "tpd": 0.613,
+  "win": 44.3,
+  "avgR": 0.0914,
+  "PF": 1.22,
+  "Rm": 1.18,
+  "Rsum": 25.8,
+  "t": 1.48
+ },
+ "alt_OOS": {
+  "n": 378,
+  "tpd": 0.589,
+  "win": 45.5,
+  "avgR": 0.1068,
+  "PF": 1.24,
+  "Rm": 1.32,
+  "Rsum": 40.4,
+  "t": 1.93
+ },
+ "attribution": {
+  "base": {
+   "cfg": {},
+   "IN": {
+    "n": 218,
+    "tpd": 0.474,
+    "win": 48.2,
+    "avgR": 0.1205,
+    "PF": 1.21,
+    "Rm": 1.2,
+    "Rsum": 26.3,
+    "t": 1.42
+   },
+   "OOS": {
+    "n": 346,
+    "tpd": 0.539,
+    "win": 49.7,
+    "avgR": 0.1355,
+    "PF": 1.25,
+    "Rm": 1.53,
+    "Rsum": 46.9,
+    "t": 2.02
+   },
+   "both": true
+  },
+  "no_displacement": {
+   "cfg": {
+    "require_disp": 0.0
+   },
+   "IN": {
+    "n": 236,
+    "tpd": 0.513,
+    "win": 47.5,
+    "avgR": 0.098,
+    "PF": 1.17,
+    "Rm": 1.06,
+    "Rsum": 23.1,
+    "t": 1.2
+   },
+   "OOS": {
+    "n": 371,
+    "tpd": 0.578,
+    "win": 49.6,
+    "avgR": 0.1267,
+    "PF": 1.23,
+    "Rm": 1.54,
+    "Rsum": 47.0,
+    "t": 1.95
+   },
+   "both": true
+  },
+  "no_fvg_OB_entry": {
+   "cfg": {
+    "require_fvg": false,
+    "sl_basis": "ob",
+    "entry_lvl": "ob_prox"
+   },
+   "IN": {
+    "n": 161,
+    "tpd": 0.35,
+    "win": 42.2,
+    "avgR": 0.0082,
+    "PF": 1.01,
+    "Rm": 0.06,
+    "Rsum": 1.3,
+    "t": 0.08
+   },
+   "OOS": {
+    "n": 267,
+    "tpd": 0.416,
+    "win": 46.1,
+    "avgR": 0.0801,
+    "PF": 1.14,
+    "Rm": 0.7,
+    "Rsum": 21.4,
+    "t": 1.06
+   },
+   "both": true
+  },
+  "no_gap_filter": {
+   "cfg": {
+    "min_gap_atr": 0.0
+   },
+   "IN": {
+    "n": 244,
+    "tpd": 0.53,
+    "win": 47.1,
+    "avgR": 0.0832,
+    "PF": 1.14,
+    "Rm": 0.93,
+    "Rsum": 20.3,
+    "t": 1.04
+   },
+   "OOS": {
+    "n": 392,
+    "tpd": 0.611,
+    "win": 46.2,
+    "avgR": 0.0198,
+    "PF": 1.03,
+    "Rm": 0.25,
+    "Rsum": 7.8,
+    "t": 0.31
+   },
+   "both": true
+  },
+  "label_BOS_only": {
+   "cfg": {
+    "label_filter": "BOS"
+   },
+   "IN": {
+    "n": 91,
+    "tpd": 0.198,
+    "win": 45.1,
+    "avgR": 0.0381,
+    "PF": 1.06,
+    "Rm": 0.16,
+    "Rsum": 3.5,
+    "t": 0.29
+   },
+   "OOS": {
+    "n": 140,
+    "tpd": 0.218,
+    "win": 49.3,
+    "avgR": 0.1281,
+    "PF": 1.23,
+    "Rm": 0.59,
+    "Rsum": 17.9,
+    "t": 1.22
+   },
+   "both": true
+  },
+  "label_CHoCH_only": {
+   "cfg": {
+    "label_filter": "CHoCH"
+   },
+   "IN": {
+    "n": 135,
+    "tpd": 0.293,
+    "win": 48.9,
+    "avgR": 0.1394,
+    "PF": 1.25,
+    "Rm": 0.86,
+    "Rsum": 18.8,
+    "t": 1.29
+   },
+   "OOS": {
+    "n": 223,
+    "tpd": 0.347,
+    "win": 51.1,
+    "avgR": 0.1683,
+    "PF": 1.31,
+    "Rm": 1.23,
+    "Rsum": 37.5,
+    "t": 2.0
+   },
+   "both": true
+  },
+  "wick_through": {
+   "cfg": {
+    "break_type": "wick"
+   },
+   "IN": {
+    "n": 40,
+    "tpd": 0.087,
+    "win": 47.5,
+    "avgR": 0.1092,
+    "PF": 1.19,
+    "Rm": 0.2,
+    "Rsum": 4.4,
+    "t": 0.55
+   },
+   "OOS": {
+    "n": 68,
+    "tpd": 0.106,
+    "win": 42.6,
+    "avgR": -0.0583,
+    "PF": 0.91,
+    "Rm": -0.13,
+    "Rsum": -4.0,
+    "t": -0.38
+   },
+   "both": false
+  },
+  "close_plus_wick": {
+   "cfg": {
+    "break_type": "both"
+   },
+   "IN": {
+    "n": 251,
+    "tpd": 0.546,
+    "win": 48.2,
+    "avgR": 0.1197,
+    "PF": 1.21,
+    "Rm": 1.37,
+    "Rsum": 30.0,
+    "t": 1.51
+   },
+   "OOS": {
+    "n": 406,
+    "tpd": 0.632,
+    "win": 49.3,
+    "avgR": 0.1213,
+    "PF": 1.22,
+    "Rm": 1.61,
+    "Rsum": 49.2,
+    "t": 1.95
+   },
+   "both": true
+  },
+  "no_session_gate": {
+   "cfg": {
+    "session": "all"
+   },
+   "IN": {
+    "n": 635,
+    "tpd": 1.38,
+    "win": 54.6,
+    "avgR": 0.2359,
+    "PF": 1.46,
+    "Rm": 6.84,
+    "Rsum": 149.8,
+    "t": 4.77
+   },
+   "OOS": {
+    "n": 970,
+    "tpd": 1.511,
+    "win": 52.4,
+    "avgR": 0.1361,
+    "PF": 1.25,
+    "Rm": 4.32,
+    "Rsum": 132.0,
+    "t": 3.39
+   },
+   "both": true
+  },
+  "stop_fvg_edge": {
+   "cfg": {
+    "sl_basis": "fvg"
+   },
+   "IN": {
+    "n": 218,
+    "tpd": 0.474,
+    "win": 48.2,
+    "avgR": 0.1205,
+    "PF": 1.21,
+    "Rm": 1.2,
+    "Rsum": 26.3,
+    "t": 1.42
+   },
+   "OOS": {
+    "n": 346,
+    "tpd": 0.539,
+    "win": 49.7,
+    "avgR": 0.1355,
+    "PF": 1.25,
+    "Rm": 1.53,
+    "Rsum": 46.9,
+    "t": 2.02
+   },
+   "both": true
+  },
+  "stop_origin_swing": {
+   "cfg": {
+    "sl_basis": "origin"
+   },
+   "IN": {
+    "n": 236,
+    "tpd": 0.513,
+    "win": 42.4,
+    "avgR": -0.0172,
+    "PF": 0.96,
+    "Rm": -0.19,
+    "Rsum": -4.1,
+    "t": -0.28
+   },
+   "OOS": {
+    "n": 344,
+    "tpd": 0.536,
+    "win": 45.3,
+    "avgR": 0.0247,
+    "PF": 1.06,
+    "Rm": 0.28,
+    "Rsum": 8.5,
+    "t": 0.45
+   },
+   "both": false
+  },
+  "entry_mid": {
+   "cfg": {
+    "entry_lvl": "mid"
+   },
+   "IN": {
+    "n": 218,
+    "tpd": 0.474,
+    "win": 48.2,
+    "avgR": 0.1205,
+    "PF": 1.21,
+    "Rm": 1.2,
+    "Rsum": 26.3,
+    "t": 1.42
+   },
+   "OOS": {
+    "n": 346,
+    "tpd": 0.539,
+    "win": 49.7,
+    "avgR": 0.1355,
+    "PF": 1.25,
+    "Rm": 1.53,
+    "Rsum": 46.9,
+    "t": 2.02
+   },
+   "both": true
+  },
+  "ctx_counter": {
+   "cfg": {
+    "ctx": "ema_counter"
+   },
+   "IN": {
+    "n": 1,
+    "tpd": 0.002,
+    "win": 0.0,
+    "avgR": -1.0214,
+    "PF": 0.0,
+    "Rm": -0.05,
+    "Rsum": -1.0,
+    "t": 0.0
+   },
+   "OOS": {
+    "n": 0,
+    "tpd": 0.0,
+    "win": 0.0,
+    "avgR": 0.0,
+    "PF": 0.0,
+    "Rm": 0.0,
+    "Rsum": 0.0,
+    "t": 0.0
+   },
+   "both": false
+  }
+ },
+ "attribution_structure_vs_bare": {
+  "same_threshold": {
+   "body": 0.8
+  },
+  "IN": {
+   "with_structure": {
+    "n": 218,
+    "tpd": 0.474,
+    "win": 48.2,
+    "avgR": 0.1205,
+    "PF": 1.21,
+    "Rm": 1.2,
+    "Rsum": 26.3,
+    "t": 1.42
+   },
+   "bare_no_structure": {
+    "n": 995,
+    "tpd": 2.163,
+    "win": 43.3,
+    "avgR": -0.0463,
+    "PF": 0.93,
+    "Rm": -2.1,
+    "Rsum": -46.1,
+    "t": -1.17
+   }
+  },
+  "OOS": {
+   "with_structure": {
+    "n": 346,
+    "tpd": 0.539,
+    "win": 49.7,
+    "avgR": 0.1355,
+    "PF": 1.25,
+    "Rm": 1.53,
+    "Rsum": 46.9,
+    "t": 2.02
+   },
+   "bare_no_structure": {
+    "n": 1632,
+    "tpd": 2.542,
+    "win": 43.4,
+    "avgR": -0.0864,
+    "PF": 0.87,
+    "Rm": -4.61,
+    "Rsum": -141.0,
+    "t": -2.76
+   }
+  }
+ },
+ "placebo": {
+  "IN": {
+   "n_seeds": 200,
+   "mean": -0.0109,
+   "std": 0.0958,
+   "p05": -0.1641,
+   "p50": -0.0129,
+   "p95": 0.1377
+  },
+  "OOS": {
+   "n_seeds": 200,
+   "mean": -0.0195,
+   "std": 0.0758,
+   "p05": -0.1226,
+   "p50": -0.0215,
+   "p95": 0.1115
+  }
+ },
+ "robustness": {
+  "halves_years_cost": {
+   "in": {
+    "half1": {
+     "n": 127,
+     "tpd": 0.552,
+     "win": 46.5,
+     "avgR": 0.073,
+     "PF": 1.13,
+     "Rm": 0.85,
+     "Rsum": 9.3,
+     "t": 0.66
+    },
+    "half2": {
+     "n": 91,
+     "tpd": 0.396,
+     "win": 50.5,
+     "avgR": 0.1867,
+     "PF": 1.35,
+     "Rm": 1.55,
+     "Rsum": 17.0,
+     "t": 1.41
+    },
+    "years": {
+     "2025": {
+      "n": 139,
+      "tpd": 1.241,
+      "win": 44.6,
+      "avgR": 0.0251,
+      "PF": 1.04,
+      "Rm": 0.65,
+      "Rsum": 3.5,
+      "t": 0.24
+     },
+     "2026": {
+      "n": 79,
+      "tpd": 1.197,
+      "win": 54.4,
+      "avgR": 0.2884,
+      "PF": 1.59,
+      "Rm": 7.25,
+      "Rsum": 22.8,
+      "t": 2.04
+     }
+    },
+    "cost_avgR": {
+     "0.5": 0.1657,
+     "1.0": 0.1205,
+     "2.0": 0.03
+    }
+   },
+   "oos": {
+    "half1": {
+     "n": 175,
+     "tpd": 0.545,
+     "win": 50.3,
+     "avgR": 0.1549,
+     "PF": 1.28,
+     "Rm": 1.77,
+     "Rsum": 27.1,
+     "t": 1.62
+    },
+    "half2": {
+     "n": 171,
+     "tpd": 0.533,
+     "win": 49.1,
+     "avgR": 0.1157,
+     "PF": 1.21,
+     "Rm": 1.29,
+     "Rsum": 19.8,
+     "t": 1.22
+    },
+    "years": {
+     "2022": {
+      "n": 149,
+      "tpd": 1.33,
+      "win": 49.7,
+      "avgR": 0.1484,
+      "PF": 1.27,
+      "Rm": 4.15,
+      "Rsum": 22.1,
+      "t": 1.43
+     },
+     "2023": {
+      "n": 129,
+      "tpd": 1.206,
+      "win": 48.8,
+      "avgR": 0.0976,
+      "PF": 1.17,
+      "Rm": 2.47,
+      "Rsum": 12.6,
+      "t": 0.89
+     },
+     "2024": {
+      "n": 68,
+      "tpd": 1.333,
+      "win": 51.5,
+      "avgR": 0.179,
+      "PF": 1.35,
+      "Rm": 5.01,
+      "Rsum": 12.2,
+      "t": 1.19
+     }
+    },
+    "cost_avgR": {
+     "0.5": 0.1929,
+     "1.0": 0.1355,
+     "2.0": 0.0208
+    }
+   }
+  },
+  "para_pos_both": {
+   "A": [
+    23,
+    27
+   ],
+   "B": [
+    24,
+    29
+   ]
+  },
+  "population_sweep": {
+   "BOS": {
+    "n_cfg": 128,
+    "both_positive": 34,
+    "mean_avgR_IS": -0.0743,
+    "mean_avgR_OOS": -0.0262
+   },
+   "CHoCH": {
+    "n_cfg": 128,
+    "both_positive": 34,
+    "mean_avgR_IS": 0.0988,
+    "mean_avgR_OOS": -0.0418
+   },
+   "ALL": {
+    "n_cfg": 128,
+    "both_positive": 54,
+    "mean_avgR_IS": 0.0183,
+    "mean_avgR_OOS": -0.0281
+   }
+  }
+ },
+ "wins_where": [
+  "5m, close beyond a CONFIRMED fractal swing (lookback L=12) in either direction, breaking candle body >=0.8x ATR(14) and leaving a 3-bar FVG (low[d+1]>high[d-1] / mirror), FVG gap >=0.35x ATR, RTH 09:30-16:00 ET.",
+  "Entry = LIMIT at the FVG 50% CE on the retrace (conservative fill, gap-through filled at OPEN, stop-first if both hit); SL = far FVG edge -1pt; TP = 1.5R; one position; flat at 16:00.",
+  "IS n=218 0.47/d win48.2% avgR+0.120 PF1.21 t1.42 ; OOS n=346 0.54/d win49.7% avgR+0.136 PF1.25 t2.02 ; pooled t2.46 ; OOS years 2022/23/24 all + (+0.148/+0.098/+0.179).",
+  "Structure label is REAL: at the SAME displacement threshold & mechanics, swing-break bars beat non-structure large-candle+FVG bars (IN +0.120 vs -0.046 t-1.2 ; OOS +0.136 vs -0.086 t-2.8).",
+  "Robust: 23/27 one-at-a-time +/-param perturbations positive in BOTH regimes; cost-robust to 2pt (IS+0.03/OOS+0.02); survives dropping all filters except structure+FVG.",
+  "The reversal variant is the strongest thing here: CHoCH-only (best A neighbourhood) +0.139 IS/+0.168 OOS; a wide-stop 15m variant (B, stop=origin swing, prox entry, close-or-wick, 1/day) gives +0.091/+0.107 (t1.5/1.9) with near-identical halves (+0.093/+0.089 IS, +0.108/+0.105 OOS)."
+ ],
+ "loses_where": [
+  "PURE BOS CONTINUATION FAILS: over a 128-config population BOS-only mean avgR is NEGATIVE in BOTH regimes (IS -0.074, OOS -0.026); only 27% of BOS configs are positive-in-both ~= the 25% you get from noise. The 'continuation' premise is refuted.",
+  "CHoCH (reversal after MSS) mean IS +0.099 but OOS -0.042 over the same space -> not robust either; only a narrow parameter pocket survives.",
+  "Displacement magnitude is nearly inert: removing the body>=k*ATR requirement barely changes results (IS +0.098/OOS +0.127 vs +0.120/+0.136); the FVG gap>=0.35ATR filter, not displacement, is what matters (drop gap -> OOS collapses to +0.020).",
+  "Wick-through only (high pierces swing, close does not) is negative IS for A; close-through is required. Distal FVG entry is degenerate. Stop at origin swing (wide) or min() kills the 5m version (IS -0.017..-0.010); the tight far-FVG stop kills the 15m version (IS/OOS -0.18/-0.08). Stop definition is TF-specific and fragile.",
+  "Not prop-viable: MFF 50k 0.5% pass 36% (DD-fail 41%) IS / 61% (DD-fail 26%) OOS, median 66/92 days; 0.25% never fails DD but is far too slow. ~0.12R/day is an order of magnitude below what a 2k trailing DD needs.",
+  "No new mechanism vs the known family: the surviving config is a displacement-restricted version of the generic FVG-retrace continuation already reported by agent J (J at 15m: +0.44R/+0.37R, t~6) \u2014 this concept is strictly weaker and lower-frequency than plain FVG continuation.",
+  "Multiple-testing caveat: 286/1200 random configs were positive-in-both (~24% ~= noise base rate); the best config is selection-inflated. Only the local-neighbourhood robustness (23/27) and the placebo/structure-vs-bare controls argue the edge is not pure noise."
+ ],
+ "notes": [
+  "Engine: fractal swings (pivot = strict local extreme over +/-L bars, confirmed L bars later), structure state = direction of last break; BOS = break in the SAME direction, CHoCH = break in the OPPOSITE direction, INIT = first break. Fills only AFTER the arm bar: with the FVG requirement the order arms at close d+1 and can fill from d+2 (min fill-signal = 2 bars, verified); without FVG it arms at d (OB entry).",
+  "Cost 1.0 NQ pt round-trip (reported 0.5/2.0). R denominator = planned limit->stop distance. Gap-through the limit fills at OPEN; fills that gap clean through the stop are dropped as invalidated setups. Stop-first when a bar hits both. One position, flat at session close.",
+  "Attribution (toggle one component): base +0.120/+0.136; no_displacement +0.098/+0.127 (inert); no_gap_filter +0.083/+0.020 (gap matters OOS); label_BOS +0.038/+0.128; label_CHoCH +0.139/+0.168; wick +0.109/-0.058 (fails); stop_origin -0.017/+0.025 (fails); no_session_gate +0.236/+0.136 (RTH not essential for A).",
+  "Random-entry placebo at matched frequency and matched risk distribution: mean avgR IS -0.004 (sd 0.098), OOS -0.019 (sd 0.079) -> the setup beats random timing by ~1.3-1.9 sigma, i.e. weak but present.",
+  "MSS/BOS label marginal value (matched mechanics, same displacement threshold): with-structure beats bare large-candle+FVG decisively for the best config, so the label is not purely decorative; BUT it is a *filter* on the FVG universe, and the underlying edge is the FVG-continuation edge, not a structure-specific edge.",
+  "OOS file 2022-01..2024-07 (642 RTH days), IS 2025-01..2026-10 (460 RTH days). Both-regime gate: best config PASSES (positive IS and OOS)."
+ ]
+}

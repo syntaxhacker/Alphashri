@@ -1,0 +1,40 @@
+{
+  "feature": "watchlist-alerts-redesign",
+  "route": "/screener/watchlist",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "alert-dialog-existing-rules-1600.png": "8ea2f5d87110ea3bc3aabb74a3e699b0c6e4fe928a416ca4682f6443e9342690",
+    "market-nh-nl-strip-1600.png": "052e2358ac004cd5e60fda25c63ee48c7fa8eb5183bef29feb0e8c1f251523ad",
+    "watchlist-alerts-redesign-1600.png": "b766c142266a510482ca6652e85eaf6ca627b3eeeb151ab106996d93906313b3"
+  },
+  "states": [
+    {
+      "id": "watchlist-alerts-redesign",
+      "files": {
+        "1600": "watchlist-alerts-redesign-1600.png"
+      },
+      "covers": "Watchlist after redesign: uniform two-line ALERTS cells (Alerts count badge + bell / proximity bar+label or empty placeholder) on every row, including NVDA with 2 alerts and no-alert rows; row heights and baselines aligned.",
+      "mock": false
+    },
+    {
+      "id": "alert-dialog-existing-rules",
+      "files": {
+        "1600": "alert-dialog-existing-rules-1600.png"
+      },
+      "covers": "Manage-alerts dialog for NVDA: Existing alerts list with per-rule Edit/Delete and Clear all alerts, above the create form.",
+      "mock": false
+    },
+    {
+      "id": "market-nh-nl-strip",
+      "files": {
+        "1600": "market-nh-nl-strip-1600.png"
+      },
+      "covers": "Market breadth strip pre-open showing NH 19 · NL 6 counted from the displayed (Dec-10) session's touches instead of NH 0 · NL 0.",
+      "mock": false
+    }
+  ],
+  "source": "live-app"
+}

@@ -1,0 +1,30 @@
+{
+  "feature": "api-perf",
+  "route": "/screener/market",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "api-perf-bulk-select-1600.png": "92c88f056095d5b62b933b0cdded6a863c9248c4e9c77c7449d2121d20153ca7",
+    "api-perf-bulk-dialog-1600.png": "3541888f8f381dbc977ddb8600b0144827add8ce3129b507569b4338d5c9c821"
+  },
+  "states": [
+    {
+      "id": "bulk-select",
+      "files": {
+        "1600": "api-perf-bulk-select-1600.png"
+      },
+      "covers": "Market table (/screener/market, All NSE, sorted by Day % \u2193; RELIANCE/INFY/TCS not in the current window so the first 3 rows were used) over real backend snapshot data (3,608 rows): ABMKNO, HPL, ROCKPPE1 checked in the __bulk_select checkbox column and the toolbar shows 'Add to watchlist (3)'; night theme, no NaN/undefined."
+    },
+    {
+      "id": "bulk-dialog",
+      "files": {
+        "1600": "api-perf-bulk-dialog-1600.png"
+      },
+      "covers": "Bulk dialog 'Add 3 to watchlist' over the same ABMKNO, HPL, ROCKPPE1 selection: 'Add 1m alert \u2265 0.5%' checked with threshold 0.5% visible and direction 'Any', Cancel / Add to watchlist footer; the dialog was cancelled without confirming, so the QA watchlist was not mutated by the capture."
+    }
+  ],
+  "source": "real-app (real QA login + real backend market snapshot hub over the existing vite :5173 / backend :8765; the shared realLogin helper serves the unsaved-default market.filters envelope in-page so no QA config row is written; bulk dialog cancelled without confirming)",
+  "withheld_states": []
+}

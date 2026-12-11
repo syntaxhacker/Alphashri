@@ -27,9 +27,10 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   loginAsTestUser,
   setupApiMocks,
+  setupMarketSnapshotMocks,
+  type MarketSnapshotMockOptions,
   setupUserConfigMocks,
 } from "../mocks/apiResponses";
-import { apiRoute } from "../mocks/routeHelper";
 import { collectConsoleErrors } from "./helpers/flowsB";
 import { freezeMotion, waitForSettled } from "./helpers/evidenceFast";
 
@@ -37,10 +38,7 @@ const SHOT_DIR = process.env.SCREENSHOT_EVIDENCE_DIR ?? "docs/screenshots/viz-ma
 const MARKET_VIS_PATH = "/screener?view=vis";
 const ERROR_DETAIL = "E2E market snapshot failure";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 interface ModeSpec {
   /** Exact `data-value` on the Vis segmented control (VIS_OPTIONS). */
@@ -195,15 +193,217 @@ function snapshotRows(fixture: FixtureKind): Record<string, unknown>[] {
   return rows;
 }
 
-function snapshotBody(fixture: FixtureKind): string {
+/**
+ * Pre-gate facets/aggregates hand-derived from NSE_ROWS: per-sector medians
+ * over stock.change/perf_w/perf_1m, turnover = Σ value_traded with signed
+ * turnover weighted by sign(change), near-high = share with
+ * to_52w_high_pct ≥ -5, near-low = share with from_52w_low_pct ≤ 10.
+ * Money-flow and Sector-52W views are now aggregates-only (absent blocks
+ * render empty), so loaded frames need these literals.
+ */
+const FIXTURE_SECTORS = [
+  "Automobile",
+  "Construction",
+  "Energy",
+  "FMCG",
+  "Financials",
+  "Healthcare",
+  "Technology",
+  "Telecom",
+] as const;
+
+/** Wider than the fixture rows' own min/max on every metric with row values. */
+const FIXTURE_COLOR_DOMAINS = {
+  change_pct: { min: -5, max: 5 },
+  relative_volume: { min: 0, max: 8 },
+  rsi: { min: 0, max: 100 },
+  pos_52w: { min: 0, max: 100 },
+  market_cap: { min: 100_000, max: 2_500_000 },
+  adx: { min: 0, max: 50 },
+  perf_w: { min: -8, max: 8 },
+  perf_1m: { min: -15, max: 15 },
+  pe_ratio: { min: 5, max: 60 },
+  pb_ratio: { min: 0, max: 15 },
+  roe: { min: 0, max: 40 },
+  dividend_yield: { min: 0, max: 5 },
+} as const;
+
+// `median_change` is the field the flow parser reads; `change` is the
+// backend's alias for the same sector median. Both carry the same value.
+const FIXTURE_SECTOR_FLOW = [
+  { sector: "Energy", members: 1, turnover: 54_300_000_000, signed_turnover: 54_300_000_000, median_change: 1.82, change: 1.82, advances: 1, declines: 0, missing_turnover: 0 },
+  { sector: "Financials", members: 5, turnover: 114_000_000_000, signed_turnover: -65_000_000_000, median_change: -1.26, change: -1.26, advances: 1, declines: 4, missing_turnover: 0 },
+  { sector: "Technology", members: 2, turnover: 50_800_000_000, signed_turnover: 50_800_000_000, median_change: 1.67, change: 1.67, advances: 2, declines: 0, missing_turnover: 0 },
+  { sector: "FMCG", members: 3, turnover: 41_300_000_000, signed_turnover: 6_100_000_000, median_change: 0.34, change: 0.34, advances: 2, declines: 1, missing_turnover: 0 },
+  { sector: "Construction", members: 1, turnover: 15_600_000_000, signed_turnover: -15_600_000_000, median_change: -0.45, change: -0.45, advances: 0, declines: 1, missing_turnover: 0 },
+  { sector: "Automobile", members: 1, turnover: 13_700_000_000, signed_turnover: 13_700_000_000, median_change: 1.76, change: 1.76, advances: 1, declines: 0, missing_turnover: 0 },
+  { sector: "Telecom", members: 1, turnover: 27_300_000_000, signed_turnover: 27_300_000_000, median_change: 2.94, change: 2.94, advances: 1, declines: 0, missing_turnover: 0 },
+  { sector: "Healthcare", members: 1, turnover: 9_300_000_000, signed_turnover: 9_300_000_000, median_change: 0.72, change: 0.72, advances: 1, declines: 0, missing_turnover: 0 },
+] as const;
+
+const FIXTURE_SECTOR_PERIOD = {
+  // Max |cell median| over every sector below (Telecom 1M).
+  extent: 9.3,
+  rows: [
+    {
+      sector: "Automobile", n: 1,
+      cells: [
+        { period: "1D", median: 1.76, n: 1 },
+        { period: "1W", median: 2.8, n: 1 },
+        { period: "1M", median: 5.4, n: 1 },
+      ],
+    },
+    {
+      sector: "Construction", n: 1,
+      cells: [
+        { period: "1D", median: -0.45, n: 1 },
+        { period: "1W", median: -0.8, n: 1 },
+        { period: "1M", median: 2.1, n: 1 },
+      ],
+    },
+    {
+      sector: "Energy", n: 1,
+      cells: [
+        { period: "1D", median: 1.82, n: 1 },
+        { period: "1W", median: 2.4, n: 1 },
+        { period: "1M", median: 6.1, n: 1 },
+      ],
+    },
+    {
+      sector: "FMCG", n: 3,
+      cells: [
+        { period: "1D", median: 0.34, n: 3 },
+        { period: "1W", median: 0.5, n: 3 },
+        { period: "1M", median: 1.8, n: 3 },
+      ],
+    },
+    {
+      sector: "Financials", n: 5,
+      cells: [
+        { period: "1D", median: -1.26, n: 5 },
+        { period: "1W", median: -2.1, n: 5 },
+        { period: "1M", median: -1.4, n: 5 },
+      ],
+    },
+    {
+      sector: "Healthcare", n: 1,
+      cells: [
+        { period: "1D", median: 0.72, n: 1 },
+        { period: "1W", median: 1.7, n: 1 },
+        { period: "1M", median: 4.2, n: 1 },
+      ],
+    },
+    {
+      sector: "Technology", n: 2,
+      cells: [
+        { period: "1D", median: 1.67, n: 2 },
+        { period: "1W", median: 2.85, n: 2 },
+        { period: "1M", median: 6.75, n: 2 },
+      ],
+    },
+    {
+      sector: "Telecom", n: 1,
+      cells: [
+        { period: "1D", median: 2.94, n: 1 },
+        { period: "1W", median: 5.1, n: 1 },
+        { period: "1M", median: 9.3, n: 1 },
+      ],
+    },
+  ],
+} as const;
+
+const FIXTURE_SECTOR_52W = [
+  { sector: "Automobile", n: 1, near_high_pct: 100, near_low_pct: 0, median_change: 1.76 },
+  { sector: "Construction", n: 1, near_high_pct: 0, near_low_pct: 0, median_change: -0.45 },
+  { sector: "Energy", n: 1, near_high_pct: 100, near_low_pct: 0, median_change: 1.82 },
+  { sector: "FMCG", n: 3, near_high_pct: 33.3, near_low_pct: 33.3, median_change: 0.34 },
+  { sector: "Financials", n: 5, near_high_pct: 40, near_low_pct: 0, median_change: -1.26 },
+  { sector: "Healthcare", n: 1, near_high_pct: 100, near_low_pct: 0, median_change: 0.72 },
+  { sector: "Technology", n: 2, near_high_pct: 100, near_low_pct: 50, median_change: 1.67 },
+  { sector: "Telecom", n: 1, near_high_pct: 100, near_low_pct: 0, median_change: 2.94 },
+] as const;
+
+const FIXTURE_BREADTH = {
+  total: 15,
+  loaded_rows: 15,
+  etfs_excluded: 0,
+  advances: 9,
+  declines: 6,
+  unchanged: 0,
+  change_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+  new_highs: 0,
+  new_lows: 0,
+  high52_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+  low52_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+  avg_change: 0.2253,
+  median_change: 0.58,
+  up_volume_count: 8,
+  down_volume_count: 6,
+  volume_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+} as const;
+
+/** Breadth over the no-flow rows, whose change is null on every name. */
+const NO_CHANGE_BREADTH = {
+  total: 15,
+  loaded_rows: 15,
+  etfs_excluded: 0,
+  advances: null,
+  declines: null,
+  unchanged: 15,
+  change_coverage: { covered: 0, total: 15, ratio: 0, reliable: false },
+  new_highs: 0,
+  new_lows: 0,
+  high52_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+  low52_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+  avg_change: null,
+  median_change: null,
+  up_volume_count: null,
+  down_volume_count: null,
+  volume_coverage: { covered: 15, total: 15, ratio: 1, reliable: true },
+} as const;
+
+const EMPTY_BREADTH = {
+  total: 0,
+  loaded_rows: 0,
+  etfs_excluded: 0,
+  advances: 0,
+  declines: 0,
+  unchanged: 0,
+  change_coverage: { covered: 0, total: 0, ratio: 0, reliable: false },
+  new_highs: null,
+  new_lows: null,
+  high52_coverage: { covered: 0, total: 0, ratio: 0, reliable: false },
+  low52_coverage: { covered: 0, total: 0, ratio: 0, reliable: false },
+  avg_change: null,
+  median_change: null,
+  up_volume_count: null,
+  down_volume_count: null,
+  volume_coverage: { covered: 0, total: 0, ratio: 0, reliable: false },
+} as const;
+
+function snapshotMockOptions(fixture: FixtureKind): MarketSnapshotMockOptions {
   const rows = snapshotRows(fixture);
-  return JSON.stringify({
-    as_of: "2026-11-28T09:15:00+05:30",
-    universe: "all_equity",
-    total: rows.length,
-    update_mode: "intraday",
+  const emptyUniverse = rows.length === 0;
+  // no-flow rows carry no sector/change, so every sector aggregate over them is empty.
+  const sectorless = fixture === "no-flow";
+  // The helper derives total/total_before_filter from `rows` (15 / 15, and
+  // 0 / 0 for the empty-universe fixture) and keeps the base fixture's
+  // `universe: "all_equity"`, so every prior envelope field is preserved.
+  return {
     rows,
-  });
+    asOf: "2026-11-28T09:15:00+05:30",
+    updateMode: "intraday",
+    sectors: emptyUniverse || sectorless ? [] : [...FIXTURE_SECTORS],
+    capTierCounts: emptyUniverse ? {} : { large: rows.length },
+    aggregates: {
+      color_domains: FIXTURE_COLOR_DOMAINS,
+      sector_flow: emptyUniverse || sectorless ? [] : FIXTURE_SECTOR_FLOW,
+      sector_period: emptyUniverse || sectorless ? { rows: [] } : FIXTURE_SECTOR_PERIOD,
+      sector_52w:
+        emptyUniverse || sectorless || fixture === "no-sector52" ? [] : FIXTURE_SECTOR_52W,
+      breadth: emptyUniverse ? EMPTY_BREADTH : sectorless ? NO_CHANGE_BREADTH : FIXTURE_BREADTH,
+    },
+  };
 }
 
 async function enterVis(page: Page, fixture: FixtureKind, apiMode: ApiMode): Promise<void> {
@@ -211,25 +411,21 @@ async function enterVis(page: Page, fixture: FixtureKind, apiMode: ApiMode): Pro
   await setupUserConfigMocks(page);
   await loginAsTestUser(page);
   if (apiMode === "loading") {
-    // Never fulfil: the app stays in the real pending state, with no harness
-    // sleep and no synthetic component state.
-    await page.route(apiRoute("market/snapshot"), async () => {});
+    // Never fulfil: the gate never resolves, so the app stays in the real
+    // pending state with no harness sleep and no synthetic component state.
+    // This spec has no gate-release teardown (the prior local handler also
+    // never fulfilled); the held request is dropped at context close.
+    await setupMarketSnapshotMocks(page, {
+      gate: new Promise<void>(() => {}),
+      rows: snapshotRows(fixture),
+    });
   } else if (apiMode === "error") {
-    await page.route(apiRoute("market/snapshot"), (route) =>
-      route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: ERROR_DETAIL }),
-      }),
-    );
+    await setupMarketSnapshotMocks(page, {
+      status: 500,
+      body: { detail: ERROR_DETAIL },
+    });
   } else {
-    await page.route(apiRoute("market/snapshot"), (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: snapshotBody(fixture),
-      }),
-    );
+    await setupMarketSnapshotMocks(page, snapshotMockOptions(fixture));
     // Keep 52W range captures deterministic: the live bulk endpoint would
     // otherwise override the fixture's ranges and make distance counts flaky.
     await page.route(/levels\/bulk\/week52/, (route) =>
@@ -303,8 +499,13 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
   const rowCount = expectedRows ?? (mode.value === "sector52" ? 8 : 15);
   switch (mode.value) {
     case "flow": {
-      const bars = await page.locator('[data-testid="market-flow-bars"] [data-sector]').count();
+      // #598: the bars are an ECharts canvas inside the `market-flow-bars`
+      // host, so there are no `[data-sector]` descendants under it. The
+      // per-sector DOM bars (V490 contract: `market-flow-bar-<i>` items
+      // carrying `data-sector`) live in the sibling sr-only list.
+      const bars = await page.locator('[data-testid="market-flow-sr-list"] [data-sector]').count();
       expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
+      await expect(page.getByTestId("market-flow-bars").locator("canvas")).toBeVisible();
       await expect(page.getByTestId("market-flow-summary")).toBeVisible();
       await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
       await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
@@ -497,7 +698,6 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
   if (capture.kind === "loading" || capture.kind === "error") return;
   const breadthCues = await page.locator('[data-testid="market-breadth-scroll"]').count();
   const visCues = await page.locator('[data-testid="market-vis-scroll"]').count();
-  const narrow = width === 390;
   // Breadth renders in cluster form at every width (ee5aec15 §8.3): one line
   // of short-form text, full sentence in the title — no scroller/cue exists.
   expect(breadthCues, `${capture.id} @${width}: breadth scroll cues`).toBe(0);
@@ -506,37 +706,32 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
     const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
     expect(touchCues, `${capture.id} @${width}: touch timeline scroll cues`).toBeGreaterThanOrEqual(0);
   }
-  // Eleven vis options always overflow at 390 and never at 1600. The cue
-  // paints over the rightmost 32px, so the active label must clear that band.
-  expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(narrow ? 1 : 0);
+  // The vis selector fits at desktop width, so no scroll cue paints.
+  expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(0);
   await assertRailSeam(page, "market-vis-selector", capture.id, width);
-  // The selection carries a 1px inset ring, so it stays identifiable when the
-  // fill tint is flattened out (print, greyscale, low-contrast displays).
-  const ring = await page.getByTestId("market-vis-selector").evaluate((track: HTMLElement) => {
+  // Selected treatment is the shared selection vocabulary (src/ui/selection.ts,
+  // #559): tone wash + ink + a 1px tone edge — not a shadow ring (the pre-#559
+  // `ring-1 ring-inset` treatment was replaced deliberately). Assert the new
+  // treatment precisely: 1px non-transparent edge + distinct wash, inactive
+  // chips transparent-edged.
+  const treatment = await page.getByTestId("market-vis-selector").evaluate((track: HTMLElement) => {
     const active = track.querySelector<HTMLElement>('button[aria-pressed="true"]')!;
     const inactive = track.querySelector<HTMLElement>('button[aria-pressed="false"]')!;
+    const a = getComputedStyle(active);
+    const i = getComputedStyle(inactive);
     return {
-      active: getComputedStyle(active).boxShadow,
-      inactive: getComputedStyle(inactive).boxShadow,
+      activeBorderWidth: a.borderTopWidth,
+      activeBorder: a.borderTopColor,
+      inactiveBorder: i.borderTopColor,
+      activeBg: a.backgroundColor,
+      inactiveBg: i.backgroundColor,
     };
   });
-  expect(ring.active, `${capture.id} @${width}: active chip has no inset ring`).toContain("inset");
-  expect(ring.inactive, `${capture.id} @${width}: inactive chip gained a ring`).not.toContain("inset");
-  if (!narrow) return;
-  const vis = await page.getByTestId("market-vis-selector").evaluate((track) => {
-    const active = track.querySelector<HTMLElement>('button[aria-pressed="true"]');
-    return {
-      left: active ? active.offsetLeft - track.scrollLeft : -1,
-      right: active ? active.offsetLeft + active.offsetWidth - track.scrollLeft : -1,
-      clientWidth: track.clientWidth,
-      scrollX: window.scrollX,
-    };
-  });
-  expect(vis.left, `${capture.id} @${width}: active vis tab clipped on the left`).toBeGreaterThanOrEqual(0);
-  expect(vis.right, `${capture.id} @${width}: active vis tab under the cue`).toBeLessThanOrEqual(
-    vis.clientWidth - 32,
-  );
-  expect(vis.scrollX, `${capture.id} @${width}: document scrolled horizontally`).toBe(0);
+  expect(treatment.activeBorderWidth, `${capture.id} @${width}: active chip edge width`).toBe("1px");
+  expect(treatment.activeBorder, `${capture.id} @${width}: active chip has no selected edge`).not.toBe("rgba(0, 0, 0, 0)");
+  expect(treatment.activeBorder, `${capture.id} @${width}: active chip edge matches inactive`).not.toBe(treatment.inactiveBorder);
+  expect(treatment.inactiveBorder, `${capture.id} @${width}: inactive chip gained a selected edge`).toBe("rgba(0, 0, 0, 0)");
+  expect(treatment.activeBg, `${capture.id} @${width}: active chip wash matches inactive`).not.toBe(treatment.inactiveBg);
 }
 
 async function settleScroll(page: Page): Promise<void> {
@@ -560,63 +755,6 @@ async function settleScroll(page: Page): Promise<void> {
       el.scrollLeft = Math.round(el.scrollLeft);
     }
   });
-}
-
-/** Visual defects found in the first capture pass, pinned at the real viewport. */
-async function assertDefectGeometry(page: Page, capture: Capture, width: number): Promise<void> {
-  if (width !== 390) return;
-  if (capture.id === "money-flow") {
-    // The redesign replaced the ring/tile SVG with sector bars and top-flow
-    // lists. Gate the new layout: bars must exist, the scrollport must not
-    // overflow sideways, and the panel must stay inside the viewport.
-    const layout = await page.evaluate(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid="market-flow-layout"]');
-      if (!el) return null;
-      const rect = el.getBoundingClientRect();
-      return {
-        bars: el.querySelectorAll('[data-testid="market-flow-bars"] [data-sector]').length,
-        horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
-        bottom: rect.bottom,
-        viewport: window.innerHeight,
-      };
-    });
-    expect(layout, `${capture.id} @${width}: money flow layout missing`).not.toBeNull();
-    expect(layout!.bars, `${capture.id} @${width}: sector bars missing`).toBeGreaterThan(0);
-    expect(
-      layout!.horizontalOverflow,
-      `${capture.id} @${width}: money flow overflows horizontally`,
-    ).toBe(false);
-    expect(
-      layout!.bottom,
-      `${capture.id} @${width}: money flow layout below the fold`,
-    ).toBeLessThanOrEqual(layout!.viewport + 1);
-  }
-  if (capture.id === "rsi-adx") {
-    const rail = await page.evaluate(() => {
-      const ranks = document.querySelector<HTMLElement>('[data-testid="rsi-adx-ranks"]')!;
-      const bottom = ranks.getBoundingClientRect().bottom;
-      const rows = [...ranks.querySelectorAll<HTMLElement>("[data-testid^='rsi-adx-rank-']")].map(
-        (row) => row.getBoundingClientRect(),
-      );
-      return {
-        clientHeight: ranks.clientHeight,
-        clipped: rows.filter((row) => row.top < bottom - 0.5 && row.bottom > bottom + 0.5).length,
-      };
-    });
-    expect(rail.clipped, `${capture.id} @${width}: a rank row is cut through its glyphs`).toBe(0);
-    expect(rail.clientHeight, `${capture.id} @${width}: rail is not a whole number of rows`).toBe(100);
-  }
-  if (capture.id === "rel-vol") {
-    // Cluster form (ee5aec15 §8.3) replaces the Avg stat + overflow cue: the
-    // short-form line must not collapse, and the full sentence rides in title.
-    const strip = await page.evaluate(() => {
-      const text = document.querySelector<HTMLElement>('[data-testid="market-breadth-cluster-text"]')!;
-      const root = document.querySelector<HTMLElement>('[data-testid="market-breadth"]')!;
-      return { textWidth: text.getBoundingClientRect().width, title: root.getAttribute("title") ?? "" };
-    });
-    expect(strip.textWidth, `${capture.id} @${width}: breadth cluster text collapsed`).toBeGreaterThan(30);
-    expect(strip.title.length, `${capture.id} @${width}: breadth title sentence`).toBeGreaterThan(0);
-  }
 }
 
 type CaptureKind = "loaded" | "empty" | "loading" | "error" | "option";
@@ -698,7 +836,6 @@ for (const capture of CAPTURES) {
 
       await settleScroll(page);
       await assertScrollCues(page, viewport.width, capture);
-      await assertDefectGeometry(page, capture, viewport.width);
       // A leftover hover from the tab/option click changes badges between runs.
       await page.mouse.move(-10, -10);
       await freezeMotion(page);

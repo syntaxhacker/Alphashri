@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import * as palette from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
+import { compositeOver, contrastRatio } from "@/utils/contrast";
 
 type ChartProps = {
   option: Record<string, any>;
@@ -257,8 +258,85 @@ describe("payoffHeatmapOption — robust fixed colour domain", () => {
     const colors: string[] = opt.visualMap.inRange.color;
     expect(colors).toHaveLength(5);
     for (const color of colors) expect(color).toMatch(/^rgba\(/);
-    expect(colors[0]).toBe(palette.alpha(palette.NEGATIVE, 0.92));
-    expect(colors[4]).toBe(palette.alpha(palette.POSITIVE, 0.92));
+    expect(colors[0]).toBe(palette.alpha(palette.NEGATIVE, 0.55));
+    expect(colors[4]).toBe(palette.alpha(palette.POSITIVE, 0.55));
+  });
+
+  test("cell ink follows the mapped fill: light ink everywhere on the 0.55-capped ramp", () => {
+    const opt = option();
+    const data = opt.series[0].data as Array<{ pnl: number; label: { color: string } }>;
+    const inkFor = (pnl: number) => data.find((d) => d.pnl === pnl)?.label.color;
+    // The ramp caps at 0.55 (workspace PayoffPanel precedent): even the most
+    // saturated POSITIVE/NEGATIVE fill composited over SURFACE keeps the
+    // light ink at >= 5.7:1, so pickTextColor wins TEXT at every intensity —
+    // no crossover band where neither ink reaches 4.5:1 (the old 0.92 ramp
+    // dipped to ~4.14:1 near max intensity).
+    expect(inkFor(15)).toBe(palette.TEXT);
+    expect(inkFor(0)).toBe(palette.TEXT);
+    expect(inkFor(1200)).toBe(palette.TEXT);
+    expect(inkFor(-485)).toBe(palette.TEXT);
+  });
+
+  test("per-cell static ink clears 4.5:1 at every intensity, both signs (W3-A sweep)", () => {
+    // One cell per integer P&L across the ±100 domain: normalised intensity
+    // 0..1 in 0.01 steps on both ramps, incl. the 0.79-0.93 crossover band
+    // where the uncapped 0.92 ramp failed (~4.14:1 over SURFACE).
+    const pnls = Array.from({ length: 201 }, (_, i) => i - 100);
+    const sweepMatrix: PayoffMatrixShape = {
+      strikes: [24200],
+      expiries: pnls.map((_, i) => `E${i}`),
+      cells: [pnls.map((pnl) => cell(pnl, 1))],
+      spotRowIndex: 0,
+    };
+    const opt = buildPayoffOption({
+      matrix: sweepMatrix,
+      legs: [],
+      spot: 24200,
+      domain: { min: -100, max: 100 },
+    }) as Record<string, any>;
+    // Fill reconstruction reads the builder's own visualMap stops (rgba
+    // strings), interpolates them like ECharts/labelInk do, and composites
+    // over SURFACE — the panel token the transparent chart sits on
+    // (ReplayPanel bg-fin-surface).
+    const stops = (opt.visualMap.inRange.color as string[]).map((raw) => {
+      const match = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(raw);
+      expect(match, raw).not.toBeNull();
+      return { r: Number(match![1]), g: Number(match![2]), b: Number(match![3]), a: Number(match![4]) };
+    });
+    expect(stops).toHaveLength(5);
+    expect(stops[0]!.a).toBe(0.55);
+    expect(stops[4]!.a).toBe(0.55);
+    const stopAts = [0, 0.25, 0.5, 0.75, 1];
+    const fillAt = (pnl: number): string => {
+      const at = (pnl + 100) / 200;
+      let seg = stopAts.length - 2;
+      for (let i = 0; i < stopAts.length - 1; i += 1) {
+        if (at >= stopAts[i] && at <= stopAts[i + 1]) { seg = i; break; }
+      }
+      const lo = stops[seg]!;
+      const hi = stops[seg + 1]!;
+      const t = (at - stopAts[seg]!) / (stopAts[seg + 1]! - stopAts[seg]!);
+      const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
+      const tone = `#${[mix(lo.r, hi.r), mix(lo.g, hi.g), mix(lo.b, hi.b)]
+        .map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+      return compositeOver(tone, palette.SURFACE, lo.a + (hi.a - lo.a) * t);
+    };
+    const data = opt.series[0].data as Array<{ pnl: number; label: { color: unknown } }>;
+    expect(data).toHaveLength(201);
+    for (const datum of data) {
+      // Static per-cell string, never a callback: ECharts series-label colour
+      // is string-only (a function is copied into the canvas fill verbatim).
+      expect(typeof datum.label.color).toBe("string");
+      const fill = fillAt(datum.pnl);
+      const ratio = contrastRatio(datum.label.color as string, fill);
+      expect(ratio, `pnl ${datum.pnl} ink ${datum.label.color} on ${fill} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Endpoints: the light ink the high-intensity cells carry clears the
+    // two extreme visualMap fills composited over SURFACE.
+    for (const [tone, stop] of [[palette.NEGATIVE, stops[0]!], [palette.POSITIVE, stops[4]!]] as const) {
+      const ratio = contrastRatio(palette.TEXT, compositeOver(tone, palette.SURFACE, stop.a));
+      expect(ratio, `${tone}@${stop.a} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 

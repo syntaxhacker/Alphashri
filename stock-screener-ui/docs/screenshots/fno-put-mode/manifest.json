@@ -1,15 +1,15 @@
 {
   "feature": "fno-put-mode",
   "route": "/screener/fno",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "fno-calls-1600.png": "3d35d264553ef372bf20af064900adaf0e48110970c20c70d2404c9d8bb52687",
+    "fno-calls-1600.png": "e9e2893e2dec2515c43c028e41dc0dfeb13c7a0fa1d14a58b4ed626ef5144cb4",
     "fno-calls-390.png": "e7557688a45fded663e3ce6d309a760a61862254337aa2971a3c7dfa5d104c48",
-    "fno-puts-1600.png": "600d1b56ada3019a05a95e779c1d0fdd0684e65076b36bb991269c3eedde827f",
+    "fno-puts-1600.png": "1b9ac7d3e4fd7b2600413555c91abadae2081dd5afec0922a99ccb460c2023f3",
     "fno-puts-390-metrics.png": "2901a4b38786bc79d7795cd084e17bf2938efd76b0e9abb32417308a761a9f62",
     "fno-puts-390.png": "12869868283c34e0ffcdca6de270483b82a2b2c92207c11b60b77daf30480ab1"
   },

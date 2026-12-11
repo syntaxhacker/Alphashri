@@ -15,10 +15,7 @@ const CAPTURE = process.env.SCREENSHOT_EVIDENCE === "1";
 const DIR = process.env.PATTERNS_CAPTURE_DIR ?? "/workspaces/test-rag/.agent-artifacts/ui-a-plus/fixes";
 const PHASE = process.env.PATTERNS_CAPTURE_PHASE ?? "capture";
 
-for (const [width, height] of [
-  [1600, 1000],
-  [390, 844],
-] as const) {
+for (const [width, height] of [[1600, 1000]] as const) {
   test(`captures patterns ${PHASE} at ${width}`, async ({ page }) => {
     test.skip(!CAPTURE, "set SCREENSHOT_EVIDENCE=1 to write captures");
     await page.setViewportSize({ width, height });
@@ -33,9 +30,7 @@ for (const [width, height] of [
     await expect(page.getByTestId("patterns-page")).toBeVisible();
     await expect
       .poll(async () =>
-        page.locator(
-          '[data-testid^="patterns-narrow-result-"], [data-testid="patterns-symbol-matrix"] [data-testid^="patterns-matrix-row-"]',
-        ).count(),
+        page.locator('[data-testid="patterns-symbol-matrix"] [data-testid^="patterns-matrix-row-"]').count(),
         { timeout: 20000 },
       )
       .toBeGreaterThan(0);

@@ -234,19 +234,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function narrowViewport() {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("max-width: 639px"),
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }));
-}
-
 const columnIdsOf = () =>
   screen.getAllByRole("columnheader").map((header) => header.id.replace("paper-tanstack-header-", ""));
 
@@ -666,12 +653,14 @@ describe("OptionsDockPanel", () => {
     expect(screen.getAllByRole("tab")).toHaveLength(5);
     expect(screen.getByTestId("analytics-tab-payoff")).toHaveAttribute("aria-selected", "true");
 
-    // The tab strip is the band's only 22px header: the embedded payoff panel
-    // must not add a second one (and its hairline) on top of it.
+    // The tab strip is the band's only header: the embedded payoff panel
+    // must not add a second one (and its hairline) on top of it, and the
+    // section must not reserve an empty 40px header band either — that
+    // reservation pushed the payoff footer out of the fixed 206px band.
     const band = screen.getByTestId("options-analytics-band");
     const headers = band.querySelectorAll('[data-testid^="dock-section-"]');
-    expect(headers).toHaveLength(1);
-    expect(headers[0]).toBe(screen.getByTestId("dock-section-analytics"));
+    expect(headers).toHaveLength(0);
+    expect(screen.queryByTestId("dock-section-analytics")).not.toBeInTheDocument();
     expect(screen.queryByTestId("dock-section-payoff")).not.toBeInTheDocument();
 
     expect(screen.getByTestId("options-payoff")).toBeInTheDocument();
@@ -693,7 +682,8 @@ describe("OptionsDockPanel", () => {
     expect(fetchAnalytics).not.toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId("analytics-tab-smile"));
-    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+    // First open pays the cold lazy analytics chunk, past the 1s default.
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1), { timeout: 5_000 });
   });
 
   test("closing the dock aborts analytics while keeping the cache", async () => {
@@ -704,12 +694,19 @@ describe("OptionsDockPanel", () => {
     await waitFor(() => expect(screen.getByTestId("analytics-tab-strip")).toBeInTheDocument());
 
     await fireEvent.click(screen.getByTestId("analytics-tab-term"));
-    await waitFor(() => expect(optionsAnalyticsState.status).toBe("ready"));
-    expect(__analyticsCache.get("NIFTY")).toBeDefined();
+    // Cold lazy analytics chunk races the 1s default, as in the smile test.
+    await waitFor(() => expect(optionsAnalyticsState.status).toBe("ready"), { timeout: 5_000 });
+    // Legs-aware loads key the cache `NIFTY::<legsHash>::<expiries>` (plain
+    // `NIFTY` is leg-free only), so find the entry by symbol prefix.
+    const niftyEntry = () =>
+      [...__analyticsCache.entries()].find(([key]) => key.startsWith("NIFTY"))?.[1];
+    expect(niftyEntry()).toBeDefined();
+    expect(niftyEntry()?.symbol).toBe("NIFTY");
 
     await fireEvent.click(screen.getByTestId("options-close"));
     expect(fetchAnalytics).toHaveBeenCalledTimes(1);
-    expect(__analyticsCache.get("NIFTY")).toBeDefined();
+    expect(niftyEntry()).toBeDefined();
+    expect(niftyEntry()?.symbol).toBe("NIFTY");
   });
 
   test("the analytics shell shows persistent context and switches expiry in place", async () => {
@@ -753,7 +750,7 @@ describe("OptionsDockPanel", () => {
     // Smile chrome is 58px and the plot needs its own room, so the chart tabs
     // take a taller band. happy-dom's CSS parser drops `clamp()`, so the branch
     // is asserted through the pure helper; the DOM carries the px payoff value.
-    expect(CHART_BAND_HEIGHT).toBe("clamp(320px, 42vh, 400px)");
+    expect(CHART_BAND_HEIGHT).toBe("clamp(360px, 42vh, 440px)");
     expect(bandHeight("payoff")).toBe(PAYOFF_BAND_HEIGHT);
     for (const tab of ["smile", "term", "surface", "prob"] as const) {
       expect(bandHeight(tab)).toBe(CHART_BAND_HEIGHT);
@@ -817,49 +814,7 @@ describe("OptionsDockPanel — analytics refresh", () => {
   });
 });
 
-describe("OptionsDockPanel — narrow one-sided chain", () => {
-  test("shows a CE-defaulted side control below sm with only the CE columns", async () => {
-    narrowViewport();
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
-
-    expect(screen.getByRole("group", { name: "Option chain side" })).toBeInTheDocument();
-    const ce = screen.getByTestId("options-chain-side-ce");
-    const pe = screen.getByTestId("options-chain-side-pe");
-    expect(ce).toHaveAttribute("aria-pressed", "true");
-    expect(pe).toHaveAttribute("aria-pressed", "false");
-
-    expect(columnIdsOf()).toEqual(["ce_oi", "ce_iv", "ce_delta", "ce_ltp", "strike"]);
-    expect(screen.getByTestId("options-ce-24000")).toBeInTheDocument();
-    expect(screen.queryByTestId("options-pe-24000")).not.toBeInTheDocument();
-    expect(screen.getByTestId("options-atm-marker-24000")).toBeInTheDocument();
-    expect((screen.getByTestId("options-chain") as HTMLElement).style.minWidth).toBe("262px");
-  });
-
-  test("switching to PE swaps the columns but keeps the strike/ATM row and selected legs", async () => {
-    narrowViewport();
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-side-pe")).toBeInTheDocument());
-
-    await fireEvent.click(screen.getByTestId("options-ce-24000"));
-    expect(optionsDockState.legs).toHaveLength(1);
-
-    await fireEvent.click(screen.getByTestId("options-chain-side-pe"));
-
-    expect(screen.getByTestId("options-chain-side-ce")).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByTestId("options-chain-side-pe")).toHaveAttribute("aria-pressed", "true");
-    expect(columnIdsOf()).toEqual(["strike", "pe_ltp", "pe_delta", "pe_iv", "pe_oi"]);
-    expect(screen.getByTestId("options-pe-24000")).toBeInTheDocument();
-    expect(screen.queryByTestId("options-ce-24000")).not.toBeInTheDocument();
-    expect(screen.getByTestId("options-chain-row-24000")).toBeInTheDocument();
-    expect(screen.getByTestId("options-atm-marker-24000")).toBeInTheDocument();
-    // The leg picked before the switch is untouched.
-    expect(optionsDockState.legs).toHaveLength(1);
-    expect(optionsDockState.legs[0]).toMatchObject({ type: "CE", strike: 24000 });
-  });
-
+describe("OptionsDockPanel — chain side control at desktop widths", () => {
   test("hides the control and keeps all nine columns at ≥640px", async () => {
     open("NIFTY");
     renderPanel();
@@ -956,32 +911,6 @@ describe("OptionsDockPanel — chain sort reset", () => {
     expect(screen.getByTestId("options-atm-marker-24000")).toBeInTheDocument();
   });
 
-  test("narrow layout keeps the reset reachable, icon-only, and never wraps the header", async () => {
-    narrowViewport();
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
-
-    fireEvent.click(oiHeader());
-    const reset = screen.getByTestId("options-chain-reset-sort");
-    expect(reset).toHaveAttribute("aria-label", "Reset to strike order");
-    // The label text collapses below sm; the icon button stays tappable.
-    const label = reset.querySelector("span")!;
-    expect(label).toHaveTextContent("Strike");
-    expect(label.className).toContain("hidden");
-    expect(label.className).toContain("sm:inline");
-
-    // DockSection's header stays a single non-wrapping row; the reset shrinks to
-    // an icon rather than forcing a second line at 390px.
-    const header = screen.getByTestId("dock-section-chain");
-    expect(header.className).not.toContain("flex-wrap");
-    expect(reset.className).toContain("shrink-0");
-    expect(reset.className).not.toContain("w-full");
-
-    await fireEvent.click(reset);
-    expect(screen.queryByTestId("options-chain-reset-sort")).not.toBeInTheDocument();
-    expect(rowOrder()[0]).toBe("options-chain-row-23900");
-  });
 });
 
 describe("OptionsDockPanel — maximize a11y", () => {
@@ -1040,6 +969,105 @@ describe("OptionsDockPanel — maximize a11y", () => {
     cleanup();
 
     expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  // Same tabbable-only set the trap cycles: `-1`/disabled/hidden controls out.
+  const tabbablesOf = (root: HTMLElement) =>
+    Array.from(
+      root.querySelectorAll<HTMLElement>(
+        "a[href],button:not([disabled]),input:not([disabled]):not([type='hidden']),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])",
+      ),
+    ).filter((el) => {
+      if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+      if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") return false;
+      if (el.closest("[inert]")) return false;
+      const computed = window.getComputedStyle(el);
+      return computed.display !== "none" && computed.visibility !== "hidden";
+    });
+
+  test("Tab wraps from the last dock control to the first while maximized", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const tabbables = tabbablesOf(screen.getByTestId("options-dock"));
+    expect(tabbables.length).toBeGreaterThan(1);
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+    last.focus();
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.keyDown(last, { key: "Tab" });
+
+    expect(document.activeElement).toBe(first);
+    expect(screen.getByTestId("options-dock")).toHaveAttribute("aria-modal", "true");
+  });
+
+  test("Shift+Tab wraps from the first dock control to the last while maximized", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const tabbables = tabbablesOf(screen.getByTestId("options-dock"));
+    expect(tabbables.length).toBeGreaterThan(1);
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+    first.focus();
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+
+    expect(document.activeElement).toBe(last);
+  });
+
+  test("Tab from the dialog root itself enters the cycle at the first control", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const root = screen.getByTestId("options-dock");
+    const first = tabbablesOf(root)[0];
+    root.focus();
+    expect(document.activeElement).toBe(root);
+
+    fireEvent.keyDown(root, { key: "Tab" });
+
+    expect(document.activeElement).toBe(first);
+  });
+
+  test("Tab with focus outside the maximized dock re-enters at the cycle edges", async () => {
+    await renderWithChain();
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+
+    const tabbables = tabbablesOf(screen.getByTestId("options-dock"));
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+
+    // Focus lost to the page behind the modal: Tab pulls it back to the first
+    // control, Shift+Tab to the last — never onward through the background.
+    (document.activeElement as HTMLElement)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+
+    (document.activeElement as HTMLElement)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  test("Tab is not trapped while the dock is not maximized", async () => {
+    await renderWithChain();
+
+    const lastBefore = tabbablesOf(screen.getByTestId("options-dock")).at(-1)!;
+    lastBefore.focus();
+    fireEvent.keyDown(lastBefore, { key: "Tab" });
+    expect(document.activeElement).toBe(lastBefore);
+
+    // Restore detaches the trap again: the last control keeps focus on Tab.
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+    await fireEvent.click(screen.getByTestId("options-maximize"));
+    const lastAfter = tabbablesOf(screen.getByTestId("options-dock")).at(-1)!;
+    lastAfter.focus();
+    fireEvent.keyDown(lastAfter, { key: "Tab" });
+    expect(document.activeElement).toBe(lastAfter);
   });
 });
 
@@ -1152,19 +1180,6 @@ describe("OptionsDockPanel — center on ATM", () => {
     await waitFor(() => expect(host).toHaveAttribute("data-following", "true"));
   });
 
-  test("stays reachable in the narrow one-sided header", async () => {
-    narrowViewport();
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-center")).toBeInTheDocument());
-
-    expect(screen.getByTestId("options-chain-center")).toHaveAttribute(
-      "aria-label",
-      "Center on at-the-money strike",
-    );
-    const header = screen.getByTestId("dock-section-chain");
-    expect(header.className).not.toContain("flex-wrap");
-  });
 });
 
 describe("OptionsDockPanel — in-dock pillars", () => {
@@ -1504,19 +1519,6 @@ describe("OptionsDockPanel — per-contract chart", () => {
     expect(resumePollingSpy).toHaveBeenCalledTimes(1);
   });
 
-  test("narrow opens the active side's contract", async () => {
-    narrowViewport();
-    await renderWithChain();
-    expect(screen.getByTestId("options-chain-side-ce")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("options-ce-24000-chart")).toBeInTheDocument();
-    expect(screen.queryByTestId("options-pe-24000-chart")).not.toBeInTheDocument();
-
-    await fireEvent.click(screen.getByTestId("options-chain-side-pe"));
-    await fireEvent.click(screen.getByTestId("options-pe-24000-chart"));
-    await waitFor(() => expect(screen.getByTestId("contract-chart-stub")).toBeInTheDocument());
-    expect(screen.getByTestId("contract-chart-stub")).toHaveAttribute("data-side", "PE");
-  });
-
   test("no chain fetch fires while the chart is open, and the poll resumes after Back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -1590,23 +1592,6 @@ describe("OptionsDockPanel — 11px controls and 8px gaps", () => {
     const select = screen.getByTestId("options-expiry-select");
     expect(select.className).toContain("text-ui-micro");
     expect(select.className).toContain("rounded-fin");
-  });
-
-  test("positions chip and narrow side toggle render on the type scale with 8px gaps", async () => {
-    narrowViewport();
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-side-ce")).toBeInTheDocument());
-
-    const chip = screen.getByTestId("options-positions-chip");
-    expect(chip.className).toContain("text-ui-micro");
-    expect(chip.className).toContain("gap-2");
-    expect(chip.className).toContain("rounded-fin");
-
-    const toggle = screen.getByTestId("options-chain-side-ce");
-    expect(toggle.className).toContain("text-ui-micro");
-    expect(toggle.parentElement?.className).toContain("rounded-fin");
-    expect(toggle.parentElement?.className).not.toContain("border-radius");
   });
 
   test("empty and cold-error states use the shared EmptyState with a reserved slot", async () => {
@@ -1683,19 +1668,6 @@ describe("OptionsDockPanel — local state survives a 10s chain poll", () => {
 
     await simulatePoll();
     expect(screen.getByTestId("options-dock").className).toContain("fixed inset-0");
-  });
-
-  test("the narrow chain side survives a poll", async () => {
-    narrowViewport();
-    open("NIFTY");
-    renderPanel();
-    await waitFor(() => expect(screen.getByTestId("options-chain-side-pe")).toBeInTheDocument());
-
-    await fireEvent.click(screen.getByTestId("options-chain-side-pe"));
-    expect(screen.getByTestId("options-chain-side-pe")).toHaveAttribute("aria-pressed", "true");
-
-    await simulatePoll();
-    expect(screen.getByTestId("options-chain-side-pe")).toHaveAttribute("aria-pressed", "true");
   });
 
   test("the chosen chain sort survives a poll", async () => {

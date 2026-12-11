@@ -1,32 +1,20 @@
 {
   "feature": "logo-market",
   "route": "/screener?view=vis",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "market-table-1600x1000.png": "ba824ddc75a606faf2825f340813bf0849d1a7852e6249902070e515ff8796de",
+    "market-table-1600x1000.png": "08c6da8f0b51329e4a569bc7c3a93a4194b08a643ff8cfb73613c3d14f978348",
     "market-table-390x844.png": "c5c6d4fef91c63e146272b0e0e42e49c3e43fefdc5c2565acbf04df078f35d90",
-    "movers-1600x1000.png": "f10d3b4fa6a926fa6b98831cce5968b01fdb19d6d9d033a7707d1b79bc36d79c",
-    "movers-390x844.png": "1f757dfa7bc2aa8bd9cf9fcf02901507921fdf1496e28980f70a05791f962257",
-    "range-lab-quadrant-high-1600x1000.png": "ace7ec09750f480fed4dde157b123f9e0ccb3484e1767ce102935fb92063be23",
-    "range-lab-quadrant-high-390x844.png": "c1fb01f440a3bc15411df7b57ff016028f84f75b77f22154b323811a28106d4f",
-    "range-lab-range-high-1600x1000.png": "f456634b04e93f0bd36d34f965120bd52f6de94b894e6781cad34d8bf550d73c",
+    "range-lab-range-high-1600x1000.png": "e65d26407d923fb5e95897db4ba177579df202e4a910558f362a15c88686175e",
     "range-lab-range-high-390x844.png": "342ee26e236dcdf9af684214993b87f4e74a2c08a96be81c9d20b2fd9dfc7156",
-    "rsi-adx-quadrant-1600x1000.png": "6f063df22215f8ee249f330210c8dafe4bb9210e5f7cc1626ba520b493f9d0f7",
+    "rsi-adx-quadrant-1600x1000.png": "48369df05f50096d84493e483506003ef02137e07e5ba74a67e11f35b430cd1f",
     "rsi-adx-quadrant-390x844.png": "fbadf911e33e37a964a65537ef97ec19634f2fcc7445acb95bf4856528a01484"
   },
   "states": [
-    {
-      "id": "movers",
-      "covers": "Movers card rows with local avatars",
-      "files": {
-        "1600": "movers-1600x1000.png",
-        "390": "movers-390x844.png"
-      }
-    },
     {
       "id": "market-table",
       "covers": "Market table symbol column with 16px local avatars",
@@ -41,14 +29,6 @@
       "files": {
         "1600": "range-lab-range-high-1600x1000.png",
         "390": "range-lab-range-high-390x844.png"
-      }
-    },
-    {
-      "id": "range-lab-quadrant-high",
-      "covers": "Range Lab Quadrant/High with top-40 local logo image symbols",
-      "files": {
-        "1600": "range-lab-quadrant-high-1600x1000.png",
-        "390": "range-lab-quadrant-high-390x844.png"
       }
     },
     {

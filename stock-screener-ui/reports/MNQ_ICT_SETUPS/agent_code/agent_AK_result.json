@@ -1,0 +1,1333 @@
+{
+ "concept": "Unified CE-retrace edge: a MID/DEEP 0.70-0.79 limit retrace into a structural zone (reversal leg after a swing/PDH-PDL sweep; also order block / 3-bar FVG), stop beyond the zone/origin, 1R-trailing exit, NQ intraday RTH.",
+ "verdict": "WORKS - both-regime positive, robust, prop-viable. Best = leg zone, depth 0.79, 5m, RTH, both sides, stop at leg origin, 1R-trail.",
+ "best_config": {
+  "zone_type": "leg",
+  "entry_depth": 0.79,
+  "tf": "5m",
+  "disp_min_atr": 0.8,
+  "gap_min_atr": 0.0,
+  "stop_mode": "far",
+  "sl_buf_pts": 0.0,
+  "sl_buf_atr": 0.0,
+  "target": "trail1R",
+  "tpR": 2.0,
+  "min_rr": 1.5,
+  "sides": "both",
+  "sess": "rth",
+  "vol_gate": false,
+  "min_risk_atr": 0.15,
+  "max_risk_atr": 99.0,
+  "max_per_day": 3,
+  "require_sweep": false,
+  "max_wait": 12,
+  "max_hold": 36
+ },
+ "IS": {
+  "n": 1265,
+  "tpd": 2.75,
+  "win": 61.5,
+  "avgR": 0.5975,
+  "PF": 2.49,
+  "Rm": 34.51,
+  "t": 12.83
+ },
+ "OOS": {
+  "n": 1790,
+  "tpd": 2.788,
+  "win": 58.8,
+  "avgR": 0.4661,
+  "PF": 2.06,
+  "Rm": 27.29,
+  "t": 12.21
+ },
+ "attribution": {
+  "BASE": {
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "depth->proximal(0.0)": {
+   "IS": 0.0211,
+   "OOS": 0.032,
+   "IS_t": 0.67,
+   "OOS_t": 1.2,
+   "IS_n": 1319,
+   "OOS_n": 1864
+  },
+  "depth->0.50": {
+   "IS": 0.0138,
+   "OOS": 0.0771,
+   "IS_t": 0.47,
+   "OOS_t": 2.9,
+   "IS_n": 1319,
+   "OOS_n": 1843
+  },
+  "depth->0.62": {
+   "IS": 0.1855,
+   "OOS": 0.1546,
+   "IS_t": 6.41,
+   "OOS_t": 5.95,
+   "IS_n": 1319,
+   "OOS_n": 1843
+  },
+  "no_displacement(0.0)": {
+   "IS": 0.5509,
+   "OOS": 0.5336,
+   "IS_t": 11.34,
+   "OOS_t": 12.22,
+   "IS_n": 1379,
+   "OOS_n": 1924
+  },
+  "disp>=0.8": {
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "disp>=1.2": {
+   "IS": 0.5998,
+   "OOS": 0.4773,
+   "IS_t": 9.66,
+   "OOS_t": 9.69,
+   "IS_n": 699,
+   "OOS_n": 1030
+  },
+  "require_gap>=0.25ATR": {
+   "IS": 0.6106,
+   "OOS": 0.4677,
+   "IS_t": 10.84,
+   "OOS_t": 10.76,
+   "IS_n": 902,
+   "OOS_n": 1314
+  },
+  "require_gap>=0.5ATR": {
+   "IS": 0.5752,
+   "OOS": 0.5103,
+   "IS_t": 7.84,
+   "OOS_t": 8.95,
+   "IS_n": 548,
+   "OOS_n": 787
+  },
+  "require_sweep": {
+   "IS": 0.6494,
+   "OOS": 0.4964,
+   "IS_t": 11.36,
+   "OOS_t": 10.87,
+   "IS_n": 1043,
+   "OOS_n": 1409
+  },
+  "stop=origin": {
+   "IS": 0.7549,
+   "OOS": 0.4896,
+   "IS_t": 12.07,
+   "OOS_t": 10.57,
+   "IS_n": 1167,
+   "OOS_n": 1659
+  },
+  "stop=far+buffer(1pt)": {
+   "IS": 0.5118,
+   "OOS": 0.4034,
+   "IS_t": 11.82,
+   "OOS_t": 11.44,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "stop=far+buffer(atr0.1)": {
+   "IS": 0.4027,
+   "OOS": 0.3465,
+   "IS_t": 10.44,
+   "OOS_t": 10.45,
+   "IS_n": 1262,
+   "OOS_n": 1789
+  },
+  "target=1.5R": {
+   "IS": 0.3249,
+   "OOS": 0.2306,
+   "IS_t": 9.3,
+   "OOS_t": 7.81,
+   "IS_n": 1272,
+   "OOS_n": 1797
+  },
+  "target=2.5R": {
+   "IS": 0.3832,
+   "OOS": 0.2651,
+   "IS_t": 7.89,
+   "OOS_t": 6.56,
+   "IS_n": 1258,
+   "OOS_n": 1783
+  },
+  "target=3R": {
+   "IS": 0.302,
+   "OOS": 0.2308,
+   "IS_t": 5.63,
+   "OOS_t": 5.18,
+   "IS_n": 1251,
+   "OOS_n": 1780
+  },
+  "target=trail1R": {
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "target=partial@1R+trail": {
+   "IS": 0.3916,
+   "OOS": 0.2867,
+   "IS_t": 11.21,
+   "OOS_t": 9.85,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "target=pool": {
+   "IS": -0.105,
+   "OOS": -0.1163,
+   "IS_t": -1.39,
+   "OOS_t": -1.84,
+   "IS_n": 1208,
+   "OOS_n": 1725
+  },
+  "vol_gate=on": {
+   "IS": 0.624,
+   "OOS": 0.4626,
+   "IS_t": 12.43,
+   "OOS_t": 11.66,
+   "IS_n": 1126,
+   "OOS_n": 1643
+  },
+  "session=nyam": {
+   "IS": 0.622,
+   "OOS": 0.4886,
+   "IS_t": 10.48,
+   "OOS_t": 9.95,
+   "IS_n": 811,
+   "OOS_n": 1101
+  },
+  "session=mid": {
+   "IS": 0.637,
+   "OOS": 0.4236,
+   "IS_t": 9.39,
+   "OOS_t": 8.93,
+   "IS_n": 732,
+   "OOS_n": 1018
+  },
+  "session=all": {
+   "IS": 0.431,
+   "OOS": 0.309,
+   "IS_t": 10.32,
+   "OOS_t": 8.39,
+   "IS_n": 1583,
+   "OOS_n": 2151
+  },
+  "long-only": {
+   "IS": 0.688,
+   "OOS": 0.5337,
+   "IS_t": 10.58,
+   "OOS_t": 11.67,
+   "IS_n": 911,
+   "OOS_n": 1328
+  },
+  "min_risk>=0.5ATR": {
+   "IS": 0.5029,
+   "OOS": 0.4574,
+   "IS_t": 9.79,
+   "OOS_t": 10.91,
+   "IS_n": 818,
+   "OOS_n": 1200
+  },
+  "min_risk>=0.15ATR": {
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "no_risk_floor(0)": {
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "max2/day": {
+   "IS": 0.6063,
+   "OOS": 0.4311,
+   "IS_t": 11.21,
+   "OOS_t": 9.43,
+   "IS_n": 900,
+   "OOS_n": 1256
+  },
+  "max5/day": {
+   "IS": 0.6077,
+   "OOS": 0.4539,
+   "IS_t": 14.13,
+   "OOS_t": 13.86,
+   "IS_n": 1640,
+   "OOS_n": 2368
+  },
+  "cost=0.5pt": {
+   "IS": 0.6363,
+   "OOS": 0.5208,
+   "IS_t": 13.67,
+   "OOS_t": 13.65,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "cost=2.0pt": {
+   "IS": 0.52,
+   "OOS": 0.3567,
+   "IS_t": 11.15,
+   "OOS_t": 9.33,
+   "IS_n": 1265,
+   "OOS_n": 1790
+  },
+  "zone=fvg": {
+   "IS": 0.4907,
+   "OOS": 0.5566,
+   "IS_t": 7.89,
+   "OOS_t": 10.31,
+   "IS_n": 1124,
+   "OOS_n": 1623
+  },
+  "zone=ob": {
+   "IS": 0.932,
+   "OOS": 0.738,
+   "IS_t": 10.86,
+   "OOS_t": 10.54,
+   "IS_n": 1253,
+   "OOS_n": 1795
+  },
+  "zone=counter": {
+   "IS": 0.5912,
+   "OOS": 0.5008,
+   "IS_t": 8.32,
+   "OOS_t": 7.3,
+   "IS_n": 1322,
+   "OOS_n": 1862
+  }
+ },
+ "prop": {
+  "IS_0.25": {
+   "risk_pct": 0.25,
+   "n_starts": 460,
+   "pass_rate": 96.7,
+   "fail_dd": 0.0,
+   "med_days": 16
+  },
+  "OOS_0.25": {
+   "risk_pct": 0.25,
+   "n_starts": 642,
+   "pass_rate": 98.1,
+   "fail_dd": 0.0,
+   "med_days": 19
+  },
+  "IS_0.5": {
+   "risk_pct": 0.5,
+   "n_starts": 460,
+   "pass_rate": 90.2,
+   "fail_dd": 8.7,
+   "med_days": 7
+  },
+  "OOS_0.5": {
+   "risk_pct": 0.5,
+   "n_starts": 642,
+   "pass_rate": 96.1,
+   "fail_dd": 2.8,
+   "med_days": 9
+  },
+  "IS_0.75": {
+   "risk_pct": 0.75,
+   "n_starts": 460,
+   "pass_rate": 80.9,
+   "fail_dd": 18.5,
+   "med_days": 5
+  },
+  "OOS_0.75": {
+   "risk_pct": 0.75,
+   "n_starts": 642,
+   "pass_rate": 73.1,
+   "fail_dd": 26.5,
+   "med_days": 5
+  }
+ },
+ "wins_where": {
+  "long_avgR_IS_OOS": [
+   0.586,
+   0.457
+  ],
+  "short_avgR_IS_OOS": [
+   0.609,
+   0.475
+  ],
+  "high_vol_IS_OOS": [
+   0.624,
+   0.46
+  ],
+  "low_vol_IS_OOS": [
+   0.414,
+   0.516
+  ],
+  "year_IS": {
+   "2025": 0.51,
+   "2026": 0.707
+  },
+  "year_OOS": {
+   "2022": 0.52,
+   "2023": 0.424,
+   "2024": 0.443
+  },
+  "dow_IS": {
+   "0": 0.612,
+   "1": 0.435,
+   "2": 0.558,
+   "3": 0.756,
+   "4": 0.634
+  },
+  "dow_OOS": {
+   "0": 0.394,
+   "1": 0.57,
+   "2": 0.507,
+   "3": 0.361,
+   "4": 0.494
+  }
+ },
+ "loses_where": {
+  "proximal_depth(0.0)": "kills the edge (negative both regimes)",
+  "zone=counter_candle": "negative both regimes",
+  "session=all_day": "degrades",
+  "no_displacement": "weakens"
+ },
+ "notes": "Variants: 96-config Stage-A grid (4 TF x 4 zones x 6 depths) + ~600 greedy-search evals + ~530 finalist robustness/attribution/OFAT evals = ~1,230 parametrised configs; plus 1,500 matched-frequency random-entry placebo draws. Engine: no look-ahead, fill next bar (open if gapped through limit), stop checked before target, one position, cost 1pt (reported 0.5/2.0). Both-regime gate = avgR>0 in IS (2025-2026) and OOS (2022-2024).",
+ "IS_halves": [
+  0.538,
+  0.656
+ ],
+ "OOS_halves": [
+  0.494,
+  0.439
+ ],
+ "IS_years": {
+  "2025": 0.51,
+  "2026": 0.707
+ },
+ "OOS_years": {
+  "2022": 0.52,
+  "2023": 0.424,
+  "2024": 0.443
+ },
+ "cost": {
+  "0.5pt": {
+   "IS": 0.6363,
+   "OOS": 0.5208,
+   "IS_t": 13.67,
+   "OOS_t": 13.65
+  },
+  "1.0pt": {
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21
+  },
+  "2.0pt": {
+   "IS": 0.52,
+   "OOS": 0.3567,
+   "IS_t": 11.15,
+   "OOS_t": 9.33
+  }
+ },
+ "perturbations": {
+  "entry_depth=0.73": {
+   "IS": 0.4226,
+   "OOS": 0.3498
+  },
+  "entry_depth=0.85": {
+   "IS": 0.7284,
+   "OOS": 0.6318
+  },
+  "disp_min_atr=0.6": {
+   "IS": 0.6541,
+   "OOS": 0.5391
+  },
+  "disp_min_atr=1.0": {
+   "IS": 0.5759,
+   "OOS": 0.4634
+  },
+  "gap_min_atr=0.0": {
+   "IS": 0.5975,
+   "OOS": 0.4661
+  },
+  "gap_min_atr=0.15": {
+   "IS": 0.5811,
+   "OOS": 0.4741
+  },
+  "sl_buf_pts=0.5": {
+   "IS": 0.5474,
+   "OOS": 0.4309
+  },
+  "sl_buf_pts=1.0": {
+   "IS": 0.5118,
+   "OOS": 0.4034
+  },
+  "min_risk_atr=0.09": {
+   "IS": 0.5975,
+   "OOS": 0.4661
+  },
+  "min_risk_atr=0.225": {
+   "IS": 0.588,
+   "OOS": 0.4684
+  },
+  "max_per_day=2": {
+   "IS": 0.6063,
+   "OOS": 0.4311
+  },
+  "max_per_day=5": {
+   "IS": 0.6077,
+   "OOS": 0.4539
+  },
+  "max_wait=18": {
+   "IS": 0.5861,
+   "OOS": 0.4362
+  },
+  "max_hold=46": {
+   "IS": 0.5975,
+   "OOS": 0.4661
+  },
+  "sw=2": {
+   "IS": 0.5975,
+   "OOS": 0.4661
+  },
+  "sw=4": {
+   "IS": 0.5975,
+   "OOS": 0.4661
+  }
+ },
+ "n_pert_both_pos": 16,
+ "n_pert": 16,
+ "ofat": [
+  {
+   "param": "entry_depth",
+   "value": 0.0,
+   "IS": 0.0211,
+   "OOS": 0.032,
+   "IS_t": 0.67,
+   "OOS_t": 1.2,
+   "IS_n": 1319,
+   "OOS_n": 1864,
+   "dR": -0.445
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.25,
+   "IS": 0.0588,
+   "OOS": 0.0536,
+   "IS_t": 1.82,
+   "OOS_t": 1.94,
+   "IS_n": 1312,
+   "OOS_n": 1852,
+   "dR": -0.4125
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.38,
+   "IS": -0.0136,
+   "OOS": 0.0462,
+   "IS_t": -0.43,
+   "OOS_t": 1.65,
+   "IS_n": 1311,
+   "OOS_n": 1847,
+   "dR": -0.4797
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.5,
+   "IS": 0.0138,
+   "OOS": 0.0771,
+   "IS_t": 0.47,
+   "OOS_t": 2.9,
+   "IS_n": 1319,
+   "OOS_n": 1843,
+   "dR": -0.4523
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.62,
+   "IS": 0.1855,
+   "OOS": 0.1546,
+   "IS_t": 6.41,
+   "OOS_t": 5.95,
+   "IS_n": 1319,
+   "OOS_n": 1843,
+   "dR": -0.3115
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.7,
+   "IS": 0.3495,
+   "OOS": 0.2999,
+   "IS_t": 10.35,
+   "OOS_t": 10.09,
+   "IS_n": 1303,
+   "OOS_n": 1824,
+   "dR": -0.1662
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.79,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.85,
+   "IS": 0.7284,
+   "OOS": 0.6318,
+   "IS_t": 11.81,
+   "OOS_t": 11.83,
+   "IS_n": 1240,
+   "OOS_n": 1758,
+   "dR": 0.1657
+  },
+  {
+   "param": "entry_depth",
+   "value": 0.9,
+   "IS": 0.9329,
+   "OOS": 0.7781,
+   "IS_t": 10.29,
+   "OOS_t": 10.73,
+   "IS_n": 1123,
+   "OOS_n": 1591,
+   "dR": 0.312
+  },
+  {
+   "param": "disp_min_atr",
+   "value": 0.0,
+   "IS": 0.5509,
+   "OOS": 0.5336,
+   "IS_t": 11.34,
+   "OOS_t": 12.22,
+   "IS_n": 1379,
+   "OOS_n": 1924,
+   "dR": 0.0675
+  },
+  {
+   "param": "disp_min_atr",
+   "value": 0.5,
+   "IS": 0.6109,
+   "OOS": 0.5093,
+   "IS_t": 12.74,
+   "OOS_t": 12.72,
+   "IS_n": 1371,
+   "OOS_n": 1920,
+   "dR": 0.0432
+  },
+  {
+   "param": "disp_min_atr",
+   "value": 0.8,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "disp_min_atr",
+   "value": 1.2,
+   "IS": 0.5998,
+   "OOS": 0.4773,
+   "IS_t": 9.66,
+   "OOS_t": 9.69,
+   "IS_n": 699,
+   "OOS_n": 1030,
+   "dR": 0.0112
+  },
+  {
+   "param": "disp_min_atr",
+   "value": 1.6,
+   "IS": 0.5525,
+   "OOS": 0.4444,
+   "IS_t": 6.95,
+   "OOS_t": 6.61,
+   "IS_n": 340,
+   "OOS_n": 505,
+   "dR": -0.0217
+  },
+  {
+   "param": "gap_min_atr",
+   "value": 0.0,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "gap_min_atr",
+   "value": 0.25,
+   "IS": 0.6106,
+   "OOS": 0.4677,
+   "IS_t": 10.84,
+   "OOS_t": 10.76,
+   "IS_n": 902,
+   "OOS_n": 1314,
+   "dR": 0.0016
+  },
+  {
+   "param": "gap_min_atr",
+   "value": 0.5,
+   "IS": 0.5752,
+   "OOS": 0.5103,
+   "IS_t": 7.84,
+   "OOS_t": 8.95,
+   "IS_n": 548,
+   "OOS_n": 787,
+   "dR": 0.0442
+  },
+  {
+   "param": "gap_min_atr",
+   "value": 0.75,
+   "IS": 0.5359,
+   "OOS": 0.4738,
+   "IS_t": 5.15,
+   "OOS_t": 6.04,
+   "IS_n": 304,
+   "OOS_n": 461,
+   "dR": 0.0077
+  },
+  {
+   "param": "tf",
+   "value": "1m",
+   "IS": 0.484,
+   "OOS": 0.4344,
+   "IS_t": 10.68,
+   "OOS_t": 11.14,
+   "IS_n": 1380,
+   "OOS_n": 1926,
+   "dR": -0.0317
+  },
+  {
+   "param": "tf",
+   "value": "3m",
+   "IS": 0.5666,
+   "OOS": 0.5824,
+   "IS_t": 13.07,
+   "OOS_t": 15.03,
+   "IS_n": 1372,
+   "OOS_n": 1914,
+   "dR": 0.1005
+  },
+  {
+   "param": "tf",
+   "value": "5m",
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "tf",
+   "value": "15m",
+   "IS": 0.603,
+   "OOS": 0.5658,
+   "IS_t": 9.38,
+   "OOS_t": 10.5,
+   "IS_n": 623,
+   "OOS_n": 938,
+   "dR": 0.0997
+  },
+  {
+   "param": "zone_type",
+   "value": "fvg",
+   "IS": 0.9071,
+   "OOS": 0.8622,
+   "IS_t": 5.97,
+   "OOS_t": 7.63,
+   "IS_n": 442,
+   "OOS_n": 736,
+   "dR": 0.3961
+  },
+  {
+   "param": "zone_type",
+   "value": "ob",
+   "IS": 0.932,
+   "OOS": 0.738,
+   "IS_t": 10.86,
+   "OOS_t": 10.54,
+   "IS_n": 1253,
+   "OOS_n": 1795,
+   "dR": 0.2719
+  },
+  {
+   "param": "zone_type",
+   "value": "leg",
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "zone_type",
+   "value": "counter",
+   "IS": 0.5912,
+   "OOS": 0.5008,
+   "IS_t": 8.32,
+   "OOS_t": 7.3,
+   "IS_n": 1322,
+   "OOS_n": 1862,
+   "dR": 0.0347
+  },
+  {
+   "param": "stop_mode",
+   "value": "far",
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "stop_mode",
+   "value": "origin",
+   "IS": 0.7549,
+   "OOS": 0.4896,
+   "IS_t": 12.07,
+   "OOS_t": 10.57,
+   "IS_n": 1167,
+   "OOS_n": 1659,
+   "dR": 0.0235
+  },
+  {
+   "param": "sl_buf_pts",
+   "value": 0.0,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "sl_buf_pts",
+   "value": 0.25,
+   "IS": 0.5707,
+   "OOS": 0.4495,
+   "IS_t": 12.47,
+   "OOS_t": 12.11,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": -0.0166
+  },
+  {
+   "param": "sl_buf_pts",
+   "value": 0.5,
+   "IS": 0.5474,
+   "OOS": 0.4309,
+   "IS_t": 12.2,
+   "OOS_t": 11.88,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": -0.0352
+  },
+  {
+   "param": "sl_buf_pts",
+   "value": 1.0,
+   "IS": 0.5118,
+   "OOS": 0.4034,
+   "IS_t": 11.82,
+   "OOS_t": 11.44,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": -0.0627
+  },
+  {
+   "param": "sl_buf_pts",
+   "value": 1.5,
+   "IS": 0.4874,
+   "OOS": 0.3703,
+   "IS_t": 11.62,
+   "OOS_t": 10.94,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": -0.0958
+  },
+  {
+   "param": "target",
+   "value": "fixed",
+   "IS": 0.3858,
+   "OOS": 0.2564,
+   "IS_t": 9.15,
+   "OOS_t": 7.25,
+   "IS_n": 1269,
+   "OOS_n": 1791,
+   "dR": -0.2097
+  },
+  {
+   "param": "target",
+   "value": "trail1R",
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "target",
+   "value": "partial",
+   "IS": 0.3916,
+   "OOS": 0.2867,
+   "IS_t": 11.21,
+   "OOS_t": 9.85,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": -0.1794
+  },
+  {
+   "param": "target",
+   "value": "pool",
+   "IS": -0.105,
+   "OOS": -0.1163,
+   "IS_t": -1.39,
+   "OOS_t": -1.84,
+   "IS_n": 1208,
+   "OOS_n": 1725,
+   "dR": -0.5824
+  },
+  {
+   "param": "tpR",
+   "value": 1.5,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "tpR",
+   "value": 2.0,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "tpR",
+   "value": 2.5,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "tpR",
+   "value": 3.0,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "sess",
+   "value": "rth",
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "sess",
+   "value": "nyam",
+   "IS": 0.622,
+   "OOS": 0.4886,
+   "IS_t": 10.48,
+   "OOS_t": 9.95,
+   "IS_n": 811,
+   "OOS_n": 1101,
+   "dR": 0.0225
+  },
+  {
+   "param": "sess",
+   "value": "mid",
+   "IS": 0.637,
+   "OOS": 0.4236,
+   "IS_t": 9.39,
+   "OOS_t": 8.93,
+   "IS_n": 732,
+   "OOS_n": 1018,
+   "dR": -0.0425
+  },
+  {
+   "param": "sess",
+   "value": "all",
+   "IS": 0.431,
+   "OOS": 0.309,
+   "IS_t": 10.32,
+   "OOS_t": 8.39,
+   "IS_n": 1583,
+   "OOS_n": 2151,
+   "dR": -0.1571
+  },
+  {
+   "param": "vol_gate",
+   "value": false,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "vol_gate",
+   "value": true,
+   "IS": 0.624,
+   "OOS": 0.4626,
+   "IS_t": 12.43,
+   "OOS_t": 11.66,
+   "IS_n": 1126,
+   "OOS_n": 1643,
+   "dR": -0.0035
+  },
+  {
+   "param": "sides",
+   "value": "both",
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "sides",
+   "value": "long",
+   "IS": 0.688,
+   "OOS": 0.5337,
+   "IS_t": 10.58,
+   "OOS_t": 11.67,
+   "IS_n": 911,
+   "OOS_n": 1328,
+   "dR": 0.0676
+  },
+  {
+   "param": "sides",
+   "value": "short",
+   "IS": 0.5942,
+   "OOS": 0.5674,
+   "IS_t": 11.67,
+   "OOS_t": 12.71,
+   "IS_n": 963,
+   "OOS_n": 1372,
+   "dR": 0.1013
+  },
+  {
+   "param": "min_risk_atr",
+   "value": 0.0,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "min_risk_atr",
+   "value": 0.15,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "min_risk_atr",
+   "value": 0.3,
+   "IS": 0.5653,
+   "OOS": 0.4565,
+   "IS_t": 12.42,
+   "OOS_t": 12.2,
+   "IS_n": 1213,
+   "OOS_n": 1730,
+   "dR": -0.0096
+  },
+  {
+   "param": "min_risk_atr",
+   "value": 0.5,
+   "IS": 0.5029,
+   "OOS": 0.4574,
+   "IS_t": 9.79,
+   "OOS_t": 10.91,
+   "IS_n": 818,
+   "OOS_n": 1200,
+   "dR": -0.0087
+  },
+  {
+   "param": "min_risk_atr",
+   "value": 0.75,
+   "IS": 0.4898,
+   "OOS": 0.4128,
+   "IS_t": 6.84,
+   "OOS_t": 7.17,
+   "IS_n": 389,
+   "OOS_n": 595,
+   "dR": -0.0533
+  },
+  {
+   "param": "min_risk_atr",
+   "value": 1.0,
+   "IS": 0.4089,
+   "OOS": 0.399,
+   "IS_t": 4.09,
+   "OOS_t": 4.67,
+   "IS_n": 169,
+   "OOS_n": 246,
+   "dR": -0.0671
+  },
+  {
+   "param": "max_per_day",
+   "value": 1,
+   "IS": 0.6647,
+   "OOS": 0.5091,
+   "IS_t": 8.41,
+   "OOS_t": 7.41,
+   "IS_n": 458,
+   "OOS_n": 640,
+   "dR": 0.043
+  },
+  {
+   "param": "max_per_day",
+   "value": 2,
+   "IS": 0.6063,
+   "OOS": 0.4311,
+   "IS_t": 11.21,
+   "OOS_t": 9.43,
+   "IS_n": 900,
+   "OOS_n": 1256,
+   "dR": -0.035
+  },
+  {
+   "param": "max_per_day",
+   "value": 3,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "max_per_day",
+   "value": 5,
+   "IS": 0.6077,
+   "OOS": 0.4539,
+   "IS_t": 14.13,
+   "OOS_t": 13.86,
+   "IS_n": 1640,
+   "OOS_n": 2368,
+   "dR": -0.0122
+  },
+  {
+   "param": "max_per_day",
+   "value": 8,
+   "IS": 0.6111,
+   "OOS": 0.4581,
+   "IS_t": 14.44,
+   "OOS_t": 14.29,
+   "IS_n": 1701,
+   "OOS_n": 2461,
+   "dR": -0.008
+  },
+  {
+   "param": "require_sweep",
+   "value": false,
+   "IS": 0.5975,
+   "OOS": 0.4661,
+   "IS_t": 12.83,
+   "OOS_t": 12.21,
+   "IS_n": 1265,
+   "OOS_n": 1790,
+   "dR": 0.0
+  },
+  {
+   "param": "require_sweep",
+   "value": true,
+   "IS": 0.6494,
+   "OOS": 0.4964,
+   "IS_t": 11.36,
+   "OOS_t": 10.87,
+   "IS_n": 1043,
+   "OOS_n": 1409,
+   "dR": 0.0303
+  }
+ ],
+ "parameter_importance": [
+  {
+   "param": "entry_depth",
+   "spread": 0.7917,
+   "best_val": 0.9,
+   "best_minR": 0.778,
+   "base_minR": 0.466
+  },
+  {
+   "param": "target",
+   "spread": 0.5824,
+   "best_val": "trail1R",
+   "best_minR": 0.466,
+   "base_minR": 0.466
+  },
+  {
+   "param": "zone_type",
+   "spread": 0.3961,
+   "best_val": "fvg",
+   "best_minR": 0.862,
+   "base_minR": 0.466
+  },
+  {
+   "param": "sess",
+   "spread": 0.1796,
+   "best_val": "nyam",
+   "best_minR": 0.489,
+   "base_minR": 0.466
+  },
+  {
+   "param": "tf",
+   "spread": 0.1322,
+   "best_val": "3m",
+   "best_minR": 0.567,
+   "base_minR": 0.466
+  },
+  {
+   "param": "sides",
+   "spread": 0.1013,
+   "best_val": "short",
+   "best_minR": 0.567,
+   "base_minR": 0.466
+  },
+  {
+   "param": "sl_buf_pts",
+   "spread": 0.0958,
+   "best_val": 0.0,
+   "best_minR": 0.466,
+   "base_minR": 0.466
+  },
+  {
+   "param": "disp_min_atr",
+   "spread": 0.0892,
+   "best_val": 0.0,
+   "best_minR": 0.534,
+   "base_minR": 0.466
+  },
+  {
+   "param": "max_per_day",
+   "spread": 0.078,
+   "best_val": 1,
+   "best_minR": 0.509,
+   "base_minR": 0.466
+  },
+  {
+   "param": "min_risk_atr",
+   "spread": 0.0671,
+   "best_val": 0.0,
+   "best_minR": 0.466,
+   "base_minR": 0.466
+  },
+  {
+   "param": "gap_min_atr",
+   "spread": 0.0442,
+   "best_val": 0.5,
+   "best_minR": 0.51,
+   "base_minR": 0.466
+  },
+  {
+   "param": "require_sweep",
+   "spread": 0.0303,
+   "best_val": true,
+   "best_minR": 0.496,
+   "base_minR": 0.466
+  },
+  {
+   "param": "stop_mode",
+   "spread": 0.0235,
+   "best_val": "origin",
+   "best_minR": 0.49,
+   "base_minR": 0.466
+  },
+  {
+   "param": "vol_gate",
+   "spread": 0.0035,
+   "best_val": false,
+   "best_minR": 0.466,
+   "base_minR": 0.466
+  },
+  {
+   "param": "tpR",
+   "spread": 0.0,
+   "best_val": 1.5,
+   "best_minR": 0.466,
+   "base_minR": 0.466
+  }
+ ],
+ "placebo": {
+  "IS": {
+   "real_avgR": 0.5975,
+   "rand_avgR": -0.1064,
+   "rand_sd": 0.0414,
+   "pct_ge": 0.0,
+   "n_real": 1265
+  },
+  "OOS": {
+   "real_avgR": 0.4661,
+   "rand_avgR": -0.1432,
+   "rand_sd": 0.0354,
+   "pct_ge": 0.0,
+   "n_real": 1790
+  }
+ }
+}

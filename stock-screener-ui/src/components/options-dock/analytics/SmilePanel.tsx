@@ -6,9 +6,7 @@ import type { AnalyticsIvPoint, OptionsAnalytics } from "@/api/optionsAnalytics"
 import type { DockLeg } from "@/state/optionsDock";
 import { maxPain } from "@/utils/optionsMath";
 import {
-  formatVp,
   ivSignature,
-  riskReversal,
   smilePoints,
   type OptionSide,
 } from "@/utils/optionsAnalyticsMath";
@@ -19,10 +17,11 @@ import {
   atmStrikeOf,
   buildSmileOption,
   findWing,
+  formatVp,
   wingAnnotation,
   wingVerdict,
 } from "./smileChart";
-import type { AnalyticsMetricVM } from "./types";
+import type { AnalyticsMetricVM, AnalyticsTone } from "./types";
 
 function ivPoints(rows: readonly ChainRow[], side: OptionSide): AnalyticsIvPoint[] {
   return rows.map((row) => {
@@ -33,6 +32,7 @@ function ivPoints(rows: readonly ChainRow[], side: OptionSide): AnalyticsIvPoint
       iv: leg.iv,
       delta: leg.delta,
       oi: leg.oi,
+      ltp: leg.ltp,
     };
   });
 }
@@ -43,14 +43,18 @@ const INK_STYLE = {
 } as const;
 
 /**
- * IV smile from the *current* chain frame. No analytics request: the OTM wings,
- * the 25Δ read and max pain all come from the rows already on screen.
+ * IV smile from the *current* chain frame. No analytics request for the
+ * points: OTM quotes come from the rows on screen, while the 25Δ RR,
+ * butterfly and max pain are backend values (RR is delta-interpolated
+ * server-side; a frontend nearest-leg estimate would disagree with it).
  */
 export function SmilePanel(props: {
   rows: ChainRow[];
   spot: number;
   atmIv: number | null;
   legs: DockLeg[];
+  /** Selected-expiry backend 25Δ risk reversal (`metrics.rr25`). */
+  rr25?: number | null;
   /** Front-expiry 25Δ butterfly, when the analytics frame has arrived. */
   bf25?: number | null;
   /** Backend analytics payload — `levels.maxPain` is authoritative when present. */
@@ -64,10 +68,17 @@ export function SmilePanel(props: {
   const ce = createMemo(() => smilePoints(ceRows(), props.spot, "CE"));
   const pe = createMemo(() => smilePoints(peRows(), props.spot, "PE"));
   const all = createMemo(() => [...ceRows(), ...peRows()]);
-  const rr = createMemo(() => riskReversal(all()));
+  // Backend single source: an explicit prop (selected expiry, like bf25) wins;
+  // hosts that pass only the payload fall back to the front expiry's rr25.
+  const rr = createMemo(() =>
+    props.rr25 !== undefined ? props.rr25 : (props.data?.expiries?.[0]?.rr25 ?? null),
+  );
+  // ATM guide derives from the raw chain rows (ATM strike included), not the
+  // OTM-only smile points — backend otm_points excludes ATM from the series.
+  const atmStrike = createMemo(() => atmStrikeOf(all(), props.spot));
   const callWing = createMemo(() => findWing(ce(), "CE"));
   const putWing = createMemo(() => findWing(pe(), "PE"));
-  const annotation = createMemo(() => wingAnnotation(callWing(), putWing()));
+  const annotation = createMemo(() => wingAnnotation(callWing(), putWing(), rr()));
   // A present backend frame is authoritative: a null maxPain means no strike
   // qualified (zero/empty OI) and must stay a dash, never a recomputed fake.
   // The pure calc is only the legacy fallback for frames without backend levels.
@@ -94,13 +105,14 @@ export function SmilePanel(props: {
       callWing: callWing(),
       putWing: putWing(),
       ink: ink(),
+      atmStrike: atmStrike(),
     }),
   );
 
   const optionKey = createMemo(
     () =>
       `${ivSignature(all(), props.spot)}|${rr()}|${props.bf25 ?? "x"}|${pain() ?? "x"}|${legStrikes().join(",")}` +
-      `|atm${atmStrikeOf(all(), props.spot) ?? "x"}|c${callWing()?.strike ?? "x"}|p${putWing()?.strike ?? "x"}`,
+      `|atm${atmStrike() ?? "x"}|c${callWing()?.strike ?? "x"}|p${putWing()?.strike ?? "x"}`,
   );
 
   /** Group a rupee strike for the footer; the axis keeps its compact form. */
@@ -109,34 +121,59 @@ export function SmilePanel(props: {
       ? strike.toLocaleString("en-IN")
       : strike.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-  const metrics = (): AnalyticsMetricVM[] => [
-    {
-      label: "ATM IV",
-      value: props.atmIv != null ? `${props.atmIv.toFixed(1)}%` : "—",
-      testId: "smile-metric-atm",
-    },
-    {
-      label: rrHint() ? `25Δ RR · ${rrHint()}` : "25Δ RR",
-      value: formatVp(rr()),
-      testId: "smile-metric-rr",
-      tone: rr() == null ? undefined : (rr() as number) > 0 ? "positive" : "negative",
-    },
-    {
-      label: "WINGS VS ATM",
-      value: formatVp(props.bf25 ?? null),
-      testId: "smile-metric-wings",
-    },
-    {
-      label: "MAX PAIN",
-      value: pain() != null ? `₹${groupStrike(pain() as number)}` : "—",
-      testId: "smile-metric-max-pain",
-    },
-  ];
+  // Canonical backend ATM IV (normalized chain `atmIv`, CE+PE average capped
+  // at 100) only — never the nearest leg's IV, which is a different definition.
+  const canonicalAtmIv = (): number | null =>
+    props.atmIv != null && Number.isFinite(props.atmIv) && props.atmIv > 0 && props.atmIv <= 100
+      ? props.atmIv
+      : null;
+  // Absent stats omit their segment (null/undefined/NaN alike): on an
+  // all-null chain the strip empties out and AnalyticsFooter drops it,
+  // instead of rendering a row of "—" cells. The canonical ATM IV guard
+  // above decides availability, so out-of-band values omit the same way.
+  const metrics = (): AnalyticsMetricVM[] => {
+    const atmIv = canonicalAtmIv();
+    const rrValue = rr();
+    const painValue = pain();
+    return [
+      ...(atmIv != null
+        ? [{ label: "ATM IV", value: `${atmIv.toFixed(1)}%`, testId: "smile-metric-atm" }]
+        : []),
+      ...(rrValue != null && Number.isFinite(rrValue)
+        ? [
+            {
+              label: rrHint() ? `25Δ RR · ${rrHint()}` : "25Δ RR",
+              value: formatVp(rrValue),
+              testId: "smile-metric-rr",
+              tone: (rrValue > 0 ? "positive" : "negative") as AnalyticsTone,
+            },
+          ]
+        : []),
+      ...(props.bf25 != null && Number.isFinite(props.bf25)
+        ? [
+            {
+              label: "WINGS VS ATM",
+              value: formatVp(props.bf25),
+              testId: "smile-metric-wings",
+            },
+          ]
+        : []),
+      ...(painValue != null
+        ? [
+            {
+              label: "MAX PAIN",
+              value: `₹${groupStrike(painValue)}`,
+              testId: "smile-metric-max-pain",
+            },
+          ]
+        : []),
+    ];
+  };
 
   return (
     <Box className="flex h-full min-h-0 flex-1 flex-col" data-testid="analytics-smile">
       <Box
-        className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-2 py-0.5"
+        className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-1.5 py-0.5"
         data-testid="smile-caption-row"
       >
         <Text
@@ -148,7 +185,7 @@ export function SmilePanel(props: {
           IV by strike{props.expiryLabel ? ` · ${props.expiryLabel}` : ""}
         </Text>
         <Box
-          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5"
+          className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
           data-testid="smile-legend"
         >
           <Text size="xs" className="shrink-0 font-mono" style={INK_STYLE}>
@@ -165,7 +202,7 @@ export function SmilePanel(props: {
           </Text>
           <Text
             size="xs"
-            className="shrink-0 font-mono tabular-nums"
+            className="min-w-0 truncate font-mono tabular-nums"
             style={INK_STYLE}
             data-testid="smile-sample"
           >
@@ -173,7 +210,7 @@ export function SmilePanel(props: {
           </Text>
         </Box>
       </Box>
-      <Box className="flex min-h-[220px] min-w-0 flex-1 flex-col" data-testid="smile-chart-slot">
+      <Box className="flex min-h-[160px] min-w-0 flex-1 flex-col" data-testid="smile-chart-slot">
         <AnalyticsChartCore
           option={option()}
           optionKey={optionKey()}
@@ -185,7 +222,7 @@ export function SmilePanel(props: {
       </Box>
       <Show when={!empty()}>
         <Box
-          className="flex min-h-[16px] shrink-0 flex-wrap items-center px-2 py-0.5"
+          className="flex min-h-[16px] shrink-0 flex-wrap items-center px-1.5 py-0.5"
           data-testid="smile-wings"
         >
           <Text size="xs" className="break-words font-mono tabular-nums" style={INK_STYLE}>

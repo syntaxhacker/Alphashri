@@ -21,10 +21,16 @@ from pathlib import Path
 import config
 from api._bounded_cache import BoundedTTLCache
 from api.fyers_options import resolve_fyers_option_symbol
-from api.options_snapshots import mark_captured, record_chain_snapshot, should_capture
+from api.options_snapshots import (
+    mark_captured,
+    record_chain_snapshot,
+    should_capture,
+    underlying_has_open_paper_position,
+)
 from api.positioning import compute_positioning
 from api.options_underlying import INDEX_ALIASES, INDEX_CONTRACT_META
 from api.options_conventions import IV_MAX
+from api.options_math import put_call
 
 router = APIRouter(prefix="/api/options", tags=["options"])
 
@@ -94,30 +100,71 @@ def get_option_sentiment(price_change: float, oi_change: int) -> Dict[str, str]:
     return {"type": "Neutral", "color": "gray", "label": "Neutral"}
 
 
-def calculate_expected_move(spot: float, iv: float, dte: int) -> Optional[Dict[str, float]]:
-    """Calculate 1-Standard Deviation expected move based on IV.
+#: 15-minute floor for the expected-move time fraction: on expiry day
+#: ``expiry_ts - now`` is hours (or negative once the expiry-date midnight
+#: has passed), and a zero/negative ``T`` would read as a 0 expected move.
+EXPECTED_MOVE_MIN_SECONDS = 15 * 60
 
-    ``None`` when there is no spot or no IV - the caller must not read a
-    0.0 expected move out of "unknown".
+
+def fractional_years_until_expiry(expiry_dt: datetime, now_dt: datetime) -> float:
+    """Fractional years to expiry: ``(expiry_ts - now) / 365d``, 15-min floor."""
+    seconds = (expiry_dt - now_dt).total_seconds()
+    return max(seconds, EXPECTED_MOVE_MIN_SECONDS) / (365 * 24 * 3600)
+
+
+def calculate_expected_move(
+    spot: Optional[float], iv: Optional[float], t_years: Optional[float] = None
+) -> Optional[Dict[str, float]]:
+    """1-sigma expected move ``spot * iv_fraction * sqrt(T)``.
+
+    ``T`` is fractional years from :func:`fractional_years_until_expiry`
+    (the integer-day ``dte`` basis is superseded). ``None`` when there is no
+    usable spot/IV/T — the caller must not read a 0.0 move out of "unknown".
+    ``iv`` is vol points and is expected to already be the canonical,
+    capped ATM IV (``0 < iv <= 100``) from ``api.options_iv.atm_iv``.
     """
-    if spot <= 0 or iv <= 0:
+    if spot is None or iv is None or t_years is None:
         return None
-    
-    annual_iv = iv / 100
-    time_factor = math.sqrt(max(dte, 1) / 365)
-    move = spot * annual_iv * time_factor
-    
+    if any(isinstance(v, bool) for v in (spot, iv, t_years)):
+        return None
+    try:
+        spot_f, iv_f, years = float(spot), float(iv), float(t_years)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(v) for v in (spot_f, iv_f, years)):
+        return None
+    if spot_f <= 0 or iv_f <= 0:
+        return None
+
+    min_years = EXPECTED_MOVE_MIN_SECONDS / (365 * 24 * 3600)
+    move = spot_f * (iv_f / 100) * math.sqrt(max(years, min_years))
+
     return {
-        "upper": round(spot + move, 2),
-        "lower": round(spot - move, 2),
+        "upper": round(spot_f + move, 2),
+        "lower": round(spot_f - move, 2),
         "range": round(move, 2)
     }
 
 
-def calculate_max_pain(strike_matrix: List[Dict[str, Any]]) -> float:
-    """Calculate Max Pain strike (level where option writers lose the least)."""
+def calculate_max_pain(strike_matrix: List[Dict[str, Any]]) -> Optional[float]:
+    """Calculate Max Pain strike (level where option writers lose the least).
+
+    ``None`` — never ``0`` — when there is no OI anywhere, mirroring
+    ``api.options_levels.compute_max_pain``: no OI means no pain level.
+    """
     if not strike_matrix:
-        return 0
+        return None
+    total_oi = 0
+    for row in strike_matrix:
+        for side in ("ce", "pe"):
+            leg = row.get(side) if isinstance(row, dict) else None
+            if leg:
+                total_oi += _num(
+                    (leg.get("market_data") or {}).get("oi")
+                    if isinstance(leg, dict) else None
+                )
+    if total_oi <= 0:
+        return None
     
     min_loss = float('inf')
     max_pain_strike = 0
@@ -555,6 +602,28 @@ def transform_option_contract(option_data: dict, strike: float, option_type: str
     close_price = _num(market_data.get("close_price"))
 
     oi_change = int(oi - prev_oi)
+
+    # Published per-leg OI change: both are ``None`` when prev_oi was not
+    # served at all (missing/None/garbage is unknown, not a 0 baseline);
+    # the pct is also ``None`` for a served prev_oi <= 0 (no usable base).
+    # The sentiment read below keeps the legacy 0-baseline input.
+    raw_prev_oi = market_data.get("prev_oi")
+    prev_oi_value: Optional[float] = None
+    if raw_prev_oi is not None and not isinstance(raw_prev_oi, bool):
+        try:
+            parsed_prev = float(raw_prev_oi)
+        except (TypeError, ValueError, OverflowError):
+            parsed_prev = None
+        if parsed_prev is not None and math.isfinite(parsed_prev):
+            prev_oi_value = parsed_prev
+    published_oi_change = (
+        int(oi - prev_oi_value) if prev_oi_value is not None else None
+    )
+    published_oi_change_pct = (
+        (oi - prev_oi_value) / prev_oi_value * 100
+        if prev_oi_value is not None and prev_oi_value > 0
+        else None
+    )
     # Price change is measured against the PREVIOUS CLOSE, not the bid.
     # ``ltp - bid`` is the bid-ask spread (>= 0 almost always), so the Short
     # Buildup / Long Unwinding quadrants could never fire and every leg read
@@ -595,7 +664,11 @@ def transform_option_contract(option_data: dict, strike: float, option_type: str
             "close_price": market_data.get("close_price", 0),
             "bid_qty": market_data.get("bid_qty", 0),
             "ask_qty": market_data.get("ask_qty", 0),
+            "oi_change": published_oi_change,
+            "oi_change_pct": published_oi_change_pct,
         },
+        "oi_change": published_oi_change,
+        "oi_change_pct": published_oi_change_pct,
         "iv_valid": iv_valid,
         "option_greeks": {
             "delta": greeks.get("delta", 0),
@@ -738,6 +811,43 @@ def _prints_session_date(now: datetime, market_state: str) -> str:
     return _last_completed_session(now).isoformat()
 
 
+def _canonical_atm_iv(chain: Any, spot_price: Any, step: Any = None) -> Optional[float]:
+    """Canonical ATM IV via ``api.options_iv`` (read-only import).
+
+    The chain DTO nests legs (``market_data``/``option_greeks``) while
+    ``options_iv.leg_points``/``atm_iv`` take flat legs, so flatten here —
+    the same adapter ``options_analytics._chain_view`` uses. The helper
+    averages the ATM strike's CE+PE prints (or interpolates between
+    bracketing strikes) and only accepts ``0 < iv <= 100``; a leg with no
+    usable LTP/IV/delta never contributes. ``None`` when nothing usable.
+    """
+    from api.options_iv import atm_iv as _shared_atm_iv
+    from api.options_iv import leg_points
+
+    iv_rows: list[dict] = []
+    for row in chain or []:
+        if not isinstance(row, dict):
+            continue
+        flat: dict[str, dict] = {}
+        for side in ("ce", "pe"):
+            leg = row.get(side)
+            if not isinstance(leg, dict):
+                flat[side] = {"ltp": None, "iv": None, "delta": None, "oi": None}
+                continue
+            greeks = leg.get("option_greeks")
+            greeks = greeks if isinstance(greeks, dict) else {}
+            md = leg.get("market_data")
+            md = md if isinstance(md, dict) else {}
+            flat[side] = {
+                "ltp": md.get("ltp"),
+                "iv": greeks.get("iv"),
+                "delta": greeks.get("delta"),
+                "oi": md.get("oi"),
+            }
+        iv_rows.append({"strike": row.get("strike"), "ce": flat["ce"], "pe": flat["pe"]})
+    return _shared_atm_iv(leg_points(iv_rows), spot_price, step=step)
+
+
 async def _build_chain_response(underlying: str, expiry: str, market_state: str) -> dict:
     """Upstream rows + the derived analytics, as the route returns them.
 
@@ -753,47 +863,29 @@ async def _build_chain_response(underlying: str, expiry: str, market_state: str)
 
     total_ce_oi = 0
     total_pe_oi = 0
-    atm_iv = 0
-    closest_strike_diff = float('inf')
 
     for row in chain:
-        strike = row["strike"]
-        ce_contract = row.get("ce")
+        ce_contract = row.get("ce") if isinstance(row, dict) else None
         if ce_contract:
-            total_ce_oi += ce_contract["market_data"]["oi"]
-
-            # Check for ATM IV
-            diff = abs(strike - spot_price)
-            if diff < closest_strike_diff:
-                iv = ce_contract["option_greeks"]["iv"] if ce_contract.get("option_greeks") else 0
-                if iv > 0:
-                    closest_strike_diff = diff
-                    atm_iv = iv
-
-        pe_contract = row.get("pe")
+            total_ce_oi += int(_num((ce_contract.get("market_data") or {}).get("oi")))
+        pe_contract = row.get("pe") if isinstance(row, dict) else None
         if pe_contract:
-            total_pe_oi += pe_contract["market_data"]["oi"]
+            total_pe_oi += int(_num((pe_contract.get("market_data") or {}).get("oi")))
 
-            # Check for ATM IV (only if CE didn't give us a better one)
-            diff = abs(strike - spot_price)
-            if diff < closest_strike_diff:
-                iv = pe_contract["option_greeks"]["iv"] if pe_contract.get("option_greeks") else 0
-                if iv > 0:
-                    closest_strike_diff = diff
-                    atm_iv = iv
-
-    # Calculate DS Summary
-    expiry_date = datetime.strptime(expiry, "%Y-%m-%d").replace(tzinfo=config.IST)
-    dte = (expiry_date - datetime.now(config.IST)).days + 1
-
-    expected_move = calculate_expected_move(spot_price, atm_iv, dte)
-    # Legacy contract: summary.max_pain stays a bare number (0 when absent) so
-    # existing consumers do not break, but the authoritative level is levels.
-    pain = levels.get("max_pain")
-    max_pain = pain["strike"] if pain else 0
-    pcr = total_pe_oi / total_ce_oi if total_ce_oi > 0 else 0
+    atm_iv = _canonical_atm_iv(chain, spot_price, step=levels.get("step"))
 
     now = _chain_now()
+    expiry_date = datetime.strptime(expiry, "%Y-%m-%d").replace(tzinfo=config.IST)
+    dte = (expiry_date - now).days + 1
+    t_years = fractional_years_until_expiry(expiry_date, now)
+
+    expected_move = calculate_expected_move(spot_price, atm_iv, t_years)
+    # Sentinels are null, never 0: no CE OI -> no PCR (put_call), no OI ->
+    # no max pain (levels already nulls it), no usable IV -> no ATM IV.
+    pain = levels.get("max_pain")
+    max_pain = pain["strike"] if pain else None
+    pcr_raw = put_call(total_ce_oi, total_pe_oi)
+    pcr = round(pcr_raw, 2) if pcr_raw is not None else None
     quotes_live = market_state == "open"
     session_date = _prints_session_date(now, market_state)
     data_as_of = (
@@ -807,6 +899,10 @@ async def _build_chain_response(underlying: str, expiry: str, market_state: str)
         "underlying": underlying,
         "expiry": expiry,
         "spot": spot_price,
+        # No underlying prev close in this payload context (chain rows +
+        # spot only) and no new upstream fetch is allowed here, so the
+        # change vs prev close is explicitly unknown, never fabricated.
+        "spot_change_pct": None,
         "timestamp": now.isoformat(),
         "market_state": market_state,
         "quotes_live": quotes_live,
@@ -815,7 +911,7 @@ async def _build_chain_response(underlying: str, expiry: str, market_state: str)
         "levels": levels,
         "chain": chain,
         "summary": {
-            "pcr": round(pcr, 2),
+            "pcr": pcr,
             "max_pain": max_pain,
             "expected_move": expected_move,
             "total_ce_oi": total_ce_oi,
@@ -829,7 +925,10 @@ async def _build_chain_response(underlying: str, expiry: str, market_state: str)
 #: Process-local capture throttle. The chain cache serves the same payload for
 #: seconds, so without a per-minute (or per-session) key every poll would
 #: schedule a redundant write. The DB's natural key makes a duplicate harmless;
-#: this map exists to avoid the write, not to guarantee correctness.
+#: this map exists to avoid the write, not to guarantee correctness. Held
+#: underlyings (open options paper positions) bypass it via ``force=True`` —
+#: same-minute dedupe still applies — so a booked position's bars are recorded
+#: on every viewed minute even if the session was captured before booking.
 _snapshot_last: dict = {}
 _SNAPSHOT_LOG = logging.getLogger(__name__)
 
@@ -848,12 +947,30 @@ def _write_snapshot_safely(payload: dict) -> None:
 
 
 def _queue_snapshot(payload: Any, background_tasks: Optional[BackgroundTasks]) -> None:
-    """Throttle and schedule one fire-and-forget snapshot for a fresh chain."""
+    """Throttle and schedule one fire-and-forget snapshot for a fresh chain.
+
+    An underlying with an open options paper position bypasses the throttle
+    (``force=True``: same-minute dedupe kept, DB natural key absorbs the
+    rest). The held check runs only when the throttle already blocked, so
+    the common live path pays no extra query.
+    """
     # Direct coroutine calls (tests, in-process callers) have no request scope.
     if background_tasks is None:
         return
     try:
-        if should_capture(payload, _snapshot_last):
+        capture = should_capture(payload, _snapshot_last)
+        if not capture:
+            underlying = (
+                str(payload.get("underlying") or "").strip().upper()
+                if isinstance(payload, dict)
+                else ""
+            )
+            capture = (
+                bool(underlying)
+                and underlying_has_open_paper_position(underlying)
+                and should_capture(payload, _snapshot_last, force=True)
+            )
+        if capture:
             mark_captured(payload, _snapshot_last)
             background_tasks.add_task(_write_snapshot_safely, payload)
     except Exception:

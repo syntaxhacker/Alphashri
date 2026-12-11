@@ -13,6 +13,8 @@ await import("./marketHeatmap");
 
 const ctl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
+  getRows: (() => [] as MarketRow[]) as () => MarketRow[],
+  fetchCalls: [] as Array<{ universe?: string; filters?: Record<string, string> }>,
   dockOpen: vi.fn(),
   chart: null as unknown as { handlers: Record<string, (payload: unknown) => void> },
 }));
@@ -21,7 +23,10 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   const { createSignal } = await import("solid-js");
   const [rows, setRows] = createSignal<MarketRow[]>([]);
   ctl.setRows = setRows;
+  ctl.getRows = rows;
   return {
+    MARKET_LIVE_POLL_MS: 5000,
+    MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
       rows,
@@ -35,7 +40,60 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
       stale: () => false,
       ageSec: () => null,
       warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
     }),
+  };
+});
+
+// Server-filter path (F11c): active filter params refetch via fetchMarketSnapshot
+// instead of filtering the hub frame client-side. The mock is params-aware —
+// it applies cap_tiers/sectors/q from the filters record to the control rows
+// and answers with the pre-filter total, like the backend snapshot.
+vi.mock("@/api/marketScreener", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/marketScreener")>();
+  return {
+    ...actual,
+    fetchMarketSnapshot: async (params: Parameters<typeof actual.fetchMarketSnapshot>[0]) => {
+      const all = ctl.getRows();
+      ctl.fetchCalls.push({ universe: params?.universe, filters: params?.filters });
+      const filters = params?.filters ?? {};
+      const capTiers = (filters.cap_tiers ?? "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const sectors = (filters.sectors ?? "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const q = (params?.q ?? filters.q ?? "").trim().toLowerCase();
+      const rows = all.filter((row) => {
+        if (capTiers.length > 0 && !(row.capTier && capTiers.includes(row.capTier.toLowerCase())))
+          return false;
+        if (
+          sectors.length > 0 &&
+          !(row.sector && sectors.includes(row.sector.trim().toLowerCase()))
+        )
+          return false;
+        if (q && !`${row.symbol} ${row.name} ${row.sector ?? ""}`.toLowerCase().includes(q))
+          return false;
+        return true;
+      });
+      return {
+        asOf: "2026-11-19T10:00:00Z",
+        universe: params?.universe ?? "all_equity",
+        total: rows.length,
+        updateMode: "test",
+        rows,
+        stale: false,
+        ageSec: 0,
+        cached: false,
+        totalBeforeFilter: all.length,
+        sectors: [],
+        capTierCounts: {},
+        aggregates: null,
+      };
+    },
   };
 });
 
@@ -148,6 +206,7 @@ const openFilters = () => fireEvent.click(screen.getByTestId("heatmap-filters-bu
 
 beforeEach(() => {
   ctl.setRows([]);
+  ctl.fetchCalls.length = 0;
   ctl.dockOpen.mockClear();
 });
 
@@ -164,9 +223,13 @@ describe("market heatmap compact filter popover", () => {
     openFilters();
     fireEvent.click(screen.getByTestId("heatmap-filter-cap-etf"));
 
+    // Server-filter semantics: the panel refetched with cap_tiers=etf and the
+    // count is the mocked filtered rows over its totalBeforeFilter (pre-gate 3).
     await waitFor(() => expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("1 of 3"));
+    expect(ctl.fetchCalls.at(-1)).toEqual({ universe: "all_equity", filters: { cap_tiers: "etf" } });
     // Panel-owned count (showSizeControl={false}, ee5aec15 §8.3), not the map's.
-    expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 stocks");
+    // Pins the current label: singular "stock" plus the ETF suffix (marketHeatmap count line).
+    expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 stock · 1 ETF");
   });
 
   it("(b) the Filters (n) badge counts active filters using countActiveMarketFilters", async () => {
@@ -207,6 +270,12 @@ describe("market heatmap compact filter popover", () => {
     fireEvent.click(screen.getByTestId("heatmap-filter-sector-option-IT"));
 
     await waitFor(() => expect(screen.getByTestId("market-heatmap-empty")).toBeInTheDocument());
+    // The mocked server applies cap_tiers+sectors (AND) → zero rows, while
+    // totalBeforeFilter still carries the pre-filter frame size.
+    expect(ctl.fetchCalls.at(-1)).toEqual({
+      universe: "all_equity",
+      filters: { cap_tiers: "etf", sectors: "IT" },
+    });
     expect(screen.getByTestId("market-heatmap-empty")).toHaveTextContent(/no stocks match/i);
     expect(screen.queryByTestId("market-map-view")).not.toBeInTheDocument();
     expect(screen.getByTestId("heatmap-filter-count")).toHaveTextContent("0 of 3");

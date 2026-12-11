@@ -14,32 +14,65 @@ export interface PerformanceTotals {
   totalLosers: number;
   totalPnl: number;
   overallWinRate: number;
+  losersUnknown: boolean;
+  losersUnknownCount: number;
 }
 
 // One traversal instead of four independent reduce() passes over performance.
-export function summarizePerformance(performance: StrategyPerformance[]): PerformanceTotals {
+// Rows are backend aggregates: `win_rate` is already a percent and is rendered
+// verbatim. Overall win rate is weighted from per-strategy backend totals
+// (total_trades/winners); only when those counts are absent (all zero despite
+// trades existing) does the backend-supplied overall percent apply. Undefined
+// losers are unknown (not zero wins/losses): they are excluded from the sum
+// and flagged via losersUnknown instead of NaN-poisoning totalLosers.
+export function summarizePerformance(
+  performance: StrategyPerformance[],
+  backendOverallWinRate?: number,
+): PerformanceTotals {
   const totals = performance.reduce(
     (acc, p) => {
       acc.totalTrades += p.total_trades;
       acc.totalWinners += p.winners;
-      acc.totalLosers += p.losers;
+      if (p.losers == null) {
+        acc.losersUnknown = true;
+        acc.losersUnknownCount += 1;
+      } else {
+        acc.totalLosers += p.losers;
+      }
       acc.totalPnl += p.net_pnl;
       return acc;
     },
-    { totalTrades: 0, totalWinners: 0, totalLosers: 0, totalPnl: 0 },
+    {
+      totalTrades: 0,
+      totalWinners: 0,
+      totalLosers: 0,
+      totalPnl: 0,
+      losersUnknown: false,
+      losersUnknownCount: 0,
+    },
   );
+  const weighted =
+    totals.totalTrades > 0 ? (totals.totalWinners / totals.totalTrades) * 100 : 0;
+  const countsAbsent =
+    totals.totalTrades > 0 && totals.totalWinners === 0 && totals.totalLosers === 0;
   return {
     ...totals,
     overallWinRate:
-      totals.totalTrades > 0 ? (totals.totalWinners / totals.totalTrades) * 100 : 0,
+      countsAbsent && backendOverallWinRate != null ? backendOverallWinRate : weighted,
   };
 }
 
-export function PerformanceView(props: PerformanceViewProps) {
-  const totals = createMemo(() => summarizePerformance(props.performance));
+type PerformanceViewPropsWithOverall = PerformanceViewProps & {
+  /** Backend overall win-rate percent; used only when per-strategy counts are absent. */
+  overallWinRate?: number;
+};
+
+export function PerformanceView(props: PerformanceViewPropsWithOverall) {
+  const totals = createMemo(() => summarizePerformance(props.performance, props.overallWinRate));
   const totalTrades = () => totals().totalTrades;
   const totalWinners = () => totals().totalWinners;
   const totalLosers = () => totals().totalLosers;
+  const losersUnknownCount = () => totals().losersUnknownCount;
   const overallWinRate = () => totals().overallWinRate;
   const totalPnl = () => totals().totalPnl;
 
@@ -83,7 +116,7 @@ export function PerformanceView(props: PerformanceViewProps) {
             /
           </Text>
           <Text size="sm" c="error" class="font-mono tabular-nums">
-            {ctx.row.original.losers}
+            {ctx.row.original.losers ?? "–"}
           </Text>
         </Group>
       ),
@@ -170,7 +203,13 @@ export function PerformanceView(props: PerformanceViewProps) {
             <CompactStat
               label="Total Trades"
               value={totalTrades()}
-              hint={`${totalWinners()} winners / ${totalLosers()} losers`}
+              hint={
+                losersUnknownCount() === 0
+                  ? `${totalWinners()} winners / ${totalLosers()} losers`
+                  : losersUnknownCount() < props.performance.length
+                    ? `${totalWinners()} winners / some losers unknown`
+                    : `${totalWinners()} winners / losers unknown`
+              }
               className="performance-card performance-card-trades"
               testId="performance-card-trades"
             />

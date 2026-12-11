@@ -69,7 +69,6 @@ export function usePatternsPage(props: PatternsPageProps) {
     fullscreen,
     openFromCard,
     openFromSymbol,
-    previewFromSymbol,
     prefetchSymbolChart,
     pinFullscreen,
     changeFullscreenTimeframe,
@@ -79,7 +78,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     closeFullscreen,
   } = usePatternFullscreen({
     // Accessors, not snapshots: Bars/TF changes after mount must reach the
-    // next card open, hover preview and as-of fetch.
+    // next card open and as-of fetch.
     timeframe: () => timeframe(),
     lookbackBars: () => lookbackBars(),
     // Universe/timeframe/chart-option identity only — filter edits (search,
@@ -95,28 +94,11 @@ export function usePatternsPage(props: PatternsPageProps) {
   const isDesktop = useMediaQuery("(min-width: 1200px)");
   const [chartMaximized, setChartMaximized] = createSignal(false);
 
-  const previewTimerRef = { current: (null) as number | null };
-  const previewCloseTimerRef = { current: (null) as number | null };
-  const fullscreenRef = { current: (fullscreen()) };
-  createEffect(() => {
-    fullscreenRef.current = fullscreen();
-  });
   // A chart closed by something other than the maximize toggle (resolution
   // change, 404, scope change) must not leave the next open stuck in modal.
   createEffect(() => {
     if (!fullscreen()) setChartMaximized(false);
   });
-  const clearPreviewTimers = () => {
-    if (previewTimerRef.current) {
-      window.clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-    if (previewCloseTimerRef.current) {
-      window.clearTimeout(previewCloseTimerRef.current);
-      previewCloseTimerRef.current = null;
-    }
-  };
-  onCleanup(clearPreviewTimers);
 
   const closeChart = () => batch(() => {
     setChartMaximized(false);
@@ -124,9 +106,6 @@ export function usePatternsPage(props: PatternsPageProps) {
   });
   const openChartHit = (hit: PatternHitDTO | null) => {
       if (!hit) return;
-      clearPreviewTimers();
-      // `openFromCard` pins an already-open hit instead of refetching, so a
-      // click on the hover preview pins it rather than being a no-op.
       openFromCard(hit);
     };
   const chartViewProps: Omit<PatternFullscreenViewProps, "opened" | "onClose"> = mergeProps(() => ({
@@ -152,6 +131,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     chartNote: fullscreen()?.chartNote ?? null,
     livePrice: fullscreen()?.livePrice ?? null,
     liveChange: fullscreen()?.liveChange ?? null,
+    market: fullscreen()?.market,
   }));
   const [filtersOpen, setFiltersOpen] = createSignal(false);
   const [internalView, setInternalView] = createSignal<ViewMode>(props.defaultView ?? "matrix");
@@ -360,53 +340,13 @@ export function usePatternsPage(props: PatternsPageProps) {
         ? dockSequence().findIndex((hit) => fullscreenDedupeKey(hit) === activeHitKey())
         : -1);
   const stepChart = (delta: number) => {
-      // Stepping pins a chart: any hover preview still queued for the previous
-      // symbol must not replace it when its debounce fires.
-      clearPreviewTimers();
       const sequence = dockSequence();
       const next = stepIndex(sequence.length, activeIndex(), delta);
       const hit = sequence[next];
       if (hit) openFromCard(hit);
     };
 
-  // ---- Symbol hover preview (right rail, Scan tab only) ------------------
-  // Preview only while nothing is pinned: once the user picks a chart, moving
-  // the mouse across the results must not replace it.
-  const canPreview = createMemo(() => isDesktop() && activeTab() === "scan" && !scanning());
-  const requestSymbolPreview = (symbol: string) => {
-      if (!canPreview() || fullscreen()?.pinned) return;
-      if (previewTimerRef.current) window.clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = window.setTimeout(() => {
-        // The chart may have been pinned by a click/step while this preview
-        // was waiting out its debounce.
-        if (!canPreview() || fullscreen()?.pinned) return;
-        previewFromSymbol(symbol);
-      }, 300);
-    };
-  const endSymbolPreview = () => {
-    if (previewTimerRef.current) {
-      window.clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-    const current = fullscreen();
-    if (!canPreview() || !current || current.pinned) return;
-    if (previewCloseTimerRef.current) window.clearTimeout(previewCloseTimerRef.current);
-    // Grace window so moving the pointer from the symbol into the rail does
-    // not dismiss the preview before the rail's mouseenter lands.
-    previewCloseTimerRef.current = window.setTimeout(() => {
-      if (fullscreenRef.current && !fullscreenRef.current.pinned) {
-        closeFullscreen();
-      }
-    }, 800);
-  };
-  const cancelPreviewClose = () => {
-    if (previewCloseTimerRef.current) {
-      window.clearTimeout(previewCloseTimerRef.current);
-      previewCloseTimerRef.current = null;
-    }
-  };
   const openSymbolPinned = (symbol: string) => {
-      clearPreviewTimers();
       openFromSymbol(symbol);
     };
 
@@ -549,9 +489,6 @@ export function usePatternsPage(props: PatternsPageProps) {
     stepChart,
     activeIndex,
     dockSequence,
-    requestSymbolPreview,
-    endSymbolPreview,
-    cancelPreviewClose,
     openSymbolPinned,
     setMatrixOrder,
     setListOrder,

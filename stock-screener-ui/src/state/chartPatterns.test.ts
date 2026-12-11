@@ -516,40 +516,46 @@ describe("sortStreamedHits", () => {
     };
   }
 
-  const box = [
-    [{ t: "2026-01-01", price: 110 }],
-    [{ t: "2026-01-01", price: 100 }],
-  ];
-
-  it("orders by absolute distance asc, nulls last, then confidence desc then id", () => {
-    const base = { pattern_id: "consolidation", base_days: 80 } as const;
+  it("orders by absolute pct_to_trigger asc, nulls last, then confidence desc then id desc", () => {
     const hits = [
-      makeHit(1, { ...base, symbol: "FAR", confidence: 90, last_close: 130, trendlines: box }), // |18.18|
-      makeHit(2, { ...base, symbol: "CLOSE", confidence: 40, last_close: 112, trendlines: box }), // |1.82|
-      makeHit(3, { ...base, symbol: "NULL1", confidence: 80 }), // no data -> null
-      makeHit(4, { ...base, symbol: "NULL2", confidence: 90, last_close: 112, trendlines: [] }), // null (no upper)
-      makeHit(5, { ...base, symbol: "TIE", confidence: 70, last_close: 112, trendlines: box }), // |1.82|, conf 70 > 40
+      makeHit(1, { symbol: "FAR", confidence: 90, pct_to_trigger: 18.2 }),
+      makeHit(2, { symbol: "CLOSE", confidence: 40, pct_to_trigger: -1.8 }),
+      makeHit(3, { symbol: "NULL1", confidence: 80, pct_to_trigger: null }),
+      makeHit(4, { symbol: "NULL2", confidence: 90 }), // field absent -> null
+      makeHit(5, { symbol: "TIE", confidence: 70, pct_to_trigger: 1.8 }),
+      makeHit(6, { symbol: "TIE_HIGHID", confidence: 70, pct_to_trigger: -1.8 }),
     ];
     const ordered = sortStreamedHits(hits, "distance");
-    // Closest first (TIE wins the confidence tie-break over CLOSE), then FAR,
-    // then nulls last (NULL2 before NULL1 on confidence).
-    expect(ordered.map((h) => h.symbol)).toEqual(["TIE", "CLOSE", "FAR", "NULL2", "NULL1"]);
+    // |pct| 1.8 group first: the conf-70 pair wins on confidence over CLOSE
+    // (sign ignored), and TIE_HIGHID wins that pair on id desc; then FAR;
+    // then null/missing last (NULL2 before NULL1 on confidence).
+    expect(ordered.map((h) => h.symbol)).toEqual([
+      "TIE_HIGHID",
+      "TIE",
+      "CLOSE",
+      "FAR",
+      "NULL2",
+      "NULL1",
+    ]);
   });
 
-  it("puts non-base patterns last for sort=distance (no horizontal trigger)", () => {
+  it("sorts by the pct_to_trigger field alone — missing/null last regardless of pattern", () => {
     const hits = [
-      makeHit(1, { symbol: "WEDGE", confidence: 99, last_close: 112, trendlines: box }),
+      makeHit(1, { symbol: "WEDGE_NOFIELD", confidence: 99 }),
       makeHit(2, {
         symbol: "BASE",
         pattern_id: "consolidation",
         base_days: 80,
         confidence: 10,
-        last_close: 112,
-        trendlines: box,
+        pct_to_trigger: 1.8,
       }),
+      makeHit(3, { symbol: "WEDGE_NEAR", confidence: 5, pct_to_trigger: 0.5 }),
+      makeHit(4, { symbol: "WEDGE_NULL", confidence: 100, pct_to_trigger: null }),
     ];
     const ordered = sortStreamedHits(hits, "distance");
-    expect(ordered.map((h) => h.symbol)).toEqual(["BASE", "WEDGE"]);
+    // A non-base hit with a field sorts by it (not demoted by pattern); hits
+    // without the field sort last on confidence (WEDGE_NULL 100 > WEDGE_NOFIELD 99).
+    expect(ordered.map((h) => h.symbol)).toEqual(["WEDGE_NEAR", "BASE", "WEDGE_NULL", "WEDGE_NOFIELD"]);
   });
 
   it("treats an undefined sort as confidence desc", () => {
@@ -627,68 +633,73 @@ describe("result-level client filters", () => {
     ).toBe(false);
   });
 
-  // Box top 130 / bottom 100: 120 ARMED, 132 BREAKOUT, 140 EXTENDED, 90 INVALID.
-  const box = [
-    [{ t: "2026-01-01", price: 130 }],
-    [{ t: "2026-01-01", price: 100 }],
-  ];
-  const baseHit = (lastClose: number, overrides: Partial<PatternHitDTO> = {}) =>
-    makeHit({
-      pattern_id: "consolidation",
-      base_days: 60,
-      last_close: lastClose,
-      trendlines: box,
-      ...overrides,
-    });
+  // Backend owns the classification: filtering is a passthrough match on the
+  // hit's `display_status` field — the store does no price/pattern computation.
+  const hitWithStatus = (display_status: string | null | undefined, overrides: Partial<PatternHitDTO> = {}) =>
+    makeHit({ display_status, ...overrides });
 
-  it("display_statuses matches the derived pill label exactly", () => {
+  it("display_statuses matches the backend display_status field exactly (passthrough)", () => {
     expect(
-      passesResultFilters(baseHit(120), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+      passesResultFilters(hitWithStatus("armed"), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
     ).toBe(true);
     expect(
-      passesResultFilters(baseHit(120), {
+      passesResultFilters(hitWithStatus("armed"), {
         ...DEFAULT_PATTERN_FILTERS,
         display_statuses: ["breakout"],
       }),
     ).toBe(false);
     expect(
-      passesResultFilters(baseHit(132), {
+      passesResultFilters(hitWithStatus("breakout"), {
         ...DEFAULT_PATTERN_FILTERS,
         display_statuses: ["breakout"],
       }),
     ).toBe(true);
     expect(
-      passesResultFilters(baseHit(140), {
+      passesResultFilters(hitWithStatus("extended"), {
         ...DEFAULT_PATTERN_FILTERS,
         display_statuses: ["extended"],
       }),
     ).toBe(true);
     expect(
-      passesResultFilters(baseHit(90), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["invalid"] }),
+      passesResultFilters(hitWithStatus("invalid"), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["invalid"] }),
     ).toBe(true);
     expect(
-      passesResultFilters(baseHit(90), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+      passesResultFilters(hitWithStatus("invalid"), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
     ).toBe(false);
     expect(
-      passesResultFilters(baseHit(120), {
+      passesResultFilters(hitWithStatus("armed"), {
         ...DEFAULT_PATTERN_FILTERS,
         display_statuses: ["armed", "invalid"],
       }),
     ).toBe(true);
+    // Any backend value passes through, not only the base setup vocabulary.
+    expect(
+      passesResultFilters(hitWithStatus("confirmed"), {
+        ...DEFAULT_PATTERN_FILTERS,
+        display_statuses: ["confirmed"],
+      }),
+    ).toBe(true);
   });
 
-  it("non-base hits never match a setup-state filter", () => {
+  it("missing/null display_status never passes an active display_statuses filter", () => {
+    const all = ["armed", "breakout", "extended", "invalid"];
+    expect(passesResultFilters(makeHit(), { ...DEFAULT_PATTERN_FILTERS, display_statuses: all })).toBe(false);
     expect(
-      passesResultFilters(makeHit(), {
-        ...DEFAULT_PATTERN_FILTERS,
-        display_statuses: ["armed", "breakout", "extended", "invalid"],
-      }),
+      passesResultFilters(hitWithStatus(null), { ...DEFAULT_PATTERN_FILTERS, display_statuses: all }),
     ).toBe(false);
+    expect(
+      passesResultFilters(hitWithStatus(""), { ...DEFAULT_PATTERN_FILTERS, display_statuses: all }),
+    ).toBe(false);
+    expect(
+      passesResultFilters(hitWithStatus(undefined), { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(false);
+    // No active filter: a missing field still passes (other floors aside).
+    expect(passesResultFilters(makeHit(), DEFAULT_PATTERN_FILTERS)).toBe(true);
   });
 
   it("raw status filters stay server-side and do not affect display_statuses", () => {
     expect(
-      passesResultFilters(baseHit(120), { ...DEFAULT_PATTERN_FILTERS, status: ["failed"] }),
+      passesResultFilters(hitWithStatus("armed"), { ...DEFAULT_PATTERN_FILTERS, status: ["failed"] }),
     ).toBe(true);
   });
 
@@ -700,21 +711,24 @@ describe("result-level client filters", () => {
     ).toBe(hits);
   });
 
-  it("applyResultFilters narrows by display_statuses when set", () => {
-    const hits = [baseHit(120), baseHit(132)];
+  it("applyResultFilters narrows by display_statuses when set (missing field dropped)", () => {
+    const hits = [hitWithStatus("armed"), hitWithStatus("breakout"), makeHit({ id: 99 })];
     expect(
       applyResultFilters(hits, { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
     ).toEqual([hits[0]]);
   });
 
-  it("display filtering is client-authoritative on every timeframe", () => {
-    const breakout = baseHit(132); // client derivation says BREAKOUT, not ARMED
+  it("display filtering matches the backend field on every timeframe", () => {
+    const breakout = hitWithStatus("breakout");
+    const armed = hitWithStatus("armed");
     const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] };
-    // The server no longer classifies; every timeframe re-derives the pill label
-    // from the same enriched last_close the card shows.
+    // Passthrough on the backend field: the timeframe argument never changes it.
     expect(passesResultFilters(breakout, filters)).toBe(false);
     expect(passesResultFilters(breakout, filters, "5m")).toBe(false);
     expect(passesResultFilters(breakout, filters, "1D")).toBe(false);
+    expect(passesResultFilters(armed, filters)).toBe(true);
+    expect(passesResultFilters(armed, filters, "5m")).toBe(true);
+    expect(passesResultFilters(armed, filters, "1D")).toBe(true);
     // Score floors are client-only on every timeframe.
     expect(
       passesResultFilters(
@@ -726,7 +740,11 @@ describe("result-level client filters", () => {
   });
 
   it("applyResultFilters applies the display check on 1D and keeps score floors", () => {
-    const hits = [baseHit(120), baseHit(132), baseHit(120, { confidence: 40 })];
+    const hits = [
+      hitWithStatus("armed"),
+      hitWithStatus("breakout"),
+      hitWithStatus("armed", { confidence: 40 }),
+    ];
     const filters = { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"], min_confidence: 70 };
     // The low-confidence row is dropped and BREAKOUT does not pass ARMED on 1D.
     expect(applyResultFilters(hits, filters, "1D")).toEqual([hits[0]]);
@@ -751,40 +769,21 @@ describe("result-level client filters", () => {
   });
 
   it("1D setup-state filtering is client-side: omitted from the wire, 1000-row page, filtered total", async () => {
-    const box = [
-      [{ t: "2026-01-01", price: 130 }],
-      [{ t: "2026-01-01", price: 100 }],
-    ];
     mocked.fetchResults.mockResolvedValue({
       items: [
-        makeHit({
-          id: 1,
-          symbol: "ARMED",
-          confidence: 90,
-          pattern_id: "consolidation",
-          base_days: 60,
-          last_close: 120,
-          trendlines: box,
-        }),
-        makeHit({
-          id: 2,
-          symbol: "BREAKOUT",
-          confidence: 80,
-          pattern_id: "consolidation",
-          base_days: 60,
-          last_close: 132,
-          trendlines: box,
-        }),
+        makeHit({ id: 1, symbol: "ARMED", confidence: 90, display_status: "armed" }),
+        makeHit({ id: 2, symbol: "BREAKOUT", confidence: 80, display_status: "breakout" }),
+        makeHit({ id: 3, symbol: "NOFIELD", confidence: 85 }), // no display_status -> never passes
       ],
-      total: 2,
+      total: 3,
       summary: SUMMARY,
       data_through: "2026-09-30",
     });
     setFilter("display_statuses", ["armed"]);
     await flush();
     const state = getChartPatternsState();
-    // The server no longer classifies 1D; the client mirrors the pill label and
-    // drops BREAKOUT because its enriched last_close derives BREAKOUT, not ARMED.
+    // Passthrough on the backend `display_status` field: BREAKOUT and the
+    // field-less row are dropped, ARMED kept.
     expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
     expect(state.total).toBe(1);
     // Setup filtering runs after the page is fetched, on every timeframe.
@@ -808,32 +807,13 @@ describe("result-level client filters", () => {
       expect.objectContaining({ limit: 200 }),
     );
 
-    const box = [
-      [{ t: "2026-01-01", price: 130 }],
-      [{ t: "2026-01-01", price: 100 }],
-    ];
     mocked.fetchResults.mockResolvedValue({
       items: [
-        makeHit({
-          id: 1,
-          symbol: "ARMED",
-          confidence: 90,
-          pattern_id: "consolidation",
-          base_days: 60,
-          last_close: 120,
-          trendlines: box,
-        }),
-        makeHit({
-          id: 2,
-          symbol: "BREAKOUT",
-          confidence: 80,
-          pattern_id: "consolidation",
-          base_days: 60,
-          last_close: 132,
-          trendlines: box,
-        }),
+        makeHit({ id: 1, symbol: "ARMED", confidence: 90, display_status: "armed" }),
+        makeHit({ id: 2, symbol: "BREAKOUT", confidence: 80, display_status: "breakout" }),
+        makeHit({ id: 3, symbol: "NOFIELD", confidence: 85 }),
       ],
-      total: 2,
+      total: 3,
       summary: SUMMARY,
       data_through: "2026-09-30",
     });
@@ -842,7 +822,7 @@ describe("result-level client filters", () => {
     const state = getChartPatternsState();
     expect(state.results.map((r) => r.symbol)).toEqual(["ARMED"]);
     expect(state.total).toBe(1);
-    // No intraday server classification exists, so the client re-derives and
+    // The backend field drives the filter on every timeframe, so the client
     // must fetch the full page before narrowing it.
     expect(mocked.fetchResults.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({ limit: 1000 }),

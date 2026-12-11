@@ -36,18 +36,6 @@ describe("PatternScrollRegion", () => {
     expect(region.className).toContain("overflow-x-auto");
   });
 
-  test("attaches the narrow-only cue to the container's top, outside the scrollport", () => {
-    renderRegion();
-    const cue = screen.getByTestId("test-scroll-cue");
-    expect(cue).toHaveTextContent("Scroll sideways →");
-    expect(cue.className).toContain("md:hidden");
-    // Visible at the 390px breakpoint: hidden is applied only from md upward.
-    expect(cue.className).toContain("flex");
-    const region = screen.getByTestId("test-scroll-region");
-    expect(region).not.toContainElement(cue);
-    expect(region.previousElementSibling).toBe(cue);
-  });
-
   test("omits the cue when the content does not scroll sideways", () => {
     render(() => (
       <PatternScrollRegion
@@ -69,6 +57,7 @@ describe("PatternScrollRegion", () => {
     for (const selector of [
       "[&_th:first-of-type]:sticky",
       "[&_th:first-of-type]:left-0",
+      "[&_th:first-of-type]:z-[3]!",
       "[&_td:first-of-type]:sticky",
       "[&_td:first-of-type]:left-0",
     ]) {

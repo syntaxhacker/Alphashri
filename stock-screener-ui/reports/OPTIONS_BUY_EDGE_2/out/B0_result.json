@@ -1,0 +1,67 @@
+{
+ "item": "B0",
+ "status": "ok",
+ "n_variants_tried": 25,
+ "headline": "Holding an ATM straddle to expiry, the realised move beats the break-even move in only 45.6% of 15,097 real cycles and the mean ratio is 1.003 \u2014 the average buyer ends slightly down after the real half-spread plus fees, and no bucket with n>=30 reaches a coin-flip. The break-even move sits at 0.81x the 1-sigma move, which is the at-the-money identity (~0.798), not a discount: the buyer needs the realised move to beat 0.80 sigma and it usually does not.",
+ "gate": "fail",
+ "best": [
+  {
+   "name": "dte_b=>30",
+   "n": 9724,
+   "mean": 207.47200243380215,
+   "median": -34.23861272968429,
+   "win": 0.48951048951048953,
+   "regimes": {
+    "2020-2021": 263.6220824660844,
+    "2022-2023": 272.6033122695267,
+    "2024-2025": -202.29328778826482
+   },
+   "cost3x_mean": 205.31865478688428
+  },
+  {
+   "name": "vrp_b=> 5",
+   "n": 6490,
+   "mean": 250.2123536097015,
+   "median": -76.09839471857595,
+   "win": 0.4716486902927581,
+   "regimes": {
+    "2020-2021": 247.47178221183967,
+    "2022-2023": 357.38526410656226,
+    "2024-2025": -187.99453309746025
+   },
+   "cost3x_mean": 248.05900596278363
+  },
+  {
+   "name": "weekday=Thu",
+   "n": 2878,
+   "mean": 123.36722051069582,
+   "median": -52.71442415524325,
+   "win": 0.462821403752606,
+   "regimes": {
+    "2020-2021": 153.23554976481168,
+    "2022-2023": 190.9858449574889,
+    "2024-2025": -110.71758810289197
+   },
+   "cost3x_mean": 121.21387286377794
+  },
+  {
+   "name": "regime=2022-2023",
+   "n": 6143,
+   "mean": 169.30666334211608,
+   "median": -16.785261110755926,
+   "win": 0.48673286667751914,
+   "regimes": {
+    "2022-2023": 169.30666334211608
+   },
+   "cost3x_mean": 167.15331569519822
+  }
+ ],
+ "notes": "CORRECTION (2026-10-18): the first version of this item priced the straddle at the strike nearest the entry SPOT (taken from atm_iv.parquet) and measured the payoff as |s_settle - spot|. That is wrong on two counts: (a) atm_iv's strike convention (nearest to spot) differs from the frozen engine's (nearest to the parity FORWARD) in ~70% of cycles, typically by one or more strike steps (~240 points of strike, ~288 points of straddle price); and (b) a straddle pays |settle - STRIKE|, not |settle - spot|, and the two differ by exactly the entry forward premium. This version prices every cycle through opteng.Panel (real per-leg close, per-leg fills, real NSE leg_fee, real settlement intrinsic at the real listed strike) and asserts agreement with opteng.settle_pnl per cycle, so it is now exactly the volatility leg of B9. The earlier numbers in this file were superseded and are not quoted anywhere. SCALE WARNING: mean points are NOT comparable across DTE buckets (a 30-day straddle is ~2,200 pts, a 3-day straddle ~180 pts). The comparable metric is be_ratio (realised / break-even), which is dimensionless. METHOD NOTE: an at-the-money straddle is priced at ~0.798 x 1-sigma by the Black-Scholes identity, so be_sigma is ~0.80 in EVERY bucket by construction and carries no information about richness \u2014 it is reported only to show that. The information is in be_ratio, which includes the real half-spread + slippage and real NSE fees on both legs. REMARKABLE: the break-even rate swings enormously by year (see figure) \u2014 2023 was profitable for buyers on this measure while 2021 was the worst \u2014 so 'buying works' is a statement about a regime, never about the instrument. CAVEAT: the sample starts 2020-04-13, after the March-2020 crash, so the fat left tail of the decade is out of sample; and settlement is the real published level, not a modelled one. 24 bucket cells were evaluated; none passed the three-regime gate.",
+ "files": [
+  "B0_breakeven.py",
+  "out/B0_breakeven.csv",
+  "out/B0_breakeven_buckets.csv",
+  "figures/B0_breakeven.png",
+  "out/B0_result.json"
+ ]
+}

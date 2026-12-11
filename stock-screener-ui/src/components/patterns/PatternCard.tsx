@@ -1,15 +1,14 @@
 import { createMemo, Show } from "solid-js";
-import { Badge, Box, Card, Text, Tooltip, typeSize } from "@/ui";
+import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
-import { QUALITY_INFO } from "@/config/patternCatalog";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { formatChartPrice } from "./chartFormat";
-import { patternDisplayStatus } from "./patternDisplayStatus";
+import { displayStatusForHit } from "./patternDisplayStatus";
 import {
   formatOneDecimal,
   formatRangePos,
@@ -17,13 +16,17 @@ import {
   formatSignedPct1,
   hitChangePct,
   hitLastPrice,
+  hitMissingCandles,
+  isBaseHit,
   patternAgeLabel,
   patternAgeTooltip,
 } from "./patternFormat";
-import { changeTextTone, directionGlyph, qualityLabel as qualityLabelFor } from "./patternTone";
-import { triggerLevels } from "./triggerDistance";
+import { changeTextTone, directionGlyph } from "./patternTone";
+import { QualityBadge } from "./QualityBadge";
+import { StatusBadge } from "./StatusBadge";
 import { hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
+import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
@@ -31,19 +34,9 @@ export interface PatternCardProps {
   onClick?: (hit: PatternHitDTO) => void;
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
-  onSymbolPreview?: (symbol: string) => void;
-  onSymbolPreviewEnd?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
-
-const STATUS_BADGE_COLOR: Record<string, string> = {
-  success: "success",
-  warning: "warning",
-  error: "error",
-  info: "info",
-  neutral: "default",
-};
 
 function Metric(props: { label: string; value: string; testId?: string }) {
   return (
@@ -73,30 +66,20 @@ export function PatternCard(props: PatternCardProps) {
   const changePct = createMemo(() => hitChangePct(hit()));
   const direction = createMemo(() => directionGlyph(hit().direction));
   const baseDays = createMemo(() => hit().base_days ?? 0);
-  const isConsolidation = createMemo(() => hit().pattern_id === "consolidation" || baseDays() > 0);
-  const missingCandles = () => (hit().candles ?? []).length === 0;
+  // Trigger levels and % to trigger are backend-computed (`trigger_upper` /
+  // `trigger_lower` / `pct_to_trigger`); the card only formats them.
   const bounds = createMemo(() => {
-    if (!isConsolidation()) return null;
-    const { upper, lower } = triggerLevels(hit());
-    return { lo: lower, hi: upper };
+    const level = (v: number | null | undefined) =>
+      v != null && Number.isFinite(v) ? v : null;
+    const hi = level(hit().trigger_upper);
+    const lo = level(hit().trigger_lower);
+    return hi != null || lo != null ? { lo, hi } : null;
   });
-  const triggerDistance = createMemo(() => {
-    const last = lastPrice();
-    if (!isConsolidation() || bounds()?.hi == null || last == null || last <= 0) return null;
-    return ((last - bounds()!.hi!) / bounds()!.hi!) * 100;
+  const pctToTrigger = createMemo(() => {
+    const v = hit().pct_to_trigger;
+    return v != null && Number.isFinite(v) ? v : null;
   });
-  const display = createMemo(() =>
-    patternDisplayStatus({
-      rawStatus: hit().status,
-      isBase: isConsolidation(),
-      lastClose: hit().last_close ?? null,
-      upper: bounds()?.hi ?? null,
-      lower: bounds()?.lo ?? null,
-    }),
-  );
-  const qualityKey = createMemo(() => String(hit().quality ?? "").toLowerCase());
-  const qualityInfo = () => QUALITY_INFO[qualityKey() as keyof typeof QUALITY_INFO];
-  const quality = () => qualityLabelFor(qualityKey(), "—");
+  const display = createMemo(() => displayStatusForHit(hit()));
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
 
   return (
@@ -119,7 +102,9 @@ export function PatternCard(props: PatternCardProps) {
           : undefined
       }
       className={`flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
-        selected() ? "border-fin-primary" : missingCandles() ? "border-fin-negative" : "border-fin-border"
+        // A missing candle payload is routine, not a failure: keep the card
+        // border neutral and let the availability marker carry the state.
+        selected() ? "border-fin-primary" : "border-fin-border"
       } ${props.onClick ? "hover:border-fin-primary" : ""}`}
       style={{
         cursor: props.onClick ? "pointer" : "default",
@@ -145,8 +130,6 @@ export function PatternCard(props: PatternCardProps) {
               showOptions={hasTag(hit(), "F&O")}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              onPreview={props.onSymbolPreview}
-              onPreviewEnd={props.onSymbolPreviewEnd}
               size="xs"
               weight={700}
               className="max-w-full"
@@ -167,35 +150,30 @@ export function PatternCard(props: PatternCardProps) {
                 >
                   {direction().glyph}
                 </Text>
-                <Text size="xs" c="dimmed" truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  title={hit().pattern_name}
+                  className="min-w-0"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+                >
                   {hit().pattern_name}
                 </Text>
               </Box>
-              <Tooltip label={qualityInfo()?.description ?? quality()} position="left" withArrow>
-                <Text
-                  data-testid={`patterns-quality-${qualityKey() || "unknown"}`}
-                  size="xs"
-                  c="dimmed"
-                  className="cursor-help shrink-0"
-                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
-                >
-                  {quality()}
-                </Text>
-              </Tooltip>
+              <QualityBadge quality={hit().quality} variant="plain" />
             </Box>
           </Box>
           <Box className="flex shrink-0 flex-col items-end gap-1">
-            <Tooltip label={display().tooltip} withArrow position="top">
-              <Badge
-                data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
-                size="xs"
-                variant="light"
-                color={STATUS_BADGE_COLOR[display().tone]}
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                {display().label}
-              </Badge>
-            </Tooltip>
+            <StatusBadge
+              status={hit().status}
+              display={display()}
+              size="xs"
+              uppercase
+              tooltip={display().tooltip}
+              style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
+              data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
+            />
             <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
               <Text
                 data-testid={`patterns-card-age-${hit().symbol}`}
@@ -229,37 +207,26 @@ export function PatternCard(props: PatternCardProps) {
           >
             {formatPercentage(changePct(), 2)}
           </Text>
-          <Show when={triggerDistance() != null}>
+          <Show when={pctToTrigger() != null}>
             <Text
               data-testid={`patterns-card-to-trigger-${hit().symbol}`}
               size="xs"
-              c={(triggerDistance() ?? 0) >= 0 ? "success" : "dimmed"}
-              className="font-mono tabular-nums"
+              title={`${formatSignedPct1(pctToTrigger()!)} to trigger`}
+              c={(pctToTrigger() ?? 0) >= 0 ? "success" : "dimmed"}
+              className="font-mono tabular-nums min-w-0 whitespace-normal break-words"
               style={{
                 "font-size": `${typeSize("micro")}px`,
                 "line-height": 1.1,
-                "white-space": "nowrap",
               }}
             >
-              {`${formatSignedPct1(triggerDistance()!)} to trigger`}
+              {`${formatSignedPct1(pctToTrigger()!)} to trigger`}
             </Text>
           </Show>
-          <Show when={missingCandles()}>
-            <Tooltip
-              label="Chart data failed to load (rate limit or fetch error) — pattern levels only. Refresh or force-rescan to retry."
-              withArrow
-              position="top"
-            >
-              <Badge
-                color="error"
-                size="xs"
-                variant="light"
-                data-testid={`patterns-card-no-data-${hit().symbol}`}
-                style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              >
-                No chart
-              </Badge>
-            </Tooltip>
+          <Show when={hitMissingCandles(hit())}>
+            <ChartDataBadge
+              symbol={hit().symbol}
+              data-testid={`patterns-card-no-data-${hit().symbol}`}
+            />
           </Show>
         </Box>
 
@@ -288,7 +255,7 @@ export function PatternCard(props: PatternCardProps) {
           </Box>
         </Box>
 
-        <Show when={isConsolidation() && bounds()}>
+        <Show when={bounds()}>
           <Box className="flex h-5 min-w-0 items-center gap-2 px-1.5">
             <Box
               data-testid={`patterns-card-range-${hit().symbol}`}
@@ -379,7 +346,7 @@ export function PatternCard(props: PatternCardProps) {
             testId={`patterns-card-pos-${hit().symbol}`}
             // range_pos only exists for consolidation boxes; legacy/reversal
             // rows store 0.0 and must not read as "at the bottom of a base".
-            value={isConsolidation() ? formatRangePos(hit().range_pos) : "—"}
+            value={isBaseHit(hit()) ? formatRangePos(hit().range_pos) : "—"}
           />
           <Show when={canShowMembers()}>
             <Box className="flex shrink-0 items-center pr-1.5">

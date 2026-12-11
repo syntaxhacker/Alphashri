@@ -46,7 +46,12 @@ export interface StrategyConfig {
   enable_filters: boolean;
   // Blind 52W Parameters
   near_high_threshold_pct: number;
-  min_days_since_52w_high: number;
+  // Trading bars since the 52W high (canonical). The legacy "days" spelling
+  // may still arrive from an older server; normalise via
+  // `min_bars_since_52w_high ?? min_days_since_52w_high`.
+  min_bars_since_52w_high: number;
+  /** @deprecated legacy spelling of min_bars_since_52w_high; read-only compat */
+  min_days_since_52w_high?: number;
   // EMA Crossover Parameters
   ema_fast_period: number;
   ema_slow_period: number;
@@ -103,6 +108,8 @@ export interface StrategyCreate {
   enable_filters?: boolean;
   // Blind 52W parameters
   near_high_threshold_pct?: number;
+  min_bars_since_52w_high?: number;
+  /** @deprecated legacy spelling; the API accepts it as an alias */
   min_days_since_52w_high?: number;
   // EMA Crossover parameters
   ema_fast_period?: number;
@@ -150,6 +157,8 @@ export interface StrategyUpdate {
   cooldown_days?: number;
   enable_filters?: boolean;
   near_high_threshold_pct?: number;
+  min_bars_since_52w_high?: number;
+  /** @deprecated legacy spelling; the API accepts it as an alias */
   min_days_since_52w_high?: number;
   ema_fast_period?: number;
   ema_slow_period?: number;
@@ -177,7 +186,7 @@ export interface StrategyPerformance {
   strategy_name: string;
   total_trades: number;
   winners: number;
-  losers: number;
+  losers?: number;
   win_rate: number;
   total_pnl: number;
   net_pnl: number;

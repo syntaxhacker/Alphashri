@@ -7,6 +7,7 @@ import {
   createSignal,
   createUniqueId,
   onCleanup,
+  onMount,
 } from "solid-js";
 import { Box, Button, Select, Skeleton, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import {
@@ -21,7 +22,7 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { TZ_IST } from "@/config/constants";
-import { symbolLogoUrl } from "@/config/logos";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
@@ -58,128 +59,8 @@ export function themeSlug(group: SectorGroup): string | null {
 }
 
 
-const PERIOD_FIELD: Record<string, keyof MarketRow> = {
-  "1D": "change",
-  "1W": "perfW",
-  "1M": "perf1m",
-  "3M": "perf3m",
-  "6M": "perf6m",
-  "YTD": "perfYtd",
-  "1Y": "perfY",
-};
-
 /** Plain-words legend for the H/L codes; kept short enough for both footers. */
 const BREADTH_LEGEND = "H/L = % within 5% of 52W high / 10% of 52W low";
-
-function sectorFallbackGroups(rows: MarketRow[] | null | undefined, period: string): SectorGroup[] {
-  if (!Array.isArray(rows) || rows.length === 0) return [];
-  const field = PERIOD_FIELD[period] ?? "change";
-  const bySector = new Map<
-    string,
-    {
-      count: number;
-      advances: number;
-      declines: number;
-      vals: number[];
-      weights: number[];
-      rangeValid: number;
-      nearHigh: number;
-      nearLow: number;
-      positions: number[];
-    }
-  >();
-  for (const row of rows) {
-    const sector = String(row?.sector ?? "").trim();
-    if (!sector) continue;
-    const raw = row?.[field];
-    const change = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
-    const weight =
-      typeof row.marketCapUsdB === "number" && Number.isFinite(row.marketCapUsdB)
-        ? row.marketCapUsdB
-        : typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
-          ? row.marketCapCr
-          : 1;
-    let acc = bySector.get(sector);
-    if (!acc) {
-      acc = {
-        count: 0,
-        advances: 0,
-        declines: 0,
-        vals: [],
-        weights: [],
-        rangeValid: 0,
-        nearHigh: 0,
-        nearLow: 0,
-        positions: [],
-      };
-      bySector.set(sector, acc);
-    }
-    acc.count += 1;
-    if (change !== null) {
-      if (change > 0) acc.advances += 1;
-      else if (change < 0) acc.declines += 1;
-      acc.vals.push(change);
-      acc.weights.push(weight > 0 ? weight : 1);
-    }
-    // Same delivered-snapshot aggregation as the weighted change / A-D counts
-    // above: 52W breadth mirrors the backend's `_range52_stats` (api/sector.py)
-    // over the rows already grouped here — no new fetch, no candle history.
-    const close = row?.close;
-    const high = row?.high52w;
-    const low = row?.low52w;
-    if (
-      typeof close === "number" &&
-      Number.isFinite(close) &&
-      typeof high === "number" &&
-      Number.isFinite(high) &&
-      typeof low === "number" &&
-      Number.isFinite(low) &&
-      close > 0 &&
-      high > low
-    ) {
-      acc.rangeValid += 1;
-      if (close >= 0.95 * high) acc.nearHigh += 1;
-      if (close <= 1.1 * low) acc.nearLow += 1;
-      acc.positions.push(((close - low) / (high - low)) * 100);
-    }
-  }
-  const items: SectorGroup[] = [];
-  for (const [name, acc] of bySector) {
-    let change = 0;
-    if (acc.vals.length > 0) {
-      const totalW = acc.weights.reduce((a, b) => a + b, 0);
-      if (totalW > 0) {
-        change = acc.vals.reduce((sum, v, i) => sum + v * acc.weights[i], 0) / totalW;
-      } else {
-        change = acc.vals.reduce((a, b) => a + b, 0) / acc.vals.length;
-      }
-    }
-    let nearHighPct: number | null = null;
-    let nearLowPct: number | null = null;
-    let medianPos52w: number | null = null;
-    if (acc.rangeValid > 0 && acc.positions.length > 0) {
-      nearHighPct = Number(((acc.nearHigh / acc.rangeValid) * 100).toFixed(1));
-      nearLowPct = Number(((acc.nearLow / acc.rangeValid) * 100).toFixed(1));
-      const sorted = [...acc.positions].sort((a, b) => a - b);
-      const mid = Math.floor(sorted.length / 2);
-      const median =
-        sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-      medianPos52w = Number(median.toFixed(1));
-    }
-    items.push({
-      name,
-      change: Number(change.toFixed(2)),
-      stock_count: acc.count,
-      advances: acc.advances,
-      declines: acc.declines,
-      slug: null,
-      near_high_pct: nearHighPct,
-      near_low_pct: nearLowPct,
-      median_pos_52w: medianPos52w,
-    });
-  }
-  return items.sort((a, b) => (b.change - a.change) || a.name.localeCompare(b.name));
-}
 
 const finite = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -272,12 +153,14 @@ const tooltipText = (group: SectorGroup): string =>
   `${group.name} · ${changeText(group.change)} · ${group.stock_count} stocks · ` +
   `${group.advances} advances / ${group.declines} declines · ${breadthWords(group)}`;
 
-const errorMessage = (error: unknown): string =>
-  error instanceof Error && error.message ? error.message : "Failed to load themes";
+/** Fixed human copy for load failures; the raw upstream detail goes to the console only. */
+const THEME_LOAD_ERROR = "Themes could not be loaded. Try again.";
+const THEME_DETAIL_ERROR = "Theme details could not be loaded. Try again.";
 
 interface ThemeMember {
   symbol: string;
   name: string;
+  logoid: string | null;
   change: number | null;
   cap: number | null;
   relVol: number | null;
@@ -286,11 +169,22 @@ interface ThemeMember {
 /** The columns the member join needs from the all-equity snapshot. */
 type JoinRow = Pick<
   MarketRow,
-  "symbol" | "name" | "close" | "change" | "relativeVolume" | "marketCapCr"
+  "symbol" | "name" | "logoid" | "close" | "change" | "relativeVolume" | "marketCapCr"
 >;
 
+/** Scale endpoint for the change axis, e.g. `2.8%` at extent 2.8. */
+const extentText = (value: number): string => `${Number(value.toFixed(2))}%`;
+
+/**
+ * Tile row 2 spells a missing amount out in the tile itself ("no change" /
+ * "no rel vol") — a bare dash read as `-- 1.4×` and only the footnote
+ * explained it. Present values keep the compact signed / × forms.
+ */
+const memberChangeText = (value: number | null): string =>
+  value === null ? "no change" : changeText(value);
+
 const relVolText = (value: number | null): string =>
-  value === null ? "—" : `${value.toFixed(1)}×`;
+  value === null ? "no rel vol" : `${value.toFixed(1)}×`;
 
 const relVolTip = (value: number | null): string =>
   value === null ? "rel vol n/a" : `rel vol ${value.toFixed(1)}×`;
@@ -299,8 +193,10 @@ const relVolTip = (value: number | null): string =>
  * Market → Vis "Themes": a sorted, zero-centred diverging bar chart (the D3
  * horizontal-bar form, with ECharts-style negative bars). One fetch per period
  * with an AbortController; a superseded response is dropped even if it lands
- * last. Selection opens the constituents beside (wide) or above (narrow) the
- * chart, never instead of it, and the full name is always printed in the row.
+ * last. Selection opens the constituents beside the chart (wide); at narrow
+ * widths the detail is the single surface while open (the board hides
+ * beneath it, mounted but display:none, and returns on close), and the full
+ * name is always printed in the row.
  */
 export function ThemeBoard(props: VisRenderProps) {
   const [period, setPeriod] = createSignal<SectorPeriod>("1D");
@@ -315,6 +211,8 @@ export function ThemeBoard(props: VisRenderProps) {
   const [detailError, setDetailError] = createSignal<string | null>(null);
   const [detailReload, setDetailReload] = createSignal(0);
   const [focusRequested, setFocusRequested] = createSignal(false);
+  const [boardAtBottom, setBoardAtBottom] = createSignal(false);
+  const [boardOverflows, setBoardOverflows] = createSignal(false);
   const desktop = useMediaQuery("(min-width: 900px)", true);
   const detailId = createUniqueId();
 
@@ -371,7 +269,8 @@ export function ThemeBoard(props: VisRenderProps) {
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted || listController !== controller) return;
-        setError(errorMessage(reason));
+        console.error("[ThemeBoard] Failed to load themes", reason);
+        setError(THEME_LOAD_ERROR);
         setGroups([]);
         setLoading(false);
       });
@@ -402,7 +301,8 @@ export function ThemeBoard(props: VisRenderProps) {
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted || detailController !== controller) return;
-        setDetailError(errorMessage(reason));
+        console.error("[ThemeBoard] Failed to load theme detail", reason);
+        setDetailError(THEME_DETAIL_ERROR);
         setDetailLoading(false);
       });
   });
@@ -438,16 +338,9 @@ export function ThemeBoard(props: VisRenderProps) {
       : (props.rows ?? []);
   };
 
-  const fallbackGroups = createMemo(() => {
-    if (groups().length > 0) return null;
-    return sectorFallbackGroups(universe() ?? [], period());
-  });
-
-  const displayGroups = createMemo(() => {
-    if (loading()) return groups();
-    if (groups().length > 0) return groups();
-    return fallbackGroups() ?? [];
-  });
+  // Backend groups are the only board source: an empty payload is an honest
+  // empty state, never a client-side recompute from the snapshot rows.
+  const displayGroups = createMemo(() => groups());
 
   const rows = createMemo(() =>
     [...displayGroups()].sort(
@@ -462,6 +355,11 @@ export function ThemeBoard(props: VisRenderProps) {
     return group ? themeSlug(group) : null;
   };
   const themeName = () => detail()?.theme.name ?? selected()?.name ?? "";
+  /** Null while the stamp is missing/invalid, so the header never prints a bare dash. */
+  const asOfLabel = () => {
+    const label = asOfTime(lastUpdated());
+    return label === "—" ? null : label;
+  };
 
   /** Join the theme's constituents to the all-equity snapshot. */
   const members = createMemo(() => {
@@ -480,6 +378,7 @@ export function ThemeBoard(props: VisRenderProps) {
       quoted.push({
         symbol,
         name: row.name || symbol,
+        logoid: row.logoid ?? null,
         change: typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null,
         cap:
           typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
@@ -520,18 +419,52 @@ export function ThemeBoard(props: VisRenderProps) {
     return byKey;
   });
 
+  // Overflow is measured on the scrollport itself (scrollHeight vs
+  // clientHeight), like Range52View's list: the cue keys off real
+  // overflow at every width, so a fitting board never shows it and a
+  // tall desktop board always does.
+  const measureBoardOverflow = (el?: HTMLElement | null) => {
+    const target =
+      el ?? document.querySelector<HTMLElement>('[data-testid="theme-board"]');
+    if (target) setBoardOverflows(target.scrollHeight > target.clientHeight + 1);
+  };
+  const onBoardResize = () => measureBoardOverflow();
+  onMount(() => window.addEventListener("resize", onBoardResize));
+  onCleanup(() => window.removeEventListener("resize", onBoardResize));
+
+  createEffect(() => {
+    rowKeys();
+    setBoardAtBottom(false);
+    measureBoardOverflow();
+  });
+
+  // F11 empty-panel policy (1600px): panels shrink to content and rows never
+  // stretch. The scrollport sizes to its rows (basis auto + shrink, capped
+  // at the available height via max-h-full, shrinking via min-h-0 when the
+  // legend and cue below need their height) so a short board pulls its
+  // legend up instead of letterboxing empty space between the last row and
+  // the legend. Residual space below the legend is parent-owned frame
+  // height: MarketScreenerPanel.tsx mounts this vis via Dynamic inside its
+  // flex row (renderer roots are flex-1), so the panel height itself is
+  // that file's, not this board's — do not chase it here.
+  // Narrow rows tighten (gap/py) so a 7-row board fits the 390px pane.
   const BarChart = () => (
     <Box
-      className="flex-1 min-w-0 min-h-0 flex flex-col overflow-auto gap-1 p-2"
+      className="min-w-0 min-h-0 max-h-full shrink flex flex-col overflow-y-auto overflow-x-hidden gap-0.5 px-2 py-1 min-[900px]:gap-1 min-[900px]:p-2"
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board"
+      onScroll={(event: Event) => {
+        const el = event.currentTarget as HTMLElement;
+        setBoardAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
+        measureBoardOverflow(el);
+      }}
     >
       {/* Column labels on the rows' own grid, so `12 · 9/3` and the H/L codes
           are named where they are read — tooltips alone left the denominators
           to hover. Narrow rows carry breadth under the name instead of in a
           column, so the theme cell labels that line. */}
       <Box
-        className="grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 px-2 pb-1"
+        className="grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 px-2 pb-0.5 min-[900px]:pb-1"
         style={{
           "grid-template-columns": desktop()
             ? BOARD_GRID_COLUMNS.wide
@@ -549,15 +482,53 @@ export function ThemeBoard(props: VisRenderProps) {
             </Text>
           </Show>
         </Box>
-        <Text
-          span
-          size="xs"
-          c={VIZ_MUTED}
-          class="min-w-0 truncate"
-          title={`${period()} change`}
-        >
-          {period()} change
-        </Text>
+        <Box className="min-w-0" title={`${period()} change`}>
+          <Text span size="xs" c={VIZ_MUTED} class="block min-w-0 truncate leading-tight">
+            {period()} change
+          </Text>
+          {/* Minimal axis scale on the change column itself: endpoints name
+              the extent every bar track is drawn against, so a bar's length
+              is readable without hovering. At narrow widths the endpoints
+              collide with the centred 0, so they drop and only 0 + the
+              footer legend carry the scale. */}
+          <Box
+            className="relative h-3 min-w-0"
+            data-testid="theme-board-change-scale"
+            aria-hidden="true"
+          >
+            <Show when={desktop()}>
+              <Text
+                span
+                size="xs"
+                c={VIZ_MUTED}
+                class="absolute left-0 leading-none"
+                data-testid="theme-board-scale-min"
+              >
+                -{extentText(extent())}
+              </Text>
+            </Show>
+            <Text
+              span
+              size="xs"
+              c={VIZ_MUTED}
+              class="absolute left-1/2 -translate-x-1/2 leading-none"
+              data-testid="theme-board-scale-zero"
+            >
+              0
+            </Text>
+            <Show when={desktop()}>
+              <Text
+                span
+                size="xs"
+                c={VIZ_MUTED}
+                class="absolute right-0 leading-none"
+                data-testid="theme-board-scale-max"
+              >
+                +{extentText(extent())}
+              </Text>
+            </Show>
+          </Box>
+        </Box>
         <Text span size="xs" c={VIZ_MUTED} class="min-w-0 text-right">
           %
         </Text>
@@ -597,10 +568,12 @@ export function ThemeBoard(props: VisRenderProps) {
             if (typeof value !== "number") return VIZ_MUTED;
             return value >= 0 ? VIZ_UP : VIZ_DOWN;
           };
-          // flex-1 lets the rows share leftover panel height (min-content
-          // floor keeps long boards scrollable instead of compressing rows).
+          // Content-height rows (flex-shrink-0): stretching rows to fill the
+          // panel made a short board a stack of tall rows with a large empty
+          // centre around the centred bar, and under a squeezed narrow detail
+          // the stretched rows spilled past the scroll region into the legend.
           const rowClass = (clickable: boolean) =>
-            `grid w-full min-w-0 flex-1 items-center gap-x-2 rounded-fin border px-2 py-1 text-left ${
+            `grid w-full min-w-0 flex-shrink-0 items-center gap-x-2 rounded-fin border px-2 py-0.5 min-[900px]:py-1 text-left ${
               clickable ? "cursor-pointer hover:brightness-110" : "cursor-default"
             } ${marked() ? "ring-1 ring-fin-primary" : ""}`;
           const rowStyle = () => ({
@@ -629,7 +602,7 @@ export function ThemeBoard(props: VisRenderProps) {
                   <Text
                     span
                     size="xs"
-                    class="block font-mono tabular-nums"
+                    class="block font-mono tabular-nums leading-tight"
                     title={`${breadthText(group())} · ${medianTip(group())}`}
                     data-testid={`theme-board-breadth-narrow-${key()}`}
                     c={VIZ_MUTED}
@@ -638,10 +611,23 @@ export function ThemeBoard(props: VisRenderProps) {
                   </Text>
                 </Show>
               </Box>
-              <Box className="relative w-full min-w-0 h-4">
+              <Box
+                className="relative w-full min-w-0 h-4"
+                data-testid={`theme-board-bar-track-${key()}`}
+              >
+                {/* Quarter ticks flank the zero line; the bar paints over
+                    them where it passes, so they read in the empty track. */}
                 <Box
-                  className="absolute inset-y-0 w-px"
+                  className="theme-board-bar-tick absolute inset-y-0 w-px"
+                  style={{ left: "25%", "background-color": VIZ_GRID }}
+                />
+                <Box
+                  className="theme-board-bar-tick absolute inset-y-0 w-px"
                   style={{ left: "50%", "background-color": VIZ_GRID }}
+                />
+                <Box
+                  className="theme-board-bar-tick absolute inset-y-0 w-px"
+                  style={{ left: "75%", "background-color": VIZ_GRID }}
                 />
                 <Box
                   data-testid={`theme-board-bar-${key()}`}
@@ -715,8 +701,16 @@ export function ThemeBoard(props: VisRenderProps) {
     </Box>
   );
 
+  // One bounded column owns the board: the scroll region is flex-1/min-h-0
+  // and the legend is its later flex-shrink-0 sibling in the same column, so
+  // the legend flows after the scrollport and can never paint over a row —
+  // the narrow detail frames showed it doing exactly that when the rows
+  // above it stretched past a squeezed scrollport.
   const BoardView = () => (
-    <>
+    <Box
+      className="flex flex-1 min-h-0 min-w-0 flex-col"
+      data-testid="theme-board-board-region"
+    >
       <Show
         when={!loading()}
         fallback={
@@ -726,6 +720,9 @@ export function ThemeBoard(props: VisRenderProps) {
             aria-label="Loading themes"
             data-testid="theme-board-loading"
           >
+            <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-loading-label">
+              Loading themes...
+            </Text>
             <For each={Array.from({ length: 12 }, (_, index) => index)}>
               {() => <Skeleton h={24} radius={6} />}
             </For>
@@ -766,12 +763,38 @@ export function ThemeBoard(props: VisRenderProps) {
           </Show>
         </Show>
       </Show>
+      {/* Overflow-conditioned scroll cue in a reserved strip (in-flow,
+          never an overlay over a row) at every width: shows only while the
+          scrollport actually overflows (measured, not a row-count guess)
+          and is not scrolled to its end; a fitting board shows no cue. */}
+      <Show
+        when={
+          !loading() &&
+          !error() &&
+          displayGroups().length > 0 &&
+          boardOverflows() &&
+          !boardAtBottom()
+        }
+      >
+        <Box
+          className="flex h-6 flex-shrink-0 items-center justify-center border-t px-2"
+          style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
+          data-testid="theme-board-scroll-cue"
+        >
+          <Text span size="xs" c={VIZ_MUTED}>
+            Scroll for more ↓
+          </Text>
+        </Box>
+      </Show>
+      {/* The legend explains bars that are on screen: while loading, in
+          error, or empty there is no chart for it to describe. */}
+      <Show when={!loading() && !error() && displayGroups().length > 0}>
       <Show
         when={desktop()}
         fallback={
           <Box
-            className="flex flex-shrink-0 flex-col gap-1 border-t px-2 py-1"
-            style={{ "border-color": VIZ_GRID }}
+            className="relative flex flex-shrink-0 flex-col gap-1 border-t px-2 py-1"
+            style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
             data-testid="theme-board-legend"
           >
             <Box className="flex items-center gap-2">
@@ -802,8 +825,8 @@ export function ThemeBoard(props: VisRenderProps) {
           gap={8}
           wrap={false}
           clip
-          className="h-8 flex-shrink-0 border-t px-2"
-          style={{ "border-color": VIZ_GRID }}
+          className="relative h-8 flex-shrink-0 border-t px-2"
+          style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
           data-testid="theme-board-legend"
         >
           <Box
@@ -819,7 +842,8 @@ export function ThemeBoard(props: VisRenderProps) {
           </Text>
         </ToolbarRow>
       </Show>
-    </>
+      </Show>
+    </Box>
   );
 
   const DetailView = () => (
@@ -853,14 +877,16 @@ export function ThemeBoard(props: VisRenderProps) {
         {selected()?.name ?? ""}
       </Text>
       <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-detail-count">
-        {detail()?.theme.member_count ?? finite(selected()?.stock_count)} members
+        {detail()?.theme.member_count ?? finite(selected()?.stock_count)}{" "}
+        {(detail()?.theme.member_count ?? finite(selected()?.stock_count)) === 1
+          ? "member"
+          : "members"}
       </Text>
       <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-detail-breadth">
         {detailBreadthText(selected())}
       </Text>
-      <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-detail-asof">
-        as of {asOfTime(lastUpdated())}
-      </Text>
+      {/* No second as-of here: the toolbar stamp is the frame's one canonical
+          as-of, so the detail can never show a different clock beside it. */}
 
       <Show when={detailLoading()}>
         <Box className="flex flex-wrap gap-2" data-testid="theme-board-detail-loading">
@@ -886,19 +912,19 @@ export function ThemeBoard(props: VisRenderProps) {
           {/* Tiles are borderless neutral surfaces (signed text carries the
               value), so the ramp scale is explained once by the board footer
               legend — repeating its swatch here duplicated the legend and
-              implied a tile fill. Only the tile-specific codes stay, including
-              the dash a quoted row prints when it has no change. */}
+              implied a tile fill. Only the × code stays as a note: a missing
+              change / rel vol is spelled out in its own tile, not here. */}
           <Box className="flex flex-shrink-0 items-center gap-2" data-testid="theme-board-member-legend">
             <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-relvol-note">
-              × = rel vol · — = change unavailable
+              × = rel vol
             </Text>
           </Box>
           {/* One scroll surface for the detail's own content: tiles grow to fit
-              their labels, and the no-quote line follows in normal flow. */}
+              their labels, and the no-quote line follows in normal flow. It is
+              flex-1/min-h-0 inside its (capped, on narrow) container, so the
+              container's height — not the tiles' content — bounds it. */}
           <Box
-            className={`min-h-0 flex-1 overflow-auto ${
-              desktop() ? "" : "max-h-[45vh]"
-            }`}
+            className="min-h-0 flex-1 overflow-auto"
             data-testid="theme-board-member-scroll"
           >
             <Box
@@ -924,7 +950,7 @@ export function ThemeBoard(props: VisRenderProps) {
                     return VIZ_TEXT;
                   };
                   const label = () =>
-                    `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${changeText(member().change)} · ${relVolTip(member().relVol)}`;
+                    `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${memberChangeText(member().change)} · ${relVolTip(member().relVol)}`;
                   return (
                     <button
                       type="button"
@@ -951,10 +977,15 @@ export function ThemeBoard(props: VisRenderProps) {
                               the avatar's alt would repeat it in the tile name. */}
                           <div aria-hidden="true" class="contents">
                             <SymbolAvatar
+                              size={18}
                               symbol={member().symbol}
-                              name={member().name}
-                              logo={symbolLogoUrl(member().symbol)}
-                              size={20}
+                              name={displaySymbol(member().symbol)}
+                              logo={
+                                hasLogo(member().logoid)
+                                  ? undefined
+                                  : symbolLogoUrl(displaySymbol(member().symbol))
+                              }
+                              logoid={member().logoid ?? undefined}
                             />
                           </div>
                           <Box
@@ -975,14 +1006,14 @@ export function ThemeBoard(props: VisRenderProps) {
                             />
                           </Box>
                         </Box>
-                        <Box className="flex w-full min-w-0 items-center justify-end gap-1.5">
+                        <Box className="flex w-full min-w-0 flex-wrap items-center justify-end gap-1.5">
                           <Text
                             span
                             size="xs"
                             class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
                             style={{ color: changeTone() }}
                           >
-                            {changeText(member().change)}
+                            {memberChangeText(member().change)}
                           </Text>
                           <Text
                             span
@@ -1003,15 +1034,33 @@ export function ThemeBoard(props: VisRenderProps) {
               </Index>
             </Box>
             <Show when={members().noQuote.length > 0}>
-              <Text
-                span
-                size="xs"
-                c={VIZ_MUTED}
-                class="mt-1 block flex-shrink-0"
+              <Box
+                className="mt-1 flex flex-shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5"
+                style={{ color: VIZ_MUTED }}
                 data-testid="theme-board-no-quote"
               >
-                no quote: {members().noQuote.join(", ")}
-              </Text>
+                <Text span size="xs" c={VIZ_MUTED}>
+                  {"no quote: "}
+                </Text>
+                <For each={members().noQuote}>
+                  {(symbol, idx) => (
+                    <Box className="inline-flex shrink-0 items-center gap-1">
+                      <div aria-hidden="true" class="contents">
+                        <SymbolAvatar
+                          size={18}
+                          symbol={symbol}
+                          name={displaySymbol(symbol)}
+                          logo={symbolLogoUrl(displaySymbol(symbol))}
+                        />
+                      </div>
+                      <Text span size="xs" c={VIZ_MUTED}>
+                        {displaySymbol(symbol)}
+                        {idx() < members().noQuote.length - 1 ? ", " : ""}
+                      </Text>
+                    </Box>
+                  )}
+                </For>
+              </Box>
             </Show>
           </Box>
         </Box>
@@ -1049,12 +1098,19 @@ export function ThemeBoard(props: VisRenderProps) {
           data-testid="theme-board-period"
         />
         <Box className="flex-1 min-w-0" />
-        <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-count">
-          {displayGroups().length} themes
-        </Text>
-        <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-asof">
-          as of {asOfTime(lastUpdated())}
-        </Text>
+        {/* Count + stamp only ever describe a loaded board: while loading or
+            in error they would contradict the state beside them (a stale
+            count over skeletons, or a count over the error notice). */}
+        <Show when={!loading() && !error()}>
+          <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-count">
+            {displayGroups().length} {displayGroups().length === 1 ? "theme" : "themes"}
+          </Text>
+          <Show when={asOfLabel()}>
+            <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-asof">
+              as of {asOfLabel()}
+            </Text>
+          </Show>
+        </Show>
       </ToolbarRow>
 
       <Show
@@ -1062,17 +1118,30 @@ export function ThemeBoard(props: VisRenderProps) {
         fallback={
           <Box className="flex-1 min-w-0 min-h-0 flex flex-col">
             <Show when={selected()}>
-              {/* One surface per concept: a divider plus a background step,
-                  not a second bordered card nested inside the board region. */}
+              {/* Single narrow surface while a theme is open: the detail
+                  fills the frame (divider + background step, not a nested
+                  bordered card) and the board beneath hides instead of
+                  leaving a clipped row visible under the detail. The board
+                  stays mounted (display:none) so closing restores the same
+                  rows, scroll position and focus target. */}
               <Box
-                className="flex-shrink-0 border-t"
+                className="flex flex-1 min-h-0 flex-col border-t"
                 style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
                 data-testid="theme-board-detail-card"
               >
                 <DetailView />
               </Box>
             </Show>
-            <Box className="flex-1 min-w-0 min-h-0 flex flex-col"><BoardView /></Box>
+            <Box
+              className={
+                selected()
+                  ? "hidden min-w-0 min-h-0 flex-col"
+                  : "flex flex-1 min-w-0 min-h-0 flex-col"
+              }
+              data-testid="theme-board-narrow-board-wrap"
+            >
+              <BoardView />
+            </Box>
           </Box>
         }
       >

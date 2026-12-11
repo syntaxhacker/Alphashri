@@ -11,6 +11,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, 
 import { Box, Chip, SegmentedControl, Text, typeSize } from "@/ui";
 import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { formatCurrencyCompact } from "@/utils/ui-helpers";
 import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
@@ -43,6 +44,13 @@ export const RACE_REORDER_MS = 600;
  * the stable order, so surviving indices (bar identities) never shift.
  */
 export const RACE_CATEGORY_PRUNE_MISSES = 3;
+/** Painted logo badge size on a race bar (insideLeft, like SymbolAvatar's 16px row size). */
+export const RACE_LOGO_SIZE_PX = 16;
+/**
+ * Logo badges hide on bars below this fraction of the pool leader's sort
+ * value: at that length the badge would spill past the bar end.
+ */
+export const RACE_LOGO_MIN_RELATIVE_VALUE = 0.08;
 
 /** Indexed by metric because the units (×, pp, %) differ. */
 const HYSTERESIS_MARGIN: Record<RaceMetricId, (challenger: number, incumbent: number) => boolean> = {
@@ -55,6 +63,8 @@ const HYSTERESIS_MARGIN: Record<RaceMetricId, (challenger: number, incumbent: nu
 
 export interface RaceEntry {
   symbol: string;
+  /** TradingView logoid slug from the source row, when available. */
+  logoid: string | null;
   name: string;
   sector: string | null;
   /** Displayed (labelled) value: signed change for `change`, raw otherwise. */
@@ -115,6 +125,7 @@ export function formatRaceValue(value: number | null, metric: RaceMetricId, curr
 function toEntry(row: MarketRow, metric: RaceMetricId, sortValue: number): RaceEntry {
   return {
     symbol: row.symbol,
+    logoid: typeof row.logoid === "string" && row.logoid.trim() !== "" ? row.logoid : null,
     name: typeof row.name === "string" && row.name ? row.name : displaySymbol(row.symbol),
     sector: typeof row.sector === "string" && row.sector.trim() ? row.sector.trim() : null,
     value: metric === "change" ? (row.change as number) : sortValue,
@@ -262,6 +273,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
           name: e.symbol,
           value: e.sortValue as number | "-",
           symbol: e.symbol,
+          logoid: e.logoid,
           displayValue: e.value,
           currency: e.currency,
           change: e.change,
@@ -274,6 +286,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
           name: symbol,
           value: "-" as const,
           symbol,
+          logoid: null,
           displayValue: 0,
           currency: "INR" as CurrencyCode,
           change: null,
@@ -298,6 +311,45 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
         : d.displayValue;
     return `${formatRaceValue(animated, frame.metric, d.currency)}${arrow}`;
   };
+  // Logo badges ride a silent overlay series (the treemap pattern): per-datum
+  // rich labels can carry each symbol's own image, which one shared axisLabel
+  // rich style cannot, and the badge stays glued to its datum while
+  // realtimeSort reorders. Only displayed bars long enough to hold the badge
+  // get one; the pool below the fold and narrow canvases stay text-only.
+  const maxSortValue = Math.max(0, ...frame.pool.map((e) => e.sortValue));
+  const logoData = data.map((d) => {
+    const entry = bySymbol.get(d.symbol);
+    const showLogo =
+      !opts.narrow &&
+      entry !== undefined &&
+      entry.rank !== null &&
+      d.value !== "-" &&
+      maxSortValue > 0 &&
+      entry.sortValue >= RACE_LOGO_MIN_RELATIVE_VALUE * maxSortValue;
+    if (!showLogo || !entry) {
+      return { name: d.name, value: d.value, symbol: d.symbol, logoid: d.logoid, label: { show: false } };
+    }
+    const image = hasLogo(entry.logoid) ? logoUrl(entry.logoid) : symbolLogoUrl(displaySymbol(entry.symbol));
+    return {
+      name: d.name,
+      value: d.value,
+      symbol: d.symbol,
+      logoid: d.logoid,
+      label: {
+        show: true,
+        position: "insideLeft",
+        padding: [0, 4, 0, 4],
+        formatter: "{logo|}",
+        rich: {
+          logo: {
+            backgroundColor: { image },
+            width: RACE_LOGO_SIZE_PX,
+            height: RACE_LOGO_SIZE_PX,
+          },
+        },
+      },
+    };
+  });
   return {
     backgroundColor: "transparent",
     textStyle: { color: VIZ_TEXT, fontFamily: "ui-monospace, monospace", fontSize: typeSize("micro") },
@@ -374,6 +426,19 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
           formatter: labelFor,
         },
         emphasis: { focus: "self" },
+      },
+      {
+        id: "race-logos",
+        type: "bar",
+        realtimeSort: true,
+        silent: true,
+        z: 10,
+        barGap: "-100%",
+        barCategoryGap: "28%",
+        itemStyle: { color: "transparent", borderWidth: 0 },
+        emphasis: { disabled: true },
+        tooltip: { show: false },
+        data: logoData,
       },
     ],
   };

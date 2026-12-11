@@ -3,7 +3,7 @@ import { Show } from "solid-js";
 import { Tooltip, useMediaQuery } from "@/ui";
 import type { NiftyReport } from "@/types/niftyReport";
 import * as palette from "@/ui/palette";
-import { controlHint, controlLabel } from "./NiftyVerdictStrip";
+import { controlHint } from "./NiftyVerdictStrip";
 import { REPORT_FONT, REPORT_PAD, REPORT_RADIUS, REPORT_ROW } from "./reportTokens";
 import {
   classifyFlowLeg,
@@ -83,7 +83,8 @@ export function NiftyFlowWindows(props: {
   report: NiftyReport;
   lastFlip?: FlowLastFlip | null;
   /** NIFTY's `control.flow_bias` is ₹ crore; generic underlyings use a
-   *  different premium unit, so their session cell shows the verdict only. */
+   *  different premium unit, so their session cell shows a dash. The verdict
+   *  label itself lives only in the verdict strip, never restated here. */
   showSessionValue?: boolean;
 }) {
   const narrow = useMediaQuery("(max-width: 600px)");
@@ -98,7 +99,6 @@ export function NiftyFlowWindows(props: {
   const flip = () => detectFlowFlip(leg5(), leg15(), session());
   const leg5c = () => classifyFlowLeg(leg5());
   const leg15c = () => classifyFlowLeg(leg15());
-  const sessionLabel = () => controlLabel(report().control?.verdict).replace(/^SESSION(?: FLOW)? · /, "");
   const flipAt = () => (leg5()?.from ? String(leg5()!.from).slice(11, 16) : null);
   const lastFlipAt = () => flowFlipClock(lastFlip()?.at);
 
@@ -160,16 +160,7 @@ export function NiftyFlowWindows(props: {
         title={controlHint(report().control) || undefined}
         label="SESSION"
         tone={session()}
-        value={
-          <>
-            {sessionLabel()}
-            <Show when={showSessionValue()}>
-              <span style={{ color: palette.TEXT_MUTED, "font-weight": 500 }}>
-                {" "}{fmtFlowCr(report().control?.flow_bias)}
-              </span>
-            </Show>
-          </>
-        }
+        value={showSessionValue() ? fmtFlowCr(report().control?.flow_bias) : "—"}
       />
 
       <Cell

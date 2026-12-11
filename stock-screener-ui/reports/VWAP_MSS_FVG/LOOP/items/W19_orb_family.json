@@ -1,0 +1,74 @@
+[
+  {
+    "id": "W19",
+    "topic": "orb_family",
+    "variant": "orb15",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 100,
+      "train_mean_R": -0.210997,
+      "holdout_n": 41,
+      "holdout_mean_R": -0.066378,
+      "holdout_ci_low": -0.347571,
+      "placebo_p": 0.716228,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.028369,
+      "cost_sweep": {
+        "0.5": -0.063236,
+        "1.0": -0.066378,
+        "2.0": -0.07266
+      },
+      "nifty_confirm": null
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/orb_family.py",
+    "note": "W19 orb15: 3 variants tried, all PRE-REGISTERED (orb15, orb30, orb15_no_vwap), each run once; no winner selected and no threshold tuned. Original v1 NQ CFD parquet, NY RTH 09:30-15:59 ET, v1 split cut 2026-07-14 (train < / holdout >=). DIFFERENT STRATEGY FAMILY: NY-session Opening Range Breakout, not MSS/FVG. The range (09:30-09:45 ET for orb15/orb15_no_vwap, 09:30-10:00 ET for orb30) is fixed by bars that have already closed; the fill is the CLOSE of the first 1m bar closing beyond the range, the stop is the opposite range edge, the target is 1:1, one trade per session, no entry at/after 15:30 ET. VWAP filter on for orb15/orb30 (long close>VWAP, short close<VWAP), deliberately off for orb15_no_vwap (attribution). Fill honesty inherited unchanged from strategy.simulate: no profit exit on the entry-fill bar, gap-through stops fill at the open, stop checked before target, full fill-bar spread_pts as cost. Skipped candidates: 0. Same-bar target exits: 0.0; gap-stop exits: 0.028368794326241134. Bootstrap 5000 seeded resamples and matched same-session placebo 10000 seeded draws (W01 primitive), seed 20261129; cost sweep {'0.5': -0.06323618641786882, '1.0': -0.0663775290681797, '2.0': -0.07266021436880153}. Primary gates (a,b,c,e,f): FAIL; final verdict including gate (d): FAIL. NIFTY not run: gate (d) NOT RUN because the primary failed gates (a)/(b)/(c)/(e)/(f); no second-context claim is made. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.orb_family"
+  },
+  {
+    "id": "W19",
+    "topic": "orb_family",
+    "variant": "orb30",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 98,
+      "train_mean_R": -0.088745,
+      "holdout_n": 39,
+      "holdout_mean_R": -0.138711,
+      "holdout_ci_low": -0.363947,
+      "placebo_p": 0.923708,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.007299,
+      "cost_sweep": {
+        "0.5": -0.136222,
+        "1.0": -0.138711,
+        "2.0": -0.143691
+      },
+      "nifty_confirm": null
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/orb_family.py",
+    "note": "W19 orb30: 3 variants tried, all PRE-REGISTERED (orb15, orb30, orb15_no_vwap), each run once; no winner selected and no threshold tuned. Original v1 NQ CFD parquet, NY RTH 09:30-15:59 ET, v1 split cut 2026-07-14 (train < / holdout >=). DIFFERENT STRATEGY FAMILY: NY-session Opening Range Breakout, not MSS/FVG. The range (09:30-09:45 ET for orb15/orb15_no_vwap, 09:30-10:00 ET for orb30) is fixed by bars that have already closed; the fill is the CLOSE of the first 1m bar closing beyond the range, the stop is the opposite range edge, the target is 1:1, one trade per session, no entry at/after 15:30 ET. VWAP filter on for orb15/orb30 (long close>VWAP, short close<VWAP), deliberately off for orb15_no_vwap (attribution). Fill honesty inherited unchanged from strategy.simulate: no profit exit on the entry-fill bar, gap-through stops fill at the open, stop checked before target, full fill-bar spread_pts as cost. Skipped candidates: 0. Same-bar target exits: 0.0; gap-stop exits: 0.0072992700729927005. Bootstrap 5000 seeded resamples and matched same-session placebo 10000 seeded draws (W01 primitive), seed 20261129; cost sweep {'0.5': -0.13622151792761206, '1.0': -0.1387114405504933, '2.0': -0.14369128579625587}. Primary gates (a,b,c,e,f): FAIL; final verdict including gate (d): FAIL. NIFTY not run: gate (d) NOT RUN because the primary failed gates (a)/(b)/(c)/(e)/(f); no second-context claim is made. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.orb_family"
+  },
+  {
+    "id": "W19",
+    "topic": "orb_family",
+    "variant": "orb15_no_vwap",
+    "gate_result": "FAIL",
+    "numbers": {
+      "train_n": 100,
+      "train_mean_R": -0.210997,
+      "holdout_n": 41,
+      "holdout_mean_R": -0.066378,
+      "holdout_ci_low": -0.347571,
+      "placebo_p": 0.716228,
+      "same_bar_target_share": 0.0,
+      "gap_stop_share": 0.028369,
+      "cost_sweep": {
+        "0.5": -0.063236,
+        "1.0": -0.066378,
+        "2.0": -0.07266
+      },
+      "nifty_confirm": null
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/orb_family.py",
+    "note": "W19 orb15_no_vwap: 3 variants tried, all PRE-REGISTERED (orb15, orb30, orb15_no_vwap), each run once; no winner selected and no threshold tuned. Original v1 NQ CFD parquet, NY RTH 09:30-15:59 ET, v1 split cut 2026-07-14 (train < / holdout >=). DIFFERENT STRATEGY FAMILY: NY-session Opening Range Breakout, not MSS/FVG. The range (09:30-09:45 ET for orb15/orb15_no_vwap, 09:30-10:00 ET for orb30) is fixed by bars that have already closed; the fill is the CLOSE of the first 1m bar closing beyond the range, the stop is the opposite range edge, the target is 1:1, one trade per session, no entry at/after 15:30 ET. VWAP filter on for orb15/orb30 (long close>VWAP, short close<VWAP), deliberately off for orb15_no_vwap (attribution). Fill honesty inherited unchanged from strategy.simulate: no profit exit on the entry-fill bar, gap-through stops fill at the open, stop checked before target, full fill-bar spread_pts as cost. Skipped candidates: 0. Same-bar target exits: 0.0; gap-stop exits: 0.028368794326241134. Bootstrap 5000 seeded resamples and matched same-session placebo 10000 seeded draws (W01 primitive), seed 20261129; cost sweep {'0.5': -0.06323618641786882, '1.0': -0.0663775290681797, '2.0': -0.07266021436880153}. Primary gates (a,b,c,e,f): FAIL; final verdict including gate (d): FAIL. NIFTY not run: gate (d) NOT RUN because the primary failed gates (a)/(b)/(c)/(e)/(f); no second-context claim is made. Gate (verbatim from STATE.md): > a variant is \"validated\" only if (a) \u226530 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5\u00d7/1\u00d7/2\u00d7 spread. Variants failing any are recorded as negative/insufficient \u2014 never promoted. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.orb_family"
+  }
+]

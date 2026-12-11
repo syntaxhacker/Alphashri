@@ -1,0 +1,164 @@
+{
+ "date": "2026-10-13",
+ "asof_ist": "2026-10-13 14:35:00+05:30",
+ "n_1m": 321,
+ "n_5m": 65,
+ "prev_close": 22363.35,
+ "open": 22364.15,
+ "gap_pct": 0.004,
+ "last": 22633.55,
+ "day_drift_pct": 1.205,
+ "OR": {
+  "high": 22543.0,
+  "low": 22288.7,
+  "width_pct": 1.137
+ },
+ "first_touch": {
+  "side": "LONG",
+  "time": "2026-10-13 09:50:00+05:30",
+  "entry": 22566.05,
+  "ref": 22543.0,
+  "ext_pct": 0.102
+ },
+ "vwap": {
+  "last_vwap": 22532.42,
+  "last_vs_vwap_pct": 0.449,
+  "side": "ABOVE",
+  "frac_bars_above": 0.769
+ },
+ "range": {
+  "high": 22635.95,
+  "high_time": "2026-10-13 14:34:00+05:30",
+  "low": 22288.7,
+  "low_time": "2026-10-13 09:15:00+05:30",
+  "range_pct": 1.553,
+  "percentile_vs_20d": 85.0,
+  "rank_of_21": 18,
+  "baseline_20d": {
+   "mean": 1.025,
+   "sd": 0.461,
+   "median": 0.935,
+   "min": 0.439,
+   "max": 1.992
+  }
+ },
+ "windows": [
+  {
+   "window": "09:15-09:45",
+   "n_bars": 30,
+   "range_pct": 1.137,
+   "ret_pct": 0.755,
+   "baseline_mean": 0.4645,
+   "vs_base_pp": 0.673,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "09:45-10:15",
+   "n_bars": 30,
+   "range_pct": 0.213,
+   "ret_pct": 0.115,
+   "baseline_mean": 0.2631,
+   "vs_base_pp": -0.05,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "10:15-10:45",
+   "n_bars": 30,
+   "range_pct": 0.36,
+   "ret_pct": -0.21,
+   "baseline_mean": 0.2477,
+   "vs_base_pp": 0.112,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "10:45-11:15",
+   "n_bars": 30,
+   "range_pct": 0.165,
+   "ret_pct": -0.096,
+   "baseline_mean": 0.2147,
+   "vs_base_pp": -0.049,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "11:15-11:45",
+   "n_bars": 30,
+   "range_pct": 0.213,
+   "ret_pct": 0.06,
+   "baseline_mean": 0.2066,
+   "vs_base_pp": 0.006,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "11:45-12:15",
+   "n_bars": 30,
+   "range_pct": 0.181,
+   "ret_pct": 0.038,
+   "baseline_mean": 0.1936,
+   "vs_base_pp": -0.012,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "12:15-12:45",
+   "n_bars": 30,
+   "range_pct": 0.206,
+   "ret_pct": 0.093,
+   "baseline_mean": 0.2057,
+   "vs_base_pp": -0.0,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "12:45-13:15",
+   "n_bars": 30,
+   "range_pct": 0.14,
+   "ret_pct": 0.083,
+   "baseline_mean": 0.2029,
+   "vs_base_pp": -0.063,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "13:15-13:45",
+   "n_bars": 30,
+   "range_pct": 0.171,
+   "ret_pct": -0.022,
+   "baseline_mean": 0.2201,
+   "vs_base_pp": -0.049,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "13:45-14:15",
+   "n_bars": 30,
+   "range_pct": 0.186,
+   "ret_pct": 0.122,
+   "baseline_mean": 0.248,
+   "vs_base_pp": -0.062,
+   "complete": true,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  },
+  {
+   "window": "14:15-14:45",
+   "n_bars": 21,
+   "range_pct": 0.272,
+   "ret_pct": null,
+   "baseline_mean": 0.2229,
+   "vs_base_pp": 0.049,
+   "complete": false,
+   "note": "window range % = (hi-lo)/window-open*100 on 1m bars (baseline: 5m, ~identical scale)"
+  }
+ ],
+ "trend": {
+  "ratio": 0.776,
+  "verdict": "TREND-DAY",
+  "rule": "|close-open|/(high-low)>0.6 (running, partial session)",
+  "big_move_so_far": true,
+  "big_rule": "range_pct>=1.0"
+ }
+}

@@ -86,7 +86,8 @@ describe("BacktestResultsTable", () => {
       ["profit factor to one decimal", { pf: 1.823 }, "pf-TCS", "1.8"],
       ["TP/SL exits as 10/32", { tp_exits: 10, sl_exits: 32 }, "tpsl-TCS", "10/32"],
       ["undefined win_rate as 0%", { win_rate: undefined }, "wr-TCS", "0%"],
-      ["undefined pf as 0.0", { pf: undefined }, "pf-TCS", "0.0"],
+      ["undefined pf as dash (not sent by backend)", { pf: undefined }, "pf-TCS", "—"],
+      ["null pf as infinity (no losing trades)", { pf: null }, "pf-TCS", "∞"],
       [
         "zero values formatted correctly",
         { net_pnl: 0, trades: 0, win_rate: 0, pf: 0 },
@@ -123,10 +124,16 @@ describe("BacktestResultsTable", () => {
     expect(screen.getByTestId("wr-TCS")).toHaveTextContent("0%");
   });
 
-  it("handles undefined pf gracefully", () => {
+  it("handles undefined pf gracefully (dash, never 0.0)", () => {
     const results = [mockResult({ pf: undefined })];
     render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
-    expect(screen.getByTestId("pf-TCS")).toHaveTextContent("0.0");
+    expect(screen.getByTestId("pf-TCS")).toHaveTextContent("—");
+  });
+
+  it("renders null pf as infinity", () => {
+    const results = [mockResult({ pf: null })];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("pf-TCS")).toHaveTextContent("∞");
   });
 
   it("handles zero values", () => {

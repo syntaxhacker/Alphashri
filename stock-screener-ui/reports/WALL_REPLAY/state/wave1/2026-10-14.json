@@ -1,0 +1,204 @@
+{
+  "date": "2026-10-14",
+  "realized": -749.78,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22700.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-14T10:30:31.072757+05:30",
+      "exit_time": "2026-10-14T10:32:32.462147+05:30",
+      "entry_premium": 156.15,
+      "exit_premium": 151.95,
+      "qty": 65,
+      "gross": -273.0,
+      "costs": 94.46,
+      "net": -367.46,
+      "reason": "STOP",
+      "entry_reason": "Rule 2 wall hold: 1-min close above 22700 put wall (spot 22705.7) with put OI stable/rising 11.2M (+97k), ATM CE 151.75. Stop 140 = spot back inside the wall (~22690); target 178 = range high 22754 area (call wall 23000 still 295 pts away)."
+    },
+    {
+      "opt": "CE",
+      "strike": 22700.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-14T10:38:33.001865+05:30",
+      "exit_time": "2026-10-14T11:05:11.921975+05:30",
+      "entry_premium": 153.3,
+      "exit_premium": 152.8,
+      "qty": 65,
+      "gross": -32.5,
+      "costs": 94.48,
+      "net": -126.98,
+      "reason": "STOP",
+      "entry_reason": "Cleaner rule-2 hold: 1-min close above 22700 at 22712.8 with put OI 11.3M and +344k in 5m (biggest add of day = writers defending support hard), RSI 63, EMA9>EMA20>EMA50. CE 154.90. Stop 143 = back inside the wall (~22692); target 180 = range high 22754 (call wall 23000 still 287 pts away, too far for 1 lot)."
+    },
+    {
+      "opt": "CE",
+      "strike": 22700.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-14T11:45:20.692570+05:30",
+      "exit_time": "2026-10-14T11:47:27.118503+05:30",
+      "entry_premium": 141.8,
+      "exit_premium": 144.3,
+      "qty": 65,
+      "gross": -162.5,
+      "costs": 92.84,
+      "net": -255.34,
+      "reason": "Thesis dead: spot 22708.3 closed back ABOVE the 22700 call wall within a minute of entry, CE 147.55 vs stop 148. Manual exit beats waiting for the stop fill.",
+      "entry_reason": "Rule 2 mirrored / pin side: 22700 has become the CALL wall (10.9M, +331k in 5m - call writers piling in) while put OI bleeds to 10.7M (-230k) and PCR fell 1.14->1.06. Spot 22694.5 below the wall, EMAs rolling over (EMA9 22684.7 < EMA50 22699.5). Short CE 140.30 rides theta in a max-pain-22700 pin. Stop 148 = spot back above the wall (~22710); target 124 = CE at the 22657 session low."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-14T14:52:01.707131+05:30",
+  "last_index": 304,
+  "notes": [
+    {
+      "at": "2026-10-14T09:27:19.764096+05:30",
+      "text": "NO TRADE: 09:27 inside 09:15-09:30 blackout (rule 7); ATM CE/PE quote 0.00 so no premium to size a stop from."
+    },
+    {
+      "at": "2026-10-14T09:28:20.379411+05:30",
+      "text": "NO TRADE: spot back under put wall 22700 with put OI RISING 9.7->10.1M - writers still defending, not a break; still pre-09:30 blackout."
+    },
+    {
+      "at": "2026-10-14T09:29:13.646800+05:30",
+      "text": "NO TRADE: hovering 3.5 pts under put wall, no 1-min close above it; blackout until 09:30 and CE quote still 0.00."
+    },
+    {
+      "at": "2026-10-14T09:35:22.593452+05:30",
+      "text": "NO TRADE: pinned AT the 22700 put wall (22699.8) - not a close above it, and put OI is still rising (10.1->10.4M) so writers are adding, not covering. No trigger."
+    },
+    {
+      "at": "2026-10-14T09:36:23.460995+05:30",
+      "text": "NO TRADE (reluctant): textbook rule-3 break - spot 22719.5, 1-min close through 22700 put wall, put OI 10.4->10.0M (writers covering). Blocked only because the row carries NO option chain: ATM CE 0.00, GEX None, IV None, so no premium to set a stop/target in. Logged as a probable miss."
+    },
+    {
+      "at": "2026-10-14T09:38:24.561022+05:30",
+      "text": "NO TRADE: the 09:36 break already failed - back under 22700 (22697) and put OI rebuilt 10.0->10.2M. A rule-3 entry with the stop just inside the wall would have been stopped here within 2 minutes. Fakeout."
+    },
+    {
+      "at": "2026-10-14T09:41:26.598528+05:30",
+      "text": "NO TRADE: still capped under 22700, put OI 10.2->10.8M (writers adding puts = they expect the level to hold). Bullish lean but rule 2 needs a 1-min close ABOVE the wall and there still isn't one. No premium data on card either."
+    },
+    {
+      "at": "2026-10-14T09:42:27.154517+05:30",
+      "text": "NO TRADE: rule-2 trigger IS present now - 1-min close above 22700 (22704.3) with put OI stable/rising 10.8M. Cannot act: card still shows ATM CE 0.00 / PE 0.00 (no chain, no IV, no GEX) so there is no premium to set the stop and target. Logged as a MISS pending premium data."
+    },
+    {
+      "at": "2026-10-14T09:54:39.420326+05:30",
+      "text": "NO TRADE: 22700 re-test after the rally to 22754.5. Put OI 11.3M and rising (strong support), price sitting ON the wall not above it, so rule 2 is not yet satisfied. Watching for a close back above 22700. Still no premium on card."
+    },
+    {
+      "at": "2026-10-14T10:02:48.184131+05:30",
+      "text": "NO TRADE: third test of 22700 in 30 min, price 22705.7 (above) but RSI slid to 33.3 and EMA9 22717.8 < EMA20 22718.8. Put OI 11.5M rising = still defended, but a third touch is a weakening level; I want either OI falling with a break or a decisive reclaim, not this drift. No premium data anyway."
+    },
+    {
+      "at": "2026-10-14T10:04:50.749789+05:30",
+      "text": "NO TRADE: 22703, pinning on 22700 for 8 bars (max pain 22700 exactly). Put OI still adding 11.6M, no break, no reclaim momentum. Pin = no edge."
+    },
+    {
+      "at": "2026-10-14T10:14:09.197298+05:30",
+      "text": "NO TRADE (bearish signal logged): 1-min close BELOW the 22700 put wall (22694) and the wall's OI dropped 11.6->10.9M since 10:04 - mirrored rule 3 = short CE / long PE. RSI 34.5, EMA9 22,693 now under EMA20 22,702. Still blocked by the missing chain (CE/PE 0.00)."
+    },
+    {
+      "at": "2026-10-14T10:18:11.970149+05:30",
+      "text": "NO TRADE: chop at the wall (22699.3). 5m OI deltas now readable and BOTH walls are building (put +77k, call +182k) - two-sided pin, no directional fuel. Mean-reversion day so far; the 10:14 break did not follow through."
+    },
+    {
+      "at": "2026-10-14T10:22:25.669299+05:30",
+      "text": "NO TRADE: rule-2 long CE setup again (close above 22700 at 22704.7, put OI 11.0M +30k rising, RSI 61.6, EMA9 turning up). Third valid spot signal of the day and still no chain on the card - cannot set premium stop/target, so no fill."
+    },
+    {
+      "at": "2026-10-14T10:23:26.258316+05:30",
+      "text": "NO TRADE: 22700 just became a DUAL wall - call OI migrated there (9.9M, 5m +162k) against the 10.9M put wall, and price is 22686 just below it. Dual wall + max pain 22700 = pin, not trend. Two-sided OI, no edge."
+    },
+    {
+      "at": "2026-10-14T10:25:27.544107+05:30",
+      "text": "NO TRADE: the 22700 call wall at 10:23 was transient - call wall is back at 23000 (9.9M, -115k). Price 22695.7 under the 22700 put wall, no close above. Chop between 22672 and 22754, nothing to anchor a trade."
+    },
+    {
+      "at": "2026-10-14T10:26:28.239536+05:30",
+      "text": "NO TRADE: 22700 is a dual wall again and BOTH sides are adding (put +137k, call +36k) with price 0.4 pts above it. Textbook pin at max pain 22700 - the edge is selling premium, not buying direction, and rule 2's short-CE trigger needs a close BELOW the call wall. Not met."
+    },
+    {
+      "at": "2026-10-14T10:28:29.545436+05:30",
+      "text": "NO TRADE: 22697.5 back under 22700, walls reset to put 22700 / call 23000, both OI rising (+127k / +175k). Price is dead flat on max pain with RSI 52.6 and flat EMAs - the definition of mid-range chop the playbook tells me to sit out."
+    },
+    {
+      "at": "2026-10-14T10:36:35.904604+05:30",
+      "text": "NO TRADE: stopped out of the 10:30 CE for -367 (trail armed then gave it back). Now 22699.2 with put OI +338k in 5m to 11.3M - the biggest single add of the day, price still under the wall. Wait for a close above, do not re-buy at the level."
+    },
+    {
+      "at": "2026-10-14T11:07:12.961523+05:30",
+      "text": "NO TRADE: second long CE also stopped (-127, entry 153.30 exit 152.80) while spot was still ABOVE the wall at 22705 - pure theta/IV bleed, no spot damage. Diagnosis: this is a max-pain PIN day (max pain == 22700 == both walls), so rule 2 keeps firing on crosses that never expand. Stop buying direction at the pin; only a break with the wall's OI FALLING is worth a third ticket."
+    },
+    {
+      "at": "2026-10-14T11:08:00.243029+05:30",
+      "text": "NO TRADE: crossed below 22700 but put OI is FLAT (12.1M, -28k) - no writer covering = no fuel for a downside break, and RSI 28.3 at support is bounce territory. Rule 3 requires the wall's OI FALLING; it is not."
+    },
+    {
+      "at": "2026-10-14T11:09:01.093221+05:30",
+      "text": "NO TRADE: 1-min V-bounce 22698->22708.2 with put OI -301k (writers covering after the dip). Real signal but a 10-pt move inside a 22700 pin, CE 149.55 - this is the exact trade I just lost twice on. Not spending my last ticket on a range edge; want a break of 22754 or 22672 with OI confirmation."
+    },
+    {
+      "at": "2026-10-14T11:22:10.777637+05:30",
+      "text": "NO TRADE: 22704 on the wall, EMAs still stacked down (22712<22716<22717), OI adding on both sides. Pin confirmed for a third hour; no expansion trigger."
+    },
+    {
+      "at": "2026-10-14T11:24:12.548614+05:30",
+      "text": "NO TRADE: 22695.2 below the wall with put OI RISING to 12.0M - writers still defending, so no downside break; and no close above for a long. Eleventh cross of 22700 today, still inside the pin."
+    },
+    {
+      "at": "2026-10-14T11:26:14.221056+05:30",
+      "text": "NO TRADE: dual wall at 22700 again (call 10.1M +156k vs put 11.8M -128k). When the call wall sits exactly on the put wall, the pin is the trade and I do not buy direction into it. Third ticket stays unused."
+    },
+    {
+      "at": "2026-10-14T11:27:14.773651+05:30",
+      "text": "NO TRADE: 22693 under the dual wall with RSI 26.3 and put OI only -134k (no real covering) - shorting into oversold at a dual-wall pin is the mirror of my two losing longs. No OI fuel on either side."
+    },
+    {
+      "at": "2026-10-14T11:47:27.118503+05:30",
+      "text": "NO TRADE: 3rd loss booked (-255, stopped out in 70 seconds). 22700 is a hard dual pin (put 10.5M / call 11.2M, both rising, PCR 1.05, max pain 22700) and price is sitting ON it. Standing down from 22700 scalps - only a break of 22754 or 22657 with that wall's OI falling gets another ticket."
+    },
+    {
+      "at": "2026-10-14T11:52:00.941371+05:30",
+      "text": "NO TRADE: tempting - call OI at 22700 fell 314k (covering) with put OI +275k and price 22707, RSI 79. Declined because 22700 is simultaneously the PUT and CALL wall: there is no one-sided level to be 'broken', both books are just repricing at max pain. Rule 4's anti-RSI-veto needs a real wall break, not a dual-wall repricing. Twelve failed crosses is the base rate."
+    },
+    {
+      "at": "2026-10-14T12:22:31.298759+05:30",
+      "text": "NO TRADE (mid-range, and the 11:52 pass cost money): spot 22735 is now 35 pts ABOVE the 22700 put wall - rule 1 forbids entering here. Honest post-mortem of 11:52: that long CE at 151.05 is now ~+25 pts. My 'dual wall = no break' veto was the same error as 2026-10-26, just dressed differently - when put OI builds at the strike while call OI bleeds, the level flips from pin to floor."
+    },
+    {
+      "at": "2026-10-14T12:53:43.065967+05:30",
+      "text": "NO TRADE: the floor cracked - 22735 at 12:22 to 22363.3 now (-372 pts in 31 min). RSI 7.3, max pain 22400, and both walls show 0.0M OI (new lower strikes not built out), so there is no wall to anchor to and no OI confirmation to trade. Correcting my 12:22 note: the 11:52 long CE would have stopped at 145 on this cascade - passing it was right, the +25 was noise."
+    },
+    {
+      "at": "2026-10-14T13:06:24.450189+05:30",
+      "text": "NO TRADE: full V - 22363.3 low back to 22720 in 13 min (+357), PCR 1.75. Call wall 22700 shows 3.4M with -6.90M in 5m, which is a book re-mark after the crash, not writer covering, so rule 3's OI signal is unreadable here. Price also 20 pts above the wall, outside the ~10 pt band. Standing down on a day with two 350-pt whipsaws."
+    },
+    {
+      "at": "2026-10-14T13:08:54.780681+05:30",
+      "text": "NO TRADE: 22592 is dead centre of a 22500 put / 22700 call corridor (92 pts either side) - textbook mid-range. Books are re-marking every couple of minutes after the crash (call wall 22700 went 3.4M -> 11.9M in 2 min, put wall moved 22450 -> 22500), so no level here is stable enough to lean on."
+    },
+    {
+      "at": "2026-10-14T13:19:04.175394+05:30",
+      "text": "NO TRADE: retest of the 22363.3 low, 63 pts under a 22300 put wall that shows 0.0M OI - no wall, no OI, no signal. A double-bottom bounce toward 22500 is a coin flip without book confirmation."
+    },
+    {
+      "at": "2026-10-14T13:20:10.139840+05:30",
+      "text": "NO TRADE: +211 pts in ONE bar (22363->22574.5). Regime is 200-pt/minute whipsaw; a 1-lot ATM CE with a 6-8 pt premium stop gets stopped by noise alone. Also mid-corridor (74 above put wall, 126 below call wall). Flat is the position."
+    },
+    {
+      "at": "2026-10-14T13:24:15.861365+05:30",
+      "text": "NO TRADE: put wall 22500 prints 5m +8.88M which is a series restart artifact (delta measured from 0 after the data gap), not real buying. Price 22581 mid-corridor, max pain drifting 22700->22650->22600. No tradeable edge."
+    },
+    {
+      "at": "2026-10-14T13:54:18.468117+05:30",
+      "text": "NO TRADE: 22656 sits exactly on max pain 22650, 156 pts above the put wall and far from the 23000 call wall. RSI 81.2 after the V-recovery - stretched, mid-range, no wall to trade against."
+    },
+    {
+      "at": "2026-10-14T14:24:16.140694+05:30",
+      "text": "NO TRADE: 22621 glued to max pain 22650 with EMAs compressed to a 7-pt band (22617/22621/22625) - expiry-day pin, 121 pts above the put wall. Nothing to trade."
+    }
+  ]
+}

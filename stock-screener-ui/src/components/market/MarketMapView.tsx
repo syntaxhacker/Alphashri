@@ -17,7 +17,7 @@ import {
   type MetricConfig,
   type StockTreemapStyle,
 } from "@/components/heatmap/stockTreemap";
-import { hasLogo, logoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import * as palette from "@/ui/palette";
@@ -34,7 +34,9 @@ import {
   estimatedTileHeightPx,
   suppressTinyFlatLabels,
   toTreemapRow,
+  type MarketColorDomains,
   type MarketSizeMetric,
+  type MarketSnapshotAggregates,
   type MarketTreemapRow,
 } from "./marketTreemap";
 import type { CurrencyCode } from "@/config/currency";
@@ -50,6 +52,7 @@ import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
+import { ConnectionsView } from "./ConnectionsView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -75,6 +78,12 @@ export interface MarketMapViewProps {
    * plan §8.3). Absent on direct renders, which keep the inline footer.
    */
   onLegend?: (node: JSX.Element | null) => void;
+  /**
+   * Backend pre-gate aggregates (`snapshot.aggregates`). The colour domain
+   * comes from `color_domains[metric]` when present; absent aggregates fall
+   * back to the visible min/max (disclosed in `marketTreemap.ts`).
+   */
+  aggregates?: MarketSnapshotAggregates | null;
 }
 
 export const MARKET_VIEW_OPTIONS = [
@@ -116,6 +125,7 @@ export const VIS_OPTIONS = [
   { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
+  { value: "connections", label: "Connections" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
 
@@ -164,6 +174,12 @@ export interface VisRenderProps {
   showSizeControl?: boolean;
   /** Panel status-bar legend slot (see `MarketMapViewProps.onLegend`). */
   onLegend?: (node: JSX.Element | null) => void;
+  /**
+   * Backend pre-gate aggregates, threaded to every renderer by the registry
+   * spread: treemap reads `color_domains`, flow reads `sector_flow`. The
+   * values are universe-level — they intentionally do not move with filters.
+   */
+  aggregates?: MarketSnapshotAggregates | null;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
@@ -179,6 +195,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
+  connections: (props) => <ConnectionsView {...props} />,
 };
 
 const EMPTY: MarketRow[] = [];
@@ -256,6 +273,23 @@ export function tileLogoSizePx(input: {
   return size;
 }
 
+// Linear-interpolation percentile over an ascending array (matches the
+// backend `_percentile_sorted` convention the relvol probe used).
+function percentileOfSorted(sorted: number[], p: number): number {
+  if (!sorted.length) return 0;
+  const rank = p * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  if (lo === hi) return sorted[lo]!;
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
+}
+
+function relVolSizeNoteText(values: number[]): string {
+  if (!values.length) return "size ∝ √RelVol";
+  const sorted = [...values].sort((a, b) => a - b);
+  return `size ∝ √RelVol · median ${percentileOfSorted(sorted, 0.5).toFixed(1)}× · p99 ${percentileOfSorted(sorted, 0.99).toFixed(1)}×`;
+}
+
 /**
  * Owns the ECharts lifecycle. The shared builder owns area and tile order from
  * the size metric; this canvas repaints each fill from the colour metric's own
@@ -274,6 +308,8 @@ function MarketTreemapCanvas(props: {
   /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
   chartWidth?: number;
   chartHeight?: number;
+  /** Backend colour domains; absent means the disclosed visible min/max fallback. */
+  colorDomains?: MarketColorDomains;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -326,7 +362,9 @@ function MarketTreemapCanvas(props: {
   };
 
   const input = () => props.stocks as HeatmapStock[];
-  const colorDomain = createMemo(() => marketColorDomain(input(), props.colorMetric));
+  const colorDomain = createMemo(() =>
+    marketColorDomain(input(), props.colorMetric, props.colorDomains),
+  );
   const colorValues = createMemo(() => {
     const bySymbol = new Map<string, number | null>();
     for (const stock of props.stocks) {
@@ -336,6 +374,25 @@ function MarketTreemapCanvas(props: {
   });
   const colorConfig = createMemo(() => resolveStockMetric(props.metrics, props.colorMetric));
   const sizeConfig = createMemo(() => resolveStockMetric(props.metrics, props.metric));
+  const isRelVolSize = createMemo(() => props.metric === "relative_volume");
+  const sizeNoteText = createMemo(() =>
+    isRelVolSize()
+      ? relVolSizeNoteText(
+          props.stocks
+            .map((s) => getRawMetricValue(s, "relative_volume"))
+            .filter((v): v is number => v !== null && Number.isFinite(v)),
+        )
+      : `size: ${sizeConfig().label}`,
+  );
+  const canvasAriaLabel = createMemo(() => {
+    const base = `Stock heatmap sized by ${isRelVolSize() ? "√Rel Volume" : sizeConfig().label}, coloured by ${colorConfig().label}`;
+    if (!isRelVolSize()) return base;
+    if (colorDomain().clampedHigh)
+      return `${base} (saturates ≥${safeFmt(colorConfig(), colorDomain().max)})`;
+    if (colorDomain().clampedLow)
+      return `${base} (saturates ≤${safeFmt(colorConfig(), colorDomain().min)})`;
+    return base;
+  });
   createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
 
   // Logo ranking (top 24 by area + URLs) depends only on the built data —
@@ -344,14 +401,28 @@ function MarketTreemapCanvas(props: {
   const logoInfo = createMemo(() => {
     const builtData = props.built.series[0].data;
     const topLogoEntries = builtData
-      .map((tile, index) => ({ index, value: Number(tile.value) || 0, logoid: tile.logoid }))
-      .filter((entry) => hasLogo(entry.logoid))
+      .map((tile, index) => ({
+        index,
+        value: Number(tile.value) || 0,
+        logoid: tile.logoid,
+        name: tile.name,
+        sectorParent: (tile as unknown as Record<string, unknown>).sectorParent,
+      }))
+      .filter(
+        (entry) =>
+          hasLogo(entry.logoid) ||
+          (!entry.sectorParent &&
+            typeof entry.name === "string" &&
+            /^[A-Za-z0-9-]+$/.test(entry.name.trim())),
+      )
       .sort((a, b) => b.value - a.value || a.index - b.index)
       .slice(0, 24);
     const logoUrlMap = new Map<number, string>();
     for (const entry of topLogoEntries) {
       const tile = builtData[entry.index] as Record<string, unknown>;
-      if (tile.logoid) logoUrlMap.set(entry.index, logoUrl(String(tile.logoid)));
+      if (hasLogo(tile.logoid)) logoUrlMap.set(entry.index, logoUrl(String(tile.logoid)));
+      else if (typeof tile.name === "string")
+        logoUrlMap.set(entry.index, symbolLogoUrl(String(tile.name)));
     }
     return {
       builtData,
@@ -402,6 +473,8 @@ function MarketTreemapCanvas(props: {
         metric: MarketSizeMetric;
         ready: boolean;
         gate: string;
+        domainMin: number;
+        domainMax: number;
         value: ReturnType<typeof buildStockTreemapOption>;
       }
     | undefined;
@@ -410,13 +483,16 @@ function MarketTreemapCanvas(props: {
     const readyNow = logosReady();
     const infoNow = logoInfo();
     const gateNow = logoGateSignature(infoNow, readyNow, props.chartWidth, props.chartHeight);
+    const domainNow = colorDomain();
     if (
       optionCache &&
       optionCache.built === builtNow &&
       optionCache.colorMetric === props.colorMetric &&
       optionCache.metric === props.metric &&
       optionCache.ready === readyNow &&
-      optionCache.gate === gateNow
+      optionCache.gate === gateNow &&
+      optionCache.domainMin === domainNow.min &&
+      optionCache.domainMax === domainNow.max
     ) {
       return optionCache.value;
     }
@@ -519,6 +595,13 @@ function MarketTreemapCanvas(props: {
       top: TREEMAP_TOP_INSET_PX,
       // Updates snap instead of animating: per-frame treemap relayout during
       // a metric-switch animation was a chain of 50–150ms longtasks.
+      // animationDurationUpdate:0 alone is not a snap — TreemapView still
+      // reverts every tile to its old shape (0-area for entered nodes) and
+      // animates with a zero-duration track: Animator keyframe percents are
+      // time/maxTime = 0/0 NaN, which poisons shapes to NaN (logo-only blank
+      // frames after a metric switch). animation:false takes the
+      // renderFinally path, like the logo series below.
+      animation: false,
       animationDurationUpdate: 0,
       levels: mainLevels,
       data: mainData,
@@ -556,6 +639,8 @@ function MarketTreemapCanvas(props: {
       metric: props.metric,
       ready: readyNow,
       gate: gateNow,
+      domainMin: min,
+      domainMax: max,
       // Series levels widen past the builder's declared return type here.
       value: nextOption as unknown as ReturnType<typeof buildStockTreemapOption>,
     };
@@ -579,6 +664,11 @@ function MarketTreemapCanvas(props: {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
           if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          // Identical-size notifications are the RO-loop signature: resize()
+          // re-layouts and can re-fire the observer, self-sustaining until the
+          // browser cuts it off — during which the canvas paint starves and
+          // tiles read black. A genuine change still falls through below.
+          if (lastRect && lastRect.width === rect.width && lastRect.height === rect.height) return;
           // ECharts follows the box immediately (rAF-coalesced resize only);
           // the size signals feeding label/logo gates update once the resize
           // settles, so a drag rebuilds the option at most once per settle
@@ -627,8 +717,8 @@ function MarketTreemapCanvas(props: {
   const legendNode = createMemo(() =>
     props.stocks.length > 0 ? (
       <Box
-        className="flex flex-wrap items-center gap-2 px-2 h-6 flex-shrink-0 overflow-hidden"
-        title={`size: ${sizeConfig().label} · ${MARKET_COLOR_SCALE_NOTE}${
+        className="flex flex-wrap items-center gap-2 px-2 min-h-6 flex-shrink-0"
+        title={`${sizeNoteText()} · ${MARKET_COLOR_SCALE_NOTE}${
           colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
         }`}
         data-testid="market-map-legend"
@@ -637,7 +727,7 @@ function MarketTreemapCanvas(props: {
           {colorConfig().label}
         </Text>
         <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
-          size: {sizeConfig().label}
+          {sizeNoteText()}
         </Text>
         <Text
           size="xs"
@@ -747,7 +837,7 @@ function MarketTreemapCanvas(props: {
         <div
           ref={(el) => (chartEl = el)}
           role="img"
-          aria-label={`Stock heatmap sized by ${sizeConfig().label}, coloured by ${colorConfig().label}`}
+          aria-label={canvasAriaLabel()}
           data-testid="market-map-canvas"
           style={{ height: "100%", width: "100%" }}
         />
@@ -917,6 +1007,7 @@ export function MarketMapView(props: MarketMapViewProps) {
         metrics={metrics()}
         onSymbolClick={props.onSymbolClick}
         onLegend={props.onLegend}
+        colorDomains={props.aggregates?.color_domains}
         chartWidth={chartWidth()}
         chartHeight={chartHeight()}
         onSizeChange={(width, height) => {

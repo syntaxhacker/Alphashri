@@ -53,6 +53,20 @@ module instead; old import paths keep working by re-export.
 5. **One defaults table.** Live signal generators, backtest strategies and the UI
    read `trading/week52/defaults.py`; the parity test gates any drift.
 6. Compatibility shims stay import-compatible only — they are not extension points.
+7. **Bar-count vocabulary.** The persisted 52W gate fields are trading-bar counts,
+   not calendar days, and their canonical names say so: `min_bars_since_52w_high`
+   (Blind 52W strategy config) and `recent_touch_bars` (Chaser/Target config,
+   replay params). The legacy spellings `min_days_since_52w_high` /
+   `recent_touch_days` are accepted as aliases on every input surface (signal
+   generator config dicts, replay query params, `StrategyCreate`/`StrategyUpdate`,
+   the ORM attribute, the config-loader dataclass) and normalised to the canonical
+   name on output; when both are supplied the canonical name wins. Numeric values
+   are unchanged — calibration was always in bars. One deliberate exception: the
+   physical DB column keeps its historical name `min_days_since_52w_high`. The ORM
+   attribute is `min_bars_since_52w_high` mapped onto that column
+   (`db/models/bot.py`), so no Alembic migration is needed and raw-column readers
+   keep working; the column name is not user-visible once the attribute and API
+   are canonical. `docs` labels and replay UI likewise say "bars".
 
 ## Test map
 
@@ -64,6 +78,8 @@ module instead; old import paths keep working by re-export.
 | `tests/test_sync_refresh_assets.py` | Release-asset sync shares the exact `upsert_52w_ranges` callable. |
 | `tests/test_52w_persist_changes.py` | Change-only writes and bounded chunk commits through the shared upsert. |
 | `tests/test_week52_defaults_parity.py` | Canonical defaults vs live generators, backtest strategies and TypeScript UI defaults/replay params. |
+| `tests/test_week52_bars_names.py`, `tests/api/test_strategy_bars_names.py` | Canonical `*_bars` names vs legacy `*_days` aliases (accepted in, canonical out, values unchanged) across generators, defaults, replay specs, DB model, config loader and the strategy API. |
+| `tests/test_week52_age_units.py` | Calendar-day display ages vs trading-bar gate counts must not be swapped. |
 | Patch-target migration: `tests/api/test_screeners.py`, `tests/api/test_db_cache_perf.py`, `tests/api/test_admin.py`, `tests/test_week52_batch.py`, `tests/test_week52_job_stale.py` | Mocks target the module that owns the symbol (`trading.week52.ranges` / `.job` / `.config` / `.keys` / `.upsert`) rather than duplicating logic in a flat module or shim. |
 
 ## Follow-up (2026-11-27)

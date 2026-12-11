@@ -14,7 +14,10 @@ import {
   type PayoffLeg,
 } from "./payoff";
 
-/** Independent mapping so the adapter's leg translation is under test, not assumed. */
+/**
+ * Independent mapping so the adapter's leg translation is under test, not assumed.
+ * Mirrors the adapter: PayoffLeg.qty is already units, hence lots=qty × lotSize=1.
+ */
 function canonicalLegs(legs: readonly PayoffLeg[]): OptionLeg[] {
   return legs.map((leg): OptionLeg => ({
     side: leg.action === "BUY" ? "buy" : "sell",
@@ -86,6 +89,13 @@ describe("payoff adapter parity with optionsMath", () => {
     { strike: 100, optionType: "PE", action: "BUY", qty: 1, entry: 2 },
   ], { spot: 102.5, roots: [103], maxProfit: 2, maxLoss: -3, netEntry: -2 });
 
+  // Left tail is finite at spot 0 in canonical semantics: a long put's max
+  // profit is its payoff at S=0 (100 − 4), and the adapter must agree exactly
+  // instead of reporting the still-rising tail as unbounded.
+  paritySuite("long put (left tail finite at spot 0)", [
+    { strike: 100, optionType: "PE", action: "BUY", qty: 1, entry: 4 },
+  ], { spot: 100, roots: [96], maxProfit: 96, maxLoss: -4, netEntry: 4 });
+
   paritySuite("iron fly", [
     { strike: 100, optionType: "CE", action: "SELL", qty: 1, entry: 3 },
     { strike: 105, optionType: "CE", action: "BUY", qty: 1, entry: 1 },
@@ -120,6 +130,28 @@ describe("payoff adapter parity with optionsMath", () => {
       ];
       expect(maxLossAtExpiry(legs)).toBeNull();
       expect(canonicalPayoffCurve(canonicalLegs(legs), 100).maxLoss).toBeNull();
+    });
+
+    it("long put: profit finite at spot 0, loss bounded by the premium — both sides agree", () => {
+      const legs: PayoffLeg[] = [
+        { strike: 100, optionType: "PE", action: "BUY", qty: 1, entry: 4 },
+      ];
+      const canonical = canonicalPayoffCurve(canonicalLegs(legs), 100);
+      expect(canonical.maxProfit).toBeCloseTo(96, 6);
+      expect(maxProfitAtExpiry(legs)).toBeCloseTo(canonical.maxProfit as number, 6);
+      expect(maxProfitAtExpiry(legs)).toBeCloseTo(payoffAtExpiry(legs, 0), 6);
+      expect(maxLossAtExpiry(legs)).toBeCloseTo(-4, 6);
+    });
+
+    it("short put: loss finite at spot 0 — adapter and canonical agree", () => {
+      const legs: PayoffLeg[] = [
+        { strike: 100, optionType: "PE", action: "SELL", qty: 1, entry: 4 },
+      ];
+      const canonical = canonicalPayoffCurve(canonicalLegs(legs), 100);
+      expect(canonical.maxLoss).toBeCloseTo(-96, 6);
+      expect(maxLossAtExpiry(legs)).toBeCloseTo(canonical.maxLoss as number, 6);
+      expect(maxLossAtExpiry(legs)).toBeCloseTo(payoffAtExpiry(legs, 0), 6);
+      expect(maxProfitAtExpiry(legs)).toBeCloseTo(4, 6);
     });
   });
 });

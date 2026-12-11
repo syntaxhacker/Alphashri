@@ -16,7 +16,13 @@ import {
 export type Week52Section = "approaching" | "touched";
 
 const gapCol = sharedGapCol((value, cell) => (
-  <NumCell value={value} format={() => cell.value} tone={cell.className || undefined} />
+  // One neutral signed format: the old success/error ramp turned +2.73% red and
+  // +0.40% neutral with nothing on screen to explain the threshold.
+  <NumCell
+    value={value}
+    format={() => cell.value}
+    title="52W gap: signed distance from the 52-week high"
+  />
 ));
 
 const coreCols: ColumnDef[] = [

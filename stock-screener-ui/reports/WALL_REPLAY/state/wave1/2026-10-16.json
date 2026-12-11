@@ -1,0 +1,102 @@
+{
+  "date": "2026-10-16",
+  "realized": -183.02,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 23100.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-16T13:02:54.274520+05:30",
+      "exit_time": "2026-10-16T13:05:43.499213+05:30",
+      "entry_premium": 94.75,
+      "exit_premium": 96.25,
+      "qty": 65,
+      "gross": -97.5,
+      "costs": 85.52,
+      "net": -183.02,
+      "reason": "STOP",
+      "entry_reason": "1-min close back BELOW the 23,100 call wall (23,091) with the wall's call OI falling 17.6M (-0.53M in 5m) = rule 3 follow-below; max pain shifted up to 23,050 so pin gravity is 41 pts lower; EMA stack (9<20<50) and price under all three EMAs. RSI 23.7 is oversold but rule 4 forbids vetoing a confirmed wall break on RSI alone. Stop back above the wall (~CE 112)."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-16T15:00:50.851706+05:30",
+  "last_index": 258,
+  "notes": [
+    {
+      "at": "2026-10-16T09:57:35.586106+05:30",
+      "text": "NO TRADE: spot 23,007 is 7 pts ABOVE the 23,000 call wall (22.9M, 5m +0k). Not a hold-fade (needs 1-min close BELOW the wall) and not a confirmed break (needs the wall's call OI FALLING). OI flat = writers still there, no fuel signal. ATM premium printing 0.00 = no clean entry price anyway."
+    },
+    {
+      "at": "2026-10-16T10:47:06.411478+05:30",
+      "text": "NO TRADE (blocked, not declined): playbook rule 2 FIRED \u2014 spike to 23,145 rejected, 1-min close back below the 23,100 call wall, call OI flat at 14.0M (5m +0k), max pain 23,000 is 97 pts lower => wanted SHORT CE 23,150. Every strike (23000/23100/23150/23200) returns 'strike not priced on the next row' and the card prints ATM CE/PE 0.00 \u2014 this tape carries no option premiums, so the trade is unexecutable in the gym."
+    },
+    {
+      "at": "2026-10-16T10:49:09.452925+05:30",
+      "text": "NO TRADE: price still hugging the 23,100 call wall from below (spot 23,092.6, 7.4 pts under; call OI 14.1M, +0.1M = stable/rising => wall holding). Same short-CE thesis as 10:47 but ATM still prints CE 0.00, so still unexecutable. No new information."
+    },
+    {
+      "at": "2026-10-16T10:52:06.598178+05:30",
+      "text": "NO TRADE (unexecutable): 23,100 call wall now ADDING OI (14.0M -> 14.7M in 3 min) while price gets rejected at it three times (23,145 high, 23,092, 23,099). Textbook rule-2 short CE into max pain 23,000. Still ATM CE 0.00 \u2014 no premium path."
+    },
+    {
+      "at": "2026-10-16T11:00:10.466472+05:30",
+      "text": "NO TRADE: 1-min close ABOVE the 23,100 call wall (23,115) but the wall's call OI is RISING hard (14.0M @10:47 -> 16.8M now, +2.8M). Rule 3 needs falling OI to follow a break; rising OI = writers selling into strength, i.e. no covering fuel. Not a fade either (needs a close back below). Wait for the next close: back below = rule-2 fade, OI unwind = rule-3 follow."
+    },
+    {
+      "at": "2026-10-16T11:06:13.403553+05:30",
+      "text": "NO TRADE: price sitting exactly ON the 23,100 call wall (23,100.1) with 17.0M OI (the biggest of the day) and max pain 23,000. Being on the wall is a pin, not a signal \u2014 no side has won. RSI 47.3, EMAs flat. Need a decisive 1-min close away from the wall."
+    },
+    {
+      "at": "2026-10-16T11:07:51.156049+05:30",
+      "text": "NO TRADE: rule 2 fires again (close back below 23,100, call OI +1.12M in 5m = writers still defending, max pain 23,000). BUT the same signal has now whipsawed twice in 20 min (23,097 -> 23,115 -> 23,091) and the 17M wall is a pin, not a rejection. Would be a half-size premium fade at best; ATM CE still 0.00 so it stays unexecutable."
+    },
+    {
+      "at": "2026-10-16T11:13:25.647632+05:30",
+      "text": "NO TRADE: still pinned under the 23,100 wall (spot 23,095.8, 4.2 pts off, call OI 16.7M flat), RSI 48.8, EMAs converged. Range 23,090-23,115 for 25 min = no wall resolution, no edge."
+    },
+    {
+      "at": "2026-10-16T11:23:12.290307+05:30",
+      "text": "NO TRADE: 23,100 call OI up to 17.2M while spot 23,093.7 \u2014 writers keep adding, price keeps failing. But spot has been inside 23,090-23,115 for 35 min: a 25-pt coil at the wall is a pin trade, not a wall trade. No premium data anyway."
+    },
+    {
+      "at": "2026-10-16T11:24:13.649410+05:30",
+      "text": "NO TRADE: third cross of 23,100 in 40 min (23,103.6), call OI 17.2M and still rising (+170k). Break-follow needs OI falling \u2014 it is not. This is a 17M-OI pin with max pain 23,000; every cross has failed. Standing aside until a wall OI unwind confirms direction."
+    },
+    {
+      "at": "2026-10-16T12:03:23.769528+05:30",
+      "text": "NO TRADE: max pain shifted UP to 23,050 (from 23,000) and spot is 7 pts above the 23,100 wall after a fast drop (RSI 29.0). Call OI 17.0M, -329k in 5m \u2014 a nibble, not the unwind rule 3 needs. Still a pin.,"
+    },
+    {
+      "at": "2026-10-16T12:58:43.478192+05:30",
+      "text": "NO TRADE: 6 pts above the 23,100 wall but under all three EMAs (23,121-23,124) with RSI 26.7 \u2014 this is a slow bleed into a 17.4M call wall, not a wall break (OI -585k in 5m is drift, and max pain 23,050 sits between price and the wall). Neither rule 2 nor rule 3 is complete. Also no premiums."
+    },
+    {
+      "at": "2026-10-16T13:47:56.873721+05:30",
+      "text": "STOPPED -183 (short CE 23,100 94.75 -> 96.25). The flush below the wall snapped straight back to 23,107 within one row, so the trade only ever got ~2% favourable before the automatic 2%-arm trail ratcheted the stop to ~92.9 and the wiggle took it out. Structure now: put wall rebuilt at 23,000 (19.6M, +518k), max pain UP to 23,100, price 23,128 = 28 pts above the 17.7M call wall, positive GEX 1976 (pin regime). Watching 23,145 double-top for a fade; NOT chasing here."
+    },
+    {
+      "at": "2026-10-16T14:09:25.182397+05:30",
+      "text": "NO TRADE: price has come back to 23,102 = max pain 23,100 (the pin is working), 2 pts above the 17.4M call wall, under all EMAs, RSI 34. Sitting exactly on max pain is the one place with no directional edge \u2014 the wall and the magnet are the same price. Prefer to be flat into the 15:00 cutoff; a short CE would need price to break 23,000-driven downside and there are only ~50 min left."
+    },
+    {
+      "at": "2026-10-16T14:20:56.851322+05:30",
+      "text": "NO TRADE: rule 2 technically fires (spot 23,099 just below the 23,100 wall, call OI 18.7M and rising +458k) BUT max pain IS 23,100 \u2014 the wall and the magnet coincide, so the trade's own target is above the entry price. ATM IV already slid 11.66 -> 9.99, the decay move is spent, and 40 min left. R:R under 1:1 into a pin. Skip."
+    },
+    {
+      "at": "2026-10-16T14:46:04.673231+05:30",
+      "text": "NO TRADE: last 14 min. RSI 67 after a bounce into the 19.8M call wall (+1.32M in 5m = writers capping hard), but the put wall at 23,000 lost 1.57M (put writers covering = downside declared done). Two-sided, tiny premium (CE 83.70, IV 9.85) and playbook rule 10 says flat by 15:00 \u2014 nothing worth paying two spreads for."
+    },
+    {
+      "at": "2026-10-16T14:47:11.440750+05:30",
+      "text": "NO TRADE: 13 min left, price pops back above 23,100 (23,107) with RSI 77.4 and the call wall ADDING +1.38M to 20.0M \u2014 that is writers selling the pop, not covering, so rule 3 (needs falling OI) is explicitly not met. Fading a 77-RSI pop with 13 min of runway is not worth the double spread. Flat into the cutoff per rule 10."
+    },
+    {
+      "at": "2026-10-16T14:52:17.127261+05:30",
+      "text": "NO TRADE: 8 min to the cutoff, price still glued to the 20.0M call wall at 23,106 (RSI 71.1), max pain 23,050. The wall has been the whole day's story; nothing left to pay for. Done at 15:00 per rule 10."
+    },
+    {
+      "at": "2026-10-16T14:56:08.086768+05:30",
+      "text": "NO TRADE: 4 min to cutoff. Price closes back below 23,100 (23,099.5) and the wall sheds 705k to 19.3M \u2014 the rule-2/3 pattern appears at the exact moment rule 10 forbids a new entry (flat by 15:00). RSI 72.5. No trade with 4 minutes of runway."
+    }
+  ]
+}

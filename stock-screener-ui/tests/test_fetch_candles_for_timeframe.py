@@ -23,6 +23,8 @@ from market_data.market_data import (
 
 from chart_patterns.timeframes import TIMEFRAME_IDS
 
+pytestmark = pytest.mark.unit
+
 
 
 def _sane_frame(index: pd.DatetimeIndex, base: float = 100.0) -> pd.DataFrame:

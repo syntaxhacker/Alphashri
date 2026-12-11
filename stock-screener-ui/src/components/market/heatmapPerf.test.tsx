@@ -27,11 +27,13 @@ const counts = vi.hoisted(() => ({
   buildOption: 0,
   suppress: 0,
   suppressReallocated: 0,
-  filterMarketRows: 0,
-  filterOnFiltered: 0,
+  buildSnapshotFilterParams: 0,
+  fetchCalls: 0,
+  fetchParams: [] as Array<Record<string, string> | undefined>,
   colorDomain: 0,
   tileColor: 0,
   setOption: 0,
+  resize: 0,
   roEntries: [] as Array<{ callback: (entries: any[]) => void; target: Element }>,
   option: null as any,
 }));
@@ -78,15 +80,37 @@ vi.mock("./marketFilters", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./marketFilters")>();
   return {
     ...actual,
-    filterMarketRows: (...args: Parameters<typeof actual.filterMarketRows>) => {
-      counts.filterMarketRows++;
-      const result = actual.filterMarketRows(...args);
-      return new Proxy(result, {
-        get(target, prop, receiver) {
-          if (prop === "filter") counts.filterOnFiltered++;
-          return Reflect.get(target, prop, receiver);
-        },
-      });
+    buildSnapshotFilterParams: (...args: Parameters<typeof actual.buildSnapshotFilterParams>) => {
+      counts.buildSnapshotFilterParams++;
+      return actual.buildSnapshotFilterParams(...args);
+    },
+  };
+});
+
+// The panel's backend-filtered fetch. Returns the control rows regardless of
+// params (fetch-param wiring is asserted via counts, not row membership).
+vi.mock("@/api/marketScreener", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/marketScreener")>();
+  return {
+    ...actual,
+    fetchMarketSnapshot: async (params: Parameters<typeof actual.fetchMarketSnapshot>[0]) => {
+      counts.fetchCalls++;
+      counts.fetchParams.push(params?.filters);
+      const shipped = panelCtl.getRows();
+      return {
+        asOf: "2026-11-19T10:00:00Z",
+        universe: params?.universe ?? "all_equity",
+        total: shipped.length,
+        updateMode: "test",
+        rows: shipped,
+        stale: false,
+        ageSec: 0,
+        cached: false,
+        totalBeforeFilter: shipped.length,
+        sectors: [],
+        capTierCounts: {},
+        aggregates: null,
+      };
     },
   };
 });
@@ -99,7 +123,9 @@ vi.mock("@/utils/loadEcharts", () => ({
         counts.option = option;
       },
       on: () => {},
-      resize: () => {},
+      resize: () => {
+        counts.resize++;
+      },
       dispose: () => {},
     }),
   }),
@@ -107,13 +133,17 @@ vi.mock("@/utils/loadEcharts", () => ({
 
 const panelCtl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
+  getRows: (() => [] as MarketRow[]) as () => MarketRow[],
 }));
 
 vi.mock("./useMarketSnapshotSolid", async () => {
   const { createSignal } = await import("solid-js");
   const [rows, setRows] = createSignal<MarketRow[]>([]);
   panelCtl.setRows = setRows;
+  panelCtl.getRows = rows;
   return {
+    MARKET_LIVE_POLL_MS: 5000,
+    MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
       rows,
@@ -127,6 +157,8 @@ vi.mock("./useMarketSnapshotSolid", async () => {
       stale: () => false,
       ageSec: () => null,
       warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
     }),
     isLiveUniverse: () => true,
   };
@@ -225,8 +257,11 @@ function legacySuppressTinyFlatLabels<
  * `top:44` (TREEMAP_TOP_INSET_PX, ee5aec15) keeps the floating view pill off
  * the first tile row, and `animationDurationUpdate:0` (42195194) makes merge
  * updates snap instead of animating — both intentional, frozen here again.
+ * `animation:false` joins them: a zero-duration update animation reverts
+ * tile shapes and NaN-poisons them in zrender, blanking the map on a metric
+ * switch (the logo series already carried it).
  */
-const FIXED_OPTION_TEMPLATE = '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"__TOOLTIP_BG__","borderColor":"__TOOLTIP_BORDER__","textStyle":{"color":"__TOOLTIP_TEXT__"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":44,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":"bold","lineHeight":14},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":0,"gapWidth":0},"color":["#e5606a","#b4515b","#82424c","#51333c","#1F242D","#23443d","#27644c","#2b835c","#2fa36b"],"colorMappingBy":"value","visualDimension":1,"visualMin":-1,"visualMax":2},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"AAA","value":[2,2],"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#000000","show":true}},{"name":"BBB","value":[1,-1],"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"label":{"color":"#000000","show":true}},{"name":"CCC","value":[0.01,0],"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"label":{"color":"#FFFFFF","show":true}}],"animationDurationUpdate":0},{"type":"treemap","sort":false,"top":44,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"silent":true,"tooltip":{"show":false},"emphasis":{"disabled":true},"animation":false,"breadcrumb":{"show":false},"color":["transparent"],"itemStyle":{"color":"transparent","borderWidth":0,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"transparent","borderWidth":0,"gapWidth":0},"color":["transparent"],"colorMappingBy":"index"},{"itemStyle":{"borderColor":"transparent","borderWidth":0,"gapWidth":0}}],"data":[{"name":"AAA","value":[2,2],"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"show":false}},{"name":"BBB","value":[1,-1],"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"label":{"show":false}},{"name":"CCC","value":[0.01,0],"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"label":{"show":false}}]}]}';
+const FIXED_OPTION_TEMPLATE = '{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"__TOOLTIP_BG__","borderColor":"__TOOLTIP_BORDER__","textStyle":{"color":"__TOOLTIP_TEXT__"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":44,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":"bold","lineHeight":14},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"__BORDER_DARK__","borderWidth":0,"gapWidth":0},"color":["#e5606a","#b4515b","#82424c","#51333c","#1F242D","#23443d","#27644c","#2b835c","#2fa36b"],"colorMappingBy":"value","visualDimension":1,"visualMin":-1,"visualMax":2},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"AAA","value":[2,2],"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#000000","show":true},"logoUrl":"/api/logos/symbol/AAA.svg?v=2"},{"name":"BBB","value":[1,-1],"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"label":{"color":"#000000","show":true},"logoUrl":"/api/logos/symbol/BBB.svg?v=2"},{"name":"CCC","value":[0.01,0],"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"label":{"color":"#FFFFFF","show":true},"logoUrl":"/api/logos/symbol/CCC.svg?v=2"}],"animation":false,"animationDurationUpdate":0},{"type":"treemap","sort":false,"top":44,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"silent":true,"tooltip":{"show":false},"emphasis":{"disabled":true},"animation":false,"breadcrumb":{"show":false},"color":["transparent"],"itemStyle":{"color":"transparent","borderWidth":0,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"transparent","borderWidth":0,"gapWidth":0},"color":["transparent"],"colorMappingBy":"index"},{"itemStyle":{"borderColor":"transparent","borderWidth":0,"gapWidth":0}}],"data":[{"name":"AAA","value":[2,2],"path":"AAA","nameFull":"AAA","sector":"Energy","price":100,"change":2,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"logoUrl":"/api/logos/symbol/AAA.svg?v=2","label":{"show":false}},{"name":"BBB","value":[1,-1],"path":"BBB","nameFull":"BBB","sector":"Energy","price":100,"change":-1,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"-1.0%","metricNumeric":-1,"logoUrl":"/api/logos/symbol/BBB.svg?v=2","label":{"show":false}},{"name":"CCC","value":[0.01,0],"path":"CCC","nameFull":"CCC","sector":"Energy","price":100,"change":0,"mcap":1000000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+0.0%","metricNumeric":0,"logoUrl":"/api/logos/symbol/CCC.svg?v=2","label":{"show":false}}]}]}';
 
 const FIXED_OPTION = FIXED_OPTION_TEMPLATE.replace(/__(\w+)__/g, (match, key) => {
   const values: Record<string, string> = {
@@ -288,8 +323,9 @@ const reset = () => {
   counts.buildOption = 0;
   counts.suppress = 0;
   counts.suppressReallocated = 0;
-  counts.filterMarketRows = 0;
-  counts.filterOnFiltered = 0;
+  counts.buildSnapshotFilterParams = 0;
+  counts.fetchCalls = 0;
+  counts.fetchParams.length = 0;
   counts.colorDomain = 0;
   counts.tileColor = 0;
   counts.setOption = 0;
@@ -372,6 +408,34 @@ describe("market heatmap — measured hot-function counts", () => {
       // and ECharts re-laid out the whole treemap on this one size report.
       expect(counts.setOption).toBe(before);
       expect(counts.tileColor).toBe(recolored);
+    } finally {
+      restoreRO();
+      restore();
+    }
+  });
+
+  test("identical resize notifications do not re-resize the chart (RO loop guard)", async () => {
+    const restore = stubCanvasSize(1200, 700);
+    const restoreRO = stubResizeObserver();
+    try {
+      const flat = Array.from({ length: 60 }, (_, i) => row(`S${String(i).padStart(4, "0")}`, 7));
+      await renderMap(flat);
+      const canvasEntries = counts.roEntries.filter(
+        (e) => e.target.getAttribute("data-testid") === "market-map-canvas",
+      );
+      expect(canvasEntries.length).toBe(1);
+      const entry = canvasEntries[0]!;
+      entry.callback([{ contentRect: { width: 1190, height: 700 } }]);
+      await vi.waitFor(() => expect(counts.resize).toBeGreaterThan(0));
+      // Let the debounce settle so the baseline includes any mount/debounce
+      // side-effects; only the identical repeats below are measured.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const afterFirst = counts.resize;
+      // Same rect again (the loop signature): must be ignored entirely.
+      entry.callback([{ contentRect: { width: 1190, height: 700 } }]);
+      entry.callback([{ contentRect: { width: 1190, height: 700 } }]);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(counts.resize).toBe(afterFirst);
     } finally {
       restoreRO();
       restore();
@@ -479,7 +543,7 @@ describe("market heatmap — measured hot-function counts", () => {
     }
   });
 
-  test("the panel filters rows once and counts ETFs without a second filter pass", async () => {
+  test("the panel sends filters to the backend (no client predicate) and counts ETFs over shipped rows", async () => {
     panelCtl.setRows([row("A", 1), { ...row("B", 2), etf: true }]);
     render(() => (
       <UIProvider>
@@ -487,11 +551,31 @@ describe("market heatmap — measured hot-function counts", () => {
       </UIProvider>
     ));
     await vi.waitFor(() => expect(document.querySelector('[data-testid="market-map-view"]')).toBeTruthy());
-    // Mount reads the count before entry attaches (empty rows), then again when
-    // the snapshot arrives — two legitimate filter passes, not a memo leak.
-    expect(counts.filterMarketRows).toBe(2);
-    // Before the fix etfCount calls filteredRows().filter(...) — a second full
-    // pass over the materialised array on each of those two updates.
-    expect(counts.filterOnFiltered).toBe(0);
+    // Default filters: the builder ran a bounded number of times at mount and
+    // no filtered fetch fired — empty params reuse the shared hub frame.
+    expect(counts.buildSnapshotFilterParams).toBeGreaterThan(0);
+    expect(counts.buildSnapshotFilterParams).toBeLessThanOrEqual(2);
+    expect(counts.fetchCalls).toBe(0);
+    const builderAtMount = counts.buildSnapshotFilterParams;
+
+    // Activating a filter sends exactly the builder's params to the backend.
+    fireEvent.click(screen.getByTestId("heatmap-filters-button"));
+    fireEvent.click(screen.getByTestId("heatmap-filter-cap-etf"));
+    await vi.waitFor(() => expect(counts.fetchCalls).toBeGreaterThan(0));
+    expect(counts.fetchParams.at(-1)).toEqual({ cap_tiers: "etf" });
+    // One filter change = one builder recomputation, not a per-render pass
+    // over the frame. The mock backend ships both rows, so the ETF tally is a
+    // presentation count over shipped rows.
+    expect(counts.buildSnapshotFilterParams).toBe(builderAtMount + 1);
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("market-heatmap-count")).toHaveTextContent("1 ETF"),
+    );
+
+    // A hub frame tick refetches the filtered slice without recalling the
+    // builder — params are memoised on (filters, universe) only.
+    const fetchesBeforeTick = counts.fetchCalls;
+    panelCtl.setRows([row("A", 1), { ...row("B", 2), etf: true }]);
+    await vi.waitFor(() => expect(counts.fetchCalls).toBeGreaterThan(fetchesBeforeTick));
+    expect(counts.buildSnapshotFilterParams).toBe(builderAtMount + 1);
   });
 });

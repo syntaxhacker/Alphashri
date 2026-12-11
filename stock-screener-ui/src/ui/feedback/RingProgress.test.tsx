@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, test } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
+import * as palette from "../palette";
 import { TYPE_SCALE, typeSize } from "../typography";
 import { RingProgress } from "./RingProgress";
 
@@ -103,5 +104,33 @@ describe("RingProgress", () => {
       expect(scale, `size ${size}`).toContain(px);
       expect(px, `size ${size}`).toBeGreaterThanOrEqual(typeSize("micro"));
     }
+  });
+});
+
+describe("RingProgress — rail, values and clamping", () => {
+  test("the rail is the shared hairline token, not muted text", () => {
+    render(() => <RingProgress value={50} data-testid="ring-track" />);
+    const track = screen.getByTestId("ring-track").querySelector("svg circle") as SVGCircleElement;
+    expect(track.getAttribute("stroke")).toBe(palette.BORDER);
+    expect(track.getAttribute("stroke")).not.toBe(palette.TEXT_MUTED);
+  });
+
+  test("negative sections cannot reverse the ring or the reported total", () => {
+    render(() => (
+      <RingProgress
+        sections={[{ value: 60, color: "success" }, { value: -30, color: "error" }]}
+        data-testid="ring-neg"
+      />
+    ));
+    const ring = screen.getByTestId("ring-neg");
+    expect(ring).toHaveAttribute("aria-valuenow", "60");
+    const second = arc(ring, 1);
+    expect(Number(second.getAttribute("stroke-dashoffset"))).toBeGreaterThanOrEqual(0);
+    expect(Number(second.getAttribute("stroke-dasharray").split(" ")[0])).toBeGreaterThanOrEqual(1);
+  });
+
+  test("mirrors a string label into aria-valuetext", () => {
+    render(() => <RingProgress value={50} label="Download progress" data-testid="ring-vt" />);
+    expect(screen.getByTestId("ring-vt")).toHaveAttribute("aria-valuetext", "Download progress");
   });
 });

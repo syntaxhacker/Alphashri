@@ -11,7 +11,7 @@ import {
   updatePositionNotesAction,
 } from "../../state/paperTrading";
 import type { PaperPosition, PaperScanItem } from "../../types/paperTrading";
-import { TanStackTable, type TableColumnDef, type SortEntry } from "./TanStackTable";
+import { TanStackTable, type TableColumnDef, type SortEntry } from "../common/TanStackTable";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { FlashValue } from "../common/tableCells";
 import {
@@ -24,33 +24,11 @@ import {
 import { POSITIVE, NEGATIVE, WARNING, BG, BORDER } from "@/ui/palette";
 import { withAlpha } from "../../utils/color";
 import { getPositionRowId } from "./positionId";
-export function nearBreakoutPct(item: PaperScanItem): number {
-  const price = item.price;
-  const orHigh = item.or_high;
-  const orLow = item.or_low;
-  const high52w = item.high_52w;
-
-  if (
-    price != null &&
-    (orHigh == null || orLow == null || orHigh <= 0 || orLow <= 0) &&
-    high52w != null &&
-    high52w > 0
-  ) {
-    return ((high52w - price) / high52w) * 100;
-  }
-  if (price == null || orHigh == null || orLow == null || orHigh <= 0 || orLow <= 0) return 9999;
-  if (price <= orHigh && price >= orLow) {
-    const toHigh = ((orHigh - price) / orHigh) * 100;
-    const toLow = ((price - orLow) / orLow) * 100;
-    return Math.max(0, Math.min(toHigh, toLow));
-  }
-  if (price > orHigh) return ((price - orHigh) / orHigh) * 100;
-  return ((orLow - price) / orLow) * 100;
-}
-
+// The backend owns the near-trigger distance (`near_pct`, canonical
+// trigger-direction %); the UI only formats it.
 export function formatNear(item: PaperScanItem): string {
-  const v = nearBreakoutPct(item);
-  if (!Number.isFinite(v) || v >= 9999) return "-";
+  const v = item.near_pct;
+  if (v == null || !Number.isFinite(v)) return "—";
   return `${v.toFixed(2)}%`;
 }
 
@@ -74,7 +52,8 @@ export function calcStrategySummary(positions: PaperPosition[]): StrategySummary
   let totalPnl = 0;
   let marginUsed = 0;
   for (const pos of positions) {
-    totalPnl += pos.pnl || 0;
+    // Prefer the backend net figure (gross minus estimated entry costs) when present.
+    totalPnl += pos.pnl_net_unrealized ?? pos.pnl ?? 0;
     marginUsed += pos.margin_used || 0;
   }
   return { totalPnl, marginUsed, count: positions.length };
@@ -85,7 +64,7 @@ function PriceCell(props: { price: number; quantity: number; entry: number; flas
   const safeEntry = Number.isFinite(props.entry) ? props.entry : 0;
   const safeQty = Number.isFinite(props.quantity) ? props.quantity : 0;
   return (
-    <Text className="paper-price-cell whitespace-nowrap font-mono tabular-nums" size="sm">
+    <Text className="paper-price-cell whitespace-nowrap font-mono tabular-nums text-ui-micro" size="xs">
       {safeQty}×₹{safeEntry.toFixed(2)}
       <Text className="paper-price-arrow" span c="dimmed" size="xs" mx={0.5}>→</Text>
       <PriceDisplay price={safePrice} flashKey={props.flashKey} />
@@ -387,6 +366,7 @@ export function PositionsTableBody(props: {
           <Tooltip label={`SL: ₹${pos.stop_loss.toFixed(2)} | TP: ${tpLabel}`}>
             <ClickableSymbolSolid
               symbol={pos.symbol}
+              size="xs"
               onClick={() => {
                 handleSelect(pos.symbol, pos.order_id, pos.strategy_name, pos.strategy_type, pos.strategy_id, pos.entry_time)
                   .catch((err) => console.error("Position select failed:", err));
@@ -438,6 +418,7 @@ export function PositionsTableBody(props: {
               color="secondary"
               size="sm"
               onClick={(e: MouseEvent) => { e.stopPropagation(); handleClosePosition(pos.symbol, pos.current_price); }}
+              aria-label={`Close ${pos.symbol} position`}
               data-testid={`close-position-${getCompositeRowId(pos)}`}
             >
               ✕
@@ -450,6 +431,8 @@ export function PositionsTableBody(props: {
 
   return (
     <TanStackTable<PaperPosition>
+      metricsPreset="paper"
+      remountChangedRows
       className="paper-positions-table"
       data={props.positions}
       columns={columns()}
@@ -523,6 +506,8 @@ export function StrategySummaryFooter(props: {
         Strategy Summary
       </Text>
       <TanStackTable
+        metricsPreset="paper"
+        remountChangedRows
         data={summaries()}
         columns={columns}
         enableSorting={false}

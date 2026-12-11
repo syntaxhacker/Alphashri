@@ -92,6 +92,25 @@ describe("buildFnoScreenerUrl", () => {
     expect(url).not.toContain("min_pop");
   });
 
+  test("sends min_cost and max_pop when provided, including 0", () => {
+    const url = buildFnoScreenerUrl({ min_cost: 2000, max_pop: 80 });
+    expect(url).toContain("min_cost=2000");
+    expect(url).toContain("max_pop=80");
+    const zeroParams = new URLSearchParams(
+      buildFnoScreenerUrl({ min_cost: 0, max_pop: 0 }).split("?")[1],
+    );
+    expect(zeroParams.get("min_cost")).toBe("0");
+    expect(zeroParams.get("max_pop")).toBe("0");
+  });
+
+  test("omits min_cost and max_pop when undefined or NaN", () => {
+    expect(buildFnoScreenerUrl({})).not.toContain("min_cost");
+    expect(buildFnoScreenerUrl({})).not.toContain("max_pop");
+    const url = buildFnoScreenerUrl({ min_cost: Number.NaN, max_pop: Number.NaN });
+    expect(url).not.toContain("min_cost");
+    expect(url).not.toContain("max_pop");
+  });
+
   test("includes side=put when a side is provided", () => {
     expect(buildFnoScreenerUrl({ side: "put" })).toContain("side=put");
     expect(buildFnoScreenerUrl({ side: "call", preset: "put_momentum" })).toContain("side=call");
@@ -101,6 +120,15 @@ describe("buildFnoScreenerUrl", () => {
     const url = buildFnoScreenerUrl({ preset: "balanced", side: undefined });
     expect(url).not.toContain("side=");
     expect(url.split("?")[1]).toBe("preset=balanced");
+  });
+
+  test("includes symbol only when non-empty after trim", () => {
+    expect(buildFnoScreenerUrl({ symbol: "RELIANCE" })).toContain("symbol=RELIANCE");
+    const parsed = new URLSearchParams(buildFnoScreenerUrl({ symbol: "  TCS " }).split("?")[1]);
+    expect(parsed.get("symbol")).toBe("TCS");
+    expect(buildFnoScreenerUrl({})).not.toContain("symbol=");
+    expect(buildFnoScreenerUrl({ symbol: "   " })).not.toContain("symbol=");
+    expect(buildFnoScreenerUrl({ symbol: "" })).not.toContain("symbol=");
   });
 
   test("sends refresh=true only when refresh is set", () => {

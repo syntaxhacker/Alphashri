@@ -3,8 +3,6 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
 import { createSignal } from "solid-js";
-import type { MarketRow } from "../../types/marketScreener";
-import { formatTimeOnly } from "@/utils/ui-helpers";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { BREADTH_MIN_COVERAGE, computeMarketBreadth } from "./marketBreadth";
 import {
@@ -16,70 +14,64 @@ import {
 
 const AS_OF = "2026-11-22T09:41:00+05:30";
 
-function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
-  return {
-    symbol,
-    name: symbol,
-    sector: "IT",
-    exchange: "NSE",
-    close: 100,
-    change: 1,
-    relativeVolume: 1,
-    marketCapCr: 1000,
-    capTier: "mid",
-    rsi: 50,
-    adx: 20,
-    sma20: 90,
-    sma50: 85,
-    sma200: 70,
-    perfW: 1,
-    perf1m: 2,
-    high52w: 120,
-    low52w: 80,
-    pos52w: 50,
-    peRatio: null,
-    pbRatio: null,
-    dividendYield: null,
-    roe: null,
-    psRatio: null,
-    fcfYield: null,
-    revenue: null,
-    netIncome: null,
-    debtToEquity: null,
-    currentRatio: null,
-    grossMargin: null,
-    operatingMargin: null,
-    revYoy: null,
-    epsYoy: null,
-    volume: 1200,
-    avgVolume: 1000,
-    gap: null,
-    atr: null,
-    high: null,
-    low: null,
-    valueTraded: null,
-    to52wHighPct: null,
-    from52wLowPct: null,
-    rangeVsAtr: null,
-    fno: false,
-    etf: false,
-    ...overrides,
-  };
-}
+/**
+ * Backend aggregates.breadth payloads (F11b passthrough): the numbers the
+ * old rows-derived computation produced for the former ROWS/CLUSTER_ROWS
+ * fixtures — 1 advance (also new high + up-volume), 1 decline (also new
+ * low + down-volume), 1 unchanged, 1 ETF excluded from the 4 loaded rows.
+ */
+const BREADTH = {
+  total: 3,
+  loadedRows: 4,
+  etfsExcluded: 1,
+  advances: 1,
+  declines: 1,
+  unchanged: 1,
+  newHighs: 1,
+  newLows: 1,
+  avgChange: 1 / 3,
+  medianChange: 0,
+  upVolumeCount: 1,
+  downVolumeCount: 1,
+  coverages: {
+    change: { covered: 3, total: 3 },
+    high52: { covered: 3, total: 3 },
+    low52: { covered: 3, total: 3 },
+    volume: { covered: 3, total: 3 },
+  },
+};
 
-const ROWS: MarketRow[] = [
-  row("AAA", { change: 2, close: 130, volume: 2000 }),
-  row("BBB", { change: -1, close: 75, low52w: 75, volume: 1500 }),
-  row("CCC", { change: 0 }),
-  row("ETF", { etf: true, change: 9, close: 200 }),
-];
+/** Same stats as BREADTH (the cluster fixtures mirrored the strip rows). */
+const CLUSTER_BREADTH = BREADTH;
+
+/** Every stat null with zero coverage — the former one-thin-row fixture. */
+const THIN_BREADTH = {
+  total: 1,
+  loadedRows: 1,
+  etfsExcluded: 0,
+  advances: null,
+  declines: null,
+  unchanged: null,
+  newHighs: null,
+  newLows: null,
+  avgChange: null,
+  medianChange: null,
+  upVolumeCount: null,
+  downVolumeCount: null,
+  coverages: {
+    change: { covered: 0, total: 1 },
+    high52: { covered: 0, total: 1 },
+    low52: { covered: 0, total: 1 },
+    volume: { covered: 0, total: 1 },
+  },
+};
 
 afterEach(cleanup);
 
 describe("MarketBreadthStrip", () => {
   test("renders the loaded-row breadth stats with the snapshot as-of time", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
     ));
 
     const strip = screen.getByTestId("market-breadth");
@@ -94,16 +86,16 @@ describe("MarketBreadthStrip", () => {
     expect(screen.getByTestId("market-breadth-avg")).toHaveTextContent("+0.33%");
     expect(screen.getByTestId("market-breadth-median")).toHaveTextContent("+0.00%");
     expect(screen.getByTestId("market-breadth-rows")).toHaveTextContent("4 (1 ETF excluded)");
-    expect(screen.getByTestId("market-breadth-as-of")).toHaveTextContent(
-      `as of ${formatTimeOnly(AS_OF)}`,
-    );
+    // AS_OF carries +05:30, so the canonical IST as-of is its own wall time
+    // on any browser zone — never the browser-local rendering.
+    expect(screen.getByTestId("market-breadth-as-of")).toHaveTextContent("as of 09:41");
     // The snapshot has no index row, so there is no Nifty chip to render.
     expect(screen.queryByTestId("market-breadth-index")).not.toBeInTheDocument();
   });
 
   test("a bare load shows only the loading state", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={[]} asOf={null} isLoading />
+      <MarketBreadthStrip breadth={undefined} asOf={null} isLoading />
     ));
     expect(screen.getByTestId("market-breadth-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("market-breadth-advances")).not.toBeInTheDocument();
@@ -112,7 +104,7 @@ describe("MarketBreadthStrip", () => {
 
   test("an empty snapshot shows a dash-style empty state, not zeroes", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={[]} asOf={null} isLoading={false} />
+      <MarketBreadthStrip breadth={undefined} asOf={null} isLoading={false} />
     ));
     expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent(
       "No rows loaded — breadth unavailable",
@@ -120,9 +112,9 @@ describe("MarketBreadthStrip", () => {
     expect(screen.queryByTestId("market-breadth-advances")).not.toBeInTheDocument();
   });
 
-  test("an undefined rows prop renders the empty state instead of reading length on undefined", () => {
+  test("an absent breadth payload renders the empty state", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={undefined as unknown as MarketRow[]} asOf={null} isLoading={false} />
+      <MarketBreadthStrip asOf={null} isLoading={false} />
     ));
     expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent(
       "No rows loaded — breadth unavailable",
@@ -131,19 +123,8 @@ describe("MarketBreadthStrip", () => {
   });
 
   test("poor field coverage shows dashes and an explicit coverage note", () => {
-    const thin = ROWS.map((item) =>
-      row(item.symbol, {
-        ...item,
-        high52w: null,
-        low52w: null,
-        to52wHighPct: null,
-        from52wLowPct: null,
-        volume: null,
-        avgVolume: null,
-      }),
-    );
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={thin} asOf={AS_OF} isLoading={false} />
+      <MarketBreadthStrip breadth={THIN_BREADTH} asOf={AS_OF} isLoading={false} />
     ));
 
     expect(screen.getByTestId("market-breadth-new-highs")).toHaveTextContent("—");
@@ -158,7 +139,7 @@ describe("MarketBreadthStrip", () => {
 
   test("keeps one compact scrolling strip with no page-level overflow", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
     ));
     const strip = screen.getByTestId("market-breadth");
     expect(strip).toHaveClass("flex-shrink-0");
@@ -168,9 +149,20 @@ describe("MarketBreadthStrip", () => {
     expect(scroller).toHaveClass("whitespace-nowrap");
   });
 
+  test("the scrolling strip is one keyboard stop with a visible focus ring", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
+    ));
+    const scroller = screen.getByTestId("market-breadth").querySelector(".overflow-x-auto");
+    expect(scroller).toHaveAttribute("tabindex", "0");
+    expect(scroller).toHaveAttribute("role", "group");
+    expect(scroller).toHaveAttribute("aria-label", "Market breadth statistics");
+    expect(scroller).toHaveClass("focus-visible:ring-1", "focus-visible:ring-fin-primary");
+  });
+
   test("a missing as-of timestamp is shown as a dash, never Invalid Date", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={ROWS} asOf={null} isLoading={false} />
+      <MarketBreadthStrip breadth={BREADTH} asOf={null} isLoading={false} />
     ));
     const asOf = screen.getByTestId("market-breadth-as-of");
     expect(asOf).toHaveTextContent("as of —");
@@ -179,7 +171,7 @@ describe("MarketBreadthStrip", () => {
 
   test("F6: exactly one scroll cue appears when stats overflow, and none when they fit", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
     ));
     const strip = screen.getByTestId("market-breadth");
     const scroller = strip.querySelector<HTMLElement>(".overflow-x-auto")!;
@@ -200,6 +192,8 @@ describe("MarketBreadthStrip", () => {
     expect(cues).toHaveLength(1);
     expect(cues[0]).toHaveAttribute("aria-label", "Scroll breadth stats");
     expect(cues[0]).toHaveAttribute("tabindex", "-1");
+    // Pointer accelerator for the focusable scroller: keep the xs 24px floor.
+    expect(cues[0]).toHaveClass("size-6");
 
     fireEvent.click(cues[0]!);
     expect(scroller.scrollLeft).toBeGreaterThan(0);
@@ -209,15 +203,15 @@ describe("MarketBreadthStrip", () => {
     expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
   });
 
-  test("F6: re-measures when rows load after mount, without a resize or scroll event", async () => {
-    const [rows, setRows] = createSignal<MarketRow[]>([]);
+  test("F6: re-measures when breadth loads after mount, without a resize or scroll event", async () => {
+    const [breadth, setBreadth] = createSignal<unknown>(undefined);
     const [loading, setLoading] = createSignal(true);
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={rows()} asOf={AS_OF} isLoading={loading()} />
+      <MarketBreadthStrip breadth={breadth()} asOf={AS_OF} isLoading={loading()} />
     ));
     expect(screen.getByTestId("market-breadth-loading")).toBeInTheDocument();
 
-    setRows(ROWS);
+    setBreadth(BREADTH);
     setLoading(false);
     const scroller = screen
       .getByTestId("market-breadth")
@@ -225,7 +219,7 @@ describe("MarketBreadthStrip", () => {
     Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 720 });
     Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 360 });
     Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 0 });
-    setRows([...ROWS]);
+    setBreadth({ ...BREADTH });
     await Promise.resolve();
 
     expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1);
@@ -233,7 +227,7 @@ describe("MarketBreadthStrip", () => {
 
   test("S1: the cue reserve keeps the trailing stat clear of the chevron", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip rows={ROWS} asOf={AS_OF} isLoading={false} />
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
     ));
     const scroller = screen
       .getByTestId("market-breadth")
@@ -251,29 +245,23 @@ describe("MarketBreadthStrip", () => {
 });
 
 describe("breadth cluster short forms (§8.3)", () => {
-  // UP: adv + new high (close 130 ≥ high 120); DOWN: dec + new low
-  // (close 75 ≤ low 75); FLAT: unch. Time renders in local zone.
-  const CLUSTER_ROWS: MarketRow[] = [
-    row("UP", { change: 2, close: 130, volume: 2000 }),
-    row("DOWN", { change: -1, close: 75, low52w: 75, volume: 1500 }),
-    row("FLAT", { change: 0 }),
-    row("ETF1", { etf: true, change: 9, close: 200 }),
-  ];
-  const time = formatTimeOnly(AS_OF);
+  // CLUSTER_BREADTH: 1 adv + new high, 1 dec + new low, 1 unchanged, 1 ETF
+  // excluded. Time renders in IST (AS_OF is +05:30).
+  const time = "09:41";
 
   test("full form names Adv/Dec/NewH/NewL/Med + time; compact drops Med to arrows", () => {
-    const b = computeMarketBreadth(CLUSTER_ROWS);
+    const b = computeMarketBreadth(CLUSTER_BREADTH);
     expect(formatBreadthCluster(b, AS_OF, "full")).toBe(
       `Adv 1 · Dec 1 · NewH 1 · NewL 1 · Med +0.00% · ${time}`,
     );
     expect(formatBreadthCluster(b, AS_OF, "compact")).toBe(`1▲ 1▼ · NH 1 · NL 1 · ${time}`);
-    // Bare loaded-row count segment (toolbar count hides <640px); the word
-    // "rows" is what measured truncation forced out at 390px.
-    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · 4 · ${time}`);
+    // Labelled loaded-row count segment (toolbar count hides <640px): a bare
+    // `4 ·` reads as a stray fragment next to the as-of time.
+    expect(formatBreadthStatus(b, AS_OF)).toBe(`1▲ 1▼ · NH 1 · NL 1 · 4 rows · ${time}`);
   });
 
   test("title sentence carries Unch/Avg/placement/Rows + ETF exclusion (M15)", () => {
-    const title = breadthTitleSentence(computeMarketBreadth(CLUSTER_ROWS), AS_OF);
+    const title = breadthTitleSentence(computeMarketBreadth(CLUSTER_BREADTH), AS_OF);
     expect(title).toContain("Unchanged 1");
     expect(title).toContain("Avg +0.33%");
     expect(title).toContain("New highs 1");
@@ -282,14 +270,14 @@ describe("breadth cluster short forms (§8.3)", () => {
   });
 
   test("thin coverage reads as dashes in cluster forms, explained in the title", () => {
-    const thin = computeMarketBreadth([row("A", { change: null, high52w: null, low52w: null, volume: null })]);
+    const thin = computeMarketBreadth(THIN_BREADTH);
     expect(formatBreadthCluster(thin, AS_OF, "compact")).toContain("—▲");
     expect(breadthTitleSentence(thin, AS_OF)).toContain("Low field coverage");
   });
 
   test("cluster variant renders one line under the preserved root testid", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip variant="cluster" form="compact" rows={CLUSTER_ROWS} asOf={AS_OF} />
+      <MarketBreadthStrip variant="cluster" form="compact" breadth={CLUSTER_BREADTH} asOf={AS_OF} />
     ));
     const root = screen.getByTestId("market-breadth");
     expect(root).toHaveAttribute("role", "region");
@@ -301,7 +289,7 @@ describe("breadth cluster short forms (§8.3)", () => {
 
   test("cluster text truncates inside its band instead of hard-clipping mid-glyph", () => {
     renderWithProviders(() => (
-      <MarketBreadthStrip variant="cluster" form="compact" rows={CLUSTER_ROWS} asOf={AS_OF} />
+      <MarketBreadthStrip variant="cluster" form="compact" breadth={CLUSTER_BREADTH} asOf={AS_OF} />
     ));
     const root = screen.getByTestId("market-breadth");
     // The band owns overflow (overflow-hidden Paper / command-bar slot): the

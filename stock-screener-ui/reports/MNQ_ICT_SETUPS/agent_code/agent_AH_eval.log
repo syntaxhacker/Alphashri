@@ -1,0 +1,164 @@
+
+### 15m_base(J)  both+=True halves+=True cost2+=True minRm=7.4
+  IN  n=  379 0.82/d win 50.9% avgR= 0.4439 PF 1.85 Rm   7.68 t 5.79
+  OOS n=  614 0.96/d win 49.0% avgR= 0.3703 PF 1.67 Rm   7.44 t 6.14
+  H1 IN n=  187 0.81/d win 46.5% avgR= 0.3050 PF 1.54 Rm   5.21 t 2.80 | H2 IN n=  192 0.83/d win 55.2% avgR= 0.5791 PF 2.22 Rm  10.15 t 5.40
+  H1 OOS n=  306 0.95/d win 49.7% avgR= 0.4035 PF 1.75 Rm   8.08 t 4.71 | H2 OOS n=  308 0.96/d win 48.4% avgR= 0.3374 PF 1.60 Rm   6.80 t 3.97
+  cost .5/1/2 IN 0.4767/0.4439/0.3783 | OOS 0.4147/0.3703/0.2816
+  prop IN  0.25 92.4% md59 | 0.5 87.8% dd8.3% md27 | 0.75 78.9%
+  prop OOS 0.25 92.4% md54 | 0.5 83.8% dd13.1% md25 | 0.75 69.2%
+
+### 15m_mid+disp  both+=True halves+=True cost2+=True minRm=4.6
+  IN  n=  223 0.48/d win 50.7% avgR= 0.4490 PF 1.85 Rm   4.57 t 4.47
+  OOS n=  388 0.60/d win 51.5% avgR= 0.4572 PF 1.87 Rm   5.80 t 6.01
+  H1 IN n=  107 0.47/d win 44.9% avgR= 0.2766 PF 1.47 Rm   2.70 t 1.91 | H2 IN n=  116 0.50/d win 56.0% avgR= 0.6080 PF 2.30 Rm   6.44 t 4.38
+  H1 OOS n=  186 0.58/d win 51.6% avgR= 0.4665 PF 1.90 Rm   5.68 t 4.24 | H2 OOS n=  202 0.63/d win 51.5% avgR= 0.4487 PF 1.85 Rm   5.93 t 4.26
+  cost .5/1/2 IN 0.4828/0.449/0.3812 | OOS 0.5017/0.4572/0.3683
+  prop IN  0.25 79.3% md94 | 0.5 86.5% dd0.0% md45 | 0.75 64.8%
+  prop OOS 0.25 90.8% md74 | 0.5 93.3% dd0.0% md36 | 0.75 88.0%
+
+### 15m_vol+mid+disp+g.5  both+=True halves+=True cost2+=True minRm=1.9
+  IN  n=  120 0.26/d win 46.7% avgR= 0.3444 PF 1.62 Rm   1.89 t 2.52
+  OOS n=  253 0.39/d win 53.4% avgR= 0.5272 PF 2.06 Rm   4.36 t 5.60
+  H1 IN n=   56 0.24/d win 41.1% avgR= 0.1894 PF 1.31 Rm   0.97 t 0.95 | H2 IN n=   64 0.28/d win 51.6% avgR= 0.4801 PF 1.95 Rm   2.81 t 2.55
+  H1 OOS n=  127 0.40/d win 57.5% avgR= 0.6524 PF 2.45 Rm   5.42 t 4.95 | H2 OOS n=  126 0.39/d win 49.2% avgR= 0.4010 PF 1.74 Rm   3.31 t 3.00
+  cost .5/1/2 IN 0.369/0.3444/0.2954 | OOS 0.5618/0.5272/0.4579
+  prop IN  0.25 71.1% md208 | 0.5 80.0% dd0.0% md116 | 0.75 63.5%
+  prop OOS 0.25 82.7% md107 | 0.5 86.8% dd5.9% md49 | 0.75 90.0%
+
+### 10m_base  both+=True halves+=True cost2+=True minRm=7.5
+  IN  n=  619 1.35/d win 45.1% avgR= 0.2659 PF 1.45 Rm   7.51 t 4.45
+  OOS n=  983 1.53/d win 47.0% avgR= 0.3039 PF 1.52 Rm   9.77 t 6.38
+  H1 IN n=  323 1.40/d win 43.7% avgR= 0.2229 PF 1.37 Rm   6.57 t 2.70 | H2 IN n=  296 1.29/d win 46.6% avgR= 0.3128 PF 1.55 Rm   8.45 t 3.62
+  H1 OOS n=  507 1.58/d win 47.3% avgR= 0.3311 PF 1.58 Rm  10.98 t 4.98 | H2 OOS n=  476 1.48/d win 46.6% avgR= 0.2749 PF 1.46 Rm   8.56 t 4.02
+  cost .5/1/2 IN 0.3031/0.2659/0.1915 | OOS 0.3539/0.3039/0.2038
+  prop IN  0.25 77.0% md55 | 0.5 64.6% dd24.1% md22 | 0.75 45.9%
+  prop OOS 0.25 91.6% md47 | 0.5 64.3% dd19.2% md17 | 0.75 51.2%
+
+### 5m_base  both+=True halves+=True cost2+=True minRm=15.8
+  IN  n= 1308 2.84/d win 46.1% avgR= 0.2754 PF 1.46 Rm  16.44 t 6.67
+  OOS n= 1954 3.04/d win 46.0% avgR= 0.2474 PF 1.41 Rm  15.82 t 7.33
+  H1 IN n=  649 2.82/d win 46.1% avgR= 0.2677 PF 1.45 Rm  15.86 t 4.57 | H2 IN n=  659 2.87/d win 46.1% avgR= 0.2829 PF 1.48 Rm  17.02 t 4.86
+  H1 OOS n=  988 3.08/d win 47.5% avgR= 0.3109 PF 1.53 Rm  20.09 t 6.51 | H2 OOS n=  966 3.01/d win 44.5% avgR= 0.1826 PF 1.29 Rm  11.54 t 3.83
+  cost .5/1/2 IN 0.3271/0.2754/0.172 | OOS 0.3137/0.2474/0.115
+  prop IN  0.25 90.2% md30 | 0.5 77.0% dd2.0% md12 | 0.75 59.6%
+  prop OOS 0.25 73.1% md22 | 0.5 52.3% dd13.7% md7 | 0.75 48.6%
+
+### 5m_vol+mid  both+=True halves+=True cost2+=True minRm=9.8
+  IN  n=  655 1.42/d win 47.5% avgR= 0.3290 PF 1.57 Rm   9.84 t 5.62
+  OOS n= 1018 1.59/d win 48.2% avgR= 0.3181 PF 1.55 Rm  10.59 t 6.78
+  H1 IN n=  343 1.49/d win 45.5% avgR= 0.2617 PF 1.44 Rm   8.19 t 3.25 | H2 IN n=  312 1.36/d win 49.7% avgR= 0.4031 PF 1.74 Rm  11.48 t 4.74
+  H1 OOS n=  484 1.51/d win 49.0% avgR= 0.3602 PF 1.64 Rm  11.41 t 5.28 | H2 OOS n=  534 1.66/d win 47.6% avgR= 0.2799 PF 1.47 Rm   9.78 t 4.33
+  cost .5/1/2 IN 0.3773/0.329/0.2325 | OOS 0.383/0.3181/0.1882
+  prop IN  0.25 86.3% md52 | 0.5 68.0% dd9.8% md18 | 0.75 62.8%
+  prop OOS 0.25 83.8% md44 | 0.5 75.9% dd14.6% md18 | 0.75 58.9%
+
+### 5m_vol+mid+disp  both+=True halves+=True cost2+=True minRm=9.2
+  IN  n=  649 1.41/d win 46.8% avgR= 0.3104 PF 1.53 Rm   9.20 t 5.28
+  OOS n= 1011 1.57/d win 48.0% avgR= 0.3108 PF 1.53 Rm  10.28 t 6.60
+  H1 IN n=  339 1.47/d win 45.1% avgR= 0.2516 PF 1.42 Rm   7.79 t 3.10 | H2 IN n=  310 1.35/d win 48.7% avgR= 0.3747 PF 1.67 Rm  10.61 t 4.39
+  H1 OOS n=  479 1.49/d win 48.9% avgR= 0.3576 PF 1.63 Rm  11.21 t 5.22 | H2 OOS n=  532 1.66/d win 47.2% avgR= 0.2686 PF 1.45 Rm   9.35 t 4.15
+  cost .5/1/2 IN 0.3584/0.3104/0.2144 | OOS 0.3755/0.3108/0.1814
+  prop IN  0.25 86.3% md58 | 0.5 69.6% dd8.7% md20 | 0.75 62.8%
+  prop OOS 0.25 79.8% md45 | 0.5 70.6% dd19.3% md18 | 0.75 57.5%
+
+### 5m_mid  both+=True halves+=True cost2+=True minRm=10.2
+  IN  n=  707 1.54/d win 47.2% avgR= 0.3165 PF 1.55 Rm  10.22 t 5.62
+  OOS n= 1067 1.66/d win 47.9% avgR= 0.3033 PF 1.52 Rm  10.59 t 6.62
+  H1 IN n=  363 1.58/d win 45.5% avgR= 0.2558 PF 1.43 Rm   8.48 t 3.27 | H2 IN n=  344 1.50/d win 49.1% avgR= 0.3805 PF 1.68 Rm  11.95 t 4.70
+  H1 OOS n=  511 1.59/d win 47.7% avgR= 0.3207 PF 1.55 Rm  10.72 t 4.84 | H2 OOS n=  556 1.73/d win 48.0% avgR= 0.2874 PF 1.48 Rm  10.45 t 4.54
+  cost .5/1/2 IN 0.3671/0.3165/0.2152 | OOS 0.371/0.3033/0.168
+  prop IN  0.25 86.1% md50 | 0.5 69.6% dd9.8% md18 | 0.75 59.3%
+  prop OOS 0.25 86.4% md43 | 0.5 74.1% dd15.7% md17 | 0.75 58.3%
+
+### 5m_vol+mid+g.5  both+=True halves+=True cost2+=True minRm=5.6
+  IN  n=  428 0.93/d win 45.6% avgR= 0.2929 PF 1.50 Rm   5.72 t 4.06
+  OOS n=  676 1.05/d win 45.1% avgR= 0.2519 PF 1.42 Rm   5.57 t 4.38
+  H1 IN n=  225 0.98/d win 44.0% avgR= 0.2374 PF 1.39 Rm   4.88 t 2.39 | H2 IN n=  203 0.88/d win 47.3% avgR= 0.3545 PF 1.64 Rm   6.57 t 3.37
+  H1 OOS n=  323 1.01/d win 47.4% avgR= 0.3368 PF 1.59 Rm   7.12 t 4.04 | H2 OOS n=  353 1.10/d win 43.1% avgR= 0.1741 PF 1.27 Rm   4.02 t 2.20
+  cost .5/1/2 IN 0.3318/0.2929/0.2152 | OOS 0.3041/0.2519/0.1475
+  prop IN  0.25 68.5% md68 | 0.5 59.3% dd25.9% md29 | 0.75 56.5%
+  prop OOS 0.25 75.7% md78 | 0.5 65.6% dd31.3% md26 | 0.75 54.2%
+
+### 3m_base  both+=True halves+=True cost2+=True minRm=28.6
+  IN  n= 2380 5.17/d win 46.5% avgR= 0.2635 PF 1.44 Rm  28.63 t 8.58
+  OOS n= 3374 5.25/d win 47.7% avgR= 0.2663 PF 1.44 Rm  29.39 t10.34
+  H1 IN n= 1208 5.25/d win 45.9% avgR= 0.2379 PF 1.39 Rm  26.24 t 5.53 | H2 IN n= 1172 5.10/d win 47.0% avgR= 0.2899 PF 1.49 Rm  31.02 t 6.61
+  H1 OOS n= 1745 5.44/d win 48.4% avgR= 0.3100 PF 1.53 Rm  35.39 t 8.63 | H2 OOS n= 1629 5.08/d win 47.1% avgR= 0.2195 PF 1.35 Rm  23.39 t 5.94
+  cost .5/1/2 IN 0.3282/0.2635/0.1341 | OOS 0.3488/0.2663/0.1012
+  prop IN  0.25 87.0% md15 | 0.5 69.1% dd1.3% md7 | 0.75 52.2%
+  prop OOS 0.25 85.8% md15 | 0.5 58.9% dd3.0% md5 | 0.75 54.0%
+
+### 3m_mid  both+=True halves+=True cost2+=True minRm=13.8
+  IN  n= 1288 2.80/d win 47.8% avgR= 0.3085 PF 1.52 Rm  18.14 t 7.37
+  OOS n= 1751 2.73/d win 46.9% avgR= 0.2410 PF 1.39 Rm  13.81 t 6.74
+  H1 IN n=  653 2.84/d win 47.5% avgR= 0.2887 PF 1.49 Rm  17.21 t 4.92 | H2 IN n=  635 2.76/d win 48.2% avgR= 0.3289 PF 1.57 Rm  19.07 t 5.50
+  H1 OOS n=  879 2.74/d win 47.0% avgR= 0.2654 PF 1.44 Rm  15.26 t 5.26 | H2 OOS n=  872 2.72/d win 46.9% avgR= 0.2165 PF 1.34 Rm  12.35 t 4.27
+  cost .5/1/2 IN 0.3719/0.3085/0.1817 | OOS 0.325/0.241/0.0732
+  prop IN  0.25 89.8% md26 | 0.5 75.2% dd8.3% md11 | 0.75 59.1%
+  prop OOS 0.25 85.5% md27 | 0.5 69.2% dd17.0% md11 | 0.75 45.8%
+
+### 3m_vol  both+=True halves+=True cost2+=True minRm=26.4
+  IN  n= 2011 4.37/d win 46.8% avgR= 0.2880 PF 1.48 Rm  26.44 t 8.62
+  OOS n= 3194 4.97/d win 48.2% avgR= 0.2842 PF 1.47 Rm  29.69 t10.73
+  H1 IN n= 1060 4.61/d win 46.4% avgR= 0.2652 PF 1.44 Rm  25.66 t 5.77 | H2 IN n=  951 4.13/d win 47.3% avgR= 0.3135 PF 1.54 Rm  27.23 t 6.43
+  H1 OOS n= 1631 5.08/d win 49.2% avgR= 0.3413 PF 1.59 Rm  36.41 t 9.19 | H2 OOS n= 1563 4.87/d win 47.1% avgR= 0.2246 PF 1.36 Rm  22.97 t 5.95
+  cost .5/1/2 IN 0.3463/0.288/0.1715 | OOS 0.3641/0.2842/0.1243
+  prop IN  0.25 92.4% md18 | 0.5 66.3% dd4.1% md7 | 0.75 60.2%
+  prop OOS 0.25 87.4% md15 | 0.5 63.2% dd3.6% md5 | 0.75 55.9%
+
+### 3m_vol+mid  both+=True halves+=True cost2+=True minRm=14.5
+  IN  n= 1152 2.50/d win 47.7% avgR= 0.3134 PF 1.54 Rm  16.48 t 7.08
+  OOS n= 1668 2.60/d win 47.6% avgR= 0.2650 PF 1.44 Rm  14.46 t 7.23
+  H1 IN n=  603 2.62/d win 47.9% avgR= 0.3097 PF 1.53 Rm  17.05 t 5.08 | H2 IN n=  549 2.39/d win 47.5% avgR= 0.3175 PF 1.54 Rm  15.91 t 4.93
+  H1 OOS n=  826 2.57/d win 48.1% avgR= 0.3014 PF 1.51 Rm  16.29 t 5.78 | H2 OOS n=  842 2.62/d win 47.1% avgR= 0.2293 PF 1.37 Rm  12.63 t 4.45
+  cost .5/1/2 IN 0.3731/0.3134/0.194 | OOS 0.3465/0.265/0.1019
+  prop IN  0.25 89.3% md29 | 0.5 77.4% dd9.1% md12 | 0.75 62.8%
+  prop OOS 0.25 88.2% md28 | 0.5 74.3% dd10.6% md12 | 0.75 50.9%
+
+### 3m_vol+mid+disp  both+=True halves+=True cost2+=True minRm=14.4
+  IN  n= 1133 2.46/d win 47.6% avgR= 0.3094 PF 1.53 Rm  16.00 t 6.93
+  OOS n= 1644 2.56/d win 47.6% avgR= 0.2671 PF 1.44 Rm  14.36 t 7.24
+  H1 IN n=  594 2.58/d win 47.6% avgR= 0.3023 PF 1.51 Rm  16.40 t 4.92 | H2 IN n=  539 2.34/d win 47.5% avgR= 0.3172 PF 1.54 Rm  15.61 t 4.88
+  H1 OOS n=  814 2.54/d win 48.2% avgR= 0.3052 PF 1.52 Rm  16.25 t 5.81 | H2 OOS n=  830 2.59/d win 47.1% avgR= 0.2297 PF 1.37 Rm  12.47 t 4.42
+  cost .5/1/2 IN 0.3686/0.3094/0.191 | OOS 0.348/0.2671/0.1054
+  prop IN  0.25 89.3% md30 | 0.5 77.4% dd9.1% md12 | 0.75 63.0%
+  prop OOS 0.25 87.7% md27 | 0.5 68.5% dd13.6% md11 | 0.75 52.2%
+
+### 3m_mid+disp  both+=True halves+=True cost2+=True minRm=13.7
+  IN  n= 1268 2.76/d win 47.6% avgR= 0.3013 PF 1.51 Rm  17.44 t 7.14
+  OOS n= 1725 2.69/d win 47.0% avgR= 0.2426 PF 1.39 Rm  13.69 t 6.74
+  H1 IN n=  644 2.80/d win 47.2% avgR= 0.2816 PF 1.47 Rm  16.56 t 4.77 | H2 IN n=  624 2.71/d win 47.9% avgR= 0.3217 PF 1.55 Rm  18.33 t 5.33
+  H1 OOS n=  865 2.69/d win 47.1% avgR= 0.2684 PF 1.44 Rm  15.19 t 5.28 | H2 OOS n=  860 2.68/d win 46.9% avgR= 0.2167 PF 1.34 Rm  12.19 t 4.25
+  cost .5/1/2 IN 0.3642/0.3013/0.1755 | OOS 0.326/0.2426/0.076
+  prop IN  0.25 89.8% md26 | 0.5 75.4% dd8.3% md11 | 0.75 59.6%
+  prop OOS 0.25 84.9% md27 | 0.5 67.6% dd15.7% md11 | 0.75 48.0%
+
+### 3m_vol+mid+g.5  both+=True halves+=True cost2+=True minRm=7.1
+  IN  n=  770 1.67/d win 48.8% avgR= 0.3707 PF 1.66 Rm  13.03 t 6.85
+  OOS n= 1122 1.75/d win 44.2% avgR= 0.1943 PF 1.31 Rm   7.13 t 4.36
+  H1 IN n=  404 1.76/d win 46.5% avgR= 0.2935 PF 1.50 Rm  10.83 t 3.94 | H2 IN n=  366 1.59/d win 51.4% avgR= 0.4558 PF 1.86 Rm  15.23 t 5.80
+  H1 OOS n=  551 1.72/d win 45.9% avgR= 0.2657 PF 1.44 Rm   9.58 t 4.17 | H2 OOS n=  571 1.78/d win 42.6% avgR= 0.1254 PF 1.19 Rm   4.68 t 2.02
+  cost .5/1/2 IN 0.4182/0.3707/0.2756 | OOS 0.2603/0.1943/0.0624
+  prop IN  0.25 80.4% md33 | 0.5 80.9% dd12.0% md16 | 0.75 68.7%
+  prop OOS 0.25 68.5% md60 | 0.5 62.5% dd32.4% md18 | 0.75 47.2%
+
+### 3m_vol+mid+TP2.5  both+=True halves+=True cost2+=True minRm=10.8
+  IN  n= 1143 2.48/d win 38.8% avgR= 0.2409 PF 1.35 Rm  12.57 t 4.77
+  OOS n= 1660 2.59/d win 38.9% avgR= 0.1990 PF 1.28 Rm  10.81 t 4.76
+  H1 IN n=  600 2.61/d win 37.7% avgR= 0.1905 PF 1.27 Rm  10.44 t 2.76 | H2 IN n=  543 2.36/d win 40.1% avgR= 0.2965 PF 1.45 Rm  14.70 t 4.01
+  H1 OOS n=  824 2.57/d win 41.0% avgR= 0.2951 PF 1.44 Rm  15.91 t 4.93 | H2 OOS n=  836 2.60/d win 36.8% avgR= 0.1044 PF 1.14 Rm   5.71 t 1.79
+  cost .5/1/2 IN 0.3005/0.2409/0.1217 | OOS 0.2805/0.199/0.036
+  prop IN  0.25 72.8% md30 | 0.5 65.9% dd13.3% md12 | 0.75 52.8%
+  prop OOS 0.25 60.7% md24 | 0.5 47.0% dd28.8% md9 | 0.75 40.8%
+
+### 3m_vol+mid+disp+g.5  both+=True halves+=True cost2+=True minRm=7.2
+  IN  n=  770 1.67/d win 49.0% avgR= 0.3745 PF 1.67 Rm  13.16 t 6.92
+  OOS n= 1122 1.75/d win 44.3% avgR= 0.1971 PF 1.31 Rm   7.23 t 4.43
+  H1 IN n=  404 1.76/d win 46.8% avgR= 0.3008 PF 1.51 Rm  11.10 t 4.03 | H2 IN n=  366 1.59/d win 51.4% avgR= 0.4558 PF 1.86 Rm  15.23 t 5.80
+  H1 OOS n=  551 1.72/d win 45.9% avgR= 0.2657 PF 1.44 Rm   9.58 t 4.17 | H2 OOS n=  571 1.78/d win 42.7% avgR= 0.1308 PF 1.20 Rm   4.89 t 2.10
+  cost .5/1/2 IN 0.4221/0.3745/0.2793 | OOS 0.263/0.1971/0.0653
+  prop IN  0.25 88.5% md34 | 0.5 80.9% dd12.0% md16 | 0.75 68.7%
+  prop OOS 0.25 68.5% md58 | 0.5 62.5% dd32.4% md18 | 0.75 47.2%
+
+Saved -> agent_AH_cand_eval.json

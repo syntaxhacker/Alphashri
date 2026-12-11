@@ -8,7 +8,7 @@ vi.mock("@/ui", async () => {
 });
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
-import { PatternGridSkeleton, PatternSkeleton } from "./PatternSkeleton";
+import { PatternChartSkeleton, PatternGridSkeleton, PatternSkeleton } from "./PatternSkeleton";
 
 describe("PatternSkeleton", () => {
   afterEach(() => cleanup());
@@ -48,6 +48,21 @@ describe("PatternSkeleton", () => {
     const root = screen.getByTestId("patterns-skeleton");
     expect(root).toHaveAttribute("role", "status");
     expect(root).toHaveAttribute("aria-busy", "true");
+  });
+
+  test("shows the full skeleton with a visible loading label", () => {
+    render(() => <PatternSkeleton />);
+    expect(screen.getByTestId("patterns-skeleton-label")).toHaveTextContent("Loading patterns…");
+  });
+
+  test("exposes a chart-only variant that is not the full-page skeleton", () => {
+    render(() => <PatternChartSkeleton />);
+    const root = screen.getByTestId("patterns-chart-loading");
+    expect(root).toHaveAttribute("role", "status");
+    expect(root).toHaveAttribute("aria-busy", "true");
+    expect(root).toHaveAttribute("aria-label", "Loading chart");
+    expect(screen.queryByTestId("patterns-skeleton")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-skeleton-label")).not.toBeInTheDocument();
   });
 
   test("exposes a grid-only variant for the in-page loading state", () => {

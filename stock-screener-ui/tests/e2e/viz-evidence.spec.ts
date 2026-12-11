@@ -4,7 +4,7 @@
  *
  * Each frame drives a real app route with the shared API mocks plus spec-local
  * fixtures for the endpoints those panels own. Screenshots are viewport-sized
- * (not fullPage) so the 1600x1000 / 390x844 contract is exact. Written only
+ * (not fullPage) so the 1600x1000 contract is exact. Written only
  * when SCREENSHOT_EVIDENCE=1; CI runs leave the tree untouched.
  *
  * Loaded states prove painted chart content, not merely a chart host. Empty,
@@ -19,6 +19,7 @@ import {
   setupOptionsMocks,
   setupPaperTradingMocks,
   setupMultiStrategyBotMocks,
+  setupUserConfigMocks,
 } from "../mocks/apiResponses";
 import { apiRoute } from "../mocks/routeHelper";
 import { premiumTrackerSnapshot } from "./helpers/premiumFixture";
@@ -28,10 +29,7 @@ import { freezeMotion, waitForSettled } from "./helpers/evidenceFast";
 const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1";
 const SHOT_DIR = "docs/screenshots/viz-echartshost";
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 type Raw = Record<string, unknown>;
 
@@ -186,9 +184,27 @@ async function failApi(page: Page, path: RegExp, detail: string): Promise<void> 
   });
 }
 
+/** The PATTERNS column lookups would otherwise hit the real API and log a 401. */
+async function mockPatternLookup(page: Page): Promise<void> {
+  await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        timeframe: "1D",
+        session: "2026-11-16",
+        source: "stored",
+        data_through: "2026-11-14",
+        items: [],
+      }),
+    });
+  });
+}
+
 async function optionsSetup(page: Page, rows: Raw[], chain: ApiMode = "loaded"): Promise<void> {
   await setupApiMocks(page);
   await loginAsTestUser(page);
+  await mockPatternLookup(page);
   await setupOptionsMocks(page);
   await page.route(apiRoute("options/premium-tracker"), (route) =>
     route.fulfill(json(premiumTrackerSnapshot())));
@@ -201,6 +217,7 @@ async function optionsSetup(page: Page, rows: Raw[], chain: ApiMode = "loaded"):
 async function premiumSetup(page: Page, mode: ApiMode = "loaded"): Promise<void> {
   await setupApiMocks(page);
   await loginAsTestUser(page);
+  await mockPatternLookup(page);
   await setupOptionsMocks(page);
   if (mode === "loading") await hangApi(page, apiRoute("options/premium-tracker"));
   else if (mode === "error")
@@ -213,6 +230,10 @@ async function premiumSetup(page: Page, mode: ApiMode = "loaded"): Promise<void>
 async function paperSetup(page: Page, analytics: ApiMode = "loaded"): Promise<void> {
   await setupApiMocks(page);
   await loginAsTestUser(page);
+  await mockPatternLookup(page);
+  // The positions table reads its saved prefs (`table.paper.positions`);
+  // unmocked, that GET reaches the real API and logs a 401 (plus a refresh 401).
+  await setupUserConfigMocks(page);
   await setupPaperTradingMocks(page);
   await setupMultiStrategyBotMocks(page);
   // Bot refresh reads trades outside the shared multi-strategy fixture; an
@@ -379,7 +400,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
           await expect(page.getByTestId("chain-error-alert")).toBeVisible();
           return '[data-testid="options-chain-panel"]';
         },
-        expectation: { kind: "error", text: "Failed to fetch option chain" },
+        expectation: { kind: "error", text: "E2E chain failure" },
         consoleIgnores: ["Failed to load resource"],
       },
     ],
@@ -491,7 +512,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
           await expect(page.getByTestId("positioning-error")).toBeVisible();
           return '[data-testid="positioning-error"]';
         },
-        expectation: { kind: "error", text: "Failed to fetch positioning" },
+        expectation: { kind: "error", text: "E2E positioning failure" },
         consoleIgnores: ["Failed to load resource"],
       },
     ],
@@ -553,7 +574,7 @@ const CHART_SPECS: readonly ChartSpec[] = [
           await expect(page.getByTestId("paper-error")).toBeVisible();
           return '[data-testid="paper-trading-view"]';
         },
-        expectation: { kind: "error", text: "API 500" },
+        expectation: { kind: "error", text: "E2E analytics failure" },
         consoleIgnores: [
           "Failed to load resource",
           "Failed to fetch dashboard analytics",

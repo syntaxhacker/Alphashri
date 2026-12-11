@@ -1,4 +1,5 @@
 import { sessionDateKey } from "@/utils/chart/time";
+import { payoffAt, type Side } from "@/utils/optionsMath";
 
 export type Conviction = "LOW" | "MEDIUM" | "HIGH";
 
@@ -6,7 +7,17 @@ export interface PaperTrade {
   id: string;
   date: string;
   underlying: "NIFTY" | "BANKNIFTY";
+  /** Option type only — not buy/sell direction (see `direction`). */
   side: "CE" | "PE";
+  /**
+   * Buy/sell direction in canonical optionsMath vocabulary. Diary records
+   * saved before this field existed have none and load as "buy" (the journal
+   * recorded long fills only in that shape); a record created from a SELL
+   * setup leg must carry "sell" or its P&L sign flips. The panel's paperFill
+   * stamps this from leg.action ("SELL" -> "sell", else "buy"); only
+   * pre-direction records fall back to the "buy" default above.
+   */
+  direction?: Side;
   strike: number;
   qty: number;
   entry: number;
@@ -37,11 +48,12 @@ export function loadPaperTrades(): PaperTrade[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    // Backward compat: diary entries saved before conviction/plan/review existed.
+    // Backward compat: diary entries saved before conviction/plan/review/direction existed.
     return parsed.map((t) => ({
       conviction: "MEDIUM" as Conviction,
       plan: "",
       review: "",
+      direction: "buy" as Side,
       ...t,
     }));
   } catch {
@@ -61,6 +73,7 @@ export function newPaperTrade(
     conviction: "MEDIUM",
     plan: "",
     review: "",
+    direction: "buy",
     ...input,
     id: uid(),
     exit: null,
@@ -75,14 +88,35 @@ export function updateTrade(
   return trades.map((t) => (t.id === id ? { ...t, ...patch } : t));
 }
 
+/**
+ * Gross realised premium P&L (before charges — the journal stores no charge
+ * data, so no charge schedule is invented here). Sign/units follow the
+ * canonical single-leg payoff: the diary exit is a realised premium rather
+ * than spot at expiry, so payoffAt is evaluated on a synthetic strike-0 CE
+ * leg, whose intrinsic at `exit` (>= 0) is `exit` itself — collapsing the
+ * canonical payoff to sign·qty·(exit−entry) with direction from the record.
+ * Legacy records without `direction` load as buy, i.e. long-fill economics.
+ */
 export function tradePnl(trade: PaperTrade): number | null {
-  if (trade.exit === null || trade.exit === undefined) return null;
-  return (trade.exit - trade.entry) * trade.qty;
+  if (trade.exit === null || trade.exit === undefined || !Number.isFinite(trade.exit)) return null;
+  return payoffAt(trade.exit, [
+    {
+      side: trade.direction === "sell" ? "sell" : "buy",
+      type: "CE",
+      strike: 0,
+      premium: trade.entry,
+      lots: trade.qty,
+      lotSize: 1,
+    },
+  ]);
 }
 
 export function tradePnlPct(trade: PaperTrade): number | null {
-  if (trade.exit === null || trade.exit === undefined || !trade.entry) return null;
-  return ((trade.exit - trade.entry) / trade.entry) * 100;
+  if (trade.exit === null || trade.exit === undefined || !Number.isFinite(trade.exit)) return null;
+  // entry <= 0 has no meaningful premium return base (and must never render Infinity).
+  if (!Number.isFinite(trade.entry) || trade.entry <= 0) return null;
+  const sign = trade.direction === "sell" ? -1 : 1;
+  return ((sign * (trade.exit - trade.entry)) / trade.entry) * 100;
 }
 
 function lessonKey(date: string): string {
@@ -114,6 +148,7 @@ export interface DaySummary {
   total: number;
 }
 
+/** Presentation sum over the day's closed local-journal entries (gross, before charges). */
 export function summarizeDay(trades: PaperTrade[], day: string): DaySummary {
   const dayTrades = trades.filter((t) => t.date === day);
   const closed = dayTrades.filter((t) => t.exit !== null && t.exit !== undefined);

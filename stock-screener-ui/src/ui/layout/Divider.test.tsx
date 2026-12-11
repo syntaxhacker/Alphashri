@@ -53,4 +53,13 @@ describe("Divider", () => {
     expect(rule).toContainElement(screen.getByTestId("child"));
     expect(rule.textContent).toBe("rail");
   });
+
+  test("labelPosition decides which side of the label keeps a rule", () => {
+    const { unmount } = render(() => <Divider data-testid="centre" label="Centre" />);
+    expect(screen.getByTestId("centre").querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+    unmount();
+
+    render(() => <Divider data-testid="left" label="Left" labelPosition="left" />);
+    expect(screen.getByTestId("left").querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
+  });
 });

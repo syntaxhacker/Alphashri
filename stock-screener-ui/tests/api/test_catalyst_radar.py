@@ -19,6 +19,8 @@ from api.catalyst_radar.contract import Constituent, IndexQuote
 from api.catalyst_radar.router import CATALYSTS_TODAY_PATH
 from config import IST
 
+pytestmark = pytest.mark.unit
+
 ROW_FIELDS = {
     "symbol",
     "name",
@@ -123,7 +125,7 @@ def _item(
     )
 
 
-def _raise_news(_query: str) -> list[service.NewsItem]:
+def _raise_news(_query: str, _rss_template: str = "") -> list[service.NewsItem]:
     raise requests.RequestException("feed down")
 
 
@@ -142,7 +144,7 @@ def _patch_sources(
             raise snapshot_error
         return {"rows": snapshot_rows}
 
-    def index_quotes():
+    def index_quotes(_market: str = "india"):
         if index_error is not None:
             raise index_error
         return {
@@ -153,7 +155,11 @@ def _patch_sources(
 
     monkeypatch.setattr(service, "build_snapshot", snapshot)
     monkeypatch.setattr(service, "_index_quotes", index_quotes)
-    monkeypatch.setattr(service, "_fetch_news_query", news or (lambda _query: []))
+    monkeypatch.setattr(
+        service,
+        "_fetch_news_query",
+        news or (lambda _query, _template=None: []),
+    )
 
 
 @pytest.fixture
@@ -170,9 +176,9 @@ def test_requires_auth(client):
 
 
 def test_unknown_market_is_400(auth_client, sources):
-    response = auth_client.get(CATALYSTS_TODAY_PATH, params={"market": "usa"})
+    response = auth_client.get(CATALYSTS_TODAY_PATH, params={"market": "atlantis"})
     assert response.status_code == 400
-    assert "usa" in response.json()["detail"]
+    assert "atlantis" in response.json()["detail"]
 
 
 def test_unknown_sector_falls_back_to_market_with_warning(auth_client, sources):
@@ -210,7 +216,7 @@ def test_generic_sector_uses_snapshot_rows(auth_client, sources):
     _patch_sources(
         sources,
         rows=rows,
-        news=lambda query: (
+        news=lambda query, _template=None: (
             [_item("TCS shares jump on large deal win", source="Mint")]
             if "TECHNOLOGY SERVICES" in query
             else []
@@ -237,7 +243,7 @@ def test_response_shape_and_high_confirmed_row(auth_client, sources):
     sources.setattr(
         service,
         "_fetch_news_query",
-        lambda query: [_item()] if "NIFTY 50" in query else [],
+        lambda query, _template=None: [_item()] if "NIFTY 50" in query else [],
     )
 
     response = auth_client.get(CATALYSTS_TODAY_PATH, params={"market": "india"})
@@ -246,6 +252,7 @@ def test_response_shape_and_high_confirmed_row(auth_client, sources):
 
     assert set(body) == {
         "as_of",
+        "market_id",
         "market",
         "sector",
         "available_sectors",
@@ -253,6 +260,7 @@ def test_response_shape_and_high_confirmed_row(auth_client, sources):
         "counts",
         "warnings",
     }
+    assert body["market_id"] == "india"
     assert body["available_sectors"][0] == {
         "id": "all",
         "label": "MARKET",
@@ -262,6 +270,10 @@ def test_response_shape_and_high_confirmed_row(auth_client, sources):
     assert body["market"]["nifty"] == {"last": 25304.2, "change_pct": 0.3}
     assert body["market"]["sensex"]["last"] == 82300.0
     assert body["market"]["vix"] == 16.31
+    assert body["market"]["indices"] == [
+        {"id": "nifty", "label": "NIFTY", "last": 25304.2, "change_pct": 0.3},
+        {"id": "sensex", "label": "SENSEX", "last": 82300.0, "change_pct": 0.4},
+    ]
     assert body["sector"]["id"] == "all"
     assert body["sector"]["label"] == "MARKET"
     assert body["sector"]["change_pct"] == pytest.approx(1.2)
@@ -297,7 +309,7 @@ def test_no_fabricated_rows_when_sources_are_empty(auth_client, sources):
     _patch_sources(
         sources,
         rows=_auto_rows(changes={}, rel_volume=0.9),
-        news=lambda _query: [_item("RBI keeps repo rate unchanged")],
+        news=lambda _query, _template=None: [_item("RBI keeps repo rate unchanged")],
     )
 
     response = auth_client.get(CATALYSTS_TODAY_PATH)
@@ -356,7 +368,12 @@ def test_dead_index_source_warns_and_leaves_gaps(auth_client, sources):
     body = response.json()
 
     assert "index_source_unavailable" in body["warnings"]
-    assert body["market"] == {"nifty": None, "sensex": None, "vix": None}
+    assert body["market"] == {
+        "nifty": None,
+        "sensex": None,
+        "vix": None,
+        "indices": [],
+    }
     assert body["sector"]["change_pct"] == pytest.approx(1.2)
     assert body["sector"]["relative_strength_pct"] is None
 
@@ -364,7 +381,7 @@ def test_dead_index_source_warns_and_leaves_gaps(auth_client, sources):
 def test_dead_snapshot_returns_market_empty_with_warning(auth_client, sources):
     _patch_sources(
         sources,
-        news=lambda _query: [_item()],
+        news=lambda _query, _template=None: [_item()],
         snapshot_error=RuntimeError("TradingView down"),
     )
 
@@ -571,13 +588,15 @@ async def test_cached_response_and_single_flight(monkeypatch):
     monkeypatch.setattr(
         service,
         "_index_quotes",
-        lambda: {
+        lambda _market="india": {
             "nifty": IndexQuote(last=25304.2, change_pct=0.3),
             "sensex": IndexQuote(last=82300.0, change_pct=0.4),
             "vix": 16.31,
         },
     )
-    monkeypatch.setattr(service, "_fetch_news_query", lambda _query: [])
+    monkeypatch.setattr(
+        service, "_fetch_news_query", lambda _query, _template=None: []
+    )
 
     first, second = await asyncio.gather(
         service.build_catalysts("india"),
@@ -590,3 +609,84 @@ async def test_cached_response_and_single_flight(monkeypatch):
     third = await service.build_catalysts("india")
     assert third is first
     assert len(calls) == 1
+
+
+def test_america_index_quotes_come_from_yfinance_closes(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "_fetch_yfinance_index_closes",
+        lambda: {
+            "^GSPC": [7000.0, 7070.0],
+            "^NDX": [26000.0, 25740.0],
+            "^VIX": [20.0, 25.5],
+        },
+    )
+
+    for market in ("america", "usa"):
+        values = service._index_quotes(market)
+        assert values["spx"] == IndexQuote(last=7070.0, change_pct=1.0)
+        assert values["ndx"] == IndexQuote(last=25740.0, change_pct=-1.0)
+        assert values["vix"] == 25.5
+
+
+def test_america_index_quotes_omit_indices_with_fewer_than_two_closes(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "_fetch_yfinance_index_closes",
+        lambda: {
+            "^GSPC": [7000.0],
+            "^NDX": [26000.0, 26260.0],
+            "^VIX": [25.5],
+        },
+    )
+
+    values = service._index_quotes("america")
+
+    assert "spx" not in values
+    assert values["ndx"] == IndexQuote(last=26260.0, change_pct=1.0)
+    assert values["vix"] == 25.5
+
+
+def test_america_index_quote_failure_raises(monkeypatch):
+    def _down():
+        raise RuntimeError("yfinance down")
+
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _down)
+
+    with pytest.raises(RuntimeError, match="yfinance down"):
+        service._index_quotes("america")
+
+
+def test_india_index_quotes_still_use_tv_seam(monkeypatch):
+    captured: dict = {}
+
+    class _Frame:
+        empty = False
+
+        def to_dict(self, _orient):
+            return [
+                {"name": "NIFTY", "close": 25304.2, "change": 0.3},
+                {"name": "SENSEX", "close": 82300.0, "change": 0.4},
+                {"name": "INDIAVIX", "close": 16.31, "change": 1.1},
+            ]
+
+    def _scan_frame(market, **kwargs):
+        captured["market"] = market
+        captured["kwargs"] = kwargs
+        return _Frame()
+
+    def _yfinance_must_not_run():
+        raise AssertionError("india must not use the yfinance seam")
+
+    monkeypatch.setattr(service, "scan_frame", _scan_frame)
+    monkeypatch.setattr(
+        service, "_fetch_yfinance_index_closes", _yfinance_must_not_run
+    )
+
+    values = service._index_quotes("india")
+
+    assert captured["market"] == "india"
+    assert captured["kwargs"]["tickers"] == list(service._INDEX_TICKERS)
+    assert values["nifty"] == IndexQuote(last=25304.2, change_pct=0.3)
+    assert values["sensex"] == IndexQuote(last=82300.0, change_pct=0.4)
+    assert values["vix"] == 16.31

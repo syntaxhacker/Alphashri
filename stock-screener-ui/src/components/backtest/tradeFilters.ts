@@ -25,7 +25,7 @@ export function canonicalSide(side?: string | null): "LONG" | "SHORT" {
 export function matchesTradeFilters(t: FilterableTrade, f: TradeFilters): boolean {
   if (f.side !== "ALL" && canonicalSide(t.side) !== f.side) return false;
   if (f.result === "WIN" && t.net_pnl <= 0) return false;
-  if (f.result === "LOSS" && t.net_pnl > 0) return false;
+  if (f.result === "LOSS" && t.net_pnl >= 0) return false;
   if (f.reason !== "ALL" && tradeReason(t) !== f.reason) return false;
   return true;
 }

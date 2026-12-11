@@ -8,8 +8,7 @@ import type {
   StrategyPerformance,
 } from "../types/strategies";
 import * as api from "../api/strategies";
-import { fetchWithAuth } from "./auth";
-import { API_BASE } from "@/api/config";
+import { fetchDashboardAnalytics } from "../api/paperTrading";
 
 const initialState: StrategiesState = {
   strategies: [],
@@ -210,47 +209,55 @@ export async function loadAllPerformance(): Promise<void> {
   setLoading(true);
   setError(null);
   try {
-    const response = await fetchWithAuth(`${API_BASE}/api/paper/trades?limit=5000&days_back=365`);
-    const data = await response.json();
-    const trades = data.trades || [];
-
-    const perfMap = new Map<string, StrategyPerformance>();
-
-    for (const t of trades) {
-      const name = t.strategy_name || "Unknown";
-      if (!perfMap.has(name)) {
-        perfMap.set(name, {
-          strategy_id: t.strategy_id || 0,
-          strategy_name: name,
-          total_trades: 0,
-          winners: 0,
-          losers: 0,
-          win_rate: 0,
-          total_pnl: 0,
-          net_pnl: 0,
-        });
-      }
-      const perf = perfMap.get(name)!;
-      perf.total_trades++;
-      perf.total_pnl += t.pnl || 0;
-      perf.net_pnl += t.net_pnl || 0;
-      if ((t.pnl || 0) > 0) perf.winners++;
-      else if ((t.pnl || 0) < 0) perf.losers++;
+    // Backend dashboard analytics owns the per-strategy aggregation; never
+    // page thousands of trades to re-aggregate them client-side.
+    const data = await fetchDashboardAnalytics({ preset: "ALL" });
+    if (!data) {
+      // No trades-aggregation fallback: a failed analytics fetch is empty.
+      state = {
+        ...state,
+        allPerformance: [],
+        error: "Failed to load performance",
+        isLoading: false,
+      };
+      notify();
+      return;
     }
 
-    for (const perf of perfMap.values()) {
-      perf.win_rate = perf.total_trades > 0 ? (perf.winners / perf.total_trades) * 100 : 0;
-    }
+    const allPerformance: StrategyPerformance[] = (data.strategy_rankings ?? []).map((r) => {
+      const totalTrades = r.total_trades ?? 0;
+      const netPnl = r.total_net_pnl ?? 0;
+      // Rankings carry exact backend winner/loser counts; use them verbatim.
+      // Legacy fallback (counts absent): winners is recoverable because the
+      // backend win_rate is winners/total_trades, so round(win_rate% × total)
+      // restores it (up to the percent's own rounding). Losers is not
+      // recoverable from a legacy payload: total − winners = losers +
+      // breakeven, and the breakeven count is unknowable, so losers stays
+      // undefined (unknown) for consumers to render as such.
+      const winners =
+        r.winners ?? Math.round(((r.win_rate ?? 0) / 100) * totalTrades);
+      return {
+        strategy_id: r.strategy_id ?? 0,
+        strategy_name: r.strategy_name ?? "Unknown",
+        total_trades: totalTrades,
+        winners,
+        losers: r.losers,
+        win_rate: r.win_rate ?? 0,
+        total_pnl: netPnl,
+        net_pnl: netPnl,
+      };
+    });
 
     state = {
       ...state,
-      allPerformance: Array.from(perfMap.values()),
+      allPerformance,
       isLoading: false,
     };
     notify();
   } catch (error) {
     state = {
       ...state,
+      allPerformance: [],
       error: error instanceof Error ? error.message : "Failed to load performance",
       isLoading: false,
     };

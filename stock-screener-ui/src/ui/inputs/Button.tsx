@@ -1,6 +1,7 @@
 import { createMemo, splitProps } from "solid-js";
 import { buttonTone, type UiTone } from "../componentTokens";
 import { cn } from "../cn";
+import { FOCUS_RING } from "../selection";
 import type { UIButtonProps, UISize } from "../types";
 
 /**
@@ -171,7 +172,13 @@ function variantClass(variant: UIButtonProps["variant"], accent: Accent, tint: b
       );
     case "light":
       // Secondary action: accent wash, no border.
-      return cn("border border-transparent font-medium", accent.tint, accent.text, accent.tintHover);
+      return cn(
+        "border border-transparent font-medium",
+        accent.tint,
+        accent.text,
+        accent.tintHover,
+        "enabled:active:brightness-95",
+      );
     case "outline":
       // Tertiary / destructive-confirm: hairline, no fill.
       return cn(
@@ -179,6 +186,7 @@ function variantClass(variant: UIButtonProps["variant"], accent: Accent, tint: b
         tint ? accent.border : NEUTRAL.border,
         tint ? accent.text : NEUTRAL.text,
         NEUTRAL.hoverSurface,
+        "enabled:active:bg-fin-surface-alt",
       );
     case "subtle":
       // Quads / icon-adjacent: invisible until hovered, then an accent wash.
@@ -187,6 +195,7 @@ function variantClass(variant: UIButtonProps["variant"], accent: Accent, tint: b
         tint ? accent.text : NEUTRAL.muted,
         NEUTRAL.hoverText,
         accent.tintSoft,
+        "enabled:active:brightness-95",
       );
     case "default":
       // Form button: neutral filled + hairline, reads as a field, not a CTA.
@@ -196,11 +205,25 @@ function variantClass(variant: UIButtonProps["variant"], accent: Accent, tint: b
         tint ? accent.border : NEUTRAL.border,
         tint ? accent.text : NEUTRAL.text,
         NEUTRAL.hoverSurfaceBase,
+        "enabled:active:bg-fin-surface",
       );
     case "white":
-      return cn("border", NEUTRAL.border, NEUTRAL.surface, NEUTRAL.text, NEUTRAL.hoverSurface);
+      return cn(
+        "border",
+        NEUTRAL.border,
+        NEUTRAL.surface,
+        NEUTRAL.text,
+        NEUTRAL.hoverSurface,
+        "enabled:active:bg-fin-surface-alt",
+      );
     case "transparent":
-      return cn("border border-transparent bg-transparent", accent.text, NEUTRAL.hoverSurface, NEUTRAL.hoverText);
+      return cn(
+        "border border-transparent bg-transparent",
+        accent.text,
+        NEUTRAL.hoverSurface,
+        NEUTRAL.hoverText,
+        "enabled:active:bg-fin-surface-alt",
+      );
     case undefined:
       // No `variant` prop keeps the historical primary action (19 call sites).
       return cn(
@@ -250,7 +273,11 @@ export function Button(props: UIButtonProps) {
       id={known.id}
       data-testid={known["data-testid"]}
       className={cn(
-        "inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,filter] duration-150 disabled:cursor-not-allowed disabled:opacity-[0.45]",
+        "inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,filter] duration-150",
+        // One ring for every variant, shared with the rest of the kit. The
+        // offset keeps it legible on a solid fill as well as on a hairline.
+        FOCUS_RING,
+        "disabled:cursor-not-allowed disabled:opacity-[0.45]",
         known.radius == null ? "rounded-[6px]" : undefined,
         variantClass(known.variant, accent(), tinted()),
         sizeClass(known.size ?? "sm", known.variant !== "transparent"),
@@ -267,8 +294,8 @@ export function Button(props: UIButtonProps) {
       onMouseLeave={(e) => known.onMouseLeave?.(e)}
       {..._rest}
     >
-      {known.leftSection || known.loading ? (
-        <span className="flex-shrink-0">{known.leftSection ?? <Spinner />}</span>
+      {known.loading || known.leftSection ? (
+        <span className="flex-shrink-0">{known.loading ? <Spinner /> : known.leftSection}</span>
       ) : null}
       {known.children}
       {known.rightSection ? <span className="flex-shrink-0">{known.rightSection}</span> : null}

@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
-import { Box, Flex, NumberInput, Text, ToolbarRow, typeSize } from "@/ui";
+import { Box, Button, Flex, NumberInput, Text } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
 import {
   alpha,
@@ -19,7 +20,10 @@ import {
 import type { OptionLeg, OptionsWorkspaceStore, OptionsWhatIf } from "@/types/optionsWorkspace";
 import { EChart } from "../../../common/EChart";
 import { splitPayoffSeries } from "@/components/options-dock/charts/payoffSeries";
+import { payoffYDomain } from "@/components/options-dock/PayoffChartCore";
 import { buildPayoffModel, legsToExpiries, type LegGreeks, type PayoffModel } from "./payoffModel";
+import { RiskStrip } from "./RiskStrip";
+import { roundToStep, stepFor } from "../../PremiumTracker/strategies";
 
 export interface PayoffPanelProps {
   store: OptionsWorkspaceStore;
@@ -27,6 +31,11 @@ export interface PayoffPanelProps {
   spot: number;
   /** Decimal annual vol (0.15 = 15 %); null when the feed quotes none. */
   iv?: number | null;
+  /**
+   * Backend ±1σ range in points (`chain.expectedMove.range`). Display only:
+   * wins over the local model σ when present, never feeds the what-if inputs.
+   */
+  expectedMove?: number | null;
   asOf?: string;
   /** Explicit heatmap / table columns; otherwise the legs' distinct expiries. */
   expiries?: readonly string[];
@@ -41,12 +50,32 @@ type ChartType = (typeof CHART_TYPES)[number];
 
 const clamp = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
 
+// Heatmap fill alpha stops at 0.55: composited over OPTIONS_SURFACE the most
+// saturated fill (profit, L≈0.099) still clears 4.5:1 with the light ink
+// (≈5.7:1), so no intensity lands in the crossover band where neither ink
+// reaches 4.5:1 — the old 0.86 peak dipped to ≈4.14:1 near max intensity.
+const HEATMAP_FILL_ALPHA_BASE = 0.14;
+const HEATMAP_FILL_ALPHA_MAX = 0.55;
+
+function heatmapFillAlpha(intensity: number): number {
+  const t = Number.isFinite(intensity) ? clamp(intensity, 0, 1) : 0;
+  return HEATMAP_FILL_ALPHA_BASE + (HEATMAP_FILL_ALPHA_MAX - HEATMAP_FILL_ALPHA_BASE) * t;
+}
+
 function grouped(value: number): string {
   return String(Math.round(Math.abs(value))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 function rupees(value: number): string {
   return `₹${value < 0 ? "−" : ""}${grouped(value)}`;
+}
+
+/** Signed hero money; an unbounded bound keeps its ∞ glyph, never a dash. */
+function heroMoney(value: number | null, unbounded: string): string {
+  if (value == null || !Number.isFinite(value)) return unbounded;
+  if (value > 0) return `+₹${grouped(value)}`;
+  if (value < 0) return `−₹${grouped(value)}`;
+  return "₹0";
 }
 
 function compact(value: number | null): string {
@@ -99,6 +128,38 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
   const profit = series.profit;
   const loss = series.loss;
 
+  // Mark-to-model values are aligned by index to `curve.points[].spot`, but the
+  // category axis is the split series' rounded xs (breakeven crossings inserted,
+  // duplicate rounded spots collapsed). Re-sample each model curve onto xs by
+  // linear interpolation between the bracketing curve points so all three
+  // curves share one axis and one hover index.
+  const alignModelSeries = (
+    values: readonly (number | null)[] | null,
+  ): Array<number | null> | null => {
+    if (!values || points.length === 0) return null;
+    return series.xs.map((x) => {
+      const first = points[0]!;
+      const last = points[points.length - 1]!;
+      if (x <= first.spot) return values[0] ?? null;
+      if (x >= last.spot) return values[points.length - 1] ?? null;
+      let lo = 0;
+      let hi = points.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (points[mid]!.spot <= x) lo = mid;
+        else hi = mid;
+      }
+      const a = values[lo] ?? null;
+      const b = values[hi] ?? null;
+      if (a == null || b == null) return a ?? b;
+      const span = points[hi]!.spot - points[lo]!.spot;
+      if (!(span > 0)) return a;
+      return a + (b - a) * ((x - points[lo]!.spot) / span);
+    });
+  };
+  const todayData = alignModelSeries(model.modelCurves.today);
+  const targetData = alignModelSeries(model.modelCurves.target);
+
   // Guide text is redundant with the leg chips and the KPI footer, and it
   // collided with the plot at 1600. Only the coloured lines stay.
   const annotationLabel = (formatter: string) => ({
@@ -144,6 +205,15 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
     name: `BE ${rupees(be)}`,
   }));
 
+  // Shared padded domain (dock canvas contract): an unbounded basket ends at
+  // the sampled maximum, so ECharts' auto domain put the endpoint on the
+  // plot's top edge and the curve read as clipped.
+  const yDomain = payoffYDomain(
+    [...profit, ...loss, ...(todayData ?? []), ...(targetData ?? [])].filter(
+      (value): value is number => typeof value === "number" && Number.isFinite(value),
+    ),
+  );
+
   return {
     animation: false,
     backgroundColor: "transparent",
@@ -155,12 +225,36 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
       textStyle: { color: palette.OPTION_PAYOFF_TOOLTIP_TEXT, fontSize: typeSize("micro") },
       formatter: (raw: unknown) => {
         const items = Array.isArray(raw) ? raw : [raw];
-        const first = (items[0] ?? {}) as { axisValue?: string };
-        const entry = items.find(
-          (item) => typeof (item as { value?: unknown } | null)?.value === "number",
-        ) as { value?: number } | undefined;
-        const pnl = typeof entry?.value === "number" ? entry.value : 0;
-        return `Spot ₹${first.axisValue ?? ""}<br/>P&amp;L ${rupees(pnl)}`;
+        const asItem = (item: unknown) =>
+          (item ?? {}) as { axisValue?: unknown; dataIndex?: unknown; seriesName?: unknown; value?: unknown };
+        const named = items
+          .map(asItem)
+          .find(
+            (item) =>
+              typeof item.dataIndex === "number" &&
+              ["Today", "Target", "Profit", "Loss"].includes(String(item.seriesName ?? "")),
+          );
+        const indexed = named ?? items.map(asItem).find((item) => typeof item.dataIndex === "number");
+        const first = asItem(items[0]);
+        let idx: number | null =
+          typeof indexed?.dataIndex === "number" ? (indexed.dataIndex as number) : null;
+        if (idx == null || idx < 0 || idx >= xs.length) {
+          const found = xs.indexOf(String(first.axisValue ?? ""));
+          idx = found >= 0 ? found : null;
+        }
+        const at = (arr: ReadonlyArray<number | null> | null): number | null =>
+          idx != null && arr ? (arr[idx] ?? null) : null;
+        const expiryValue = at(profit) ?? at(loss);
+        const itemValue = items
+          .map(asItem)
+          .find((item) => typeof item.value === "number")?.value;
+        const spotLabel = idx != null && xs[idx] != null ? xs[idx] : String(first.axisValue ?? "");
+        const lines = [`Spot ₹${spotLabel}`];
+        if (todayData) lines.push(`Today ${at(todayData) != null ? rupees(at(todayData)!) : "—"}`);
+        if (targetData) lines.push(`Target ${at(targetData) != null ? rupees(at(targetData)!) : "—"}`);
+        const expiry = expiryValue ?? (typeof itemValue === "number" ? itemValue : null);
+        lines.push(`Expiry ${expiry != null ? rupees(expiry) : "—"}`);
+        return lines.join("<br/>");
       },
     },
     xAxis: {
@@ -172,10 +266,12 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
     },
     yAxis: {
       type: "value",
+      min: yDomain.min,
+      max: yDomain.max,
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: OPTIONS_MUTED, fontSize: LABEL_FONT },
-      splitLine: { lineStyle: { color: alpha(OPTIONS_BORDER, 0.7) } },
+      splitLine: { lineStyle: { type: "dotted", color: alpha(OPTIONS_BORDER, 0.5) } },
     },
     series: [
       {
@@ -184,9 +280,9 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
         data: profit,
         showSymbol: false,
         connectNulls: false,
-        lineStyle: { width: 1.5, color: OPTIONS_PROFIT },
+        lineStyle: { width: 2, color: OPTIONS_PROFIT },
         itemStyle: { color: OPTIONS_PROFIT },
-        areaStyle: { color: alpha(OPTIONS_PROFIT, 0.2), origin: 0 },
+        areaStyle: { color: alpha(OPTIONS_PROFIT, 0.12), origin: 0 },
         z: 3,
       },
       {
@@ -195,11 +291,41 @@ function buildPayoffOption(args: SurfaceArgs): Record<string, unknown> {
         data: loss,
         showSymbol: false,
         connectNulls: false,
-        lineStyle: { width: 1.5, color: OPTIONS_LOSS },
+        lineStyle: { width: 2, color: OPTIONS_LOSS },
         itemStyle: { color: OPTIONS_LOSS },
-        areaStyle: { color: alpha(OPTIONS_LOSS, 0.2), origin: 0 },
+        areaStyle: { color: alpha(OPTIONS_LOSS, 0.12), origin: 0 },
         z: 3,
       },
+      ...(todayData
+        ? [
+            {
+              name: "Today",
+              type: "line",
+              data: todayData,
+              showSymbol: false,
+              connectNulls: false,
+              lineStyle: { width: 2, color: OPTIONS_TEXT, type: "solid" },
+              itemStyle: { color: OPTIONS_TEXT },
+              z: 5,
+            },
+          ]
+        : []),
+      // 2.5px amber dashed separates Target from the solid white Today where
+      // they diverge; Today stays dominant (solid, z 5, higher contrast).
+      ...(targetData
+        ? [
+            {
+              name: "Target",
+              type: "line",
+              data: targetData,
+              showSymbol: false,
+              connectNulls: false,
+              lineStyle: { width: 2.5, color: OPTIONS_ACCENT, type: "dashed" },
+              itemStyle: { color: OPTIONS_ACCENT },
+              z: 4,
+            },
+          ]
+        : []),
       {
         name: "Breakeven",
         type: "scatter",
@@ -226,6 +352,12 @@ function buildHeatmapOption(args: SurfaceArgs): Record<string, unknown> {
   const matrix = args.model.matrix;
   const strikes = [...matrix.strikes].sort((a, b) => b - a);
   const expiries = matrix.expiries;
+  // Cell captions only print on a sparse grid: past ~6 columns a caption
+  // ("+1.7L") no longer fits its cell (~117px/col at a 700px plot width) and
+  // past 40 rows a cell is shorter than the caption line — `hideOverlap`
+  // does not stop heatmap labels stacking at that density. Colour, tooltip
+  // and the legend still carry every dense cell's value.
+  const showCellLabels = expiries.length <= 6 && strikes.length <= 40;
   const strikeLabels = strikes.map((strike) => String(Math.round(strike)));
   const expiryLabels = expiries.map((expiry) => expiryLabel(expiry, args.asOf));
   const magnitudes = matrix.cells.flat().map((cell) => Math.abs(cell?.pnl ?? 0));
@@ -244,7 +376,7 @@ function buildHeatmapOption(args: SurfaceArgs): Record<string, unknown> {
       const fill =
         pnl == null
           ? alpha(OPTIONS_MUTED, 0.14)
-          : alpha(pnl >= 0 ? OPTIONS_PROFIT : OPTIONS_LOSS, 0.14 + 0.72 * intensity);
+          : alpha(pnl >= 0 ? OPTIONS_PROFIT : OPTIONS_LOSS, heatmapFillAlpha(intensity));
       return {
         value: [x, y, pnl ?? 0],
         pnl,
@@ -317,7 +449,11 @@ function buildHeatmapOption(args: SurfaceArgs): Record<string, unknown> {
       calculable: false,
       show: false,
       inRange: {
-        color: [alpha(OPTIONS_LOSS, 0.85), alpha(OPTIONS_MUTED, 0.25), alpha(OPTIONS_PROFIT, 0.85)],
+        color: [
+          alpha(OPTIONS_LOSS, HEATMAP_FILL_ALPHA_MAX),
+          alpha(OPTIONS_MUTED, 0.25),
+          alpha(OPTIONS_PROFIT, HEATMAP_FILL_ALPHA_MAX),
+        ],
       },
     },
     tooltip: {
@@ -352,7 +488,12 @@ function buildHeatmapOption(args: SurfaceArgs): Record<string, unknown> {
         type: "heatmap",
         data: cells,
         label: {
-          show: true,
+          show: showCellLabels,
+          // Static TEXT ink, not a callback: ECharts series-label colour is
+          // string-only — a function is copied verbatim into the text fill,
+          // which ZRender's painter rejects (non-string), so glyphs repaint
+          // in the stale cell fill. The 0.55-capped ramp keeps every
+          // composited cell in the light-ink zone (TEXT clears 4.5:1).
           color: OPTIONS_TEXT,
           fontSize: LABEL_FONT,
           fontFamily: MONO,
@@ -383,7 +524,7 @@ function Toggle(props: { active: boolean; label: string; testId: string; onClick
       aria-pressed={props.active}
       data-testid={props.testId}
       onClick={props.onClick}
-      class="rounded-sm px-2 py-1 font-mono uppercase"
+      class="inline-flex h-[30px] items-center justify-center rounded-sm px-3 text-ui-micro font-mono uppercase"
       style={{
         // The active fill is the amber accent at 16 percent. Pair it with the
         // off-white text ink so the label stays legible on the tinted surface.
@@ -433,7 +574,84 @@ export function PayoffPanel(props: PayoffPanelProps) {
       greeksByLeg: props.greeksByLeg,
     }),
   );
-  const hasData = createMemo(() => model().hasLegs && Number.isFinite(spot()) && spot() > 0);
+  // Backend ±1σ range wins for display (one definition, `api/options.py`);
+  // the local model σ only fills frames the chain carried no range for.
+  const displaySigma = createMemo(() => {
+    const backend = props.expectedMove;
+    if (backend != null && Number.isFinite(backend) && backend > 0) return backend;
+    const local = model().sigma;
+    return Number.isFinite(local) && local > 0 ? local : null;
+  });
+  // Static chain-ATM readout: IV is no longer an editable what-if in this panel
+  // (the persisted `whatIf.ivPct` field stays for other consumers); the model
+  // curves and POP always repriced off the chain IV prop.
+  const ivReadout = () => {
+    const iv = props.iv;
+    if (typeof iv !== "number" || !Number.isFinite(iv) || iv <= 0) return "r=6.5% · chain ATM";
+    const pct = Math.round(iv * 1000) / 10;
+    return `IV ${Number.isInteger(pct) ? pct : pct.toFixed(1)}% flat · r=6.5% · chain ATM`;
+  };
+  const formatDays = (value: number): string => {
+    const rounded = Math.round(value * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  };
+  // Effective target horizon: the requested days clamped to actual DTE by the
+  // model, so the caption never promises a target past expiry.
+  const targetCaption = () => {
+    const requested = whatIf().dteDays;
+    const clamped = model().targetDteDays;
+    if (clamped != null && requested > clamped + 1e-9) {
+      return `Target ${formatDays(clamped)}d (clamped from ${formatDays(requested)}d)`;
+    }
+    return `Target ${formatDays(clamped ?? requested)}d`;
+  };
+  const hasSpot = createMemo(() => Number.isFinite(spot()) && spot() > 0);
+  const hasData = createMemo(() => model().hasLegs && hasSpot());
+  // Empty-state spot axis: the same ±range% band the payoff window uses
+  // (spot × (1 ± rangePct%)), read live from the controls so the strip can
+  // never disagree with the header. Null without a real spot/range — an axis
+  // from invented inputs would be a fabricated chart.
+  const emptySpotStrip = createMemo(() => {
+    const currentSpot = spot();
+    const rangePct = whatIf().rangePct;
+    if (!Number.isFinite(currentSpot) || currentSpot <= 0) return null;
+    if (!Number.isFinite(rangePct) || rangePct <= 0 || rangePct >= 100) return null;
+    const frac = rangePct / 100;
+    return {
+      spot: currentSpot,
+      rangePct,
+      lo: currentSpot * (1 - frac),
+      hi: currentSpot * (1 + frac),
+    };
+  });
+  // The footer wrapper holds the hero strip (max profit/loss + POP) above the
+  // deduped RiskStrip grid (breakevens + greeks, `hideHeroStats`). This mirrors
+  // the union of their render conditions on raw model fields so the bordered
+  // wrapper never remains as an empty band: it is false exactly when neither
+  // the hero strip nor the grid would render anything.
+  const hasRiskFooter = createMemo(() => {
+    const m = model();
+    return (
+      m.hasLegs ||
+      Number.isFinite(m.probability.pop) ||
+      m.curve.breakevens.length > 0 ||
+      [m.greeks.delta, m.greeks.gamma, m.greeks.theta, m.greeks.vega].some(
+        (value) => typeof value === "number" && Number.isFinite(value),
+      )
+    );
+  });
+  // Hero cells fill their row: column count follows the rendered cell count
+  // (max profit/loss pair + POP), so no empty track remains at any count.
+  const heroCellCount = createMemo(() => {
+    const m = model();
+    return (m.hasLegs ? 2 : 0) + (Number.isFinite(m.probability.pop) ? 1 : 0);
+  });
+  const heroColsClass = () => {
+    const count = heroCellCount();
+    if (count >= 3) return "grid-cols-3";
+    if (count === 2) return "grid-cols-2";
+    return "grid-cols-1";
+  };
   const surfaceArgs = createMemo<SurfaceArgs>(() => ({
     model: model(),
     spot: spot(),
@@ -459,7 +677,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
   };
 
   const patchWhatIf = (
-    key: "dteDays" | "ivPct" | "rangePct",
+    key: "dteDays" | "rangePct",
     raw: number | string,
     lo: number,
     hi: number,
@@ -469,56 +687,86 @@ export function PayoffPanel(props: PayoffPanelProps) {
     props.store.setWhatIf({ [key]: clamp(Math.round(value * 10) / 10, lo, hi) } as Partial<OptionsWhatIf>);
   };
 
+  // Empty-state CTA mirrors LegEditor.addLeg: the buy-call default leg at the
+  // ATM step strike, gated on a real strike/expiry — never a fabricated leg.
+  // The container passes the selected expiry as the sole payoff column, so
+  // expiries()[0] is that expiry; without one (or a spot) the CTA disables.
+  const addLegExpiry = () => expiries()[0] ?? "";
+  const addLegStrike = () => {
+    const currentSpot = spot();
+    if (!Number.isFinite(currentSpot) || currentSpot <= 0) return 0;
+    const underlying = state().strategy.underlying;
+    return roundToStep(currentSpot, stepFor(underlying === "BANKNIFTY" ? "BANKNIFTY" : "NIFTY"));
+  };
+  const canAddLeg = () => Boolean(addLegExpiry()) && addLegStrike() > 0;
+  const addLegTitle = () =>
+    !addLegExpiry() ? "Select an expiry first" : addLegStrike() > 0 ? undefined : "Load a chain or spot first";
+  function addLeg() {
+    if (!canAddLeg()) return;
+    props.store.addLeg({
+      symbol: state().strategy.underlying,
+      expiry: addLegExpiry(),
+      strike: addLegStrike(),
+      right: "C",
+      side: "buy",
+      qty: 1,
+      multiplier: 1,
+    });
+  }
+
   return (
     <Box
       data-testid={testId()}
-      className={`flex min-h-0 min-w-0 flex-1 flex-col border ${props.className ?? ""}`}
+      className={`flex min-h-max min-w-0 flex-none flex-col border lg:min-h-0 lg:flex-1 ${props.className ?? ""}`}
       style={{ "border-color": OPTIONS_BORDER, "background-color": OPTIONS_SURFACE }}
     >
       <Flex
         data-testid="payoff-tabs"
-        className="min-h-[30px] shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1"
+        className="min-h-[34px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-0.5"
         style={{ "border-color": OPTIONS_BORDER }}
       >
-        <Toggle
-          active={chart() === "payoff"}
-          label="Payoff"
-          testId="payoff-toggle-payoff"
-          onClick={() => props.store.setChart("payoff")}
-        />
-        <Toggle
-          active={chart() === "heatmap"}
-          label="Heatmap"
-          testId="payoff-toggle-heatmap"
-          onClick={() => props.store.setChart("heatmap")}
-        />
-        <Toggle
-          active={chart() === "table"}
-          label="Table"
-          testId="payoff-toggle-table"
-          onClick={() => props.store.setChart("table")}
-        />
         <Text
           component="span"
-          size="xs"
-          c={OPTIONS_MUTED}
-          className="ml-auto font-mono tabular-nums"
-          data-testid="payoff-view-values"
+          fw="semibold"
+          c={OPTIONS_TEXT}
+          className="text-ui-label"
+          data-testid="payoff-title"
         >
-          DTE {whatIf().dteDays}d · IV {whatIf().ivPct}% · ±{whatIf().rangePct}% · spot {rupees(spot())}
+          Payoff
         </Text>
-      </Flex>
-
-      <ToolbarRow className="min-h-[30px] shrink-0 flex-wrap gap-2 px-2 py-1" gap={8} wrap>
+        <Box
+          className="inline-flex items-stretch gap-0 rounded-fin border p-0.5"
+          style={{ "border-color": OPTIONS_BORDER }}
+          data-testid="payoff-chart-tabs"
+        >
+          <Toggle
+            active={chart() === "payoff"}
+            label="Payoff"
+            testId="payoff-toggle-payoff"
+            onClick={() => props.store.setChart("payoff")}
+          />
+          <Toggle
+            active={chart() === "heatmap"}
+            label="Heatmap"
+            testId="payoff-toggle-heatmap"
+            onClick={() => props.store.setChart("heatmap")}
+          />
+          <Toggle
+            active={chart() === "table"}
+            label="Table"
+            testId="payoff-toggle-table"
+            onClick={() => props.store.setChart("table")}
+          />
+        </Box>
         <Box className="flex min-w-0 items-center gap-1">
           <Text component="span" size="xs" c={OPTIONS_MUTED}>
-            DTE (d)
+            Target
           </Text>
           <NumberInput
             data-testid="whatif-dte"
-            aria-label="Days to expiry (DTE)"
-            size="xs"
-            w={64}
+            aria-label="Target days to expiry"
+            size="sm"
+            w={60}
             min={0}
             max={3650}
             step={1}
@@ -526,33 +774,28 @@ export function PayoffPanel(props: PayoffPanelProps) {
             value={whatIf().dteDays}
             onChange={(value) => patchWhatIf("dteDays", value, 0, 3650)}
           />
-        </Box>
-        <Box className="flex min-w-0 items-center gap-1">
-          <Text component="span" size="xs" c={OPTIONS_MUTED}>
-            IV (%)
+          <Text component="span" size="xs" c={OPTIONS_MUTED} className="font-mono">
+            d
           </Text>
-          <NumberInput
-            data-testid="whatif-iv"
-            aria-label="Implied volatility (IV %)"
+          <Text
+            component="span"
             size="xs"
-            w={64}
-            min={0}
-            max={300}
-            step={0.5}
-            hideControls
-            value={whatIf().ivPct}
-            onChange={(value) => patchWhatIf("ivPct", value, 0, 300)}
-          />
+            c={OPTIONS_MUTED}
+            className="font-mono tabular-nums"
+            data-testid="payoff-target-caption"
+          >
+            {targetCaption()}
+          </Text>
         </Box>
         <Box className="flex min-w-0 items-center gap-1">
           <Text component="span" size="xs" c={OPTIONS_MUTED}>
-            Range (%)
+            Range ±
           </Text>
           <NumberInput
             data-testid="whatif-range"
             aria-label="Payoff range (%)"
-            size="xs"
-            w={64}
+            size="sm"
+            w={60}
             min={1}
             max={90}
             step={1}
@@ -560,20 +803,43 @@ export function PayoffPanel(props: PayoffPanelProps) {
             value={whatIf().rangePct}
             onChange={(value) => patchWhatIf("rangePct", value, 1, 90)}
           />
+          <Text component="span" size="xs" c={OPTIONS_MUTED} className="font-mono">
+            %
+          </Text>
         </Box>
         <Text
           component="span"
           size="xs"
           c={OPTIONS_MUTED}
-          className="ml-auto font-mono"
+          className="ml-auto font-mono tabular-nums"
+          data-testid="payoff-view-values"
+        >
+          Target {whatIf().dteDays}d · ±{whatIf().rangePct}%
+          {hasSpot() ? ` · spot ${rupees(spot())}` : ""}
+          {displaySigma() != null ? ` · ±1σ ${rupees(displaySigma()!)}` : ""}
+        </Text>
+        <Text
+          component="span"
+          size="xs"
+          c={OPTIONS_MUTED}
+          className="font-mono tabular-nums"
+          data-testid="payoff-iv-readout"
+        >
+          {ivReadout()}
+        </Text>
+        <Text
+          component="span"
+          size="xs"
+          c={OPTIONS_MUTED}
+          className="font-mono"
           data-testid="payoff-assumptions"
         >
-          expiry payoff · flat vol · r=0 · ₹ per qty×multiplier unit
+          expiry payoff · flat vol · ₹ per qty×multiplier unit
           {model().missingEntryPrice ? " · entry price missing" : ""}
         </Text>
-      </ToolbarRow>
+      </Flex>
 
-      <Box data-testid="payoff-surface-wrap" className="min-h-[220px] min-w-0 flex-1 overflow-hidden p-1 lg:p-2">
+      <Box data-testid="payoff-surface-wrap" className="min-h-[240px] min-w-0 flex-1 overflow-hidden p-1 lg:min-h-[220px]">
         <Show
           when={hasData()}
           fallback={
@@ -581,20 +847,126 @@ export function PayoffPanel(props: PayoffPanelProps) {
               data-testid="payoff-empty"
               className="h-full min-h-[64px] items-center justify-center"
             >
-              <Text size="xs" c={OPTIONS_MUTED}>
-                Add a leg to see the payoff
-              </Text>
+              <Box className="flex w-full max-w-[640px] min-w-0 flex-col items-center gap-1 px-4 text-center">
+                <Text c={OPTIONS_TEXT} fw="semibold" className="text-ui-body" data-testid="payoff-empty-title">
+                  Add a leg to build the payoff
+                </Text>
+                <Text size="xs" c={OPTIONS_MUTED} data-testid="payoff-empty-hint">
+                  Pick a template on the left or add a leg
+                </Text>
+                <Button
+                  size="sm"
+                  variant="subtle"
+                  data-testid="payoff-empty-add-leg"
+                  disabled={!canAddLeg()}
+                  title={addLegTitle()}
+                  onClick={() => addLeg()}
+                >
+                  Add a leg
+                </Button>
+                <Show when={emptySpotStrip()}>
+                  <Box
+                    data-testid="payoff-empty-spot-strip"
+                    role="img"
+                    aria-label={`Spot range ${rupees(emptySpotStrip()!.lo)} to ${rupees(emptySpotStrip()!.hi)}; spot ${rupees(emptySpotStrip()!.spot)} at centre`}
+                    className="mt-4 w-full min-w-0 px-2"
+                  >
+                    <Box className="relative mx-auto h-5 max-w-full">
+                      <span
+                        data-testid="payoff-empty-spot-centre"
+                        className="absolute left-1/2 max-w-full -translate-x-1/2 truncate font-mono text-ui-micro tabular-nums"
+                        style={{ color: OPTIONS_TEXT }}
+                      >
+                        SPOT {rupees(emptySpotStrip()!.spot)}
+                      </span>
+                    </Box>
+                    <Box className="relative mx-1 h-3 min-w-0" aria-hidden="true">
+                      <span
+                        class="absolute left-0 right-0 top-1/2 h-0 -translate-y-1/2 border-t-2"
+                        style={{ "border-color": OPTIONS_BORDER }}
+                      />
+                      <span
+                        class="absolute left-0 top-1/2 h-2 w-px -translate-y-1/2"
+                        style={{ "background-color": OPTIONS_MUTED }}
+                      />
+                      <span
+                        class="absolute left-1/2 top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2"
+                        style={{ "background-color": OPTIONS_MUTED }}
+                      />
+                      <span
+                        class="absolute right-0 top-1/2 h-2 w-px -translate-y-1/2"
+                        style={{ "background-color": OPTIONS_MUTED }}
+                      />
+                      <span
+                        data-testid="payoff-empty-spot-marker"
+                        class="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[2px]"
+                        style={{ "background-color": OPTIONS_ACCENT }}
+                      />
+                    </Box>
+                    <Flex className="mx-1 min-w-0 items-baseline justify-between gap-2">
+                      <span
+                        data-testid="payoff-empty-spot-low"
+                        class="min-w-0 truncate text-left font-mono text-ui-micro tabular-nums"
+                        style={{ color: OPTIONS_MUTED }}
+                      >
+                        {rupees(emptySpotStrip()!.lo)}
+                      </span>
+                      <span
+                        data-testid="payoff-empty-spot-range"
+                        class="min-w-0 shrink-0 truncate font-mono text-ui-micro tabular-nums"
+                        style={{ color: OPTIONS_MUTED }}
+                      >
+                        ±{emptySpotStrip()!.rangePct}%
+                      </span>
+                      <span
+                        data-testid="payoff-empty-spot-high"
+                        class="min-w-0 truncate text-right font-mono text-ui-micro tabular-nums"
+                        style={{ color: OPTIONS_MUTED }}
+                      >
+                        {rupees(emptySpotStrip()!.hi)}
+                      </span>
+                    </Flex>
+                  </Box>
+                </Show>
+              </Box>
             </Flex>
           }
         >
           <Show when={chart() === "payoff"}>
-            <Box data-testid="payoff-surface-payoff" className="h-full min-h-0 w-full min-w-0">
+            <Box data-testid="payoff-surface-payoff" className="flex h-full min-h-0 w-full min-w-0 flex-col">
+              <Flex
+                className="shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-1 py-0.5"
+                data-testid="payoff-legend"
+              >
+                <Show when={model().modelCurves.today != null}>
+                  <span class="inline-flex items-center gap-1.5 text-ui-micro" style={{ color: OPTIONS_TEXT }} data-testid="payoff-legend-today">
+                    <span aria-hidden="true" class="inline-block h-0 w-5 border-t-2" style={{ "border-color": OPTIONS_TEXT }} />
+                    Today
+                  </span>
+                </Show>
+                <Show when={model().modelCurves.target != null}>
+                  <span class="inline-flex items-center gap-1.5 text-ui-micro" style={{ color: OPTIONS_ACCENT }} data-testid="payoff-legend-target">
+                    <span aria-hidden="true" class="inline-block h-0 w-5 border-t-2 border-dashed" style={{ "border-color": OPTIONS_ACCENT }} />
+                    Target
+                  </span>
+                </Show>
+                <span class="inline-flex items-center gap-1.5 text-ui-micro" style={{ color: OPTIONS_MUTED }} data-testid="payoff-legend-expiry">
+                  <span aria-hidden="true" class="inline-block h-2.5 w-5 border-t-2" style={{ "border-color": OPTIONS_PROFIT, "background-color": alpha(OPTIONS_PROFIT, 0.12) }} />
+                  <span aria-hidden="true" class="inline-block h-2.5 w-5 border-t-2" style={{ "border-color": OPTIONS_LOSS, "background-color": alpha(OPTIONS_LOSS, 0.12) }} />
+                  Expiry profit/loss
+                </span>
+                <Show when={model().modelCurves.today == null || model().modelCurves.target == null}>
+                  <span class="text-ui-micro font-mono" style={{ color: OPTIONS_MUTED }} data-testid="payoff-model-caption">
+                    Today/Target curves need IV
+                  </span>
+                </Show>
+              </Flex>
               <Box
                 data-testid="payoff-graph"
                 role="img"
                 aria-label={`Expiry payoff curve: P&L in rupees by spot price. ${surfaceSummary()}`}
                 tabIndex={0}
-                className="h-full min-h-0 w-full min-w-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+                className="min-h-0 w-full min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
               >
                 <EChart
                   option={payoffOption()}
@@ -611,20 +983,20 @@ export function PayoffPanel(props: PayoffPanelProps) {
               aria-label="P&L heatmap by strike and expiry"
               className="flex h-full min-h-0 w-full min-w-0 flex-col"
             >
-              <Flex className="shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1" style={{ "border-color": OPTIONS_BORDER }}>
+              <Flex className="shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-1 py-0.5" style={{ "border-color": OPTIONS_BORDER }}>
                 <Text size="xs" c={OPTIONS_LOSS} className="font-mono">LOSS −</Text>
                 <Text size="xs" c={OPTIONS_MUTED} className="font-mono">FLAT 0</Text>
                 <Text size="xs" c={OPTIONS_PROFIT} className="font-mono">PROFIT +</Text>
                 <Text size="xs" c={OPTIONS_MUTED} className="font-mono">— no quote</Text>
+                <Text
+                  size="xs"
+                  c={OPTIONS_MUTED}
+                  className="ml-auto font-mono"
+                  data-testid="payoff-basis-caption"
+                >
+                  cells = intrinsic + model time value · flat IV · r=6.5%
+                </Text>
               </Flex>
-              <Text
-                size="xs"
-                c={OPTIONS_MUTED}
-                className="shrink-0 px-2 pb-1 font-mono"
-                data-testid="payoff-basis-caption"
-              >
-                cells = intrinsic + model time value · flat IV · r=6.5%
-              </Text>
               <Box className="min-h-0 min-w-0 flex-1">
                 <EChart
                   option={heatmapOption()}
@@ -639,23 +1011,33 @@ export function PayoffPanel(props: PayoffPanelProps) {
               data-testid="payoff-surface-table"
               className="flex h-full min-h-0 w-full min-w-0 flex-col"
             >
+              {/* Content-height when the table is short, so the pinned captions
+                  follow the last row; min-h-0 still lets long tables shrink
+                  to the panel and scroll internally. */}
               <Box
                 data-testid="payoff-table-scroll"
                 role="group"
                 aria-label="P&L table by strike and expiry — scroll for all rows"
                 tabIndex={0}
-                className="min-h-0 w-full min-w-0 flex-1 overflow-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+                className="min-h-0 w-full min-w-0 overflow-auto pb-3 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+                style={{
+                  // Inline mask is the guarantee (the arbitrary mask utility
+                  // class did not reach pixels); 40px fade + pb-3 keep the
+                  // last row clear of the pinned captions below.
+                  "mask-image": "linear-gradient(to bottom, black calc(100% - 40px), transparent)",
+                  "-webkit-mask-image": "linear-gradient(to bottom, black calc(100% - 40px), transparent)",
+                }}
               >
               <table class="w-full border-collapse text-xs">
                 <thead>
                   <tr>
-                    <th class="border-b px-2 py-1 text-left font-mono" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_MUTED }}>
+                    <th class="border-b px-2 py-0.5 text-left font-mono" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_MUTED }}>
                       Strike
                     </th>
                     <For each={model().matrix.expiries}>
                       {(expiry) => (
                         <th
-                          class="border-b px-2 py-1 text-right font-mono"
+                          class="border-b px-2 py-0.5 text-right font-mono"
                           style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_MUTED }}
                         >
                           {expiryLabel(expiry, props.asOf)}
@@ -668,7 +1050,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
                   <For each={[...model().matrix.strikes].sort((a, b) => b - a)}>
                     {(strike) => (
                       <tr>
-                        <td class="border-b px-2 py-1 text-left font-mono tabular-nums" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_TEXT }}>
+                        <td class="border-b px-2 py-0.5 text-left font-mono tabular-nums" style={{ "border-color": OPTIONS_BORDER, color: OPTIONS_TEXT }}>
                           {rupees(strike)}
                         </td>
                         <For each={model().matrix.expiries}>
@@ -682,7 +1064,7 @@ export function PayoffPanel(props: PayoffPanelProps) {
                             };
                             return (
                               <td
-                                class="border-b px-2 py-1 text-right font-mono tabular-nums"
+                                class="border-b px-2 py-0.5 text-right font-mono tabular-nums"
                                 style={{
                                   "border-color": OPTIONS_BORDER,
                                   color:
@@ -705,26 +1087,117 @@ export function PayoffPanel(props: PayoffPanelProps) {
                 </tbody>
               </table>
               </Box>
-              <Text
-                size="xs"
-                c={OPTIONS_MUTED}
-                className="shrink-0 px-2 pt-1 font-mono"
-                data-testid="payoff-basis-caption"
-              >
-                cells = intrinsic + model time value · flat IV · r=6.5%
-              </Text>
-              <Text
-                size="xs"
-                c={OPTIONS_MUTED}
-                className="shrink-0 px-2 py-1 font-mono"
-                data-testid="payoff-scroll-hint"
-              >
-                Scroll for all strike rows
-              </Text>
+              <Flex className="shrink-0 flex-wrap items-center justify-between gap-x-3 px-1 pt-0.5">
+                <Text size="xs" c={OPTIONS_MUTED} className="font-mono" data-testid="payoff-basis-caption">
+                  cells = intrinsic + model time value · flat IV · r=6.5%
+                </Text>
+                <Text size="xs" c={OPTIONS_MUTED} className="ml-auto font-mono" data-testid="payoff-scroll-hint">
+                  Scroll for all strike rows
+                </Text>
+              </Flex>
             </Box>
           </Show>
         </Show>
       </Box>
+
+      <Show when={hasRiskFooter()}>
+        <Box
+          data-testid="payoff-risk-footer"
+          className="shrink-0 border-t"
+          style={{ "border-color": OPTIONS_BORDER }}
+        >
+          {/* Box, not Flex: Flex paints inline display:flex, which would
+              override the grid-cols utility and keep cells at flex sizing.
+              Keyed on the column count (same remount contract as RiskStrip's
+              orphan span): a late IV arrival flips POP 2→3 cells after mount,
+              and a mount-frozen class would leave the third cell wrapping. */}
+          <Show keyed when={heroColsClass()}>
+            {(cols) => (
+          <Box data-testid="payoff-hero" className={`grid min-w-0 ${cols}`}>
+            <Show when={model().hasLegs}>
+              <Box
+                data-testid="payoff-hero-max-profit"
+                role="group"
+                aria-label={`Max profit ${heroMoney(model().curve.maxProfit, "+∞")}`}
+                title={heroMoney(model().curve.maxProfit, "+∞")}
+                className="min-w-0 px-2 py-1"
+              >
+                <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase" className="block truncate text-ui-micro">
+                  Max profit ₹
+                </Text>
+                <Text
+                  component="span"
+                  fw="semibold"
+                  size="md"
+                  c={OPTIONS_PROFIT}
+                  className="block truncate font-mono tabular-nums text-ui-title min-[640px]:text-ui-heading"
+                  data-testid="payoff-hero-max-profit-value"
+                >
+                  {heroMoney(model().curve.maxProfit, "+∞")}
+                </Text>
+              </Box>
+              <Box
+                data-testid="payoff-hero-max-loss"
+                role="group"
+                aria-label={`Max loss ${heroMoney(model().curve.maxLoss, "−∞")}`}
+                title={heroMoney(model().curve.maxLoss, "−∞")}
+                className="min-w-0 border-l px-2 py-1"
+                style={{ "border-color": OPTIONS_BORDER }}
+              >
+                <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase" className="block truncate text-ui-micro">
+                  Max loss ₹
+                </Text>
+                <Text
+                  component="span"
+                  fw="semibold"
+                  size="md"
+                  c={OPTIONS_LOSS}
+                  className="block truncate font-mono tabular-nums text-ui-title min-[640px]:text-ui-heading"
+                  data-testid="payoff-hero-max-loss-value"
+                >
+                  {heroMoney(model().curve.maxLoss, "−∞")}
+                </Text>
+              </Box>
+            </Show>
+            <Show when={Number.isFinite(model().probability.pop)}>
+              <Box
+                data-testid="payoff-hero-pop"
+                role="group"
+                aria-label={`POP ${(model().probability.pop * 100).toFixed(1)}%`}
+                title={`${(model().probability.pop * 100).toFixed(1)}%`}
+                className="min-w-0 border-l px-2 py-1"
+                style={{ "border-color": OPTIONS_BORDER }}
+              >
+                <Text component="span" size="xs" c={OPTIONS_MUTED} tt="uppercase" className="block truncate text-ui-micro">
+                  POP flat vol
+                </Text>
+                <Text
+                  component="span"
+                  fw="semibold"
+                  size="md"
+                  c={OPTIONS_PROFIT}
+                  className="block truncate font-mono tabular-nums text-ui-title min-[640px]:text-ui-heading"
+                  data-testid="payoff-hero-pop-value"
+                >
+                  {(model().probability.pop * 100).toFixed(1)}%
+                </Text>
+              </Box>
+            </Show>
+          </Box>
+            )}
+          </Show>
+          <RiskStrip
+            store={props.store}
+            spot={spot()}
+            iv={props.iv}
+            asOf={props.asOf}
+            greeksByLeg={props.greeksByLeg}
+            variant="grid"
+            hideHeroStats
+            data-testid="payoff-risk-strip"
+          />
+        </Box>
+      </Show>
     </Box>
   );
 }

@@ -46,8 +46,8 @@ describe("PatternsPage derivation-chain work", () => {
     };
     const view = r(() => <PatternsPage {...counted} />);
     expect(screen.getByTestId("patterns-page")).toBeInTheDocument();
-    // One read per memo pass instead of a read per loop iteration / length probe.
-    expect(counts.results).toBe(2);
+    // 4 = baseline memos (resultCount + sequencedResults) 2 + NearTriggerRail qualifying memo 2.
+    expect(counts.results).toBe(4);
     expect(counts.summary).toBeLessThanOrEqual(5);
     view.unmount();
   });

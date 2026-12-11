@@ -2,6 +2,10 @@
 import { describe, expect, test } from "vitest";
 import {
   buildCorrelationOption,
+  CORRELATION_END_LABEL_CHAR_PX,
+  CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+  CORRELATION_END_LABEL_MIN_GAP_PX,
+  CORRELATION_END_LABEL_MIN_GUTTER_PX,
   CORRELATION_LEGEND_BAND_HEIGHT,
   CORRELATION_MIN_HEIGHT,
 } from "./CorrelationChart";
@@ -50,6 +54,43 @@ describe("buildCorrelationOption", () => {
     expect(infy.markPoint?.data?.[0]?.coord).toEqual([0, 0]);
   });
 
+  // Pins the Map-index alignment to the previous per-timestamp `find` output:
+  // gaps become null, values stay put, and a duplicate timestamp keeps the
+  // first point `find` would have returned.
+  test("aligns gapped and duplicate-timestamp series exactly as the find-based build did", () => {
+    const gapped: Record<string, CorrelationDataPoint[]> = {
+      A: [
+        { timestamp: "2026-04-01", value: 1 },
+        { timestamp: "2026-04-02", value: 2 },
+        { timestamp: "2026-04-02", value: 99 },
+        { timestamp: "2026-04-03", value: 3 },
+      ],
+      B: [
+        { timestamp: "2026-04-02", value: 20 },
+        { timestamp: "2026-04-03", value: 30 },
+      ],
+      C: [],
+    };
+    const option = buildCorrelationOption(gapped, ["A", "B", "C"]);
+    expect(option.xAxis.data).toEqual(["2026-04-01", "2026-04-02", "2026-04-03"]);
+    expect(option.series[0].data).toEqual([1, 2, 3]);
+    expect(option.series[1].data).toEqual([null, 20, 30]);
+    expect(option.series[2].data).toEqual([null, null, null]);
+    expect(option.legend.data).toEqual(["A", "B", "C"]);
+  });
+
+  test("tooltip renders N/A (never NaN) for a null-aligned point", () => {
+    const option = buildCorrelationOption(normalized, SYMBOLS);
+    const formatter = (option.tooltip as any).formatter as (params: any[]) => string;
+    const html = formatter([
+      { axisValue: "2026-04-01", color: "#fff", seriesName: "TCS", value: null },
+      { axisValue: "2026-04-01", color: "#fff", seriesName: "INFY", value: 0.9 },
+    ]);
+    expect(html).toContain("N/A");
+    expect(html).toContain("0.90%");
+    expect(html).not.toContain("NaN");
+  });
+
   test("the tooltip is always dark and keeps its crosshair axis pointer", () => {
     const tooltip = buildCorrelationOption(normalized, SYMBOLS).tooltip as Record<string, unknown>;
     expect(tooltip).toMatchObject({
@@ -60,6 +101,58 @@ describe("buildCorrelationOption", () => {
       confine: true,
     });
     expect((tooltip.textStyle as { color: string }).color).toBe(TOOLTIP_TEXT);
+  });
+
+  // Regression (MANUAL-1 reject): right-edge labels clipped ("RELIAN…") and
+  // the fixed index offsets pushed the two highest endpoints into each other.
+  test("keeps long end labels inside the canvas and separates close endpoints", () => {
+    const close: Record<string, CorrelationDataPoint[]> = {
+      TCS: points([-8, 0, 21]),
+      INFY: points([-8, 0, 18.5]),
+      RELIANCE: points([-8, 0, 4]),
+    };
+    const option = buildCorrelationOption(close, SYMBOLS);
+    const longest = Math.max(...SYMBOLS.map((s) => s.length));
+    const expectedGutter = Math.max(
+      CORRELATION_END_LABEL_MIN_GUTTER_PX,
+      longest * CORRELATION_END_LABEL_CHAR_PX + CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+    );
+    // Absolute pins: the derived expectedGutter above stays green if a
+    // constant is lowered, so pin RELIANCE gutter at 88 = 8 chars × 9 + 16
+    // (and the Production L47-51 constants at 9/16/56/16) — update deliberately.
+    expect(longest).toBe(8);
+    expect(option.grid.right).toBe(88);
+    expect([
+      CORRELATION_END_LABEL_CHAR_PX,
+      CORRELATION_END_LABEL_GUTTER_PADDING_PX,
+      CORRELATION_END_LABEL_MIN_GUTTER_PX,
+      CORRELATION_END_LABEL_MIN_GAP_PX,
+    ]).toEqual([9, 16, 56, 16]);
+    expect(
+      option.grid.right,
+      `right gutter must fit a ${longest}-char label starting at the plot edge`,
+    ).toBeGreaterThanOrEqual(expectedGutter);
+    for (const series of option.series) {
+      expect(series.markPoint.label.position).toBe("right");
+      expect(series.markPoint.label.offset[0]).toBe(0);
+    }
+    // Worst-case (narrow) pixels per unit; the wide chart separates more.
+    const range = 21 - -8;
+    const plotPx =
+      CORRELATION_MIN_HEIGHT.narrow - option.grid.top - option.grid.bottom;
+    const pxPerUnit = plotPx / range;
+    const [tcs, infy] = option.series as Array<{
+      markPoint: { label: { offset: [number, number] } };
+    }>;
+    const sepPx =
+      (21 - 18.5) * pxPerUnit +
+      (infy.markPoint.label.offset[1] - tcs.markPoint.label.offset[1]);
+    expect(tcs.markPoint.label.offset[1]).toBeLessThanOrEqual(
+      infy.markPoint.label.offset[1],
+    );
+    expect(sepPx, "TCS/INFY end labels must not overprint").toBeGreaterThanOrEqual(
+      CORRELATION_END_LABEL_MIN_GAP_PX,
+    );
   });
 
   test("the top legend band cannot cover the y-axis name at 390 or 1600", () => {

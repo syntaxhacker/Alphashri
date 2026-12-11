@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(autouse=True)
 def _backtest_analytics_token(monkeypatch):
     """Backtests use the read-only analytics token, never key/secret."""
@@ -918,7 +920,7 @@ class TestBacktestRunCredentialCheck:
 class TestBacktestRunCaching:
     """Test that empty backtest results are not cached."""
 
-    def test_zero_trade_results_not_cached(self, client, auth_headers):
+    def test_zero_trade_results_not_cached(self, client, auth_headers, monkeypatch):
         """Test that results with 0 trades are not cached to Redis."""
         import config
         import cache.redis_client as rc
@@ -930,8 +932,8 @@ class TestBacktestRunCaching:
             rc.cache_set = MagicMock()
             rc.cache_get = MagicMock(return_value=None)
             rc.is_cache_available = MagicMock(return_value=True)
-            config.UPSTOX_API_KEY = 'test-key'
-            config.UPSTOX_API_SECRET = 'test-secret'
+            monkeypatch.setattr(config, 'UPSTOX_API_KEY', 'test-key')
+            monkeypatch.setattr(config, 'UPSTOX_API_SECRET', 'test-secret')
             with upatch('api.backtest_routes.handle_run_backtest', return_value={
                 'strategy': 'orb',
                 'results': [],
@@ -958,7 +960,7 @@ class TestBacktestRunCaching:
             rc.cache_get = original_get
             rc.is_cache_available = original_avail
 
-    def test_results_with_trades_are_cached(self, client, auth_headers):
+    def test_results_with_trades_are_cached(self, client, auth_headers, monkeypatch):
         """Test that results with trades > 0 are cached to Redis."""
         import config
         import cache.redis_client as rc
@@ -970,8 +972,8 @@ class TestBacktestRunCaching:
             rc.cache_set = MagicMock()
             rc.cache_get = MagicMock(return_value=None)
             rc.is_cache_available = MagicMock(return_value=True)
-            config.UPSTOX_API_KEY = 'test-key'
-            config.UPSTOX_API_SECRET = 'test-secret'
+            monkeypatch.setattr(config, 'UPSTOX_API_KEY', 'test-key')
+            monkeypatch.setattr(config, 'UPSTOX_API_SECRET', 'test-secret')
             with upatch('api.backtest_routes.handle_run_backtest', return_value={
                 'strategy': 'orb',
                 'results': [{'symbol': 'RELIANCE', 'trades': 5, 'net_pnl': 2500}],
@@ -1033,3 +1035,88 @@ class TestBacktestTokenResolver:
 
         assert error is None
         assert client.auth_handler.access_token == "analytics-token"
+
+
+class TestBacktestDaysValidationAndCacheKey:
+    """days is Field(ge=1, le=365); top-level include_costs enters the cache key."""
+
+    def _mock_run_and_cache(self, monkeypatch, seen_keys):
+        import cache.redis_client as rc
+        from unittest.mock import MagicMock as _MM
+
+        def _fake_get(key):
+            seen_keys.append(key)
+            return None
+
+        monkeypatch.setattr(rc, "cache_get", _fake_get)
+        monkeypatch.setattr(rc, "is_cache_available", _MM(return_value=True))
+        monkeypatch.setattr(rc, "cache_set", _MM())
+        return patch('api.backtest_routes.handle_run_backtest', return_value={
+            'strategy': 'orb', 'results': [],
+            'totals': {'trades': 0, 'net_pnl': 0, 'gross_pnl': 0, 'total_costs': 0, 'win_rate': 0},
+            'chart_data': {}, 'candles': {}, 'config': {},
+        })
+
+    def test_days_below_range_rejected(self, auth_client):
+        resp = auth_client.post(
+            "/api/backtest/run",
+            json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {}, 'days': 0},
+        )
+        assert resp.status_code == 422
+
+    def test_days_above_range_rejected(self, auth_client):
+        resp = auth_client.post(
+            "/api/backtest/run",
+            json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {}, 'days': 366},
+        )
+        assert resp.status_code == 422
+
+    def test_days_within_range_accepted(self, auth_client, monkeypatch):
+        seen: list = []
+        with self._mock_run_and_cache(monkeypatch, seen):
+            resp = auth_client.post(
+                "/api/backtest/run",
+                json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {}, 'days': 10},
+            )
+        assert resp.status_code == 200
+
+    def test_include_costs_top_level_changes_cache_key(self, auth_client, monkeypatch):
+        seen: list = []
+        with self._mock_run_and_cache(monkeypatch, seen):
+            for flag in (True, False):
+                resp = auth_client.post(
+                    "/api/backtest/run",
+                    json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {},
+                          'days': 90, 'include_costs': flag},
+                )
+                assert resp.status_code == 200
+        assert len(seen) == 2
+        assert seen[0] != seen[1]
+
+    def test_totals_stats_promoted_to_top_level_response_stats(self, auth_client, monkeypatch):
+        import cache.redis_client as rc
+        from unittest.mock import MagicMock as _MM
+
+        edge = {"by_side": [{"key": "LONG", "label": "Long", "count": 1, "wins": 1,
+                              "losses": 0, "breakeven": 0, "net_pnl": 90.0,
+                              "win_rate_pct": 100.0, "profit_factor": None,
+                              "expectancy": 90.0}]}
+        monkeypatch.setattr(rc, "cache_get", _MM(return_value=None))
+        monkeypatch.setattr(rc, "is_cache_available", _MM(return_value=True))
+        monkeypatch.setattr(rc, "cache_set", _MM())
+        with patch('api.backtest_routes.handle_run_backtest', return_value={
+            'strategy': 'orb', 'results': [{'symbol': 'RELIANCE', 'trades': 1, 'net_pnl': 90.0}],
+            'totals': {'trades': 1, 'net_pnl': 90.0, 'gross_pnl': 100.0, 'total_costs': 10.0,
+                       'win_rate': 100.0,
+                       'stats': {'edge': edge, 'net_pnl': 90.0, 'trades': 1}},
+            'chart_data': {}, 'candles': {}, 'config': {},
+        }):
+            resp = auth_client.post(
+                "/api/backtest/run",
+                json={'strategy': 'orb', 'symbols': ['RELIANCE'], 'params': {}, 'days': 90},
+            )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body['stats']['edge']['by_side'][0]['key'] == 'LONG'
+        assert body['stats']['totals']['net_pnl'] == 90.0
+        assert 'stats' not in body['totals']

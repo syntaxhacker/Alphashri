@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 import api.reports_api.profitability as pb
 
+pytestmark = pytest.mark.unit
+
 
 def _trend(n=120, start=100.0, step=0.6, vol=2000.0, end="2026-09-01"):
     idx = pd.date_range(end=end, periods=n, freq="D", tz="UTC")
@@ -69,11 +71,22 @@ class TestComputeMetrics:
     def test_math(self):
         m = pb.compute_metrics([100.0, -50.0, 200.0])
         assert m["trades"] == 3
-        assert m["win_rate"] == pytest.approx(2 / 3, rel=1e-3)
+        assert m["win_rate"] == pytest.approx(66.67)
         assert m["net_pnl"] == pytest.approx(250.0)
         assert m["expectancy"] == pytest.approx(round(250.0 / 3, 2))
         assert m["profit_factor"] == pytest.approx(300.0 / 50.0)
         # Curve 100 -> 50 -> 250: trough 50 vs peak 100 => dd 50.
+        assert m["max_dd"] == pytest.approx(50.0)
+
+        # Breakeven 0.0 counts in trades but is neither a win nor a loss:
+        # 1 win / 3 trades => 33.33 (percent), gross profit/loss unchanged.
+        m = pb.compute_metrics([100.0, 0.0, -50.0])
+        assert m["trades"] == 3
+        assert m["win_rate"] == pytest.approx(33.33)
+        assert m["net_pnl"] == pytest.approx(50.0)
+        assert m["expectancy"] == pytest.approx(round(50.0 / 3, 2))
+        assert m["profit_factor"] == pytest.approx(100.0 / 50.0)
+        # Curve 100 -> 100 -> 50: trough 50 vs peak 100 => dd 50.
         assert m["max_dd"] == pytest.approx(50.0)
 
     def test_all_winners_no_div_zero(self):

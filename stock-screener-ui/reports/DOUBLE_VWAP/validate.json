@@ -1,0 +1,39 @@
+{
+ "finalist": {
+  "range_src": "or30",
+  "legs": "A",
+  "stop_src": "sigext",
+  "stop_buf": 30.0,
+  "stop_atr": 1.0,
+  "target_a": "rr1.75",
+  "target_b": "onvwap",
+  "fb_rr": 2.0,
+  "touch_tol": 2.0,
+  "allow_touched": false,
+  "sess_end": 780,
+  "eps": 0.25,
+  "dir_filter": "none",
+  "require_untouched": false,
+  "a_side_filter": "none"
+ },
+ "stats": {
+  "n": 133,
+  "avgR": 0.3598,
+  "win": 51.1,
+  "PF": 1.71,
+  "t": 3.02,
+  "Rm": 7.03,
+  "tpd": 0.93
+ },
+ "wf": [
+  0.08995286658946064,
+  0.314591813613403,
+  -0.374864977348181,
+  0.7058307885098483
+ ],
+ "placebo": {
+  "mean": -0.07019605270114936,
+  "sd": 0.12527917399319985,
+  "p_ge_real": 0.0
+ }
+}

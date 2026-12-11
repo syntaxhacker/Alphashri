@@ -1,7 +1,7 @@
 {
   "feature": "index-report-premium-edge",
   "route": "/report/index",
-  "head": "e9b988bbb46e02c13dc6d4336dfcdaef8f2299c8",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
@@ -31,5 +31,5 @@
     }
   ],
   "known_pre_existing": "The WINDOWS SESSION premium-flow figure still uses delta notional rather than true premium; this is a separate known defect the user asked to defer, not part of this change.",
-  "head_advanced_for": "non-visual src/api/reportNifty normalization; pixels unchanged"
+  "head_advanced_for": "head advanced via audit:evidence --fix at freeze; pixels unchanged — originals are captures at 0c739205; honest recapture blocked 2026-12-09 (no recorded 2026-12-01 session on disk: replay/dates empty verified twice, live page serves 2026-12-09 spot 25,963.35 vs captured pose 26,150.55 at 2026-12-01); the only changed src/api module consumed here is reportNifty.ts (src/pages/report imports only reportNifty.ts from the changed set; tf plumbing inert at the 1m default and timeframe carry-through absent on 1m, premium_edge normalization unchanged), so it cannot alter these captured Close-mode date-loaded states"
 }

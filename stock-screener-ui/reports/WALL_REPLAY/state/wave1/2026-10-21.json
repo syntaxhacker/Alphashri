@@ -1,0 +1,22 @@
+{
+  "date": "2026-10-21",
+  "realized": 0.0,
+  "trades": [],
+  "position": null,
+  "last_at": "2026-10-21T15:00:18.200988+05:30",
+  "last_index": 346,
+  "notes": [
+    {
+      "at": "2026-10-21T09:18:03.331939+05:30",
+      "text": "NO TRADE: 09:18 is inside the 09:15-09:30 blackout (rule 7). Also spot 23,060 sits 60 pts above the 23,000 put wall and 940 pts below the 24,000 call wall \u2014 mid-range, no wall to act on."
+    },
+    {
+      "at": "2026-10-21T10:04:03.329769+05:30",
+      "text": "NO TRADE: put-wall touch 23,000 but spot 22,997.8 is still BELOW the wall, so the rule 2 condition (1-min close above the wall) is not met. Put OI 13.0M and +144k is stable/rising, RSI 29.3 oversold at support \u2014 this is a bounce setup, not yet a trigger. Wait for a 1-min close back above 23,000."
+    },
+    {
+      "at": "2026-10-21T10:42:25.992093+05:30",
+      "text": "NO TRADE: second put-wall touch 23,000, spot 22,993.4 still below. Put OI 10.9M +374k rising (writers defending 23,000), RSI 63.1 off the 29 low, EMA9 crossed above EMA20 \u2014 bounce is building but no 1-min close above 23,000 yet, so rule 2 is not satisfied. Holding fire for the confirmed close."
+    }
+  ]
+}

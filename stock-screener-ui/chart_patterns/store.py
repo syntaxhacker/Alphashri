@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import case, func, literal, or_
@@ -165,6 +166,340 @@ def _breakout_score_expr():
         + 0.20 * status_w
         + 0.10 * direction_w
     )
+
+
+# --- Read-time derived geometry (key points / trigger / setup state) -------
+# Ports of the former browser derivations (patternKeyPoints.ts,
+# triggerDistance.ts, patternDisplayStatus.ts) so every consumer renders the
+# same values from one server computation. Like ``breakout_score`` these are
+# derived on read from the stored hit dict (pivots/trendlines already promoted
+# by ``to_dict``); nothing new is persisted. ``pct_to_trigger`` and
+# ``display_status`` use only the enrichment ``last_close`` — never the stored
+# ``end_price``, which is a different bar's price and would read as current.
+
+
+def _pivot_time(value) -> float:
+    """Epoch seconds for a pivot ``t`` (JS ``Date.parse`` port); 0 if unparseable."""
+    if not isinstance(value, str) or not value.strip():
+        return 0.0
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return 0.0
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
+
+
+def _clean_pivots(raw) -> list[dict]:
+    """Finite, positive pivots carrying a parsed sort time (FE filter port)."""
+    out: list[dict] = []
+    if not isinstance(raw, list):
+        return out
+    for pivot in raw:
+        if not isinstance(pivot, dict):
+            continue
+        price = _finite_or_none(pivot.get("price"))
+        if not pivot.get("t") or price is None or price <= 0:
+            continue
+        out.append(
+            {
+                "t": pivot["t"],
+                "price": price,
+                "kind": pivot.get("kind"),
+                "_time": _pivot_time(pivot.get("t")),
+            }
+        )
+    out.sort(key=lambda p: p["_time"])
+    return out
+
+
+def _kp_highs(points: list[dict]) -> list[dict]:
+    return [p for p in points if p.get("kind") != "low"]
+
+
+def _kp_lows(points: list[dict]) -> list[dict]:
+    return [p for p in points if p.get("kind") == "low"]
+
+
+def _kp_extreme(points: list[dict], high: bool):
+    """First max (``high``) or first min, exactly like the FE ``reduce``."""
+    best = None
+    for pivot in points:
+        if best is None or (
+            pivot["price"] > best["price"] if high else pivot["price"] < best["price"]
+        ):
+            best = pivot
+    return best
+
+
+def _kp_between(points: list[dict], start: dict, end: dict) -> list[dict]:
+    return [p for p in points if start["_time"] < p["_time"] < end["_time"]]
+
+
+def _kp_point(pivot: dict, label: str, tone: str) -> dict:
+    return {
+        "t": pivot["t"],
+        "price": pivot["price"],
+        "label": label,
+        "tone": tone,
+        "kind": "low" if pivot.get("kind") == "low" else "high",
+    }
+
+
+def _kp_pick_extremes(points: list[dict], count: int, high: bool) -> list[dict]:
+    ordered = sorted(points, key=lambda p: p["price"], reverse=high)
+    out: list[dict] = []
+    seen_times: list = []
+    for pivot in ordered:
+        if len(out) >= count:
+            break
+        if pivot["t"] in seen_times:
+            continue
+        seen_times.append(pivot["t"])
+        out.append(pivot)
+    return sorted(out, key=lambda p: p["_time"])
+
+
+def _kp_sorted(points: list[dict]) -> list[dict]:
+    return sorted(points, key=lambda p: _pivot_time(p["t"]))
+
+
+def _kp_head_shoulders(points: list[dict], inverse: bool) -> list[dict]:
+    primary = _kp_lows(points) if inverse else _kp_highs(points)
+    secondary = _kp_highs(points) if inverse else _kp_lows(points)
+    head = _kp_extreme(primary, not inverse)
+    if head is None:
+        return []
+    left = _kp_extreme(
+        [p for p in primary if p["_time"] < head["_time"]], not inverse
+    )
+    right = _kp_extreme(
+        [p for p in primary if p["_time"] > head["_time"]], not inverse
+    )
+    if left is None or right is None:
+        return []
+    tone = "bull" if inverse else "bear"
+    out = [
+        _kp_point(left, "LS", tone),
+        _kp_point(head, "H", tone),
+        _kp_point(right, "RS", tone),
+    ]
+    n1 = _kp_extreme(_kp_between(secondary, left, head), inverse)
+    n2 = _kp_extreme(_kp_between(secondary, head, right), inverse)
+    if n1 is not None:
+        out.append(_kp_point(n1, "N1", "neutral"))
+    if n2 is not None:
+        out.append(_kp_point(n2, "N2", "neutral"))
+    return _kp_sorted(out)
+
+
+def _kp_tops_bottoms(points: list[dict], count: int, top: bool) -> list[dict]:
+    primary = _kp_highs(points) if top else _kp_lows(points)
+    secondary = _kp_lows(points) if top else _kp_highs(points)
+    picked = _kp_pick_extremes(primary, count, top)
+    if len(picked) < 2:
+        return []
+    tone = "bear" if top else "bull"
+    prefix = "T" if top else "B"
+    out = [
+        _kp_point(pivot, f"{prefix}{index + 1}", tone)
+        for index, pivot in enumerate(picked)
+    ]
+    for index, pivot in enumerate(picked[:-1]):
+        neck = _kp_extreme(_kp_between(secondary, pivot, picked[index + 1]), not top)
+        if neck is not None:
+            out.append(_kp_point(neck, f"N{index + 1}", "neutral"))
+    return _kp_sorted(out)
+
+
+def _kp_cup_handle(points: list[dict]) -> list[dict]:
+    highs, lows = _kp_highs(points), _kp_lows(points)
+    cup = _kp_extreme(lows, False)
+    if cup is None:
+        return []
+    rim1 = _kp_extreme([p for p in highs if p["_time"] < cup["_time"]], True)
+    rim2 = _kp_extreme([p for p in highs if p["_time"] > cup["_time"]], True)
+    after = (rim2 or cup)["_time"]
+    handle = _kp_extreme([p for p in lows if p["_time"] > after], False)
+    out = [_kp_point(cup, "C", "bull")]
+    if rim1 is not None:
+        out.append(_kp_point(rim1, "R1", "neutral"))
+    if rim2 is not None:
+        out.append(_kp_point(rim2, "R2", "neutral"))
+    if handle is not None:
+        out.append(_kp_point(handle, "H", "bull"))
+    return _kp_sorted(out)
+
+
+def _kp_generic(points: list[dict], per_side: int) -> list[dict]:
+    out = [
+        _kp_point(pivot, f"H{index + 1}", "bear")
+        for index, pivot in enumerate(_kp_highs(points)[-per_side:])
+    ]
+    out += [
+        _kp_point(pivot, f"L{index + 1}", "bull")
+        for index, pivot in enumerate(_kp_lows(points)[-per_side:])
+    ]
+    return _kp_sorted(out)
+
+
+def build_key_points(dto) -> list[dict]:
+    """``key_points`` for a hit: ``[{t, price, label, tone, kind}]``.
+
+    Exact port of FE ``buildPatternKeyPoints`` (labels/tone/kind as emitted
+    there; label *meanings* stay a frontend concern — KeyPointLegend).
+    Returns ``[]`` without usable pivots. Never raises for dict-like input.
+    """
+    if not isinstance(dto, dict):
+        return []
+    points = _clean_pivots(dto.get("pivots"))
+    if not points:
+        return []
+    pattern_id = dto.get("pattern_id")
+    if pattern_id == "head_shoulders":
+        return _kp_head_shoulders(points, False)
+    if pattern_id == "inverse_head_shoulders":
+        return _kp_head_shoulders(points, True)
+    if pattern_id == "double_bottom":
+        return _kp_tops_bottoms(points, 2, False)
+    if pattern_id == "double_top":
+        return _kp_tops_bottoms(points, 2, True)
+    if pattern_id == "triple_bottom":
+        return _kp_tops_bottoms(points, 3, False)
+    if pattern_id == "triple_top":
+        return _kp_tops_bottoms(points, 3, True)
+    if pattern_id == "cup_handle":
+        return _kp_cup_handle(points)
+    if pattern_id in ("bull_flag", "bear_flag", "pennant", "consolidation", "rectangle"):
+        return _kp_generic(points, 2)
+    return _kp_generic(points, 3)
+
+
+def trigger_levels(dto) -> tuple[Optional[float], Optional[float]]:
+    """``(trigger_upper, trigger_lower)`` — FE ``triggerLevels`` port.
+
+    First point of each non-empty trendline is an edge level (upper = highest,
+    lower = lowest below the upper); with no trendline prices, fall back to
+    pivot extremes (non-low kinds above, non-high kinds below — the FE
+    asymmetry is intentional). ``(None, None)`` when neither exists.
+    """
+    if not isinstance(dto, dict):
+        return None, None
+    prices: list[float] = []
+    trendlines = dto.get("trendlines")
+    if isinstance(trendlines, list):
+        for line in trendlines:
+            if not isinstance(line, list) or not line or not isinstance(line[0], dict):
+                continue
+            price = _finite_or_none(line[0].get("price"))
+            if price is not None:
+                prices.append(price)
+    pivots = dto.get("pivots") if isinstance(dto.get("pivots"), list) else []
+    pivot_highs: list[float] = []
+    pivot_lows: list[float] = []
+    for pivot in pivots:
+        if not isinstance(pivot, dict):
+            continue
+        price = _finite_or_none(pivot.get("price"))
+        if price is None:
+            continue
+        if pivot.get("kind") != "low":
+            pivot_highs.append(price)
+        if pivot.get("kind") != "high":
+            pivot_lows.append(price)
+    upper = max(prices) if prices else (max(pivot_highs) if pivot_highs else None)
+    below = prices if upper is None else [p for p in prices if p < upper]
+    if upper is not None:
+        pivot_lows = [p for p in pivot_lows if p < upper]
+    lower = min(below) if below else (min(pivot_lows) if pivot_lows else None)
+    return upper, lower
+
+
+def _pct_to_trigger_with(last_close, upper) -> Optional[float]:
+    if last_close is None or upper is None or upper == 0:
+        return None
+    return ((last_close - upper) / upper) * 100.0
+
+
+def pct_to_trigger(dto) -> Optional[float]:
+    """Signed % from the enrichment ``last_close`` to ``trigger_upper``.
+
+    ``None`` when there is no server ``last_close`` (no ``end_price``
+    fallback) or no usable trigger. Positive = above the trigger.
+    """
+    if not isinstance(dto, dict):
+        return None
+    last_close = _finite_or_none(dto.get("last_close"))
+    if last_close is None:
+        return None
+    upper, _lower = trigger_levels(dto)
+    return _pct_to_trigger_with(last_close, upper)
+
+
+def is_base_hit(dto) -> bool:
+    """FE ``isBaseHit`` port: consolidation, or a hit carrying ``base_days``."""
+    if not isinstance(dto, dict):
+        return False
+    if dto.get("pattern_id") == "consolidation":
+        return True
+    days = _finite_or_none(dto.get("base_days"))
+    return days is not None and days > 0
+
+
+def _display_status_with(dto, upper, lower) -> Optional[str]:
+    if not is_base_hit(dto):
+        return None
+    last_close = _finite_or_none(dto.get("last_close"))
+    if last_close is None or last_close <= 0 or upper is None or upper <= 0:
+        return None
+    dist = ((last_close - upper) / upper) * 100.0
+    if dist > 5:
+        return "extended"
+    if dist >= 0:
+        return "breakout"
+    low = _finite_or_none(lower)
+    if low is None or last_close >= low:
+        return "armed"
+    return "invalid"
+
+
+def display_status_for_hit(dto) -> Optional[str]:
+    """Setup state for base hits only; ``None`` for non-bases / no live close."""
+    if not isinstance(dto, dict):
+        return None
+    upper, lower = trigger_levels(dto)
+    return _display_status_with(dto, upper, lower)
+
+
+def attach_derived_fields(dto) -> dict:
+    """Attach the four read-time derived fields to a hit dict, in place.
+
+    Re-running after ``last_close`` enrichment refreshes ``pct_to_trigger`` /
+    ``display_status`` (the store call has no close yet, so both start as
+    ``None``). Never raises.
+    """
+    if not isinstance(dto, dict):
+        return dto
+    try:
+        dto["key_points"] = build_key_points(dto)
+        upper, lower = trigger_levels(dto)
+        dto["trigger_upper"] = upper
+        dto["trigger_lower"] = lower
+        dto["pct_to_trigger"] = _pct_to_trigger_with(
+            _finite_or_none(dto.get("last_close")), upper
+        )
+        dto["display_status"] = _display_status_with(dto, upper, lower)
+    except Exception:
+        dto["key_points"] = []
+        dto["trigger_upper"] = None
+        dto["trigger_lower"] = None
+        dto["pct_to_trigger"] = None
+        dto["display_status"] = None
+    return dto
 
 
 def set_session_factory(factory) -> None:
@@ -787,7 +1122,10 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
     expression ``0.45*range_pos + 0.25*confidence + 0.20*status_w +
     0.10*direction_w`` descending (see :func:`breakout_score`), breaking
     ties by confidence then insertion order. Every returned hit carries
-    ``breakout_score`` (rounded to 1dp).
+    ``breakout_score`` (rounded to 1dp) plus the read-time derived fields
+    ``key_points``/``trigger_upper``/``trigger_lower``/``pct_to_trigger``/
+    ``display_status`` (the last two stay ``None`` here — no ``last_close``
+    enrichment has run yet; the API refreshes them once it attaches).
     """
     session = _new_session()
     try:
@@ -805,6 +1143,7 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
             payload = _payload_dict(row.payload_json)
             dto = row.to_dict(payload)
             dto["breakout_score"] = breakout_score(dto)
+            attach_derived_fields(dto)
             dto["source_sig"] = _payload_source_sig(payload)
             items.append(dto)
         _attach_52w_gaps(session, items)
@@ -1081,6 +1420,7 @@ def get_symbol_detail(
             payload = _payload_dict(row.payload_json)
             dto = row.to_dict(payload)
             dto["breakout_score"] = breakout_score(dto)
+            attach_derived_fields(dto)
             patterns.append(dto)
         patterns.sort(
             key=lambda p: (

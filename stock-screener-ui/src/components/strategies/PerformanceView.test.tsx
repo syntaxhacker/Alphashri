@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { PerformanceView, summarizePerformance } from "./PerformanceView";
@@ -106,6 +106,31 @@ describe("PerformanceView", () => {
     await waitFor(() => expect(firstName()).toContain("Ten"));
   });
 
+  it("renders backend win_rate percent direct (not recomputed from winners/trades)", () => {
+    // winners/trades would give 90%; the backend percent (42.5) is shown verbatim.
+    const perf: StrategyPerformance[] = [
+      { strategy_id: 1, strategy_name: "ORB v1", total_trades: 10, winners: 9, losers: 1, win_rate: 42.5, total_pnl: 5000, net_pnl: 4800 },
+    ];
+    render(() => (
+      <UIProvider>
+        <PerformanceView performance={perf} strategies={[]} onSelectStrategy={vi.fn()} isLoading={false} />
+      </UIProvider>
+    ));
+    expect(screen.getByText("42.5%")).toBeInTheDocument();
+  });
+
+  it("uses backend overall win rate only when per-strategy winner counts are absent", () => {
+    const perf: StrategyPerformance[] = [
+      { strategy_id: 1, strategy_name: "ORB v1", total_trades: 10, winners: 0, losers: 0, win_rate: 55, total_pnl: 5000, net_pnl: 4800 },
+    ];
+    expect(summarizePerformance(perf, 55).overallWinRate).toBe(55);
+    // Weighted totals win when counts are present.
+    const withCounts: StrategyPerformance[] = [
+      { strategy_id: 1, strategy_name: "ORB v1", total_trades: 10, winners: 6, losers: 4, win_rate: 60, total_pnl: 5000, net_pnl: 4800 },
+    ];
+    expect(summarizePerformance(withCounts, 55).overallWinRate).toBe(60);
+  });
+
   it("computes all summary stats in a single traversal of performance", () => {
     const perf: StrategyPerformance[] = [
       { strategy_id: 1, strategy_name: "ORB v1", total_trades: 10, winners: 6, losers: 4, win_rate: 60, total_pnl: 5000, net_pnl: 4800 },
@@ -134,7 +159,55 @@ describe("PerformanceView", () => {
       totalLosers: 0,
       totalPnl: 0,
       overallWinRate: 0,
+      losersUnknown: false,
+      losersUnknownCount: 0,
     });
+  });
+
+  it("excludes undefined losers from the sum, flags losersUnknown, and renders – in the W / L cell", () => {
+    const perf: StrategyPerformance[] = [
+      { strategy_id: 1, strategy_name: "ORB v1", total_trades: 10, winners: 6, win_rate: 60, total_pnl: 5000, net_pnl: 4800 },
+      { strategy_id: 2, strategy_name: "EMA v2", total_trades: 5, winners: 1, losers: 4, win_rate: 20, total_pnl: -1000, net_pnl: -1050 },
+    ];
+    const totals = summarizePerformance(perf);
+    expect(totals.totalLosers).toBe(4);
+    expect(totals.losersUnknown).toBe(true);
+    expect(totals.losersUnknownCount).toBe(1);
+    expect(summarizePerformance([perf[1]]).losersUnknown).toBe(false);
+    expect(summarizePerformance([perf[1]]).losersUnknownCount).toBe(0);
+
+    render(() => (
+      <UIProvider>
+        <PerformanceView performance={perf} strategies={[]} onSelectStrategy={vi.fn()} isLoading={false} />
+      </UIProvider>
+    ));
+    expect(screen.getByText("–")).toBeInTheDocument();
+    expect(screen.getByText(/some losers unknown/)).toBeInTheDocument();
+    expect(screen.queryByText(/4 losers/)).not.toBeInTheDocument();
+    // Defined row (EMA v2) literally renders its losers count, unlike the dashed unknown row.
+    const definedRow = [
+      ...document.querySelectorAll('[data-testid="performance-table"] tbody [data-row="stock"]'),
+    ].find((row) => row.textContent?.includes("EMA v2"));
+    expect(definedRow).toBeTruthy();
+    expect(within(definedRow as Element).getByText("4")).toBeInTheDocument();
+  });
+
+  it("renders losers unknown (not some) when every row has undefined losers", () => {
+    const perf: StrategyPerformance[] = [
+      { strategy_id: 1, strategy_name: "ORB v1", total_trades: 10, winners: 6, win_rate: 60, total_pnl: 5000, net_pnl: 4800 },
+    ];
+    const totals = summarizePerformance(perf);
+    expect(totals.losersUnknown).toBe(true);
+    expect(totals.losersUnknownCount).toBe(1);
+
+    render(() => (
+      <UIProvider>
+        <PerformanceView performance={perf} strategies={[]} onSelectStrategy={vi.fn()} isLoading={false} />
+      </UIProvider>
+    ));
+    expect(screen.getByText(/losers unknown/)).toBeInTheDocument();
+    expect(screen.queryByText(/some losers unknown/)).not.toBeInTheDocument();
+    expect(screen.getByText("–")).toBeInTheDocument();
   });
 
 });

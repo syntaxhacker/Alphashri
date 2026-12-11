@@ -56,7 +56,7 @@ function Analytics(props: { tab: WorkspaceAnalyticsTab }) {
 }
 
 function renderAnalytics(tab: WorkspaceAnalyticsTab, width: number, height: number) {
-  primeAnalytics();
+  primeAnalytics(dockLegs());
   return solidStory(() => (
     <Specimen width={width} height={height}>
       <Analytics tab={tab} />

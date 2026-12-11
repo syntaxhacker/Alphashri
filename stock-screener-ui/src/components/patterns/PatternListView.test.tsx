@@ -265,27 +265,15 @@ describe("PatternListView", () => {
     expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(3);
   });
 
-  test("renders the To trigger column with a signed percentage", () => {
-    const box = [
-      [{ t: "2026-01-01", price: 110 }],
-      [{ t: "2026-01-01", price: 100 }],
-    ];
-    const base = { pattern_id: "consolidation", base_days: 80 } as const;
+  test("renders the To trigger column verbatim from pct_to_trigger (signed %, null/missing —)", () => {
     render(() =>       <PatternListView
         hits={[
-          makeHit({ ...base, id: 1, symbol: "AAA", last_close: 115, trendlines: box, to_52w_high: 5, range_pos: 50 }),
-          makeHit({ ...base, id: 2, symbol: "BBB", last_close: 105, trendlines: box, to_52w_high: 5, range_pos: 50 }),
-          makeHit({
-            ...base,
-            id: 3,
-            symbol: "CCC",
-            last_close: null,
-            end_price: 110,
-            trendlines: [],
-            to_52w_high: 5,
-            range_pos: 50,
-          }),
-          makeHit({ id: 4, symbol: "DDD", last_close: 115, trendlines: box, to_52w_high: 5, range_pos: 50 }),
+          makeHit({ pattern_id: "consolidation", base_days: 80, id: 1, symbol: "AAA", pct_to_trigger: 4.5 }),
+          makeHit({ pattern_id: "consolidation", base_days: 80, id: 2, symbol: "BBB", pct_to_trigger: -4.5 }),
+          makeHit({ pattern_id: "consolidation", base_days: 80, id: 3, symbol: "CCC", pct_to_trigger: null }),
+          // Field-only rendering: a non-base hit's pct_to_trigger still shows.
+          makeHit({ id: 4, symbol: "DDD", pct_to_trigger: 7.8 }),
+          makeHit({ pattern_id: "consolidation", base_days: 80, id: 5, symbol: "EEE" }), // field absent
         ]}
         onSelect={vi.fn()}
       />);
@@ -303,7 +291,8 @@ describe("PatternListView", () => {
     expect(within(col("patterns-list-row-AAA-consolidation-1")).getByText("+4.5%")).toBeInTheDocument();
     expect(within(col("patterns-list-row-BBB-consolidation-2")).getByText("−4.5%")).toBeInTheDocument();
     expect(within(col("patterns-list-row-CCC-consolidation-3")).getByText("—")).toBeInTheDocument();
-    expect(within(col("patterns-list-row-DDD-falling_wedge-4")).getByText("—")).toBeInTheDocument();
+    expect(within(col("patterns-list-row-DDD-falling_wedge-4")).getByText("+7.8%")).toBeInTheDocument();
+    expect(within(col("patterns-list-row-EEE-consolidation-5")).getByText("—")).toBeInTheDocument();
   });
 
   test("clicking a row selects that hit", async () => {
@@ -383,9 +372,12 @@ describe("PatternListView", () => {
     expect(screen.getByTestId("patterns-list-pos-BASE")).toHaveTextContent("62%");
   });
 
-  test("renders a No chart badge in the symbol cell when candles are missing", () => {
+  test("renders a neutral no-candles marker in the symbol cell when candles are missing", () => {
     render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
-    expect(screen.getByTestId("patterns-list-no-chart-IRCON")).toHaveTextContent("No chart");
+    const marker = screen.getByTestId("patterns-list-no-chart-IRCON");
+    expect(marker).toHaveTextContent("No candles");
+    expect(marker.getAttribute("title")).toMatch(/No candle data/);
+    expect(marker.getAttribute("title")).not.toMatch(/failed to load/i);
   });
 
   test("omits the No chart badge when candles are present", () => {

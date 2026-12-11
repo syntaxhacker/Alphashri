@@ -10,8 +10,11 @@ import type {
   PatternMatrixRow,
   SRZone,
 } from "@/types/chartPatterns";
+import { fullscreenHitKey } from "@/components/patterns/FullscreenPatternList";
 import {
   __resetFullscreenChartCacheForTests,
+  fullscreenChartCacheKey,
+  fullscreenHitIdentity,
   prefetchSymbolChart,
   usePatternFullscreen,
 } from "./patternsFullscreen";
@@ -35,6 +38,8 @@ vi.mock("@/api/marketScreener", () => ({
 }));
 
 vi.mock("@/components/patterns/FullscreenPatternList", () => ({
+  fullscreenHitKey: (hit: PatternHitDTO) =>
+    `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`,
   newestHit: (hits: unknown[]) => hits?.[0] ?? null,
   sortHitsNewest: (hits: unknown[]) => [...hits],
 }));
@@ -1265,5 +1270,217 @@ describe("usePatternFullscreen (page) chart prefetch", () => {
       "1h",
       expect.objectContaining({ detectPatterns: false, lookbackBars: 250 }),
     );
+  });
+});
+
+describe("fullscreen hit identity", () => {
+  const hit = (overrides: Record<string, unknown>) =>
+    ({
+      id: 7,
+      symbol: "AAA",
+      timeframe: "1D",
+      pattern_id: "double_bottom",
+      start_date: "2026-01-01",
+      ...overrides,
+    }) as unknown as PatternHitDTO;
+
+  test("the page identity and the list key agree", () => {
+    for (const candidate of [hit({}), hit({ id: null })]) {
+      expect(fullscreenHitIdentity(candidate)).toBe(fullscreenHitKey(candidate));
+    }
+  });
+
+  test("stored hits key on their id; live hits key on their identity fields", () => {
+    expect(fullscreenHitIdentity(hit({}))).toBe("7");
+    expect(fullscreenHitIdentity(hit({ id: null }))).toBe("AAA|1D|double_bottom|2026-01-01");
+  });
+});
+
+describe("usePatternFullscreen market threading (dock US fetch)", () => {
+  beforeEach(() => {
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([{ symbol: "AAPL", close: 200, change: 1 }]);
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => chartPayload());
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  const fetchOpts = () =>
+    vi.mocked(fetchSymbolChart).mock.calls.map(([, , opts]) => opts) as Record<string, unknown>[];
+
+  test("openFromSymbol with market=usa stores it on state and sends it on every fetch phase", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("openFromSymbol without a market preserves the undefined India default (no market opt sent)", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBeUndefined();
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("market");
+  });
+
+  test("refresh and timeframe change keep the usa market on state and fetch", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.refreshSymbolChart();
+    await settled(api);
+    expect(api.fullscreen()?.market).toBe("usa");
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.changeFullscreenTimeframe("5m");
+    await settled(api);
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(api.fullscreen()?.timeframe).toBe("5m");
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("as-of reload keeps the usa market on the fetch", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    api.changeFullscreenAsOf("2026-12-01", null);
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("a usa frame does not arm the India live-quote poll", async () => {
+    marketClock.isMarketOpenNow.mockReturnValue(true);
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL", undefined, undefined, "usa");
+    await settled(api);
+
+    expect(vi.mocked(fetchQuotes)).not.toHaveBeenCalled();
+  });
+
+  test("prefetchSymbolChart forwards market=usa to the fetch", async () => {
+    await prefetchSymbolChart("AAPL", { market: "usa" });
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+  });
+
+  test("cache keys keep the legacy India format and namespace usa separately", () => {
+    expect(fullscreenChartCacheKey("AAPL", "1D", "l", {})).toBe("AAPL|1D|l|d||");
+    expect(fullscreenChartCacheKey("AAPL", "1D", "l", { market: "usa" })).toBe("AAPL|1D|l|d|||usa");
+    expect(fullscreenChartCacheKey("AAPL", "1D", "l", { market: "usa" })).not.toBe(
+      fullscreenChartCacheKey("AAPL", "1D", "l", {}),
+    );
+  });
+});
+
+describe("usePatternFullscreen (page) rapid reselection and phase-2 failure", () => {
+  beforeEach(() => {
+    marketClock.isMarketOpenNow.mockReturnValue(true);
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([{ symbol: "KAYNES", close: 100, change: 1 }]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("rapid A→B→C selection is latest-wins when resolutions land out of order", async () => {
+    const pending = new Map<string, ReturnType<typeof deferred<ChartPayload>>>();
+    const forSymbol = (symbol: string) => {
+      let entry = pending.get(symbol);
+      if (!entry) {
+        entry = deferred<ChartPayload>();
+        pending.set(symbol, entry);
+      }
+      return entry;
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation((symbol) => forSymbol(symbol).promise);
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("AAA");
+    api.openFromSymbol("BBB");
+    api.openFromSymbol("CCC");
+    expect(api.fullscreen()?.symbol).toBe("CCC");
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    const hitC = { ...makeHit(33, "2026-11-13"), symbol: "CCC" };
+    forSymbol("CCC").resolve({
+      ...chartPayload([hitC]),
+      symbol: "CCC",
+      candles: candleSeries(3),
+    });
+    await settled(api);
+    expect(api.fullscreen()?.symbol).toBe("CCC");
+    expect(api.fullscreen()?.hit?.id).toBe(33);
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+
+    // The superseded selections resolve last, carrying more candles and other
+    // hits: neither may overwrite the latest selection or relight the spinner.
+    forSymbol("AAA").resolve({
+      ...chartPayload([{ ...makeHit(11, "2026-11-13"), symbol: "AAA" }]),
+      symbol: "AAA",
+      candles: candleSeries(9),
+    });
+    forSymbol("BBB").resolve({
+      ...chartPayload([{ ...makeHit(22, "2026-11-13"), symbol: "BBB" }]),
+      symbol: "BBB",
+      candles: candleSeries(7),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(api.fullscreen()?.symbol).toBe("CCC");
+    expect(api.fullscreen()?.hit?.id).toBe(33);
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.loading).toBe(false);
+  });
+
+  test("a phase-2 detection failure keeps the painted candles and clears the spinner", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) => {
+      if (typeof opts === "object" && opts?.detectPatterns) throw new Error("detect down");
+      return { ...chartPayload([]), candles: candleSeries(2) };
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    // Candles painted in phase 1 are the chart: a detection failure must not
+    // blank them, surface a chart error over them, or leave patternsLoading lit.
+    expect(api.fullscreen()?.candles).toHaveLength(2);
+    expect(api.fullscreen()?.loading).toBe(false);
+    expect(api.fullscreen()?.patternsLoading).toBe(false);
+    expect(api.fullscreen()?.chartError ?? null).toBeNull();
+    expect(api.fullscreen()?.hit).toBeNull();
   });
 });

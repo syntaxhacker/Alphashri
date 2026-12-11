@@ -11,6 +11,8 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, Text, ToolbarRow } from "@/ui";
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
+import { symbolLogoUrl } from "@/config/logos";
+import { SymbolAvatar } from "../screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
@@ -105,6 +107,15 @@ export function trendDotColor(state: MaState): string {
   return VIZ_MUTED;
 }
 
+/** Tier ink for breadth bars/headers: majority-above tiers read bullish. */
+export function tierColor(count: number): string {
+  return count >= 2 ? VIZ_UP : VIZ_DOWN;
+}
+
+export function tierOpacity(count: number): number {
+  return count === 3 || count === 0 ? 1 : 0.55;
+}
+
 const stateLabel = (state: MaState) => (state === "null" ? "n/a" : state);
 
 function changeColor(value: number | null): string {
@@ -129,6 +140,38 @@ export function TrendAlignmentView(props: VisRenderProps) {
   );
   const filtered = createMemo(() => filterTrendRows(aligned(), filter()));
   const shown = createMemo(() => filtered().slice(0, limit()));
+  const filterCounts = createMemo(() => {
+    const all = aligned();
+    return {
+      all: all.length,
+      "3/3": all.filter((row) => row.count === MA_PERIODS.length).length,
+      "2+": all.filter((row) => row.count >= 2).length,
+      below200: all.filter((row) => row.states[MA_PERIODS.length - 1] === "below").length,
+    } as Record<TrendFilter, number>;
+  });
+  const breadth = createMemo(() => {
+    const all = aligned();
+    const byCount = [0, 0, 0, 0];
+    const aboveMa = [0, 0, 0];
+    for (const row of all) {
+      byCount[row.count] = (byCount[row.count] ?? 0) + 1;
+      row.states.forEach((state, index) => {
+        if (state === "above") aboveMa[index] = (aboveMa[index] ?? 0) + 1;
+      });
+    }
+    return { total: all.length, byCount, aboveMa };
+  });
+  const groups = createMemo(() => {
+    const totals = new Map<number, number>();
+    for (const row of filtered()) totals.set(row.count, (totals.get(row.count) ?? 0) + 1);
+    const out: Array<{ count: number; total: number; rows: TrendAlignmentRow[] }> = [];
+    for (const row of shown()) {
+      const last = out[out.length - 1];
+      if (last && last.count === row.count) last.rows.push(row);
+      else out.push({ count: row.count, total: totals.get(row.count) ?? 0, rows: [row] });
+    }
+    return out;
+  });
   const hasMore = () => limit() < Math.min(filtered().length, TREND_ROW_MAX);
   const atCeiling = () => limit() >= TREND_ROW_MAX;
   const countTitle = () =>
@@ -175,59 +218,47 @@ export function TrendAlignmentView(props: VisRenderProps) {
                 }`}
                 onClick={() => selectFilter(chip.value)}
               >
-                {chip.label}
+                {chip.label} · {filterCounts()[chip.value]}
               </button>
             )}
           </For>
         </Box>
       </ToolbarRow>
 
-      <ToolbarRow
-        gap={8}
-        className="px-2 h-8 flex-shrink-0"
-        style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
-        data-testid="trend-footer"
-      >
-        <Text
-          size="xs"
-          c="dimmed"
-          className="min-w-0 truncate"
-          title={countTitle()}
-          data-testid="trend-showing"
-        >
-          showing {shown().length} of {aligned().length}
-        </Text>
-        <Box className="flex-1 min-w-0" />
-        <Show when={hasMore()}>
-          <button
-            type="button"
-            data-testid="trend-load-more"
-            className="h-6 shrink-0 whitespace-nowrap rounded border border-fin-border px-2 text-ui-micro font-semibold text-fin-text hover:text-fin-primary"
-            onClick={() => setLimit((value) => Math.min(value + TREND_ROW_LIMIT, TREND_ROW_MAX))}
-          >
-            Load more
-          </button>
-        </Show>
-      </ToolbarRow>
-
       <Box
-        className="w-full flex items-center gap-2 px-2 h-8 flex-shrink-0"
-        style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
-        data-testid="trend-head"
+        className={
+          breadth().total > 0
+            ? "grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px]"
+            : "grid min-h-0 flex-1 grid-cols-1"
+        }
       >
-        <Text size="xs" c="dimmed" className="flex-1 min-w-0">
-          Symbol
-        </Text>
-        <Text size="xs" c="dimmed" className="w-10 shrink-0 text-right">
-          MA
-        </Text>
-        <Text size="xs" c="dimmed" className="w-8 shrink-0 text-right">
-          Align
-        </Text>
-        <Text size="xs" c="dimmed" className="w-14 shrink-0 text-right">
-          1D
-        </Text>
-      </Box>
+        <Box className="flex min-h-0 min-w-0 flex-col">
+          <Box
+            className="w-full flex-shrink-0"
+            style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
+            data-testid="trend-head"
+          >
+            <Box className="flex w-full min-w-0 items-center gap-2 px-2 h-8">
+              <Text size="xs" c="dimmed" className="flex-1 min-w-0">
+                Symbol
+              </Text>
+              <Box className="flex w-[120px] shrink-0 items-center" aria-hidden="true">
+                <For each={MA_PERIODS}>
+                  {(period) => (
+                    <Text size="xs" c="dimmed" span className="w-10 text-center font-mono">
+                      {period}
+                    </Text>
+                  )}
+                </For>
+              </Box>
+              <Text size="xs" c="dimmed" className="w-[76px] shrink-0 text-center">
+                Align
+              </Text>
+              <Text size="xs" c="dimmed" className="w-16 shrink-0 text-right">
+                1D
+              </Text>
+            </Box>
+          </Box>
 
       <Show
         when={aligned().length > 0}
@@ -253,7 +284,40 @@ export function TrendAlignmentView(props: VisRenderProps) {
             className="w-full flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-auto"
             data-testid="trend-scroll"
           >
-            <For each={shown()}>
+            <For each={groups()}>
+              {(group) => (
+                <Box>
+                  <Box
+                    className="sticky top-0 z-10 flex items-center gap-2 px-2 py-1.5"
+                    style={{
+                      "border-bottom": `1px solid ${VIZ_GRID}`,
+                      "background-color": VIZ_PANEL,
+                    }}
+                    data-testid={`trend-group-${group.count}`}
+                  >
+                    <Text
+                      size="xs"
+                      span
+                      className="font-mono font-semibold"
+                      style={{ color: group.count >= 2 ? VIZ_UP : VIZ_DOWN }}
+                    >
+                      {group.count}/3
+                    </Text>
+                    <Text size="xs" c="dimmed" span>
+                      {group.count === 3
+                        ? "full alignment"
+                        : group.count === 2
+                          ? "majority above"
+                          : group.count === 1
+                            ? "mostly below"
+                            : "none above"}
+                    </Text>
+                    <Box className="flex-1" />
+                    <Text size="xs" c="dimmed" span className="font-mono tabular-nums">
+                      {group.total}
+                    </Text>
+                  </Box>
+                  <For each={group.rows}>
               {(item) => (
                 <Box
                   component="button"
@@ -264,6 +328,12 @@ export function TrendAlignmentView(props: VisRenderProps) {
                   style={{ "border-bottom": `1px solid ${VIZ_GRID}`, color: VIZ_TEXT, cursor: "pointer" }}
                   onClick={() => props.onSymbolClick?.(item.symbol)}
                 >
+                  <SymbolAvatar
+                    symbol={item.symbol}
+                    name={displaySymbol(item.symbol)}
+                    logo={symbolLogoUrl(displaySymbol(item.symbol))}
+                    size={18}
+                  />
                   <Text
                     size="xs"
                     span
@@ -273,49 +343,227 @@ export function TrendAlignmentView(props: VisRenderProps) {
                   >
                     {displaySymbol(item.symbol)}
                   </Text>
-                  <Box className="flex shrink-0 justify-end gap-1 w-10">
+                  <Box className="flex shrink-0 w-[120px]">
                     <For each={MA_PERIODS}>
                       {(period, index) => {
                         const state = () => item.states[index()];
                         return (
-                          <Box
-                            component="span"
-                            role="img"
-                            data-testid="trend-dot"
-                            data-ma={period}
-                            data-state={state()}
-                            aria-label={`${period}-day ${stateLabel(state())}`}
-                            title={`${period}-day ${stateLabel(state())}`}
-                            className="size-2 rounded-full shrink-0"
-                            style={{ "background-color": trendDotColor(state()) }}
-                          />
+                          <Box className="flex w-10 justify-center">
+                            <Box
+                              component="span"
+                              role="img"
+                              data-testid="trend-dot"
+                              data-ma={period}
+                              data-state={state()}
+                              aria-label={`${period}-day ${stateLabel(state())}`}
+                              title={`${period}-day ${stateLabel(state())}`}
+                              className="flex h-6 w-8 shrink-0 items-center justify-center rounded-md"
+                              style={{
+                                "background-color": trendDotColor(state()),
+                                opacity: state() === "null" ? 0.35 : 1,
+                                color: VIZ_BG,
+                              }}
+                            >
+                              <span className="text-xs font-bold leading-none">
+                                {state() === "above" ? "+" : state() === "below" ? "−" : "·"}
+                              </span>
+                            </Box>
+                          </Box>
                         );
                       }}
                     </For>
                   </Box>
-                  <Text
-                    size="xs"
-                    span
-                    className="w-8 shrink-0 text-right font-mono tabular-nums"
-                    data-testid="trend-count"
-                  >
-                    {item.label}
-                  </Text>
-                  <Text
-                    size="xs"
-                    span
-                    className="w-14 shrink-0 text-right font-mono tabular-nums"
-                    data-testid="trend-change"
-                    style={{ color: changeColor(item.change) }}
-                  >
-                    {formatSignedPct(item.change)}
-                  </Text>
+                  <Box className="flex w-[76px] shrink-0 items-center justify-end gap-2">
+                    <Box className="flex items-center gap-[3px]" aria-hidden="true">
+                      <For each={MA_PERIODS}>
+                        {(_, segIndex) => (
+                          <Box
+                            className="h-1.5 w-2.5 rounded-[2px]"
+                            style={{
+                              "background-color": segIndex() < item.count ? VIZ_UP : VIZ_GRID,
+                            }}
+                          />
+                        )}
+                      </For>
+                    </Box>
+                    <Text
+                      size="xs"
+                      span
+                      className="w-8 shrink-0 text-right font-mono tabular-nums"
+                      data-testid="trend-count"
+                    >
+                      {item.label}
+                    </Text>
+                  </Box>
+                  <Box className="flex w-16 shrink-0 justify-end">
+                    <Text
+                      size="xs"
+                      span
+                      data-testid="trend-change"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-right font-mono tabular-nums"
+                      style={{
+                        color: changeColor(item.change),
+                        "background-color":
+                          item.change === null || item.change === 0
+                            ? "transparent"
+                            : item.change > 0
+                              ? `${VIZ_UP}1f`
+                              : `${VIZ_DOWN}1f`,
+                      }}
+                    >
+                      {formatSignedPct(item.change)}
+                    </Text>
+                  </Box>
+                </Box>
+              )}
+                  </For>
                 </Box>
               )}
             </For>
           </Box>
         </Show>
       </Show>
+
+          <ToolbarRow
+            gap={8}
+            className="px-2 h-8 flex-shrink-0"
+            style={{ "border-top": `1px solid ${VIZ_GRID}` }}
+            data-testid="trend-footer"
+          >
+            <Text
+              size="xs"
+              c="dimmed"
+              className="min-w-0 truncate"
+              title={countTitle()}
+              data-testid="trend-showing"
+            >
+              showing {shown().length} of {aligned().length}
+            </Text>
+            <Box className="flex-1 min-w-0" />
+            <Show when={hasMore()}>
+              <button
+                type="button"
+                data-testid="trend-load-more"
+                className="h-6 shrink-0 whitespace-nowrap rounded border border-fin-border px-2 text-ui-micro font-semibold text-fin-text hover:text-fin-primary"
+                onClick={() => setLimit((value) => Math.min(value + TREND_ROW_LIMIT, TREND_ROW_MAX))}
+              >
+                Load more
+              </button>
+            </Show>
+          </ToolbarRow>
+        </Box>
+
+        <Show when={breadth().total > 0}>
+          <Box
+            className="max-h-72 min-h-0 overflow-y-auto border-t px-3 py-3 lg:max-h-none lg:border-l lg:border-t-0"
+            style={{ "border-color": VIZ_GRID }}
+            data-testid="trend-rail"
+          >
+            <Text size="xs" c="dimmed" span className="font-semibold tracking-wide">
+              ALIGNMENT BREADTH
+            </Text>
+            <Box className="mt-2 flex flex-col gap-1.5">
+              <For each={[3, 2, 1, 0]}>
+                {(count) => (
+                  <Box className="flex items-center gap-2">
+                    <Text
+                      size="xs"
+                      span
+                      className="w-8 shrink-0 font-mono font-semibold"
+                      style={{ color: tierColor(count) }}
+                    >
+                      {count}/3
+                    </Text>
+                    <Box
+                      className="h-2 min-w-0 flex-1 overflow-hidden rounded-full"
+                      style={{ "background-color": VIZ_GRID }}
+                      role="img"
+                      aria-label={`${count}/3: ${breadth().byCount[count] ?? 0} stocks`}
+                    >
+                      <Box
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${breadth().total ? (((breadth().byCount[count] ?? 0) / breadth().total) * 100).toFixed(1) : 0}%`,
+                          "background-color": tierColor(count),
+                          opacity: tierOpacity(count),
+                        }}
+                      />
+                    </Box>
+                    <Text size="xs" c="dimmed" span className="w-16 shrink-0 text-right font-mono tabular-nums">
+                      {breadth().byCount[count] ?? 0} ·{" "}
+                      {breadth().total
+                        ? Math.round(((breadth().byCount[count] ?? 0) / breadth().total) * 100)
+                        : 0}
+                      %
+                    </Text>
+                  </Box>
+                )}
+              </For>
+            </Box>
+
+            <Box className="my-3" style={{ "border-top": `1px solid ${VIZ_GRID}` }} />
+            <Text size="xs" c="dimmed" span className="font-semibold tracking-wide">
+              MA BREADTH — SHARE ABOVE
+            </Text>
+            <Box className="mt-2 flex flex-col gap-1.5">
+              <For each={MA_PERIODS}>
+                {(period, index) => (
+                  <Box className="flex items-center gap-2">
+                    <Text size="xs" span className="w-8 shrink-0 font-mono">
+                      {period}D
+                    </Text>
+                    <Box
+                      className="h-2 min-w-0 flex-1 overflow-hidden rounded-full"
+                      style={{ "background-color": VIZ_GRID }}
+                      role="img"
+                      aria-label={`${period}-day above: ${breadth().aboveMa[index()] ?? 0} stocks`}
+                    >
+                      <Box
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${breadth().total ? (((breadth().aboveMa[index()] ?? 0) / breadth().total) * 100).toFixed(1) : 0}%`,
+                          "background-color": VIZ_UP,
+                        }}
+                      />
+                    </Box>
+                    <Text size="xs" c="dimmed" span className="w-16 shrink-0 text-right font-mono tabular-nums">
+                      {breadth().total
+                        ? Math.round(((breadth().aboveMa[index()] ?? 0) / breadth().total) * 100)
+                        : 0}
+                      %
+                    </Text>
+                  </Box>
+                )}
+              </For>
+            </Box>
+
+            <Box className="my-3" style={{ "border-top": `1px solid ${VIZ_GRID}` }} />
+            <Text size="xs" c="dimmed" span className="font-semibold tracking-wide">
+              HOW TO READ
+            </Text>
+            <Box className="mt-2 flex flex-col gap-1.5">
+              <Box className="flex items-center gap-2">
+                <Box className="h-4 w-6 shrink-0 rounded" style={{ "background-color": VIZ_UP }} />
+                <Text size="xs" c="dimmed">close above MA</Text>
+              </Box>
+              <Box className="flex items-center gap-2">
+                <Box className="h-4 w-6 shrink-0 rounded" style={{ "background-color": VIZ_DOWN }} />
+                <Text size="xs" c="dimmed">close below MA</Text>
+              </Box>
+              <Box className="flex items-center gap-2">
+                <Box
+                  className="h-4 w-6 shrink-0 rounded"
+                  style={{ "background-color": VIZ_MUTED, opacity: 0.35 }}
+                />
+                <Text size="xs" c="dimmed">no data (n/a)</Text>
+              </Box>
+            </Box>
+            <Text size="xs" c="dimmed" className="mt-2 block leading-relaxed">
+              Cells left to right: 20D, 50D, 200D. Sorted by alignment, then 1D change.
+            </Text>
+          </Box>
+        </Show>
+      </Box>
 
       <Box
         className="flex flex-wrap items-center gap-2 px-2 min-h-8 py-1 flex-shrink-0"
@@ -345,6 +593,19 @@ export function TrendAlignmentView(props: VisRenderProps) {
             </Box>
           )}
         </For>
+        <Box className="flex items-center gap-1" aria-hidden="true">
+          <For each={MA_PERIODS}>
+            {(_, segIndex) => (
+              <Box
+                className="h-1.5 w-2.5 rounded-[2px]"
+                style={{ "background-color": segIndex() === 0 ? VIZ_UP : VIZ_GRID }}
+              />
+            )}
+          </For>
+          <Text size="xs" c="dimmed">
+            alignment
+          </Text>
+        </Box>
       </Box>
     </Box>
   );

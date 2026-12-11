@@ -40,7 +40,8 @@ function smartEscape(path: string): string {
 }
 
 /**
- * Creates a regex matching only localhost:8765 API routes.
+ * Creates a regex matching only localhost API routes on the dev/evidence
+ * ports (5173 dev, 8765 direct API, 5197 screener-vis evidence server).
  * Use instead of broad glob patterns that accidentally match Vite module imports.
  *
  * Supports: * (single segment), ** (any depth), and regex patterns like [a-f0-9-]+
@@ -48,5 +49,10 @@ function smartEscape(path: string): string {
 export function apiRoute(path: string): RegExp {
   const escaped = smartEscape(path);
   const withWildcards = convertWildcards(escaped);
-  return new RegExp(`(?:localhost|127\\.0\\.0\\.1):(?:5173|8765)/api/${withWildcards}`);
+  return new RegExp(`(?:localhost|127\\.0\\.0\\.1):(?:5173|8765|5197)/api/${withWildcards}`);
+}
+
+/** Shared Playwright fulfil payload for a 200 JSON response. */
+export function json(body: unknown) {
+  return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
 }

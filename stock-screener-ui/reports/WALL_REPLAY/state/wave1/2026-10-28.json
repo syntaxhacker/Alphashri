@@ -1,0 +1,69 @@
+{
+  "date": "2026-10-28",
+  "realized": -272.27,
+  "trades": [
+    {
+      "opt": "CE",
+      "strike": 22600.0,
+      "direction": "LONG",
+      "entry_time": "2026-10-28T11:47:36.812223+05:30",
+      "exit_time": "2026-10-28T11:52:40.814662+05:30",
+      "entry_premium": 190.8,
+      "exit_premium": 190.3,
+      "qty": 65,
+      "gross": -32.5,
+      "costs": 100.29,
+      "net": -132.79,
+      "reason": "STOP",
+      "entry_reason": "Rule 2 fade: put wall 22600 OI rising +275k, 1-min close above it (spot 22603.4), RSI 21.2 oversold, EMA cluster 22618 magnet"
+    },
+    {
+      "opt": "CE",
+      "strike": 22700.0,
+      "direction": "SHORT",
+      "entry_time": "2026-10-28T14:01:39.617922+05:30",
+      "exit_time": "2026-10-28T14:14:37.505838+05:30",
+      "entry_premium": 191.55,
+      "exit_premium": 192.15,
+      "qty": 65,
+      "gross": -39.0,
+      "costs": 100.48,
+      "net": -139.48,
+      "reason": "STOP",
+      "entry_reason": "Rule 2 fade: 22700 call wall OI rising +102k (writers defending), close below wall at 22699.0, failed breakout high 22771.8. Short CE. RSI 20.9 noted as bounce risk, not a veto."
+    }
+  ],
+  "position": null,
+  "last_at": "2026-10-28T15:00:36.559495+05:30",
+  "last_index": 221,
+  "notes": [
+    {
+      "at": "2026-10-28T12:44:36.929894+05:30",
+      "text": "NO TRADE: at 22700 call wall (7.4 pts below) with OI falling -238k = break setting up, but no 1-min close through yet. Rule 3 needs the close; RSI 75.6 is not a veto once it comes."
+    },
+    {
+      "at": "2026-10-28T13:24:40.610797+05:30",
+      "text": "NO TRADE: break already round-tripped (high 22771.8 -> 22689.4). Rule 2 short-CE fade is conflicted: call OI only +63k (weak rebuild), RSI 29.8 oversold bounce risk, max pain moved to 22700 ABOVE spot (pin pulls up), GEX flipped -12. Not a fade I can defend."
+    },
+    {
+      "at": "2026-10-28T14:16:37.658529+05:30",
+      "text": "NO TRADE: same 22700 wall, OI +104k holding, but spot pinned 22695-22700 for 30 min at max pain. Two stop-outs already from this exact fade. A wall that holds while price refuses to move away is a pin, not a fade - no third bite (no averaging into a losing idea)."
+    },
+    {
+      "at": "2026-10-28T14:20:40.865674+05:30",
+      "text": "NO TRADE: still pinned 22697.6 under 22700 (OI +262k). Third identical fade offer, still no breakout and no breakdown. Pass."
+    },
+    {
+      "at": "2026-10-28T14:25:43.147328+05:30",
+      "text": "NO TRADE: both walls bleeding (put -257k, call -197k) = broad unwind into close, no directional read. Neither a wall hold nor a wall break."
+    },
+    {
+      "at": "2026-10-28T14:29:37.632328+05:30",
+      "text": "NO TRADE: 22700 pin intact (OI +381k, max pain 22700, spot 22696.8). 30 min to cutoff and ~180 pts of time value on the ATM CE -> no theta edge in 30 min. Same fade that already stopped me twice."
+    },
+    {
+      "at": "2026-10-28T14:42:37.127123+05:30",
+      "text": "NO TRADE: pin decaying as expected - CE already fell 184.40->174.95 on theta/IV (15.14->14.54). The short-CE move I passed on at 14:29 was worth ~9.5 pts (~Rs 614). Chasing it now with 18 min left and 7 pts of realistic room vs 17 pts of pop risk is bad R:R."
+    }
+  ]
+}

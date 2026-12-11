@@ -5,7 +5,7 @@ import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { formatScore, patternAgeLabel } from "./patternFormat";
 
-/** Identity for a fullscreen pattern hit (mirrors the page's hitIdentity). */
+/** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
   return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
 }
@@ -44,8 +44,13 @@ export interface FullscreenPatternListProps {
 export function FullscreenPatternList(props: FullscreenPatternListProps) {
   const sorted = createMemo(() => sortHitsNewest(props.hits).slice(0, 1));
   return (
-    <Box data-testid="patterns-fullscreen-list" className="flex flex-col gap-1">
-      <Text size="xs" c="dimmed" fw={700} style={{ "text-transform": "uppercase" }}>
+    <Box data-testid="patterns-fullscreen-list" className="flex flex-col gap-2">
+      <Text
+        size="xs"
+        c="dimmed"
+        fw={700}
+        className="text-ui-micro uppercase tracking-[0.4px]"
+      >
         {`Patterns (${sorted().length})`}
       </Text>
       <Show
@@ -68,21 +73,35 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                 data-testid={`patterns-fullscreen-list-item-${i()}`}
                 data-selected={active() ? "true" : undefined}
                 aria-pressed={active()}
-                className={`block w-full cursor-pointer rounded-fin p-1 transition-colors hover:bg-fin-surface-alt ${
+                className={`flex w-full flex-col gap-2 rounded-fin px-2 py-2 text-left transition-colors hover:bg-fin-surface-alt ${
                   active() ? "bg-fin-surface-alt" : "bg-transparent"
                 }`}
               >
-                <ToolbarRow justify="space-between" gap={4}>
-                  <Text size="xs" fw={600} truncate style={{ flex: 1, "min-width": 0 }} lh={1.15}>
+                <ToolbarRow justify="space-between" gap={8}>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    truncate
+                    title={hit.pattern_name}
+                    className="min-w-0"
+                    style={{ flex: 1, "min-width": 0 }}
+                    lh={1.15}
+                  >
                     {hit.pattern_name}
                   </Text>
                   <StatusBadge status={hit.status} display={displayStatusForHit(hit)} />
                 </ToolbarRow>
-                <ToolbarRow justify="space-between" gap={4}>
-                  <Text size="xs" c="dimmed" truncate lh={1.15}>
+                <ToolbarRow justify="space-between" gap={8}>
+                  <Text size="xs" c="dimmed" truncate lh={1.15} className="text-ui-micro">
                     {patternAgeLabel(hit)}
                   </Text>
-                  <Text size="xs" c="dimmed" lh={1.15}>
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    lh={1.15}
+                    className="shrink-0 font-mono tabular-nums text-ui-micro"
+                    data-testid="patterns-fullscreen-list-confidence"
+                  >
                     {score() === "—" ? "—" : `${score()}%`}
                   </Text>
                 </ToolbarRow>

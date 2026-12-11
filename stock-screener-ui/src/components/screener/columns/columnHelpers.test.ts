@@ -12,7 +12,6 @@ import {
   tonePositive,
   pnlPctCell,
   signedPercentCell,
-  gapTone,
   gapCell,
   daysAgoCell,
   numCol,
@@ -118,9 +117,10 @@ describe("signedFixed", () => {
 });
 
 describe("tonePositive", () => {
-  it("strictly positive -> success else error", () => {
+  it("positive -> success, negative -> error, zero -> neutral default", () => {
     expect(tonePositive(1)).toBe("success");
-    expect(tonePositive(0)).toBe("error");
+    // An unsigned "0.0%" must not read as a loss: zero is neutral, not error.
+    expect(tonePositive(0)).toBe("default");
     expect(tonePositive(-1)).toBe("error");
   });
 });
@@ -136,27 +136,16 @@ describe("pnlPctCell", () => {
 describe("signedPercentCell", () => {
   it("formats signed percent with strictly-positive tone", () => {
     expect(signedPercentCell(1.5, 1)).toEqual({ value: "+1.5%", className: "success" });
-    expect(signedPercentCell(0, 1)).toEqual({ value: "0.0%", className: "error" });
+    expect(signedPercentCell(0, 1)).toEqual({ value: "0.0%", className: "default" });
     expect(signedPercentCell(-3.2, 1)).toEqual({ value: "-3.2%", className: "error" });
   });
 });
 
-describe("gapTone", () => {
-  it("below zero is success, above threshold is error, between is neutral", () => {
-    expect(gapTone(-5.76, 2)).toBe("success");
-    expect(gapTone(0, 2)).toBe("");
-    expect(gapTone(2, 2)).toBe("");
-    expect(gapTone(2.01, 2)).toBe("error");
-    expect(gapTone(0.5, 0.5)).toBe("");
-    expect(gapTone(0.51, 0.5)).toBe("error");
-  });
-});
-
 describe("gapCell", () => {
-  it("combines signed 2dp percent with the gap tone", () => {
-    expect(gapCell(-5.76, 2)).toEqual({ value: "-5.76%", className: "success" });
-    expect(gapCell(0.3, 2)).toEqual({ value: "+0.30%", className: "" });
-    expect(gapCell(3.5, 2)).toEqual({ value: "+3.50%", className: "error" });
+  it("keeps one neutral signed 2dp percent format", () => {
+    expect(gapCell(-5.76)).toEqual({ value: "-5.76%" });
+    expect(gapCell(0.3)).toEqual({ value: "+0.30%" });
+    expect(gapCell(3.5)).toEqual({ value: "+3.50%" });
   });
 });
 

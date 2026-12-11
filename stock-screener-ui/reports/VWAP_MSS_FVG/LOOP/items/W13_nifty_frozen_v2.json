@@ -1,0 +1,52 @@
+[
+  {
+    "id": "W13",
+    "topic": "nifty_frozen_v2",
+    "variant": "frozen_v2",
+    "gate_result": "INSUFFICIENT",
+    "numbers": {
+      "sessions": 308,
+      "cut_date": "2026-05-15",
+      "train_n": 75,
+      "train_mean_R": -0.065915,
+      "holdout_n": 24,
+      "holdout_mean_R": 0.040434,
+      "holdout_ci_low": -0.376893,
+      "placebo_p": 0.374863,
+      "same_bar_target_share": 0.0,
+      "cost_sweep": {
+        "0.25": 0.061884,
+        "0.5": 0.040434,
+        "1.0": 0.150376
+      },
+      "delta_vs_unfiltered_R": 0.241048
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_frozen_v2.py",
+    "note": "W13 frozen_v2: one of two pre-registered results (('frozen_v2', 'unfiltered')) — both reported, none selected after seeing outcomes. W12's CORRECTED nifty_baseline.py is IMPORTED, not copied: its NIFTY50 1m parquet adapter, Asia/Kolkata clock (09:15-15:30, NO ENTRY AT/AFTER 15:15 IST), spread proxy, strict 1m FVG/5m MSS/next_open simulator, matched placebo and fill-honesty checks are all W12's. DATA-INTEGRITY CORRECTION: this wave SUPERSEDES its own earlier numbers from the broken split over all 2273 raw sessions (cut 2023-12-27, train_n=0, unfiltered holdout n=240 mean_R=-0.035168, frozen-v2 holdout n=99 mean_R=-0.040134); those figures are WITHDRAWN and must not be cited. VALID SESSION RULE (W12, exact): a session needs at least 60 in-session 09:15-15:29 IST bars AND volume>0 on at least 50% of them; 308 of 2273 raw sessions survive (2025-07-01->2026-09-25). The 70/30 split is recomputed from VALID session dates only: cut 2026-05-15, 215 train sessions and 93 holdout sessions; the module asserts 308 sessions / 2026-05-15 / 215-93 against W12's artifact and fails loudly on drift. The unfiltered comparator is W12 run_baseline verbatim. The frozen v2 rule (short only; fvg_atr >= 0.6009911963204518; cost_risk <= 0.10009547066807306; close < VWAP at the fill bar) is READ from v2.json, never re-derived or tuned, and is applied at decision time — a rejected entry frees the slot for a later MSS. DISCLOSURE: train n=75 mean_R=-0.065915; holdout n=24 WR=54.166667% mean_R=0.040434; gap-stop share 0.0; decision-time skipped candidates 257 (zone below the spread/ATR floor, fill through the stop or a frozen-v2 rejection). LOUD COST DISCLOSURE: spread_pts = 0.5 index points is PRE-DECLARED, ASSUMED NOT OBSERVED (the parquet has no bid/ask); the pre-declared sweep (0.25, 0.5, 1.0) points IS the 0.5x/1x/2x cost gate: 0.25 pts mean_R=0.061884; 0.5 pts mean_R=0.040434; 1.0 pts mean_R=0.150376 (each leg re-runs the entry rule at that spread). LOUD VOLUME DISCLOSURE: index-level volume from the cached Upstox NIFTY50 parquet has UNVERIFIED provenance (likely aggregated turnover); W12's VWAP consumes it, so the VWAP filter is a proxy, not an observed traded VWAP. This is a weaker second context: positive numbers here do not confirm the original NQ hypothesis. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.0 disclosed (never taken); gap-stop share 0.0. The same-bar figure here is the W04 definition (an actual target EXIT on the fill bar); W12's wider 'target would have been touched' share on these fills is 0.030303 and is never taken either. Bootstrap 5000 resamples and matched placebo 10000 seeded permutations with seed 20261129; 95% mean-R CI [-0.376893, 0.457494]; one-sided p=0.374863. delta_vs_unfiltered_R = filtered holdout mean minus unfiltered holdout mean (-0.200613). Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) ≥30 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5×/1×/2× spread. Variants failing any are recorded as negative/insufficient — never promoted. Verdict fail-closed: n<30 => INSUFFICIENT; otherwise PASS only with CI lower > 0, p < 0.05, same-bar share <= 0.05 and a positive 1.0-point (2x) mean. Gate (d): this run is itself the second-context test, but the baseline was already NEGATIVE on the primary NQ sample (W04), so no promotion follows from this wave. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_frozen_v2"
+  },
+  {
+    "id": "W13",
+    "topic": "nifty_frozen_v2",
+    "variant": "unfiltered",
+    "gate_result": "FAIL",
+    "numbers": {
+      "sessions": 308,
+      "cut_date": "2026-05-15",
+      "train_n": 164,
+      "train_mean_R": 0.036083,
+      "holdout_n": 77,
+      "holdout_mean_R": -0.200613,
+      "holdout_ci_low": -0.411593,
+      "placebo_p": 0.812019,
+      "same_bar_target_share": 0.0,
+      "cost_sweep": {
+        "0.25": -0.171735,
+        "0.5": -0.200613,
+        "1.0": -0.25837
+      },
+      "delta_vs_unfiltered_R": -0.200613
+    },
+    "artifact": "scripts/research/vwap_mss_fvg/variants/nifty_frozen_v2.py",
+    "note": "W13 unfiltered: one of two pre-registered results (('frozen_v2', 'unfiltered')) — both reported, none selected after seeing outcomes. W12's CORRECTED nifty_baseline.py is IMPORTED, not copied: its NIFTY50 1m parquet adapter, Asia/Kolkata clock (09:15-15:30, NO ENTRY AT/AFTER 15:15 IST), spread proxy, strict 1m FVG/5m MSS/next_open simulator, matched placebo and fill-honesty checks are all W12's. DATA-INTEGRITY CORRECTION: this wave SUPERSEDES its own earlier numbers from the broken split over all 2273 raw sessions (cut 2023-12-27, train_n=0, unfiltered holdout n=240 mean_R=-0.035168, frozen-v2 holdout n=99 mean_R=-0.040134); those figures are WITHDRAWN and must not be cited. VALID SESSION RULE (W12, exact): a session needs at least 60 in-session 09:15-15:29 IST bars AND volume>0 on at least 50% of them; 308 of 2273 raw sessions survive (2025-07-01->2026-09-25). The 70/30 split is recomputed from VALID session dates only: cut 2026-05-15, 215 train sessions and 93 holdout sessions; the module asserts 308 sessions / 2026-05-15 / 215-93 against W12's artifact and fails loudly on drift. The unfiltered comparator is W12 run_baseline verbatim. The frozen v2 rule (short only; fvg_atr >= 0.6009911963204518; cost_risk <= 0.10009547066807306; close < VWAP at the fill bar) is READ from v2.json, never re-derived or tuned, and is applied at decision time — a rejected entry frees the slot for a later MSS. DISCLOSURE: train n=164 mean_R=0.036083; holdout n=77 WR=42.857143% mean_R=-0.200613; gap-stop share 0.004149; decision-time skipped candidates 136 (zone below the spread/ATR floor, fill through the stop or a frozen-v2 rejection). LOUD COST DISCLOSURE: spread_pts = 0.5 index points is PRE-DECLARED, ASSUMED NOT OBSERVED (the parquet has no bid/ask); the pre-declared sweep (0.25, 0.5, 1.0) points IS the 0.5x/1x/2x cost gate: 0.25 pts mean_R=-0.171735; 0.5 pts mean_R=-0.200613; 1.0 pts mean_R=-0.25837 (each leg re-runs the entry rule at that spread). LOUD VOLUME DISCLOSURE: index-level volume from the cached Upstox NIFTY50 parquet has UNVERIFIED provenance (likely aggregated turnover); W12's VWAP consumes it, so the VWAP filter is a proxy, not an observed traded VWAP. This is a weaker second context: positive numbers here do not confirm the original NQ hypothesis. Fill honesty: {'no_entry_bar_profit_exit': True, 'gap_stop_fills_at_open': True, 'same_bar_target_disclosed': True}; same-bar target share 0.0 disclosed (never taken); gap-stop share 0.004149. The same-bar figure here is the W04 definition (an actual target EXIT on the fill bar); W12's wider 'target would have been touched' share on these fills is 0.099585 and is never taken either. Bootstrap 5000 resamples and matched placebo 10000 seeded permutations with seed 20261129; 95% mean-R CI [-0.411593, 0.011944]; one-sided p=0.812019. delta_vs_unfiltered_R = filtered holdout mean minus unfiltered holdout mean (0.0). Gate from STATE.md verbatim: > a variant is \"validated\" only if (a) ≥30 filtered trades on a TRUE holdout never used for derivation, (b) bootstrap 95% CI lower bound > 0 R, (c) matched-placebo permutation p < 0.05, (d) survives a second instrument/context, (e) fill honesty: no profit exit on entry-fill bar, gap-through stops fill at open, same-bar target share disclosed, (f) honest cost sweep at 0.5×/1×/2× spread. Variants failing any are recorded as negative/insufficient — never promoted. Verdict fail-closed: n<30 => INSUFFICIENT; otherwise PASS only with CI lower > 0, p < 0.05, same-bar share <= 0.05 and a positive 1.0-point (2x) mean. Gate (d): this run is itself the second-context test, but the baseline was already NEGATIVE on the primary NQ sample (W04), so no promotion follows from this wave. Reproduce: .venv/bin/python -m scripts.research.vwap_mss_fvg.variants.nifty_frozen_v2"
+  }
+]

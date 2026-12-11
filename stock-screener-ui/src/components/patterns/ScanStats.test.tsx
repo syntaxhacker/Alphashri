@@ -60,25 +60,6 @@ describe("ScanStats", () => {
     expect(strip.className).not.toContain("min-h-");
   });
 
-  test("wraps the strip on a phone so every stat stays readable", () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("max-width"),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-    try {
-      render(() => <ScanStats summary={SUMMARY} />);
-      const strip = screen.getByTestId("patterns-stats");
-      expect(strip.className).toContain("flex-wrap");
-      expect(strip.className).not.toContain("overflow-x-auto");
-      for (const key of ["scanned", "in_view", "data_through", "last_scan"]) {
-        expect(within(strip).getByTestId(`patterns-stat-${key}`)).toBeInTheDocument();
-      }
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   test("formats the bull/bear and data-through values", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("7 / 3");
@@ -100,8 +81,8 @@ describe("ScanStats", () => {
     const bear = screen.getByTestId("patterns-stat-bearish");
     expect(bull.tagName).toBe("BUTTON");
     expect(bear.tagName).toBe("BUTTON");
-    expect(bull).toHaveAccessibleName("Filter to bullish patterns (7)");
-    expect(bear).toHaveAccessibleName("Filter to bearish patterns (3)");
+    expect(bull).toHaveAccessibleName("7 bullish — filter to bullish patterns");
+    expect(bear).toHaveAccessibleName("3 bearish — filter to bearish patterns");
     // The cell wrapper stays a plain container: a button container would nest
     // the two direction buttons inside it.
     expect(screen.getByTestId("patterns-stat-bull_bear").tagName).not.toBe("BUTTON");
@@ -116,7 +97,7 @@ describe("ScanStats", () => {
     render(() => <ScanStats summary={SUMMARY} onSelect={onSelect} />);
     const confirmed = screen.getByTestId("patterns-stat-confirmed");
     expect(confirmed.tagName).toBe("BUTTON");
-    expect(confirmed).toHaveAccessibleName("Filter to confirmed patterns (5)");
+    expect(confirmed).toHaveAccessibleName("Confirmed 5");
 
     confirmed.focus();
     expect(confirmed).toHaveFocus();

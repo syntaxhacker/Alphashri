@@ -38,7 +38,6 @@ import { WatchlistScan2 } from "./WatchlistScan";
 import { SelectedPositionBar } from "./SelectedPositionBar";
 import { OptionPayoffCard } from "./OptionPayoffChart";
 import { isOptionTrade } from "./optionTradeUtils";
-import type { Portfolio } from "./PaperPortfolioCard";
 type PaperTradingSnapshot = ReturnType<typeof getPaperTradingState>;
 
 function useLoadInitialData(setBotSummaries: (summaries: BotSummary[]) => void) {
@@ -192,7 +191,7 @@ function LiveView(props: { state: PaperTradingSnapshot; activeBotId: string | nu
       <div class="paper-live-left-panel flex min-h-0 min-w-0 flex-none flex-col gap-2 md:[flex:0_0_42%]" data-testid="paper-left-panel" id="left-panel">
         <Card className="paper-portfolio-card-wrap" id="paper-portfolio-card-wrap">
           <div class="paper-portfolio-card-content p-1 flex-1 min-h-0 flex flex-col">
-            <PaperPortfolioCard portfolio={props.state.portfolio as Portfolio | null} />
+            <PaperPortfolioCard portfolio={props.state.portfolio} />
           </div>
         </Card>
         <Card className="paper-positions-card-wrap min-h-40 flex flex-none flex-col md:min-h-0 md:flex-1" id="paper-positions-card-wrap">

@@ -7,11 +7,14 @@ import { ScrollSidewaysCue } from "./ScrollSidewaysCue";
 // Descendant selectors from this wrapper reach the first header/body cell
 // through it, so the identifier column stays put while the numeric block
 // scrolls. The `!` suffix is required: the table sets an inline
-// `background-color: inherit`.
+// `background-color: inherit` — and, on the sticky header, an inline
+// `z-index: 1`. The header corner's `z-[3]` therefore needs `!` too,
+// or the inline z wins over the class and body cells (z-[2]) paint
+// over the SYMBOL header.
 const STICKY_FIRST_COLUMN = [
   "[&_th:first-of-type]:sticky",
   "[&_th:first-of-type]:left-0",
-  "[&_th:first-of-type]:z-[3]",
+  "[&_th:first-of-type]:z-[3]!",
   "[&_th:first-of-type]:[background:var(--color-fin-surface-alt)]!",
   "[&_th:first-of-type]:[box-shadow:1px_0_0_0_var(--color-fin-border)]!",
   "[&_td:first-of-type]:sticky",

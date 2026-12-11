@@ -3,6 +3,8 @@ import { Select, NumberInput, Checkbox, Button, Text, Box, typeSize } from "@/ui
 import { Menu } from "../paper-trading/localOverlays";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
+import { DEFAULT_DAYS } from "../../state/backtest";
+import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
 import { ParamInput } from "./ParamInput";
 import { SymbolChips } from "./SymbolChips";
 interface BacktestConfigProps {
@@ -45,7 +47,6 @@ function Field(props: { label?: string; span?: boolean; children?: JSX.Element }
 }
 
 export function BacktestConfig(props: BacktestConfigProps) {
-  const strategy = createMemo(() => props.strategies.find((s) => s.id === props.selectedStrategy));
   const selectedVariationData = createMemo(() => props.variations.find((v) => v.id === props.selectedVariation));
 
   createEffect(() => {
@@ -116,7 +117,27 @@ export function BacktestConfig(props: BacktestConfigProps) {
     props.onRunAndSave();
   };
 
-  const hasParams = () => Boolean(strategy() && strategy()!.params.length > 0);
+  // Param widgets render from the generated backend schema for the selected
+  // strategy (not the runtime fetchStrategies payload, which still drives
+  // the strategy list above); a strategy absent from the schema — or with
+  // an empty schema entry (week42) — renders no inputs.
+  // The backend also overwrites params.include_costs unconditionally from
+  // the top-level include_costs request field, so a per-param control
+  // (ema_cross declares include_costs in get_params) would be a second,
+  // misleading control. The top-level checkbox below is the sole control.
+  const visibleParams = createMemo(() =>
+    (BACKEND_STRATEGY_PARAM_SCHEMA[props.selectedStrategy] ?? []).filter(
+      (param) => param.key !== "include_costs",
+    ),
+  );
+
+  const hasParams = () => visibleParams().length > 0;
+
+  // Distinguish "nothing selected yet" from "selected, but this strategy
+  // declares no params" (empty schema, e.g. week42) in the fallback below.
+  const emptyParamsText = createMemo(() =>
+    props.selectedStrategy ? "No parameters for this strategy" : "Select a strategy to configure parameters",
+  );
 
   return (
     <Box
@@ -154,11 +175,11 @@ export function BacktestConfig(props: BacktestConfigProps) {
         when={hasParams()}
         fallback={
           <Text size="xs" c="dimmed" style={{ "grid-column": "1 / -1" }}>
-            Select a strategy to configure parameters
+            {emptyParamsText()}
           </Text>
         }
       >
-        <For each={strategy()!.params}>{(param) => (
+        <For each={visibleParams()}>{(param) => (
           <Field label={param.label}>
             <ParamInput
               param={param}
@@ -173,7 +194,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
         <NumberInput
           data-testid="days-input"
           value={props.days}
-          onChange={(v) => props.onDaysChange(Number(v) || 30)}
+          onChange={(v) => props.onDaysChange(Number(v) || DEFAULT_DAYS)}
           min={30}
           max={365}
           step={30}
@@ -217,6 +238,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
               size="sm"
               disabled={props.isRunning || props.selectedSymbols.length === 0}
               style={{ padding: 0, width: "28px" }}
+              aria-label="Open run options menu"
               data-testid="run-menu-btn"
               className="flex items-center justify-center"
             >

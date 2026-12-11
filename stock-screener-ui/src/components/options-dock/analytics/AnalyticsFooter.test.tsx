@@ -14,26 +14,53 @@ const metrics = [
 
 afterEach(cleanup);
 
-function footer() {
+function footer(list: typeof metrics = metrics) {
   render(() => (
     <UIProvider>
-      <AnalyticsFooter metrics={metrics} testId="test-footer" />
+      <AnalyticsFooter metrics={list} testId="test-footer" />
     </UIProvider>
   ));
   return screen.getByTestId("test-footer");
 }
 
 describe("AnalyticsFooter", () => {
-  test("wraps four metrics into two phone columns but stays one 24px row from sm up", () => {
+  test("wraps four metrics into two phone columns but stays one row from sm up", () => {
     const root = footer();
     expect(root.className).toContain("flex-wrap");
     expect(root.className.split(" ")).not.toContain("h-[24px]");
-    expect(root.className).toContain("sm:h-[24px]");
+    // Min-height, not fixed: cell content (~28px) must never clip inside a
+    // 24px box against an overflow-hidden ancestor.
+    expect(root.className).toContain("sm:min-h-[24px]");
+    expect(root.className.split(" ")).not.toContain("sm:h-[24px]");
+    // 6px clearance below the glyphs inside the panel: the band used to sit
+    // flush at the panel bottom edge and read as sliced (M1 round 2).
+    expect(root.className).toContain("pb-1.5");
     expect(root.children).toHaveLength(4);
     for (const child of Array.from(root.children)) {
       expect(child.className).toContain("w-1/2");
       expect(child.className).toContain("sm:flex-1");
     }
+  });
+
+  test("spans the last cell full-width on phones for odd metric counts", () => {
+    const root = footer(metrics.slice(0, 3));
+    expect(root.children).toHaveLength(3);
+    expect(root.children[0].className).toContain("w-1/2");
+    expect(root.children[1].className).toContain("w-1/2");
+    // A stranded half-width orphan reads as a broken strip; the odd cell
+    // takes the full row instead and keeps flex-1 from sm up.
+    expect(root.children[2].className).toContain("w-full");
+    expect(root.children[2].className).not.toContain("w-1/2");
+    expect(root.children[2].className).toContain("sm:flex-1");
+  });
+
+  test("renders no strip at all when there are no metrics", () => {
+    render(() => (
+      <UIProvider>
+        <AnalyticsFooter metrics={[]} testId="test-footer" />
+      </UIProvider>
+    ));
+    expect(screen.queryByTestId("test-footer")).not.toBeInTheDocument();
   });
 
   test("does not mask clipped labels with overflow-hidden", () => {

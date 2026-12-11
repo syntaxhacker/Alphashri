@@ -24,6 +24,8 @@ from market_feed import (
 from market_feed.adapters.upstox import UpstoxAdapter
 from market_feed.contract import as_of_ist
 
+pytestmark = pytest.mark.unit
+
 
 def _frame() -> pd.DataFrame:
     return pd.DataFrame(

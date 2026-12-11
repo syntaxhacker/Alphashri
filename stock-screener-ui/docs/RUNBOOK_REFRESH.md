@@ -39,9 +39,10 @@ Schedules (UTC → IST):
 
 | Job | Cron | IST | Purpose |
 |---|---|---|---|
-| LevelBooks | `0 11 * * 1-5` | 16:30 | Primary; EOD candles usually ready after the 16:15 cutoff |
-| LevelBooks catch-up | `30 13 * * 1-5` | 19:00 | Covers a delayed primary |
-| LevelBooks final catch-up | `30 15 * * 1-5` | 21:00 | Covers a delayed/dropped run |
+| LevelBooks | `37 16 * * 1-5` (`Asia/Kolkata`) | 16:37 | Primary; after the 16:15 cutoff (+15:45 tape-settle buffer for the splice) |
+| LevelBooks catch-up | `7 19 * * 1-5` (`Asia/Kolkata`) | 19:07 | Covers a delayed primary |
+| LevelBooks final catch-up | `17 21 * * 1-5` (`Asia/Kolkata`) | 21:17 | Covers a delayed/dropped run |
+| LevelBooks watchdog | `17 7`, `47 8`, `7,37 16-21 * * 1-5` (`Asia/Kolkata`) | 07:17, 08:47, 16:07-21:37 every ~30 min | Dispatches LevelBooks when the session asset is missing/unstamped (see §1A) |
 | Agri morning | `30 2 * * *` | 08:00 | Collect yesterday's published data |
 | Agri evening | `30 14 * * *` | 20:00 | Catch late publication |
 
@@ -49,11 +50,71 @@ LevelBooks compute compares the payload `as_of` with the requested session
 before upload. If today's daily candle is not final yet, the attempt skips
 without publishing and the later catch-ups retry. The expected session is
 derived from the trading calendar's last completed session, not the wall-clock
-date, so a post-midnight or holiday catch-up is not skipped.
+date, so a post-midnight or holiday catch-up is not skipped. When the official
+daily bar for the just-closed session has not landed yet (EOD ingest can lag
+overnight), the evening fetch synthesizes that session from the 1-minute tape
+instead — tagged `session_source=intraday_agg` in the payload/summary/manifest
+— and the next morning's run replaces the same-session asset with the official
+daily version.
 
-GitHub caveats: schedules run only on `main`, are UTC, can be delayed under
-load, and public-repo schedules disable after 60 days without repository
-activity. Keep assets under ~10 MB/day compressed.
+GitHub caveats: schedules run only on `main` (latest commit there), are
+best-effort — delayed for hours or dropped under load, especially at the
+top of the hour — and public-repo schedules disable after 60 days without
+repository activity. Crons below carry an explicit `Asia/Kolkata` timezone.
+Keep assets under ~10 MB/day compressed.
+
+---
+
+## 1A. Schedule watchdog (scheduler-independent trigger)
+
+GitHub's scheduler can silently drop every slot for a workflow. On 2026-12-04
+`refresh-levels.yml` stopped receiving scheduled runs while the workflow stayed
+enabled, nothing was queued or stuck on concurrency, and other scheduled
+workflows in the repo still fired (hours late). Waiting on the scheduler is
+therefore not a recovery plan.
+
+`.github/workflows/refresh-levels-watchdog.yml` is the redundant trigger:
+
+- Runs on weekdays at 07:17 and 08:47 IST (morning reconciliation), every
+  ~30 minutes 16:07-21:37 IST (evening coverage), and via
+  `workflow_dispatch`. All crons carry `timezone: 'Asia/Kolkata'` and avoid
+  the top-of-hour peak.
+- Each landing slot resolves the expected session (today once the 15:30
+  close has passed, otherwise the previous weekday; holidays are not
+  modelled — an unnecessary dispatch is a safe no-op) and downloads that
+  session's manifest from the `data-YYYY-MM` release. It dispatches
+  `refresh-levels.yml` on `main` only when the manifest is missing, carries
+  no `session` stamp, or its `session` differs from the expected session —
+  and never while a refresh run is already queued/in progress. It never
+  trusts run conclusions: a skipped "success" (asset already present)
+  previously satisfied the check while the session's data was wrong.
+- Dispatch is immediate (not scheduler-bound) and refresh-levels is
+  idempotent per session, so redundant dispatches are cheap.
+
+Timing rationale: Upstox serves the **current** trading day from the
+Intraday (minute) Candle API; the Historical daily candle only appears after
+their EOD ingest, which can land overnight (our 2026-12-07 fetch for Dec-7
+data succeeded around 03:00 IST on Dec 8). Evening runs therefore splice the
+just-closed session from the minute tape when the official bar is still
+missing (see §1), and the watchdog's morning slots re-dispatch until the
+official-daily version of that session is published. Success of a run is
+never the criterion — the stamped session asset is.
+
+Disable it with the repository variable `REFRESH_LEVELS_WATCHDOG_ENABLED`
+(unset = enabled). Any of `0`, `false`, `no`, `off` disables it:
+
+```bash
+gh variable set REFRESH_LEVELS_WATCHDOG_ENABLED --body 0   # disable
+gh variable delete REFRESH_LEVELS_WATCHDOG_ENABLED         # re-enable
+```
+
+Check it:
+
+```bash
+gh run list --workflow=refresh-levels-watchdog.yml --limit 5
+gh run view <run-id> --log | grep 'Watchdog decision'
+gh run list --workflow=refresh-levels.yml --limit 5
+```
 
 ---
 

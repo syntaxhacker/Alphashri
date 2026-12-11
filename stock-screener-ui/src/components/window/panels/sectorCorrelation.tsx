@@ -1,4 +1,4 @@
-import { createMemo, onMount, Show, type Accessor } from "solid-js";
+import { createEffect, createMemo, onMount, Show, type Accessor } from "solid-js";
 import { Box, Loader, Select, Text, ToolbarRow, useColorScheme } from "@/ui";
 import { useStoreSubscription } from "@/hooks/useStoreSubscription";
 import type { SectorCorrelationResponse } from "@/types/sector";
@@ -17,7 +17,9 @@ import {
   CorrelationHeatmap,
   SectorBetaChart,
 } from "../../sector/SectorCorrelationCharts";
+import { homeMarketDescriptor } from "@/config/homeMarket";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
+import { sectorMarketFromContext } from "./sectorPanelStore";
 
 /** The market union comes from the store binding, so it cannot drift from the API client. */
 type CorrelationMarket = typeof storeMarket;
@@ -48,7 +50,7 @@ type CorrelationSnapshot = {
   error: string | null;
 };
 
-function SectorCorrelationPanel() {
+function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
   const version = useStoreSubscription(subscribe);
   const state = createMemo<CorrelationSnapshot>(() => {
     version();
@@ -75,6 +77,17 @@ function SectorCorrelationPanel() {
     !showLoading() &&
     !showError() &&
     (!state().data || state().data!.sector_names.length === 0);
+
+  // Host ctx market wins over the panel's own selector. Registered before
+  // onMount so the switch (and its fetch, which flips isLoading synchronously)
+  // lands first; onMount then sees the in-flight load and does not refetch.
+  createEffect(() => {
+    const ctxMarket = sectorMarketFromContext(props.ctx().market);
+    if (ctxMarket !== undefined && ctxMarket !== storeMarket) {
+      setMarket(ctxMarket);
+      void fetchCorrelationData();
+    }
+  });
 
   // fetchCorrelationData() flips the store's isLoading synchronously (before its
   // first await). Read the live bindings, not the memo: a sibling panel mounting
@@ -106,16 +119,18 @@ function SectorCorrelationPanel() {
         <Text size="xs" fw={700} className="whitespace-nowrap">
           SECTOR CORRELATION
         </Text>
-        <Select
-          size="xs"
-          h={24}
-          w={92}
-          data-testid="window-sector-correlation-market"
-          aria-label="Correlation market"
-          value={state().market}
-          onChange={onMarketChange}
-          data={CORRELATION_MARKETS.map((option) => ({ value: option.value, label: option.label }))}
-        />
+        <Show when={props.ctx().market === undefined}>
+          <Select
+            size="xs"
+            h={24}
+            w={92}
+            data-testid="window-sector-correlation-market"
+            aria-label="Correlation market"
+            value={state().market}
+            onChange={onMarketChange}
+            data={CORRELATION_MARKETS.map((option) => ({ value: option.value, label: option.label }))}
+          />
+        </Show>
         <Select
           size="xs"
           h={24}
@@ -219,7 +234,7 @@ function SectorCorrelationPanel() {
                 <Box className="flex min-h-0 min-w-0 flex-1">
                   <SectorBetaChart
                     sectors={sortedSectors()}
-                    benchmark={BENCHMARK_BY_MARKET[state().market]}
+                    benchmark={BENCHMARK_BY_MARKET[homeMarketDescriptor(state().market).apiMarket]}
                     isDark={isDark()}
                   />
                 </Box>
@@ -240,5 +255,5 @@ export const SECTOR_CORRELATION_PANEL: DockPanelSpec = {
   minWidth: 360,
   singleton: false,
   requires: [],
-  mount: (_ctx: Accessor<DockPanelContext>) => <SectorCorrelationPanel />,
+  mount: (ctx: Accessor<DockPanelContext>) => <SectorCorrelationPanel ctx={ctx} />,
 };

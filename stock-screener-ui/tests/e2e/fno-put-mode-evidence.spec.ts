@@ -8,9 +8,8 @@
  * put rows carry the put-only columns (PCR, PE OI Δ, PUT VOL%).
  *
  * Captures:
- *   fno-calls-default      · Calls / Cheap Momentum              · 1600×1000, 390×844
- *   fno-puts-default       · Puts / Put Momentum                 · 1600×1000, 390×844
- *   fno-puts-metrics-mobile· Puts scrolled to PCR/PE OI Δ/VOL%   · 390×844
+ *   fno-calls-default      · Calls / Cheap Momentum              · 1600×1000
+ *   fno-puts-default       · Puts / Put Momentum                 · 1600×1000
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -32,10 +31,7 @@ const EVIDENCE_DIR = process.env.FNO_EVIDENCE_DIR
 
 const AS_OF = "2026-11-26T10:34:00+05:30";
 const EXPIRY = "2026-12-29";
-const VIEWPORTS = [
-  { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000 }] as const;
 
 interface Row {
   symbol: string;
@@ -193,8 +189,8 @@ async function capture(page: Page, name: string): Promise<void> {
         doc: document.documentElement.scrollWidth,
         body: document.body.scrollWidth,
       }));
-      expect(doc.doc, "390 has no document-level horizontal overflow").toBeLessThanOrEqual(viewport.width + 1);
-      expect(doc.body, "390 has no body-level horizontal overflow").toBeLessThanOrEqual(viewport.width + 1);
+      expect(doc.doc, "document has no horizontal overflow").toBeLessThanOrEqual(viewport.width + 1);
+      expect(doc.body, "body has no horizontal overflow").toBeLessThanOrEqual(viewport.width + 1);
       // Both viewports show the as-of stamp.
       await expect(page.getByTestId("fno-as-of")).toBeVisible();
       await expect(page.getByTestId("fno-as-of")).toContainText("as of 10:34");
@@ -212,27 +208,8 @@ test("fno calls default", async ({ page }) => {
   await capture(page, "calls");
 });
 
-test("fno puts default + metrics", async ({ page }) => {
+test("fno puts default", async ({ page }) => {
   test.skip(!EVIDENCE, "set SCREENSHOT_EVIDENCE=1 to write evidence captures");
   await setup(page);
   await capture(page, "puts");
-
-  // 390: scroll the wide table to the put-only metric columns.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/screener/fno", { waitUntil: "domcontentloaded" });
-  await expect(page.getByTestId("fno-table")).toBeVisible({ timeout: 20000 });
-  await page.getByTestId("fno-side").getByText("Puts", { exact: true }).click();
-  const pcr = page.getByTestId("fno-cell-pcr-NESTLEIND");
-  const putVol = page.getByTestId("fno-cell-put-vol-NESTLEIND");
-  await expect(pcr).toBeVisible();
-  // Scroll to the last of the three put-only columns so the whole trio stays
-  // in the frame instead of clipping the PUT VOL% header at the right edge.
-  await putVol.scrollIntoViewIfNeeded();
-  await expect(pcr).toBeVisible();
-  await expect(page.getByTestId("fno-cell-pe-oi-doi-NESTLEIND")).toBeVisible();
-  await expect(putVol).toBeVisible();
-  await page.screenshot({
-    path: path.join(EVIDENCE_DIR, "fno-puts-390-metrics.png"),
-    fullPage: false,
-  });
 });

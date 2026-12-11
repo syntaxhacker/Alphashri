@@ -6,8 +6,8 @@
  *
  * Registration list is the inventory of features actually used by option
  * builders repo-wide (series `type:` literals + top-level option keys):
- * - Charts: bar, boxplot, candlestick, heatmap, line, pie, sankey, scatter,
- *   treemap (no radar/gauge/custom/effectScatter/graph/map/... anywhere).
+ * - Charts: bar, boxplot, candlestick, chord, heatmap, line, pie, sankey,
+ *   scatter, treemap (no radar/gauge/custom/effectScatter/graph/map/... anywhere).
  * - Components: aria (sector history visuals), axisPointer (tooltip/link),
  *   dataZoom inside+slider (via DataZoomComponent), graphic (payoff/RRG
  *   captions), grid, legend plain+scroll (via LegendComponent), markArea,
@@ -25,6 +25,7 @@ import {
   BarChart,
   BoxplotChart,
   CandlestickChart,
+  ChordChart,
   HeatmapChart,
   LineChart,
   PieChart,
@@ -54,6 +55,7 @@ echarts.use([
   BarChart,
   BoxplotChart,
   CandlestickChart,
+  ChordChart,
   HeatmapChart,
   LineChart,
   PieChart,

@@ -12,10 +12,9 @@ import { For, Show, createMemo } from "solid-js";
 import { Box, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { alpha, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
 import { compositeOver } from "@/utils/contrast";
-import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { formatSignedPct } from "./vis/visScale";
+import { formatSignedPct, vizPnlIndex } from "./vis/visScale";
 
 const NEUTRAL_STOP = 4;
 const EXTENT_FLOOR = 0.5;
@@ -31,11 +30,12 @@ export const SECTOR_PERIOD_ALPHA_MAX = 0.65;
 export const SECTOR_LABEL_MAX_CHARS = 14;
 
 export const SECTOR_PERIODS = [
-  { id: "1D", label: "1D", field: "change" },
-  { id: "1W", label: "1W", field: "perfW" },
-  { id: "1M", label: "1M", field: "perf1m" },
+  { id: "1D", label: "1D" },
+  { id: "1W", label: "1W" },
+  { id: "1M", label: "1M" },
 ] as const;
 export type SectorPeriodId = (typeof SECTOR_PERIODS)[number]["id"];
+const SECTOR_PERIOD_IDS: ReadonlySet<string> = new Set(SECTOR_PERIODS.map((p) => p.id));
 
 export interface SectorPeriodCell {
   period: SectorPeriodId;
@@ -55,35 +55,73 @@ export interface SectorPeriodRow {
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
-/** Median of the finite readings only; a missing quote is not a zero. */
-export function medianFinite(values: readonly (number | null | undefined)[]): number | null {
-  const sorted = (values ?? []).filter(finite).sort((a, b) => a - b);
-  if (sorted.length === 0) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const countOf = (value: unknown): number =>
+  finite(value) ? Math.max(0, Math.trunc(value)) : 0;
+
+/**
+ * One shipped `aggregates.sector_period` row (backend B8, universe-level /
+ * pre-gate). `n` is the sector membership the backend counted; each cell's
+ * `n` is the names actually used in that cell's median.
+ */
+export interface SectorPeriodAggregateRow {
+  sector?: string | null;
+  n?: number | null;
+  cells?: readonly SectorPeriodAggregateCell[] | null;
 }
 
-export function computeSectorPeriods(rows: readonly MarketRow[] | null | undefined): SectorPeriodRow[] {
-  const groups = new Map<string, MarketRow[]>();
-  for (const row of rows ?? []) {
-    const sector = typeof row?.sector === "string" ? row.sector.trim() : "";
-    if (!sector) continue;
-    const group = groups.get(sector) ?? [];
-    group.push(row);
-    groups.set(sector, group);
+export interface SectorPeriodAggregateCell {
+  period?: string | null;
+  median?: number | null;
+  n?: number | null;
+}
+
+/**
+ * Presentation mapping of the backend's `sector_period` aggregates (bare
+ * rows array, a `{ rows, extent }` block, or the whole aggregates object
+ * carrying `sector_period` — all shipped shapes). No median is computed
+ * from rows here: cells render exactly as shipped, in the fixed 1D/1W/1M
+ * column order, with a missing period as an honest null cell. Absent
+ * aggregates yield no rows (the view's empty state), never a recompute.
+ */
+export function sectorPeriodRowsFromAggregates(input: unknown): SectorPeriodRow[] {
+  let rawRows: unknown[] = [];
+  if (Array.isArray(input)) {
+    rawRows = input;
+  } else if (isRecord(input)) {
+    const block = input.sector_period;
+    if (Array.isArray(block)) rawRows = block;
+    else if (isRecord(block)) {
+      if (Array.isArray(block.rows)) rawRows = block.rows;
+      else if (Array.isArray(block.sector_period)) rawRows = block.sector_period;
+      else if (Array.isArray(block.data)) rawRows = block.data;
+    } else if (Array.isArray(input.rows)) rawRows = input.rows;
+    else if (Array.isArray(input.data)) rawRows = input.data;
   }
 
   const result: SectorPeriodRow[] = [];
-  for (const [sector, group] of groups) {
+  for (const raw of rawRows) {
+    if (!isRecord(raw)) continue;
+    const sector = typeof raw.sector === "string" ? raw.sector.trim() : "";
+    if (!sector) continue;
+    const rawCells = Array.isArray(raw.cells) ? raw.cells : [];
+    const byPeriod = new Map<string, Record<string, unknown>>();
+    for (const cell of rawCells) {
+      if (!isRecord(cell)) continue;
+      const period = typeof cell.period === "string" ? cell.period.trim().toUpperCase() : "";
+      if (SECTOR_PERIOD_IDS.has(period) && !byPeriod.has(period)) byPeriod.set(period, cell);
+    }
     result.push({
       sector,
-      n: group.length,
+      n: countOf(raw.n),
       cells: SECTOR_PERIODS.map((period) => {
-        const values = group.map((row) => row[period.field]);
+        const cell = byPeriod.get(period.id);
         return {
           period: period.id,
-          median: medianFinite(values),
-          n: values.filter(finite).length,
+          median: cell && finite(cell.median) ? cell.median : null,
+          n: cell ? countOf(cell.n) : 0,
         };
       }),
     });
@@ -100,7 +138,22 @@ export function computeSectorPeriods(rows: readonly MarketRow[] | null | undefin
   });
 }
 
-/** The single zero-centred domain for every period column: max |median| anywhere. */
+/**
+ * Backend extent when shipped (`aggregates.sector_period_extent`, an
+ * `extent` sibling, or one on the `{ rows, extent }` block); `null` when
+ * absent so the caller falls back to the max |median| over shipped cells.
+ */
+export function sectorPeriodAggregateExtent(input: unknown): number | null {
+  if (!isRecord(input)) return null;
+  const candidates: unknown[] = [input.sector_period_extent, input.extent];
+  if (isRecord(input.sector_period)) candidates.push(input.sector_period.extent);
+  for (const value of candidates) {
+    if (finite(value) && value > 0) return value;
+  }
+  return null;
+}
+
+/** The single zero-centred domain for every period column: max |median| over the shipped cells. */
 export function sectorPeriodExtent(rows: readonly SectorPeriodRow[] | null | undefined): number {
   let extent = EXTENT_FLOOR;
   for (const row of rows ?? []) {
@@ -123,8 +176,7 @@ export function sectorPeriodColor(median: number | null, extent: number): string
   const span = finite(extent) && extent > 0 ? extent : EXTENT_FLOOR;
   const magnitude = Math.sqrt(Math.min(Math.abs(median) / span, 1));
   const t = Math.sign(median) * magnitude;
-  const raw = Math.round(((t + 1) / 2) * (VIZ_SCALE_PNL.length - 1));
-  const index = Math.max(0, Math.min(VIZ_SCALE_PNL.length - 1, raw));
+  const index = vizPnlIndex(t);
   const alpha = SECTOR_PERIOD_ALPHA_MIN + (SECTOR_PERIOD_ALPHA_MAX - SECTOR_PERIOD_ALPHA_MIN) * magnitude;
   return compositeOver(VIZ_SCALE_PNL[index]!, VIZ_PANEL, alpha);
 }
@@ -175,8 +227,12 @@ export function sectorLabelLines(name: string, maxCharsPerLine: number): string[
 }
 
 export function SectorPeriodView(props: VisRenderProps) {
-  const sectors = createMemo(() => computeSectorPeriods(props.rows));
-  const extent = createMemo(() => sectorPeriodExtent(sectors()));
+  // Universe-level aggregates only — the filtered rows are never re-aggregated.
+  const sectors = createMemo(() => sectorPeriodRowsFromAggregates(props.aggregates));
+  const extent = createMemo(
+    () => sectorPeriodAggregateExtent(props.aggregates) ?? sectorPeriodExtent(sectors()),
+  );
+  const stockCount = createMemo(() => sectors().reduce((sum, row) => sum + row.n, 0));
   const wide = useMediaQuery("(min-width: 640px)", true);
   const legendRampCss = `linear-gradient(to right, ${sectorPeriodLegendStops().join(", ")})`;
   const legendText = () =>
@@ -201,7 +257,7 @@ export function SectorPeriodView(props: VisRenderProps) {
         </Text>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="sector-period-count">
-          {sectors().length} sectors · {props.rows?.length ?? 0} stocks
+          {sectors().length} sectors · {stockCount()} stocks
         </Text>
       </ToolbarRow>
 

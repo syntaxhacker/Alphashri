@@ -136,11 +136,7 @@ vi.mock("@/components/patterns/PatternListView", () => ({
             >
               {hit.symbol} {hit.pattern_name}
             </button>
-            <span
-              data-testid={`patterns-list-tv-${hit.symbol}-wrap`}
-              onMouseEnter={() => props.onSymbolPreview?.(hit.symbol)}
-              onMouseLeave={() => props.onSymbolPreviewEnd?.(hit.symbol)}
-            >
+            <span data-testid={`patterns-list-tv-${hit.symbol}-wrap`}>
               {hit.symbol}
             </span>
             <button
@@ -184,6 +180,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", () => ({
     return (
       <Show when={props.opened}>
         <div data-testid={docked() ? "patterns-chart-dock" : "patterns-fullscreen-modal"}>
+          <div data-testid="patterns-fullscreen-market">{props.market ?? ""}</div>
           <div data-testid="patterns-fullscreen-active-hit">{props.hit?.pattern_name}</div>
           <For each={(props.hits ?? []) as any[]}>
             {(h: any, i: Accessor<number>) => (

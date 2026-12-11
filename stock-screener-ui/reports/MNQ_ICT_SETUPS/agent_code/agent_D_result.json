@@ -1,0 +1,952 @@
+{
+  "PRIMARY_micro_breakout_N20_mid": {
+    "name": "PRIMARY_micro_breakout_N20_mid",
+    "params": {
+      "N": 20,
+      "buf": 0.25,
+      "stop_basis": "mid"
+    },
+    "in_sample": {
+      "n": 2945,
+      "trades_per_day": 6.4,
+      "win": 34.2,
+      "avgR": -0.0665,
+      "pf": 0.9,
+      "Rmonth": -8.9,
+      "days": 460,
+      "t_stat": -2.67,
+      "avgR_ci95": [
+        -0.1156,
+        -0.0159
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 4485,
+      "trades_per_day": 6.99,
+      "win": 35.6,
+      "avgR": -0.027,
+      "pf": 0.959,
+      "Rmonth": -4.0,
+      "days": 642,
+      "t_stat": -1.32,
+      "avgR_ci95": [
+        -0.0686,
+        0.0121
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.08,
+        "median_days": 22.0,
+        "n_starts": 460,
+        "fails_dd": 415,
+        "timeouts": 8
+      },
+      "0.5": {
+        "pass_rate": 0.12,
+        "median_days": 5.0,
+        "n_starts": 460,
+        "fails_dd": 402,
+        "timeouts": 3
+      },
+      "1.0": {
+        "pass_rate": 0.135,
+        "median_days": 2.0,
+        "n_starts": 460,
+        "fails_dd": 398,
+        "timeouts": 0
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.08,
+        "median_days": 22.0,
+        "n_starts": 460,
+        "fails_dd": 415,
+        "timeouts": 8
+      },
+      "0.5": {
+        "pass_rate": 0.12,
+        "median_days": 5.0,
+        "n_starts": 460,
+        "fails_dd": 402,
+        "timeouts": 3
+      },
+      "1.0": {
+        "pass_rate": 0.135,
+        "median_days": 2.0,
+        "n_starts": 460,
+        "fails_dd": 398,
+        "timeouts": 0
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.019,
+        "median_days": 15.5,
+        "n_starts": 642,
+        "fails_dd": 614,
+        "timeouts": 16
+      },
+      "0.5": {
+        "pass_rate": 0.1,
+        "median_days": 6.0,
+        "n_starts": 642,
+        "fails_dd": 576,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.118,
+        "median_days": 2.0,
+        "n_starts": 642,
+        "fails_dd": 565,
+        "timeouts": 1
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.019,
+        "median_days": 15.5,
+        "n_starts": 642,
+        "fails_dd": 614,
+        "timeouts": 16
+      },
+      "0.5": {
+        "pass_rate": 0.1,
+        "median_days": 6.0,
+        "n_starts": 642,
+        "fails_dd": 576,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.118,
+        "median_days": 2.0,
+        "n_starts": 642,
+        "fails_dd": 565,
+        "timeouts": 1
+      }
+    }
+  },
+  "MICRO_N10_mid": {
+    "name": "MICRO_N10_mid",
+    "params": {
+      "N": 10,
+      "buf": 0.25,
+      "stop_basis": "mid"
+    },
+    "in_sample": {
+      "n": 5424,
+      "trades_per_day": 11.79,
+      "win": 33.5,
+      "avgR": -0.0585,
+      "pf": 0.915,
+      "Rmonth": -14.5,
+      "days": 460,
+      "t_stat": -3.09,
+      "avgR_ci95": [
+        -0.0954,
+        -0.0213
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 7751,
+      "trades_per_day": 12.07,
+      "win": 34.2,
+      "avgR": -0.052,
+      "pf": 0.925,
+      "Rmonth": -13.2,
+      "days": 642,
+      "t_stat": -3.27,
+      "avgR_ci95": [
+        -0.083,
+        -0.0203
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.109,
+        "median_days": 13.5,
+        "n_starts": 460,
+        "fails_dd": 402,
+        "timeouts": 8
+      },
+      "0.5": {
+        "pass_rate": 0.122,
+        "median_days": 4.0,
+        "n_starts": 460,
+        "fails_dd": 403,
+        "timeouts": 1
+      },
+      "1.0": {
+        "pass_rate": 0.157,
+        "median_days": 1.0,
+        "n_starts": 460,
+        "fails_dd": 388,
+        "timeouts": 0
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.109,
+        "median_days": 13.5,
+        "n_starts": 460,
+        "fails_dd": 402,
+        "timeouts": 8
+      },
+      "0.5": {
+        "pass_rate": 0.122,
+        "median_days": 4.0,
+        "n_starts": 460,
+        "fails_dd": 403,
+        "timeouts": 1
+      },
+      "1.0": {
+        "pass_rate": 0.157,
+        "median_days": 1.0,
+        "n_starts": 460,
+        "fails_dd": 388,
+        "timeouts": 0
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.114,
+        "median_days": 16.0,
+        "n_starts": 642,
+        "fails_dd": 565,
+        "timeouts": 4
+      },
+      "0.5": {
+        "pass_rate": 0.111,
+        "median_days": 4.0,
+        "n_starts": 642,
+        "fails_dd": 569,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.14,
+        "median_days": 1.0,
+        "n_starts": 642,
+        "fails_dd": 552,
+        "timeouts": 0
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.114,
+        "median_days": 16.0,
+        "n_starts": 642,
+        "fails_dd": 565,
+        "timeouts": 4
+      },
+      "0.5": {
+        "pass_rate": 0.111,
+        "median_days": 4.0,
+        "n_starts": 642,
+        "fails_dd": 569,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.14,
+        "median_days": 1.0,
+        "n_starts": 642,
+        "fails_dd": 552,
+        "timeouts": 0
+      }
+    }
+  },
+  "MICRO_N30_mid": {
+    "name": "MICRO_N30_mid",
+    "params": {
+      "N": 30,
+      "buf": 0.25,
+      "stop_basis": "mid"
+    },
+    "in_sample": {
+      "n": 2052,
+      "trades_per_day": 4.46,
+      "win": 35.8,
+      "avgR": -0.0425,
+      "pf": 0.933,
+      "Rmonth": -4.0,
+      "days": 460,
+      "t_stat": -1.45,
+      "avgR_ci95": [
+        -0.1008,
+        0.018
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 3090,
+      "trades_per_day": 4.81,
+      "win": 37.3,
+      "avgR": 0.0011,
+      "pf": 1.002,
+      "Rmonth": 0.1,
+      "days": 642,
+      "t_stat": 0.05,
+      "avgR_ci95": [
+        -0.0425,
+        0.0471
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.072,
+        "median_days": 33.0,
+        "n_starts": 460,
+        "fails_dd": 400,
+        "timeouts": 27
+      },
+      "0.5": {
+        "pass_rate": 0.1,
+        "median_days": 7.0,
+        "n_starts": 460,
+        "fails_dd": 408,
+        "timeouts": 6
+      },
+      "1.0": {
+        "pass_rate": 0.113,
+        "median_days": 2.0,
+        "n_starts": 460,
+        "fails_dd": 407,
+        "timeouts": 1
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.076,
+        "median_days": 35.0,
+        "n_starts": 460,
+        "fails_dd": 413,
+        "timeouts": 12
+      },
+      "0.5": {
+        "pass_rate": 0.1,
+        "median_days": 7.0,
+        "n_starts": 460,
+        "fails_dd": 408,
+        "timeouts": 6
+      },
+      "1.0": {
+        "pass_rate": 0.113,
+        "median_days": 2.0,
+        "n_starts": 460,
+        "fails_dd": 407,
+        "timeouts": 1
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.184,
+        "median_days": 34.5,
+        "n_starts": 642,
+        "fails_dd": 485,
+        "timeouts": 39
+      },
+      "0.5": {
+        "pass_rate": 0.137,
+        "median_days": 8.5,
+        "n_starts": 642,
+        "fails_dd": 552,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.121,
+        "median_days": 2.0,
+        "n_starts": 642,
+        "fails_dd": 563,
+        "timeouts": 1
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.19,
+        "median_days": 35.0,
+        "n_starts": 642,
+        "fails_dd": 485,
+        "timeouts": 35
+      },
+      "0.5": {
+        "pass_rate": 0.137,
+        "median_days": 8.5,
+        "n_starts": 642,
+        "fails_dd": 552,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.121,
+        "median_days": 2.0,
+        "n_starts": 642,
+        "fails_dd": 563,
+        "timeouts": 1
+      }
+    }
+  },
+  "FADE_N20_2R": {
+    "name": "FADE_N20_2R",
+    "params": {
+      "N": 20,
+      "buf": 0.25,
+      "stop_basis": "atr",
+      "mode": "fade",
+      "rr": 2.0
+    },
+    "in_sample": {
+      "n": 11074,
+      "trades_per_day": 24.07,
+      "win": 33.8,
+      "avgR": -0.1706,
+      "pf": 0.783,
+      "Rmonth": -86.3,
+      "days": 460,
+      "t_stat": -12.36,
+      "avgR_ci95": [
+        -0.1977,
+        -0.1429
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 15456,
+      "trades_per_day": 24.07,
+      "win": 34.6,
+      "avgR": -0.196,
+      "pf": 0.757,
+      "Rmonth": -99.1,
+      "days": 642,
+      "t_stat": -17.03,
+      "avgR_ci95": [
+        -0.2177,
+        -0.1742
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.05,
+        "median_days": 4.0,
+        "n_starts": 460,
+        "fails_dd": 432,
+        "timeouts": 5
+      },
+      "0.5": {
+        "pass_rate": 0.085,
+        "median_days": 2.0,
+        "n_starts": 460,
+        "fails_dd": 420,
+        "timeouts": 1
+      },
+      "1.0": {
+        "pass_rate": 0.13,
+        "median_days": 1.0,
+        "n_starts": 460,
+        "fails_dd": 400,
+        "timeouts": 0
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.05,
+        "median_days": 4.0,
+        "n_starts": 460,
+        "fails_dd": 432,
+        "timeouts": 5
+      },
+      "0.5": {
+        "pass_rate": 0.085,
+        "median_days": 2.0,
+        "n_starts": 460,
+        "fails_dd": 420,
+        "timeouts": 1
+      },
+      "1.0": {
+        "pass_rate": 0.13,
+        "median_days": 1.0,
+        "n_starts": 460,
+        "fails_dd": 400,
+        "timeouts": 0
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.034,
+        "median_days": 6.0,
+        "n_starts": 642,
+        "fails_dd": 617,
+        "timeouts": 3
+      },
+      "0.5": {
+        "pass_rate": 0.062,
+        "median_days": 2.0,
+        "n_starts": 642,
+        "fails_dd": 601,
+        "timeouts": 1
+      },
+      "1.0": {
+        "pass_rate": 0.118,
+        "median_days": 1.0,
+        "n_starts": 642,
+        "fails_dd": 566,
+        "timeouts": 0
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.034,
+        "median_days": 6.0,
+        "n_starts": 642,
+        "fails_dd": 617,
+        "timeouts": 3
+      },
+      "0.5": {
+        "pass_rate": 0.062,
+        "median_days": 2.0,
+        "n_starts": 642,
+        "fails_dd": 601,
+        "timeouts": 1
+      },
+      "1.0": {
+        "pass_rate": 0.118,
+        "median_days": 1.0,
+        "n_starts": 642,
+        "fails_dd": 566,
+        "timeouts": 0
+      }
+    }
+  },
+  "BEST_ORB15_mid_2R": {
+    "name": "BEST_ORB15_mid_2R",
+    "params": {
+      "or_min": 15,
+      "buf": 0.25,
+      "stop_basis": "mid",
+      "rr": 2.0,
+      "sess": [
+        "09:30",
+        "15:45"
+      ]
+    },
+    "in_sample": {
+      "n": 1357,
+      "trades_per_day": 2.96,
+      "win": 39.9,
+      "avgR": 0.021,
+      "pf": 1.04,
+      "Rmonth": 1.3,
+      "days": 459,
+      "t_stat": 0.63,
+      "avgR_ci95": [
+        -0.0433,
+        0.0865
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 2148,
+      "trades_per_day": 3.36,
+      "win": 40.3,
+      "avgR": 0.0051,
+      "pf": 1.009,
+      "Rmonth": 0.4,
+      "days": 640,
+      "t_stat": 0.19,
+      "avgR_ci95": [
+        -0.047,
+        0.0555
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.129,
+        "median_days": 29.0,
+        "n_starts": 459,
+        "fails_dd": 188,
+        "timeouts": 212
+      },
+      "0.5": {
+        "pass_rate": 0.139,
+        "median_days": 11.0,
+        "n_starts": 459,
+        "fails_dd": 387,
+        "timeouts": 8
+      },
+      "1.0": {
+        "pass_rate": 0.115,
+        "median_days": 4.0,
+        "n_starts": 459,
+        "fails_dd": 405,
+        "timeouts": 1
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.246,
+        "median_days": 44.0,
+        "n_starts": 459,
+        "fails_dd": 240,
+        "timeouts": 106
+      },
+      "0.5": {
+        "pass_rate": 0.139,
+        "median_days": 11.0,
+        "n_starts": 459,
+        "fails_dd": 387,
+        "timeouts": 8
+      },
+      "1.0": {
+        "pass_rate": 0.115,
+        "median_days": 4.0,
+        "n_starts": 459,
+        "fails_dd": 405,
+        "timeouts": 1
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.075,
+        "median_days": 45.5,
+        "n_starts": 640,
+        "fails_dd": 374,
+        "timeouts": 218
+      },
+      "0.5": {
+        "pass_rate": 0.133,
+        "median_days": 14.0,
+        "n_starts": 640,
+        "fails_dd": 551,
+        "timeouts": 4
+      },
+      "1.0": {
+        "pass_rate": 0.089,
+        "median_days": 4.0,
+        "n_starts": 640,
+        "fails_dd": 583,
+        "timeouts": 0
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.183,
+        "median_days": 63.0,
+        "n_starts": 640,
+        "fails_dd": 482,
+        "timeouts": 41
+      },
+      "0.5": {
+        "pass_rate": 0.133,
+        "median_days": 14.0,
+        "n_starts": 640,
+        "fails_dd": 551,
+        "timeouts": 4
+      },
+      "1.0": {
+        "pass_rate": 0.089,
+        "median_days": 4.0,
+        "n_starts": 640,
+        "fails_dd": 583,
+        "timeouts": 0
+      }
+    }
+  },
+  "ORB20_mid_2R_maxday1_cut11": {
+    "name": "ORB20_mid_2R_maxday1_cut11",
+    "params": {
+      "or_min": 20,
+      "buf": 0.25,
+      "stop_basis": "mid",
+      "rr": 2.0,
+      "maxday": 1,
+      "sess": [
+        "09:30",
+        "11:00"
+      ]
+    },
+    "in_sample": {
+      "n": 439,
+      "trades_per_day": 1.0,
+      "win": 37.6,
+      "avgR": 0.0193,
+      "pf": 1.032,
+      "Rmonth": 0.4,
+      "days": 439,
+      "t_stat": 0.3,
+      "avgR_ci95": [
+        -0.1079,
+        0.1466
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 621,
+      "trades_per_day": 1.0,
+      "win": 36.6,
+      "avgR": 0.0057,
+      "pf": 1.009,
+      "Rmonth": 0.1,
+      "days": 621,
+      "t_stat": 0.1,
+      "avgR_ci95": [
+        -0.1009,
+        0.1188
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.027,
+        "median_days": 51.5,
+        "n_starts": 439,
+        "fails_dd": 123,
+        "timeouts": 304
+      },
+      "0.5": {
+        "pass_rate": 0.317,
+        "median_days": 31.0,
+        "n_starts": 439,
+        "fails_dd": 230,
+        "timeouts": 70
+      },
+      "1.0": {
+        "pass_rate": 0.251,
+        "median_days": 8.0,
+        "n_starts": 439,
+        "fails_dd": 306,
+        "timeouts": 23
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.048,
+        "median_days": 57.0,
+        "n_starts": 439,
+        "fails_dd": 252,
+        "timeouts": 166
+      },
+      "0.5": {
+        "pass_rate": 0.346,
+        "median_days": 32.0,
+        "n_starts": 439,
+        "fails_dd": 258,
+        "timeouts": 29
+      },
+      "1.0": {
+        "pass_rate": 0.251,
+        "median_days": 8.0,
+        "n_starts": 439,
+        "fails_dd": 306,
+        "timeouts": 23
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.0,
+        "median_days": null,
+        "n_starts": 621,
+        "fails_dd": 61,
+        "timeouts": 560
+      },
+      "0.5": {
+        "pass_rate": 0.179,
+        "median_days": 45.0,
+        "n_starts": 621,
+        "fails_dd": 281,
+        "timeouts": 229
+      },
+      "1.0": {
+        "pass_rate": 0.295,
+        "median_days": 12.0,
+        "n_starts": 621,
+        "fails_dd": 428,
+        "timeouts": 10
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.01,
+        "median_days": 92.0,
+        "n_starts": 621,
+        "fails_dd": 125,
+        "timeouts": 490
+      },
+      "0.5": {
+        "pass_rate": 0.264,
+        "median_days": 52.0,
+        "n_starts": 621,
+        "fails_dd": 386,
+        "timeouts": 71
+      },
+      "1.0": {
+        "pass_rate": 0.295,
+        "median_days": 12.0,
+        "n_starts": 621,
+        "fails_dd": 428,
+        "timeouts": 10
+      }
+    }
+  },
+  "ORB30_mid_2R": {
+    "name": "ORB30_mid_2R",
+    "params": {
+      "or_min": 30,
+      "buf": 0.25,
+      "stop_basis": "mid",
+      "rr": 2.0,
+      "sess": [
+        "09:30",
+        "15:45"
+      ]
+    },
+    "in_sample": {
+      "n": 987,
+      "trades_per_day": 2.18,
+      "win": 41.2,
+      "avgR": -0.0023,
+      "pf": 0.995,
+      "Rmonth": -0.1,
+      "days": 453,
+      "t_stat": -0.06,
+      "avgR_ci95": [
+        -0.0765,
+        0.0715
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "out_of_regime": {
+      "n": 1551,
+      "trades_per_day": 2.45,
+      "win": 41.9,
+      "avgR": 0.0273,
+      "pf": 1.054,
+      "Rmonth": 1.4,
+      "days": 634,
+      "t_stat": 0.9,
+      "avgR_ci95": [
+        -0.0344,
+        0.0829
+      ],
+      "pct_positive_bars_placeholder": null
+    },
+    "prop_h60": {
+      "0.25": {
+        "pass_rate": 0.124,
+        "median_days": 33.0,
+        "n_starts": 453,
+        "fails_dd": 174,
+        "timeouts": 223
+      },
+      "0.5": {
+        "pass_rate": 0.141,
+        "median_days": 21.5,
+        "n_starts": 453,
+        "fails_dd": 377,
+        "timeouts": 12
+      },
+      "1.0": {
+        "pass_rate": 0.15,
+        "median_days": 7.0,
+        "n_starts": 453,
+        "fails_dd": 382,
+        "timeouts": 3
+      }
+    },
+    "prop_h120": {
+      "0.25": {
+        "pass_rate": 0.137,
+        "median_days": 37.0,
+        "n_starts": 453,
+        "fails_dd": 329,
+        "timeouts": 62
+      },
+      "0.5": {
+        "pass_rate": 0.141,
+        "median_days": 21.5,
+        "n_starts": 453,
+        "fails_dd": 378,
+        "timeouts": 11
+      },
+      "1.0": {
+        "pass_rate": 0.15,
+        "median_days": 7.0,
+        "n_starts": 453,
+        "fails_dd": 382,
+        "timeouts": 3
+      }
+    },
+    "prop_oos_h60": {
+      "0.25": {
+        "pass_rate": 0.028,
+        "median_days": 56.0,
+        "n_starts": 634,
+        "fails_dd": 198,
+        "timeouts": 418
+      },
+      "0.5": {
+        "pass_rate": 0.196,
+        "median_days": 21.5,
+        "n_starts": 634,
+        "fails_dd": 508,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.093,
+        "median_days": 5.0,
+        "n_starts": 634,
+        "fails_dd": 574,
+        "timeouts": 1
+      }
+    },
+    "prop_oos_h120": {
+      "0.25": {
+        "pass_rate": 0.169,
+        "median_days": 80.0,
+        "n_starts": 634,
+        "fails_dd": 322,
+        "timeouts": 205
+      },
+      "0.5": {
+        "pass_rate": 0.196,
+        "median_days": 21.5,
+        "n_starts": 634,
+        "fails_dd": 508,
+        "timeouts": 2
+      },
+      "1.0": {
+        "pass_rate": 0.093,
+        "median_days": 5.0,
+        "n_starts": 634,
+        "fails_dd": 574,
+        "timeouts": 1
+      }
+    }
+  },
+  "_meta": {
+    "idea": "1-minute N-bar micro range breakout (breakout on 1m close beyond last N-bar high/low, +buffer; optional momentum filter; SL=1R, TP=2R fixed)",
+    "data": {
+      "in_sample": "/tmp/opencode/duka_nq_1m.pkl (2025-01..2026-10, ~22 mo)",
+      "out_of_regime": "/tmp/opencode/duka_nq_2022_2024.pkl (2022-01..2024-07, ~31 mo)",
+      "session": "America/New_York RTH 09:30-15:59"
+    },
+    "sim": {
+      "fill": "stop-before-target within bar (conservative); optimistic variant differs <0.002R",
+      "friction": "cost_pts=1.0 NQ point round-trip (~4 ticks incl. commission)",
+      "prop": "$50k: target +3000, trailing DD 2000, daily loss 1000, -800 daily breaker; risk 0.25/0.5/1%; rolling start days; horizon 60 & 120 trading days"
+    }
+  },
+  "_conclusion": {
+    "verdict": "FAIL \u2014 the 1m N-bar micro range breakout has NO robust edge on NQ/MNQ and does not reliably pass a $50k eval fast.",
+    "primary_finding": "Micro breakout (N=10/20/30, mid stop) loses money in BOTH periods (IN avgR -0.043..-0.067, OOS -0.052..+0.001); N10/N20 significantly negative (t<-2.6). Gross (zero-cost) is ~break-even, so the signal is edge-free and costs make it a net loser.",
+    "fade_finding": "Fading the breakout (mean reversion) is far worse: avgR ~-0.17..-0.20, t -12..-17 in both periods.",
+    "only_marginal_positive": "Opening-Range Breakout with 'mid' (range-midpoint) stop, 2R target, is marginally POSITIVE in both periods (ORB15: IN +0.021 / OOS +0.005; ORB20 maxday1: +0.019 / +0.006) but NOT statistically significant (t<1, 95% CI spans 0) and edge evaporates above ~1.5pt round-trip friction.",
+    "best_config": "BEST_ORB15_mid_2R (opening 15-min range breakout, mid stop, 2R target, 09:30-15:45 entries)",
+    "prop_reality": "At 0.5% risk ORB15 passes ~13-14% of rolling starts, median ~11-14 days; micro breakout ~10-12%. Pass rates are consistent with a near-zero-drift random walk + costs, not an edge. Nothing passes 'fast' and reliably."
+  },
+  "_recommendation": "Do NOT deploy 1m N-bar micro breakout. The family is edge-free-to-negative after costs. If pursuing an intraday NQ edge, the (weak) signal lives in the first 15-30 min: opening-range breakout with a midpoint stop, NOT in low-timeframe N-bar continuation. Even that is below significance and needs lower friction + a stronger filter (e.g. volatility regime, opening-drive direction) before it is tradeable."
+}

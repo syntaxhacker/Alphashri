@@ -34,7 +34,12 @@ class ChaserDefaults:
     enable_filters: bool = False
     min_avg_volume: float = 50000
     # Trading bars since the 52W high touch, not calendar days.
-    recent_touch_days: int = 3
+    recent_touch_bars: int = 3
+
+    @property
+    def recent_touch_days(self) -> int:
+        """Legacy alias for recent_touch_bars (accepted on read)."""
+        return self.recent_touch_bars
 
 
 @dataclass(frozen=True)
@@ -48,8 +53,13 @@ class TargetDefaults:
     max_holding_days: int = 15
     cooldown_days: int = 7
     # Trading bars since the 52W high touch, not calendar days.
-    recent_touch_days: int = 5
+    recent_touch_bars: int = 5
     min_avg_volume: float = 50000
+
+    @property
+    def recent_touch_days(self) -> int:
+        """Legacy alias for recent_touch_bars (accepted on read)."""
+        return self.recent_touch_bars
 
 
 # Backward-compatible names for callers that imported the filter constants from

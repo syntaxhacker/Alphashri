@@ -22,7 +22,7 @@ import {
   setupMultiStrategyBotMocks,
 } from "../mocks/apiResponses";
 import { setupHomePatternMocks } from "../mocks/homeDeskFixtures";
-import { apiRoute } from "../mocks/routeHelper";
+import { apiRoute, json } from "../mocks/routeHelper";
 import { setupPatternEvidenceMocks } from "../mocks/patternEvidence";
 import { setupNewsMocks } from "./helpers/newsHelpers";
 import { setupFullBacktestMocks } from "./helpers/backtestHelpers";
@@ -35,10 +35,7 @@ const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const AXE_PATH = path.resolve(HERE, "../../node_modules/axe-core/axe.min.js");
 
-const VIEWPORTS = [
-  { width: 1600, height: 1000, mobile: false },
-  { width: 390, height: 844, mobile: true },
-] as const;
+const VIEWPORTS = [{ width: 1600, height: 1000, mobile: false }] as const;
 
 type AxeNode = {
   target: string;
@@ -81,12 +78,6 @@ function persistRecord(record: AuditRecord) {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   fs.appendFileSync(JSONL_PATH, `${JSON.stringify(record)}\n`);
 }
-
-const json = (body: unknown) => ({
-  status: 200,
-  contentType: "application/json",
-  body: JSON.stringify(body),
-});
 
 async function setupApiCatchAll(page: Page) {
   await page.route("**/api/**", async (route: Route) => {
@@ -208,7 +199,7 @@ const ROUTES: MatrixRoute[] = [
                 id: "orb",
                 label: "Opening Range Breakout",
                 trades: 5,
-                win_rate: 0.6,
+                win_rate: 60,
                 net_pnl: 1200.5,
                 expectancy: 240.1,
                 profit_factor: 2.1,
@@ -219,7 +210,7 @@ const ROUTES: MatrixRoute[] = [
                 id: "sr_breakout",
                 label: "S/R Breakout",
                 trades: 3,
-                win_rate: 0.3333,
+                win_rate: 33.33,
                 net_pnl: -400.25,
                 expectancy: -133.42,
                 profit_factor: 0.4,

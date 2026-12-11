@@ -10,7 +10,6 @@ vi.mock("../state/backtest", () => ({
   setError: vi.fn(),
   setChartData: vi.fn(),
   setChartLoading: vi.fn(),
-  setCostBreakdown: vi.fn(),
   getBacktestState: vi.fn(() => ({
     selectedStrategy: "orb_breakout",
     selectedVariation: 1,
@@ -36,11 +35,9 @@ vi.mock("../state/auth", () => ({
 
 import { fetchWithAuth } from "../state/auth";
 import {
-  calculateTotals,
   runBacktest,
   fetchStrategies,
   fetchVariations,
-  fetchCosts,
   fetchChartData,
   fetchProgress,
   fetchResults,
@@ -55,58 +52,44 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("calculateTotals", () => {
-  it("computes totals from multiple results", () => {
-    const results = [
-      { trades: 10, wins: 6, gross_pnl: 5000, total_costs: 500 },
-      { trades: 20, wins: 12, gross_pnl: 8000, total_costs: 800 },
-    ] as any[];
+describe("runBacktest totals (backend canonical, never recomputed)", () => {
+  it("passes backend totals through unchanged, including pf null", async () => {
+    const { setResults } = await import("../state/backtest");
+    const totals = {
+      trades: 30, gross_pnl: 13000, total_costs: 1300, net_pnl: 11700, win_rate: 60,
+      pf: null, expectancy: 390,
+      max_drawdown: { abs_inr: 2000, pct: 8.5, peak_inr: 23529.41 },
+      sharpe_ratio: 1.4,
+    };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ results: [{ symbol: "TCS" }], totals }),
+    } as Response);
 
-    const totals = calculateTotals(results);
+    await runBacktest();
 
-    expect(totals.trades).toBe(30);
-    expect(totals.gross_pnl).toBe(13000);
-    expect(totals.total_costs).toBe(1300);
-    expect(totals.net_pnl).toBe(11700);
-    expect(totals.win_rate).toBe(60);
+    expect(setResults).toHaveBeenCalledWith([{ symbol: "TCS" }], totals);
   });
 
-  it("handles empty results array", () => {
-    const totals = calculateTotals([]);
+  it("uses a zero totals object when backend omits totals (no recompute from results)", async () => {
+    const { setResults } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ trades: 10, wins: 6, gross_pnl: 5000, total_costs: 500 }],
+      }),
+    } as Response);
 
-    expect(totals.trades).toBe(0);
-    expect(totals.gross_pnl).toBe(0);
-    expect(totals.total_costs).toBe(0);
-    expect(totals.net_pnl).toBe(0);
-    expect(totals.win_rate).toBe(0);
-  });
+    await runBacktest();
 
-  it("handles results with zero trades", () => {
-    const results = [{ trades: 0, wins: 0, gross_pnl: 0, total_costs: 0 }] as any[];
-
-    const totals = calculateTotals(results);
-
-    expect(totals.win_rate).toBe(0);
-  });
-
-  it("handles missing fields with defaults", () => {
-    const results = [{}] as any[];
-
-    const totals = calculateTotals(results);
-
-    expect(totals.trades).toBe(0);
-    expect(totals.gross_pnl).toBe(0);
-    expect(totals.total_costs).toBe(0);
-    expect(totals.net_pnl).toBe(0);
-    expect(totals.win_rate).toBe(0);
-  });
-
-  it("calculates win rate correctly", () => {
-    const results = [{ trades: 100, wins: 65, gross_pnl: 0, total_costs: 0 }] as any[];
-
-    const totals = calculateTotals(results);
-
-    expect(totals.win_rate).toBe(65);
+    expect(setResults).toHaveBeenCalledWith(
+      [{ trades: 10, wins: 6, gross_pnl: 5000, total_costs: 500 }],
+      {
+        trades: 0, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0,
+        // pf 0 = canonical no-profits PF (stats.py), not null (null renders ∞)
+        pf: 0, expectancy: null, max_drawdown: null, sharpe_ratio: null,
+      },
+    );
   });
 });
 
@@ -254,37 +237,6 @@ describe("fetchVariations", () => {
     const result = await fetchVariations();
 
     expect(result).toEqual([]);
-  });
-});
-
-describe("fetchCosts", () => {
-  it("returns costs when present", async () => {
-    const costs = { brokerage: 100, stt: 50 };
-    mockedFetch.mockResolvedValue({
-      json: async () => ({ costs }),
-    } as Response);
-
-    const result = await fetchCosts();
-
-    expect(result).toEqual(costs);
-  });
-
-  it("returns null when costs not present", async () => {
-    mockedFetch.mockResolvedValue({
-      json: async () => ({}),
-    } as Response);
-
-    const result = await fetchCosts();
-
-    expect(result).toBeNull();
-  });
-
-  it("returns null on error", async () => {
-    mockedFetch.mockRejectedValue(new Error("Network error"));
-
-    const result = await fetchCosts();
-
-    expect(result).toBeNull();
   });
 });
 

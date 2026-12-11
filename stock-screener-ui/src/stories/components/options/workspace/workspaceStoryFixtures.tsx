@@ -1,10 +1,10 @@
 import { RouterContext } from "@solidjs/router";
 import { createSignal, type JSX } from "solid-js";
-import { __analyticsCache, setOptionsAnalyticsState } from "@/state/optionsAnalytics";
+import { __analyticsCache, analyticsCacheKey, setOptionsAnalyticsState } from "@/state/optionsAnalytics";
 import type { DockLeg } from "@/state/optionsDock";
 import { resetOptionsPaper, setPendingOrder, setReplay } from "@/state/optionsPaper";
 import { createOptionsWorkspace } from "@/state/optionsWorkspace";
-import type { OptionsAnalytics } from "@/api/optionsAnalytics";
+import type { AnalyticsLegInput, OptionsAnalytics } from "@/api/optionsAnalytics";
 import type { ChainRow as DockChainRow } from "@/api/optionsDock";
 import type { LegGreeks } from "@/components/options/workspace/build/payoffModel";
 import type { LegEditorStore } from "@/components/options/workspace/common/LegEditor";
@@ -256,6 +256,7 @@ function paperPosition(
     closeReason: isOpen ? null : "target",
     closedAt: isOpen ? null : "2026-11-20T12:30:00+05:30",
     notes: "Frozen story fixture",
+    comment: "",
     legs,
     unrealizedPnl: isOpen ? totalPnl : 0,
     totalPnl,
@@ -274,10 +275,59 @@ export const PAPER_POSITIONS: OptionPaperPosition[] = [
 ];
 
 export function replayResult(): OptionReplayResult {
+  const costsVersion = "upstox-2026-10-21-v2";
   const frames = [
-    { t: "2026-11-20T09:47:00+05:30", spot: 24150, marks: { "P-24200": 168, "P-24000": 72 }, active: {}, priced: true, grossPnl: 0, netPnl: -60, netDebit: 7200, equity: -60 },
-    { t: "2026-11-20T10:47:00+05:30", spot: 24080, marks: { "P-24200": 205, "P-24000": 94 }, active: {}, priced: true, grossPnl: 1900, netPnl: 1840, netDebit: 7200, equity: 1840 },
-    { t: "2026-11-20T11:47:00+05:30", spot: 24020, marks: { "P-24200": 232, "P-24000": 112 }, active: {}, priced: true, grossPnl: 3000, netPnl: 2940, netDebit: 7200, equity: 2940 },
+    {
+      t: "2026-11-20T09:47:00+05:30",
+      spot: 24150,
+      marks: { "24200-PE": 168, "24000-PE": 72 },
+      active: { "24200-PE": true, "24000-PE": true },
+      priced: true,
+      grossPnl: 0,
+      chargesBooked: 60,
+      netPnl: -60,
+      netDebit: 7200,
+      equity: -60,
+      maxDrawdown: 60,
+      legs: {
+        "24200-PE": { grossPnl: 0, entryCostsBooked: 36, netPnl: -36 },
+        "24000-PE": { grossPnl: 0, entryCostsBooked: 24, netPnl: -24 },
+      },
+    },
+    {
+      t: "2026-11-20T10:47:00+05:30",
+      spot: 24080,
+      marks: { "24200-PE": 205, "24000-PE": 94 },
+      active: { "24200-PE": true, "24000-PE": true },
+      priced: true,
+      grossPnl: 1900,
+      chargesBooked: 60,
+      netPnl: 1840,
+      netDebit: 7200,
+      equity: 1840,
+      maxDrawdown: 0,
+      legs: {
+        "24200-PE": { grossPnl: 3200, entryCostsBooked: 36, netPnl: 3164 },
+        "24000-PE": { grossPnl: -1300, entryCostsBooked: 24, netPnl: -1324 },
+      },
+    },
+    {
+      t: "2026-11-20T11:47:00+05:30",
+      spot: 24020,
+      marks: { "24200-PE": 232, "24000-PE": 112 },
+      active: { "24200-PE": true, "24000-PE": true },
+      priced: true,
+      grossPnl: 3000,
+      chargesBooked: 60,
+      netPnl: 2940,
+      netDebit: 7200,
+      equity: 2940,
+      maxDrawdown: 0,
+      legs: {
+        "24200-PE": { grossPnl: 4750, entryCostsBooked: 36, netPnl: 4714 },
+        "24000-PE": { grossPnl: -1750, entryCostsBooked: 24, netPnl: -1774 },
+      },
+    },
   ];
   return {
     positionId: null,
@@ -286,16 +336,47 @@ export function replayResult(): OptionReplayResult {
     source: "replay",
     frames,
     legs: [
-      { action: "BUY", opt: "PE", strike: 24200, lots: 1, qty: WS_LOT, entryPremium: 168 },
-      { action: "SELL", opt: "PE", strike: 24000, lots: 1, qty: WS_LOT, entryPremium: 72 },
+      {
+        key: "24200-PE",
+        action: "BUY",
+        opt: "PE",
+        strike: 24200,
+        lots: 1,
+        qty: WS_LOT,
+        entryPremium: 168,
+        entryCosts: 36,
+        entryCostBreakdown: { brokerage: 24, gst: 11.62, stamp: 0.38, total: 36 },
+        costsVersion,
+      },
+      {
+        key: "24000-PE",
+        action: "SELL",
+        opt: "PE",
+        strike: 24000,
+        lots: 1,
+        qty: WS_LOT,
+        entryPremium: 72,
+        entryCosts: 24,
+        entryCostBreakdown: { brokerage: 16, stt: 5.5, gst: 2.5, total: 24 },
+        costsVersion,
+      },
     ],
     netDebit: 7200,
-    summary: { realized: 0, unrealized: 2940, total: 2940, maxDrawdown: 60, costs: 60 },
+    summary: { realized: 0, unrealized: 2940, total: 2940, maxDrawdown: 60, costs: 60, entryCosts: 60, costsVersion },
     coverage: { frames: frames.length, first: frames[0].t, last: frames[frames.length - 1].t, gaps: 0 },
-    payoff: { spots: [23800, 24000, 24150, 24200, 24400], expiry: [-4500, 4500, 4500, 3000, -7200] },
+    payoff: {
+      spots: [23800, 24000, 24150, 24200, 24400],
+      expiry: [-4500, 4500, 4500, 3000, -7200],
+      maxProfit: 4500,
+      maxLoss: 7200,
+      maxProfitUnbounded: false,
+      maxLossUnbounded: false,
+    },
     breakevens: [24096],
     maxProfit: 4500,
     maxLoss: 7200,
+    maxProfitUnbounded: false,
+    maxLossUnbounded: false,
     skipped: null,
   };
 }
@@ -388,10 +469,20 @@ export function analyticsFixture(): OptionsAnalytics {
   };
 }
 
-/** Prime the single-flight cache so the panel's mount effect never fetches. */
-export function primeAnalytics(): void {
+/**
+ * Prime the single-flight cache so the panel's mount effect never fetches.
+ * With legs, also prime the legs-aware key a basket-scoped load reads;
+ * leg-free calls keep the plain-symbol priming only.
+ */
+export function primeAnalytics(
+  legs?: readonly AnalyticsLegInput[] | null,
+  expiriesCount?: number,
+): void {
   const data = analyticsFixture();
   __analyticsCache.set(WS_SYMBOL, data);
+  if (legs) {
+    __analyticsCache.set(analyticsCacheKey(WS_SYMBOL, legs, expiriesCount), data);
+  }
   setOptionsAnalyticsState({ symbol: WS_SYMBOL, status: "ready", error: null, data, refreshing: false });
 }
 

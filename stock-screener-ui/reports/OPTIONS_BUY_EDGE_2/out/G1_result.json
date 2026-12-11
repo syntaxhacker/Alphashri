@@ -1,0 +1,87 @@
+{
+  "status": "complete",
+  "gate": "fail",
+  "n_variants_tried": 6,
+  "headline": "No calendar cell cleared the gate; the buyer's vol-premium loss is not rescued by this time spread.",
+  "best": [
+    {
+      "name": "CE calendar | unconditional",
+      "n": 1237,
+      "mean": -4.14,
+      "median": -3.68,
+      "win": 0.46,
+      "regimes": {
+        "2020-2021": -6.22,
+        "2022-2023": -2.55,
+        "2024-2025": -3.82
+      },
+      "cost3x_mean": -9.02
+    },
+    {
+      "name": "PE calendar | unconditional",
+      "n": 1237,
+      "mean": -4.17,
+      "median": -4.19,
+      "win": 0.4559,
+      "regimes": {
+        "2020-2021": -3.91,
+        "2022-2023": -4.86,
+        "2024-2025": -3.48
+      },
+      "cost3x_mean": -8.29
+    },
+    {
+      "name": "CE calendar | iv_rank<=0.20",
+      "n": 639,
+      "mean": -4.77,
+      "median": -2.85,
+      "win": 0.457,
+      "regimes": {
+        "2020-2021": -4.24,
+        "2022-2023": -4.06,
+        "2024-2025": -9.98
+      },
+      "cost3x_mean": -8.98
+    },
+    {
+      "name": "PE calendar | iv_rank<=0.20",
+      "n": 639,
+      "mean": -5.24,
+      "median": -4.37,
+      "win": 0.4523,
+      "regimes": {
+        "2020-2021": -1.63,
+        "2022-2023": -7.56,
+        "2024-2025": -11.54
+      },
+      "cost3x_mean": -8.77
+    },
+    {
+      "name": "PE calendar | |gap|>=1.5%",
+      "n": 38,
+      "mean": -8.75,
+      "median": -7.22,
+      "win": 0.4211,
+      "regimes": {
+        "2020-2021": -12.31,
+        "2022-2023": -12.01,
+        "2024-2025": 13.81
+      },
+      "cost3x_mean": -14.79
+    },
+    {
+      "name": "CE calendar | |gap|>=1.5%",
+      "n": 38,
+      "mean": -12.75,
+      "median": -9.72,
+      "win": 0.4211,
+      "regimes": {
+        "2020-2021": -15.09,
+        "2022-2023": -16.52,
+        "2024-2025": 7.22
+      },
+      "cost3x_mean": -19.2
+    }
+  ],
+  "notes": "Method: long calendar (sell nearest listed expiry dte>=1, buy the next listed expiry after it) at the entry-day ATM strike (listed strike nearest the ^NSEI close); held to the near leg's expiry. The near leg is cash-settled at INTRINSIC against the published underlying settlement (the bhavcopy `settle` on an expiring row is the underlying level, not an option premium); the far leg is closed at its option `settle`. PnL = (far_settle_exit - far_entry_px) + (near_entry_px - near_intrinsic_exit) - fees on all four events. Entry fills: long pays 1.005x, short receives 0.995x of the real entry price (close if volume>0 else settle); exits at the real published settle with no wedge. 3x column uses a 3x wedge on entry fills and a 3x fee load (entry fees recomputed at the 3x-wedge prices, exit fees tripled). iv_rank is the pooled trailing-365-calendar-day percentile (entry day included) of the near expiry's ATM IV against the IVs of ALL listed expiries in the trailing 365 days (expanding pool, no look-ahead). gap = entry open / previous session close - 1 from nifty_daily. Entry dates 2020-04-13..2025-04-30. Dropped cycles (missing leg, non-positive implied price, or negative calendar debit): 18. Pooled by far-leg dte: far_dte<=90 n=2474 zero-cost mean=-1.91 pts (1x mean=-4.16); far_dte>90 n=0 zero-cost mean=+nan pts (1x mean=+nan). No extra strike dimension was added; n_variants_tried=6."
+}

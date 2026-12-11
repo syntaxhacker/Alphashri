@@ -9,10 +9,9 @@ import type { MarkLineData } from "@/utils/chart/types";
 import { gexSideLevels, type GexSideLevel } from "./NiftyGexProfile";
 import { sortByField, formatNumberIN } from "@/utils/ui-helpers";
 import type {
-  NiftyIntradayCandle,
+  NiftyEmaSeries,
   NiftyReport,
 } from "@/types/niftyReport";
-import type { ReplayCandle } from "@/types/replay";
 
 const SCALE_LEVEL_PCT = AUTOSCALE_LEVEL_PCT;
 
@@ -462,103 +461,46 @@ function gexLineColor(level: GexSideLevel): string {
   return palette.WARNING;
 }
 
-/** One candle timestamp split into wall-clock parts. `offset` keeps the
- *  source's timezone suffix (e.g. "+05:30") so bucket timestamps stay on the
- *  same timezone semantics as the candles they were built from. */
-interface CandleClock {
-  day: string;
-  hh: number;
-  mm: number;
-  offset: string;
-}
-
-function parseCandleClock(time: string): CandleClock | null {
-  const m =
-    /^(\d{4}-\d{2}-\d{2})[T\s](\d{2}):(\d{2})(?::\d{2})?(Z|[+-]\d{2}:?\d{2})?/.exec(
-      time,
-    );
-  if (!m) return null;
-  return {
-    day: m[1],
-    hh: Number(m[2]),
-    mm: Number(m[3]),
-    offset: m[4] ?? "",
-  };
+/** One backend EMA series ready for the chart overlay. `data` is the
+ *  backend array itself (passthrough by reference — never copied or
+ *  recomputed here). */
+export interface BackendEmaOverlay {
+  label: string;
+  period: number;
+  color: string;
+  data: (number | null)[];
 }
 
 /**
- * Resample candles into `minutes` bars for the Nifty chart timeframe toggle.
- * Buckets key on `floor(minutesSinceMidnight / minutes)` per calendar day —
- * the candle's own wall clock, never UTC math — so NSE's 09:15 open stays
- * bucket-aligned for both 5m and 15m. OHLCV folds first-open / max-high /
- * min-low / last-close / summed-volume per bucket. 1m returns the input
- * element-for-element (intraday candles may lack `volume`, which the chart
- * treats as 0; resampled buckets always carry a summed volume). Candles whose
- * timestamp cannot be parsed are skipped — they have no bucket to join.
+ * Pick the backend `emas` series that align index-wise with the displayed
+ * candles. The backend owns EMA computation (SMA-seeded `ema_sma_seed` on
+ * the served grid, `?tf=`-resampled when wider than 1m); this selector only
+ * filters by alignment. A length mismatch hides that series — it is never
+ * recomputed locally.
  */
-export function resampleCandles(
-  candles: (NiftyIntradayCandle | ReplayCandle)[],
-  minutes: number,
-): ReplayCandle[] {
-  // Normalize once: intraday candles may lack `volume` (the chart treats it
-  // as 0); resampled buckets always carry a summed volume.
-  const src: ReplayCandle[] = candles.map((c): ReplayCandle =>
-    "volume" in c ? c : { ...c, volume: 0 },
-  );
-  if (minutes <= 1) return src;
-  const out: ReplayCandle[] = [];
-  let curDay = "";
-  let curBucket = -1;
-  let cur: ReplayCandle | null = null;
-  const flush = () => {
-    if (cur) out.push(cur);
-    cur = null;
-  };
-  for (const c of src) {
-    const clock = parseCandleClock(c.time);
-    if (!clock) continue;
-    const bucket = Math.floor((clock.hh * 60 + clock.mm) / minutes);
-    if (cur && curDay === clock.day && curBucket === bucket) {
-      cur.high = Math.max(cur.high, c.high);
-      cur.low = Math.min(cur.low, c.low);
-      cur.close = c.close;
-      cur.volume += c.volume;
-    } else {
-      flush();
-      const start = bucket * minutes;
-      const hh = String(Math.floor(start / 60)).padStart(2, "0");
-      const mm = String(start % 60).padStart(2, "0");
-      curDay = clock.day;
-      curBucket = bucket;
-      cur = {
-        time: `${clock.day}T${hh}:${mm}:00${clock.offset}`,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      };
-    }
+export function pickBackendEmas(
+  emas: readonly NiftyEmaSeries[] | null | undefined,
+  expectedLength: number,
+): BackendEmaOverlay[] {
+  if (!emas?.length || !Number.isFinite(expectedLength) || expectedLength <= 0) {
+    return [];
   }
-  flush();
-  return out;
-}
-
-/**
- * EMA(period) over `closes`, aligned index-wise. Seeded with the mean of the
- * first `period` closes, then recursive; points before the seed are `null`.
- * Pure, so the panel recomputes it on the displayed (resampled) candles and
- * the overlays always match the charted timeframe.
- */
-export function emaSeries(closes: number[], period: number): (number | null)[] {
-  const out: (number | null)[] = closes.map(() => null);
-  if (period < 1 || closes.length < period) return out;
-  const k = 2 / (period + 1);
-  let ema = closes.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  out[period - 1] = ema;
-  for (let i = period; i < closes.length; i++) {
-    ema = closes[i] * k + ema * (1 - k);
-    out[i] = ema;
+  const out: BackendEmaOverlay[] = [];
+  const seen = new Set<number>();
+  for (const ema of emas) {
+    const period = ema?.period;
+    if (typeof period !== "number" || !Number.isFinite(period) || period <= 0) {
+      continue;
+    }
+    if (!Array.isArray(ema.data) || ema.data.length !== expectedLength) continue;
+    if (seen.has(period)) continue;
+    seen.add(period);
+    out.push({
+      label: `EMA${period}`,
+      period,
+      color: period === 9 ? palette.WARNING : palette.PRIMARY,
+      data: ema.data,
+    });
   }
   return out;
 }

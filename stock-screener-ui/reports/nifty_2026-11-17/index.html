@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>NIFTY 2026-11-17 — report index</title>
+<style>
+:root{--bg:#000;--surface:#13161C;--alt:#1F242D;--border:#2C313B;--text:#E8E8E8;
+  --muted:#9B9B9B;--primary:#D9902A;--info:#4A8FD8;--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:34px 28px 70px}
+.kicker{font:600 10px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--primary)}
+h1{font-size:26px;margin:10px 0 6px;letter-spacing:-.01em}
+.lede{color:var(--muted);max-width:88ch;margin:0 0 20px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);
+  border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:24px}
+.fact{background:var(--surface);padding:11px 13px}
+.fact .k{font:600 9.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.fact .v{font:600 15px/1.3 var(--mono);margin-top:5px}
+a.card{display:block;text-decoration:none;color:inherit;background:var(--surface);
+  border:1px solid var(--border);border-radius:10px;padding:15px 16px;margin-bottom:10px;
+  transition:border-color .12s ease,background .12s ease}
+a.card:hover{border-color:#3C434F;background:#161A21}
+.card .top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.card .n{font:600 11px/1 var(--mono);color:var(--primary)}
+.card h2{font-size:15px;margin:0}
+.card .one{color:#C4C4C4;font-size:12.5px;margin:6px 0 0}
+.card .meta{color:var(--muted);font:10.5px/1.4 var(--mono);margin-top:7px}
+.card .pending{font:600 9.5px/1 var(--mono);color:var(--primary);border:1px solid rgba(217,144,42,.45);
+  border-radius:4px;padding:3px 6px;letter-spacing:.08em}
+footer{border-top:1px solid var(--border);margin-top:26px;padding-top:14px;color:var(--muted);font-size:11.5px}
+footer code{font-family:var(--mono);color:#C4C4C4}
+@media (max-width:760px){.wrap{padding:20px 14px 50px}.facts{grid-template-columns:repeat(2,1fr)}h1{font-size:21px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">NIFTY · 0-DTE · 2026-11-17 expiry · 2026-11-17</div>
+  <h1>Session reports — 2026-11-17</h1>
+  <p class="lede">One expiry-day session, seven cuts. Each page is self-contained and built from the
+    same two recorders (10-second chain, 1-minute tape) plus the futures candles, so a number on one
+    page can be checked against another without leaving the folder.</p>
+  <div class="facts">
+    <div class="fact"><div class="k">Spot</div><div class="v">25,309.45 → 25,476.00</div></div>
+    <div class="fact"><div class="k">Session range</div><div class="v">206.9 pts</div></div>
+    <div class="fact"><div class="k">Chain window</div><div class="v">09:15:31–14:09:03</div></div>
+    <div class="fact"><div class="k">Snapshots</div><div class="v">4,456</div></div>
+  </div>
+  <a class="card" href="01-flow.html"><div class="top"><span class="n">01</span><h2>Flow</h2></div><p class="one">Where the money went minute by minute — CE/PE premium flow, the 11:55–12:05 surge and the 12:15 unwind.</p><div class="meta">tape 09:15–14:07 · 290 rows</div></a><a class="card" href="02-positioning.html"><div class="top"><span class="n">02</span><h2>Positioning</h2></div><p class="one">Who is holding what: OI build by strike, writes vs buys, walls, max pain and the PCR path.</p><div class="meta">chain10s 09:15–14:09 · 4,456 snapshots</div></a><a class="card" href="03-futures.html"><div class="top"><span class="n">03</span><h2>Futures</h2></div><p class="one">NIFTY futures price, OI and volume — the 11:45→12:00 long buildup and the afternoon unwind.</p><div class="meta">1-minute candles 09:15–15:39 (report clips earlier)</div></a><a class="card" href="04-volatility.html"><div class="top"><span class="n">04</span><h2>Volatility</h2></div><p class="one">IV surface, term structure and the premium decay that turned a 248-rupee put into 39.</p><div class="meta">chain10s 09:15–14:09</div></a><a class="card" href="05-replay.html"><div class="top"><span class="n">05</span><h2>Session replay / strike ladder</h2></div><p class="one">The 10-second chain replayed as a time × strike heatmap, the 25500 PE focus and the four events that mattered.</p><div class="meta">chain10s 09:15–14:09 · 4,456 snapshots</div></a><a class="card" href="06-3d.html"><div class="top"><span class="n">06</span><h2>3D positioning surface</h2></div><p class="one">Time × strike × position — a rotatable 3D PE/CE volume, OI and IV terrain, plus the futures 3D path.</p><div class="meta">WebGL / Plotly · tape + chain10s + snapshots · clipped 14:09</div></a><a class="card" href="07-research.html"><div class="top"><span class="n">07</span><h2>Research — five cuts + quant verdict</h2></div><p class="one">Pin/gamma, participant flow, IV decay, futures basis and all 17 legs — assembled with a status table that separates observed from inferred, hypothesised and falsified.</p><div class="meta">fragments + quant review · D3 + Plotly · 09:15–14:09 · one session</div></a>
+  <footer>
+    <p>Start with <b>05 · Session replay</b> for the shape of the day, then use <b>01</b>–<b>04</b> for the
+      flow, positioning, futures and volatility detail behind it.</p>
+    <p style="margin-top:6px">Generated 2026-11-17 16:57 · sources in <code>experiments/data/</code> ·
+      builder <code>scripts/market/nifty_report_replay.py</code></p>
+  </footer>
+</div>
+</body>
+</html>

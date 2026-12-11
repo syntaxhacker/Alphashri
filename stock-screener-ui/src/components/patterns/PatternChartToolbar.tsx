@@ -126,6 +126,7 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
             </Text>
             <TextInput
               type="datetime-local"
+              aria-label="From"
               value={fromDraft()}
               onChange={(v) => handleInput("from", v ? String(v) : "")}
               onBlur={handleCommit}
@@ -141,6 +142,7 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
             </Text>
             <TextInput
               type="datetime-local"
+              aria-label="As of"
               value={asOfDraft()}
               onChange={(v) => handleInput("asOf", v ? String(v) : "")}
               onBlur={handleCommit}

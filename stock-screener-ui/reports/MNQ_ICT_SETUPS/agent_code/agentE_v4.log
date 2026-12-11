@@ -1,0 +1,86 @@
+Loading data (set=v4) ...
+  in_sample_2025_2026: 610,285 1m rows / 462 sessions  [2025-01-01 18:00:00-05:00 .. 2026-10-14 20:00:00-04:00]
+  oos_2022_2024: 853,329 1m rows / 644 sessions  [2022-01-02 18:00:00-05:00 .. 2024-06-30 20:00:00-04:00]
+
+======================================================================================================================
+IN-SAMPLE 2025-01..2026-10
+======================================================================================================================
+R4_lon_0100-0400_b1              n=  290 tr/d=1.00 win%= 34.5 avgR=+0.004 PF=1.01 R/mo=   +0.1 stop%=66 tgt%=34
+R4_lon_0200-0500_b1              n=  348 tr/d=1.00 win%= 35.1 avgR=+0.022 PF=1.03 R/mo=   +0.3 stop%=65 tgt%=35
+R4_lon_0300-0600_b1              n=  330 tr/d=1.00 win%= 31.2 avgR=-0.094 PF=0.87 R/mo=   -1.4 stop%=69 tgt%=31
+R4_lon_0200-0800_b1              n=  393 tr/d=1.00 win%= 35.6 avgR=+0.039 PF=1.06 R/mo=   +0.7 stop%=64 tgt%=36
+R4_lon_0000-0600_b1              n=  366 tr/d=1.00 win%= 35.0 avgR=+0.019 PF=1.03 R/mo=   +0.3 stop%=65 tgt%=35
+R4_buf0                          n=  357 tr/d=1.00 win%= 33.0 avgR=-0.038 PF=0.94 R/mo=   -0.6 stop%=67 tgt%=33
+R4_buf2                          n=  330 tr/d=1.00 win%= 35.8 avgR=+0.043 PF=1.06 R/mo=   +0.6 stop%=64 tgt%=36
+R4_buf3                          n=  302 tr/d=1.00 win%= 33.1 avgR=-0.037 PF=0.95 R/mo=   -0.5 stop%=67 tgt%=33
+R4_buf5                          n=  232 tr/d=1.00 win%= 31.0 avgR=-0.099 PF=0.86 R/mo=   -1.0 stop%=69 tgt%=31
+R4_asia_1900-0200                n=  335 tr/d=1.00 win%= 34.6 avgR=+0.009 PF=1.01 R/mo=   +0.1 stop%=65 tgt%=35
+R4_asia_2000-0100                n=  342 tr/d=1.00 win%= 33.6 avgR=-0.021 PF=0.97 R/mo=   -0.3 stop%=66 tgt%=34
+R4_asia_2100-0200                n=  367 tr/d=1.00 win%= 34.9 avgR=+0.016 PF=1.02 R/mo=   +0.3 stop%=65 tgt%=35
+R4_asia_2200-0300                n=  357 tr/d=1.00 win%= 31.4 avgR=-0.089 PF=0.87 R/mo=   -1.4 stop%=69 tgt%=31
+R4_tp_opp                        n=  348 tr/d=1.00 win%=  8.3 avgR=-0.036 PF=0.96 R/mo=   -0.6 stop%=92 tgt%=8
+R4_tp15R                         n=  348 tr/d=1.00 win%= 39.9 avgR=-0.031 PF=0.95 R/mo=   -0.5 stop%=60 tgt%=40
+R4_tp3R                          n=  348 tr/d=1.00 win%= 25.3 avgR=-0.018 PF=0.98 R/mo=   -0.3 stop%=75 tgt%=25
+R4_pctSL                         n=  348 tr/d=1.00 win%= 33.9 avgR=-0.044 PF=0.94 R/mo=   -0.7 stop%=66 tgt%=32
+R4_pad5                          n=  348 tr/d=1.00 win%= 31.0 avgR=-0.099 PF=0.86 R/mo=   -1.6 stop%=69 tgt%=31
+R4_m2                            n=  617 tr/d=1.77 win%= 33.1 avgR=-0.038 PF=0.94 R/mo=   -1.1 stop%=67 tgt%=33
+
+======================================================================================================================
+OUT-OF-REGIME 2022-01..2024-07
+======================================================================================================================
+R4_lon_0100-0400_b1              n=  460 tr/d=1.00 win%= 36.5 avgR=+0.066 PF=1.10 R/mo=   +1.0 stop%=64 tgt%=36
+R4_lon_0200-0500_b1              n=  526 tr/d=1.00 win%= 36.5 avgR=+0.065 PF=1.10 R/mo=   +1.1 stop%=64 tgt%=36
+R4_lon_0300-0600_b1              n=  509 tr/d=1.00 win%= 34.8 avgR=+0.013 PF=1.02 R/mo=   +0.2 stop%=65 tgt%=35
+R4_lon_0200-0800_b1              n=  584 tr/d=1.00 win%= 36.1 avgR=+0.054 PF=1.08 R/mo=   +1.1 stop%=64 tgt%=36
+R4_lon_0000-0600_b1              n=  555 tr/d=1.00 win%= 36.4 avgR=+0.062 PF=1.09 R/mo=   +1.1 stop%=64 tgt%=36
+R4_buf0                          n=  560 tr/d=1.00 win%= 36.4 avgR=+0.063 PF=1.10 R/mo=   +1.2 stop%=64 tgt%=36
+R4_buf2                          n=  475 tr/d=1.00 win%= 35.4 avgR=+0.031 PF=1.05 R/mo=   +0.5 stop%=65 tgt%=35
+R4_buf3                          n=  402 tr/d=1.00 win%= 35.6 avgR=+0.037 PF=1.06 R/mo=   +0.5 stop%=64 tgt%=36
+R4_buf5                          n=  220 tr/d=1.00 win%= 39.1 avgR=+0.143 PF=1.23 R/mo=   +1.1 stop%=61 tgt%=39
+R4_asia_1900-0200                n=  503 tr/d=1.00 win%= 35.8 avgR=+0.044 PF=1.07 R/mo=   +0.7 stop%=64 tgt%=36
+R4_asia_2000-0100                n=  506 tr/d=1.00 win%= 35.4 avgR=+0.031 PF=1.05 R/mo=   +0.5 stop%=65 tgt%=35
+R4_asia_2100-0200                n=  551 tr/d=1.00 win%= 37.6 avgR=+0.097 PF=1.15 R/mo=   +1.8 stop%=62 tgt%=38
+R4_asia_2200-0300                n=  505 tr/d=1.00 win%= 37.2 avgR=+0.087 PF=1.13 R/mo=   +1.5 stop%=63 tgt%=37
+R4_tp_opp                        n=  526 tr/d=1.00 win%= 15.4 avgR=+0.196 PF=1.23 R/mo=   +3.4 stop%=85 tgt%=15
+R4_tp15R                         n=  526 tr/d=1.00 win%= 43.7 avgR=+0.063 PF=1.11 R/mo=   +1.1 stop%=56 tgt%=44
+R4_tp3R                          n=  526 tr/d=1.00 win%= 28.5 avgR=+0.111 PF=1.15 R/mo=   +1.9 stop%=72 tgt%=28
+R4_pctSL                         n=  526 tr/d=1.00 win%= 35.7 avgR=+0.029 PF=1.04 R/mo=   +0.5 stop%=64 tgt%=34
+R4_pad5                          n=  526 tr/d=1.00 win%= 36.7 avgR=+0.071 PF=1.11 R/mo=   +1.2 stop%=63 tgt%=37
+R4_m2                            n=  923 tr/d=1.75 win%= 35.2 avgR=+0.026 PF=1.04 R/mo=   +0.8 stop%=65 tgt%=35
+
+======================================================================================================================
+PROP @ 0.5% risk
+======================================================================================================================
+R4_lon_0100-0400_b1              PASS is=  7.6% (med 38) DD 59% | oos PASS= 18.3% (med 38) DD 65%
+R4_lon_0200-0500_b1              PASS is= 19.8% (med 34) DD 47% | oos PASS= 21.1% (med 37) DD 62%
+R4_lon_0300-0600_b1              PASS is= 11.8% (med 37) DD 80% | oos PASS= 35.6% (med 32) DD 58%
+R4_lon_0200-0800_b1              PASS is= 34.6% (med 32) DD 47% | oos PASS= 26.2% (med 32) DD 57%
+R4_lon_0000-0600_b1              PASS is= 31.4% (med 31) DD 50% | oos PASS= 21.6% (med 40) DD 57%
+R4_buf0                          PASS is= 16.8% (med 29) DD 60% | oos PASS= 18.2% (med 24) DD 66%
+R4_buf2                          PASS is= 31.5% (med 34) DD 56% | oos PASS=  8.8% (med 31) DD 58%
+R4_buf3                          PASS is= 20.5% (med 22) DD 65% | oos PASS= 16.2% (med 32) DD 71%
+R4_buf5                          PASS is= 19.4% (med 26) DD 75% | oos PASS= 49.5% (med 40) DD 25%
+R4_asia_1900-0200                PASS is= 19.7% (med 36) DD 56% | oos PASS= 26.4% (med 37) DD 64%
+R4_asia_2000-0100                PASS is= 21.1% (med 46) DD 44% | oos PASS=  9.1% (med 24) DD 62%
+R4_asia_2100-0200                PASS is= 18.3% (med 40) DD 45% | oos PASS= 32.8% (med 28) DD 56%
+R4_asia_2200-0300                PASS is=  4.5% (med 34) DD 89% | oos PASS= 38.6% (med 36) DD 52%
+R4_tp_opp                        PASS is= 26.1% (med 5) DD 71% | oos PASS= 41.4% (med 9) DD 57%
+R4_tp15R                         PASS is= 13.2% (med 35) DD 67% | oos PASS= 14.6% (med 39) DD 50%
+R4_tp3R                          PASS is= 16.7% (med 15) DD 77% | oos PASS= 39.2% (med 27) DD 54%
+R4_pctSL                         PASS is= 10.9% (med 37) DD 70% | oos PASS= 24.7% (med 26) DD 68%
+R4_pad5                          PASS is= 11.5% (med 21) DD 82% | oos PASS= 29.7% (med 31) DD 60%
+R4_m2                            PASS is= 23.0% (med 18) DD 74% | oos PASS= 24.9% (med 23) DD 71%
+
+BEST (positive edge in BOTH): R4_lon_0200-0800_b1
+
+--- BEST detail ---
+[in_sample_2025_2026] R4_lon_0200-0800_b1              n=  393 tr/d=1.00 win%= 35.6 avgR=+0.039 PF=1.06 R/mo=   +0.7 stop%=64 tgt%=36
+  risk=0.0025: PASS 0.0% DD 19.6% TO 80.4% med=None n=393
+  risk=0.005: PASS 34.6% DD 47.1% TO 18.3% med=32 n=393
+  risk=0.0075: PASS 38.9% DD 56.7% TO 4.3% med=18 n=393
+[oos_2022_2024] R4_lon_0200-0800_b1              n=  584 tr/d=1.00 win%= 36.1 avgR=+0.054 PF=1.08 R/mo=   +1.1 stop%=64 tgt%=36
+  risk=0.0025: PASS 0.0% DD 5.3% TO 94.7% med=None n=584
+  risk=0.005: PASS 26.2% DD 57.2% TO 16.6% med=32 n=584
+  risk=0.0075: PASS 35.3% DD 63.2% TO 1.5% med=20 n=584
+
+Saved /tmp/opencode/agent_E_result_v4.json

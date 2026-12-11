@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>05 — Correlation & Beta — GSAP Demo Course</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/MotionPathPlugin.min.js"></script>
+<style>
+  :root{
+    --bg:#1b1b1b; --card:#232323; --border:#333; --txt:#e8e8e8;
+    --mid:#8a8a8a; --dim:#6f6f6f;
+    --amber:#f2b544; --blue:#7ab3e0; --coral:#e8837a;
+    --purple:#b084f5;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);
+    font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;line-height:1.7;margin:0}
+  .wrap{max-width:880px;margin:0 auto;padding:56px 24px 100px}
+  .nav,.footnav{display:flex;justify-content:space-between;font-size:12px;letter-spacing:2px}
+  .nav{border-bottom:1px solid var(--border);padding-bottom:14px;margin-bottom:48px}
+  .footnav{margin-top:80px;padding-top:16px;border-top:1px solid var(--border)}
+  .nav a,.footnav a{color:var(--mid);text-decoration:none}
+  .nav a:hover,.footnav a:hover{color:var(--amber)}
+  h1{font-size:clamp(24px,4.5vw,38px);letter-spacing:6px;margin:0 0 10px;line-height:1.15}
+  .sub{color:var(--mid);font-size:13px;letter-spacing:2px;margin-bottom:40px}
+  h2{font-size:18px;letter-spacing:3px;margin:64px 0 12px;color:#fff}
+  h2 .no{color:var(--amber);margin-right:10px}
+  p{color:var(--mid);font-size:14.5px}
+  code.inline{background:#2c2c2c;padding:2px 7px;border-radius:5px;font-size:13px;color:var(--txt)}
+  figure{margin:22px 0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px}
+  figure svg{width:min(96vw,800px);height:auto;display:block;margin:0 auto}
+  figcaption{color:var(--dim);font-size:11px;letter-spacing:2px;text-align:center;padding:8px 0 4px;text-transform:uppercase}
+  button{background:none;border:1px solid #444;color:var(--mid);font-family:inherit;
+    font-size:12px;letter-spacing:2px;padding:7px 16px;border-radius:8px;cursor:pointer;transition:.25s}
+  button:hover{border-color:var(--amber);color:var(--amber)}
+  button.active{border-color:var(--amber);color:var(--amber);background:rgba(242,181,68,0.08)}
+  button.active-purple{border-color:var(--purple);color:var(--purple);background:rgba(176,132,245,0.08)}
+  pre{background:#202020;border:1px solid var(--border);border-radius:12px;
+    padding:16px 20px;overflow-x:auto;font-size:13px;line-height:1.8;color:var(--mid)}
+  .kw{color:var(--amber)}.str{color:var(--blue)}.cm{color:#5f5f5f}
+  .callout{background:#202020;border:1px solid var(--border);border-left:3px solid var(--amber);border-radius:10px;padding:14px 16px;margin:16px 0;color:var(--mid);font-size:13px;line-height:1.65}
+  .callout.purple{border-left-color:var(--purple)}
+  .callout b{color:var(--txt);font-weight:600}
+  .pill{display:inline-block;font-size:10px;letter-spacing:2px;padding:2px 8px;border-radius:20px;border:1px solid var(--border);color:var(--dim);margin-right:6px}
+  .pill-amber{border-color:rgba(242,181,68,0.35);color:var(--amber)}
+  .pill-blue{border-color:rgba(122,179,224,0.35);color:var(--blue)}
+  .pill-coral{border-color:rgba(232,131,122,0.35);color:var(--coral)}
+  .pill-purple{border-color:rgba(176,132,245,0.35);color:var(--purple)}
+  .controls{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 0 6px}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 14px;justify-content:center;margin:6px 0 2px;font-size:11px;letter-spacing:1.5px;color:var(--dim)}
+  .legend i{width:10px;height:10px;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:5px}
+  .legend i.line{width:18px;height:3px;border-radius:2px}
+  .kvs{display:grid;grid-template-columns:140px 1fr;gap:6px 14px;font-size:13px;margin:10px 0}
+  .kvs dt{color:var(--dim);letter-spacing:1px}
+  .kvs dd{color:var(--mid);margin:0}
+  .kvs dd b{color:var(--txt);font-weight:600}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+  @media(max-width:640px){.grid2{grid-template-columns:1fr}}
+  .tbox{background:#1f1f1f;border:1px solid var(--border);border-radius:12px;padding:16px 14px}
+  .tbox .lbl{font-size:10px;letter-spacing:2.5px;color:var(--dim);margin-bottom:6px}
+  .tbox .big{font-size:26px;letter-spacing:1px;color:var(--txt);line-height:1}
+  .tbox .big small{font-size:12px;color:var(--mid);letter-spacing:1px}
+  .tbox .desc{font-size:12px;color:var(--mid);margin-top:8px;line-height:1.55}
+  /* demo1 specific */
+  #spreadSvg{aspect-ratio:1.95/1}
+  /* demo2 specific */
+  #betaFig{background:#232323}
+  .beta-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0}
+  @media(max-width:640px){.beta-grid{grid-template-columns:1fr}}
+  .beta-card{background:#1f1f1f;border:1px solid #333;border-radius:12px;padding:14px 14px}
+  .beta-card h4{margin:0 0 8px;font-size:11px;letter-spacing:2.5px;color:var(--dim);font-weight:normal}
+  .bar-row{display:flex;align-items:center;gap:10px;margin:8px 0}
+  .bar-row .lbl2{width:46px;font-size:11px;letter-spacing:1.5px;color:var(--mid);text-align:right}
+  .bar-track{flex:1;height:16px;background:#2a2a2a;border-radius:8px;overflow:hidden;position:relative}
+  .bar-fill{height:100%;border-radius:8px;transform-origin:left center}
+  .bar-fill.es{background:var(--blue)}
+  .bar-fill.nq{background:var(--coral)}
+  .bar-val{width:52px;font-size:11px;letter-spacing:1px;color:var(--mid);text-align:left}
+  input[type=range]{width:100%;accent-color:var(--amber);margin:6px 0}
+  .range-labels{display:flex;justify-content:space-between;font-size:10px;letter-spacing:1.5px;color:var(--dim);margin-top:2px}
+  .dial-wrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+  #dialSvg{width:100%;max-width:280px;height:auto;display:block}
+  .stat-row{display:flex;justify-content:space-between;font-size:11.5px;letter-spacing:1px;color:var(--mid);border-top:1px solid #2a2a2a;padding:6px 0}
+  .stat-row b{color:var(--txt)}
+  .badge{display:inline-block;font-size:10px;letter-spacing:2px;padding:3px 10px;border-radius:20px;border:1px solid var(--border);color:var(--mid);min-width:130px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="nav"><a href="index.html">COURSE</a><span>05 / CORRELATION &amp; BETA</span></div>
+
+  <h1>CORRELATION &amp; BETA</h1>
+  <div class="sub">ES/NQ = SAME BET, DIFFERENT VOLUME KNOB — CORR 0.88 · BETA 0.49 · NQ 1.6× LOUDER</div>
+
+  <!-- ============ 01 SAME BET ============ -->
+  <h2><span class="no">01</span>THE SAME BET — CORR 0.88, BETA 0.49</h2>
+  <p>
+    Over the EDA window <code class="inline">2026-08-17 → 08-29</code> ES and NQ moved together <b style="color:var(--txt)">88% of the time</b>. Correlation <code class="inline">0.88</code> is textbook "same bet". The <b style="color:var(--txt)">beta of NQ vs ES = 0.49 inverted → 1/0.49 ≈ 2.0×</b> on variance, <b style="color:var(--txt)">~1.6–1.8× on realised range</b>. In plain English: NQ is ES with the volume turned up.
+  </p>
+  <div class="callout">
+    <b>What beta means here:</b> Beta <code class="inline">0.49</code> (ES on NQ) → NQ moves <b>≈2× per ES unit</b> over the full window. Intraday it shows as NY session <code class="inline">NQ 0.98%</code> vs <code class="inline">ES 0.57%</code> and full-day <code class="inline">1.4–1.8×</code> range ratio. If you size NQ like ES, you are <b>2× levered without knowing it</b>.
+  </div>
+  <dl class="kvs">
+    <dt>Overall corr</dt><dd><b>0.88</b> — 1H log-returns, 08/17–08/29. Same direction 88% of bars.</dd>
+    <dt>Beta (ES→NQ)</dt><dd><b>0.49</b> — regression ES on NQ; invert for NQ beta ≈ <b>2.0×</b> variance, <b>1.65×</b> avg range.</dd>
+    <dt>2-week return</dt><dd><b>ES −0.60%</b> vs <b style="color:var(--coral)">NQ −2.01%</b> — ES was <b style="color:var(--amber)">+1.41% resilient</b> in relative terms; normalised ratio fell.</dd>
+    <dt>NY session</dt><dd><b>ES 0.57% · NQ 0.98%</b> mean NY range — NQ <b>1.72×</b> louder where 65% of volume lives. Full-day ratio <b>1.6–1.8×</b>.</dd>
+  </dl>
+
+  <!-- ============ 02 DIVERGENCE ============ -->
+  <h2><span class="no">02</span>WHEN THEY DIVERGE — 0.81 → 0.99</h2>
+  <p>
+    Correlation is not a constant. <b style="color:var(--txt)">Last week (08/17–22): 0.81</b> — they <em>diverged when selling</em>. NQ fell <code class="inline">−2.35%</code> while ES fell only <code class="inline">−1.00%</code> (tech-led selling, beta kicked in). <b style="color:var(--txt)">This week (08/25–29): 0.99</b> — they <em>synced when trending</em>, both bouncing together (<code class="inline">ES +0.68%</code> / <code class="inline">NQ +1.33%</code>). The purple ratio below tells the story: falling last week, rising this week.
+  </p>
+  <div class="grid2">
+    <div class="tbox" style="border-color:rgba(232,131,122,0.25)">
+      <div class="lbl"><span class="pill pill-coral">LAST WEEK</span> 08/17–22 · SELLING</div>
+      <div class="big" style="color:var(--coral)">0.81 <small>corr · diverged</small></div>
+      <div class="desc">ES <code class="inline">−1.00%</code> · NQ <code class="inline">−2.35%</code><br>Spread <code class="inline">NQ-ES = −1.35%</code> · ratio falling — beta punishes.</div>
+    </div>
+    <div class="tbox" style="border-color:rgba(122,179,224,0.25)">
+      <div class="lbl"><span class="pill pill-blue">THIS WEEK</span> 08/25–29 · BOUNCE</div>
+      <div class="big" style="color:var(--blue)">0.99 <small>corr · synced</small></div>
+      <div class="desc">ES <code class="inline">+0.68%</code> · NQ <code class="inline">+1.33%</code><br>Spread <code class="inline">NQ-ES = +0.65%</code> · ratio rising — same direction, NQ louder.</div>
+    </div>
+  </div>
+
+  <!-- ============ DEMO 1: NORMALISED SPREAD ============ -->
+  <h2><span class="no">03</span>FIG. 4 — NORMALISED TO 100 + PURPLE RATIO</h2>
+  <p>
+    Both series indexed to <code class="inline">100</code> on <code class="inline">08/17</code>. Last week NQ (coral) drops to <code class="inline">~97.0</code> while ES (blue) holds <code class="inline">~99.0</code>. This week NQ bounces steeper to <code class="inline">100.5</code> vs ES <code class="inline">100.2</code>. The <b style="color:var(--purple)">purple ratio (NQ/ES ×100)</b> falls then rises — that is your real-time divergence meter.
+  </p>
+
+  <figure id="fig-spread">
+    <svg id="spreadSvg" viewBox="0 0 800 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Normalised ES and NQ indexed to 100 with purple ratio">
+      <rect width="800" height="410" rx="12" fill="#232323"/>
+      <text x="400" y="28" text-anchor="middle" fill="#e8e8e8" font-size="11.5" letter-spacing="3">NORMALISED SPREAD — INDEXED 100 @ 08/17</text>
+      <text x="400" y="44" text-anchor="middle" fill="#6f6f6f" font-size="9.5" letter-spacing="2">ES (BLUE) · NQ (CORAL) · RATIO NQ/ES×100 (PURPLE) · 08/17 → 08/29</text>
+
+      <!-- chart area 60,66 to 740,300  width 680 height 234 -->
+      <!-- grid -->
+      <g stroke="#2a2a2a" stroke-width="1">
+        <line x1="60" y1="66" x2="740" y2="66"/><line x1="60" y1="124.5" x2="740" y2="124.5"/>
+        <line x1="60" y1="183" x2="740" y2="183"/><line x1="60" y1="241.5" x2="740" y2="241.5"/>
+        <line x1="60" y1="300" x2="740" y2="300"/>
+        <!-- vertical week divider -->
+        <line x1="400" y1="66" x2="400" y2="300" stroke="#333" stroke-dasharray="6 6"/>
+      </g>
+      <!-- y labels -->
+      <g font-size="9.5" letter-spacing="1" fill="#6f6f6f">
+        <text x="50" y="70" text-anchor="end">102</text>
+        <text x="50" y="128" text-anchor="end">101</text>
+        <text x="50" y="187" text-anchor="end">100</text>
+        <text x="50" y="245" text-anchor="end">99</text>
+        <text x="50" y="304" text-anchor="end">97</text>
+        <!-- ratio right axis 96-104 -->
+        <text x="750" y="70" text-anchor="start" fill="#b084f5">104</text>
+        <text x="750" y="128" text-anchor="start" fill="#b084f5">102</text>
+        <text x="750" y="187" text-anchor="start" fill="#b084f5">100</text>
+        <text x="750" y="245" text-anchor="start" fill="#b084f5">98</text>
+        <text x="750" y="304" text-anchor="start" fill="#b084f5">96</text>
+      </g>
+      <!-- x labels -->
+      <g font-size="9.5" letter-spacing="1.2" fill="#8a8a8a">
+        <text x="60" y="322" text-anchor="middle">08/17</text>
+        <text x="180" y="322" text-anchor="middle">08/19</text>
+        <text x="300" y="322" text-anchor="middle">08/22</text>
+        <text x="400" y="322" text-anchor="middle">08/25</text>
+        <text x="520" y="322" text-anchor="middle">08/27</text>
+        <text x="640" y="322" text-anchor="middle">08/28</text>
+        <text x="740" y="322" text-anchor="middle">08/29</text>
+      </g>
+      <g font-size="8" letter-spacing="2" fill="#6f6f6f">
+        <text x="230" y="338" text-anchor="middle">LAST WEEK — SELLING · DIVERGED</text>
+        <text x="570" y="338" text-anchor="middle">THIS WEEK — BOUNCE · SYNCED</text>
+      </g>
+      <text x="400" y="356" text-anchor="middle" fill="#6f6f6f" font-size="9" letter-spacing="1.8">LEFT AXIS = INDEXED PRICE (100) · RIGHT AXIS (PURPLE) = RATIO NQ/ES×100</text>
+
+      <!-- ES line path: 100 → ~99 last week → 99.4 → 100.2 -->
+      <!-- map: y = 183 - (value-100)*58.5  (1 unit =58.5px) -->
+      <!-- ES: 100@60,183 → 99.6@180,206 → 99.0@300,241.5 → 99.4@400,218 → 99.8@520,194 → 100.0@640,183 → 100.2@740,171 -->
+      <path id="esLine" d="M60,183 C120,192 150,212 180,206 S250,238 300,241.5 S360,224 400,218 S470,200 520,194.7 S600,186 640,183 S700,174 740,171.3"
+            fill="none" stroke="#7ab3e0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- NQ line: 100 → 97 steeper drop → bounce to 100.5 -->
+      <!-- NQ: 100@183 → 98.5@180,270 → 97.0@300,358? need clamp to 97 range; use 97@300 -->
+      <!-- y for 97 = 183+3*58.5=358.5 but chart bottom 300 so scale NQ with smaller factor: use NQ y = 183 - (v-100)*78 (so 97 => 183+234=417 off? need fit) -> adjust: use separate scale: NQ 1 unit =45px, still 97 =>318 fits -->
+      <!-- Let's define: NQ 97 => 300, 100=>183, 100.5=>160.5 -->
+      <!-- Interpolate: y = 183 - (v-100)*39  (3*39=117 => 300) hmm 183+117=300 good) -->
+      <!-- NQ points: 100(183), 98.8(229), 97.0(300), 98.0(261), 99.2(214), 99.8(190), 100.5(163.5) -->
+      <path id="nqLine" d="M60,183 C120,205 150,238 180,229.8 S250,308 300,300 S360,270 400,261 S470,220 520,214.2 S600,195 640,190.8 S700,168 740,163.5"
+            fill="none" stroke="#e8837a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Ratio purple: 100→98.5→97.9 low then rise to 100.3; y =183-(r-100)*29.25 (4 units =117 =>300) -->
+      <!-- ratio: 100@183, 99.2@206, 98.0@241.5, 97.9@244, 98.6@224, 99.5@197, 100.3@174 -->
+      <path id="ratioLine" d="M60,183 C130,200 170,230 200,235 S280,248 300,244.4 S360,230 400,223.9 S480,202 520,197.6 S620,178 640,174.2 S700,170 740,174.2"
+            fill="none" stroke="#b084f5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="1"/>
+
+      <!-- invisible motion paths (straight copies for dots) -->
+      <path id="esPath" d="M60,183 C120,192 150,212 180,206 S250,238 300,241.5 S360,224 400,218 S470,200 520,194.7 S600,186 640,183 S700,174 740,171.3" fill="none" stroke="none"/>
+      <path id="nqPath" d="M60,183 C120,205 150,238 180,229.8 S250,308 300,300 S360,270 400,261 S470,220 520,214.2 S600,195 640,190.8 S700,168 740,163.5" fill="none" stroke="none"/>
+      <path id="ratioPath" d="M60,183 C130,200 170,230 200,235 S280,248 300,244.4 S360,230 400,223.9 S480,202 520,197.6 S620,178 640,174.2 S700,170 740,174.2" fill="none" stroke="none"/>
+
+      <!-- dots -->
+      <circle id="dotES" r="7" fill="#7ab3e0" stroke="#1b1b1b" stroke-width="2"/>
+      <circle id="dotNQ" r="7" fill="#e8837a" stroke="#1b1b1b" stroke-width="2"/>
+      <circle id="dotRatio" r="5.5" fill="#b084f5" stroke="#1b1b1b" stroke-width="1.8"/>
+
+      <!-- end badges -->
+      <g id="endBadges">
+        <rect x="742" y="162" width="48" height="18" rx="9" fill="#2a2a33" stroke="#b084f5" stroke-opacity="0.35"/>
+        <text x="766" y="174.2" text-anchor="middle" fill="#b084f5" font-size="8.5" letter-spacing="1">100.3</text>
+        <rect x="742" y="136" width="48" height="18" rx="9" fill="#1e2a33" stroke="#7ab3e0" stroke-opacity="0.35"/>
+        <text x="766" y="148.2" text-anchor="middle" fill="#7ab3e0" font-size="8.5" letter-spacing="1">100.2</text>
+        <rect x="742" y="154.5" width="48" height="18" rx="9" fill="#2a1f1f" stroke="#e8837a" stroke-opacity="0.35"/>
+        <text x="766" y="166.5" text-anchor="middle" fill="#e8837a" font-size="8.5" letter-spacing="1">100.5</text>
+      </g>
+    </svg>
+    <div class="controls">
+      <button id="spreadReplay">REPLAY DRAW</button>
+      <button id="ratioToggle" class="active-purple">RATIO: ON</button>
+      <span class="badge" id="spreadBadge">08/17 → 08/29 · NQ 1.6× ES</span>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--blue)"></i>ES INDEXED 100</span>
+      <span><i style="background:var(--coral)"></i>NQ INDEXED 100</span>
+      <span><i class="line" style="background:var(--purple)"></i>RATIO NQ/ES×100</span>
+      <span style="color:var(--dim)">│</span>
+      <span style="color:var(--coral)">97.0</span><span style="color:var(--dim)">NQ low</span>
+      <span style="color:var(--blue)">99.0</span><span style="color:var(--dim)">ES low</span>
+    </div>
+    <figcaption>Indexed 100 at 08/17 — NQ fell harder to ~97 vs ES ~99 last week, bounced steeper to 100.5 vs 100.2 this week; ratio falling→rising</figcaption>
+  </figure>
+
+  <pre><span class="cm">// Normalised spread — draw + MotionPath dots</span>
+<span class="kw">gsap</span>.set([<span class="str">"#esLine"</span>,<span class="str">"#nqLine"</span>,<span class="str">"#ratioLine"</span>], { <span class="kw">strokeDasharray</span>: len, <span class="kw">strokeDashoffset</span>: len });
+<span class="kw">gsap</span>.to(<span class="str">"#esLine"</span>,  { <span class="kw">strokeDashoffset</span>: 0, <span class="kw">duration</span>: 1.6, <span class="kw">ease</span>: <span class="str">"power2.inOut"</span> });
+<span class="kw">gsap</span>.to(<span class="str">"#dotES"</span>, { <span class="kw">motionPath</span>:{ <span class="kw">path</span>:<span class="str">"#esPath"</span>, <span class="kw">align</span>:<span class="str">"#esPath"</span>, <span class="kw">alignOrigin</span>:[0.5,0.5] }, <span class="kw">duration</span>:1.6 });
+<span class="cm">// ratio toggle via gsap.to opacity + dash rebuild</span></pre>
+
+  <!-- ============ 04 BETA ============ -->
+  <h2><span class="no">04</span>BETA = VOLUME KNOB — NQ IS 1.6–1.8× LOUDER</h2>
+  <p>
+    Same signal, different loudness. NY session mean range <code class="inline">ES 0.57%</code> / <code class="inline">NQ 0.98%</code> (<code class="inline">1.72×</code>). Full-day <code class="inline">1.6–1.8×</code> holds across both weeks. That is the <code class="inline">beta</code> you must pay in stop width — otherwise NQ stops you on noise that ES would have survived.
+  </p>
+  <div class="callout purple">
+    <b>Sizing rule:</b> If your ES stop is <code class="inline">12 ticks / 3 pts</code>, NQ needs <code class="inline">60–70% wider</code> — about <code class="inline">19–20 ticks</code> for the same hit rate. Or cut NQ size by <code class="inline">≈40%</code>. Never pair the same tick stop on both.
+  </div>
+
+  <!-- ============ DEMO 2: BETA SIZING + CORRELATION DIAL ============ -->
+  <figure id="betaFig">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
+      <div style="font-size:11px;letter-spacing:2.5px;color:var(--dim)">BETA SIZING &amp; CORRELATION DIAL</div>
+      <span class="badge" id="betaBadge">BETA 1.65× · CORR 0.88</span>
+    </div>
+
+    <div class="beta-grid">
+      <!-- left: sizing -->
+      <div class="beta-card" id="sizingCard">
+        <h4>STOP WIDTH — ES 1× vs NQ</h4>
+        <div style="font-size:10px;letter-spacing:1.5px;color:var(--dim);margin-bottom:8px">SLIDER SCALES NQ BAR · 1.0× → 1.8× &nbsp;·&nbsp; ES stays 1×</div>
+        <div class="bar-row">
+          <div class="lbl2" style="color:var(--blue)">ES</div>
+          <div class="bar-track"><div class="bar-fill es" id="barES" style="width:38%"></div></div>
+          <div class="bar-val" id="valES">12 ticks</div>
+        </div>
+        <div class="bar-row">
+          <div class="lbl2" style="color:var(--coral)">NQ</div>
+          <div class="bar-track"><div class="bar-fill nq" id="barNQ" style="width:62.7%"></div></div>
+          <div class="bar-val" id="valNQ">19.8 ticks</div>
+        </div>
+        <input id="betaSlider" type="range" min="1.0" max="1.8" step="0.05" value="1.65" aria-label="Beta multiplier">
+        <div class="range-labels"><span>1.0× (same)</span><span id="betaVal" style="color:var(--amber)">1.65×</span><span>1.8×</span></div>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button id="betaReplay">ANIMATE BARS</button>
+          <button id="betaReset">RESET 1.65×</button>
+        </div>
+        <div style="font-size:10.5px;color:var(--dim);letter-spacing:1px;margin-top:10px;line-height:1.5">
+          ES 2-wk <b style="color:var(--txt)">−0.60%</b> · NQ <b style="color:var(--txt)">−2.01%</b> · ES resilient <b style="color:var(--amber)">+1.41% rel</b><br>
+          NY <b style="color:var(--txt)">0.57% vs 0.98%</b> · need <b style="color:var(--coral)">+65% width</b> on NQ
+        </div>
+      </div>
+
+      <!-- right: dial -->
+      <div class="beta-card" id="dialCard">
+        <h4>CORRELATION DIAL — 0.81 → 0.99</h4>
+        <div class="dial-wrap">
+          <svg id="dialSvg" viewBox="0 0 280 170" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Correlation dial 0.81 to 0.99">
+            <!-- track -->
+            <path d="M 30 140 A 110 110 0 0 1 250 140" fill="none" stroke="#2a2a2a" stroke-width="14" stroke-linecap="round"/>
+            <!-- colored arc segments -->
+            <!-- 0.70-0.85 coral, 0.85-0.95 amber, 0.95-1.00 blue -->
+            <!-- map corr 0.70→0° left (180deg) to 1.00→180° right (0deg): angle = 180*(corr-0.70)/0.30 ; svg arc needs path -->
+            <!-- simplified: draw three arcs via strokeDasharray on same path -->
+            <path id="dialCoral" d="M 30 140 A 110 110 0 0 1 250 140" fill="none" stroke="#e8837a" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 400" opacity="0.95"/>
+            <path id="dialAmber" d="M 30 140 A 110 110 0 0 1 250 140" fill="none" stroke="#f2b544" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 400" opacity="0.95"/>
+            <path id="dialBlue" d="M 30 140 A 110 110 0 0 1 250 140" fill="none" stroke="#7ab3e0" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 400" opacity="0.95"/>
+            <!-- tick labels -->
+            <g font-size="9" letter-spacing="1.2" fill="#6f6f6f" text-anchor="middle">
+              <text x="30" y="158">0.70</text>
+              <text x="86" y="58">0.81</text>
+              <text x="140" y="38">0.88</text>
+              <text x="194" y="58">0.95</text>
+              <text x="250" y="158">1.00</text>
+            </g>
+            <!-- needle group pivoted at 140,140 -->
+            <g id="needleGroup" transform="rotate(-18 140 140)">
+              <line x1="140" y1="140" x2="140" y2="42" stroke="#e8e8e8" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="140" cy="140" r="8" fill="#e8e8e8" stroke="#1b1b1b" stroke-width="2"/>
+              <circle cx="140" cy="42" r="4.5" fill="#f2b544" stroke="#1b1b1b" stroke-width="1.2"/>
+            </g>
+            <text id="dialValue" x="140" y="128" text-anchor="middle" fill="#e8e8e8" font-size="15" letter-spacing="1.5">0.88</text>
+            <text id="dialLabel" x="140" y="144" text-anchor="middle" fill="#8a8a8a" font-size="8.5" letter-spacing="2">OVERALL</text>
+          </svg>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+            <button id="dialLastWeek">LAST WEEK 0.81</button>
+            <button id="dialOverall" class="active">OVERALL 0.88</button>
+            <button id="dialThisWeek">THIS WEEK 0.99</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:2px;justify-content:center;flex-wrap:wrap">
+            <button id="dialPlay">SWEEP 0.81→0.99</button>
+          </div>
+        </div>
+        <div style="margin-top:10px">
+          <div class="stat-row"><span>2-week ES</span><b>−0.60%</b></div>
+          <div class="stat-row"><span>2-week NQ</span><b style="color:var(--coral)">−2.01%</b></div>
+          <div class="stat-row"><span>Relative (ES − NQ)</span><b style="color:var(--amber)">+1.41% ES resilient</b></div>
+          <div class="stat-row"><span>Beta (NQ vs ES range)</span><b>1.6–1.8× · use 1.65×</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span><i style="background:var(--blue)"></i>ES 1×</span>
+      <span><i style="background:var(--coral)"></i>NQ 1.65×</span>
+      <span><i style="background:var(--amber)"></i>CORR</span>
+      <span><i style="background:var(--purple)"></i>RATIO</span>
+    </div>
+    <figcaption>Left: NQ needs 60–70% wider stop for same hit rate · Right: correlation dial — selling diverged (0.81), trending synced (0.99)</figcaption>
+  </figure>
+
+  <pre><span class="cm">// Beta bars — scaleX from slider</span>
+<span class="kw">gsap</span>.to(<span class="str">"#barNQ"</span>, { <span class="kw">scaleX</span>: beta, <span class="kw">duration</span>: 0.35, <span class="kw">ease</span>: <span class="str">"power2.out"</span> });
+<span class="cm">// Dial needle — rotation maps 0.70→1.00 to −90°→+90°</span>
+<span class="kw">gsap</span>.to(<span class="str">"#needleGroup"</span>, { <span class="kw">rotation</span>: angle, <span class="kw">duration</span>: 0.9, <span class="kw">ease</span>: <span class="str">"power3.inOut"</span> });</pre>
+
+  <h2><span class="no">05</span>THE TRADE — DON'T DOUBLE-COUNT THE SAME BET</h2>
+  <p>
+    With <code class="inline">corr 0.99</code> this week, holding ES long + NQ long is <b style="color:var(--txt)">not diversification</b> — it's <code class="inline">1 + 1.65 = 2.65×</code> the same bet. Size accordingly: either trade <em>one</em> of them, or cut combined size by <code class="inline">~40–50%</code>. And always pay the beta tax on stops — <code class="inline">NQ stop = ES stop × 1.65</code> minimum — or NQ will stop you on a wiggle that ES absorbs.
+  </p>
+  <div class="callout">
+    <b>Monday checklist:</b> Pull <code class="inline">ES=F</code>/<code class="inline">NQ=F</code> indexed 100 from Friday 18:00. If ratio <code class="inline">NQ/ES</code> is falling → tech weak (last week). If rising → tech leading (this week). Then pick <b>one</b> venue and size with beta — don't run two stops at the same ticks.
+  </div>
+
+  <footer class="footnav">
+    <a href="04-ny-rth-engine.html">&#8592; PREV</a>
+    <a href="06-weekly-replay.html">NEXT &#8594;</a>
+  </footer>
+</div>
+
+<script>
+(function(){
+  gsap.registerPlugin(MotionPathPlugin);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ========== DEMO 1: NORMALISED SPREAD ========== */
+  const figSpread = document.getElementById('fig-spread');
+  const esLine = document.getElementById('esLine');
+  const nqLine = document.getElementById('nqLine');
+  const ratioLine = document.getElementById('ratioLine');
+  const dotES = document.getElementById('dotES');
+  const dotNQ = document.getElementById('dotNQ');
+  const dotRatio = document.getElementById('dotRatio');
+  const btnReplay = document.getElementById('spreadReplay');
+  const btnRatio = document.getElementById('ratioToggle');
+  const spreadBadge = document.getElementById('spreadBadge');
+  let ratioOn = true;
+  let spreadTl = null;
+
+  function lineLen(el){ try{ return el.getTotalLength(); } catch(e){ return 900; } }
+
+  function buildSpread(){
+    if (reduced) return;
+    gsap.killTweensOf([esLine,nqLine,ratioLine,dotES,dotNQ,dotRatio]);
+    const lES = lineLen(esLine), lNQ = lineLen(nqLine), lR = lineLen(ratioLine);
+    // guard: set to END before rebuild
+    gsap.set([esLine,nqLine,ratioLine], { clearProps:'strokeDasharray,strokeDashoffset,opacity' });
+    gsap.set(esLine, { strokeDasharray:lES, strokeDashoffset:0, opacity:1 });
+    gsap.set(nqLine, { strokeDasharray:lNQ, strokeDashoffset:0, opacity:1 });
+    gsap.set(ratioLine, { strokeDasharray:lR, strokeDashoffset:0, opacity: ratioOn?1:0 });
+    // dots to end
+    gsap.set(dotES, { motionPath:{ path:'#esPath', align:'#esPath', alignOrigin:[0.5,0.5], start:1, end:1 }});
+    gsap.set(dotNQ, { motionPath:{ path:'#nqPath', align:'#nqPath', alignOrigin:[0.5,0.5], start:1, end:1 }});
+    gsap.set(dotRatio,{ motionPath:{ path:'#ratioPath', align:'#ratioPath', alignOrigin:[0.5,0.5], start:1, end:1 }, opacity: ratioOn?1:0 });
+    // now reset to start for entrance
+    gsap.set(esLine, { strokeDashoffset:lES });
+    gsap.set(nqLine, { strokeDashoffset:lNQ });
+    if (ratioOn) gsap.set(ratioLine, { strokeDashoffset:lR });
+    gsap.set(dotES, { motionPath:{ path:'#esPath', align:'#esPath', alignOrigin:[0.5,0.5], start:0, end:0 }});
+    gsap.set(dotNQ, { motionPath:{ path:'#nqPath', align:'#nqPath', alignOrigin:[0.5,0.5], start:0, end:0 }});
+    gsap.set(dotRatio,{ motionPath:{ path:'#ratioPath', align:'#ratioPath', alignOrigin:[0.5,0.5], start:0, end:0 }});
+
+    spreadTl = gsap.timeline({ onComplete:()=>{ spreadBadge.textContent='DONE · ES 100.2 NQ 100.5'; }});
+    spreadTl.addLabel('draw',0);
+    spreadTl.to(esLine, { strokeDashoffset:0, duration:1.6, ease:'power2.inOut' }, 'draw');
+    spreadTl.to(nqLine, { strokeDashoffset:0, duration:1.6, ease:'power2.inOut' }, 'draw+=0.15');
+    if (ratioOn) spreadTl.to(ratioLine, { strokeDashoffset:0, duration:1.5, ease:'power2.inOut' }, 'draw+=0.35');
+    spreadTl.to(dotES, { motionPath:{ path:'#esPath', align:'#esPath', alignOrigin:[0.5,0.5] }, duration:1.6, ease:'power1.inOut' }, 'draw');
+    spreadTl.to(dotNQ, { motionPath:{ path:'#nqPath', align:'#nqPath', alignOrigin:[0.5,0.5] }, duration:1.6, ease:'power1.inOut' }, 'draw+=0.15');
+    if (ratioOn) spreadTl.to(dotRatio,{ motionPath:{ path:'#ratioPath', align:'#ratioPath', alignOrigin:[0.5,0.5] }, duration:1.5, ease:'power1.inOut' }, 'draw+=0.35');
+  }
+
+  function replaySpread(){
+    if (reduced){
+      const lES=lineLen(esLine), lNQ=lineLen(nqLine), lR=lineLen(ratioLine);
+      gsap.set(esLine,{strokeDasharray:lES, strokeDashoffset:0, opacity:1});
+      gsap.set(nqLine,{strokeDasharray:lNQ, strokeDashoffset:0, opacity:1});
+      gsap.set(ratioLine,{strokeDasharray:lR, strokeDashoffset:0, opacity: ratioOn?1:0});
+      gsap.set(dotES,{motionPath:{path:'#esPath',align:'#esPath',alignOrigin:[0.5,0.5], start:1,end:1}});
+      gsap.set(dotNQ,{motionPath:{path:'#nqPath',align:'#nqPath',alignOrigin:[0.5,0.5], start:1,end:1}});
+      gsap.set(dotRatio,{motionPath:{path:'#ratioPath',align:'#ratioPath',alignOrigin:[0.5,0.5], start:1,end:1}, opacity: ratioOn?1:0});
+      return;
+    }
+    spreadBadge.textContent='DRAWING…';
+    buildSpread();
+  }
+
+  btnReplay.addEventListener('click', replaySpread);
+  btnRatio.addEventListener('click', ()=>{
+    ratioOn = !ratioOn;
+    btnRatio.textContent = ratioOn ? 'RATIO: ON' : 'RATIO: OFF';
+    btnRatio.classList.toggle('active-purple', ratioOn);
+    if (reduced){
+      gsap.set(ratioLine,{opacity: ratioOn?1:0});
+      gsap.set(dotRatio,{opacity: ratioOn?1:0});
+      return;
+    }
+    gsap.killTweensOf([ratioLine,dotRatio]);
+    if (ratioOn){
+      const lR=lineLen(ratioLine);
+      gsap.set(ratioLine,{strokeDasharray:lR, strokeDashoffset:lR, opacity:1});
+      gsap.set(dotRatio,{motionPath:{path:'#ratioPath',align:'#ratioPath',alignOrigin:[0.5,0.5], start:0,end:0}, opacity:1});
+      gsap.to(ratioLine,{strokeDashoffset:0, duration:0.9, ease:'power2.out'});
+      gsap.to(dotRatio,{motionPath:{path:'#ratioPath',align:'#ratioPath',alignOrigin:[0.5,0.5]}, duration:0.9, ease:'power1.inOut'});
+    } else {
+      gsap.to(ratioLine,{opacity:0, duration:0.3});
+      gsap.to(dotRatio,{opacity:0, duration:0.3});
+    }
+  });
+
+  if (reduced){
+    const lES=lineLen(esLine), lNQ=lineLen(nqLine), lR=lineLen(ratioLine);
+    gsap.set(esLine,{strokeDasharray:lES, strokeDashoffset:0, opacity:1});
+    gsap.set(nqLine,{strokeDasharray:lNQ, strokeDashoffset:0, opacity:1});
+    gsap.set(ratioLine,{strokeDasharray:lR, strokeDashoffset:0, opacity:1});
+    gsap.set(dotES,{motionPath:{path:'#esPath',align:'#esPath',alignOrigin:[0.5,0.5], start:1,end:1}});
+    gsap.set(dotNQ,{motionPath:{path:'#nqPath',align:'#nqPath',alignOrigin:[0.5,0.5], start:1,end:1}});
+    gsap.set(dotRatio,{motionPath:{path:'#ratioPath',align:'#ratioPath',alignOrigin:[0.5,0.5], start:1,end:1}});
+    spreadBadge.textContent='ES 100.2 NQ 100.5 — reduced motion';
+  } else {
+    // initial draw
+    buildSpread();
+    const ioSpread = new IntersectionObserver(entries=>{
+      entries.forEach(e=>{
+        if (!spreadTl) return;
+        if (e.isIntersecting) spreadTl.play();
+        else spreadTl.pause();
+      });
+    },{threshold:0.2});
+    ioSpread.observe(figSpread);
+  }
+
+  /* ========== DEMO 2: BETA SIZING + DIAL ========== */
+  const figBeta = document.getElementById('betaFig');
+  const barES = document.getElementById('barES');
+  const barNQ = document.getElementById('barNQ');
+  const valES = document.getElementById('valES');
+  const valNQ = document.getElementById('valNQ');
+  const slider = document.getElementById('betaSlider');
+  const betaVal = document.getElementById('betaVal');
+  const betaBadge = document.getElementById('betaBadge');
+  const btnBetaReplay = document.getElementById('betaReplay');
+  const btnBetaReset = document.getElementById('betaReset');
+
+  const baseTicks = 12;
+  let beta = parseFloat(slider.value);
+
+  function renderBeta(){
+    beta = parseFloat(slider.value);
+    betaVal.textContent = beta.toFixed(2) + '×';
+    const nqTicks = (baseTicks * beta).toFixed(1);
+    valNQ.textContent = nqTicks + ' ticks';
+    betaBadge.textContent = 'BETA ' + beta.toFixed(2) + '× · CORR ' + currentCorr.toFixed(2);
+    if (reduced){
+      gsap.set(barNQ,{scaleX:1});
+      barNQ.style.width = (38*beta) + '%';
+    } else {
+      gsap.killTweensOf(barNQ);
+      // width approach for responsive: set width via gsap
+      gsap.to(barNQ, { width: (38*beta)+'%', duration:0.35, ease:'power2.out', overwrite:true });
+    }
+  }
+  slider.addEventListener('input', renderBeta);
+
+  function animateBars(){
+    if (reduced){ renderBeta(); return; }
+    gsap.killTweensOf([barES,barNQ]);
+    gsap.set(barES,{width:'0%'}); gsap.set(barNQ,{width:'0%'});
+    gsap.to(barES,{width:'38%', duration:0.5, ease:'power2.out'});
+    gsap.to(barNQ,{width:(38*beta)+'%', duration:0.6, ease:'power3.out', delay:0.15, onComplete:renderBeta});
+  }
+  btnBetaReplay.addEventListener('click', animateBars);
+  btnBetaReset.addEventListener('click', ()=>{
+    slider.value='1.65'; renderBeta();
+    if (!reduced) animateBars();
+  });
+
+  // Dial
+  const needle = document.getElementById('needleGroup');
+  const dialVal = document.getElementById('dialValue');
+  const dialLabel = document.getElementById('dialLabel');
+  const btnLast = document.getElementById('dialLastWeek');
+  const btnOverall = document.getElementById('dialOverall');
+  const btnThis = document.getElementById('dialThisWeek');
+  const btnSweep = document.getElementById('dialPlay');
+  const dialCoral = document.getElementById('dialCoral');
+  const dialAmber = document.getElementById('dialAmber');
+  const dialBlue = document.getElementById('dialBlue');
+
+  // corr 0.70→1.00 maps to -90°→+90° (left→right). Needle rotation around 140,140.
+  // 0.70=-90, 1.00=+90 => angle = (corr-0.85)*600? Actually (corr-0.70)/0.30*180-90
+  function corrToAngle(c){ return (c-0.70)/0.30*180 - 90; }
+  let currentCorr = 0.88;
+
+  // dash lengths for arcs: total arc ~ 345 (pi*110). Map segments.
+  function setDialArcs(corr){
+    // show coral up to corr if <0.85, amber 0.85-0.95, blue 0.95-1.00
+    // simpler: set dasharray to reveal up to current angle proportionally
+    // total length approx 345.6
+    const total = 345.6;
+    // breakpoints at 0.85 (50%) and 0.95 (83.3%)
+    const pct = Math.max(0, Math.min(1, (corr-0.70)/0.30));
+    const len = total * pct;
+    // color zones: coral 0-0.85 (0-0.5 total), amber 0.85-0.95 (0.5-0.833), blue rest
+    const coralEnd = total*0.5;
+    const amberEnd = total*0.833;
+    if (corr <= 0.85){
+      gsap.set(dialCoral,{strokeDasharray: len+' '+(total-len), opacity:1});
+      gsap.set(dialAmber,{strokeDasharray:'0 '+total, opacity:1});
+      gsap.set(dialBlue,{strokeDasharray:'0 '+total, opacity:1});
+    } else if (corr <= 0.95){
+      gsap.set(dialCoral,{strokeDasharray: coralEnd+' '+(total-coralEnd), opacity:1});
+      gsap.set(dialAmber,{strokeDasharray: (len-coralEnd)+' '+(total-(len-coralEnd)), strokeDashoffset: -coralEnd, opacity:1});
+      gsap.set(dialBlue,{strokeDasharray:'0 '+total, opacity:1});
+    } else {
+      gsap.set(dialCoral,{strokeDasharray: coralEnd+' '+(total-coralEnd), opacity:1});
+      gsap.set(dialAmber,{strokeDasharray: (amberEnd-coralEnd)+' '+(total-(amberEnd-coralEnd)), strokeDashoffset: -coralEnd, opacity:1});
+      gsap.set(dialBlue,{strokeDasharray: (len-amberEnd)+' '+(total-(len-amberEnd)), strokeDashoffset: -amberEnd, opacity:1});
+    }
+  }
+
+  function setDial(corr, label){
+    currentCorr = corr;
+    const ang = corrToAngle(corr);
+    dialVal.textContent = corr.toFixed(2);
+    dialLabel.textContent = label;
+    betaBadge.textContent = 'BETA ' + beta.toFixed(2) + '× · CORR ' + corr.toFixed(2);
+    setDialArcs(corr);
+    // active button
+    [btnLast,btnOverall,btnThis].forEach(b=>b.classList.remove('active'));
+    if (label==='LAST WEEK') btnLast.classList.add('active');
+    else if (label==='OVERALL') btnOverall.classList.add('active');
+    else if (label==='THIS WEEK') btnThis.classList.add('active');
+
+    if (reduced){
+      gsap.set(needle,{rotation:ang, transformOrigin:'140px 140px'});
+      return;
+    }
+    gsap.killTweensOf(needle);
+    // guard: set to END then rebuild -> here END is target angle
+    gsap.to(needle,{rotation:ang, transformOrigin:'140px 140px', duration:0.9, ease:'power3.inOut', overwrite:true});
+    // count up value
+    const obj={v: parseFloat(dialVal.textContent) || corr};
+    gsap.killTweensOf(obj);
+    // simple tick: animate dialVal via onUpdate
+    // we already set text; add small punch
+    gsap.fromTo(needle,{scale:1},{scale:1.02, duration:0.12, yoyo:true, repeat:1, ease:'power2.out'});
+  }
+
+  btnLast.addEventListener('click', ()=> setDial(0.81,'LAST WEEK'));
+  btnOverall.addEventListener('click', ()=> setDial(0.88,'OVERALL'));
+  btnThis.addEventListener('click', ()=> setDial(0.99,'THIS WEEK'));
+
+  function sweepDial(){
+    if (reduced){ setDial(0.99,'THIS WEEK'); return; }
+    const seq=[0.81,0.88,0.99];
+    let i=0;
+    function next(){
+      if (i>=seq.length) return;
+      const c=seq[i]; const labels=['LAST WEEK','OVERALL','THIS WEEK'];
+      setDial(c, labels[i]);
+      i++;
+      if (i<seq.length) gsap.delayedCall(1.0, next);
+    }
+    setDial(0.81,'LAST WEEK');
+    gsap.delayedCall(1.0, ()=>{ i=1; next(); });
+  }
+  btnSweep.addEventListener('click', sweepDial);
+
+  // init reduced / normal
+  if (reduced){
+    gsap.set(needle,{rotation:corrToAngle(0.88), transformOrigin:'140px 140px'});
+    dialVal.textContent='0.88'; dialLabel.textContent='OVERALL';
+    setDialArcs(0.88);
+    barNQ.style.width=(38*beta)+'%';
+  } else {
+    gsap.set(needle,{rotation:corrToAngle(0.70), transformOrigin:'140px 140px'});
+    setDialArcs(0.70);
+    // entrance sweep on load
+    gsap.delayedCall(0.6, ()=> setDial(0.88,'OVERALL'));
+    // bars entrance
+    gsap.set(barES,{width:'0%'}); gsap.set(barNQ,{width:'0%'});
+    gsap.to(barES,{width:'38%', duration:0.6, ease:'power2.out', delay:0.8});
+    gsap.to(barNQ,{width:(38*beta)+'%', duration:0.7, ease:'power3.out', delay:0.95});
+  }
+
+  // Intersection pause for spreadTl handled above; beta is interaction-driven no loop to pause
+
+})();
+</script>
+</body>
+</html>

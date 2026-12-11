@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@solidjs/testing-library";
 import * as palette from "../palette";
 import { Loader } from "./Loader";
 
@@ -76,5 +76,29 @@ describe("Loader", () => {
     expect(screen.getByTestId("ld-xs").style.width).toBe("16px");
     expect(screen.getByTestId("ld-sm").style.width).toBe("20px");
     expect(screen.getByTestId("ld-md").style.width).toBe("28px");
+  });
+});
+
+describe("Loader — state hooks", () => {
+  test("tags the rendered type so callers can style each loader", () => {
+    render(() => (
+      <>
+        <Loader data-testid="lt-oval" />
+        <Loader type="bars" data-testid="lt-bars" />
+        <Loader type="dots" data-testid="lt-dots" />
+      </>
+    ));
+    expect(screen.getByTestId("lt-oval")).toHaveAttribute("data-loader-type", "oval");
+    expect(screen.getByTestId("lt-bars")).toHaveAttribute("data-loader-type", "bars");
+    expect(screen.getByTestId("lt-dots")).toHaveAttribute("data-loader-type", "dots");
+  });
+
+  test("every animated mark opts into the reduced-motion hook", () => {
+    for (const type of ["oval", "bars", "dots"] as const) {
+      const { container } = render(() => <Loader type={type} />);
+      const marks = container.querySelectorAll("[data-fin-motion='loader']");
+      expect(marks.length, type).toBeGreaterThan(0);
+      cleanup();
+    }
   });
 });

@@ -75,21 +75,24 @@ const SECTOR_RESPONSE = {
 };
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
+const AMERICA_CTX: Accessor<DockPanelContext> = () => ({ market: "america" });
+const NO_MARKET_CTX: Accessor<DockPanelContext> = () => ({});
 
-function MountSpec(props: { id: string }) {
+function MountSpec(props: { id: string; ctx?: Accessor<DockPanelContext> }) {
+  const ctx = () => props.ctx ?? CTX;
   const spec = createMemo(() => getPanelSpec(props.id));
-  const data = createMemo(() => spec()?.data?.(CTX));
+  const data = createMemo(() => spec()?.data?.(ctx()));
   return (
     <>
-      {spec() ? spec()!.mount(CTX, { data, commands: spec()!.commands ?? {} }) : <div data-testid="missing-spec" />}
+      {spec() ? spec()!.mount(ctx(), { data, commands: spec()!.commands ?? {} }) : <div data-testid="missing-spec" />}
     </>
   );
 }
 
-function renderPanels(ids: string[]) {
+function renderPanels(ids: string[], ctx?: Accessor<DockPanelContext>) {
   return render(() => (
     <UIProvider>
-      {ids.map((id) => <MountSpec id={id} />)}
+      {ids.map((id) => <MountSpec id={id} ctx={ctx} />)}
     </UIProvider>
   ));
 }
@@ -246,7 +249,8 @@ describe("sector table + interval movers HOME desk panels", () => {
   });
 
   it("(f) the shared market toggle switches every sector panel to america with one fetch", async () => {
-    renderPanels(["sector.table", "sector.movers"]);
+    // Standalone (no host market): the panel's own toggle is the source of truth.
+    renderPanels(["sector.table", "sector.movers"], NO_MARKET_CTX);
     await waitFor(() => expect(screen.getByTestId("sector-row-energy")).toBeInTheDocument());
     expect(ctl.fetchSectorPerformance).toHaveBeenCalledTimes(1);
 
@@ -256,5 +260,15 @@ describe("sector table + interval movers HOME desk panels", () => {
     await waitFor(() => expect(ctl.fetchSectorPerformance).toHaveBeenCalledWith("america"));
     expect(ctl.fetchSectorPerformance).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("sector-movers-panel")).toHaveTextContent("america");
+  });
+
+  it("(g) an america host ctx hides the market selector and loads with america", async () => {
+    renderPanels(["sector.table"], AMERICA_CTX);
+
+    await waitFor(() => expect(screen.getByTestId("sector-row-energy")).toBeInTheDocument());
+    expect(screen.queryByTestId("sector-market-toggle")).toBeNull();
+    expect(getSectorState().market).toBe("america");
+    expect(ctl.fetchSectorPerformance).toHaveBeenCalledTimes(1);
+    expect(ctl.fetchSectorPerformance).toHaveBeenCalledWith("america");
   });
 });

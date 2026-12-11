@@ -1,6 +1,7 @@
 import { createEffect, For, onCleanup, splitProps } from "solid-js";
 import type { JSX } from "solid-js";
 import { cn } from "../cn";
+import * as palette from "../palette";
 import { containBackground } from "./backgroundContainment";
 
 export interface FloatingWindowGeometry {
@@ -321,7 +322,8 @@ export function FloatingWindow(props: FloatingWindowProps) {
       aria-modal={known["aria-modal"] ?? (known.modal ? true : undefined)}
       tabIndex={-1}
       oncapture:pointerdown={() => known.onFocus?.()}
-      className={cn("flex flex-col shadow-2xl")}
+      className={cn("flex flex-col")}
+      style={{ "box-shadow": palette.ELEVATION_DIALOG }}
       {...(rest as Record<string, unknown>)}
     >
       {/* Title bar (drag handle) */}

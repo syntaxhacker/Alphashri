@@ -11,9 +11,9 @@
  * missing IV quote still leaves a real intrinsic P&L that belongs on the ramp.
  */
 
-import { typeSize } from "@/ui";
+import { typeSize } from "@/ui/typography";
 import * as palette from "@/ui/palette";
-import { compositeOver, pickTextColor } from "@/utils/contrast";
+import { compositeOver, parseColor, pickTextColor } from "@/utils/contrast";
 import { aggregateGreeks, type OptionLeg } from "@/utils/optionsMath";
 import { hasTimeValue } from "@/utils/payoffMatrix";
 
@@ -320,11 +320,59 @@ export function payoffTooltipHtml(
   return lines.join("");
 }
 
-/** Fill used for the per-cell label ink decision; visualMap owns the paint. */
-function labelInk(pnl: unknown): string {
-  const tone = isNum(pnl) && pnl < 0 ? palette.NEGATIVE : palette.POSITIVE;
-  const fill = compositeOver(tone, palette.BG, 0.9);
-  return pickTextColor(fill);
+/**
+ * Ramp cap, mirroring the workspace heatmap precedent (PayoffPanel
+ * HEATMAP_FILL_ALPHA_MAX): at 0.55 the most saturated fill composited over
+ * SURFACE still clears 4.5:1 with the light ink (≈5.7:1 POSITIVE, ≈6.1:1
+ * NEGATIVE), so no intensity lands in the crossover band where neither ink
+ * reaches 4.5:1 — the old 0.92 ends dipped to ≈4.14:1 near max intensity.
+ */
+export const HEATMAP_FILL_ALPHA_MAX = 0.55;
+
+/**
+ * Fill used for the per-cell label ink decision; visualMap owns the paint.
+ * The ink must follow the mapped fill, not the sign alone: interpolate the
+ * same five stops the visualMap paints, at the cell's domain position, and
+ * composite over SURFACE — the panel token the transparent-background chart
+ * sits on (ReplayPanel `bg-fin-surface`), not BG. (At the capped 0.55 ends
+ * the light ink wins everywhere; the develop-era dark-anchor-at-extremes
+ * rule applied only to the uncapped 0.92 ramp, where light ink was ≈3.1:1.)
+ * `labelInk` returns a static string baked into each datum at build time
+ * (see `buildPayoffOption`), so the ECharts 6 string-only label-colour
+ * constraint (a callback colour is copied verbatim into the ZRender fill)
+ * does not apply here; no series-level callback is used.
+ */
+const INK_STOPS: ReadonlyArray<{ at: number; tone: string; alpha: number }> = [
+  { at: 0, tone: palette.NEGATIVE, alpha: HEATMAP_FILL_ALPHA_MAX },
+  { at: 0.25, tone: palette.NEGATIVE, alpha: 0.38 },
+  { at: 0.5, tone: palette.NEUTRAL, alpha: 0.16 },
+  { at: 0.75, tone: palette.POSITIVE, alpha: 0.38 },
+  { at: 1, tone: palette.POSITIVE, alpha: HEATMAP_FILL_ALPHA_MAX },
+];
+
+function labelInk(pnl: unknown, domain: PnlDomain): string {
+  const span = domain.max - domain.min;
+  const at =
+    isNum(pnl) && Number.isFinite(span) && span > 0
+      ? Math.min(1, Math.max(0, (pnl - domain.min) / span))
+      : 0.5;
+  let lo = INK_STOPS[0];
+  let hi = INK_STOPS[INK_STOPS.length - 1];
+  for (let i = 0; i < INK_STOPS.length - 1; i++) {
+    if (at >= INK_STOPS[i].at && at <= INK_STOPS[i + 1].at) {
+      lo = INK_STOPS[i];
+      hi = INK_STOPS[i + 1];
+      break;
+    }
+  }
+  const t = hi.at === lo.at ? 0 : (at - lo.at) / (hi.at - lo.at);
+  const rgbLo = parseColor(lo.tone);
+  const rgbHi = parseColor(hi.tone);
+  const mix = (a: number, b: number) => Math.round(a + (b - a) * t);
+  const tone = `#${[mix(rgbLo.r, rgbHi.r), mix(rgbLo.g, rgbHi.g), mix(rgbLo.b, rgbHi.b)]
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("")}`;
+  return pickTextColor(compositeOver(tone, palette.SURFACE, lo.alpha + (hi.alpha - lo.alpha) * t));
 }
 
 export interface PayoffCellDatum {
@@ -562,11 +610,11 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
       textStyle: { color: palette.CHART_MUTED, fontSize: PAYOFF_LABEL_FONT_SIZE },
       inRange: {
         color: [
-          palette.alpha(palette.NEGATIVE, 0.92),
+          palette.alpha(palette.NEGATIVE, HEATMAP_FILL_ALPHA_MAX),
           palette.alpha(palette.NEGATIVE, 0.38),
           palette.alpha(palette.NEUTRAL, 0.16),
           palette.alpha(palette.POSITIVE, 0.38),
-          palette.alpha(palette.POSITIVE, 0.92),
+          palette.alpha(palette.POSITIVE, HEATMAP_FILL_ALPHA_MAX),
         ],
       },
     },
@@ -579,7 +627,7 @@ export function buildPayoffOption(input: PayoffOptionInput): Record<string, unkn
         data: priced.map((datum) => ({
           ...datum,
           label: {
-            color: labelInk(datum.pnl),
+            color: labelInk(datum.pnl, domain),
             offset: !input.narrow && guideGroups.has(datum.y) ? [0, -5] : [0, 0],
           },
         })),

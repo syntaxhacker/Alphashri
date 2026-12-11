@@ -42,4 +42,19 @@ describe("Card", () => {
     expect(numeric.style.borderRadius).toBe("8px");
     expect(raw.style.borderRadius).toBe("var(--radius-fin)");
   });
+
+  it("paints named shadows through the same scale as Paper and keeps raw CSS shadows", () => {
+    const { container } = render(() => (
+      <>
+        <Card data-testid="named" shadow="md" />
+        <Card data-testid="raw" shadow="0 4px 12px rgba(0, 0, 0, 0.5)" />
+      </>
+    ));
+    const named = container.querySelector('[data-testid="named"]') as HTMLElement;
+    const raw = container.querySelector('[data-testid="raw"]') as HTMLElement;
+    expect(named).toHaveClass("shadow-md");
+    expect(named.style.boxShadow).toBe("");
+    expect(raw.style.boxShadow).toContain("0 4px 12px");
+    expect(raw).not.toHaveClass("shadow-md");
+  });
 });

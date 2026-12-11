@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { OptionPositionsPanel } from "@/components/options-paper/OptionPositionsPanel";
+import { RouterFallback } from "../workspace/workspaceStoryFixtures";
 import { solidStory } from "@/stories/solidStory";
 import { paperPosition, PaperSpecimen, renderWithPaperPositions } from "./paperStoryFixtures";
 
@@ -41,7 +42,7 @@ function renderBook(payload: unknown, status = 200) {
     () =>
       solidStory(() => (
         <PaperSpecimen width={1180} height={560}>
-          <OptionPositionsPanel />
+          <RouterFallback><OptionPositionsPanel /></RouterFallback>
         </PaperSpecimen>
       )),
     status,

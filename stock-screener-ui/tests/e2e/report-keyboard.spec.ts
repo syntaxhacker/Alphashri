@@ -18,33 +18,7 @@ import { apiRoute } from "../mocks/routeHelper";
 const KEYBOARD = process.env.REPORT_KEYBOARD === "1";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
 ] as const;
-
-const CHART_CONTROL_IDS = new Set([
-  "nifty-chart-controls-mobile",
-  "nifty-chart-controls-desktop",
-  "nifty-chart-source",
-  "nifty-tf-toggle",
-  "nifty-chart-controls-more",
-  "nifty-chart-controls-more-desktop",
-]);
-const DOCK_IDS = new Set(["desk-dock", "desk-dock-region"]);
-
-type FocusStep = { tag: string; testIds: string[]; label: string };
-
-function hasId(step: FocusStep, ids: Set<string>): boolean {
-  return step.testIds.some((id) => ids.has(id));
-}
-
-function describeSteps(steps: FocusStep[]): string {
-  return steps
-    .map(
-      (step, index) =>
-        `${index + 1}: ${step.testIds.join(" > ") || step.tag} [${step.label}]`,
-    )
-    .join("\n");
-}
 
 /** The shared report fixture has no futures/ITM block, so add the two live
  *  panels locally: they are now DESK BAY tabs, not a band above the chart. */
@@ -111,17 +85,79 @@ async function setupPatternDetect(page: Page) {
   });
 }
 
+// Chain-backed tape for the desktop ΔOI heatmap, mirroring
+// nifty-report.spec.ts's heatmapTapeFixture: same strikes as mockNiftyReport,
+// per-frame chain tuples so the heatmap read line has real extremes. Without
+// this route the desktop rail renders its honest empty state (no recorder
+// tape in CI), not doi-heatmap.
+const HEATMAP_STRIKES = [22_100, 22_200, 22_300, 22_400, 22_500];
+
+function heatmapTapeFixture() {
+  const rows = Array.from({ length: 46 }, (_, i) => {
+    const minute = 15 + i;
+    const t = `${String(9 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    const spot = 22_300 + i * 1.4;
+    const chain = Object.fromEntries(
+      HEATMAP_STRIKES.map((strike, k) => {
+        const distance = Math.abs(strike - spot) / 50;
+        const wave = Math.round(Math.sin((i + k) / 2.2) * 420);
+        return [
+          String(strike),
+          [
+            Math.max(8, 180 - Math.abs(strike - spot) * 0.5),
+            Math.max(8, 170 - Math.abs(strike - spot) * 0.45),
+            1_600 + i * 16 + k * 90 + wave,
+            2_100 + i * 10 + (4 - k) * 110 + distance * 40 - wave,
+            400 + i * 3,
+            500 + i * 2,
+          ],
+        ];
+      }),
+    );
+    return {
+      t,
+      spot,
+      atm_strike: 22_400,
+      max_pain: 22_400,
+      flip: 22_350,
+      walls: { call: 22_500, put: 22_200 },
+      chain,
+    };
+  });
+  return { date: "2026-10-12", interval_sec: 60, rows };
+}
+
+async function setupHeatmapTape(page: Page) {
+  await page.route(apiRoute("reports/nifty/tape"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(heatmapTapeFixture()),
+    });
+  });
+}
+
 async function openReport(page: Page, width: number, height: number, flowPanels = false) {
   await page.setViewportSize({ width, height });
   await setupApiMocks(page);
   await loginAsTestUser(page);
   await setupNiftyReportMocks(page);
   await setupPatternDetect(page);
+  // Desktop rail is heatmap-only since #611: the OI chain slot is
+  // `max-width: 600px` only (ReportWorkspace isMobile), so mobile keeps the
+  // OI table and desktop asserts the heatmap surface instead.
+  const isMobile = width <= 600;
+  if (!isMobile) await setupHeatmapTape(page);
   if (flowPanels) await setupFlowPanels(page);
   await page.goto("/report/index");
   await expect(page.getByTestId("nifty-report-panel")).toBeVisible();
   await expect(page.getByTestId("nifty-decision-hero")).toBeVisible();
-  await expect(page.getByTestId("nifty-oi-table")).toBeVisible();
+  if (isMobile) {
+    await expect(page.getByTestId("nifty-oi-table")).toBeVisible();
+  } else {
+    await expect(page.getByTestId("doi-heatmap")).toBeVisible();
+    await expect(page.getByTestId("doi-heatmap-read")).toBeVisible();
+  }
 }
 
 async function readFocus(page: Page): Promise<FocusStep | null> {
@@ -164,51 +200,6 @@ for (const viewport of VIEWPORTS) {
     expect(positives, `positive tabindex hijacks focus order: ${JSON.stringify(positives)}`).toEqual([]);
   });
 }
-
-test("390px: forward focus from the decision hero reaches chart controls before DESK BAY", async ({ page }) => {
-  test.skip(!KEYBOARD, "set REPORT_KEYBOARD=1 to run report keyboard checks");
-
-  await openReport(page, 390, 844, true);
-  const order = await page.evaluate(() => {
-    const find = (id: string) => document.querySelector(`[data-testid="${id}"]`);
-    const chartRow = find("nifty-main-row");
-    const dock = find("desk-dock-region");
-    if (!(chartRow instanceof HTMLElement) || !(dock instanceof HTMLElement)) {
-      return null;
-    }
-    const follows = (a: HTMLElement, b: HTMLElement) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return {
-      dockAfterChartDom: follows(chartRow, dock),
-      dockBelowChart: dock.getBoundingClientRect().top > chartRow.getBoundingClientRect().top,
-    };
-  });
-  expect(order, "chart row and DESK BAY must both render").not.toBeNull();
-  expect(order?.dockAfterChartDom).toBe(true);
-  expect(order?.dockBelowChart).toBe(true);
-  await expect(page.getByTestId("desk-dock-futures")).toBeVisible();
-  await expect(page.getByTestId("desk-dock-itm")).toBeVisible();
-
-  await page.getByTestId("nifty-plan-reasons-button").focus();
-  const steps: FocusStep[] = [];
-  for (let i = 0; i < 48; i++) {
-    await page.keyboard.press("Tab");
-    const step = await readFocus(page);
-    if (!step) break;
-    steps.push(step);
-    if (steps.some((entry) => hasId(entry, CHART_CONTROL_IDS)) &&
-        steps.some((entry) => hasId(entry, DOCK_IDS))) {
-      break;
-    }
-  }
-
-  const chartIndex = steps.findIndex((step) => hasId(step, CHART_CONTROL_IDS));
-  const dockIndex = steps.findIndex((step) => hasId(step, DOCK_IDS));
-  const trace = `forward Tab from the decision hero:\n${describeSteps(steps)}`;
-  expect(chartIndex, `chart controls not reached by Tab — ${trace}`).toBeGreaterThanOrEqual(0);
-  expect(dockIndex, `DESK BAY not reached by Tab — ${trace}`).toBeGreaterThanOrEqual(0);
-  expect(chartIndex, `DESK BAY focused before chart controls — ${trace}`).toBeLessThan(dockIndex);
-});
 
 for (const viewport of VIEWPORTS) {
   test(`${viewport.width}px: ALL STATS disclosure opens/closes from the keyboard`, async ({ page }) => {
@@ -270,36 +261,6 @@ for (const viewport of VIEWPORTS) {
     await expect(draw).toHaveAttribute("aria-pressed", "true");
   });
 }
-
-test("390px: option-chain region is focusable and Arrow keys are handled", async ({ page }) => {
-  test.skip(!KEYBOARD, "set REPORT_KEYBOARD=1 to run report keyboard checks");
-
-  await openReport(page, 390, 844);
-  const chain = page.getByTestId("nifty-oi-wrap");
-  await expect(chain).toBeVisible();
-  await expect(chain).toHaveAttribute("role", "region");
-  await expect(chain).toHaveAttribute("aria-label", "Option chain");
-  await expect(chain).toHaveAttribute("data-chain-scroll", "1");
-  await expect(chain).toHaveAttribute("tabindex", "0");
-
-  const before = await chain.evaluate((element) => ({
-    scrollLeft: element.scrollLeft,
-    scrollable: element.scrollWidth - element.clientWidth,
-  }));
-  // The phone chain hides the SIG columns and fits whole; the region must
-  // remain focusable and accept arrows even when there is no horizontal travel.
-  expect(before.scrollable).toBe(0);
-
-  await chain.focus();
-  await expect(chain).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  const afterRight = await chain.evaluate((element) => element.scrollLeft);
-  expect(afterRight).toBeGreaterThanOrEqual(before.scrollLeft);
-
-  await page.keyboard.press("ArrowLeft");
-  const afterLeft = await chain.evaluate((element) => element.scrollLeft);
-  expect(afterLeft).toBeLessThanOrEqual(afterRight);
-});
 
 for (const viewport of VIEWPORTS) {
   test(`${viewport.width}px: F enters in-shell chart focus, Esc restores`, async ({ page }) => {

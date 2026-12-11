@@ -17,13 +17,12 @@
  */
 
 import { ANALYTICS_DEFAULT_EXPIRIES, ANALYTICS_MAX_EXPIRIES } from "../config/optionsAnalytics";
-import { API_BASE } from "./config";
+import { API_ENDPOINTS } from "./config";
 import { requestJson } from "./optionsDock";
 import { finiteNumber, finiteText } from "./wireParse";
 
 export { OptionDockError, type DockErrorKind } from "./optionsDock";
 
-const ANALYTICS_BASE = `${API_BASE}/api/options`;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface AnalyticsIvPoint {
@@ -44,6 +43,11 @@ export interface AnalyticsExpiry {
   fitR2: number | null;
   /** Number of usable smile points behind the backend fit. */
   n?: number | null;
+  /**
+   * Per-expiry backend probability block (sigma always; basket POPs only
+   * when the request supplied legs). Optional for hand-built fixtures.
+   */
+  probability?: AnalyticsProbability | null;
   points: AnalyticsIvPoint[];
 }
 
@@ -126,6 +130,78 @@ export interface AnalyticsWarning {
   message: string;
 }
 
+/** One basket leg as the analytics endpoint accepts it (`?legs=` JSON). */
+export interface AnalyticsWireLeg {
+  side: "buy" | "sell";
+  type: "CE" | "PE";
+  strike: number;
+  premium: number;
+  lots: number;
+  lotSize: number;
+  expiry?: string;
+}
+
+/** Structural dock-leg input; `key`/`fromPreset` ride along and are stripped. */
+export interface AnalyticsLegInput {
+  side: string;
+  type: string;
+  strike: number;
+  premium: number;
+  lots?: number;
+  lotSize?: number;
+  expiry?: string | null;
+  key?: string;
+  fromPreset?: boolean;
+}
+
+/**
+ * Project dock legs to the wire basket: deduped, dated, `lots`/`lotSize`
+ * always sent, dock-only fields (`key`, `fromPreset`) stripped. Returns
+ * `null` — send no legs at all — when the basket is empty or any leg is
+ * unpriceable (premium missing/non-positive), so the caller falls back to
+ * its labelled local read instead of a half-priced backend POP.
+ */
+export function projectAnalyticsLegs(
+  legs: readonly AnalyticsLegInput[] | null | undefined,
+): AnalyticsWireLeg[] | null {
+  if (!legs?.length) return null;
+  const seen = new Set<string>();
+  const out: AnalyticsWireLeg[] = [];
+  for (const leg of legs) {
+    if (!leg || typeof leg !== "object") return null;
+    const side = String(leg.side ?? "").trim().toLowerCase();
+    const type = String(leg.type ?? "").trim().toUpperCase();
+    const strike = finiteNumber(leg.strike);
+    const premium = finiteNumber(leg.premium);
+    if (
+      (side !== "buy" && side !== "sell") ||
+      (type !== "CE" && type !== "PE") ||
+      strike == null ||
+      !(strike > 0) ||
+      premium == null ||
+      !(premium > 0)
+    ) {
+      return null;
+    }
+    const lots = finiteNumber(leg.lots);
+    const lotSize = finiteNumber(leg.lotSize);
+    const wire: AnalyticsWireLeg = {
+      side: side as AnalyticsWireLeg["side"],
+      type: type as AnalyticsWireLeg["type"],
+      strike,
+      premium,
+      lots: lots != null && lots > 0 ? lots : 1,
+      lotSize: lotSize != null && lotSize > 0 ? lotSize : 1,
+    };
+    if (typeof leg.expiry === "string" && DATE_RE.test(leg.expiry)) wire.expiry = leg.expiry;
+    const dedupeKey = JSON.stringify(wire);
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push(wire);
+  }
+  return out.length > 0 ? out : null;
+}
+
 export interface OptionsAnalytics {
   symbol: string;
   spot: number | null;
@@ -180,6 +256,7 @@ interface RawExpiry {
   iv?: unknown;
   points?: unknown;
   levels?: RawLevels | null;
+  probability?: RawProbability | null;
 }
 
 interface RawTermPoint {
@@ -374,6 +451,7 @@ function normalizeExpiry(raw: unknown, topSpot: number | null): AnalyticsExpiry 
     slope: finiteNumber(first(metrics.slope, row.slope)),
     fitR2: finiteNumber(first(metrics.r2, row.fit_r2)),
     n: finiteNumber(metrics.n),
+    probability: row.probability ? normalizeProbability(row.probability) : null,
     points,
   };
 }
@@ -542,7 +620,11 @@ export function normalizeAnalytics(raw: RawAnalyticsResponse | null | undefined)
     term,
     surface: normalizeSurface(source.surface ?? null),
     levels: normalizeLevels(rawLevels as RawLevels | null | undefined),
-    probability: normalizeProbability(source.probability ?? null),
+    // Top-level probability: explicit block wins, else the front expiry's
+    // per-expiry block (the backend mirrors it there too).
+    probability: source.probability
+      ? normalizeProbability(source.probability)
+      : (expiries[0]?.probability ?? normalizeProbability(null)),
     warnings,
   };
 }
@@ -558,32 +640,52 @@ function isAbortSignal(value: unknown): value is AbortSignal {
 
 /**
  * `fetchAnalytics(symbol, signal)` stays valid for the store; callers that want
- * a specific ladder pass `fetchAnalytics(symbol, expiries, signal)`.
+ * a specific ladder pass `fetchAnalytics(symbol, expiries, signal)`, and the
+ * dock passes its basket as `fetchAnalytics(symbol, legs, signal)` — the legs
+ * ride `?legs=` only when the whole basket projects cleanly.
  */
-export async function fetchAnalytics(
+export function fetchAnalytics(
+  symbol: string,
+  legs?: readonly AnalyticsLegInput[] | null,
+  signal?: AbortSignal,
+  expiries?: number,
+): Promise<OptionsAnalytics | null>;
+export function fetchAnalytics(
   symbol: string,
   expiriesOrSignal?: number | AbortSignal,
+  signal?: AbortSignal,
+): Promise<OptionsAnalytics | null>;
+export async function fetchAnalytics(
+  symbol: string,
+  legsOrExpiriesOrSignal?: readonly AnalyticsLegInput[] | number | AbortSignal | null,
   signalArg?: AbortSignal,
+  expiriesArg?: number,
 ): Promise<OptionsAnalytics | null> {
   const upper = String(symbol ?? "").trim().toUpperCase();
   if (!upper) return null;
 
   let expiries = ANALYTICS_DEFAULT_EXPIRIES;
   let signal: AbortSignal | undefined;
-  if (isAbortSignal(expiriesOrSignal)) {
-    signal = expiriesOrSignal;
-  } else if (typeof expiriesOrSignal === "number") {
-    expiries = expiriesOrSignal;
+  let legs: readonly AnalyticsLegInput[] | null | undefined;
+  if (isAbortSignal(legsOrExpiriesOrSignal)) {
+    signal = legsOrExpiriesOrSignal;
+  } else if (typeof legsOrExpiriesOrSignal === "number") {
+    expiries = legsOrExpiriesOrSignal;
     signal = signalArg;
   } else {
+    legs = legsOrExpiriesOrSignal;
     signal = signalArg;
+    if (typeof expiriesArg === "number") expiries = expiriesArg;
   }
   const count = Number.isInteger(expiries) && expiries >= 1 && expiries <= ANALYTICS_MAX_EXPIRIES
     ? expiries
     : ANALYTICS_DEFAULT_EXPIRIES;
 
+  const wireLegs = projectAnalyticsLegs(legs);
+  const legsQuery = wireLegs ? `&legs=${encodeURIComponent(JSON.stringify(wireLegs))}` : "";
+
   const body = await requestJson<RawAnalyticsResponse>(
-    `${ANALYTICS_BASE}/analytics/${encodeURIComponent(upper)}?expiries=${count}`,
+    `${API_ENDPOINTS.OPTIONS}/analytics/${encodeURIComponent(upper)}?expiries=${count}${legsQuery}`,
     signal,
     "Could not load the options analytics",
   );

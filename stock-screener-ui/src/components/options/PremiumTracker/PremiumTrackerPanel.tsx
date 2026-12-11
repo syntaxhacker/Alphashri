@@ -166,11 +166,13 @@ export function PremiumTrackerPanel(props: PremiumTrackerPanelProps) {
 
   const paperFill = (setup: PaperSetup, info: { conviction: Conviction; plan: string }) => {
     const today = todaySessionDate();
+    // Unknown/legacy actions default to buy: pre-direction fills were long-only.
     const fills = setup.legs.map((leg) =>
       newPaperTrade({
         date: today,
         underlying: setup.underlying,
         side: leg.optionType,
+        direction: String(leg.action ?? "").toUpperCase() === "SELL" ? "sell" : "buy",
         strike: leg.strike,
         qty: leg.qty,
         entry: leg.entry,

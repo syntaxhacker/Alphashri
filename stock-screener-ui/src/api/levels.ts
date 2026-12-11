@@ -23,11 +23,26 @@ export interface Week52BulkRow {
   high_last_touch?: string | null;
   low_last_touch?: string | null;
   updated_at?: string | null;
+  /** Per-row session date (`YYYY-MM-DD`) this row was synced on; null when absent/invalid. Rows may differ when sessions were mixed. */
+  as_of?: string | null;
+  /** Percent below the 52w high: `(high-close)/high*100`. Positive below the high, negative above it; null for a degenerate/non-finite range. */
+  distance_to_high_pct?: number | null;
+  /** Percent above the 52w low: `(close-low)/low*100`. Positive above the low, negative below it; null for a degenerate/non-finite range. */
+  distance_from_low_pct?: number | null;
+  /** Close position in the range, percent: `(close-low)/(high-low)*100`, unclamped (below 0 under the low, above 100 over the high); null for a degenerate/non-finite range. */
+  pos_pct?: number | null;
 }
 
 /** Bulk 52-week LevelBook snapshot keyed by bare NSE symbol. */
 export interface Week52BulkResponse {
+  /** Conservative global stamp: the oldest row session (equals `as_of_min` when present). */
   as_of: string | null;
+  /** Oldest row session. Optional so legacy/mocked payloads without it stay valid. */
+  as_of_min?: string | null;
+  /** Newest row session; differs from `as_of` only when rows carry mixed sessions. */
+  as_of_max?: string | null;
+  /** True when rows carry more than one session date. */
+  as_of_mixed?: boolean;
   source_hash: string | null;
   rows: Record<string, Week52BulkRow>;
 }

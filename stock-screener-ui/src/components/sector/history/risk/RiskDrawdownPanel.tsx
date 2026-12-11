@@ -5,6 +5,7 @@ import { formatSectorPercentage as formatPercentage } from "../../sectorUtils";
 import { MiniSparkline } from "../visuals/MiniSparkline";
 import { CHART_MUTED, CHART_NEGATIVE, CHART_POSITIVE } from "../visuals/chartPalette";
 import { buildRiskRows, type RiskRow } from "../RiskTable.columns";
+import { finite } from "../historyMath";
 
 const DASH = "—";
 
@@ -41,9 +42,6 @@ const METRICS: MetricSpec[] = [
     format: (value) => formatPercentage(value, 1, false),
   },
 ];
-
-const finite = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
 
 function RiskBarRow(props: { row: RiskRow }) {
   const name = () => props.row.name;
@@ -152,7 +150,12 @@ function RiskBarRow(props: { row: RiskRow }) {
       >
         <span class="text-ui-micro leading-tight text-fin-text-muted">Cum ret</span>
         <div class="flex w-full min-w-0 items-center justify-between gap-2 lg:w-auto lg:justify-end">
-          <MiniSparkline values={props.row.spark} width={72} height={18} tone="neutral" />
+          <MiniSparkline
+            values={props.row.spark.map((value) => (finite(value) ? value - 100 : null))}
+            width={72}
+            height={18}
+            tone="neutral"
+          />
           <span
             data-testid={`sector-history-risk-cumulative-${name()}`}
             class="font-mono text-ui-micro tabular-nums whitespace-nowrap"

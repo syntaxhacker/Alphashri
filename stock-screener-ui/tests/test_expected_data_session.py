@@ -95,3 +95,12 @@ def test_refresh_levels_guard_uses_the_expected_data_session():
         "refresh-levels.yml compares as_of to the wall-clock IST date again"
     )
     assert 'if [ "$ACTUAL_DATE" != "$EXPECTED_DATE" ]' in text
+    # The early already-published guard is session-keyed too: a run delayed
+    # past IST midnight must not look up (or skip on) the wall-clock date's
+    # asset, which is how Dec 8 candles got published as the Dec 9 book.
+    assert 'DATE=$(TZ=Asia/Kolkata date +%F)' not in text, (
+        "refresh-levels.yml early guard keys on the wall-clock IST date again"
+    )
+    assert 'levels-${SESSION_DATE}.jsonl.gz' in text
+    # Crons carry an explicit IST timezone instead of UTC arithmetic.
+    assert "timezone: 'Asia/Kolkata'" in text

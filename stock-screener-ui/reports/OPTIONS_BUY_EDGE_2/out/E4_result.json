@@ -1,0 +1,96 @@
+{
+ "item": "E4",
+ "status": "ok",
+ "n_variants_tried": 61,
+ "headline": "Wall geometry shifts the atm premium only weakly: the richest cell is dist_ce_pct (decile)=D1 [-0.020..-0.018] (median be_ratio 0.72, n=835) versus the all-cycle median 0.91, and the cheapest is pcr_oi (quintile)=Q5 [+1.675..+243.000] (median 1.20, n=1866); a put-heavy book (high pcr_oi) is CHEAPER; standing far above the put wall is RICHER; spot at or above its call wall (an up-breakout) is RICHER; spot above max-pain is CHEAPER. The walls explain R2=0.012 of be_ratio (R2=0.033 once tenor is controlled, the strongest geometry term being dist_pe_pct t=-6.3), so this is a pricing attribution, not a trade.",
+ "gate": "fail",
+ "rk": "ratio",
+ "best": [
+  {
+   "name": "dist_ce_pct (decile)=D1 [-0.020..-0.018]",
+   "n": 835,
+   "mean": 0.86107130778282,
+   "median": 0.7217573251104307,
+   "win": 0.39520958083832336,
+   "regimes": {
+    "2020-2021": 0.8746386572755301,
+    "2022-2023": 0.8444022866169182,
+    "2024-2025": 0.8313945473069836
+   },
+   "cost3x_mean": -119.5507229675946
+  },
+  {
+   "name": "dist_ce_pct (quintile)=Q1 [-0.020..-0.010]",
+   "n": 1873,
+   "mean": 0.898476853906553,
+   "median": 0.7778564527721754,
+   "win": 0.392952482648158,
+   "regimes": {
+    "2020-2021": 0.8381373179105162,
+    "2022-2023": 0.9899002495906897,
+    "2024-2025": 0.9057192224779067
+   },
+   "cost3x_mean": -82.30774815531811
+  },
+  {
+   "name": "dist_pe_pct (decile)=D10 [+0.018..+0.020]",
+   "n": 1089,
+   "mean": 0.8931714464138661,
+   "median": 0.8114135490906601,
+   "win": 0.39026629935720847,
+   "regimes": {
+    "2020-2021": 0.9142128216503269,
+    "2022-2023": 0.8658071784720048,
+    "2024-2025": 0.8909579740938188
+   },
+   "cost3x_mean": -83.84873928253344
+  },
+  {
+   "name": "max_pain_dist_pct (quintile)=Q2 [-0.037..+0.053]",
+   "n": 3625,
+   "mean": 0.9424953215822939,
+   "median": 0.8119924887045427,
+   "win": 0.3859310344827586,
+   "regimes": {
+    "2020-2021": 0.8734859702072126,
+    "2022-2023": 1.0306084366654042,
+    "2024-2025": 0.8637877137843397
+   },
+   "cost3x_mean": -75.52204885998385
+  },
+  {
+   "name": "wall_conc (quintile)=Q1 [+0.500..+0.573]",
+   "n": 3344,
+   "mean": 0.9465087476607877,
+   "median": 0.813646405016418,
+   "win": 0.3998205741626794,
+   "regimes": {
+    "2020-2021": 0.9306391786894934,
+    "2022-2023": 0.9927431179000613,
+    "2024-2025": 0.878359843057443
+   },
+   "cost3x_mean": -50.97471762146232
+  },
+  {
+   "name": "dist_pe_pct (quintile)=Q5 [+0.016..+0.020]",
+   "n": 2151,
+   "mean": 0.900506082655139,
+   "median": 0.8140639335424892,
+   "win": 0.3909809390980939,
+   "regimes": {
+    "2020-2021": 0.8872888491606561,
+    "2022-2023": 0.9103155521064332,
+    "2024-2025": 0.922750402477079
+   },
+   "cost3x_mean": -92.22600125372186
+  }
+ ],
+ "notes": "DESCRIPTIVE PRICING ATTRIBUTION, not a trade: gate='attribution' means sign/premium structure, not a tradability claim; be_ratio = realised move / break-even move is dimensionless and comparable across DTE, so it is quoted first and points second. CAUSALITY: every wall feature is built from the PREVIOUS listed session's real EOD open interest for the cycle's own expiry (the last session where that expiry appears strictly before the entry date), never the entry day's own OI; the plus/minus-2% band and the distance are measured against the entry-day spot, known at the entry close. Wall OI was available for 15,097 of 15,097 cycles (100.0%); the rest are excluded from wall cells. BUCKETS: continuous conditioners are cut into CAUSAL expanding-percentile quintiles (deciles for the distance panels): a cycle's percentile uses only strictly-earlier cycles in (date,expiry) order with a 100-cycle warm-up, never a full-sample quantile. 3x-COST: both cost wedges (half-spread 0.0035 + slippage 0.0015 per side) and both NSE leg fees are tripled; cost3x_mean is the mean pnl_pts under that sweep, cost3x_be_ratio_mean the ratio under it. REGRESSION: numpy.linalg.lstsq with closed-form OLS standard errors (statsmodels not installed); model 'geometry' uses the six wall features, 'geometry+log_dte' adds log(dte) because be_ratio varies mechanically with tenor. READING: a HIGHER be_ratio means the required move was small vs the realised move -> premium was CHEAP; a LOWER be_ratio means the premium was RICH. DIRECTION (model 'geometry'): be_ratio falls with distance above the put wall (dist_pe_pct t=-6.3) and rises with the put/call OI ratio (pcr_oi t=+4.9) and with distance above max-pain (max_pain_dist_pct t=+5.0); the wall-concentration term only bites once tenor is controlled (wall_conc t=-9.1 in model 2). In words: the atm premium is RICHEST when the index is above its local walls (an up-breakout: spot at/above the call wall and far above the put wall) or when the book is CALL-heavy, and CHEAPEST when the book is put-heavy. WHAT SURPRISED US: wall geometry is only a WEAK conditioner of premium richness \u2014 the richness is dominated by tenor, and no single wall cell is a strong buy signal. n_variants_tried = 61 conditioner cells (disclosed for multiplicity). || VERIFIER: gate field normalized to 'fail' (the item claims no edge); rendered as an attribution/audit item.",
+ "files": [
+  "E4_inflate.py",
+  "out/E4_inflate.csv",
+  "out/E4_coef.csv",
+  "figures/E4_inflate.png",
+  "out/E4_result.json"
+ ]
+}

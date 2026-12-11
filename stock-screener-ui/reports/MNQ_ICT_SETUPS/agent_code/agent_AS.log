@@ -1,0 +1,36 @@
+Computing period character ...
+  IS_2025_2026: {'n_days': 460, 'price_mean': 24845.4, 'mean_daily_atr14_pts': 407.4, 'mean_daily_atr14_pct': 1.64, 'mean_daily_range_pts': 345.7, 'mean_daily_range_pct': 1.391, 'mean_15m_atr14_pts': 67.52, 'mean_15m_atr14_pct': 0.272, 'ann_vol_pct': 21.7, 'pct_up_days': 57.1, 'efficiency_ratio': 0.085, 'daily_ret_autocorr1': -0.079, 'net_move_pts': 8997.0, 'trend_vs_chop': 'chop'}
+  OOS_2022_2024: {'n_days': 642, 'price_mean': 14383.8, 'mean_daily_atr14_pts': 266.9, 'mean_daily_atr14_pct': 1.855, 'mean_daily_range_pts': 240.5, 'mean_daily_range_pct': 1.672, 'mean_15m_atr14_pts': 46.01, 'mean_15m_atr14_pct': 0.32, 'ann_vol_pct': 24.1, 'pct_up_days': 52.1, 'efficiency_ratio': 0.032, 'daily_ret_autocorr1': 0.0, 'net_move_pts': 3186.0, 'trend_vs_chop': 'chop'}
+  HOLDOUT_2024H2: {'n_days': 131, 'price_mean': 20110.2, 'mean_daily_atr14_pts': 314.4, 'mean_daily_atr14_pct': 1.563, 'mean_daily_range_pts': 280.7, 'mean_daily_range_pct': 1.396, 'mean_15m_atr14_pts': 53.18, 'mean_15m_atr14_pct': 0.264, 'ann_vol_pct': 20.1, 'pct_up_days': 60.0, 'efficiency_ratio': 0.05, 'daily_ret_autocorr1': 0.021, 'net_move_pts': 1207.0, 'trend_vs_chop': 'chop'}
+
+RTH days: {'IS_2025_2026': 460, 'OOS_2022_2024': 642, 'HOLDOUT_2024H2': 131}
+
+===== AH =====
+  [IS_2025_2026    ] n=1900 4.13/d win 46.8% avgR= 0.2892 PF=1.49 Rm=  25.09 t= 8.40 | H1=  0.270 H2=  0.311 | posmonths=22/22 | cost .5/1/2=0.3485/0.2892/0.1547
+  [OOS_2022_2024   ] n=2901 4.52/d win 48.2% avgR= 0.2861 PF=1.48 Rm=  27.15 t=10.30 | H1=  0.346 H2=  0.221 | posmonths=28/30 | cost .5/1/2=0.3628/0.2861/0.139
+  [HOLDOUT_2024H2  ] n= 538 4.11/d win 48.1% avgR= 0.3056 PF=1.52 Rm=  26.36 t= 4.72 | H1=  0.353 H2=  0.255 | posmonths=6/6 | cost .5/1/2=0.3811/0.3056/0.1539
+
+===== J =====
+  [IS_2025_2026    ] n= 379 0.82/d win 50.9% avgR= 0.4439 PF=1.85 Rm=   7.68 t= 5.79 | H1=  0.305 H2=  0.579 | posmonths=19/22 | cost .5/1/2=0.4767/0.4439/0.3783
+  [OOS_2022_2024   ] n= 614 0.96/d win 49.0% avgR= 0.3703 PF=1.67 Rm=   7.44 t= 6.14 | H1=  0.404 H2=  0.337 | posmonths=25/30 | cost .5/1/2=0.4147/0.3703/0.2816
+  [HOLDOUT_2024H2  ] n= 126 0.96/d win 46.0% avgR= 0.2778 PF=1.48 Rm=   5.61 t= 2.10 | H1=  0.410 H2=  0.070 | posmonths=6/6 | cost .5/1/2=0.3176/0.2778/0.1982
+
+===== X =====
+  [IS_2025_2026    ] n= 516 1.12/d win 42.2% avgR= 0.1912 PF=1.31 Rm=   4.51 t= 2.94 | H1=  0.121 H2=  0.262 | posmonths=14/22 | cost .5/1/2=0.2267/0.1912/0.1202
+  [OOS_2022_2024   ] n= 782 1.22/d win 44.2% avgR= 0.2308 PF=1.38 Rm=   5.90 t= 4.34 | H1=  0.184 H2=  0.290 | posmonths=25/30 | cost .5/1/2=0.279/0.2308/0.1344
+  [HOLDOUT_2024H2  ] n= 160 1.22/d win 45.6% avgR= 0.2766 PF=1.47 Rm=   7.09 t= 2.34 | H1=  0.272 H2=  0.282 | posmonths=5/6 | cost .5/1/2=0.3178/0.2766/0.1942
+
+===== v3 =====
+  [IS_2025_2026    ] n= 162 0.35/d win 49.4% avgR= 0.8491 PF=2.67 Rm=   6.28 t= 3.63 | H1=  0.342 H2=  1.343 | posmonths=10/21 | cost .5/1/2=0.8566/0.8491/0.8342
+  [OOS_2022_2024   ] n= 229 0.36/d win 44.1% avgR= 0.3104 PF=1.55 Rm=   2.33 t= 2.51 | H1= -0.065 H2=  0.582 | posmonths=14/27 | cost .5/1/2=0.3186/0.3104/0.2939
+  [HOLDOUT_2024H2  ] n=  54 0.41/d win 40.7% avgR= 0.1385 PF=1.23 Rm=   1.20 t= 0.57 | H1=  0.219 H2=  0.079 | posmonths=3/6 | cost .5/1/2=0.1467/0.1385/0.1219
+
+VERDICT AH: IS 0.2892 -> OOS 0.2861 -> HOLDOUT 0.3056  => holds
+
+VERDICT J: IS 0.4439 -> OOS 0.3703 -> HOLDOUT 0.2778  => holds
+
+VERDICT X: IS 0.1912 -> OOS 0.2308 -> HOLDOUT 0.2766  => holds
+
+VERDICT v3: IS 0.8491 -> OOS 0.3104 -> HOLDOUT 0.1385  => degraded (>50% drop)
+
+Saved -> /tmp/opencode/agent_AS_result.json  (43.0s)

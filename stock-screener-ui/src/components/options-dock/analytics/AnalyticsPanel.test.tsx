@@ -73,13 +73,43 @@ function payload(expiries: AnalyticsExpiry[]): OptionsAnalytics {
 
 let setTab!: (tab: AnalyticsContentTab) => void;
 let setLegs!: (count: number) => void;
+let setSelectedExpiry!: (expiry: string) => void;
 
-function harness(initial: AnalyticsContentTab, symbol = "NIFTY") {
+type HarnessLeg = {
+  key: string;
+  expiry: string;
+  side: "buy" | "sell";
+  type: "CE" | "PE";
+  strike: number;
+  premium: number;
+  lots: number;
+  lotSize: number;
+};
+
+function harnessLeg(strike: number, expiry: string): HarnessLeg {
+  return {
+    key: `CE|${strike}`,
+    expiry,
+    side: "buy",
+    type: "CE",
+    strike,
+    premium: 3,
+    lots: 1,
+    lotSize: 75,
+  };
+}
+
+function harness(initial: AnalyticsContentTab, symbol = "NIFTY", initialLegs?: HarnessLeg[]) {
   return render(() => {
     const [tab, select] = createSignal<AnalyticsContentTab>(initial);
-    const [legCount, changeLegs] = createSignal(1);
+    const [legsSignal, setLegsSignal] = createSignal<HarnessLeg[]>(
+      initialLegs ?? [harnessLeg(105, "2026-11-26")],
+    );
+    const [selectedExpiry, selectExpiry] = createSignal("2026-11-26");
+    setSelectedExpiry = selectExpiry;
     setTab = select;
-    setLegs = (count: number) => changeLegs(count);
+    setLegs = (count: number) =>
+      setLegsSignal(Array.from({ length: count }, (_, index) => harnessLeg(105 + index, "2026-11-26")));
     return (
       <UIProvider>
         <AnalyticsPanel
@@ -88,17 +118,8 @@ function harness(initial: AnalyticsContentTab, symbol = "NIFTY") {
           rows={[]}
           spot={100}
           atmIv={12.5}
-          legs={Array.from({ length: legCount() }, (_, index) => ({
-            key: `CE|${105 + index}`,
-            expiry: "2026-11-19",
-            side: "buy" as const,
-            type: "CE" as const,
-            strike: 105 + index,
-            premium: 3,
-            lots: 1,
-            lotSize: 75,
-          }))}
-          selectedExpiry="2026-11-26"
+          legs={legsSignal()}
+          selectedExpiry={selectedExpiry()}
           dteYears={7 / 365}
         />
       </UIProvider>
@@ -129,7 +150,7 @@ describe("AnalyticsPanel", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     expect(fetchAnalytics).toHaveBeenCalledTimes(1);
-    expect(__analyticsCache.get("NIFTY")).toBeDefined();
+    expect([...__analyticsCache.keys()].some((key) => key.startsWith("NIFTY"))).toBe(true);
   });
 
   test("a repeated mount of the same symbol costs no request", async () => {
@@ -184,7 +205,8 @@ describe("AnalyticsPanel", () => {
     expect(screen.getByTestId("analytics-stale-caption")).toHaveTextContent(
       "Showing chain data — analytics unavailable",
     );
-    expect(screen.getByTestId("smile-metric-wings-value")).toHaveTextContent("—");
+    // No analytics frame, no butterfly: the wings segment is omitted, not dashed.
+    expect(screen.queryByTestId("smile-metric-wings")).not.toBeInTheDocument();
   });
 
   test("each tab has its own empty state", async () => {
@@ -214,6 +236,131 @@ describe("AnalyticsPanel", () => {
 
     setTab("surface");
     await waitFor(() => expect(chartStub.dispose).toHaveBeenCalled());
+  });
+
+  test("passes the projected dock legs to the analytics request", async () => {
+    harness("prob");
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+
+    expect(fetchAnalytics.mock.calls[0][1]).toEqual([
+      { side: "buy", type: "CE", strike: 105, premium: 3, lots: 1, lotSize: 75, expiry: "2026-11-26" },
+    ]);
+  });
+
+  test("rapid leg edits debounce into one request carrying the latest basket", async () => {
+    harness("prob");
+    setLegs(2);
+    setLegs(3);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+
+    expect(fetchAnalytics.mock.calls[0][1]).toHaveLength(3);
+    expect(fetchAnalytics.mock.calls[0][1][2]).toMatchObject({ strike: 107 });
+  });
+
+  test("a leg edit aborts the superseded in-flight request", async () => {
+    let firstSignal!: AbortSignal;
+    fetchAnalytics.mockImplementationOnce(
+      (_symbol: string, _legs: unknown, signal: AbortSignal) => {
+        firstSignal = signal;
+        return new Promise(() => undefined);
+      },
+    );
+    harness("prob");
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+    expect(firstSignal.aborted).toBe(false);
+
+    setLegs(2);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(2));
+    expect(firstSignal.aborted).toBe(true);
+  });
+
+  test("keeps the previous POP painted while the new-legs flight resolves", async () => {
+    const withPop = (flatPop: number) => {
+      const body = payload([expiry("2026-11-26", 10, 11.9)]);
+      body.expiries[0].probability = {
+        model: "rnd-svi",
+        flatPop,
+        skewPop: 0.58,
+        expectedPnl: -10,
+        sigma: 39,
+        density: [],
+        quantiles: { p05: null, p25: null, p50: null, p75: null, p95: null },
+        cone: [],
+      };
+      return body;
+    };
+    let resolveSecond!: (value: ReturnType<typeof withPop>) => void;
+    fetchAnalytics
+      .mockImplementationOnce(async () => withPop(0.6))
+      .mockImplementationOnce(
+        () =>
+          new Promise<ReturnType<typeof withPop>>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    harness("prob");
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("60.0%"));
+
+    setLegs(2);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(2));
+    // Previous frame stays painted (refreshing affordance) until the new
+    // basket's payload lands — never a silently mismatched local fallback.
+    expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("60.0%");
+
+    resolveSecond(withPop(0.7));
+    await waitFor(() => expect(screen.getByTestId("prob-metric-pop-value")).toHaveTextContent("70.0%"));
+  });
+
+  // D1: the backend prices POP per expiry over that expiry's dated subset,
+  // while the chart prices every leg — a mixed basket must load leg-free so
+  // ProbPanel keeps its labelled local fallback over the same basket.
+  test("mixed-expiry basket loads leg-free (no legs sent)", async () => {
+    harness("prob", "NIFTY", [
+      harnessLeg(105, "2026-11-26"),
+      { ...harnessLeg(95, "2026-11-19"), type: "PE" },
+    ]);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+
+    expect(fetchAnalytics.mock.calls[0][1]).toBeUndefined();
+  });
+
+  test("front-dated legs with a later selected expiry load leg-free", async () => {
+    harness("prob", "NIFTY", [harnessLeg(105, "2026-11-19")]);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+
+    expect(fetchAnalytics.mock.calls[0][1]).toBeUndefined();
+  });
+
+  test("same-expiry basket sends its legs", async () => {
+    harness("prob", "NIFTY", [harnessLeg(105, "2026-11-26"), harnessLeg(95, "2026-11-26")]);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+
+    expect(fetchAnalytics.mock.calls[0][1]).toHaveLength(2);
+    expect(fetchAnalytics.mock.calls[0][1][0]).toMatchObject({ strike: 105, expiry: "2026-11-26" });
+  });
+
+  test("undated legs ride along with selected-expiry dated legs", async () => {
+    harness("prob", "NIFTY", [harnessLeg(105, ""), harnessLeg(95, "2026-11-26")]);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+
+    const sent = fetchAnalytics.mock.calls[0][1];
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toHaveProperty("expiry");
+    expect(sent[1]).toMatchObject({ strike: 95, expiry: "2026-11-26" });
+  });
+
+  test("switching selectedExpiry mid-session flips a same-expiry basket to leg-free without remount", async () => {
+    harness("prob", "NIFTY", [harnessLeg(105, "2026-11-26"), harnessLeg(95, "2026-11-26")]);
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(1));
+    expect(fetchAnalytics.mock.calls[0][1]).toHaveLength(2);
+    expect(fetchAnalytics.mock.calls[0][1][0]).toMatchObject({ strike: 105, expiry: "2026-11-26" });
+
+    setSelectedExpiry("2026-11-19");
+    await waitFor(() => expect(fetchAnalytics).toHaveBeenCalledTimes(2));
+
+    expect(fetchAnalytics.mock.calls[1][0]).toBe("NIFTY");
+    expect(fetchAnalytics.mock.calls[1][1]).toBeUndefined();
   });
 
   test("hands the strip the dock context, verdicts and expiry selector", async () => {

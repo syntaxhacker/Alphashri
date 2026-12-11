@@ -10,7 +10,8 @@ import {
   setPositions,
 } from "../state/paperTrading";
 import { apiFetch } from "../state/auth";
-import { fetchTrades, refreshLiveData } from "./paperTrading";
+import { refreshLiveData } from "./paperTrading";
+import { computeLivePositionPnl } from "../components/paper-trading/LivePriceUpdater";
 
 let _abortController: AbortController | null = null;
 
@@ -217,32 +218,27 @@ export async function fetchBotStrategyPerformance(
   }
 }
 
-export function normalizeBotPortfolio(
-  portfolio: any,
-  positions: any[],
-  realizedToday: number,
-): PortfolioStatus {
-  const initialCapital = Number(portfolio?.initial_capital ?? 0);
-  const unrealized = Number(portfolio?.unrealized_pnl ?? 0);
-  const dailyPnl = realizedToday + unrealized;
+export function normalizeBotPortfolio(portfolio: any, positions: any[]): PortfolioStatus {
   const totalPositions = Number(portfolio?.total_positions ?? positions.length ?? 0);
 
   return {
-    initial_capital: initialCapital,
+    initial_capital: Number(portfolio?.initial_capital ?? 0),
     cash: Number(portfolio?.cash ?? 0),
     margin_used: Number(portfolio?.margin_used ?? portfolio?.capital_used ?? 0),
     position_value: Number(portfolio?.position_value ?? 0),
-    unrealized_pnl: unrealized,
+    unrealized_pnl: Number(portfolio?.unrealized_pnl ?? 0),
+    unrealized_pnl_net: Number(portfolio?.unrealized_pnl_net ?? 0),
     realized_pnl: Number(portfolio?.realized_pnl ?? 0),
+    realized_pnl_today_net: Number(portfolio?.realized_pnl_today_net ?? 0),
     total_value: Number(portfolio?.total_value ?? 0),
     total_pnl: Number(portfolio?.total_pnl ?? 0),
     total_pnl_pct: Number(portfolio?.total_pnl_pct ?? 0),
     positions: totalPositions,
     trades: Number(portfolio?.trades ?? portfolio?.total_trades ?? 0),
-    daily_pnl: dailyPnl,
-    daily_pnl_pct: Number(
-      portfolio?.daily_pnl_pct ?? (initialCapital > 0 ? (dailyPnl / initialCapital) * 100 : 0),
-    ),
+    // Backend-owned daily fields verbatim: no trades aggregation, no pct derivation.
+    daily_pnl: Number(portfolio?.daily_pnl ?? 0),
+    daily_pnl_pct: Number(portfolio?.daily_pnl_pct ?? 0),
+    day_start_total_value: Number(portfolio?.day_start_total_value ?? 0),
     daily_trades: Number(portfolio?.daily_trades ?? 0),
     open_positions: Number(portfolio?.open_positions ?? totalPositions),
     max_daily_loss_pct: Number(portfolio?.max_daily_loss_pct ?? 0),
@@ -268,15 +264,6 @@ export async function refreshBotLiveData(botId: string): Promise<void> {
     if (reqId !== _botDataReqId) return;
     const scanItems = scanRes?.items ?? [];
     const scanTimestamp = scanRes?.timestamp ?? null;
-    const trades = await fetchTrades(200, botId, undefined, undefined, undefined, signal, true);
-    const todayString = new Date().toDateString();
-    const realizedToday = trades
-      .filter((trade) => {
-        if (!trade.exit_time) return false;
-        const exitDate = new Date(trade.exit_time).toDateString();
-        return exitDate === todayString;
-      })
-      .reduce((sum, trade) => sum + (trade.net_pnl ?? trade.pnl ?? 0), 0);
 
     if (botInfo) {
       setBotStatus(!!botInfo.running, botInfo.pid ?? null, null);
@@ -290,13 +277,30 @@ export async function refreshBotLiveData(botId: string): Promise<void> {
         : Array.from(new Set(scanItems.map((item: any) => item?.symbol).filter(Boolean)));
 
     const paperPositions = positions.map((p: any) => {
-      const cp = p.current_price || p.entry_price;
-      const side = p.side === "SELL" ? -1 : 1;
-      let pnl = p.unrealized_pnl ?? 0;
-      let pnlPct = p.unrealized_pnl_pct ?? 0;
-      if (!pnl && cp && p.entry_price && p.quantity) {
-        pnl = side * (cp - p.entry_price) * p.quantity;
-        pnlPct = side * ((cp - p.entry_price) / p.entry_price) * 100;
+      const cp = p.current_price ?? p.entry_price;
+      // Null-check only: a legit backend 0 must never trigger recomputation.
+      // Backend `unrealized_*`/`pnl` are gross; `pnl_net_unrealized` is net of entry costs.
+      let pnl: number | null = p.unrealized_pnl ?? p.pnl ?? null;
+      let pnlPct: number | null = p.unrealized_pnl_pct ?? p.pnl_pct ?? null;
+      let pnlGross: number | null = p.pnl_gross ?? p.unrealized_pnl ?? p.pnl ?? null;
+      let pnlNet: number | null = p.pnl_net_unrealized ?? null;
+      if (
+        (pnl == null || pnlPct == null || pnlNet == null) &&
+        p.current_price != null &&
+        p.entry_price != null &&
+        p.quantity != null
+      ) {
+        const computed = computeLivePositionPnl({
+          side: p.side,
+          entry_price: p.entry_price,
+          quantity: p.quantity,
+          current_price: cp,
+          costs_est_entry: p.costs_est_entry,
+        });
+        pnl ??= computed.pnl;
+        pnlPct ??= computed.pnl_pct;
+        pnlGross ??= computed.pnl_gross;
+        pnlNet ??= computed.pnl_net_unrealized;
       }
       return {
         symbol: p.symbol,
@@ -307,8 +311,13 @@ export async function refreshBotLiveData(botId: string): Promise<void> {
         entry_time: p.entry_time,
         stop_loss: p.stop_loss || 0,
         take_profit: p.take_profit || 0,
-        pnl,
-        pnl_pct: pnlPct,
+        pnl: pnl ?? 0,
+        pnl_pct: pnlPct ?? 0,
+        pnl_net_unrealized: pnlNet ?? undefined,
+        pnl_gross: pnlGross ?? undefined,
+        costs_est_entry: p.costs_est_entry,
+        lot_size: p.lot_size ?? null,
+        qty_units: p.qty_units ?? null,
         margin_used: p.margin_used || 0,
         strategy_id: p.strategy_id,
         strategy_name: p.strategy_name,
@@ -336,7 +345,7 @@ export async function refreshBotLiveData(botId: string): Promise<void> {
     });
 
     if (portfolioData) {
-      setPortfolio(normalizeBotPortfolio(portfolioData.portfolio, positions, realizedToday));
+      setPortfolio(normalizeBotPortfolio(portfolioData.portfolio, positions));
     }
   } catch (error) {
     if (reqId === _botDataReqId) {

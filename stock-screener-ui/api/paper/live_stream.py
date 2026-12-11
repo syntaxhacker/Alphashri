@@ -22,6 +22,46 @@ from db.models import User
 router = APIRouter(prefix="/api/paper/live", tags=["Paper Trading Live"])
 
 
+def _build_price_event(instrument_key, sym, ltpc, current_ts=""):
+    """Build one price tick; prev_close/day_change only when payload carries cp.
+
+    Upstox ltpc carries ``cp`` (previous close) when present. Without it the
+    fields are omitted entirely — never fabricated from another source.
+    """
+    if not isinstance(ltpc, dict):
+        return None
+    ltp_raw = ltpc.get("ltp")
+    if ltp_raw is None:
+        return None
+    try:
+        ltp = float(ltp_raw)
+    except (TypeError, ValueError):
+        return None
+    event = {
+        "type": "price",
+        "instrument_key": instrument_key,
+        "symbol": sym,
+        "ltp": ltp,
+        "ltq": ltpc.get("ltq"),
+        "ts": ltpc.get("ltt", current_ts),
+    }
+    prev_close = None
+    for _key in ("cp", "prev_close", "previous_close"):
+        _val = ltpc.get(_key)
+        if _val is not None:
+            try:
+                prev_close = float(_val)
+            except (TypeError, ValueError):
+                prev_close = None
+            if prev_close is not None and prev_close > 0:
+                break
+            prev_close = None
+    if prev_close is not None and prev_close > 0:
+        event["prev_close"] = prev_close
+        event["day_change_pct"] = (ltp - prev_close) / prev_close * 100
+    return event
+
+
 def _get_upstox_token() -> str:
     """Resolve the single credential for the read-only LTP WebSocket feed.
 
@@ -176,21 +216,27 @@ async def live_price_stream(user: User = Depends(get_current_user)):
                         if not isinstance(feed, dict):
                             continue
                         ltpc = feed.get("ltpc", {})
-                        ltp = ltpc.get("ltp")
-                        if ltp is not None:
+                        if ltpc.get("ltp") is not None:
                             sym = key_to_sym.get(instrument_key) or (
                                 instrument_key.split("|")[-1]
                                 if "|" in instrument_key
                                 else instrument_key
                             )
-                            event = {
-                                "type": "price",
-                                "instrument_key": instrument_key,
-                                "symbol": sym,
-                                "ltp": ltp,
-                                "ltq": ltpc.get("ltq"),
-                                "ts": ltpc.get("ltt", current_ts),
-                            }
+                            _ltpc_src = ltpc
+                            if (
+                                _ltpc_src.get("cp") is None
+                                and _ltpc_src.get("prev_close") is None
+                                and _ltpc_src.get("previous_close") is None
+                            ):
+                                for _k in ("cp", "prev_close", "previous_close"):
+                                    if isinstance(feed, dict) and feed.get(_k) is not None:
+                                        _ltpc_src = {**ltpc, _k: feed.get(_k)}
+                                        break
+                            event = _build_price_event(
+                                instrument_key, sym, _ltpc_src, current_ts,
+                            )
+                            if event is None:
+                                continue
                             try:
                                 q.put_nowait(event)
                             except thr_queue.Full:

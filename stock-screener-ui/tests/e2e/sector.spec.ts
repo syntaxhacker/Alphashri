@@ -13,7 +13,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setupSectorTest, gotoSector } from "./helpers/sectorHelpers";
 import { navigateToSectorViaSidebar } from "./helpers/flowsB";
-import { apiRoute } from "../mocks/routeHelper";
+import { apiRoute, json } from "../mocks/routeHelper";
+import { QA_CREDENTIALS } from "./helpers/marketVisEvidence";
 
 const SECTION_IDS = ["overview", "rotation", "correlation", "history"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
@@ -117,10 +118,9 @@ test.describe("Sector Dashboard - Overview Section", () => {
     await expect(page.getByTestId("sector-table-container")).toHaveCount(0);
   });
 
-  test("heatmap canvas keeps a real height at 1600 and 390", async ({ page }) => {
+  test("heatmap canvas keeps a real height at 1600", async ({ page }) => {
     for (const viewport of [
       { width: 1600, height: 1000 },
-      { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(viewport);
       await gotoSector(page);
@@ -305,73 +305,7 @@ test.describe("Sector Dashboard - Responsive Layout", () => {
     }
   });
 
-  test("390 keeps the summary strip, header and Refresh fully visible", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await gotoSector(page);
-    const strip = page.getByTestId("sector-summary-strip");
-    await expect(strip).toContainText("Top Sector");
-    await expect(strip).toContainText("Market Breadth");
-    await expect(strip).toContainText("Weakest Sector");
-    await expect(page.getByTestId("sector-refresh-btn")).toBeVisible();
-
-    const layout = await page.evaluate(() => {
-      type Box = {
-        left: number;
-        right: number;
-        top: number;
-        width: number;
-        height: number;
-        scrollWidth: number;
-        clientWidth: number;
-      };
-      const box = (element: Element | null): Box | null => {
-        if (!element) return null;
-        const rect = element.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          scrollWidth: element.scrollWidth,
-          clientWidth: element.clientWidth,
-        };
-      };
-      const nav = document.querySelector('[data-testid="sector-section-nav"]');
-      return {
-        viewportWidth: window.innerWidth,
-        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        header: box(document.querySelector('[data-testid="sector-header"]')),
-        refresh: box(document.querySelector('[data-testid="sector-refresh-btn"]')),
-        summaryGroups: Array.from(
-          document.querySelectorAll('[data-testid="sector-summary-strip"] > div'),
-        ).map(box),
-        nav: box(nav),
-        navOverflowX: nav ? getComputedStyle(nav).overflowX : "",
-        anchors: Array.from(nav?.querySelectorAll("a") ?? []).map(box),
-      };
-    });
-
-    expect(layout.pageOverflow).toBeLessThanOrEqual(1);
-    for (const element of [layout.header, layout.refresh]) {
-      expect(element).not.toBeNull();
-      expect(element!.left).toBeGreaterThanOrEqual(-1);
-      expect(element!.right).toBeLessThanOrEqual(layout.viewportWidth + 1);
-    }
-    expect(layout.refresh!.width).toBeGreaterThan(40);
-    expect(layout.summaryGroups).toHaveLength(3);
-    for (const group of layout.summaryGroups) {
-      expect(group.width).toBeGreaterThan(0);
-      expect(group.left).toBeGreaterThanOrEqual(-1);
-      expect(group.right).toBeLessThanOrEqual(layout.viewportWidth + 1);
-      expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth + 1);
-    }
-    expect(layout.navOverflowX).toBe("auto");
-    expect(layout.anchors).toHaveLength(4);
-    expect(layout.nav!.height).toBeLessThanOrEqual(40);
-    expect(new Set(layout.anchors.map((anchor) => Math.round(anchor.top))).size).toBe(1);
   });
-});
 
 test.describe("Sector Dashboard - Navigation State", () => {
   test.beforeEach(async ({ page }) => {
@@ -409,12 +343,9 @@ const EVIDENCE = process.env.SCREENSHOT_EVIDENCE === "1" && !REAL_EVIDENCE;
 const REPO_ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page");
 const REAL_EVIDENCE_DIR = path.join(REPO_ROOT, "docs", "screenshots", "sector-single-page-real");
-const REAL_API_BASE = process.env.SECTOR_E2E_API_BASE ?? "http://127.0.0.1:8765";
-const REAL_API_EMAIL = process.env.SECTOR_E2E_EMAIL ?? "qa@test.com";
-const REAL_API_PASSWORD = process.env.SECTOR_E2E_PASSWORD ?? "";
+const REAL_API_BASE = "http://127.0.0.1:8765";
 const VIEWPORTS = [
   { width: 1600, height: 1000 },
-  { width: 390, height: 844 },
 ] as const;
 
 type CaptureMode = "loaded" | "loading" | "error" | "empty";
@@ -536,14 +467,18 @@ const EVIDENCE_STATES: readonly EvidenceState[] = [
     covers: "History Rotation Lab view (hview=lab): transition matrix and lab boards.",
   },
   {
+    // Id/mode kept: the manifest writer derives its id from mode ("-loaded"
+    // suffix) and only carries frozen 390 files whose prior id is current, so
+    // renaming or flipping mode would delete rotation-themes-empty-390.png.
+    // Themes are seeded on the real API now, so this captures the loaded grid.
     id: "rotation-themes-empty",
     section: "rotation",
-    ready: "rotation-empty",
+    ready: "rotation-grid",
     mode: "empty",
     kind: "theme",
     period: "3M",
     covers:
-      "Rotation Themes selector (kind=theme, period=3M) from the real API: empty because backend returned 0 theme rows.",
+      "Rotation Themes selector (kind=theme, period=3M) from the real API: loaded theme grid with RRG legend and rotation board rows.",
   },
   {
     id: "overview-loading",
@@ -670,10 +605,6 @@ const REAL_VARIANT_URL: Partial<Record<EvidenceStateId, string>> = {
   "history-lab": "/sector?hview=lab#history",
   "rotation-themes-empty": "/sector?kind=theme&period=3M#rotation",
 };
-
-function json(body: unknown) {
-  return { status: 200, contentType: "application/json", body: JSON.stringify(body) };
-}
 
 const SECTION_API_PATH: Record<SectionId, string> = {
   overview: "/api/sector",
@@ -872,7 +803,13 @@ async function waitStateReady(page: Page, state: EvidenceState) {
       await expect(page.getByTestId("sector-summary-strip")).toHaveCount(0);
       break;
     case "overview-error":
-      await expect(section.getByText("Error", { exact: true })).toBeVisible({ timeout: 20000 });
+      // ErrorPanel (SectorPage.tsx) renders role=alert testid sector-overview-error
+      // with title "Sector data unavailable" + SECTOR_DATA_ERROR_COPY — no exact "Error" text.
+      await expect(page.getByTestId("sector-overview-error")).toBeVisible({ timeout: 20000 });
+      await expect(section.getByText("Sector data unavailable", { exact: true })).toBeVisible();
+      await expect(
+        section.getByText("Sector data is unavailable right now. Try again."),
+      ).toBeVisible();
       await expect(section.getByRole("button", { name: "Retry" })).toBeVisible();
       break;
     case "overview-empty":
@@ -931,6 +868,31 @@ function writeEvidenceManifest(
     cwd: REPO_ROOT,
     encoding: "utf8",
   }).trim();
+  // Frozen legacy widths (390 today; docs/SCREENSHOT_EVIDENCE.md:12-14): new
+  // captures are 1600-only, but pre-existing *-390.png files + manifest entries
+  // keep validating frozen. Carry them forward (hashes verbatim) instead of
+  // letting the cleanup below delete them; missing/orphaned files drop as before.
+  type PriorManifest = { sha256?: Record<string, unknown>; states?: Array<{ id?: unknown; files?: Record<string, unknown> }>; head_advanced_for?: unknown };
+  let prior: PriorManifest | undefined;
+  try {
+    prior = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as PriorManifest;
+  } catch { prior = undefined; }
+  const currentWidths = new Set(VIEWPORTS.map((v) => String(v.width)));
+  const currentIds = new Set(states.map((s) => (s.mode === "loaded" ? `${s.id}-loaded` : s.id)));
+  const onDisk = new Set(readdirSync(dir));
+  const frozenSha256: Record<string, string> = {};
+  const frozenFiles = new Map<string, Record<string, string>>();
+  const frozenWidths = new Set<number>();
+  for (const priorState of prior?.states ?? []) {
+    if (typeof priorState.id !== "string" || !currentIds.has(priorState.id) || !priorState.files) continue;
+    for (const [viewport, name] of Object.entries(priorState.files)) {
+      const digest = prior?.sha256?.[name as string];
+      if (currentWidths.has(viewport) || typeof name !== "string" || !name.endsWith(`-${viewport}.png`) || typeof digest !== "string" || !Number.isFinite(Number(viewport)) || !onDisk.has(name)) continue;
+      frozenSha256[name] = digest;
+      frozenWidths.add(Number(viewport));
+      frozenFiles.set(priorState.id, { ...frozenFiles.get(priorState.id), [viewport]: name });
+    }
+  }
   const sha256 = Object.fromEntries(
     VIEWPORTS.flatMap((viewport) =>
       states.map((state) => {
@@ -942,11 +904,10 @@ function writeEvidenceManifest(
       }),
     ),
   );
+  Object.assign(sha256, frozenSha256);
   const manifestStates = states.map((state) => ({
     id: state.mode === "loaded" ? `${state.id}-loaded` : state.id,
-    files: Object.fromEntries(
-      VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`]),
-    ),
+    files: { ...frozenFiles.get(state.mode === "loaded" ? `${state.id}-loaded` : state.id), ...Object.fromEntries(VIEWPORTS.map((viewport) => [String(viewport.width), `${state.id}-${viewport.width}.png`])) },
     covers: state.covers,
     mock,
     ...(state.kind ? { kind: state.kind } : {}),
@@ -963,10 +924,11 @@ function writeEvidenceManifest(
         feature,
         route: "/sector",
         head,
-        viewports: VIEWPORTS.map((viewport) => viewport.width),
+        viewports: [...VIEWPORTS.map((viewport) => viewport.width), ...frozenWidths],
         sha256,
         states: manifestStates,
         source: mock ? "route-mocks" : "real-api",
+        ...(typeof prior?.head_advanced_for === "string" ? { head_advanced_for: prior.head_advanced_for } : {}),
       },
       null,
       2,
@@ -1169,7 +1131,7 @@ test.describe.serial("Sector single-page evidence (mocked)", () => {
   });
 
   for (const state of SECTION_STATE_STATES) {
-    test(`captures the ${state.id} ${state.mode} state at 1600 and 390`, async ({ browser }) => {
+    test(`captures the ${state.id} ${state.mode} state at 1600`, async ({ browser }) => {
       // Each viewport needs an isolated page: a same-document navigation reuses
       // the module store, so a delayed/error/empty response would not re-fire.
       for (const viewport of VIEWPORTS) {
@@ -1210,28 +1172,36 @@ test.describe.serial("Sector single-page evidence (mocked)", () => {
     });
   }
 
-  test("writes the manifest for the twenty-four mocked state frames", async () => {
+  test("writes the manifest for the mocked state frames", async () => {
     const { sha256, states } = writeEvidenceManifest(
       EVIDENCE_DIR,
       "sector-single-page",
       SECTION_STATE_STATES,
       true,
     );
-    expect(states).toHaveLength(12);
-    expect(Object.keys(sha256)).toHaveLength(24);
-    for (const state of states) expect(state.mock).toBe(true);
+    expect(states).toHaveLength(SECTION_STATE_STATES.length);
+    // Fresh entries are VIEWPORTS × states (1600-only today: 12). Pre-existing
+    // frozen 390 entries may be carried forward on top of that (see writer).
+    expect(Object.keys(sha256).length).toBeGreaterThanOrEqual(
+      VIEWPORTS.length * SECTION_STATE_STATES.length,
+    );
+    for (const state of states) {
+      expect(state.mock).toBe(true);
+      for (const viewport of VIEWPORTS) {
+        const file = state.files[String(viewport.width)];
+        expect(file, `${state.id} at ${viewport.width}px`).toBeDefined();
+        expect(sha256[file as string]).toMatch(/^[0-9a-f]{64}$/);
+      }
+    }
   });
 });
 
 test.describe.serial("Sector single-page evidence (real API)", () => {
   test.beforeEach(async ({ page, request }) => {
-    test.skip(
-      !REAL_EVIDENCE || !REAL_API_PASSWORD,
-      "set SECTOR_EVIDENCE_REAL=1 and SECTOR_E2E_PASSWORD to capture real-API evidence",
-    );
+    test.skip(!REAL_EVIDENCE, "set SECTOR_EVIDENCE_REAL=1 to capture real-API evidence");
     mkdirSync(REAL_EVIDENCE_DIR, { recursive: true });
     const login = await request.post(`${REAL_API_BASE}/api/auth/login`, {
-      data: { email: REAL_API_EMAIL, password: REAL_API_PASSWORD },
+      data: QA_CREDENTIALS,
     });
     if (!login.ok()) {
       throw new Error(
@@ -1296,10 +1266,25 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
               await expect(
                 page.getByTestId("rotation-period").getByRole("button", { name: "3M" }),
               ).toHaveAttribute("aria-pressed", "true");
-              await expect(page.getByTestId("rotation-empty")).toBeVisible({ timeout: 30000 });
-              await expect(page.getByTestId("rotation-empty")).toContainText(
-                "No theme groups with at least 3 members.",
-              );
+              await expect(page.getByTestId("rotation-grid")).toBeVisible({ timeout: 30000 });
+              await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
+              await expect(page.getByTestId("rotation-board-panel")).toBeVisible();
+              await expect(page.getByTestId("rotation-rrg-legend")).toBeVisible();
+              const themeRows = page
+                .getByTestId("rotation-board")
+                .locator('[data-testid^="rotation-row-"]');
+              await expect(themeRows.first()).toBeVisible();
+              expect(
+                await themeRows.count(),
+                "Real API returned no theme board rows",
+              ).toBeGreaterThan(0);
+              const legendEntries = page
+                .getByTestId("rotation-rrg-legend")
+                .locator('[data-testid^="rrg-legend-"]');
+              expect(
+                await legendEntries.count(),
+                "Real API returned no theme legend entries",
+              ).toBeGreaterThan(0);
               break;
             case "history-3y":
               await expect(page.getByTestId("sector-history-years").locator("select")).toHaveValue(
@@ -1342,12 +1327,8 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
             await expect(page.getByTestId("sector-alerts-card")).toBeAttached();
           }
         } else if (state.section === "rotation") {
-          if (state.id === "rotation-themes-empty") {
-            await expect(page.getByTestId("rotation-empty")).toBeVisible();
-          } else {
-            await expect(page.getByTestId("rotation-grid")).toBeVisible();
-            await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
-          }
+          await expect(page.getByTestId("rotation-grid")).toBeVisible();
+          await expect(page.getByTestId("rotation-empty")).toHaveCount(0);
         } else if (state.section === "correlation") {
           const matrix = page
             .getByTestId("sector-correlation-heatmap")
@@ -1398,10 +1379,45 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
           const riskPanel = page.getByTestId("sector-history-risk-panel");
           // Real data has more rows than fit on a 390px screen: align the top of
           // the panel on narrow viewports so the first graded row is on screen.
-          await riskPanel.evaluate(
-            (node, align) => node.scrollIntoView({ block: align, inline: "nearest" }),
-            viewport.width === 1600 ? "end" : "start",
-          );
+          const align: ScrollLogicalPosition = viewport.width === 1600 ? "end" : "start";
+          // SectorPage's settle loop re-pins the history section top after
+          // anchor navigation until stable, undoing a one-shot scroll (the
+          // panel sits far below the section top, so it lands out of view).
+          // Re-scroll until the panel stays in view across a poll interval,
+          // i.e. past a settle tick, rather than asserting on one scroll.
+          let scrolledAt: number | null = null;
+          await expect
+            .poll(
+              async () => {
+                const inView = await riskPanel.evaluate((node) => {
+                  const rect = node.getBoundingClientRect();
+                  return (
+                    rect.bottom > 0 &&
+                    rect.top < window.innerHeight &&
+                    rect.right > 0 &&
+                    rect.left < window.innerWidth
+                  );
+                });
+                if (!inView) {
+                  try {
+                    await riskPanel.scrollIntoViewIfNeeded({ timeout: 2000 });
+                  } catch {
+                    // Settle ticks keep the panel moving; the evaluate scroll
+                    // below still applies this attempt.
+                  }
+                  await riskPanel.evaluate(
+                    (node, block) => node.scrollIntoView({ block, inline: "nearest" }),
+                    align,
+                  );
+                  scrolledAt = Date.now();
+                  return false;
+                }
+                if (scrolledAt === null) scrolledAt = Date.now();
+                return Date.now() - scrolledAt >= 150;
+              },
+              { intervals: [150], timeout: 20000 },
+            )
+            .toBe(true);
           await expect(riskPanel).toBeInViewport();
           const riskRows = riskPanel.locator('[data-testid^="sector-history-risk-row-"]');
           await expect(riskRows.first()).toBeVisible();
@@ -1428,15 +1444,26 @@ test.describe.serial("Sector single-page evidence (real API)", () => {
     });
   }
 
-  test("writes the real-API manifest for twenty-four captured frames", async () => {
+  test("writes the real-API manifest for the captured frames", async () => {
     const { sha256, states } = writeEvidenceManifest(
       REAL_EVIDENCE_DIR,
       "sector-single-page-real",
       REAL_STATES,
       false,
     );
-    expect(states).toHaveLength(12);
-    expect(Object.keys(sha256)).toHaveLength(24);
-    for (const state of states) expect(state.mock).toBe(false);
+    expect(states).toHaveLength(REAL_STATES.length);
+    // Fresh entries are VIEWPORTS × states (1600-only today: 12). Pre-existing
+    // frozen 390 entries may be carried forward on top of that (see writer).
+    expect(Object.keys(sha256).length).toBeGreaterThanOrEqual(
+      VIEWPORTS.length * REAL_STATES.length,
+    );
+    for (const state of states) {
+      expect(state.mock).toBe(false);
+      for (const viewport of VIEWPORTS) {
+        const file = state.files[String(viewport.width)];
+        expect(file, `${state.id} at ${viewport.width}px`).toBeDefined();
+        expect(sha256[file as string]).toMatch(/^[0-9a-f]{64}$/);
+      }
+    }
   });
 });

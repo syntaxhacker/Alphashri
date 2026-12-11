@@ -114,7 +114,8 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
                 if str(p.get("strategy_id")) in strategy_ids or not strategy_ids:
                     positions.append(p)
                     total_positions += 1
-                    pnl = float(p.get("pnl", 0))
+                    _raw_pnl = p.get("unrealized_pnl")
+                    pnl = float(_raw_pnl) if _raw_pnl is not None else 0.0
                     bot_unrealized_pnl += pnl
                     total_unrealized_pnl += pnl
                     total_value += float(p.get("current_price", 0)) * float(p.get("quantity", 0))

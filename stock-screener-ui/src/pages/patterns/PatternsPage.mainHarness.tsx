@@ -149,11 +149,7 @@ vi.mock("@/components/patterns/PatternListView", () => ({
             >
               {hit.symbol} {hit.pattern_name}
             </button>
-            <span
-              data-testid={`patterns-list-tv-${hit.symbol}-wrap`}
-              onMouseEnter={() => props.onSymbolPreview?.(hit.symbol)}
-              onMouseLeave={() => props.onSymbolPreviewEnd?.(hit.symbol)}
-            >
+            <span data-testid={`patterns-list-tv-${hit.symbol}-wrap`}>
               {hit.symbol}
             </span>
             <button

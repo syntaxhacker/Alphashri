@@ -10,12 +10,60 @@ async function setupNiftyReportPage(page: Page) {
   await page.waitForSelector('[data-testid="nifty-report-panel"]', { timeout: 10000 });
 }
 
+// Chain-backed tape for the ΔOI heatmap, mirroring report-detail.spec.ts's
+// tapeFixture: same strikes as mockNiftyReport, per-frame chain tuples so the
+// heatmap read line has real extremes. Without this route the desktop rail
+// renders its honest empty state (no recorder tape in CI), not doi-heatmap.
+const HEATMAP_STRIKES = [22_100, 22_200, 22_300, 22_400, 22_500];
+
+function heatmapTapeFixture() {
+  const rows = Array.from({ length: 46 }, (_, i) => {
+    const minute = 15 + i;
+    const t = `${String(9 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    const spot = 22_300 + i * 1.4;
+    const chain = Object.fromEntries(
+      HEATMAP_STRIKES.map((strike, k) => {
+        const distance = Math.abs(strike - spot) / 50;
+        const wave = Math.round(Math.sin((i + k) / 2.2) * 420);
+        return [
+          String(strike),
+          [
+            Math.max(8, 180 - Math.abs(strike - spot) * 0.5),
+            Math.max(8, 170 - Math.abs(strike - spot) * 0.45),
+            1_600 + i * 16 + k * 90 + wave,
+            2_100 + i * 10 + (4 - k) * 110 + distance * 40 - wave,
+            400 + i * 3,
+            500 + i * 2,
+          ],
+        ];
+      }),
+    );
+    return {
+      t,
+      spot,
+      atm_strike: 22_400,
+      max_pain: 22_400,
+      flip: 22_350,
+      walls: { call: 22_500, put: 22_200 },
+      chain,
+    };
+  });
+  return { date: "2026-10-12", interval_sec: 60, rows };
+}
+
 test.describe("Index Report - Live mode", () => {
   test.beforeEach(async ({ page }) => {
+    await page.route(apiRoute("reports/nifty/tape"), async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(heatmapTapeFixture()),
+      });
+    });
     await setupNiftyReportPage(page);
   });
 
-  test("@smoke live mode renders stat strip + chart + OI rows from mock", async ({ page }) => {
+  test("@smoke live mode renders stat strip + chart + ΔOI heatmap from mock", async ({ page }) => {
     const strip = page.locator('[data-testid="nifty-stat-strip"]');
     await expect(strip).toBeVisible({ timeout: 10000 });
     await expect(page.locator('[data-testid="nifty-stat-spot"]')).toContainText("22,363.35");
@@ -25,13 +73,21 @@ test.describe("Index Report - Live mode", () => {
 
     await expect(page.locator('[data-testid="nifty-chart-wrap"]')).toBeVisible();
 
-    const oiTable = page.locator('[data-testid="nifty-oi-table"]');
-    await expect(oiTable).toBeVisible();
-    for (const strike of ["22,100", "22,200", "22,300", "22,400", "22,500"]) {
-      await expect(oiTable).toContainText(strike);
-    }
-    await expect(oiTable).toContainText("BULL");
-    await expect(oiTable).toContainText("BEAR");
+    // Desktop rail is heatmap-only since #611: the OI table no longer renders
+    // there (it lives in the mobile slot + expanded drawer). The read line is
+    // the strike-content surface now: extremes read "▲ +X @STRIKE HH:MM · ▼ …".
+    await expect(page.getByTestId("doi-heatmap")).toBeVisible();
+    await expect(page.getByTestId("doi-heatmap-title")).toContainText("ΔOI heatmap");
+    const read = page.getByTestId("doi-heatmap-read");
+    await expect(read).toBeVisible();
+    await expect(read).toContainText(/▲|▼/);
+    await expect(read).toContainText(/@22,\d{3}/);
+    await page.getByTestId("doi-heatmap-mode-since").click();
+    await expect(page.getByTestId("doi-heatmap-mode-since")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(read).toBeVisible();
   });
 });
 
@@ -81,7 +137,7 @@ test.describe("Index Report - EOD mode", () => {
   test("missing-date EOD shows error state", async ({ page }) => {
     // Override the EOD endpoint with a 404 non-trading-day AFTER the base mocks
     // (later handlers take priority in Playwright). Mirror the real backend
-    // envelope so detailMessage() surfaces a distinguishable error message.
+    // envelope; the fixed-copy banner never renders this detail (console only).
     await page.route(apiRoute("reports/nifty"), async (route) => {
       const url = route.request().url();
       const path = new URL(url).pathname;
@@ -126,13 +182,17 @@ test.describe("Index Report - EOD mode", () => {
     // aborted by the mode-change context reset).
     await page.locator('[data-testid="nifty-refresh-button"]').dispatchEvent("click");
 
-    // The top-level data-fetch error is an ErrorAlert (role="alert") inside the
-    // report panel; there is no nifty-error testid any more.
-    await expect(
-      page
-        .locator('[data-testid="nifty-report-panel"] [role="alert"]')
-        .filter({ hasText: "was not a trading day" }),
-    ).toBeVisible({ timeout: 10000 });
+    // Fixed-copy contract (#559): every load failure — including a
+    // non-trading-day EOD date — shows the one human banner; the raw
+    // backend detail stays in the console, never in rendered copy.
+    const banner = page.getByTestId("nifty-report-error");
+    await expect(banner).toHaveCount(1);
+    await expect(banner).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("nifty-report-error-message")).toHaveText(
+      "The report could not be loaded. Try again.",
+    );
+    await expect(page.getByTestId("nifty-report-error-retry")).toBeVisible();
+    await expect(page.getByTestId("nifty-report-empty")).toHaveCount(0);
   });
 });
 

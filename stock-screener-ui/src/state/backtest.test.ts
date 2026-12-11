@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
+  DEFAULT_DAYS,
   getState,
   getBacktestState,
   subscribe,
@@ -26,14 +27,12 @@ import {
   setChartLoading,
   setChartOptions,
   setTradeHistory,
-  setCostBreakdown,
   resetBacktestState,
   triggerRerender,
 } from "./backtest";
 import type {
   BacktestResult,
   BacktestTotals,
-  CostBreakdown,
   SymbolChartData,
 } from "../types/backtest";
 
@@ -61,7 +60,8 @@ describe("backtest state", () => {
     expect(state.selectedVariation).toBeNull();
     expect(state.selectedStrategy).toBe("orb");
     expect(state.selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
-    expect(state.days).toBe(180);
+    expect(DEFAULT_DAYS).toBe(90);
+    expect(state.days).toBe(DEFAULT_DAYS);
     expect(state.includeCosts).toBe(true);
     expect(state.results).toBeNull();
     expect(state.totals).toBeNull();
@@ -72,7 +72,6 @@ describe("backtest state", () => {
     expect(state.chartData).toEqual(new Map());
     expect(state.chartLoading).toBe(false);
     expect(state.error).toBeNull();
-    expect(state.costBreakdown).toBeNull();
   });
 
   it("initial params contain orb defaults", () => {
@@ -80,8 +79,10 @@ describe("backtest state", () => {
     const state = getState();
     expect(state.params.or_minutes).toBe(45);
     expect(state.params.timeframe).toBe("5");
-    expect(state.params.stop_loss_pct).toBe(0.4);
+    // Backend orb get_params defaults (generated table).
+    expect(state.params.sl_pct).toBe(1.0);
     expect(state.params.take_profit_pct).toBe(1.2);
+    expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.trade_size).toBe(100);
     expect(state.params.cooldown_bars).toBe(3);
     expect(state.params.enable_shorts).toBe(false);
@@ -212,9 +213,12 @@ describe("setSelectedVariation", () => {
     expect(state.selectedVariation).toBe("v1");
     expect(state.selectedStrategy).toBe("orb");
     expect(state.params.or_minutes).toBe(30);
-    expect(state.params.stop_loss_pct).toBe(0.5);
+    // DB sl_pct/tp_pct land on the backend get_params keys (sl_pct /
+    // take_profit_pct for orb); max_positions is not a backend orb param.
+    expect(state.params.sl_pct).toBe(0.5);
     expect(state.params.take_profit_pct).toBe(2.0);
-    expect(state.params.max_positions).toBe(3);
+    expect(state.params.max_positions).toBeUndefined();
+    expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.timeframe).toBe("5");
     expect(state.params.trade_size).toBe(200);
     expect(state.params.cooldown_bars).toBe(2);
@@ -248,7 +252,9 @@ describe("setSelectedVariation", () => {
     expect(state.params.pivot_type).toBe("fibonacci");
     expect(state.params.stop_loss_pct).toBe(0.8);
     expect(state.params.take_profit_pct).toBe(2.5);
-    expect(state.params.max_positions).toBe(2);
+    // max_positions is not a backend sr_breakout param (get_params), so the
+    // DB variation field no longer merges into run params.
+    expect(state.params.max_positions).toBeUndefined();
     expect(state.params.trade_size).toBe(150);
   });
 
@@ -340,8 +346,10 @@ describe("setSelectedVariation", () => {
 
     const state = getState();
     expect(state.params.or_minutes).toBe(30);
-    expect(state.params.stop_loss_pct).toBe(0.5);
-    expect(state.params.take_profit_pct).toBe(1.5);
+    // Backend orb get_params defaults (sl_pct 1.0 / take_profit_pct 1.2).
+    expect(state.params.sl_pct).toBe(1.0);
+    expect(state.params.take_profit_pct).toBe(1.2);
+    expect(state.params.breakout_buffer_pct).toBe(0.3);
     expect(state.params.trade_size).toBe(100);
   });
 
@@ -566,7 +574,7 @@ describe("chart management", () => {
   });
 });
 
-describe("setTradeHistory / setCostBreakdown", () => {
+describe("setTradeHistory", () => {
   beforeEach(() => {
     resetBacktestState();
   });
@@ -576,20 +584,6 @@ describe("setTradeHistory / setCostBreakdown", () => {
     const state = getState();
     expect(state.tradeHistory).toEqual([]);
     expect(state.tradeHistorySymbol).toBe("RELIANCE");
-  });
-
-  it("setCostBreakdown updates cost breakdown", () => {
-    const costs: CostBreakdown = {
-      brokerage: { rate: "0.03%", description: "Brokerage", applies_to: "buy+sell" },
-      stt: { rate: "0.1%", description: "STT", applies_to: "sell" },
-      exchange_charges: { rate: "0.00345%", description: "Exchange", applies_to: "buy+sell" },
-      sebi_fee: { rate: "0.0001%", description: "SEBI", applies_to: "buy+sell" },
-      stamp_duty: { rate: "0.003%", description: "Stamp", applies_to: "buy" },
-      gst: { rate: "18%", description: "GST", applies_to: "total" },
-      dp_charges: { rate: "15.93", description: "DP", applies_to: "sell" },
-    };
-    setCostBreakdown(costs);
-    expect(getState().costBreakdown).toEqual(costs);
   });
 });
 

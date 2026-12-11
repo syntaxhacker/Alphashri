@@ -5,6 +5,7 @@ import {
   CASCADE_STEP,
   DEFAULT_MIN_SIZE,
   MIN_VISIBLE_X,
+  STACKED_WINDOW_HEIGHT,
   cascadeRect,
   clampToCanvas,
   fitAllToScreen,
@@ -195,6 +196,11 @@ describe("window layout — saved state degrades", () => {
     expect(sameRect(a, { ...a })).toBe(true);
     expect(sameRect(a, { ...a, x: 11 })).toBe(false);
     expect(sameRect(a, { ...a, h: 199 })).toBe(false);
+  });
+
+  it("a stacked pane is capped at 360px so the next header is not sliced at the fold", () => {
+    expect(STACKED_WINDOW_HEIGHT).toBeLessThanOrEqual(360);
+    expect(STACKED_WINDOW_HEIGHT).toBeGreaterThanOrEqual(240);
   });
 
   it("cascadeRect gives each new window a distinct cascaded offset", () => {

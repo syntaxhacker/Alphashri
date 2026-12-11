@@ -1,0 +1,1208 @@
+{
+  "concept": "Order Block (OB) mitigation / retest",
+  "verdict": "works",
+  "best_config": {
+    "name": "5m OB retrace to 50% CE, stop beyond OB+1pt, TP 2R, RTH, OB-alone",
+    "tf": "5m",
+    "swing_lookback": 3,
+    "ob_min_body_atr": 0.2,
+    "structure_break": "close",
+    "displacement_min_atr": 0.0,
+    "require_fvg": false,
+    "zone": "full-range (entry at 50% mean threshold / CE)",
+    "entry_frac": 0.5,
+    "stop": "OB low - 1.0pt",
+    "target": "fixed 2R",
+    "session": "RTH 09:30-16:00 ET",
+    "max_per_day": 3,
+    "max_wait_bars": 40,
+    "max_hold_bars": 60,
+    "sides": "both",
+    "cost_points": 1.0
+  },
+  "variant_count": "384-config refinement grid + 96-config coarse grid + ~30 attribution/perturbation runs (~510 total)",
+  "in_sample": {
+    "n": 516,
+    "tpd": 1.122,
+    "win": 42.2,
+    "avgR": 0.1912,
+    "PF": 1.31,
+    "Rm": 4.51,
+    "t": 2.94,
+    "n_days": 460,
+    "half1_s": {
+      "n": 259,
+      "tpd": 1.126,
+      "win": 39.8,
+      "avgR": 0.1213,
+      "PF": 1.19,
+      "Rm": 2.87,
+      "Rsum": 31.4
+    },
+    "half2_s": {
+      "n": 257,
+      "tpd": 1.117,
+      "win": 44.7,
+      "avgR": 0.2618,
+      "PF": 1.45,
+      "Rm": 6.14,
+      "Rsum": 67.3
+    },
+    "years": {
+      "2025": {
+        "n": 289,
+        "avgR": 0.161,
+        "PF": 1.26
+      },
+      "2026": {
+        "n": 227,
+        "avgR": 0.23,
+        "PF": 1.38
+      }
+    },
+    "cost_sens": {
+      "0.5": {
+        "n": 516,
+        "avgR": 0.2267,
+        "PF": 1.38
+      },
+      "1.0": {
+        "n": 516,
+        "avgR": 0.1912,
+        "PF": 1.31
+      },
+      "2.0": {
+        "n": 516,
+        "avgR": 0.1202,
+        "PF": 1.18
+      }
+    },
+    "sides": {
+      "long": {
+        "n": 256,
+        "avgR": 0.0488,
+        "PF": 1.07,
+        "win": 37.9
+      },
+      "short": {
+        "n": 260,
+        "avgR": 0.3315,
+        "PF": 1.58,
+        "win": 46.5
+      }
+    },
+    "exit_reasons": {
+      "stop": 295,
+      "target": 215,
+      "eod": 6
+    },
+    "prop": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 460,
+        "pass_rate": 64.3,
+        "fail_dd": 26.5,
+        "med_days": 73
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 460,
+        "pass_rate": 61.1,
+        "fail_dd": 33.0,
+        "med_days": 28
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 460,
+        "pass_rate": 52.0,
+        "fail_dd": 45.9,
+        "med_days": 15
+      }
+    }
+  },
+  "oos_2022_2024": {
+    "n": 782,
+    "tpd": 1.218,
+    "win": 44.2,
+    "avgR": 0.2308,
+    "PF": 1.38,
+    "Rm": 5.9,
+    "t": 4.34,
+    "n_days": 642,
+    "half1_s": {
+      "n": 437,
+      "tpd": 1.361,
+      "win": 42.1,
+      "avgR": 0.1839,
+      "PF": 1.3,
+      "Rm": 5.26,
+      "Rsum": 80.4
+    },
+    "half2_s": {
+      "n": 345,
+      "tpd": 1.075,
+      "win": 47.0,
+      "avgR": 0.2901,
+      "PF": 1.49,
+      "Rm": 6.55,
+      "Rsum": 100.1
+    },
+    "years": {
+      "2022": {
+        "n": 358,
+        "avgR": 0.124,
+        "PF": 1.19
+      },
+      "2023": {
+        "n": 300,
+        "avgR": 0.33,
+        "PF": 1.58
+      },
+      "2024": {
+        "n": 124,
+        "avgR": 0.299,
+        "PF": 1.51
+      }
+    },
+    "cost_sens": {
+      "0.5": {
+        "n": 782,
+        "avgR": 0.279,
+        "PF": 1.48
+      },
+      "1.0": {
+        "n": 782,
+        "avgR": 0.2308,
+        "PF": 1.38
+      },
+      "2.0": {
+        "n": 782,
+        "avgR": 0.1344,
+        "PF": 1.2
+      }
+    },
+    "sides": {
+      "long": {
+        "n": 393,
+        "avgR": 0.245,
+        "PF": 1.41,
+        "win": 45.0
+      },
+      "short": {
+        "n": 389,
+        "avgR": 0.2163,
+        "PF": 1.35,
+        "win": 43.4
+      }
+    },
+    "exit_reasons": {
+      "stop": 433,
+      "target": 343,
+      "eod": 5,
+      "time": 1
+    },
+    "prop": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 642,
+        "pass_rate": 77.6,
+        "fail_dd": 14.0,
+        "med_days": 71
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 642,
+        "pass_rate": 59.8,
+        "fail_dd": 38.2,
+        "med_days": 22
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 642,
+        "pass_rate": 46.4,
+        "fail_dd": 52.8,
+        "med_days": 11
+      }
+    }
+  },
+  "attribution": {
+    "zone_geometry_same_setups_ef0.5": {
+      "ob_ef0.5": {
+        "IN": {
+          "n": 516,
+          "avgR": 0.1912,
+          "PF": 1.31,
+          "t": 2.94
+        },
+        "OOS": {
+          "n": 782,
+          "avgR": 0.2308,
+          "PF": 1.38,
+          "t": 4.34
+        }
+      },
+      "alt_ef0.5": {
+        "IN": {
+          "n": 300,
+          "avgR": 0.187,
+          "PF": 1.3,
+          "t": 2.19
+        },
+        "OOS": {
+          "n": 444,
+          "avgR": 0.1506,
+          "PF": 1.24,
+          "t": 2.15
+        }
+      },
+      "disp_ef0.5": {
+        "IN": {
+          "n": 587,
+          "avgR": 0.0544,
+          "PF": 1.08,
+          "t": 0.93
+        },
+        "OOS": {
+          "n": 863,
+          "avgR": 0.017,
+          "PF": 1.03,
+          "t": 0.35
+        }
+      }
+    },
+    "entry_depth_ef0.0_vs_0.5": {
+      "ob_ef0.0": {
+        "IN": {
+          "n": 517,
+          "avgR": -0.7642,
+          "PF": 0.34,
+          "t": -12.0
+        },
+        "OOS": {
+          "n": 770,
+          "avgR": -0.6862,
+          "PF": 0.39,
+          "t": -12.86
+        }
+      },
+      "ob_ef0.5": {
+        "IN": {
+          "n": 516,
+          "avgR": 0.1912,
+          "PF": 1.31,
+          "t": 2.94
+        },
+        "OOS": {
+          "n": 782,
+          "avgR": 0.2308,
+          "PF": 1.38,
+          "t": 4.34
+        }
+      },
+      "alt_ef0.0": {
+        "IN": {
+          "n": 285,
+          "avgR": -0.8192,
+          "PF": 0.32,
+          "t": -9.55
+        },
+        "OOS": {
+          "n": 439,
+          "avgR": -0.6781,
+          "PF": 0.4,
+          "t": -9.37
+        }
+      },
+      "alt_ef0.5": {
+        "IN": {
+          "n": 300,
+          "avgR": 0.187,
+          "PF": 1.3,
+          "t": 2.19
+        },
+        "OOS": {
+          "n": 444,
+          "avgR": 0.1506,
+          "PF": 1.24,
+          "t": 2.15
+        }
+      },
+      "disp_ef0.0": {
+        "IN": {
+          "n": 564,
+          "avgR": -0.6711,
+          "PF": 0.39,
+          "t": -10.75
+        },
+        "OOS": {
+          "n": 843,
+          "avgR": -0.6706,
+          "PF": 0.38,
+          "t": -13.43
+        }
+      },
+      "disp_ef0.5": {
+        "IN": {
+          "n": 587,
+          "avgR": 0.0544,
+          "PF": 1.08,
+          "t": 0.93
+        },
+        "OOS": {
+          "n": 863,
+          "avgR": 0.017,
+          "PF": 1.03,
+          "t": 0.35
+        }
+      }
+    },
+    "ob_geometry_vs_controls": {
+      "A_OB50": {
+        "IN": {
+          "n": 486,
+          "avgR": 0.1832,
+          "PF": 1.3,
+          "t": 2.74,
+          "win": 42.0
+        },
+        "OOS": {
+          "n": 707,
+          "avgR": 0.2433,
+          "PF": 1.4,
+          "t": 4.35,
+          "win": 44.7
+        }
+      },
+      "B_DISP50": {
+        "IN": {
+          "n": 538,
+          "avgR": 0.0075,
+          "PF": 1.01,
+          "t": 0.12,
+          "win": 35.5
+        },
+        "OOS": {
+          "n": 768,
+          "avgR": 0.0218,
+          "PF": 1.03,
+          "t": 0.42,
+          "win": 36.7
+        }
+      },
+      "C_DISP_market": {
+        "IN": {
+          "n": 595,
+          "avgR": 0.081,
+          "PF": 1.13,
+          "t": 1.43,
+          "win": 38.8
+        },
+        "OOS": {
+          "n": 845,
+          "avgR": -0.0326,
+          "PF": 0.95,
+          "t": -0.71,
+          "win": 35.3
+        }
+      },
+      "E_OB50_plus_FVG": {
+        "IN": {
+          "n": 195,
+          "avgR": 0.3498,
+          "PF": 1.62,
+          "t": 3.25,
+          "win": 47.2
+        },
+        "OOS": {
+          "n": 338,
+          "avgR": 0.2848,
+          "PF": 1.48,
+          "t": 3.5,
+          "win": 46.2
+        }
+      },
+      "F_DISP50_plus_FVG": {
+        "IN": {
+          "n": 242,
+          "avgR": 0.0968,
+          "PF": 1.16,
+          "t": 1.06,
+          "win": 38.0
+        },
+        "OOS": {
+          "n": 388,
+          "avgR": 0.0336,
+          "PF": 1.05,
+          "t": 0.46,
+          "win": 36.9
+        }
+      },
+      "G_OB_proximal": {
+        "IN": {
+          "n": 489,
+          "avgR": -0.7708,
+          "PF": 0.34,
+          "t": -11.68,
+          "win": 23.3
+        },
+        "OOS": {
+          "n": 710,
+          "avgR": -0.6829,
+          "PF": 0.39,
+          "t": -12.23,
+          "win": 26.5
+        }
+      },
+      "H_OB_body50": {
+        "IN": {
+          "n": 497,
+          "avgR": 0.2046,
+          "PF": 1.34,
+          "t": 3.1,
+          "win": 42.9
+        },
+        "OOS": {
+          "n": 711,
+          "avgR": 0.1591,
+          "PF": 1.25,
+          "t": 2.88,
+          "win": 41.9
+        }
+      },
+      "I_OB50_liq_target": {
+        "IN": {
+          "n": 337,
+          "avgR": 0.134,
+          "PF": 1.18,
+          "t": 1.18,
+          "win": 30.9
+        },
+        "OOS": {
+          "n": 472,
+          "avgR": -0.0376,
+          "PF": 0.95,
+          "t": -0.41,
+          "win": 26.5
+        }
+      },
+      "J_OB50_disp1": {
+        "IN": {
+          "n": 300,
+          "avgR": 0.1963,
+          "PF": 1.32,
+          "t": 2.3,
+          "win": 42.0
+        },
+        "OOS": {
+          "n": 423,
+          "avgR": 0.2118,
+          "PF": 1.35,
+          "t": 2.94,
+          "win": 43.0
+        }
+      }
+    },
+    "disp_only_no_OB": {
+      "disp_only_5m_disp": {
+        "IN": {
+          "n": 842,
+          "avgR": 0.0725,
+          "PF": 1.11
+        },
+        "OOS": {
+          "n": 1194,
+          "avgR": 0.0979,
+          "PF": 1.15
+        }
+      },
+      "disp_only_5m_disp_market": {
+        "IN": {
+          "n": 868,
+          "avgR": 0.05,
+          "PF": 1.08
+        },
+        "OOS": {
+          "n": 1221,
+          "avgR": -0.0199,
+          "PF": 0.97
+        }
+      },
+      "disp_only_15m_disp": {
+        "IN": {
+          "n": 529,
+          "avgR": 0.1447,
+          "PF": 1.26
+        },
+        "OOS": {
+          "n": 782,
+          "avgR": 0.1496,
+          "PF": 1.26
+        }
+      },
+      "disp_only_15m_disp_market": {
+        "IN": {
+          "n": 585,
+          "avgR": 0.0307,
+          "PF": 1.06
+        },
+        "OOS": {
+          "n": 855,
+          "avgR": 0.065,
+          "PF": 1.13
+        }
+      }
+    },
+    "structure_break_on_off": {
+      "break_close": {
+        "in_n": 516,
+        "in_avgR": 0.1912,
+        "in_PF": 1.31,
+        "oos_n": 782,
+        "oos_avgR": 0.2308,
+        "oos_PF": 1.38
+      },
+      "break_high": {
+        "in_n": 605,
+        "in_avgR": 0.2225,
+        "in_PF": 1.37,
+        "oos_n": 890,
+        "oos_avgR": 0.2136,
+        "oos_PF": 1.35
+      },
+      "break_none": {
+        "in_n": 1215,
+        "in_avgR": 0.2087,
+        "in_PF": 1.34,
+        "oos_n": 1708,
+        "oos_avgR": 0.23,
+        "oos_PF": 1.38
+      }
+    },
+    "placebo_market_matched_freq": {
+      "placebo_5m": {
+        "real_n": 486,
+        "real_avgR": 0.1832,
+        "real_PF": 1.3,
+        "pl_avgR_mean": -0.286,
+        "pl_avgR_sd": 0.0643,
+        "pl_p95": -0.1737,
+        "pl_frac_pos": 0.0,
+        "pl_PF_mean": 0.65
+      },
+      "placebo_15m": {
+        "real_n": 188,
+        "real_avgR": 0.3974,
+        "real_PF": 1.74,
+        "pl_avgR_mean": -0.2705,
+        "pl_avgR_sd": 0.1007,
+        "pl_p95": -0.1216,
+        "pl_frac_pos": 0.7,
+        "pl_PF_mean": 0.66
+      }
+    },
+    "placebo_market_matched_risk": {
+      "placebo_mr_5m": {
+        "real_avgR": 0.1912,
+        "real_n": 516,
+        "med_risk": 16.59,
+        "pl_mean": -0.0879,
+        "pl_sd": 0.0618,
+        "pl_p95": 0.0149,
+        "pl_frac_pos": 7.3,
+        "pl_PF": 0.88
+      },
+      "placebo_mr_15m": {
+        "real_avgR": 0.3982,
+        "real_n": 190,
+        "med_risk": 26.13,
+        "pl_mean": -0.0639,
+        "pl_sd": 0.0941,
+        "pl_p95": 0.0878,
+        "pl_frac_pos": 25.0,
+        "pl_PF": 0.91
+      }
+    },
+    "summary": "Dominant lever = ENTRY DEPTH, not the SMC structure. Proximal (first-touch) entry destroys the edge for every geometry (OB -0.76/-0.69R); the 50% mean-threshold (CE) entry is the edge. At the 50% level the OB candle beats the displacement bar (+0.191/+0.231 vs +0.054/+0.017R) and mildly beats an earlier counter-candle (+0.187/+0.151R) -> the zone is NOT pure decoration, but the swing-high 'structure break' itself is inert (break=none: +0.209/+0.230R, n 1215/1708). Displacement filter and FVG confluence are secondary amplifiers (OB+FVG +0.350/+0.285R, n 195/338). Market entry at the impulse close has no OOS edge. Random-entry placebos (matched frequency AND matched risk) average -0.06 to -0.09R (PF 0.88-0.91), positive in only 7-25% of 300 draws. So the edge is real and setup-driven but reduces to a deep 50% pullback into the last small counter-candle after a local momentum burst - not to the SMC 'liquidity sweep + structure break' narrative."
+  },
+  "prop": {
+    "in_sample": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 460,
+        "pass_rate": 64.3,
+        "fail_dd": 26.5,
+        "med_days": 73
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 460,
+        "pass_rate": 61.1,
+        "fail_dd": 33.0,
+        "med_days": 28
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 460,
+        "pass_rate": 52.0,
+        "fail_dd": 45.9,
+        "med_days": 15
+      }
+    },
+    "oos_2022_2024": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 642,
+        "pass_rate": 77.6,
+        "fail_dd": 14.0,
+        "med_days": 71
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 642,
+        "pass_rate": 59.8,
+        "fail_dd": 38.2,
+        "med_days": 22
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 642,
+        "pass_rate": 46.4,
+        "fail_dd": 52.8,
+        "med_days": 11
+      }
+    }
+  },
+  "robustness": {
+    "perturbations": [
+      {
+        "param": "tf=5m",
+        "in_n": 516,
+        "in_avgR": 0.1912,
+        "in_PF": 1.31,
+        "oos_n": 782,
+        "oos_avgR": 0.2308,
+        "oos_PF": 1.38,
+        "both": true
+      },
+      {
+        "param": "tf=15m",
+        "in_n": 190,
+        "in_avgR": 0.3982,
+        "in_PF": 1.75,
+        "oos_n": 269,
+        "oos_avgR": 0.2466,
+        "oos_PF": 1.42,
+        "both": true
+      },
+      {
+        "param": "require_fvg=T",
+        "in_n": 197,
+        "in_avgR": 0.3508,
+        "in_PF": 1.62,
+        "oos_n": 342,
+        "oos_avgR": 0.2684,
+        "oos_PF": 1.45,
+        "both": true
+      },
+      {
+        "param": "disp>=0.5",
+        "in_n": 487,
+        "in_avgR": 0.1594,
+        "in_PF": 1.25,
+        "oos_n": 750,
+        "oos_avgR": 0.241,
+        "oos_PF": 1.4,
+        "both": true
+      },
+      {
+        "param": "disp>=1.0",
+        "in_n": 303,
+        "in_avgR": 0.1936,
+        "in_PF": 1.31,
+        "oos_n": 438,
+        "oos_avgR": 0.1947,
+        "oos_PF": 1.32,
+        "both": true
+      },
+      {
+        "param": "zone=body",
+        "in_n": 533,
+        "in_avgR": 0.198,
+        "in_PF": 1.33,
+        "oos_n": 784,
+        "oos_avgR": 0.153,
+        "oos_PF": 1.24,
+        "both": true
+      },
+      {
+        "param": "ef=0.25",
+        "in_n": 525,
+        "in_avgR": 0.2383,
+        "in_PF": 1.4,
+        "oos_n": 774,
+        "oos_avgR": 0.1351,
+        "oos_PF": 1.21,
+        "both": true
+      },
+      {
+        "param": "ef=0.75",
+        "in_n": 519,
+        "in_avgR": 0.2157,
+        "in_PF": 1.36,
+        "oos_n": 766,
+        "oos_avgR": 0.0055,
+        "oos_PF": 1.01,
+        "both": true
+      },
+      {
+        "param": "tpR=1.5",
+        "in_n": 522,
+        "in_avgR": 0.2964,
+        "in_PF": 1.61,
+        "oos_n": 785,
+        "oos_avgR": 0.3059,
+        "oos_PF": 1.64,
+        "both": true
+      },
+      {
+        "param": "tpR=2.5",
+        "in_n": 514,
+        "in_avgR": 0.115,
+        "in_PF": 1.16,
+        "oos_n": 779,
+        "oos_avgR": 0.1351,
+        "oos_PF": 1.19,
+        "both": true
+      },
+      {
+        "param": "tpR=3.0",
+        "in_n": 511,
+        "in_avgR": 0.0195,
+        "in_PF": 1.03,
+        "oos_n": 776,
+        "oos_avgR": 0.0314,
+        "oos_PF": 1.04,
+        "both": true
+      },
+      {
+        "param": "sess=nyam",
+        "in_n": 242,
+        "in_avgR": 0.0494,
+        "in_PF": 1.07,
+        "oos_n": 339,
+        "oos_avgR": 0.2069,
+        "oos_PF": 1.34,
+        "both": true
+      },
+      {
+        "param": "sess=all",
+        "in_n": 1338,
+        "in_avgR": 0.138,
+        "in_PF": 1.21,
+        "oos_n": 1863,
+        "oos_avgR": 0.1353,
+        "oos_PF": 1.2,
+        "both": true
+      },
+      {
+        "param": "max_wait=20",
+        "in_n": 496,
+        "in_avgR": 0.2043,
+        "in_PF": 1.33,
+        "oos_n": 752,
+        "oos_avgR": 0.2314,
+        "oos_PF": 1.38,
+        "both": true
+      },
+      {
+        "param": "max_wait=80",
+        "in_n": 517,
+        "in_avgR": 0.193,
+        "in_PF": 1.31,
+        "oos_n": 792,
+        "oos_avgR": 0.2368,
+        "oos_PF": 1.39,
+        "both": true
+      },
+      {
+        "param": "max_hold=20",
+        "in_n": 517,
+        "in_avgR": 0.1909,
+        "in_PF": 1.31,
+        "oos_n": 782,
+        "oos_avgR": 0.2304,
+        "oos_PF": 1.38,
+        "both": true
+      },
+      {
+        "param": "max_hold=120",
+        "in_n": 516,
+        "in_avgR": 0.1912,
+        "in_PF": 1.31,
+        "oos_n": 782,
+        "oos_avgR": 0.2321,
+        "oos_PF": 1.38,
+        "both": true
+      },
+      {
+        "param": "max_per_day=1",
+        "in_n": 343,
+        "in_avgR": 0.0696,
+        "in_PF": 1.11,
+        "oos_n": 484,
+        "oos_avgR": 0.2857,
+        "oos_PF": 1.49,
+        "both": true
+      },
+      {
+        "param": "max_per_day=2",
+        "in_n": 486,
+        "in_avgR": 0.1832,
+        "in_PF": 1.3,
+        "oos_n": 707,
+        "oos_avgR": 0.2433,
+        "oos_PF": 1.4,
+        "both": true
+      },
+      {
+        "param": "max_per_day=5",
+        "in_n": 518,
+        "in_avgR": 0.1922,
+        "in_PF": 1.31,
+        "oos_n": 796,
+        "oos_avgR": 0.2341,
+        "oos_PF": 1.39,
+        "both": true
+      },
+      {
+        "param": "sw=2",
+        "in_n": 552,
+        "in_avgR": 0.2301,
+        "in_PF": 1.38,
+        "oos_n": 818,
+        "oos_avgR": 0.2181,
+        "oos_PF": 1.36,
+        "both": true
+      },
+      {
+        "param": "sw=5",
+        "in_n": 502,
+        "in_avgR": 0.2001,
+        "in_PF": 1.33,
+        "oos_n": 776,
+        "oos_avgR": 0.2517,
+        "oos_PF": 1.42,
+        "both": true
+      },
+      {
+        "param": "ob_body_atr=0.1",
+        "in_n": 675,
+        "in_avgR": 0.2078,
+        "in_PF": 1.34,
+        "oos_n": 967,
+        "oos_avgR": 0.2576,
+        "oos_PF": 1.43,
+        "both": true
+      },
+      {
+        "param": "ob_body_atr=0.35",
+        "in_n": 348,
+        "in_avgR": 0.1095,
+        "in_PF": 1.17,
+        "oos_n": 490,
+        "oos_avgR": 0.2157,
+        "oos_PF": 1.35,
+        "both": true
+      },
+      {
+        "param": "sl_buf=0.5",
+        "in_n": 516,
+        "in_avgR": 0.2321,
+        "in_PF": 1.39,
+        "oos_n": 782,
+        "oos_avgR": 0.2285,
+        "oos_PF": 1.37,
+        "both": true
+      },
+      {
+        "param": "sl_buf=2.0",
+        "in_n": 513,
+        "in_avgR": 0.1172,
+        "in_PF": 1.18,
+        "oos_n": 779,
+        "oos_avgR": 0.1496,
+        "oos_PF": 1.24,
+        "both": true
+      },
+      {
+        "param": "sl_buf_atr=0.15",
+        "in_n": 511,
+        "in_avgR": 0.0737,
+        "in_PF": 1.11,
+        "oos_n": 775,
+        "oos_avgR": 0.0816,
+        "oos_PF": 1.12,
+        "both": true
+      },
+      {
+        "param": "break_mode=high",
+        "in_n": 605,
+        "in_avgR": 0.2225,
+        "in_PF": 1.37,
+        "oos_n": 890,
+        "oos_avgR": 0.2136,
+        "oos_PF": 1.35,
+        "both": true
+      },
+      {
+        "param": "sides=long",
+        "in_n": 267,
+        "in_avgR": 0.0709,
+        "in_PF": 1.11,
+        "oos_n": 406,
+        "oos_avgR": 0.2544,
+        "oos_PF": 1.43,
+        "both": true
+      },
+      {
+        "param": "sides=short",
+        "in_n": 266,
+        "in_avgR": 0.3223,
+        "in_PF": 1.56,
+        "oos_n": 402,
+        "oos_avgR": 0.2115,
+        "oos_PF": 1.34,
+        "both": true
+      },
+      {
+        "param": "cost=0.5",
+        "in_n": 516,
+        "in_avgR": 0.2267,
+        "in_PF": 1.38,
+        "oos_n": 782,
+        "oos_avgR": 0.279,
+        "oos_PF": 1.48,
+        "both": true
+      },
+      {
+        "param": "cost=2.0",
+        "in_n": 516,
+        "in_avgR": 0.1202,
+        "in_PF": 1.18,
+        "oos_n": 782,
+        "oos_avgR": 0.1344,
+        "oos_PF": 1.2,
+        "both": true
+      }
+    ],
+    "n_positive_both": 32,
+    "n_total": 32
+  },
+  "wins_where": "RTH session; deep (50% mean-threshold) retrace entry; OB geometry specifically (beats the same retrace on the displacement bar); FVG-confluence amplifies per-trade R (+0.35/+0.29 vs +0.19/+0.24 alone); requiring displacement (>=0.5-1.0 ATR) helps; fixed 2R target; longs and shorts both positive; all cost levels to 2pt.",
+  "loses_where": "Proximal (first-touch) entry is catastrophic (-0.77/-0.68 R); market entry at the impulse close (no retrace) has no OOS edge; liquidity/next-swing target fails OOS (-0.04); NY-AM gate has weaker sample; all-day (no session gate) degrades.",
+  "notes": "Bullish OB = last DOWN-close candle (body>=0.2xATR) immediately before an up bar whose CLOSE breaks the last confirmed swing high; symmetrical bearish. Entry = LIMIT at 50% mean threshold of the OB candle range (zone=full-range, entry_frac 0.5), stop = OB low/high -1pt, TP fixed 2R, one position, cost 1pt, flat 16:00 ET, conservative (stop-before-target, fill at limit or OPEN if gapped, order armed only on the bar AFTER the signal). Core OB-alone is positive in BOTH regimes with a large sample; placebos (random market entries at matched frequency) average -0.27R (PF~0.66) and are positive in 0-1% of 300 draws -> setup-driven, not a drift artifact. CRITICAL ATTRIBUTION: the zone is NOT decoration here -- at the 50% level the OB candle beats the displacement bar (IN +0.18/OOS +0.24 vs +0.01/+0.02), so the 'magnitude bar carries the info' claim is only half true: displacement sets context, the OB level is the better entry; entry depth is the dominant lever (proximal entry destroys the edge).",
+  "IS": {
+    "n": 516,
+    "tpd": 1.122,
+    "win": 42.2,
+    "avgR": 0.1912,
+    "PF": 1.31,
+    "Rm": 4.51,
+    "t": 2.94,
+    "n_days": 460,
+    "half1_s": {
+      "n": 259,
+      "tpd": 1.126,
+      "win": 39.8,
+      "avgR": 0.1213,
+      "PF": 1.19,
+      "Rm": 2.87,
+      "Rsum": 31.4
+    },
+    "half2_s": {
+      "n": 257,
+      "tpd": 1.117,
+      "win": 44.7,
+      "avgR": 0.2618,
+      "PF": 1.45,
+      "Rm": 6.14,
+      "Rsum": 67.3
+    },
+    "years": {
+      "2025": {
+        "n": 289,
+        "avgR": 0.161,
+        "PF": 1.26
+      },
+      "2026": {
+        "n": 227,
+        "avgR": 0.23,
+        "PF": 1.38
+      }
+    },
+    "cost_sens": {
+      "0.5": {
+        "n": 516,
+        "avgR": 0.2267,
+        "PF": 1.38
+      },
+      "1.0": {
+        "n": 516,
+        "avgR": 0.1912,
+        "PF": 1.31
+      },
+      "2.0": {
+        "n": 516,
+        "avgR": 0.1202,
+        "PF": 1.18
+      }
+    },
+    "sides": {
+      "long": {
+        "n": 256,
+        "avgR": 0.0488,
+        "PF": 1.07,
+        "win": 37.9
+      },
+      "short": {
+        "n": 260,
+        "avgR": 0.3315,
+        "PF": 1.58,
+        "win": 46.5
+      }
+    },
+    "exit_reasons": {
+      "stop": 295,
+      "target": 215,
+      "eod": 6
+    },
+    "prop": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 460,
+        "pass_rate": 64.3,
+        "fail_dd": 26.5,
+        "med_days": 73
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 460,
+        "pass_rate": 61.1,
+        "fail_dd": 33.0,
+        "med_days": 28
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 460,
+        "pass_rate": 52.0,
+        "fail_dd": 45.9,
+        "med_days": 15
+      }
+    }
+  },
+  "OOS": {
+    "n": 782,
+    "tpd": 1.218,
+    "win": 44.2,
+    "avgR": 0.2308,
+    "PF": 1.38,
+    "Rm": 5.9,
+    "t": 4.34,
+    "n_days": 642,
+    "half1_s": {
+      "n": 437,
+      "tpd": 1.361,
+      "win": 42.1,
+      "avgR": 0.1839,
+      "PF": 1.3,
+      "Rm": 5.26,
+      "Rsum": 80.4
+    },
+    "half2_s": {
+      "n": 345,
+      "tpd": 1.075,
+      "win": 47.0,
+      "avgR": 0.2901,
+      "PF": 1.49,
+      "Rm": 6.55,
+      "Rsum": 100.1
+    },
+    "years": {
+      "2022": {
+        "n": 358,
+        "avgR": 0.124,
+        "PF": 1.19
+      },
+      "2023": {
+        "n": 300,
+        "avgR": 0.33,
+        "PF": 1.58
+      },
+      "2024": {
+        "n": 124,
+        "avgR": 0.299,
+        "PF": 1.51
+      }
+    },
+    "cost_sens": {
+      "0.5": {
+        "n": 782,
+        "avgR": 0.279,
+        "PF": 1.48
+      },
+      "1.0": {
+        "n": 782,
+        "avgR": 0.2308,
+        "PF": 1.38
+      },
+      "2.0": {
+        "n": 782,
+        "avgR": 0.1344,
+        "PF": 1.2
+      }
+    },
+    "sides": {
+      "long": {
+        "n": 393,
+        "avgR": 0.245,
+        "PF": 1.41,
+        "win": 45.0
+      },
+      "short": {
+        "n": 389,
+        "avgR": 0.2163,
+        "PF": 1.35,
+        "win": 43.4
+      }
+    },
+    "exit_reasons": {
+      "stop": 433,
+      "target": 343,
+      "eod": 5,
+      "time": 1
+    },
+    "prop": {
+      "0.25": {
+        "risk_pct": 0.25,
+        "n_starts": 642,
+        "pass_rate": 77.6,
+        "fail_dd": 14.0,
+        "med_days": 71
+      },
+      "0.5": {
+        "risk_pct": 0.5,
+        "n_starts": 642,
+        "pass_rate": 59.8,
+        "fail_dd": 38.2,
+        "med_days": 22
+      },
+      "0.75": {
+        "risk_pct": 0.75,
+        "n_starts": 642,
+        "pass_rate": 46.4,
+        "fail_dd": 52.8,
+        "med_days": 11
+      }
+    }
+  }
+}

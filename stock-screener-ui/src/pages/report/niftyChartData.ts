@@ -314,3 +314,41 @@ export function pickFreshestCandles(
 
   return merged;
 }
+
+/**
+ * The backend-served chart grid, when the payload was fetched with a wider
+ * `?tf=` (the backend resamples session-anchored and echoes `timeframe`;
+ * the 1m default sends no echo). `normalizeReport` does not yet carry the
+ * echo on the `NiftyReport` type, so it is read structurally here.
+ */
+export function servedReportTimeframe(report: {
+  timeframe?: unknown;
+} | null | undefined): "5m" | "15m" | undefined {
+  const tf = report?.timeframe;
+  return tf === "5m" || tf === "15m" ? tf : undefined;
+}
+
+/**
+ * Candles for a backend-served wider grid, verbatim: session-filtered and
+ * clipped to the replay playhead, with volume normalized for the chart
+ * engine. No tape/spot synthesis and no gap fill — the served bars already
+ * are the grid the backend EMA series align to.
+ */
+export function servedGridCandles(
+  report: Pick<NiftyReport, "intraday" | "candles">,
+  sessionDate: string,
+  asOf?: string | null,
+): ReplayCandle[] {
+  const clipped = clipToAsOf(selectBaseCandles(report, [], sessionDate), asOf);
+  return clipped.map((c) => {
+    const volume = Number((c as ReplayCandle).volume ?? 0);
+    return {
+      time: c.time,
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: Number.isFinite(volume) && volume > 0 ? volume : 0,
+    };
+  });
+}

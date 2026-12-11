@@ -5,7 +5,16 @@ import { SummaryStrip } from "@/components/options-dock/SummaryStrip";
 import { StrikeBadgeView, buildStrikeBadges } from "@/components/options-dock/chain.columns";
 import { solidStory } from "@/stories/solidStory";
 import { Specimen } from "../workspace/workspaceStoryFixtures";
-import { DOCK_DTE_YEARS, DOCK_SPOT, dockChainFixture, dockLevels, dockRowsForExpiry, withNarrowMatchMedia } from "./dockStoryFixtures";
+import {
+  DOCK_ATM_IV,
+  DOCK_BACKEND_SIGMA,
+  DOCK_DTE_YEARS,
+  DOCK_SPOT,
+  dockChainFixture,
+  dockLevels,
+  dockRowsForExpiry,
+  withNarrowMatchMedia,
+} from "./dockStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Dock/DockSection",
@@ -67,7 +76,8 @@ export const SummaryLoaded: Story = {
       description: {
         story:
           "All six stats derived from the displayed frame plus the SUP/RES/PW/CW chips from the levels " +
-          "block (PCR 1.14, max pain 24,150, ±1σ from spot × 15% × √T at 6 days).",
+          "block (PCR 1.14, max pain 24,150). ±1σ is the backend `expectedMove` range from the chain " +
+          "fixture (320), winning over the local spot × 15% × √T recompute (~464).",
       },
     },
   },
@@ -78,9 +88,10 @@ export const SummaryLoaded: Story = {
           rows={dockRowsForExpiry()}
           spot={DOCK_SPOT}
           pcr={dockChainFixture().pcr}
-          atmIv={15}
+          atmIv={DOCK_ATM_IV}
           dteDays={6}
           dteYears={DOCK_DTE_YEARS}
+          expectedMove={dockChainFixture().expectedMove?.range ?? DOCK_BACKEND_SIGMA}
           levels={dockLevels()}
         />
       </Specimen>
@@ -106,9 +117,10 @@ export const SummaryNarrowLevels: Story = {
             rows={dockRowsForExpiry()}
             spot={DOCK_SPOT}
             pcr={1.14}
-            atmIv={15}
+            atmIv={DOCK_ATM_IV}
             dteDays={6}
             dteYears={DOCK_DTE_YEARS}
+            expectedMove={DOCK_BACKEND_SIGMA}
             levels={dockLevels()}
           />
         </Specimen>
@@ -139,9 +151,10 @@ export const SummaryThinChain: Story = {
           rows={thinRows}
           spot={DOCK_SPOT}
           pcr={null}
-          atmIv={15}
+          atmIv={DOCK_ATM_IV}
           dteDays={6}
           dteYears={DOCK_DTE_YEARS}
+          expectedMove={DOCK_BACKEND_SIGMA}
           levels={dockLevels({ thin: true })}
         />
       </Specimen>

@@ -218,6 +218,24 @@ describe("verdictChips", () => {
     expect(cover.title).toContain("current chain");
   });
 
+  test("max-pain offset that rounds to zero renders unsigned 0.0%", () => {
+    const base = { data: null, selectedExpiry: null, atmIv: null, spot: 10000 };
+    const below = verdictChips({ ...base, maxPain: 9996 }).find(
+      (chip) => chip.testId === "analytics-chip-maxpain",
+    )!;
+    const above = verdictChips({ ...base, maxPain: 10004 }).find(
+      (chip) => chip.testId === "analytics-chip-maxpain",
+    )!;
+    const at = verdictChips({ ...base, maxPain: 10000 }).find(
+      (chip) => chip.testId === "analytics-chip-maxpain",
+    )!;
+    expect(below.text).toBe("0.0% below spot");
+    expect(below.text).not.toContain("-0.0%");
+    expect(above.text).toBe("0.0% above spot");
+    expect(above.text).not.toContain("+0.0%");
+    expect(at.text).toBe("0.0% above spot");
+  });
+
   test("a cold payload still yields the same chips with no invented signal", () => {
     const chips = verdictChips({
       data: null,

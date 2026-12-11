@@ -1,0 +1,501 @@
+{
+  "concept": "HTF trend + LTF sweep/FVG",
+  "verdict": "FAILED",
+  "one_line": "The top-down confluence (HTF trend filter + LTF liquidity-sweep + FVG retrace) does NOT survive: the literal model (SL beyond the sweep, limit at FVG proximal edge) is IS-only (OOS -0.046R); every both-period-positive variant reduces to a GENERIC FVG 50%-retrace (CE) scalp whose edge is carried by the FVG entry, NOT by the sweep or the HTF-trend filter (removing both RAISES avgR and frequency in both regimes). Consistent with MUSE_LOG sweep studies (E/F/H) and the KNOWN 'continuation>reversal; 1m edge<costs'.",
+  "instrument": "NQ/MNQ continuous 1m (Dukascopy), UTC->America/New_York",
+  "sim": "signal on bar close; resting limit at FVG edge fills when price trades through (fill-first, no look-ahead); stop checked BEFORE target inside a bar; one position at a time; EOD exit (15:58 ET); cost 1.0 pt default",
+  "literal_concept_config": {
+    "name": "literal (HTF-1h EMA50 trend + 1m sweep of 10-bar swing + 1m FVG, SL beyond sweep, limit at FVG proximal edge)",
+    "htf_min": 60,
+    "ema_len": 50,
+    "ltf": 1,
+    "swing_lb": 10,
+    "disp_win": 4,
+    "max_wait": 20,
+    "sl_mode": "sweep",
+    "entry_mode": "limit",
+    "entry_level": "prox",
+    "rr": 2.0,
+    "sess": "09:30-15:58 ET",
+    "cost_pts": 1.0
+  },
+  "literal_concept_metrics": {
+    "IS": {
+      "n": 1542,
+      "trades_per_day": 2.768,
+      "win_pct": 36.3,
+      "avgR": 0.008,
+      "medR": -1.023,
+      "PF": 1.012,
+      "tstat": 0.22,
+      "R_per_month": 0.6,
+      "total_R": 11.9,
+      "halves": {
+        "h1": {
+          "n": 771,
+          "win": 36.4,
+          "avgR": 0.006
+        },
+        "h2": {
+          "n": 771,
+          "win": 36.2,
+          "avgR": 0.009
+        }
+      },
+      "per_year": {
+        "2025": {
+          "n": 863,
+          "avgR": 0.019
+        },
+        "2026": {
+          "n": 679,
+          "avgR": -0.006
+        }
+      },
+      "sides": {
+        "long": {
+          "n": 855,
+          "win": 35.8,
+          "avgR": -0.012
+        },
+        "short": {
+          "n": 687,
+          "win": 37.0,
+          "avgR": 0.033
+        },
+        "exits": {
+          "stop": 946,
+          "target": 502,
+          "eod": 94
+        }
+      }
+    },
+    "OOS": {
+      "n": 2182,
+      "trades_per_day": 2.815,
+      "win_pct": 35.0,
+      "avgR": -0.046,
+      "medR": -1.035,
+      "PF": 0.932,
+      "tstat": -1.56,
+      "R_per_month": -3.4,
+      "total_R": -101.2,
+      "halves": {
+        "h1": {
+          "n": 1091,
+          "win": 36.5,
+          "avgR": 0.01
+        },
+        "h2": {
+          "n": 1091,
+          "win": 33.5,
+          "avgR": -0.103
+        }
+      },
+      "per_year": {
+        "2022": {
+          "n": 912,
+          "avgR": 0.027
+        },
+        "2023": {
+          "n": 858,
+          "avgR": -0.105
+        },
+        "2024": {
+          "n": 412,
+          "avgR": -0.088
+        }
+      },
+      "sides": {
+        "long": {
+          "n": 1122,
+          "win": 37.1,
+          "avgR": 0.013
+        },
+        "short": {
+          "n": 1060,
+          "win": 32.7,
+          "avgR": -0.109
+        },
+        "exits": {
+          "stop": 1376,
+          "target": 689,
+          "eod": 117
+        }
+      }
+    },
+    "both_positive": false,
+    "cost_sensitivity": {
+      "cost=0.0": {
+        "IS": 0.054,
+        "OOS": 0.016,
+        "both_pos": true
+      },
+      "cost=0.5": {
+        "IS": 0.031,
+        "OOS": -0.015,
+        "both_pos": false
+      },
+      "cost=1.0": {
+        "IS": 0.008,
+        "OOS": -0.046,
+        "both_pos": false
+      },
+      "cost=1.5": {
+        "IS": -0.016,
+        "OOS": -0.078,
+        "both_pos": false
+      },
+      "cost=2.0": {
+        "IS": -0.039,
+        "OOS": -0.109,
+        "both_pos": false
+      }
+    },
+    "prop": {
+      "IS_2025_2026": {
+        "025": {
+          "pass_rate": 5.3,
+          "dd_rate": 29.5,
+          "dd_n": 134,
+          "median_days": 16.0,
+          "starts": 455
+        },
+        "050": {
+          "pass_rate": 21.3,
+          "dd_rate": 40.9,
+          "dd_n": 186,
+          "median_days": 8.0,
+          "starts": 455
+        },
+        "075": {
+          "pass_rate": 20.4,
+          "dd_rate": 28.6,
+          "dd_n": 130,
+          "median_days": 4.0,
+          "starts": 455
+        }
+      },
+      "OOS_2022_2024": {
+        "025": {
+          "pass_rate": 0.5,
+          "dd_rate": 33.5,
+          "dd_n": 211,
+          "median_days": 14.0,
+          "starts": 629
+        },
+        "050": {
+          "pass_rate": 11.4,
+          "dd_rate": 42.3,
+          "dd_n": 266,
+          "median_days": 8.0,
+          "starts": 629
+        },
+        "075": {
+          "pass_rate": 16.7,
+          "dd_rate": 42.0,
+          "dd_n": 264,
+          "median_days": 5.0,
+          "starts": 629
+        }
+      }
+    }
+  },
+  "best_both_period_config": {
+    "name": "P_best_confluence_1m (HTF-1h EMA50 trend + 1m sweep + 1m FVG, entry=limit at FVG 50% CE, SL=FVG far edge)",
+    "htf_min": 60,
+    "ema_len": 50,
+    "ltf": 1,
+    "swing_lb": 10,
+    "disp_win": 4,
+    "max_wait": 20,
+    "sl_mode": "fvg",
+    "entry_mode": "limit",
+    "entry_level": "ce",
+    "rr": 2.0,
+    "sess": "09:30-15:58 ET",
+    "cost_pts": 1.0
+  },
+  "best_both_period_metrics": {
+    "IS": {
+      "n": 1481,
+      "trades_per_day": 2.659,
+      "win_pct": 44.0,
+      "avgR": 0.136,
+      "medR": -1.086,
+      "PF": 1.204,
+      "tstat": 3.49,
+      "R_per_month": 9.4,
+      "total_R": 200.8,
+      "halves": {
+        "h1": {
+          "n": 740,
+          "win": 42.3,
+          "avgR": 0.074
+        },
+        "h2": {
+          "n": 741,
+          "win": 45.7,
+          "avgR": 0.197
+        }
+      },
+      "per_year": {
+        "2025": {
+          "n": 789,
+          "avgR": 0.086
+        },
+        "2026": {
+          "n": 692,
+          "avgR": 0.192
+        }
+      },
+      "sides": {
+        "long": {
+          "n": 752,
+          "win": 43.0,
+          "avgR": 0.089
+        },
+        "short": {
+          "n": 729,
+          "win": 45.1,
+          "avgR": 0.184
+        },
+        "exits": {
+          "stop": 826,
+          "target": 650,
+          "eod": 5
+        }
+      }
+    },
+    "OOS": {
+      "n": 1574,
+      "trades_per_day": 2.031,
+      "win_pct": 44.8,
+      "avgR": 0.122,
+      "medR": -1.115,
+      "PF": 1.182,
+      "tstat": 3.26,
+      "R_per_month": 6.4,
+      "total_R": 192.3,
+      "halves": {
+        "h1": {
+          "n": 787,
+          "win": 45.2,
+          "avgR": 0.152
+        },
+        "h2": {
+          "n": 787,
+          "win": 44.3,
+          "avgR": 0.093
+        }
+      },
+      "per_year": {
+        "2022": {
+          "n": 764,
+          "avgR": 0.15
+        },
+        "2023": {
+          "n": 554,
+          "avgR": 0.102
+        },
+        "2024": {
+          "n": 256,
+          "avgR": 0.082
+        }
+      },
+      "sides": {
+        "long": {
+          "n": 745,
+          "win": 42.8,
+          "avgR": 0.057
+        },
+        "short": {
+          "n": 829,
+          "win": 46.6,
+          "avgR": 0.181
+        },
+        "exits": {
+          "stop": 866,
+          "target": 700,
+          "eod": 8
+        }
+      }
+    },
+    "both_positive": true,
+    "cost_sensitivity": {
+      "cost=0.0": {
+        "IS": 0.323,
+        "OOS": 0.343,
+        "both_pos": true
+      },
+      "cost=0.5": {
+        "IS": 0.229,
+        "OOS": 0.233,
+        "both_pos": true
+      },
+      "cost=1.0": {
+        "IS": 0.136,
+        "OOS": 0.122,
+        "both_pos": true
+      },
+      "cost=1.5": {
+        "IS": 0.042,
+        "OOS": 0.012,
+        "both_pos": true
+      },
+      "cost=2.0": {
+        "IS": -0.052,
+        "OOS": -0.099,
+        "both_pos": false
+      }
+    },
+    "prop": {
+      "IS_2025_2026": {
+        "025": {
+          "pass_rate": 19.0,
+          "dd_rate": 19.2,
+          "dd_n": 82,
+          "median_days": 13.0,
+          "starts": 427
+        },
+        "050": {
+          "pass_rate": 48.9,
+          "dd_rate": 35.1,
+          "dd_n": 150,
+          "median_days": 9.0,
+          "starts": 427
+        },
+        "075": {
+          "pass_rate": 44.5,
+          "dd_rate": 42.4,
+          "dd_n": 181,
+          "median_days": 5.0,
+          "starts": 427
+        }
+      },
+      "OOS_2022_2024": {
+        "025": {
+          "pass_rate": 8.5,
+          "dd_rate": 16.3,
+          "dd_n": 90,
+          "median_days": 17.0,
+          "starts": 553
+        },
+        "050": {
+          "pass_rate": 41.8,
+          "dd_rate": 42.3,
+          "dd_n": 234,
+          "median_days": 10.0,
+          "starts": 553
+        },
+        "075": {
+          "pass_rate": 40.0,
+          "dd_rate": 53.5,
+          "dd_n": 296,
+          "median_days": 6.0,
+          "starts": 553
+        }
+      }
+    }
+  },
+  "attribution_controls": {
+    "note": "same FVG 50%-CE entry + SL at FVG far edge; toggle the confluence components",
+    "1m_full_confluence(IS,OOS)_avgR": [
+      0.136,
+      0.122
+    ],
+    "1m_control_NO_sweep_NO_trend_avgR": [
+      0.177,
+      0.123
+    ],
+    "1m_control_trades_day": [
+      20.521,
+      16.671
+    ],
+    "5m_full_confluence_avgR": [
+      0.161,
+      0.2
+    ],
+    "5m_control_NO_sweep_NO_trend_avgR": [
+      0.22,
+      0.212
+    ],
+    "conclusion": "removing the sweep+trend filters raises avgR in BOTH regimes at both timeframes -> confluence is inert/mildly harmful"
+  },
+  "where_it_wins": [
+    "5m LTF is robust: generic FVG-CE entry survives 2pt cost (+0.097/+0.061) and is stable across halves/per-year",
+    "FVG 50%-CE retrace entry >> FVG proximal-edge entry (proximal is OOS-negative)",
+    "trade WITH HTF trend slightly helps at 5m (base +0.161/+0.200 vs notrend +0.174/+0.225 -> actually hurts; weak)",
+    "displacement+FVG detection itself is a real (known) continuation edge"
+  ],
+  "where_it_loses": [
+    "literal model (SL beyond sweep, proximal-edge limit entry) fails both-period (OOS -0.046R, PF 0.93)",
+    "sweep-based mean-reversion entries lose -> the 'stop-hunt pullback' is usually a genuine pullback, not a reversal",
+    "HTF-trend filter: removing it IMPROVES avgR and frequency (1m +0.177 vs +0.136; 5m +0.220 vs +0.161) -> no confluence value",
+    "LTF-sweep requirement: removing it IMPROVES avgR at equal/greater freq -> no confluence value",
+    "strict sweep (penetration >=0.5ATR, displacement reclaims sweep-bar high): OOS-negative / sign-flipping",
+    "15m LTF: sign flips between periods (unreliable)",
+    "1m variants are cost-fragile: edge ~ +0.136R @1pt but ~0 at 1.5pt and negative at 2pt"
+  ],
+  "prop_eval_MFF_50k": {
+    "literal_1m_0.5pct": {
+      "pass_rate": 21.3,
+      "dd_rate": 40.9,
+      "dd_n": 186,
+      "median_days": 8.0,
+      "starts": 455
+    },
+    "best_confluence_1m_0.5pct": {
+      "IS_2025_2026": {
+        "025": {
+          "pass_rate": 19.0,
+          "dd_rate": 19.2,
+          "dd_n": 82,
+          "median_days": 13.0,
+          "starts": 427
+        },
+        "050": {
+          "pass_rate": 48.9,
+          "dd_rate": 35.1,
+          "dd_n": 150,
+          "median_days": 9.0,
+          "starts": 427
+        },
+        "075": {
+          "pass_rate": 44.5,
+          "dd_rate": 42.4,
+          "dd_n": 181,
+          "median_days": 5.0,
+          "starts": 427
+        }
+      },
+      "OOS_2022_2024": {
+        "025": {
+          "pass_rate": 8.5,
+          "dd_rate": 16.3,
+          "dd_n": 90,
+          "median_days": 17.0,
+          "starts": 553
+        },
+        "050": {
+          "pass_rate": 41.8,
+          "dd_rate": 42.3,
+          "dd_n": 234,
+          "median_days": 10.0,
+          "starts": 553
+        },
+        "075": {
+          "pass_rate": 40.0,
+          "dd_rate": 53.5,
+          "dd_n": 296,
+          "median_days": 6.0,
+          "starts": 553
+        }
+      }
+    },
+    "read": "literal: pass 21.3%/11.4% (DD-fails 186/266, md 8d) -> not viable. Best confluence: 0.5% pass 48.9%/41.8% but DD-fails 150/234 -> not viable."
+  },
+  "variants_tested": "~150 configs over 7 rounds (grids agent_P_grid1..7.json); LTF 1m/5m/15m; trend modes ema50/ema200/15m/dopen/pday/none;    sweep loose/strict/penetration/reclaim; entry prox/CE/confirm; SL sweep/FVG; rr 1.5-4; sessions RTH/kill-zone/all; cost 0-2pt",
+  "script": "/tmp/opencode/agent_P_htf_ltf.py",
+  "finalizer": "/tmp/opencode/agent_P_finalize.py"
+}

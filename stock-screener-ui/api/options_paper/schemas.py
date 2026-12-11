@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
 class _Loose(BaseModel):
@@ -47,6 +47,7 @@ class OptionPaperOrderRequest(_Loose):
     )
     name: str = ""
     notes: str = ""
+    comment: str = ""
     dry_run: bool = Field(default=False, validation_alias=AliasChoices("dry_run", "dryRun"))
 
 
@@ -110,6 +111,7 @@ class OptionPaperPositionOut(_Loose):
     closeReason: str | None = None
     closedAt: str | None = None
     notes: str = ""
+    comment: str = ""
     legs: list[OptionPaperLegOut] = Field(default_factory=list)
     unrealizedPnl: float = 0.0
     totalPnl: float = 0.0
@@ -130,13 +132,25 @@ class OptionReplayResultOut(_Loose):
     coverage: dict[str, Any] = Field(default_factory=dict)
     payoff: dict[str, Any] = Field(default_factory=dict)
     breakevens: list[float] = Field(default_factory=list)
-    maxProfit: float = 0.0
-    maxLoss: float = 0.0
+    # ``None`` = unbounded on that side (analytic payoff); the flags are
+    # derived from the nulls unless a producer supplied them explicitly.
+    maxProfit: float | None = None
+    maxLoss: float | None = None
+    maxProfitUnbounded: bool = False
+    maxLossUnbounded: bool = False
     skipped: str | None = None
     skippedCode: str | None = None
     # True per-leg OHLC candles ("<strike>-<CE|PE>") from the leg fill through the
     # replay end bound; an unpriced leg contributes no bars rather than fakes.
     legCandles: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _derive_unbounded(self):
+        if "maxProfitUnbounded" not in self.model_fields_set:
+            self.maxProfitUnbounded = self.maxProfit is None
+        if "maxLossUnbounded" not in self.model_fields_set:
+            self.maxLossUnbounded = self.maxLoss is None
+        return self
 
 
 class OptionPaperOrderResultOut(_Loose):

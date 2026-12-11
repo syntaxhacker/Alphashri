@@ -1,0 +1,106 @@
+name: Refresh levels watchdog
+
+# GitHub's scheduler is best-effort: scheduled runs can be delayed for hours
+# or dropped entirely under load (docs: "some queued jobs may be dropped").
+# This watchdog therefore rides many staggered slots during the windows that
+# matter; whenever one lands, it checks the *published asset's session* —
+# never run conclusions, because a "success" that skipped on an existing
+# asset must not satisfy the check — and dispatches refresh-levels.yml on
+# main when the last completed session is missing or its manifest is not
+# session-stamped for that session. Dispatch itself is not scheduler-bound,
+# and refresh-levels is idempotent per session, so a redundant dispatch is
+# a cheap no-op.
+
+on:
+  schedule:
+    - cron: '17 7 * * 1-5'
+      timezone: 'Asia/Kolkata' # morning: reconcile yesterday's session from official daily
+    - cron: '47 8 * * 1-5'
+      timezone: 'Asia/Kolkata' # morning retry, before the open
+    - cron: '7,37 16-21 * * 1-5'
+      timezone: 'Asia/Kolkata' # evening: every ~30 min after close (16:07-21:37)
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: refresh-levels-watchdog
+      cancel-in-progress: false
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      REFRESH_LEVELS_WATCHDOG_ENABLED: ${{ vars.REFRESH_LEVELS_WATCHDOG_ENABLED }}
+    steps:
+      - name: Dispatch refresh-levels when the session asset is missing or unstamped
+        run: |
+          set -euo pipefail
+
+          : "${GITHUB_TOKEN:?GITHUB_TOKEN is required}"
+          : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+
+          ENABLED=$(printf '%s' "${REFRESH_LEVELS_WATCHDOG_ENABLED:-1}" | tr '[:upper:]' '[:lower:]')
+          case "$ENABLED" in
+            0|false|no|off)
+              echo "Watchdog decision: disabled by REFRESH_LEVELS_WATCHDOG_ENABLED=$REFRESH_LEVELS_WATCHDOG_ENABLED; no dispatch."
+              exit 0
+              ;;
+          esac
+
+          # Expected session: today once the 15:30 close has passed, otherwise
+          # the previous weekday. Holidays are not modelled — on a holiday
+          # this may dispatch unnecessarily, which is safe (refresh-levels
+          # resolves the true session itself and no-ops when already current).
+          IST_DATE=$(TZ=Asia/Kolkata date +%F)
+          IST_HHMM=$(TZ=Asia/Kolkata date +%H%M)
+          HHMM=$((10#$IST_HHMM))
+          if (( HHMM >= 1530 )); then
+            EXPECTED="$IST_DATE"
+          else
+            EXPECTED=$(TZ=Asia/Kolkata date -d "$IST_DATE -1 day" +%F)
+          fi
+          while :; do
+            DOW=$(TZ=Asia/Kolkata date -d "$EXPECTED" +%u)
+            if (( DOW <= 5 )); then break; fi
+            EXPECTED=$(TZ=Asia/Kolkata date -d "$EXPECTED -1 day" +%F)
+          done
+
+          TAG="data-${EXPECTED:0:7}"
+          NEED_DISPATCH=0
+          REASON=""
+          mkdir -p /tmp/levels-watchdog
+          if gh release download "$TAG" --pattern "levels-${EXPECTED}.json" --dir /tmp/levels-watchdog >/dev/null 2>&1; then
+            SESSION=$(jq -r '.session // "missing"' "/tmp/levels-watchdog/levels-${EXPECTED}.json")
+            if [ "$SESSION" != "$EXPECTED" ]; then
+              NEED_DISPATCH=1
+              REASON="manifest session is '${SESSION}', expected '${EXPECTED}' (missing/stale/legacy asset)"
+            fi
+          else
+            NEED_DISPATCH=1
+            REASON="no levels-${EXPECTED}.json manifest in ${TAG}"
+          fi
+
+          echo "Watchdog decision: expected_session=${EXPECTED} tag=${TAG} need_dispatch=${NEED_DISPATCH} ${REASON}"
+          if [ "$NEED_DISPATCH" != "1" ]; then
+            echo "Watchdog decision: session ${EXPECTED} already published and stamped; no dispatch."
+            exit 0
+          fi
+
+          IN_FLIGHT=$(gh run list --workflow=refresh-levels.yml --branch main --status in_progress --limit 5 --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          QUEUED=$(gh run list --workflow=refresh-levels.yml --branch main --status queued --limit 5 --json databaseId --jq 'length' 2>/dev/null || echo 0)
+          if [ "$IN_FLIGHT" -gt 0 ] || [ "$QUEUED" -gt 0 ]; then
+            echo "Watchdog decision: refresh-levels already in flight (in_progress=${IN_FLIGHT} queued=${QUEUED}); no dispatch."
+            exit 0
+          fi
+
+          curl -fsS -X POST \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H 'Accept: application/vnd.github+json' \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/refresh-levels.yml/dispatches" \
+            --data '{"ref":"main"}'
+          echo "Watchdog decision: dispatched refresh-levels.yml on main (${REASON})."

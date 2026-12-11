@@ -146,7 +146,9 @@ export function tradingViewSymbol(symbol: string, market?: string): string {
   // The input's own exchange wins over the surface's market hint; an
   // undecorated ticker falls back to NSE for the default equity screens.
   const hint = String(market ?? "").trim().toUpperCase();
-  return `${exchange ?? (hint || "NSE")}:${key}`;
+  // `india` is the in-app ChartMarket label, not a TradingView exchange.
+  const exchangeHint = hint === "INDIA" ? "NSE" : hint;
+  return `${exchange ?? (exchangeHint || "NSE")}:${key}`;
 }
 
 export function tradingViewChartUrl(symbol: string, market?: string): string {

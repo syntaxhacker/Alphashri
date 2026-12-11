@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VWAP MSS FVG — Yahoo NQ=F OOS check</title>
+<style>
+body{background:#000;color:#e8edf4;font:14px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:1100px}
+h1,h2{color:#fff} h2{margin-top:32px;border-bottom:1px solid #2c313b;padding-bottom:6px}
+table{border-collapse:collapse;width:100%} th,td{border:1px solid #2c313b;padding:6px 8px;text-align:left}
+th{background:#13161c} .num{text-align:right}
+.verdict{font-size:20px;font-weight:700;padding:12px;background:#13161c;border-left:4px solid #f0b429}
+.warn{background:#1f242d;border-left:4px solid #d29922;padding:12px}
+code{color:#8ab4f8}
+</style></head><body>
+<h1>Strict v2 filter — Yahoo NQ=F out-of-sample check</h1>
+<p class="warn"><strong>Cost source assumption.</strong> Yahoo NQ=F has no bid/ask quotes. spread_pts is a FROZEN CONSTANT: the median of RTH spread_pts from the original Dukascopy parquet on training sessions with date &lt; 2026-07-14. It is not a per-bar quoted spread, so the cost model is comparable only approximately with v1/v2. ticks = 1 per bar (unused by the strategy).
+Frozen spread used: <strong>1.1223217391305957 points</strong>, computed from
+<strong>Frozen median of RTH spread_pts from the original Dukascopy parquet, training sessions only (date &lt; 2026-07-14)</strong> only. This is NOT a per-bar quoted spread.</p>
+<p class="warn"><strong>Different instrument feed and different cost source: Yahoo NQ=F futures versus the Dukascopy US Tech 100 CFD used by v1/v2, with a frozen median cost instead of per-bar quoted spreads. A positive result here is WEAKER EVIDENCE than a same-feed replication and is not a confirmation of the original hypothesis.</strong></p>
+<p>The script itself fetches Yahoo NQ=F over the network; every test injects a fake downloader and never calls yfinance.download.</p>
+
+<h2>Data provenance — new source, new dates</h2>
+<p>Source: <code>Yahoo Finance via yfinance.download</code> <code>NQ=F</code>
+1m bars, target window 2026-10-23 →
+2026-11-27, fetched in 6 windows of at most
+7 calendar days (Yahoo serves only ~8 days per request).
+Obtained 19362 bars across 18 sessions:
+<code>2026-11-06</code> →
+<code>2026-11-27</code>.
+<strong>Requested window 2026-10-23 -&gt; 2026-11-27; obtained 18 sessions 2026-11-06 -&gt; 2026-11-27. Yahoo serves 1m bars only for the last ~30 days, so windows outside that availability range returned no data; their upstream notes are kept in the chunk log. No missing session was fabricated.</strong>
+Chunk outcomes: 4 ok / 2 empty /
+0 error. Column contract:
+<code>o, h, l, c, vol, ticks, spread_pts</code>, UTC index.</p>
+<table>
+<tr><th>Window start</th><th>Window end (exclusive)</th><th>Bars</th><th>Error</th></tr>
+<tr><td>2026-10-23</td><td>2026-10-30</td><td class=num>0</td><td>$NQ=F: 1m data not available for startTime=1792728000 and endTime=1793332800. The requested range must be within the last 30 days. 1 Failed download: [&#x27;NQ=F&#x27;]: 1m data not available for startTime=1792728000 and endTime=1793332800. The requested range must be within the last 30 days.</td></tr>
+<tr><td>2026-10-30</td><td>2026-11-06</td><td class=num>0</td><td>$NQ=F: 1m data not available for startTime=1793332800 and endTime=1793941200. The requested range must be within the last 30 days. 1 Failed download: [&#x27;NQ=F&#x27;]: 1m data not available for startTime=1793332800 and endTime=1793941200. The requested range must be within the last 30 days.</td></tr>
+<tr><td>2026-11-06</td><td>2026-11-13</td><td class=num>6841</td><td></td></tr>
+<tr><td>2026-11-13</td><td>2026-11-20</td><td class=num>6849</td><td></td></tr>
+<tr><td>2026-11-20</td><td>2026-11-27</td><td class=num>5462</td><td></td></tr>
+<tr><td>2026-11-27</td><td>2026-11-28</td><td class=num>210</td><td></td></tr>
+</table>
+<p class="warn"><strong>Session composition.</strong> 3 of 18 sessions are Sunday-evening Globex bars (2026-11-08, 2026-11-15, 2026-11-22) with no RTH trades; they are not independent RTH sessions and must not be counted as such.</p>
+<p>Source provenance archive:
+<code>reports/VWAP_MSS_FVG/oos_yf_source_manifest.json</code>, sha256 of the
+concatenated frame <code>03926c8bed350f5b1473ccdd8b76e900b5c9a1ac94ada3070e97a50c46a1241d</code>.
+Raw Yahoo responses are not archived. This manifest records each chunk&#x27;s request URL, row count and date range, plus a deterministic sha256 of the de-duplicated contract frame used by the report.</p>
+<p>Study parquet <code>experiments/data/duka_cache/usatechidxusd_1m.parquet</code> ends
+2026-09-15 03:59:00+00:00 (cutoff
+<code>2026-09-15</code>).
+passed — every new session is strictly after the study parquet (min &gt; parquet end and max &gt; 2026-09-15); no shared session dates</p>
+
+<h2>Frozen thresholds (read unchanged from <code>reports/VWAP_MSS_FVG/v2.json</code>)</h2>
+<table>
+<tr><th>Parameter</th><th>Frozen value</th></tr>
+<tr><td>cell</td><td><code>sl5_htf15_strict_edge_vwapon</code></td></tr>
+<tr><td>fvg_atr_min</td><td class=num>0.6009911963204518</td></tr>
+<tr><td>cost_risk_max</td><td class=num>0.10009547066807306</td></tr>
+<tr><td>side</td><td>short only (side == -1)</td></tr>
+<tr><td>VWAP condition</td><td>close &lt; VWAP at the fill bar (dist_atr &lt; 0)</td></tr>
+<tr><td>frozen before holdout</td><td>True</td></tr>
+</table>
+<p>v1 best-by-train cell, unchanged; no cell selection on OOS data. No threshold, predicate or verdict rule was
+changed on OOS data; outcomes were filtered by the frozen rule before inspection.</p>
+
+<h2>Unfiltered vs filtered on the new dates</h2>
+<table>
+<tr><th></th><th>n</th><th>wins</th><th>WR %</th><th>Wilson 95% WR</th>
+<th>mean R</th><th>boot 95% mean R</th><th>total R</th></tr>
+<tr><td>unfiltered</td><td class=num>9</td><td class=num>4</td>
+<td class=num>+44.44</td><td class=num>—</td>
+<td class=num>-0.1909</td><td class=num>—</td>
+<td class=num>-1.7181</td></tr>
+<tr><td><strong>filtered</strong></td><td class=num>2</td>
+<td class=num>2</td><td class=num>+100.00</td>
+<td class=num>[+0.342, +1.000]</td>
+<td class=num>+0.9652</td>
+<td class=num>[+0.9490, +0.9814] (degenerate)</td>
+<td class=num>+1.9304</td></tr>
+</table>
+<p class="warn"><strong>Bootstrap validity.</strong> With n=2 the bootstrap interval is degenerate (min/max of the two observed trades), not a confidence interval; no inference may be drawn.
+The bounds above are retained for transparency only.</p>
+<p>Removed by the frozen filter: <strong>7</strong> of
+9. Bootstrap: 5000 seeded resamples
+(seed 20261129); permutation: 10000 seeded
+draws, one-sided p = <strong>+0.079992</strong>.
+exact p = 3/36 = 0.08333 (filtered pair is not even the top-2 — 2026-11-06 R=+0.97674 outranks 2026-11-11 R=+0.94899 but fails the filter). The 10000-draw seeded MC p=0.079992 is consistent with the exact p. These p-values are descriptive only — with n=2 no inference may be drawn.</p>
+
+<h2>Pre-declared spread sensitivity (0.5x / 2x)</h2>
+<table>
+<tr><th>multiplier</th><th>spread_pts</th><th>n</th><th>WR %</th>
+<th>mean R</th><th>total R</th></tr>
+<tr><td class=num>0.5</td><td class=num>0.5611608695652979</td><td class=num>2</td><td class=num>+100.00</td><td class=num>+0.9826</td><td class=num>+1.9652</td></tr>
+<tr><td class=num>1.0</td><td class=num>1.1223217391305957</td><td class=num>2</td><td class=num>+100.00</td><td class=num>+0.9652</td><td class=num>+1.9304</td></tr>
+<tr><td class=num>2.0</td><td class=num>2.2446434782611915</td><td class=num>1</td><td class=num>+100.00</td><td class=num>+0.9629</td><td class=num>+0.9629</td></tr>
+</table>
+<p>These multipliers were declared before the test ran; they are a robustness
+check, not a threshold search. The reported result is the 1.0x row.</p>
+<p class="warn"><strong>Sensitivity support.</strong> At 2x the frozen spread only 1 trade survives the filter (vs 2 at 1x); the sensitivity rows have unequal support and no inference may be drawn from them.</p>
+
+<h2>Verdict (pre-registered rule, unchanged)</h2>
+<p>PROMISING only if holdout n &gt;= 30 AND bootstrap 95% mean-R CI lower &gt; 0 AND permutation p &lt; 0.05; otherwise NOT PROMISING; with n &lt; 30: INSUFFICIENT DATA — hypothesis not tested</p>
+<p class="verdict">INSUFFICIENT DATA — hypothesis not tested</p>
+<p>Holdout n=2 &lt; 30 pre-registered minimum. The hypothesis was not tested; no claim is made regardless of the observed mean R, CI or p-value.</p>
+</body></html>

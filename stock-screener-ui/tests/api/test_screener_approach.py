@@ -96,6 +96,38 @@ class TestClassifyApproach:
         assert classify_approach(False, None) == 'fresh'
 
 
+class TestApproachRank:
+    """approach_rank is the single source for the approaching-section order:
+    fresh first, unknown middle, retest last (former ScreenerContent logic)."""
+
+    def test_rank_mapping(self):
+        from trading.week52.math import approach_rank
+
+        assert approach_rank('fresh') == 0
+        assert approach_rank('retest') == 2
+        # 'touched' and anything unknown/missing sit between (old else branch).
+        assert approach_rank('touched') == 1
+        assert approach_rank(None) == 1
+        assert approach_rank('bogus') == 1
+
+
+def test_build_stock_data_defaults_approach_rank_to_1():
+    """Rows never classified (non-52W profiles) carry the old else-branch rank."""
+    from api.screener_api.screener_scan import _build_stock_data
+
+    stock = _build_stock_data(
+        symbol='X', tv_price=100.0, upstox_price=100.0, tv_52w_high=120.0,
+        to_52w_high=16.67, recent_return_5d=1.0, perf_w=1.0, sector='Tech',
+        touched_52w=False, days_ago=None, day_change=1.0, rsi=60.0, stoch_k=50.0,
+        wick_close_pct=50.0, volume_surge=1.0, atr_pct=1.0, adx=25.0,
+        interest_score=1.0, gap_pct=0.0, premarket_change=0.0, impact_score=1.0,
+        market_cap_b=1.0, volume_m=1.0, turnover_cr=1.0, reversal_signal='',
+        is_bullish=True, sentiment='bullish', score=50, broker_diff=0.0,
+    )
+    assert stock['approach_rank'] == 1
+    assert 'approach_type' not in stock
+
+
 class TestHasLiveData:
     def test_zero_row_is_thin(self):
         assert has_live_data({'rsi': 0.0, 'adx': 0.0, 'volume_m': 0.0}) is False
@@ -134,6 +166,78 @@ class TestTouchStatsFromDf:
         _, touch = _touch_stats_from_df(df, ref_high=100.0)
         assert touch == 1
 
+
+class TestCalendarDayTouchAge:
+    """Screener touch age is calendar days from the touch DATE to as_of.
+
+    Business-day frames put a weekend between Friday's bar and Monday's, so a
+    bar count (1) and a calendar count (3) differ: the published
+    ``days_ago`` / ``days_since_touch`` must be the calendar count, exactly
+    like ``trading.week52.math.calendar_days_between``.
+    """
+
+    def _bday_frame(self, highs, start="2026-11-23"):
+        idx = pd.bdate_range(start, periods=len(highs))
+        return pd.DataFrame(
+            {'high': highs, 'low': [h * 0.98 for h in highs], 'close': [h * 0.99 for h in highs]},
+            index=idx,
+        )
+
+    def test_touch_across_weekend_is_calendar_not_bars(self):
+        # Mon 23 .. Fri 27 (touch) .. Mon 30: 1 bar back, 3 calendar days back.
+        df = self._bday_frame([90, 90, 90, 90, 100, 90])
+        near, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert (near, touch) == (3, 3)
+
+    def test_naive_utc_stamps_use_ist_session_date(self):
+        # Daily bars stamp 18:30 UTC of the prior day; naive stamps are UTC
+        # candle indexes, so 2026-11-26 18:30 is the Fri 27 IST session.
+        idx = pd.DatetimeIndex([
+            pd.Timestamp("2026-11-24 18:30"),
+            pd.Timestamp("2026-11-26 18:30"),
+            pd.Timestamp("2026-11-29 18:30"),
+        ])
+        df = pd.DataFrame(
+            {'high': [90.0, 100.0, 90.0], 'low': [88.0, 98.0, 88.0], 'close': [89.0, 99.0, 89.0]},
+            index=idx,
+        )
+        near, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert (near, touch) == (3, 3)
+
+    def test_touch_stamp_time_of_day_does_not_floor_the_age(self):
+        # Session-close stamps (15:30 IST): date subtraction, not elapsed
+        # 24h periods, so Fri -> Mon is 3 even at Monday 00:00.
+        idx = pd.DatetimeIndex([
+            pd.Timestamp("2026-11-27 15:30", tz=config.IST),
+            pd.Timestamp("2026-11-30 15:30", tz=config.IST),
+        ])
+        df = pd.DataFrame(
+            {'high': [100.0, 90.0], 'low': [98.0, 88.0], 'close': [99.0, 89.0]},
+            index=idx,
+        )
+        _, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert touch == 3
+
+    def test_retest_window_stays_five_calendar_days(self):
+        # Window parity: 5 calendar days back is a retest, 6 is fresh, even
+        # though the 6-calendar-day touch is only 4 bars back from Monday.
+        for touch_pos, expected_touch, expected_bucket in ((2, 5, 'retest'), (1, 6, 'fresh')):
+            highs = [90] * 6
+            highs[touch_pos] = 100
+            df = self._bday_frame(highs)
+            _, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+            assert touch == expected_touch
+            assert classify_approach(False, touch) == expected_bucket
+
+    def test_no_usable_date_never_substitutes_bars(self):
+        df = pd.DataFrame(
+            {'high': [90.0, 100.0, 90.0], 'low': [88.0, 98.0, 88.0], 'close': [89.0, 99.0, 89.0]},
+            index=pd.RangeIndex(3),
+        )
+        near, touch = _touch_stats_from_df(df, ref_high=100.0, as_of="2026-11-30")
+        assert near is None
+        assert touch is None
+
 class TestIsLikelyEtf:
     def test_flags_etfs(self):
         for sym in ('LIQUIDBEES', 'NIFTYBEES', 'LIQUIDETF', 'EBBETF0430',
@@ -170,6 +274,7 @@ class TestFillTouchAndApproach:
         stock = self._stock('RETEST', 100.0, 98.0)
         _fill_days_ago_from_upstox([stock], api, True, 1.0)
         assert stock['approach_type'] == 'retest'
+        assert stock['approach_rank'] == 2
         assert stock['days_since_touch'] == 2
         # price refreshed from latest daily close (99 * 0.99)
         assert stock['upstox_price'] == round(99 * 0.99, 2)
@@ -181,7 +286,18 @@ class TestFillTouchAndApproach:
         stock = self._stock('FRESH', 100.0, 97.0)
         _fill_days_ago_from_upstox([stock], api, True, 1.0)
         assert stock['approach_type'] == 'fresh'
+        assert stock['approach_rank'] == 0
         assert stock['days_since_touch'] is None
+
+    def test_touched_rank_is_default(self):
+        from api.screener_api.screener_52w import _fill_days_ago_from_upstox
+
+        api = FakeAPI({'TOUCHED': _df([90] * 10)})
+        # ltp_fresh keeps the hand-set touched flag (no price sync overwrites it).
+        stock = self._stock('TOUCHED', 100.0, 99.6, touched_52w=True, ltp_fresh=True)
+        _fill_days_ago_from_upstox([stock], api, True, 1.0)
+        assert stock['approach_type'] == 'touched'
+        assert stock['approach_rank'] == 1
 
     def test_intraday_ltp_kept(self):
         from api.screener_api.screener_52w import _fill_days_ago_from_upstox
@@ -190,8 +306,10 @@ class TestFillTouchAndApproach:
         stock = self._stock('LTP', 100.0, 99.5, ltp_fresh=True)
         _fill_days_ago_from_upstox([stock], api, True, 1.0)
         assert stock['upstox_price'] == 99.5
-        # 99.5 is within eps of 100 -> touched today -> retest, LTP still kept
-        assert stock['approach_type'] == 'retest'
+        # 99.5 is within eps of 100 -> touched today (Days Ago=0) -> touched
+        # class, consistent with touched-by-recency bucketing; LTP still kept
+        assert stock['approach_type'] == 'touched'
+        assert stock['touched_52w'] is True
         assert stock['days_since_touch'] == 0
 
     def test_no_api_leaves_rows_untouched(self):
@@ -297,6 +415,10 @@ class TestScreenerReadCounts:
         assert touched['TODAY']['days_ago'] == 0
         assert touched['TODAY']['days_since_touch'] == 0
         assert touched['TODAY']['touched_52w'] is True
+        assert touched['TODAY']['approach_type'] == 'touched'
+        assert touched['TODAY']['approach_rank'] == 1
+        assert approaching['SIX']['approach_type'] == 'fresh'
+        assert approaching['SIX']['approach_rank'] == 0
         assert approaching['SIX']['days_ago'] == 6
         assert approaching['SIX']['days_since_touch'] == 6
         assert approaching['SIX']['touched_52w'] is False

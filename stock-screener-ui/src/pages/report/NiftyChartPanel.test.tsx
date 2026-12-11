@@ -40,6 +40,9 @@ vi.mock("@/components/chart/TradingViewChart", async () => {
           data-marklines={props.markLines?.length ?? 0}
           data-markline-labels={(props.markLines ?? []).map((l) => l.label.formatter).join("|")}
           data-emas={props.emaData?.length ?? 0}
+          data-ema-values={JSON.stringify(
+            (props.emaData ?? []).map((s) => (s as { data?: unknown })?.data ?? null),
+          )}
           data-fit-marklines={props.fitMarkLines ? "1" : "0"}
           data-touch-markers={props.touchMarkers?.length ?? 0}
           data-touch-details={(props.touchMarkers ?? [])
@@ -189,7 +192,8 @@ describe("NiftyChartPanel", () => {
     await user.click(screen.getByRole("button", { name: "S" }));
     expect(screen.getByTestId("nifty-chart-wrap")).toHaveStyle({ height: "180px" });
     expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-candles", "3");
-    expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-emas", "2");
+    // No backend `emas` payload on this fixture → no overlay lines.
+    expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-emas", "0");
   });
 
   test("fill mode caps the body; size changes notify the parent", async () => {
@@ -215,13 +219,14 @@ describe("NiftyChartPanel", () => {
     expect(onSizeChange).toHaveBeenLastCalledWith("xl");
   });
 
-  test("timeframe toggle resamples 1m → 5m client-side", async () => {
+  test("timeframe toggle never resamples client-side — the served grid is verbatim", async () => {
     const user = userEvent.setup();
     r(() => <NiftyChartPanel report={mockReport({ candles: candles3() })} mode="live" view="chart" />);
     expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-candles", "3");
-    // 09:15 + 09:16 fold into one 5m bucket, 09:20 starts the next → 2 bars
+    // Canonical 1m payload: selecting 5m must NOT fold bars locally (the
+    // backend owns resampling via `?tf=`); the 3 canonical bars stay.
     await user.click(screen.getByRole("button", { name: "5m" }));
-    expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-candles", "2");
+    expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-candles", "3");
     await user.click(screen.getByRole("button", { name: "1m" }));
     expect(screen.getByTestId("tradingview-chart")).toHaveAttribute("data-candles", "3");
   });
@@ -351,6 +356,83 @@ describe("NiftyChartPanel", () => {
     setFlipAt("2026-10-12T09:16:00");
     expect(screen.getByTestId("nifty-chart-wrap")).toBe(wrap);
     expect(screen.queryByTestId("nifty-level-legend")).not.toBeInTheDocument();
+  });
+});
+
+describe("NiftyChartPanel backend EMA passthrough", () => {
+  const chart = () => screen.getByTestId("tradingview-chart");
+
+  test("backend emas render verbatim, including values no local recompute would produce", () => {
+    r(() => (
+      <NiftyChartPanel
+        report={mockReport({
+          candles: candles3(),
+          emas: [
+            { period: 9, data: [null, 25_601.5, 25_602.25] },
+            { period: 20, data: [null, null, 25_500.75] },
+          ],
+        })}
+        mode="live"
+        view="chart"
+      />
+    ));
+    expect(chart()).toHaveAttribute("data-emas", "2");
+    const values = chart().getAttribute("data-ema-values") ?? "";
+    expect(values).toContain("25601.5");
+    expect(values).toContain("25602.25");
+    expect(values).toContain("25500.75");
+  });
+
+  test("length-mismatched backend emas are hidden, never recomputed to fit", () => {
+    r(() => (
+      <NiftyChartPanel
+        report={mockReport({
+          candles: candles3(),
+          emas: [{ period: 9, data: [null, 25_601.5] }],
+        })}
+        mode="live"
+        view="chart"
+      />
+    ));
+    expect(chart()).toHaveAttribute("data-emas", "0");
+  });
+
+  test("no backend emas payload → no overlay lines", () => {
+    r(() => <NiftyChartPanel report={mockReport({ candles: candles3() })} mode="live" view="chart" />);
+    expect(chart()).toHaveAttribute("data-emas", "0");
+  });
+
+  test("backend-served 5m grid (`timeframe` echo) displays verbatim — no tape synthesis, no double-resample", () => {
+    r(() => (
+      <NiftyChartPanel
+        report={mockReport({
+          timeframe: "5m",
+          intraday: [
+            { time: "2026-10-12T09:15:00", open: 25600, high: 25650, low: 25580, close: 25620 },
+            { time: "2026-10-12T09:20:00", open: 25620, high: 25680, low: 25600, close: 25680 },
+          ],
+          emas: [
+            { period: 9, data: [null, 25_640.5] },
+            { period: 20, data: [null, null] },
+          ],
+        })}
+        mode="live"
+        view="chart"
+        tape={
+          {
+            rows: [
+              { t: "2026-10-12T09:16:00", spot: 25_700 },
+              { t: "2026-10-12T09:18:00", spot: 25_710 },
+            ],
+          } as never
+        }
+      />
+    ));
+    // The tape would synthesize 1m bars on the canonical path; on the
+    // served grid the two backend bars stay exactly as served.
+    expect(chart()).toHaveAttribute("data-candles", "2");
+    expect(chart()).toHaveAttribute("data-emas", "2");
+    expect(chart().getAttribute("data-ema-values") ?? "").toContain("25640.5");
   });
 });
 

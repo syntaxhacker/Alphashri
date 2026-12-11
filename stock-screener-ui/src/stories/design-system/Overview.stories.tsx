@@ -166,7 +166,7 @@ export const Overview: Story = {
             <Title order={1} size="xl">Alphashri terminal</Title>
             <Text size="md" c="default" style={{ "max-width": "760px" }}>
               A Bloomberg-style desk UI: black canvas, amber chrome and tabular mono data. These stories show the
-              primitives and tokens the app imports, rendered with those same modules — not a separate showcase palette.
+              primitives and tokens the app imports, rendered with those same modules, not a separate showcase palette.
             </Text>
             <Flex gap="sm" align="center" wrap="wrap">
               <Code color="primary">src/ui/palette.ts</Code>
@@ -184,7 +184,7 @@ export const Overview: Story = {
             <Text size="sm" c="default" style={{ "max-width": "820px" }}>
               Give the desk one place to see how a token looks in context and which primitive to reach for. Every value
               on these pages is read from the source module at render time, so a retune shows up here without a docs edit.
-              Where two components disagree — for example Text and Title map <Code>info</Code> differently — the story says so.
+              Where two components disagree (for example, Text and Title map <Code>info</Code> differently), the story says so.
             </Text>
             <Text size="xs" c="dimmed">
               This is documentation of existing work. It makes no claim that every component in the app is covered or that an audit passed.
@@ -202,7 +202,7 @@ export const Overview: Story = {
               </List.Item>
               <List.Item icon={<Text size="xs" c="primary" span>02</Text>}>
                 <Text size="sm" span c="default" fw={500}>Semantic, not decorative.</Text>{" "}
-                Tokens carry meaning — direction, state, hierarchy — so changing a role changes every consumer with it.
+                Tokens carry meaning (direction, state, hierarchy), so changing a role changes every consumer with it.
               </List.Item>
               <List.Item icon={<Text size="xs" c="primary" span>03</Text>}>
                 <Text size="sm" span c="default" fw={500}>Local primitives first.</Text>{" "}
@@ -287,7 +287,7 @@ export const Overview: Story = {
             <Title order={2} size="lg">Component coverage index</Title>
             <Text size="xs" c="dimmed">
               An index of the story groups that exist today, with the primitives each one exercises. Absence from this
-              table means there is no story for it yet — not that the component is untested or unsupported.
+              table means there is no story for it yet, not that the component is untested or unsupported.
             </Text>
             {groups.map((g) => (
               <div>

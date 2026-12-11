@@ -3,7 +3,8 @@ Mutation tests for PaperTrader — verify tests catch logic bugs.
 
 Each mutation makes ONE deliberate change to the source file, runs the
 relevant test(s), and reports killed or survived. Original is restored
-after each mutation even on failure.
+in a finally block after each mutation, even on failure, exception, or
+test timeout.
 """
 
 import subprocess
@@ -28,7 +29,7 @@ def _run_test(test_name: str) -> subprocess.CompletedProcess:
 def _apply(target: Path, old: str, new: str) -> str:
     original = target.read_text()
     assert old in original, f"old string not found in {target.name}"
-    target.write_text(original.replace(old, new))
+    target.write_text(original.replace(old, new, 1))
     return original
 
 
@@ -83,8 +84,8 @@ MUTATIONS = [
     {
         "name": "Brokerage min->max swap (capped lower vs upper)",
         "file": TARGET,
-        "old": "        brokerage = min(self.min_brokerage, trade_value * self.brokerage_pct)  # Lower of ₹20 or 0.03%\n",
-        "new": "        brokerage = max(self.min_brokerage, trade_value * self.brokerage_pct)  # MUTATED: min->max\n",
+        "old": "        brokerage = float(min(self.min_brokerage, trade_value * self.brokerage_pct))\n",
+        "new": "        brokerage = float(max(self.min_brokerage, trade_value * self.brokerage_pct))  # MUTATED: min->max\n",
         "tests": [
             "TestCalculateCosts::test_brokerage_minimum",
             "TestCalculateCosts::test_brokerage_percentage",
@@ -126,15 +127,17 @@ def main():
 
     for m in MUTATIONS:
         original = _apply(m["file"], m["old"], m["new"])
-        all_killed = True
-        for test in m["tests"]:
-            proc = _run_test(test)
-            if proc.returncode != 0:
-                print(f"  ✅  killed by {test.split('::')[-1]}")
-            else:
-                print(f"  ❌  SURVIVED on {test.split('::')[-1]}")
-                all_killed = False
-        _restore(m["file"], original)
+        try:
+            all_killed = True
+            for test in m["tests"]:
+                proc = _run_test(test)
+                if proc.returncode != 0:
+                    print(f"  ✅  killed by {test.split('::')[-1]}")
+                else:
+                    print(f"  ❌  SURVIVED on {test.split('::')[-1]}")
+                    all_killed = False
+        finally:
+            _restore(m["file"], original)
 
         status = "KILLED" if all_killed else "SURVIVED"
         if all_killed:

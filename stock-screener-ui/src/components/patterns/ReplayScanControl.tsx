@@ -1,5 +1,6 @@
 import { Show, createSignal } from "solid-js";
 import { Alert, Box, Button, Switch, Text, TextInput, ToolbarRow } from "@/ui";
+import { usePatternsNarrow } from "./narrowLayout";
 
 export interface ReplayScanArgs {
   asOf: string | null;
@@ -14,6 +15,7 @@ export interface ReplayScanControlProps {
 }
 
 export function ReplayScanControl(props: ReplayScanControlProps) {
+  const narrow = usePatternsNarrow();
   const [enabled, setEnabled] = createSignal(false);
   const [asOf, setAsOf] = createSignal("");
   const [from, setFrom] = createSignal("");
@@ -49,9 +51,9 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
   return (
     <Box
       data-testid={`${testIdPrefix()}-control`}
-      className="flex flex-col gap-2"
+      className="flex min-w-0 flex-col gap-2"
     >
-      <ToolbarRow justify="space-between" gap={8}>
+      <ToolbarRow justify="space-between" gap={8} wrap={narrow()}>
         <Switch
           label="Replay scan"
           size="sm"
@@ -87,7 +89,7 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 value={asOf()}
                 onChange={(v) => setAsOf(String(v ?? ""))}
                 size="sm"
-                w={190}
+                w={narrow() ? "100%" : 190}
                 disabled={disabled()}
                 data-testid={`${testIdPrefix()}-asof`}
               />
@@ -106,7 +108,7 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 value={from()}
                 onChange={(v) => setFrom(String(v ?? ""))}
                 size="sm"
-                w={190}
+                w={narrow() ? "100%" : 190}
                 disabled={disabled()}
                 data-testid={`${testIdPrefix()}-from`}
               />

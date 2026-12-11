@@ -13,17 +13,14 @@ import { SurfacePanel } from "@/components/options-dock/analytics/SurfacePanel";
 import { TermPanel } from "@/components/options-dock/analytics/TermPanel";
 import type { AnalyticsTab } from "@/components/options-dock/analytics/types";
 import { solidStory } from "@/stories/solidStory";
+import { Specimen, WS_DTE, WS_EXPIRY, WS_NEXT_EXPIRY } from "../workspace/workspaceStoryFixtures";
 import {
-  analyticsFixture,
-  Specimen,
-  WS_DTE,
-  WS_EXPIRY,
-  WS_NEXT_EXPIRY,
-} from "../workspace/workspaceStoryFixtures";
-import {
+  DOCK_ATM_IV,
   DOCK_DTE_YEARS,
   DOCK_SPOT,
   DOCK_SYMBOL,
+  dockAnalyticsFixture,
+  dockAnalyticsFixtureLegacy,
   dockLegsForExpiry,
   dockRowsForExpiry,
   primeDockCaches,
@@ -39,8 +36,11 @@ const meta: Meta = {
         component:
           "The dock analytics band over the primed single-flight cache: frozen NIFTY analytics payload " +
           "(spot 24,150, expiries 2026-11-26 at 6d and 2026-12-24 at 34d, ATM IV 15, OI in contracts, " +
-          "IV in vol points). Mounting AnalyticsPanel or DockPillarsView is a cache hit, so no analytics " +
-          "or dashboard request is issued. The PAYOFF tab itself lives in the dock band (see Payoff).",
+          "IV in vol points). ProbPanel reads are backend-wins per expiry: each expiry carries its own " +
+          "probability block (flat/skew POP, expected P&L, sigma) and the selected expiry's block wins over " +
+          "both the top-level mirror and the local snapshot. Mounting is primed from the single-flight " +
+          "caches (plain leg-free analytics key; see the primeDockCaches note on the legs-aware key). The " +
+          "PAYOFF tab itself lives in the dock band (see Payoff).",
       },
     },
   },
@@ -58,7 +58,7 @@ function stripContext(expiry: string) {
     symbol: DOCK_SYMBOL,
     expiry: { date: expiry, dteDays: expiry === WS_EXPIRY ? WS_DTE : 34 },
     spot: DOCK_SPOT,
-    atmIv: 15,
+    atmIv: DOCK_ATM_IV,
     marketState: "closed",
     rows: dockRowsForExpiry(WS_EXPIRY),
   };
@@ -73,7 +73,7 @@ function DockAnalytics(props: { tab: AnalyticsContentTab }) {
       symbol={DOCK_SYMBOL}
       rows={dockRowsForExpiry(WS_EXPIRY)}
       spot={DOCK_SPOT}
-      atmIv={15}
+      atmIv={DOCK_ATM_IV}
       legs={dockLegsForExpiry(WS_EXPIRY)}
       selectedExpiry={expiry()}
       dteYears={DOCK_DTE_YEARS}
@@ -145,7 +145,8 @@ export const PanelProb: Story = {
       description: {
         story:
           "PROB for the bear put spread: flat-vol payoff canvas with the ±1σ band, the P&L scenario " +
-          "ladder, and flat/skew POP from the primed payload.",
+          "ladder, and flat/skew POP + expected P&L + sigma from the selected expiry's backend " +
+          "probability block in the primed payload (AnalyticsPanel forwards its selected expiry).",
       },
     },
   },
@@ -180,7 +181,7 @@ export const TabStripStandalone: Story = {
               }}
               symbol={DOCK_SYMBOL}
               context={stripContext(expiry() ?? WS_EXPIRY)}
-              data={analyticsFixture()}
+              data={dockAnalyticsFixture()}
               maxPain={24150}
               expiryOptions={EXPIRY_OPTIONS}
               selectedExpiry={expiry()}
@@ -215,10 +216,10 @@ export const SmilePanelDirect: Story = {
         <SmilePanel
           rows={dockRowsForExpiry(WS_EXPIRY)}
           spot={DOCK_SPOT}
-          atmIv={15}
+          atmIv={DOCK_ATM_IV}
           legs={dockLegsForExpiry(WS_EXPIRY)}
           bf25={0.8}
-          data={analyticsFixture()}
+          data={dockAnalyticsFixture()}
           expiryLabel="26 NOV · 6d"
         />
       </Specimen>
@@ -243,13 +244,15 @@ export const SmilePanelEmpty: Story = {
 };
 
 export const ProbPanelDirect: Story = {
-  name: "ProbPanel · direct",
+  name: "ProbPanel · direct (backend per-expiry POP)",
   parameters: {
     docs: {
       description: {
         story:
           "The same bear put spread with flat and skew-adjusted POP, expected P&L and the 1σ move from " +
-          "the payload, plus the five-rung scenario ladder.",
+          "the SELECTED expiry's backend probability block (`expiry={WS_EXPIRY}`: 58.0% / 55.0%, +₹420, " +
+          "σ 320) — backend-wins over the local snapshot and the top-level mirror — plus the five-rung " +
+          "scenario ladder.",
       },
     },
   },
@@ -259,9 +262,37 @@ export const ProbPanelDirect: Story = {
         <ProbPanel
           legs={dockLegsForExpiry(WS_EXPIRY)}
           spot={DOCK_SPOT}
-          iv={15}
+          iv={DOCK_ATM_IV}
           dteYears={DOCK_DTE_YEARS}
-          data={analyticsFixture()}
+          expiry={WS_EXPIRY}
+          data={dockAnalyticsFixture()}
+        />
+      </Specimen>
+    )),
+};
+
+export const ProbPanelLegacyFallback: Story = {
+  name: "ProbPanel · legacy fallback (leg-free analytics, null pops)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The ONE legacy-fallback specimen: a leg-free analytics payload whose per-expiry and top-level " +
+          "probability blocks all carry null flat/skew POP, expected P&L and sigma, so POP/E[P&L]/1σ fall " +
+          "back to the local flat-vol snapshot. Every other ProbPanel story here is backend-populated.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <Specimen width={640} height={460}>
+        <ProbPanel
+          legs={dockLegsForExpiry(WS_EXPIRY)}
+          spot={DOCK_SPOT}
+          iv={DOCK_ATM_IV}
+          dteYears={DOCK_DTE_YEARS}
+          expiry={WS_EXPIRY}
+          data={dockAnalyticsFixtureLegacy()}
         />
       </Specimen>
     )),
@@ -275,7 +306,14 @@ export const ProbPanelNoLegs: Story = {
   render: () =>
     solidStory(() => (
       <Specimen width={640} height={300}>
-        <ProbPanel legs={[]} spot={DOCK_SPOT} iv={15} dteYears={DOCK_DTE_YEARS} data={analyticsFixture()} />
+        <ProbPanel
+          legs={[]}
+          spot={DOCK_SPOT}
+          iv={DOCK_ATM_IV}
+          dteYears={DOCK_DTE_YEARS}
+          expiry={WS_EXPIRY}
+          data={dockAnalyticsFixture()}
+        />
       </Specimen>
     )),
 };
@@ -292,7 +330,7 @@ export const TermPanelDirect: Story = {
   render: () =>
     solidStory(() => (
       <Specimen width={640} height={420}>
-        <TermPanel data={analyticsFixture()} selectedExpiry={WS_EXPIRY} />
+        <TermPanel data={dockAnalyticsFixture()} selectedExpiry={WS_EXPIRY} />
       </Specimen>
     )),
 };
@@ -307,7 +345,7 @@ export const TermPanelSingleExpiry: Story = {
     },
   },
   render: () => {
-    const data = analyticsFixture();
+    const data = dockAnalyticsFixture();
     const single = { ...data, expiries: data.expiries.slice(0, 1) };
     return solidStory(() => (
       <Specimen width={640} height={360}>
@@ -331,7 +369,7 @@ export const SurfacePanelDirect: Story = {
   render: () =>
     solidStory(() => (
       <Specimen width={640} height={440}>
-        <SurfacePanel data={analyticsFixture()} selectedExpiry={WS_NEXT_EXPIRY} />
+        <SurfacePanel data={dockAnalyticsFixture()} selectedExpiry={WS_NEXT_EXPIRY} />
       </Specimen>
     )),
 };
@@ -346,7 +384,7 @@ export const SurfacePanelEmpty: Story = {
     },
   },
   render: () => {
-    const data = analyticsFixture();
+    const data = dockAnalyticsFixture();
     const empty = {
       ...data,
       expiries: data.expiries.map((expiry) => ({ ...expiry, points: [] })),

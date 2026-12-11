@@ -78,6 +78,8 @@ const mockStore = {
     sideTab,
     chartSize: () => "fill",
     heatMetric: () => "oi",
+    heatMode: () => "d5" as const,
+    setHeatMode: () => {},
     deskOpen: () => false,
     setDeskOpen: () => {},
     handleChartTf: () => {},
@@ -116,7 +118,7 @@ vi.mock("./NiftyChartPanel", () => ({
 vi.mock("./NiftyDeltaPositioning", () => ({ NiftyDeltaPositioning: () => null }));
 vi.mock("./NiftyGexProfile", () => ({ NiftyGexProfile: () => null }));
 vi.mock("./NiftyIvSkew", () => ({ NiftyIvSkew: () => null }));
-vi.mock("./NiftyOiHeatmap", () => ({ NiftyOiHeatmap: () => null }));
+vi.mock("./NiftyDoiHeatmap", () => ({ NiftyDoiHeatmap: () => <div data-testid="doi-heatmap" /> }));
 vi.mock("./reportCells", () => ({
   NiftyOiChain: (props: any) => <div data-testid="nifty-oi-panel" ref={props.wrapRef} />,
   getNiftyOiColumns: () => [],
@@ -156,11 +158,6 @@ function expectReachableDeskContent(panel: HTMLElement, content: HTMLElement, ma
   }
 }
 
-function pxOf(className: string, token: "h" | "min-h"): number | null {
-  const match = new RegExp(`(?:^|\\s)${token}-\\[(\\d+(?:\\.\\d+)?)px\\]`).exec(className);
-  return match ? Number(match[1]) : null;
-}
-
 afterEach(() => {
   cleanup();
   setSideTab("chain");
@@ -177,20 +174,12 @@ describe("Index Report layout bugs — measured contracts", () => {
     return screen.findByTestId("nifty-main-row");
   }
 
-  test("(a) the metric toggle row is at least as tall as its buttons (no header overlap)", async () => {
+  test("(a) the desk rail shows the ΔOI heatmap, not the legacy OI metric toggle", async () => {
     setSideTab("heatmap");
     await mountShell();
-    const row = await screen.findByTestId("nifty-heatmap-metric-toggle");
-    const oi = await screen.findByTestId("nifty-heatmap-metric-oi");
-
-    const rowH = pxOf(row.className, "h");
-    const buttonH = pxOf(oi.className, "h");
-    expect(rowH, "toggle row needs an explicit height").not.toBeNull();
-    expect(buttonH, "sm buttons are 30px").toBe(30);
-    // With items-center, a row shorter than the button pushes the button above
-    // the row's top edge — exactly the 6px overlap that was measured.
-    expect(rowH!, `row ${rowH}px must contain ${buttonH}px buttons`).toBeGreaterThanOrEqual(buttonH!);
-    expect(row.className).toContain("items-center");
+    expect(await screen.findByTestId("doi-heatmap")).toBeInTheDocument();
+    expect(screen.queryByTestId("nifty-heatmap-metric-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("nifty-heatmap-metric-oi")).not.toBeInTheDocument();
   });
 
   test("(b) the heatmap wrap cannot grow a scrollbar", async () => {

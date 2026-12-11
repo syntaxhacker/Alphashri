@@ -40,7 +40,7 @@ function makeChartData(): SymbolChartData {
     trade: {
       entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
       net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "TP" as const, hold_duration_minutes: 60,
-      or_high: 105, or_low: 95,
+      or_high: 105, or_low: 95, sl_price: 98, tp_price: 104,
     },
   });
   return {
@@ -91,24 +91,41 @@ describe("BacktestTradeCharts", () => {
     cleanup();
   });
 
-  test("derives SL/TP level lines from strategy params", () => {
+  test("renders SL/TP lines from backend sl_price/tp_price only (params ignored)", () => {
     render(() => <BacktestTradeCharts chartData={makeChartData()} params={{ sl_pct: 1.0, take_profit_pct: 2.0 }} strategyType="ORB" />,
       { wrapper: UIProvider },
     );
     const lines = screen.getByTestId("tv").getAttribute("data-marklines") ?? "";
-    expect(lines).toContain("SL 99.0");
-    expect(lines).toContain("TP 102.0");
+    expect(lines).toContain("SL 98.0");
+    expect(lines).toContain("TP 104.0");
     cleanup();
   });
 
-  test("uses 52w_high as SL for the 52W Chaser strategy", () => {
+  test("draws no SL/TP lines when backend fields are missing, even with strategy params", () => {
+    const data = makeChartData();
+    for (const m of data.trades) {
+      delete (m.trade as unknown as Record<string, unknown>).sl_price;
+      delete (m.trade as unknown as Record<string, unknown>).tp_price;
+    }
+    render(() => <BacktestTradeCharts chartData={data} params={{ sl_pct: 1.0, take_profit_pct: 2.0 }} strategyType="ORB" />,
+      { wrapper: UIProvider },
+    );
+    const lines = screen.getByTestId("tv").getAttribute("data-marklines") ?? "";
+    expect(lines).not.toContain("SL ");
+    expect(lines).not.toContain("TP ");
+    cleanup();
+  });
+
+  test("does not use 52w_high as SL for the 52W Chaser strategy", () => {
     const data = makeChartData();
     (data.trades[0].trade as unknown as Record<string, number>)["52w_high"] = 97.5;
     render(() => <BacktestTradeCharts chartData={data} params={{ stop_loss_pct: 5, take_profit_pct: 2.0 }} strategyType="52W_CHASER" />,
       { wrapper: UIProvider },
     );
     const lines = screen.getByTestId("tv").getAttribute("data-marklines") ?? "";
-    expect(lines).toContain("SL 97.5");
+    expect(lines).toContain("SL 98.0");
+    expect(lines).not.toContain("SL 97.5");
+    expect(lines).toContain("52W 97.5");
     cleanup();
   });
 

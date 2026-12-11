@@ -75,7 +75,7 @@ TEMPLATES = [
         'strategy_type': 'BLIND_52W',
         'description': 'Blind buy near 52W high with target exit at 52W high',
         'near_high_threshold_pct': 3.0,
-        'min_days_since_52w_high': 20,
+        'min_bars_since_52w_high': 20,
         'max_holding_days': 30,
     },
 ]
@@ -190,7 +190,7 @@ STRATEGIES = [
         'template_name': 'Blind 52W Template',
         'description': 'Buy near 52W high, exit at 52W high or EOD/max days',
         'near_high_threshold_pct': 3.0,
-        'min_days_since_52w_high': 20,
+        'min_bars_since_52w_high': 20,
         'max_holding_days': 30,
         'max_positions': 3,
     },

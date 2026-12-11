@@ -491,12 +491,12 @@ export function SimulatorPanel(props: SimulatorPanelProps) {
                           className={
                             active()
                               ? "justify-start px-2 py-[3px] gap-0 normal-case border-fin-primary bg-fin-primary/15 text-fin-primary hover:bg-fin-primary/20"
-                              : "justify-start px-2 py-[3px] gap-0 normal-case border-fin-border bg-transparent text-fin-text hover:bg-white/5"
+                              : "justify-start px-2 py-[3px] gap-0 normal-case border-fin-border bg-transparent text-fin-text hover:bg-fin-surface-alt"
                           }
                         >
                           <Box className="flex flex-col gap-0 min-w-0 w-full">
                             <Text size="sm" fw={700}>{template.name}</Text>
-                            <Text size="xs" className="text-fin-text-muted">{template.blurb}</Text>
+                            <Text size="xs" title={template.blurb} className="min-w-0 max-w-full truncate text-fin-text-muted">{template.blurb}</Text>
                           </Box>
                         </Button>
                       );
@@ -561,7 +561,7 @@ export function SimulatorPanel(props: SimulatorPanelProps) {
                 data-testid="simulator-save"
                 disabled={legs().length === 0}
                 onClick={save}
-                className="inline-flex h-8 items-center justify-center rounded-fin bg-fin-primary px-3 text-sm text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-[30px] items-center justify-center rounded-fin bg-fin-primary px-3 text-sm text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Save
               </button>

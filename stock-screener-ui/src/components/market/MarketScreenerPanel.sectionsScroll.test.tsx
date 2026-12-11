@@ -41,6 +41,38 @@ vi.mock("./useMarketSnapshotSolid", async (importOriginal) => {
   return {
     ...actual,
     useMarketSnapshotSolid: () => ({
+      snapshot: () => ({
+        asOf: null,
+        universe: "all_equity",
+        total: 0,
+        updateMode: "streaming",
+        rows: [],
+        totalBeforeFilter: 0,
+        sectors: [],
+        capTierCounts: {},
+        aggregates: {
+          breadth: {
+            total: 0,
+            loadedRows: 0,
+            etfsExcluded: 0,
+            advances: 0,
+            declines: 0,
+            unchanged: 0,
+            newHighs: 0,
+            newLows: 0,
+            avgChange: null,
+            medianChange: null,
+            upVolumeCount: 0,
+            downVolumeCount: 0,
+            coverages: {
+              change: { covered: 0, total: 0 },
+              high52: { covered: 0, total: 0 },
+              low52: { covered: 0, total: 0 },
+              volume: { covered: 0, total: 0 },
+            },
+          },
+        },
+      }),
       rows: () => [],
       total: () => 0,
       updateMode: () => "streaming",

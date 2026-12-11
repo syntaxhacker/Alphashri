@@ -223,6 +223,18 @@ describe("TradesTable", () => {
     expect(el).toBeInTheDocument();
   });
 
+  it("counts a zero-P&L trade as neither a win nor a loss in the badges", () => {
+    const trades: BotTrade[] = [
+      { ...mockTrade, id: "t-win", pnl: 500 },
+      { ...mockTrade, id: "t-loss", pnl: -250 },
+      { ...mockTrade, id: "t-flat", pnl: 0 },
+    ];
+    renderWithProviders(() => <TradesTable trades={trades} onRefresh={vi.fn()} />);
+    expect(screen.getByText("1 W")).toBeInTheDocument();
+    expect(screen.getByText("1 L")).toBeInTheDocument();
+    expect(screen.queryByText("2 W")).not.toBeInTheDocument();
+  });
+
   it("shows 'No trades yet' empty state", () => {
     const { container } = renderWithProviders(() => <TradesTable trades={[]} onRefresh={vi.fn()} />);
     const el = container.querySelector('[data-testid="bot-trades"]');

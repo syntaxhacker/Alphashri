@@ -53,10 +53,16 @@ class IndexQuote(BaseModel):
     change_pct: Optional[float] = None
 
 
+class NamedIndexQuote(IndexQuote):
+    id: str
+    label: str
+
+
 class MarketIndices(BaseModel):
     nifty: Optional[IndexQuote] = None
     sensex: Optional[IndexQuote] = None
     vix: Optional[float] = None
+    indices: list[NamedIndexQuote] = Field(default_factory=list)
 
 
 class SectorBreadth(BaseModel):
@@ -113,6 +119,7 @@ class CatalystToday(BaseModel):
     """``GET /api/catalysts/today`` payload."""
 
     as_of: str
+    market_id: str = "india"
     market: MarketIndices = Field(default_factory=MarketIndices)
     sector: SectorRead = Field(default_factory=SectorRead)
     available_sectors: list[SectorOption] = Field(default_factory=list)
@@ -137,6 +144,7 @@ __all__ = [
     "MARKET_SECTOR",
     "MOVE_CONFIRM_PCT",
     "MarketIndices",
+    "NamedIndexQuote",
     "SectorBreadth",
     "SectorOption",
     "SectorRead",

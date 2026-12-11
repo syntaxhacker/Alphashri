@@ -6,6 +6,7 @@ import { setMobileDrawerOpen } from "@/state/ui";
 import NewsPanel2 from "../news/NewsPanel";
 import { MarketStatus, MarketTicker } from "./MarketTicker";
 import { surgeAriaLabel, surgeBadgeText, surgeTooltip } from "../notifications/surgeAlertCount";
+import { MarketBreadthPill } from "../common/MarketBreadthPill";
 
 const CONTROL_SIZE = 22;
 const CONTROL_GAP = "4px";
@@ -17,8 +18,25 @@ export interface SidebarHeaderProps {
   mobile?: boolean;
   /** Unread surge alerts for today (NOT the all-time row count). */
   surgeTotal: number;
+  /**
+   * Unread global-notifier events. When supplied (even 0) the bell switches to
+   * the combined count with the generalised "Notifications, N unread" label
+   * and a 99+ badge cap; when omitted the legacy surge-only label/badge apply.
+   */
+  notifierUnread?: number;
+  /** Drawer open state, reflected as `aria-expanded` on the bell. */
+  notificationsOpen?: boolean;
   onToggleCollapse: () => void;
   onOpenNotifications: () => void;
+}
+
+function boundedUnread(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+function count99(unread: number): string {
+  const n = boundedUnread(unread);
+  return n > 99 ? "99+" : String(n);
 }
 
 /**
@@ -32,7 +50,29 @@ export function SidebarHeader(props: SidebarHeaderProps) {
   // suffix: both drawers stay mounted and duplicate test ids would break
   // strict-mode queries.
   const testId = (id: string) => (props.mobile ? `${id}-mobile` : id);
-  const badgeText = () => surgeBadgeText(props.surgeTotal);
+  const combinedMode = () => props.notifierUnread != null;
+  const effectiveUnread = () =>
+    boundedUnread(props.surgeTotal) + boundedUnread(props.notifierUnread ?? 0);
+  const badgeText = () =>
+    combinedMode()
+      ? effectiveUnread() > 0
+        ? count99(effectiveUnread())
+        : null
+      : surgeBadgeText(props.surgeTotal);
+  // Badge and spoken label both cap at 99+ (surgeAlertCount precedent,
+  // plan §3.1): the pill never deforms the icon and the label stays short.
+  const bellAriaLabel = () =>
+    combinedMode()
+      ? effectiveUnread() > 0
+        ? `Notifications, ${count99(effectiveUnread())} unread`
+        : "Notifications"
+      : surgeAriaLabel(props.surgeTotal);
+  const bellTooltip = () =>
+    combinedMode()
+      ? effectiveUnread() > 0
+        ? `${count99(effectiveUnread())} unread`
+        : "Notifications"
+      : surgeTooltip(props.surgeTotal);
   let headerEl: HTMLDivElement | undefined;
 
   // AppLayout owns the toggle as local state, but this header is the child it
@@ -54,23 +94,37 @@ export function SidebarHeader(props: SidebarHeaderProps) {
   });
 
   const bell = () => (
-    <Tooltip label={surgeTooltip(props.surgeTotal)}>
-      <ActionIcon
-        size={CONTROL_SIZE}
-        onClick={props.onOpenNotifications}
-        data-testid={testId("notif-bell")}
-        aria-label={surgeAriaLabel(props.surgeTotal)}
-        variant="subtle"
-      >
+    <Tooltip label={bellTooltip()}>
+      {/* Badge pill pinned to the control corner with spacing-token offsets
+          (-top-1/-right-1 = 4px xs step); aria-hidden because the button's
+          aria-label already speaks the count. */}
+      <span className="relative inline-flex">
+        <ActionIcon
+          size={CONTROL_SIZE}
+          onClick={props.onOpenNotifications}
+          data-testid={testId("notif-bell")}
+          aria-label={bellAriaLabel()}
+          aria-expanded={props.notificationsOpen}
+          variant="subtle"
+        >
+          <IconBell size={16} stroke={1.6} />
+        </ActionIcon>
         <Show when={badgeText()}>
           {(text) => (
-            <Badge color="error" variant="filled" size="xs" data-testid={testId("notif-badge")}>
-              {text()}
-            </Badge>
+            <span aria-hidden="true" className="absolute -top-1 -right-1 z-10">
+              <Badge
+                color="error"
+                variant="filled"
+                size="xs"
+                className="font-mono tabular-nums"
+                data-testid={testId("notif-badge")}
+              >
+                {text()}
+              </Badge>
+            </span>
           )}
         </Show>
-        <IconBell size={16} stroke={1.6} />
-      </ActionIcon>
+      </span>
     </Tooltip>
   );
 
@@ -110,25 +164,30 @@ export function SidebarHeader(props: SidebarHeaderProps) {
       }}
     >
       <Show when={collapsed()} fallback={(
-        <Box className="flex items-center justify-between min-w-0" style={{ gap: CONTROL_GAP, display: "flex", "align-items": "center", "justify-content": "space-between", "min-width": "0px" }}>
-          <Text
-            id={testId("app-logo")}
-            data-testid={testId("app-logo")}
-            fw={700}
-            style={{ "font-size": `${typeSize("body")}px`, "line-height": 1, "letter-spacing": "-0.02em", "white-space": "nowrap" }}
-          >
-            Alphashri
-          </Text>
-          <Stack direction="row" align="center" gap={CONTROL_GAP}>
-            <NewsPanel2 />
-            {bell()}
-            {collapse()}
-          </Stack>
-        </Box>
+        <>
+          <Box className="flex items-center justify-between min-w-0" style={{ gap: CONTROL_GAP, display: "flex", "align-items": "center", "justify-content": "space-between", "min-width": "0px" }}>
+            <Text
+              id={testId("app-logo")}
+              data-testid={testId("app-logo")}
+              fw={700}
+              style={{ "font-size": `${typeSize("body")}px`, "line-height": 1, "letter-spacing": "-0.02em", "white-space": "nowrap" }}
+            >
+              Alphashri
+            </Text>
+            <Stack direction="row" align="center" gap={CONTROL_GAP}>
+              <NewsPanel2 />
+              {bell()}
+              {collapse()}
+            </Stack>
+          </Box>
+          <MarketBreadthPill testId={testId("market-breadth-pill")} />
+        </>
       )}>
-        {/* Rail collapsed: keep only the control needed to expand it again. */}
-        <Stack direction="row" align="center" justify="center" gap={CONTROL_GAP}>
+        {/* Rail collapsed: expand toggle on top, bell under it — a global
+            notifier must stay reachable in collapsed mode (PLAN §4.1). */}
+        <Stack direction="column" align="center" justify="center" gap={CONTROL_GAP}>
           {collapse()}
+          {bell()}
         </Stack>
       </Show>
       <MarketStatus compact={collapsed()} />

@@ -51,6 +51,8 @@ export function LoadingOverlay(props: UILoadingOverlayProps) {
           ...known.style,
         }}
         {...rest}
+        role="status"
+        aria-live="polite"
         aria-busy="true"
       >
         <div

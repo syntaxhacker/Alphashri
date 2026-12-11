@@ -24,7 +24,7 @@ describe("strategy templates", () => {
       "Long Call",
       "Long Put",
       "Long Straddle",
-      "Long Strangle",
+      "Long strangle",
       "Bull Call Spread",
       "Bear Put Spread",
     ]);

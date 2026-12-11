@@ -557,6 +557,16 @@ async def _shutdown_cancel_and_wait(*tasks, timeout: float = _SHUTDOWN_CANCEL_TI
             )
 
 
+def _maybe_prebuild_connections() -> bool:
+    try:
+        import api.market_connections as _mc
+
+        return _mc._maybe_prebuild_connections()
+    except Exception as e:
+        print(f"⚠️ Market connections prebuild unavailable: {e}")
+        return False
+
+
 def _prebuild_route_dependants(app: FastAPI) -> int:
     """Build included-router dependants at boot rather than on the first request.
 
@@ -607,10 +617,10 @@ async def lifespan(app: FastAPI):
     _sensex_futures_task = None
     _options_recorder_task = None
     _tick_tape_task = None
-    _event_radar_task = None
     _orderflow_auto_task = None
     _fyers_refresh_task = None
     _resource_task = None
+    _notifier_task = None
     ci = _ci_mode()
     redis_connected = False
     try:
@@ -683,6 +693,13 @@ async def lifespan(app: FastAPI):
             if os.getenv("RELEASE_SYNC_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
                 _release_sync_task = _spawn_task("52W Release Sync", release_sync_watcher.release_sync_task, started="📦 52W release sync task started", failed="⚠️ 52W release sync failed: {e}")
 
+            if os.getenv("NOTIFIER_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
+                try:
+                    from api.notifier.service import notifier_task
+                    _notifier_task = _spawn_task("Global notifier", notifier_task, started="🔔 Global notifier task started", failed="⚠️ Global notifier task failed: {e}")
+                except Exception as e:
+                    print(f"⚠️ Global notifier task failed: {e}")
+
             _recovery_task = _spawn_task("Bot auto-recovery", bot_auto_recovery_task, started="🔄 Bot auto-recovery task started", failed="⚠️ Bot auto-recovery task failed: {e}")
 
             _db_backup_task = _spawn_task("DB backup", db_backup_task, started="💾 DB backup task started", failed="⚠️ DB backup task failed: {e}")
@@ -694,6 +711,8 @@ async def lifespan(app: FastAPI):
             from api.screener_api.dashboard import dashboard_prewarm_task
             _dashboard_task = _spawn_task("Screener dashboard prewarm", dashboard_prewarm_task, started="📊 Screener dashboard prewarm task started", failed="⚠️ Screener dashboard prewarm failed: {e}")
             _market_snapshot_task = _spawn_task("Market snapshot prewarm", market_snapshot_prewarm_task, started="📸 Market snapshot prewarm started", failed="⚠️ Market snapshot prewarm failed: {e}")
+            if _maybe_prebuild_connections():
+                print("🔗 Market connections prebuild scheduled")
 
             try:
                 _touch_task = asyncio.create_task(touch_recorder_task())
@@ -778,10 +797,6 @@ async def lifespan(app: FastAPI):
                 print(f"⚠️ Nifty OI stream failed: {e}")
                 _nifty_oi_task = None
 
-            # --- Event Radar ---
-            from api.event_radar.poller import event_radar_poller
-            _event_radar_task = _spawn_task("Event radar poller", event_radar_poller, started="📅 Event radar poller started (calendar + tripwire)")
-
             # --- Order flow auto-start (market hours) ---
             _orderflow_auto_task = _spawn_task(
                 "Order flow auto-start",
@@ -823,6 +838,8 @@ async def lifespan(app: FastAPI):
         prewarm.cancel()
     if _release_sync_task:
         _release_sync_task.cancel()
+    if _notifier_task:
+        _notifier_task.cancel()
     if news_poller:
         news_poller.cancel()
     if _prefetch_task:
@@ -839,10 +856,9 @@ async def lifespan(app: FastAPI):
         _dashboard_task.cancel()
     if _market_snapshot_task:
         _market_snapshot_task.cancel()
-    # Five tasks were started above but never cancelled. Cancel them and wait
+    # Four tasks were started above but never cancelled. Cancel them and wait
     # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
     await _shutdown_cancel_and_wait(
-        _event_radar_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
@@ -940,7 +956,6 @@ OPENAPI_TAGS = [
     {"name": "news-charts", "description": "News-linked chart annotations."},
     {"name": "value", "description": "Deep Value screener (India / USA / Global)."},
     {"name": "market", "description": "NSE market snapshot powering the one-page screener."},
-    {"name": "events", "description": "Event Radar: scheduled corporate catalysts and intraday tripwires."},
     {"name": "catalysts", "description": "Home Monitor: ranked scheduled and breaking market catalysts."},
     {"name": "sector", "description": "Sector rotation and sector-level analytics."},
     {"name": "rotation", "description": "Market rotation analytics."},
@@ -1209,7 +1224,7 @@ async def get_screeners(user: User = Depends(get_current_user)):
                 'section_descriptions': meta.get('section_descriptions', {}),
                 'score_formula': meta.get('score_formula', ''),
             }
-            if profile_id == '52w_high':
+            if profile_id in ('52w_high', '52w_low'):
                 entry['status'] = 'current'
             elif profile_id in ('near_52w_breakout', 'touched_52w_high'):
                 entry['status'] = 'legacy'
@@ -1334,6 +1349,7 @@ async def get_screener_data(
     min_score: float = Query(default=None),
     min_vol_surge: float = Query(default=None),
     max_52w_gap: float = Query(default=None),
+    max_52w_low_gap: float = Query(default=None),
     max_rsi: float = Query(default=None),
     min_stoch_k: float = Query(default=None),
     min_gap_pct: float = Query(default=None),
@@ -1343,6 +1359,16 @@ async def get_screener_data(
     min_interest_score: float = Query(default=None),
     min_impact: float = Query(default=None),
     min_cap_b: float = Query(default=None),
+    min_surge_pct: float = Query(default=None),
+    min_move_pct: float = Query(default=None),
+    max_pe: float = Query(default=None),
+    min_roe: float = Query(default=None),
+    rsi_range_min: float = Query(default=None),
+    rsi_range_max: float = Query(default=None),
+    wick_pct_range_min: float = Query(default=None),
+    wick_pct_range_max: float = Query(default=None),
+    score_range_min: float = Query(default=None),
+    score_range_max: float = Query(default=None),
 ):
     profile_filters = {}
     if trend is not None:
@@ -1359,6 +1385,8 @@ async def get_screener_data(
         profile_filters['min_vol_surge'] = min_vol_surge
     if max_52w_gap is not None:
         profile_filters['max_52w_gap'] = max_52w_gap
+    if max_52w_low_gap is not None:
+        profile_filters['max_52w_low_gap'] = max_52w_low_gap
     if max_rsi is not None:
         profile_filters['max_rsi'] = max_rsi
     if min_stoch_k is not None:
@@ -1377,6 +1405,29 @@ async def get_screener_data(
         profile_filters['min_impact'] = min_impact
     if min_cap_b is not None:
         profile_filters['min_cap_b'] = min_cap_b
+    if min_surge_pct is not None:
+        profile_filters['min_surge_pct'] = min_surge_pct
+    if min_move_pct is not None:
+        profile_filters['min_move_pct'] = min_move_pct
+    if max_pe is not None:
+        profile_filters['max_pe'] = max_pe
+    if min_roe is not None:
+        profile_filters['min_roe'] = min_roe
+    # Config UI splits range filters into <key>_min/<key>_max; map onto the
+    # scalar keys _passes_profile_filters reads (range wins over a scalar
+    # sent alongside it, matching the UI's single source for the pair).
+    if rsi_range_min is not None:
+        profile_filters['min_rsi'] = rsi_range_min
+    if rsi_range_max is not None:
+        profile_filters['max_rsi'] = rsi_range_max
+    if wick_pct_range_min is not None:
+        profile_filters['min_wick_pct'] = wick_pct_range_min
+    if wick_pct_range_max is not None:
+        profile_filters['max_wick_pct'] = wick_pct_range_max
+    if score_range_min is not None:
+        profile_filters['min_score'] = score_range_min
+    if score_range_max is not None:
+        profile_filters['max_score'] = score_range_max
 
     from cache.redis_client import (
         CacheWarming,
@@ -1523,6 +1574,8 @@ _include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded 
 _include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
 _include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
+_include_api("api.market_screen.stream", "router", "market snapshot stream", msg="✅ Market Snapshot Stream API loaded at /api/market/snapshot/stream")
+_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
 
@@ -1574,6 +1627,13 @@ try:
 except Exception as e:
     print(f"⚠️ Could not load admin API: {e}")
 
+try:
+    from api.notifier.router import router as notifier_router
+    app.include_router(notifier_router)
+    print("✅ Notifier API loaded at /api/notifications")
+except Exception as e:
+    print(f"⚠️ Could not load notifier API: {e}")
+
 _include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay")
 
 _include_api("api.user_configs", "router", "user-configs", msg="✅ User configs API loaded at /api/user-configs")
@@ -1613,9 +1673,6 @@ _include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty R
 _include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts")
 
 _include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks")
-
-# --- Event Radar ---
-_include_api("api.event_radar.router", "router", "event radar", msg="✅ Event radar API loaded at /api/events")
 
 # --- Home Monitor ---
 _include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts")

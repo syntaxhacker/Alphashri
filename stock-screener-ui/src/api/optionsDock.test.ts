@@ -10,6 +10,7 @@ import {
   REQUEST_TIMEOUT_MS,
   fetchChain,
   fetchUnderlying,
+  fetchUnderlyings,
   normalizeChain,
   normalizeUnderlying,
 } from "./optionsDock";
@@ -62,7 +63,10 @@ function rawChain() {
         pe: null,
       },
     ],
-    summary: { pcr: 9.99, max_pain: 24000, total_ce_oi: 13800000, total_pe_oi: 10200000 },
+    summary: {
+      pcr: 9.99, max_pain: 24000, total_ce_oi: 13800000, total_pe_oi: 10200000,
+      expected_move: { upper: 24276.9, lower: 23786.1, range: 245.4 },
+    },
   };
 }
 
@@ -247,6 +251,35 @@ describe("fetchUnderlying", () => {
   });
 });
 
+describe("fetchUnderlyings", () => {
+  it("GETs the list endpoint and returns entries in backend order, normalized", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse({
+        underlyings: [
+          { symbol: "nifty", name: "Nifty 50", instrument_key: "NSE_INDEX|Nifty 50", lot_size: 75, tick_size: 0.05 },
+          { symbol: "SENSEX", name: "SENSEX", instrument_key: "BSE_INDEX|SENSEX", lot_size: 20, tick_size: 0.05 },
+          { name: "no symbol row", instrument_key: "NSE_INDEX|Ghost", lot_size: 1, tick_size: 0.05 },
+          "not-an-object",
+        ],
+      }),
+    );
+
+    const entries = await fetchUnderlyings();
+
+    expect(mockedFetch.mock.calls[0][0]).toContain("/api/options/underlyings");
+    expect(entries).toEqual([
+      { symbol: "NIFTY", name: "Nifty 50", instrumentKey: "NSE_INDEX|Nifty 50", lotSize: 75, tickSize: 0.05 },
+      { symbol: "SENSEX", name: "SENSEX", instrumentKey: "BSE_INDEX|SENSEX", lotSize: 20, tickSize: 0.05 },
+    ]);
+  });
+
+  it("returns an empty list for a body without an underlyings array", async () => {
+    mockedFetch.mockResolvedValue(okResponse({ status: "ok" }));
+
+    await expect(fetchUnderlyings()).resolves.toEqual([]);
+  });
+});
+
 describe("normalizeUnderlying", () => {
   it("treats a missing expiry listing as non-F&O even when fno is true", () => {
     const info = normalizeUnderlying({ symbol: "abc", fno: true, expiries: [] });
@@ -365,9 +398,68 @@ describe("normalizeChain", () => {
     expect(atm.pe.ltp).toBe(82.9);
   });
 
-  it("computes ATM IV from the strike nearest spot", () => {
+  it("computes ATM IV from the strike nearest spot for a legacy payload with no summary.atm_iv", () => {
     const chain = normalizeChain(rawChain());
     expect(chain.atmIv).toBe(13.8);
+  });
+
+  it("uses backend summary.atm_iv verbatim (canonical CE+PE average) over the nearest leg", () => {
+    const body = rawChain();
+    (body.summary as Record<string, unknown>).atm_iv = 12.34;
+    expect(normalizeChain(body).atmIv).toBe(12.34);
+  });
+
+  it("keeps an explicit backend atm_iv null as null instead of recomputing from rows", () => {
+    const body = rawChain();
+    (body.summary as Record<string, unknown>).atm_iv = null;
+    expect(normalizeChain(body).atmIv).toBeNull();
+  });
+
+  it("rejects a canonical atm_iv outside (0, 100] as null", () => {
+    for (const atm_iv of [0, 150]) {
+      const body = rawChain();
+      (body.summary as Record<string, unknown>).atm_iv = atm_iv;
+      expect(normalizeChain(body).atmIv).toBeNull();
+    }
+  });
+
+  it("legacy fallback averages CE+PE at the nearest valid strike and skips iv > 100", () => {
+    const chain = normalizeChain({
+      spot: 100,
+      chain: [
+        { strike: 100, ce: { option_greeks: { iv: 150 } }, pe: { option_greeks: { iv: 10 } } },
+        { strike: 110, ce: { option_greeks: { iv: 14 } }, pe: { option_greeks: { iv: 16 } } },
+      ],
+    });
+    // Nearest strike has one usable print (PE 10; CE 150 is capped out).
+    expect(chain.atmIv).toBe(10);
+  });
+
+  it("nulls a leg's iv when backend iv_valid is false", () => {
+    const chain = normalizeChain({
+      spot: 100,
+      chain: [
+        {
+          strike: 100,
+          ce: { option_greeks: { iv: 117, iv_valid: false, delta: 0.5 } },
+          pe: { option_greeks: { iv: 14, iv_valid: true, delta: -0.5 } },
+        },
+      ],
+    });
+    expect(chain.rows[0].ce.iv).toBeNull();
+    expect(chain.rows[0].ce.ivValid).toBe(false);
+    expect(chain.rows[0].pe.iv).toBe(14);
+    expect(chain.rows[0].pe.ivValid).toBe(true);
+  });
+
+  it("carries the backend expected-move range through, null when absent", () => {
+    expect(normalizeChain(rawChain()).expectedMove).toEqual({
+      upper: 24276.9, lower: 23786.1, range: 245.4,
+    });
+    expect(normalizeChain({ expiry: "2026-03-26", spot: 100 }).expectedMove).toBeNull();
+    expect(
+      normalizeChain({ spot: 100, summary: { expected_move: { upper: 110, lower: null, range: 10 } } }).expectedMove,
+    ).toBeNull();
   });
 
   it("derives PCR from the rows, not the summary", () => {
@@ -381,6 +473,16 @@ describe("normalizeChain", () => {
       summary: null,
     });
     expect(chain.pcr).toBeNull();
+  });
+
+  it("never falls back to a legacy summary PCR 0 when CE OI is zero", () => {
+    for (const summary of [{ pcr: 0 }, { pcr: null }]) {
+      const chain = normalizeChain({
+        chain: [{ strike: 100, ce: { market_data: { oi: 0 } }, pe: { market_data: { oi: 500 } } }],
+        summary,
+      });
+      expect(chain.pcr).toBeNull();
+    }
   });
 
   it("survives a missing chain array", () => {

@@ -22,10 +22,10 @@ describe("near52wBreakout columns", () => {
       });
     });
 
-    it("shares the 52W gap tone thresholds", () => {
-      expect(cellOf(() => fmt("to_52w_high")(-2)).tone).toBe("success");
+    it("uses the shared neutral 52W gap format (no threshold tone)", () => {
+      expect(cellOf(() => fmt("to_52w_high")(-2)).tone).toBe("");
       expect(cellOf(() => fmt("to_52w_high")(2)).tone).toBe("");
-      expect(cellOf(() => fmt("to_52w_high")(2.01)).tone).toBe("error");
+      expect(cellOf(() => fmt("to_52w_high")(2.01)).tone).toBe("");
     });
 
     it.each([
@@ -64,8 +64,8 @@ describe("near52wBreakout columns", () => {
   });
 
   describe("recent_return_5d / perf_w", () => {
-    it("rocket >5", () => {
-      expect(cellText(() => fmt("recent_return_5d")(8))).toContain("🚀");
+    it("signed text >5", () => {
+      expect(cellText(() => fmt("recent_return_5d")(8))).toBe("+8.0%");
     });
     it("perf_w green/red", () => {
       expect(cellOf(() => fmt("perf_w")(2)).tone).toBe("success");

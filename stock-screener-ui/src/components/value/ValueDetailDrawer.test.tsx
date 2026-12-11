@@ -113,6 +113,47 @@ describe("ValueDetailDrawer dismissal (real @/ui)", () => {
   });
 });
 
+describe("ValueDetailDrawer flag explanations", () => {
+  test("renders the backend explanation for a real flag token verbatim", () => {
+    render(() => (
+      <UIProvider>
+        <ValueDetailDrawer
+          row={row({
+            flags: ["distorted-pe"],
+            flag_explanations: {
+              "distorted-pe":
+                "P/E looks distorted — P/E 4.0 with ROE 30.0% suggests a near-zero earnings base; treat the multiple with caution.",
+            },
+          })}
+          onClose={vi.fn()}
+        />
+      </UIProvider>
+    ));
+
+    expect(screen.getByText(/treat the multiple with caution/)).toBeInTheDocument();
+  });
+
+  test("falls back to a humanized token when the backend sends no explanation", () => {
+    render(() => (
+      <UIProvider>
+        <ValueDetailDrawer row={row({ flags: ["mystery_flag"] })} onClose={vi.fn()} />
+      </UIProvider>
+    ));
+
+    expect(screen.getByText(/mystery flag\./)).toBeInTheDocument();
+  });
+
+  test("falls back when flag_explanations is absent (old payload)", () => {
+    render(() => (
+      <UIProvider>
+        <ValueDetailDrawer row={row({ flags: ["distorted-pe"] })} onClose={vi.fn()} />
+      </UIProvider>
+    ));
+
+    expect(screen.getByText(/distorted pe\./)).toBeInTheDocument();
+  });
+});
+
 describe("ValueDetailDrawer subscore bars", () => {
   test("maps the 0–25 range to the full bar width and clamps malformed values", () => {
     render(() => (

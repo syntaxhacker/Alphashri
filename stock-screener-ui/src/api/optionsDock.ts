@@ -17,10 +17,9 @@ import {
   retryAfterMsOf,
   type ApiErrorKind,
 } from "./apiError";
-import { API_BASE } from "./config";
+import { API_ENDPOINTS } from "./config";
 import { finiteNumber } from "./wireParse";
 
-const OPTIONS_BASE = `${API_BASE}/api/options`;
 
 /** One retry at most, and only for a failure that can plausibly succeed again. */
 const RETRY_DELAY_MS = 250;
@@ -32,6 +31,15 @@ export interface DockExpiry {
   date: string;
   weekly: boolean;
   dteDays: number;
+  lotSize: number;
+  tickSize: number;
+}
+
+/** One row of `GET /options/underlyings` — the picker catalogue, in backend order. */
+export interface DockUnderlyingEntry {
+  symbol: string;
+  name: string;
+  instrumentKey: string;
   lotSize: number;
   tickSize: number;
 }
@@ -74,6 +82,8 @@ export interface ChainLeg {
   prevOi: number;
   volume: number;
   iv: number | null;
+  /** Backend validity flag (`option_greeks.iv_valid`); `false` already nulls `iv` in `leg()`. */
+  ivValid?: boolean;
   delta: number | null;
   gamma: number | null;
   theta: number | null;
@@ -130,8 +140,14 @@ export interface OptionDockChain {
   spot: number;
   /** Put/call OI ratio, `null` when CE OI is 0 (0/0 must never render 0.00). */
   pcr: number | null;
-  /** ATM implied vol in vol points, `null` when unavailable. */
+  /** Backend canonical ATM IV (`summary.atm_iv`, vol points, 0–100); `null` when unavailable. */
   atmIv: number | null;
+  /**
+   * Backend ±1σ expected move (`summary.expected_move`, points) computed by
+   * `api/options.calculate_expected_move`; `null` when spot/IV unavailable.
+   * Always set by `normalizeChain`; optional only for hand-built fixtures.
+   */
+  expectedMove?: { upper: number; lower: number; range: number } | null;
   spotChangePct: number | null;
   rows: ChainRow[];
   asOf: string | null;
@@ -150,6 +166,7 @@ interface RawMarketData {
 
 interface RawGreeks {
   iv?: unknown;
+  iv_valid?: boolean;
   delta?: unknown;
   gamma?: unknown;
   theta?: unknown;
@@ -159,6 +176,8 @@ interface RawGreeks {
 
 interface RawContract {
   instrument_key?: unknown;
+  /** Backend also publishes the flag at leg level; greeks-level wins when both arrive. */
+  iv_valid?: boolean;
   market_data?: RawMarketData | null;
   option_greeks?: RawGreeks | null;
 }
@@ -207,7 +226,15 @@ interface RawChainResponse {
   spot_change_pct?: unknown;
   chain?: unknown;
   levels?: unknown;
-  summary?: { pcr?: unknown } | null;
+  summary?: {
+    pcr?: unknown;
+    atm_iv?: unknown;
+    expected_move?: { upper?: unknown; lower?: unknown; range?: unknown } | null;
+  } | null;
+}
+
+interface RawUnderlyingsResponse {
+  underlyings?: unknown;
 }
 
 interface RawUnderlyingResponse {
@@ -229,12 +256,16 @@ function count(value: unknown): number {
 function leg(raw: RawContract | null | undefined): ChainLeg {
   const market = raw?.market_data ?? null;
   const greeks = raw?.option_greeks ?? null;
+  // Invalid IV is missing IV: backend flags absurd prints (e.g. >100) via
+  // `iv_valid`; keep the leg's iv null rather than charting/annualising it.
+  const ivValid = greeks?.iv_valid ?? raw?.iv_valid;
   return {
     ltp: finiteNumber(market?.ltp),
     oi: count(market?.oi),
     prevOi: count(market?.prev_oi),
     volume: count(market?.volume),
-    iv: finiteNumber(greeks?.iv),
+    iv: ivValid === false ? null : finiteNumber(greeks?.iv),
+    ivValid: ivValid === true || ivValid === false ? ivValid : undefined,
     delta: finiteNumber(greeks?.delta),
     gamma: finiteNumber(greeks?.gamma),
     theta: finiteNumber(greeks?.theta),
@@ -258,6 +289,26 @@ function normalizeExpiry(raw: unknown): DockExpiry | null {
     lotSize: count(row.lot_size),
     tickSize: finiteNumber(row.tick_size) ?? 0.05,
   };
+}
+
+export function normalizeUnderlyingsList(raw: unknown): DockUnderlyingEntry[] {
+  const rows = (raw as RawUnderlyingsResponse | null | undefined)?.underlyings;
+  if (!Array.isArray(rows)) return [];
+  const out: DockUnderlyingEntry[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as Record<string, unknown>;
+    const symbol = String(record.symbol ?? "").trim().toUpperCase();
+    if (!symbol) continue;
+    out.push({
+      symbol,
+      name: String(record.name ?? ""),
+      instrumentKey: String(record.instrument_key ?? ""),
+      lotSize: count(record.lot_size),
+      tickSize: finiteNumber(record.tick_size) ?? 0.05,
+    });
+  }
+  return out;
 }
 
 export function normalizeUnderlying(raw: RawUnderlyingResponse | null | undefined): UnderlyingInfo {
@@ -329,17 +380,25 @@ function normalizeLevels(raw: unknown): OptionChainLevels | null {
   };
 }
 
-/** ATM IV = the IV at the strike nearest spot; `null` when no strike quotes one. */
-function atmIvOf(rows: ChainRow[], spot: number): number | null {
+/**
+ * Legacy-only ATM IV fallback for payloads with no `summary` block at all:
+ * the nearest strike quoting an IV in (0, 100], averaging CE+PE there when
+ * both quote. Canonical frames carry `summary.atm_iv` (backend CE+PE average,
+ * capped at 100) and never reach this — a frontend nearest-leg recompute
+ * would silently disagree with the backend definition.
+ */
+function legacyNearestQuotedIv(rows: ChainRow[], spot: number): number | null {
   let best: number | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const row of rows) {
     const distance = Math.abs(row.strike - spot);
     if (distance >= bestDistance) continue;
-    const iv = row.ce.iv ?? row.pe.iv;
-    if (iv == null || !(iv > 0)) continue;
+    const quoted = [row.ce.iv, row.pe.iv].filter(
+      (iv): iv is number => iv != null && Number.isFinite(iv) && iv > 0 && iv <= 100,
+    );
+    if (quoted.length === 0) continue;
     bestDistance = distance;
-    best = iv;
+    best = quoted.reduce((sum, iv) => sum + iv, 0) / quoted.length;
   }
   return best;
 }
@@ -356,16 +415,38 @@ export function normalizeChain(raw: RawChainResponse | null | undefined): Option
   rows.sort((a, b) => a.strike - b.strike);
 
   const spot = finiteNumber(raw?.spot) ?? 0;
-  const summaryPcr = finiteNumber(raw?.summary?.pcr);
+  const rawMove = raw?.summary?.expected_move ?? null;
+  const moveUpper = finiteNumber(rawMove?.upper);
+  const moveLower = finiteNumber(rawMove?.lower);
+  const moveRange = finiteNumber(rawMove?.range);
+  const expectedMove =
+    moveUpper != null && moveLower != null && moveRange != null && moveRange > 0
+      ? { upper: moveUpper, lower: moveLower, range: moveRange }
+      : null;
   const ceOi = rows.reduce((sum, row) => sum + row.ce.oi, 0);
   const peOi = rows.reduce((sum, row) => sum + row.pe.oi, 0);
-  const pcr = ceOi > 0 ? peOi / ceOi : summaryPcr;
+  // CE OI 0 -> PCR is undefined, never the summary's legacy 0.00 fallback:
+  // backend sends `summary.pcr: null` for exactly this case.
+  const pcr = ceOi > 0 ? peOi / ceOi : null;
+  // Canonical ATM IV is the backend `summary.atm_iv` (CE+PE average at ATM,
+  // capped at 100). An explicit null stays null; only payloads that predate
+  // the field (no `atm_iv` key) fall back to the nearest quoted IV.
+  const summary = raw?.summary ?? null;
+  const hasSummaryAtmIv =
+    summary != null && typeof summary === "object" && "atm_iv" in summary;
+  const canonicalAtmIv = finiteNumber(summary?.atm_iv);
+  const atmIv = hasSummaryAtmIv
+    ? canonicalAtmIv != null && canonicalAtmIv > 0 && canonicalAtmIv <= 100
+      ? canonicalAtmIv
+      : null
+    : legacyNearestQuotedIv(rows, spot);
 
   return {
     expiry: String(raw?.expiry ?? ""),
     spot,
     pcr: pcr != null && Number.isFinite(pcr) ? pcr : null,
-    atmIv: atmIvOf(rows, spot),
+    atmIv,
+    expectedMove,
     spotChangePct: finiteNumber(raw?.spot_change_pct),
     rows,
     asOf: typeof raw?.timestamp === "string" ? raw.timestamp : null,
@@ -509,11 +590,20 @@ export async function fetchUnderlying(
   signal?: AbortSignal,
 ): Promise<UnderlyingInfo | null> {
   const body = await requestJson<RawUnderlyingResponse>(
-    `${OPTIONS_BASE}/underlying/${encodeURIComponent(symbol)}`,
+    `${API_ENDPOINTS.OPTIONS}/underlying/${encodeURIComponent(symbol)}`,
     signal,
     "Could not load the option listing",
   );
   return body ? normalizeUnderlying(body) : null;
+}
+
+export async function fetchUnderlyings(signal?: AbortSignal): Promise<DockUnderlyingEntry[]> {
+  const body = await requestJson<RawUnderlyingsResponse>(
+    `${API_ENDPOINTS.OPTIONS}/underlyings`,
+    signal,
+    "Could not load the underlyings list",
+  );
+  return body ? normalizeUnderlyingsList(body) : [];
 }
 
 export async function fetchChain(
@@ -525,7 +615,7 @@ export async function fetchChain(
   const refresh = options?.refresh ? "&refresh=1" : "";
   const query = `expiry=${encodeURIComponent(expiry)}${refresh}`;
   const body = await requestJson<RawChainResponse>(
-    `${OPTIONS_BASE}/chain/${encodeURIComponent(symbol)}?${query}`,
+    `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
     signal,
     "Could not load the option chain",
   );

@@ -11,6 +11,7 @@ from typing import List, Dict, Optional, Any, Tuple
 import asyncio
 import json
 import logging
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -46,6 +47,10 @@ class SectorItem(BaseModel):
     avg_rsi: float
     avg_adx: float
     top_movers: str
+    # Snapshot diff vs the previous build for the same market (see
+    # ``_apply_snapshot_delta``); null on the first poll after a restart.
+    avg_change_delta: Optional[float] = None
+    surging: bool = False
 
 class StockMover(BaseModel):
     symbol: str
@@ -116,15 +121,61 @@ SECTOR_CACHE_STALE_MAX_SECONDS = 300.0
 _sector_cache: Dict[Tuple[str, int], Tuple[float, "SectorResponse"]] = {}
 _sector_cache_locks: Dict[Tuple[str, int], asyncio.Lock] = {}
 
+# Snapshot-diff state for ``avg_change_delta``/``surging``. This is ephemeral
+# by design: a delta is only meaningful against the previous snapshot this
+# process served, so it is kept in memory (never persisted) and resets to
+# null on restart. Keyed by (market, classify, sector); classify is "sector"
+# for GET /api/sector, mirroring the groups endpoint's classify vocabulary.
+_SNAPSHOT_SURGE_THRESHOLD = 0.3
+_SNAPSHOT_PREV_MAX_KEYS = 2048
+_prev_snapshot_lock = threading.Lock()
+_prev_snapshot_values: Dict[Tuple[str, str, str], float] = {}
+
+
+def _apply_snapshot_delta(
+    sectors: List[SectorItem], market: str, classify: str = "sector"
+) -> None:
+    """Stamp each item with its avg_change delta vs the previous snapshot.
+
+    First sight of a (market, classify, sector) key keeps ``delta=None`` /
+    ``surging=False``; later builds diff against the last value seen and flag
+    ``|delta| >= 0.3``. Keys absent from the current snapshot are pruned for
+    their (market, classify), and the map is cleared wholesale past the cap,
+    so growth is bounded by the live sector count, not request history.
+    """
+    with _prev_snapshot_lock:
+        seen = set()
+        for item in sectors:
+            key = (market, classify, item.sector)
+            seen.add(key)
+            current = float(item.avg_change)
+            previous = _prev_snapshot_values.get(key)
+            if previous is None:
+                item.avg_change_delta = None
+                item.surging = False
+            else:
+                delta = round(current - previous, 2)
+                item.avg_change_delta = delta
+                item.surging = abs(delta) >= _SNAPSHOT_SURGE_THRESHOLD
+            _prev_snapshot_values[key] = current
+        for key in tuple(_prev_snapshot_values):
+            if key[0] == market and key[1] == classify and key not in seen:
+                del _prev_snapshot_values[key]
+        if len(_prev_snapshot_values) > _SNAPSHOT_PREV_MAX_KEYS:
+            _prev_snapshot_values.clear()
+
 
 def clear_sector_cache() -> None:
     """Drop cached responses/per-key locks and this module's shared frames.
 
     Only descriptors owned here are invalidated — the gateway cache is shared
     with rotation and the dashboard, so a sector test hook must not clear it.
+    Also resets snapshot-diff state, so the next build is a "first poll".
     """
     _sector_cache.clear()
     _sector_cache_locks.clear()
+    with _prev_snapshot_lock:
+        _prev_snapshot_values.clear()
     for descriptor in tuple(_sector_descriptors):
         invalidate(descriptor)
 
@@ -189,6 +240,8 @@ def _build_sector_response(df: pd.DataFrame, market: str) -> SectorResponse:
             avg_adx=row['avg_adx'],
             top_movers=row['top_movers']
         ))
+
+    _apply_snapshot_delta(sectors, market)
 
     return SectorResponse(
         sectors=sectors,

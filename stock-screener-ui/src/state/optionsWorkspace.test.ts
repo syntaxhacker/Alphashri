@@ -113,15 +113,59 @@ describe("createOptionsWorkspace", () => {
     expect(state.selection).toEqual({});
   });
 
-  it("propagates underlying and expiry changes to every leg", () => {
+  it("propagates expiry changes to every leg", () => {
     const store = newStore();
     store.addLeg(leg());
     store.addLeg(leg("sell"));
-    store.setUnderlying("banknifty");
     store.setExpiry("2026-11-26");
     const state = store.state();
+    expect(state.strategy.legs.every((item) => item.symbol === "NIFTY" && item.expiry === "2026-11-26")).toBe(true);
+  });
+
+  it("changing underlying clears legs and resets name/selection instead of retagging strikes", () => {
+    const store = newStore();
+    store.addLeg(leg());
+    store.addLeg(leg("sell", 24100));
+    const id = store.state().strategy.legs[0].id;
+    store.setSelection({ legId: id, strike: 24000 });
+
+    store.setUnderlying("banknifty");
+
+    const state = store.state();
+    const defaultName = createDefaultOptionsWorkspaceState().strategy.name;
     expect(state.strategy.underlying).toBe("BANKNIFTY");
-    expect(state.strategy.legs.every((item) => item.symbol === "BANKNIFTY" && item.expiry === "2026-11-26")).toBe(true);
+    expect(state.strategy.legs).toEqual([]);
+    expect(state.strategy.name).toBe(defaultName);
+    expect(state.strategy.presetId).toBe(defaultName);
+    expect(state.selection).toEqual({});
+  });
+
+  it("setting the same underlying preserves legs (no-op switch)", () => {
+    const store = newStore();
+    store.addLeg(leg());
+    const before = store.state().strategy.legs;
+
+    store.setUnderlying("nifty");
+
+    expect(store.state().strategy.underlying).toBe("NIFTY");
+    expect(store.state().strategy.legs).toEqual(before);
+  });
+
+  it("hydration applies encoded legs atomically, so switch-clearing never drops them", () => {
+    const encodedState = createDefaultOptionsWorkspaceState();
+    encodedState.strategy.underlying = "BANKNIFTY";
+    encodedState.strategy.name = "Encoded Strategy";
+    encodedState.strategy.legs = [{ ...leg("sell", 50000), id: "encoded-leg", symbol: "BANKNIFTY" }];
+    const store = newStore({ urlEncoded: encodeOptionsWorkspace(encodedState) });
+
+    expect(store.state().strategy.underlying).toBe("BANKNIFTY");
+    expect(store.state().strategy.name).toBe("Encoded Strategy");
+    expect(store.state().strategy.legs).toHaveLength(1);
+    expect(store.state().strategy.legs[0].symbol).toBe("BANKNIFTY");
+
+    // A same-symbol setUnderlying after hydration still keeps them.
+    store.setUnderlying("BANKNIFTY");
+    expect(store.state().strategy.legs).toHaveLength(1);
   });
 
   it("sets view, chart and what-if patch without dropping sibling fields", () => {

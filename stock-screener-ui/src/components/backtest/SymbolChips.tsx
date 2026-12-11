@@ -75,6 +75,7 @@ export function SymbolChips(props: {
               variant="subtle"
               color="secondary"
               onClick={() => props.onSymbolsChange([])}
+              aria-label="Clear all symbols"
               data-testid="clear-symbols-btn"
             >
               <IconX size={14} />

@@ -8,7 +8,13 @@ import {
   type MarketIntradayField,
 } from "../config/marketIntraday";
 import { MARKET_EXTRA_COLUMNS } from "../config/marketExtraColumns";
-import type { MarketRow, MarketSnapshot, MarketUniverse } from "../types/marketScreener";
+import type {
+  MarketAggregates,
+  MarketPctKey,
+  MarketRow,
+  MarketSnapshot,
+  MarketUniverse,
+} from "../types/marketScreener";
 import { ApiError, apiErrorFromResponse } from "./apiError";
 import { isRecord } from "../utils/isRecord";
 
@@ -124,6 +130,13 @@ export interface MarketSnapshotParams {
   symbols?: string[];
   /** Columnar wire layout. Omitted requests the plain JSON rows envelope. */
   format?: "columns";
+  /**
+   * Backend filter Query params (e.g. from `buildSnapshotFilterParams`).
+   * Entries with empty values are dropped; keys are sent verbatim.
+   */
+  filters?: Record<string, string>;
+  /** Free-text search (`q`); wins over a `q` entry in `filters` when set. */
+  q?: string;
 }
 
 export function buildMarketSnapshotUrl(params: MarketSnapshotParams = {}): string {
@@ -133,6 +146,13 @@ export function buildMarketSnapshotUrl(params: MarketSnapshotParams = {}): strin
   if (params.force) search.set("force", "true");
   if (params.symbols?.length) search.set("symbols", params.symbols.join(","));
   if (params.format === "columns") search.set("format", "columns");
+  if (params.filters) {
+    for (const [key, value] of Object.entries(params.filters)) {
+      if (value !== "") search.set(key, value);
+    }
+  }
+  const q = params.q?.trim();
+  if (q) search.set("q", q);
   return `${MARKET_API}/snapshot?${search.toString()}`;
 }
 
@@ -160,6 +180,15 @@ interface RawMarketRow {
   sma20?: unknown;
   sma50?: unknown;
   sma200?: unknown;
+  above_sma20?: unknown;
+  above_sma50?: unknown;
+  above_sma200?: unknown;
+  /** Backend may also spell these camelCase; accept both like the USD cap. */
+  aboveSma20?: unknown;
+  aboveSma50?: unknown;
+  aboveSma200?: unknown;
+  sma_count?: unknown;
+  smaCount?: unknown;
   perf_w?: unknown;
   perf_1m?: unknown;
   high_52w?: unknown;
@@ -189,11 +218,44 @@ interface RawMarketRow {
   to_52w_high_pct?: unknown;
   from_52w_low_pct?: unknown;
   range_vs_atr?: unknown;
+  /* Backend sector percentiles: flat pct_<metric> / pct_avail_<metric>. */
+  pct_pe?: unknown;
+  pct_ps?: unknown;
+  pct_pb?: unknown;
+  pct_roe?: unknown;
+  pct_de?: unknown;
+  pct_fcf_yield?: unknown;
+  pct_rev_yoy?: unknown;
+  pct_eps_yoy?: unknown;
+  pct_off_52w_high?: unknown;
+  pct_avail_pe?: unknown;
+  pct_avail_ps?: unknown;
+  pct_avail_pb?: unknown;
+  pct_avail_roe?: unknown;
+  pct_avail_de?: unknown;
+  pct_avail_fcf_yield?: unknown;
+  pct_avail_rev_yoy?: unknown;
+  pct_avail_eps_yoy?: unknown;
+  pct_avail_off_52w_high?: unknown;
   fno?: unknown;
   etf?: unknown;
 }
 
+/** Wire `pct_<metric>` → frontend rank key (backend dist-metric spellings). */
+const PCT_WIRE_FIELDS: readonly [MarketPctKey, string][] = [
+  ["pe", "pct_pe"],
+  ["ps", "pct_ps"],
+  ["pb", "pct_pb"],
+  ["roe", "pct_roe"],
+  ["de", "pct_de"],
+  ["fcfYield", "pct_fcf_yield"],
+  ["revYoy", "pct_rev_yoy"],
+  ["epsYoy", "pct_eps_yoy"],
+  ["off52wHigh", "pct_off_52w_high"],
+];
+
 interface RawMarketSnapshot {
+  version?: unknown;
   as_of?: unknown;
   universe?: unknown;
   total?: unknown;
@@ -202,6 +264,10 @@ interface RawMarketSnapshot {
   stale?: unknown;
   age_sec?: unknown;
   cached?: unknown;
+  total_before_filter?: unknown;
+  sectors?: unknown;
+  cap_tier_counts?: unknown;
+  aggregates?: unknown;
 }
 
 /** Most extra fields are snake_case on the wire; these are the exceptions. */
@@ -248,6 +314,13 @@ function toBool(value: unknown): boolean {
   return value === true || value === 1 || value === "true";
 }
 
+/** Tri-state version of {@link toBool}: null when the backend sent no verdict. */
+function toBoolOrNull(value: unknown): boolean | null {
+  if (value === true || value === 1 || value === "true") return true;
+  if (value === false || value === 0 || value === "false") return false;
+  return null;
+}
+
 /** Legacy/partial payloads are INR; only an explicit USD marker flips it. */
 function toCurrency(value: unknown): "INR" | "USD" {
   return typeof value === "string" && value.trim().toUpperCase() === "USD" ? "USD" : "INR";
@@ -269,6 +342,20 @@ export function mapMarketRow(raw: RawMarketRow | null | undefined): MarketRow {
       return value == null ? [] : [[spec.field, value]];
     }),
   ) as Record<string, number>;
+  // Backend-shipped sector percentiles. Null ranks are omitted (no value);
+  // avail keeps explicit false — that is the gate-skipped signal.
+  const pct = Object.fromEntries(
+    PCT_WIRE_FIELDS.flatMap(([key, rawKey]) => {
+      const value = finiteNumber(r[rawKey]);
+      return value == null ? [] : [[key, value]];
+    }),
+  ) as Partial<Record<MarketPctKey, number>>;
+  const pctAvail = Object.fromEntries(
+    PCT_WIRE_FIELDS.flatMap(([key, rawKey]) => {
+      const value = r[`pct_avail_${rawKey.slice("pct_".length)}`];
+      return value === true || value === false ? [[key, value]] : [];
+    }),
+  ) as Partial<Record<MarketPctKey, boolean>>;
   return {
     symbol: finiteText(r.symbol) ?? "",
     name: finiteText(r.name) ?? "",
@@ -291,6 +378,10 @@ export function mapMarketRow(raw: RawMarketRow | null | undefined): MarketRow {
     sma20: finiteNumber(r.sma20),
     sma50: finiteNumber(r.sma50),
     sma200: finiteNumber(r.sma200),
+    aboveSma20: toBoolOrNull(r.above_sma20) ?? toBoolOrNull(r.aboveSma20),
+    aboveSma50: toBoolOrNull(r.above_sma50) ?? toBoolOrNull(r.aboveSma50),
+    aboveSma200: toBoolOrNull(r.above_sma200) ?? toBoolOrNull(r.aboveSma200),
+    smaCount: finiteNumber(r.sma_count) ?? finiteNumber(r.smaCount),
     perfW: finiteNumber(r.perf_w),
     perf1m: finiteNumber(r.perf_1m),
     high52w: finiteNumber(r.high_52w),
@@ -324,13 +415,40 @@ export function mapMarketRow(raw: RawMarketRow | null | undefined): MarketRow {
     rangeVsAtr: finiteNumber(r.range_vs_atr),
     fno: toBool(r.fno),
     etf: toBool(r.etf),
+    ...(Object.keys(pct).length > 0 ? { pct } : {}),
+    ...(Object.keys(pctAvail).length > 0 ? { pctAvail } : {}),
   };
+}
+
+/** Facet sectors are plain names; non-string entries are dropped, never coerced. */
+function mapFacetSectors(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((s): s is string => typeof s === "string" && s.trim() !== "");
+}
+
+/** Cap-tier facet counts: finite numbers only, keyed by tier as sent. */
+function mapCapTierCounts(value: unknown): Record<string, number> {
+  if (!isRecord(value)) return {};
+  const counts: Record<string, number> = {};
+  for (const [tier, count] of Object.entries(value)) {
+    const n = finiteNumber(count);
+    if (n != null) counts[tier] = n;
+  }
+  return counts;
 }
 
 export function mapMarketSnapshot(raw: RawMarketSnapshot | null | undefined): MarketSnapshot {
   const r = raw ?? {};
   const rows = Array.isArray(r.rows) ? r.rows.map((row) => mapMarketRow(row as RawMarketRow)) : [];
-  return {
+  const version = finiteText(r.version);
+  /**
+   * `version` is carried on the mapped snapshot only when the wire sent one;
+   * the shared `MarketSnapshot` type has no such field (see
+   * `MarketSnapshotWithVersion` below).
+   */
+  const withVersion = (snap: MarketSnapshot): MarketSnapshot =>
+    version ? ({ ...snap, version } as MarketSnapshotWithVersion) : snap;
+  return withVersion({
     asOf: finiteText(r.as_of),
     universe: finiteText(r.universe) ?? DEFAULT_MARKET_UNIVERSE,
     total: finiteNumber(r.total) ?? rows.length,
@@ -339,6 +457,151 @@ export function mapMarketSnapshot(raw: RawMarketSnapshot | null | undefined): Ma
     stale: r.stale === true,
     ageSec: finiteNumber(r.age_sec),
     cached: r.cached === true,
+    totalBeforeFilter: finiteNumber(r.total_before_filter),
+    sectors: mapFacetSectors(r.sectors),
+    capTierCounts: mapCapTierCounts(r.cap_tier_counts),
+    // Passthrough for F11 lanes: kept only when the backend sent a record.
+    aggregates: isRecord(r.aggregates) ? r.aggregates : null,
+  });
+}
+
+/**
+ * A snapshot carrying the stream `version` (the shared `MarketSnapshot` type
+ * has no version field; the hub/hook track it separately and `snapshotVersion()`
+ * exposes it).
+ */
+export type MarketSnapshotWithVersion = MarketSnapshot & { version?: string | null };
+
+/** Facet block on a stream frame; camelCase and wire spellings both accepted. */
+export interface SnapshotFacets {
+  sectors?: string[];
+  capTierCounts?: Record<string, number>;
+  cap_tier_counts?: Record<string, number>;
+  totalBeforeFilter?: number | null;
+  total_before_filter?: number | null;
+}
+
+/** SSE `snapshot_delta` frame: incremental row changes against `base_version`. */
+export interface SnapshotDeltaFrame {
+  version: string;
+  sequence: number;
+  base_version: string;
+  as_of: string;
+  total: number;
+  upserts: MarketRow[];
+  deletes: string[];
+  aggregates: MarketAggregates | null;
+  facets?: SnapshotFacets | null;
+  universe?: string;
+}
+
+/** SSE `snapshot` (full) frame: a complete replacement frame. */
+export interface SnapshotFullFrame {
+  version: string;
+  sequence: number;
+  as_of: string;
+  total: number;
+  rows: MarketRow[];
+  aggregates: MarketAggregates | null;
+  facets?: SnapshotFacets | null;
+  universe?: string;
+}
+
+function frameFacets(facets: SnapshotFacets | null | undefined) {
+  if (!isRecord(facets)) return undefined;
+  const capCounts =
+    facets.capTierCounts !== undefined || facets.cap_tier_counts !== undefined
+      ? mapCapTierCounts(facets.capTierCounts ?? facets.cap_tier_counts)
+      : undefined;
+  const totalBeforeFilter =
+    facets.totalBeforeFilter !== undefined
+      ? finiteNumber(facets.totalBeforeFilter)
+      : facets.total_before_filter !== undefined
+        ? finiteNumber(facets.total_before_filter)
+        : undefined;
+  return {
+    sectors: facets.sectors !== undefined ? mapFacetSectors(facets.sectors) : undefined,
+    capTierCounts: capCounts,
+    totalBeforeFilter,
+  };
+}
+
+/**
+ * Pure delta merge: symbol-keyed upserts replace/append in place, deletes
+ * remove, and rows the delta does not touch keep their object identity (so
+ * downstream memos keyed on row identity stay valid). Aggregates, facets,
+ * `asOf`, `total` and `version` are taken from the delta when present.
+ */
+export function mergeSnapshotDelta(
+  prev: MarketSnapshot,
+  delta: SnapshotDeltaFrame,
+): MarketSnapshotWithVersion {
+  const deletes = new Set(
+    (Array.isArray(delta.deletes) ? delta.deletes : []).filter(
+      (s): s is string => typeof s === "string" && s !== "",
+    ),
+  );
+  const upsertBySymbol = new Map<string, MarketRow>();
+  const upsertOrder: string[] = [];
+  for (const row of Array.isArray(delta.upserts) ? delta.upserts : []) {
+    if (!row || typeof row.symbol !== "string" || row.symbol === "") continue;
+    if (!upsertBySymbol.has(row.symbol)) upsertOrder.push(row.symbol);
+    upsertBySymbol.set(row.symbol, row);
+  }
+  const rows: MarketRow[] = [];
+  const seen = new Set<string>();
+  for (const row of prev.rows ?? []) {
+    if (deletes.has(row.symbol)) continue;
+    rows.push(upsertBySymbol.get(row.symbol) ?? row);
+    seen.add(row.symbol);
+  }
+  for (const symbol of upsertOrder) {
+    if (seen.has(symbol) || deletes.has(symbol)) continue;
+    const row = upsertBySymbol.get(symbol);
+    if (row) rows.push(row);
+    seen.add(symbol);
+  }
+  const facets = frameFacets(delta.facets);
+  return {
+    ...prev,
+    rows,
+    total: finiteNumber(delta.total) ?? rows.length,
+    asOf: finiteText(delta.as_of) ?? prev.asOf ?? null,
+    aggregates: delta.aggregates !== undefined ? delta.aggregates : prev.aggregates,
+    sectors: facets?.sectors !== undefined ? facets.sectors : prev.sectors,
+    capTierCounts: facets?.capTierCounts ?? prev.capTierCounts,
+    totalBeforeFilter:
+      facets?.totalBeforeFilter !== undefined
+        ? facets.totalBeforeFilter
+        : prev.totalBeforeFilter,
+    version: typeof delta.version === "string" && delta.version !== "" ? delta.version : null,
+  };
+}
+
+/** Builds a snapshot from a full stream frame, falling back to `prev` for fields the frame omits. */
+export function snapshotFromFullFrame(
+  frame: SnapshotFullFrame,
+  universe?: string,
+  prev?: MarketSnapshot | null,
+): MarketSnapshotWithVersion {
+  const rows = Array.isArray(frame.rows) ? frame.rows : [];
+  const facets = frameFacets(frame.facets);
+  return {
+    asOf: finiteText(frame.as_of) ?? prev?.asOf ?? null,
+    universe: finiteText(frame.universe) ?? universe ?? prev?.universe ?? DEFAULT_MARKET_UNIVERSE,
+    total: finiteNumber(frame.total) ?? rows.length,
+    updateMode: prev?.updateMode ?? "streaming",
+    rows,
+    stale: false,
+    ageSec: prev?.ageSec ?? null,
+    cached: false,
+    totalBeforeFilter:
+      facets?.totalBeforeFilter !== undefined ? facets.totalBeforeFilter : prev?.totalBeforeFilter,
+    sectors: facets?.sectors !== undefined ? facets.sectors : prev?.sectors,
+    capTierCounts: facets?.capTierCounts ?? prev?.capTierCounts,
+    aggregates:
+      frame.aggregates !== undefined ? frame.aggregates : (prev?.aggregates ?? null),
+    version: typeof frame.version === "string" && frame.version !== "" ? frame.version : null,
   };
 }
 

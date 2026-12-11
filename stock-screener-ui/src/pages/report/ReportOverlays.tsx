@@ -14,7 +14,7 @@ import { NiftyGexProfile } from "./NiftyGexProfile";
 import { NiftyDeltaPositioning } from "./NiftyDeltaPositioning";
 import { NiftyChartPanel } from "./NiftyChartPanel";
 import { NiftyIvSkew } from "./NiftyIvSkew";
-import { NiftyOiHeatmap } from "./NiftyOiHeatmap";
+import { NiftyDoiHeatmap } from "./NiftyDoiHeatmap";
 import { NiftyFlowStrip } from "./NiftyFlowStrip";
 import { NiftyPressureLane } from "./NiftyPressureLane";
 import { IndexMoversModal } from "./IndexMoversModal";
@@ -30,7 +30,7 @@ const TF_OPTIONS = ["1m", "5m", "15m"] as const;
 // The V shortcut opens these real panels directly; no "coming soon" surface.
 const VISUAL_SHORTCUTS: { key: DeskOverlayKey; label: string; reads: string }[] = [
   { key: "chart", label: "Chart", reads: "Price and S/R levels" },
-  { key: "heat", label: "OI heatmap", reads: "CE/PE builds by strike" },
+  { key: "heat", label: "ΔOI heatmap", reads: "Net ΔOI by strike over time" },
   { key: "flowChart", label: "Flow + gamma", reads: "Cumulative OI and gamma" },
   { key: "pressure", label: "Volume pressure", reads: "Minutes ≥2× median" },
   { key: "gex", label: "GEX profile", reads: "Dealer gamma by strike" },
@@ -67,7 +67,7 @@ export function ReportOverlays() {
   const pressureRange = () => store.data.pressure();
   const flowSeries = createMemo(() => buildFlowSeries(store.data.tapeRows()));
   const heatRows = () =>
-    store.data.tapeRows() as unknown as ComponentProps<typeof NiftyOiHeatmap>["rows"];
+    store.data.tapeRows() as unknown as ComponentProps<typeof NiftyDoiHeatmap>["rows"];
 
   return (
     <>
@@ -255,16 +255,17 @@ export function ReportOverlays() {
       <PanelModal
         open={ui.heatExpand()}
         variant="drawer"
-        title="OI heatmap — expanded"
+        title="ΔOI heatmap — expanded"
         onClose={() => ui.setHeatExpand(false)}
       >
         <Box data-testid="nifty-heatmap-expanded-body" className="h-[78vh] flex min-h-0">
-          <NiftyOiHeatmap
+          <NiftyDoiHeatmap
             rows={heatRows()}
-            viewBoxHeight={380}
-            metric={ui.heatMetric()}
-            gex={store.data.report()?.gex}
-            spot={store.data.report()?.spot ?? null}
+            mode={ui.heatMode()}
+            onModeChange={ui.setHeatMode}
+            playheadT={store.replay.frameT()}
+            startTime={store.data.intradayStart()}
+            widthPts={(store.data.metrics()?.strikeStep ?? 50) * 20}
           />
         </Box>
       </PanelModal>

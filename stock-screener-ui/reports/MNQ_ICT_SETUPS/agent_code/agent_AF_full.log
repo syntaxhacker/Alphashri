@@ -1,0 +1,177 @@
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+
+############ BASELINE (generic 15m FVG continuation, no location filter) ############
+    in: n= 379 0.82/d win= 50.9% avgR= 0.4439 PF= 1.85 Rm=  7.68 t= 5.79
+   oos: n= 614 0.96/d win= 49.0% avgR= 0.3703 PF= 1.67 Rm=  7.44 t= 6.14
+
+############ ATTRIBUTION: location overlay applied CAUSALLY at signal time ############
+                   variant | IS                                                   | OOS                                                 
+                  swing:pd | n=  57 0.12/d win= 54.4% avgR= 0.5009 PF= 2.02 Rm=  1.30 t= 2.54 | n= 109 0.17/d win= 56.9% avgR= 0.6126 PF= 2.32 Rm=  2.18 t= 4.30 BOTH+
+                 swing:ote | n=  20 0.04/d win= 45.0% avgR= 0.2711 PF= 1.46 Rm=  0.25 t= 0.79 | n=  39 0.06/d win= 48.7% avgR= 0.3917 PF= 1.73 Rm=  0.50 t= 1.63 BOTH+
+                swing:both | n=  20 0.04/d win= 45.0% avgR= 0.2711 PF= 1.46 Rm=  0.25 t= 0.79 | n=  39 0.06/d win= 48.7% avgR= 0.3917 PF= 1.73 Rm=  0.50 t= 1.63 BOTH+
+                session:pd | n=  55 0.12/d win= 52.7% avgR= 0.5247 PF= 2.06 Rm=  1.32 t= 2.59 | n= 130 0.20/d win= 56.2% avgR= 0.5564 PF= 2.19 Rm=  2.37 t= 4.32 BOTH+
+               session:ote | n=  17 0.04/d win= 41.2% avgR= 0.1721 PF= 1.28 Rm=  0.13 t= 0.47 | n=  40 0.06/d win= 62.5% avgR= 0.7138 PF= 2.79 Rm=  0.93 t= 3.12 BOTH+
+              session:both | n=  17 0.04/d win= 41.2% avgR= 0.1721 PF= 1.28 Rm=  0.13 t= 0.47 | n=  40 0.06/d win= 62.5% avgR= 0.7138 PF= 2.79 Rm=  0.93 t= 3.12 BOTH+
+              prior_day:pd | n= 126 0.27/d win= 47.6% avgR= 0.3349 PF= 1.59 Rm=  1.93 t= 2.50 | n= 185 0.29/d win= 48.1% avgR= 0.3281 PF= 1.59 Rm=  1.99 t= 3.01 BOTH+
+             prior_day:ote | n=  39 0.09/d win= 48.7% avgR= 0.3581 PF= 1.64 Rm=  0.64 t= 1.48 | n=  63 0.10/d win= 36.5% avgR=-0.0176 PF= 0.97 Rm= -0.04 t=-0.10      
+            prior_day:both | n=  39 0.09/d win= 48.7% avgR= 0.3581 PF= 1.64 Rm=  0.64 t= 1.48 | n=  63 0.10/d win= 36.5% avgR=-0.0176 PF= 0.97 Rm= -0.04 t=-0.10      
+                  htf4h:pd | n= 120 0.26/d win= 42.5% avgR= 0.1831 PF= 1.30 Rm=  1.00 t= 1.36 | n= 183 0.28/d win= 49.2% avgR= 0.3527 PF= 1.64 Rm=  2.11 t= 3.21 BOTH+
+                 htf4h:ote | n=  36 0.08/d win= 36.1% avgR=-0.0178 PF= 0.97 Rm= -0.03 t=-0.07 | n=  62 0.10/d win= 40.3% avgR= 0.1001 PF= 1.15 Rm=  0.20 t= 0.54      
+                htf4h:both | n=  36 0.08/d win= 36.1% avgR=-0.0178 PF= 0.97 Rm= -0.03 t=-0.07 | n=  62 0.10/d win= 40.3% avgR= 0.1001 PF= 1.15 Rm=  0.20 t= 0.54      
+           swing:ote_50_79 | n=  52 0.11/d win= 53.8% avgR= 0.4772 PF= 1.96 Rm=  1.13 t= 2.31 | n=  92 0.14/d win= 57.6% avgR= 0.6507 PF= 2.43 Rm=  1.96 t= 4.20 BOTH+
+      swing:ote_62_100deep | n=   9 0.02/d win= 66.7% avgR= 0.9204 PF= 3.50 Rm=  0.38 t= 1.82 | n=  25 0.04/d win= 44.0% avgR= 0.2360 PF= 1.39 Rm=  0.19 t= 0.77 BOTH+
+           swing:both_deep | n=   9 0.02/d win= 66.7% avgR= 0.9204 PF= 3.50 Rm=  0.38 t= 1.82 | n=  25 0.04/d win= 44.0% avgR= 0.2360 PF= 1.39 Rm=  0.19 t= 0.77 BOTH+
+             session:pd_60 | n=  24 0.05/d win= 41.7% avgR= 0.1842 PF= 1.30 Rm=  0.20 t= 0.60 | n=  51 0.08/d win= 58.8% avgR= 0.5921 PF= 2.34 Rm=  0.99 t= 2.90 BOTH+
+               swing:pd_60 | n=  29 0.06/d win= 51.7% avgR= 0.4798 PF= 1.93 Rm=  0.64 t= 1.69 | n=  65 0.10/d win= 50.8% avgR= 0.4222 PF= 1.80 Rm=  0.90 t= 2.28 BOTH+
+         session:ote_50_79 | n=  54 0.12/d win= 53.7% avgR= 0.5556 PF= 2.15 Rm=  1.37 t= 2.72 | n= 129 0.20/d win= 55.8% avgR= 0.5566 PF= 2.18 Rm=  2.35 t= 4.29 BOTH+
+           prior_day:pd_60 | n= 111 0.24/d win= 48.6% avgR= 0.3607 PF= 1.65 Rm=  1.83 t= 2.53 | n= 157 0.24/d win= 49.7% avgR= 0.3658 PF= 1.67 Rm=  1.88 t= 3.09 BOTH+
+            prior_day:both | n=  39 0.09/d win= 48.7% avgR= 0.3581 PF= 1.64 Rm=  0.64 t= 1.48 | n=  63 0.10/d win= 36.5% avgR=-0.0176 PF= 0.97 Rm= -0.04 t=-0.10      
+                htf4h:both | n=  36 0.08/d win= 36.1% avgR=-0.0178 PF= 0.97 Rm= -0.03 t=-0.07 | n=  62 0.10/d win= 40.3% avgR= 0.1001 PF= 1.15 Rm=  0.20 t= 0.54      
+
+############ CAUSAL vs POST-HOC overstatement (swing premium/discount) ############
+      swing:pd [in] post-hoc n=  50 avgR= 0.6011  | causal n=  57 avgR= 0.5009  | base n= 379 avgR= 0.4439
+      swing:pd [oos] post-hoc n=  93 avgR= 0.6474  | causal n= 109 avgR= 0.6126  | base n= 614 avgR= 0.3703
+     swing:ote [in] post-hoc n=  18 avgR= 0.4247  | causal n=  20 avgR= 0.2711  | base n= 379 avgR= 0.4439
+     swing:ote [oos] post-hoc n=  31 avgR= 0.6784  | causal n=  39 avgR= 0.3917  | base n= 614 avgR= 0.3703
+    swing:both [in] post-hoc n=  18 avgR= 0.4247  | causal n=  20 avgR= 0.2711  | base n= 379 avgR= 0.4439
+    swing:both [oos] post-hoc n=  31 avgR= 0.6784  | causal n=  39 avgR= 0.3917  | base n= 614 avgR= 0.3703
+
+############ CAUSAL DELTA avgR vs baseline ############
+                   variant |      dIS     dOOS |  IS n OOS n |  freq IS freq OOS
+                  swing:pd |  +0.0570  +0.2423 |    57   109 |    0.15x    0.18x  <== ADDITIVE
+                 swing:ote |  -0.1728  +0.0214 |    20    39 |    0.05x    0.06x
+                swing:both |  -0.1728  +0.0214 |    20    39 |    0.05x    0.06x
+                session:pd |  +0.0808  +0.1861 |    55   130 |    0.15x    0.21x  <== ADDITIVE
+               session:ote |  -0.2718  +0.3435 |    17    40 |    0.04x    0.07x
+              session:both |  -0.2718  +0.3435 |    17    40 |    0.04x    0.07x
+              prior_day:pd |  -0.1090  -0.0422 |   126   185 |    0.33x    0.30x  (freq-only)
+             prior_day:ote |  -0.0858  -0.3879 |    39    63 |    0.10x    0.10x  (freq-only)
+            prior_day:both |  -0.0858  -0.3879 |    39    63 |    0.10x    0.10x  (freq-only)
+                  htf4h:pd |  -0.2608  -0.0176 |   120   183 |    0.32x    0.30x  (freq-only)
+                 htf4h:ote |  -0.4617  -0.2702 |    36    62 |    0.09x    0.10x  (freq-only)
+                htf4h:both |  -0.4617  -0.2702 |    36    62 |    0.09x    0.10x  (freq-only)
+           swing:ote_50_79 |  +0.0333  +0.2804 |    52    92 |    0.14x    0.15x  <== ADDITIVE
+      swing:ote_62_100deep |  +0.4765  -0.1343 |     9    25 |    0.02x    0.04x
+           swing:both_deep |  +0.4765  -0.1343 |     9    25 |    0.02x    0.04x
+             session:pd_60 |  -0.2597  +0.2218 |    24    51 |    0.06x    0.08x
+               swing:pd_60 |  +0.0359  +0.0519 |    29    65 |    0.08x    0.11x  <== ADDITIVE
+         session:ote_50_79 |  +0.1117  +0.1863 |    54   129 |    0.14x    0.21x  <== ADDITIVE
+           prior_day:pd_60 |  -0.0832  -0.0045 |   111   157 |    0.29x    0.26x  (freq-only)
+            prior_day:both |  -0.0858  -0.3879 |    39    63 |    0.10x    0.10x  (freq-only)
+                htf4h:both |  -0.4617  -0.2702 |    36    62 |    0.09x    0.10x  (freq-only)
+
+==== CHOSEN LOCATION VARIANT: session:ote_50_79 ====
+
+ ---- robustness: BASELINE (no location filter) ----
+  [in] n= 379 0.82/d win= 50.9% avgR= 0.4439 PF= 1.85 Rm=  7.68 t= 5.79
+     H1 n= 187 0.81/d win= 46.5% avgR= 0.3050 PF= 1.54 Rm=  5.21 t= 0.00 | H2 n= 192 0.83/d win= 55.2% avgR= 0.5791 PF= 2.22 Rm= 10.15 t= 0.00
+     years 2025:+0.367(n206) 2026:+0.536(n173)
+     cost .5/1/2 avgR = 0.4767/0.4439/0.3783
+     prop 0.25%: pass=92.4% dd_fail=0.0% med_days=59
+     prop 0.5%: pass=87.8% dd_fail=8.3% med_days=27
+     prop 0.75%: pass=80.4% dd_fail=16.3% med_days=16
+  [oos] n= 614 0.96/d win= 49.0% avgR= 0.3703 PF= 1.67 Rm=  7.44 t= 6.14
+     H1 n= 306 0.95/d win= 49.7% avgR= 0.4035 PF= 1.75 Rm=  8.08 t= 0.00 | H2 n= 308 0.96/d win= 48.4% avgR= 0.3374 PF= 1.60 Rm=  6.80 t= 0.00
+     years 2022:+0.449(n256) 2023:+0.236(n221) 2024:+0.441(n137)
+     cost .5/1/2 avgR = 0.4147/0.3703/0.2816
+     prop 0.25%: pass=92.4% dd_fail=0.0% med_days=54
+     prop 0.5%: pass=83.8% dd_fail=13.1% med_days=24
+     prop 0.75%: pass=76.2% dd_fail=21.8% med_days=15
+
+ ---- robustness: CHOSEN session:ote_50_79 ----
+  [in] n=  54 0.12/d win= 53.7% avgR= 0.5556 PF= 2.15 Rm=  1.37 t= 2.72
+     H1 n=  25 0.11/d win= 52.0% avgR= 0.5079 PF= 2.03 Rm=  1.16 t= 0.00 | H2 n=  29 0.13/d win= 55.2% avgR= 0.5967 PF= 2.26 Rm=  1.58 t= 0.00
+     years 2025:+0.494(n31) 2026:+0.638(n23)
+     cost .5/1/2 avgR = 0.5865/0.5556/0.4938
+     prop 0.25%: pass=27.2% dd_fail=0.0% med_days=385
+     prop 0.5%: pass=73.0% dd_fail=0.0% med_days=187/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:135: RuntimeWarning: All-NaN slice encountered
+  slo = np.nanmin(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:136: RuntimeWarning: All-NaN slice encountered
+  shi = np.nanmax(np.vstack([lph, lpl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:176: RuntimeWarning: All-NaN slice encountered
+  lo["htf4h"] = np.nanmin(np.vstack([v_ph, v_pl]), axis=0)
+/tmp/opencode/agent_AF_ote.py:177: RuntimeWarning: All-NaN slice encountered
+  hi["htf4h"] = np.nanmax(np.vstack([v_ph, v_pl]), axis=0)
+
+     prop 0.75%: pass=84.8% dd_fail=0.0% med_days=122
+  [oos] n= 129 0.20/d win= 55.8% avgR= 0.5566 PF= 2.18 Rm=  2.35 t= 4.29
+     H1 n=  68 0.21/d win= 58.8% avgR= 0.6497 PF= 2.47 Rm=  2.89 t= 0.00 | H2 n=  61 0.19/d win= 52.5% avgR= 0.4528 PF= 1.90 Rm=  1.81 t= 0.00
+     years 2022:+0.585(n58) 2023:+0.579(n41) 2024:+0.471(n30)
+     cost .5/1/2 avgR = 0.5972/0.5566/0.4755
+     prop 0.25%: pass=54.8% dd_fail=0.0% med_days=169
+     prop 0.5%: pass=85.8% dd_fail=0.0% med_days=88
+     prop 0.75%: pass=75.7% dd_fail=15.7% med_days=53
+
+############ SENSITIVITY (+/- params) on chosen ############
+          base: IS +0.5556 (n  54) OOS +0.5566 (n 129) BOTH+
+      pivot_k2: IS +0.5556 (n  54) OOS +0.5566 (n 129) BOTH+
+      pivot_k4: IS +0.5556 (n  54) OOS +0.5566 (n 129) BOTH+
+       gap0.25: IS +0.2285 (n  76) OOS +0.4695 (n 154) BOTH+
+       gap0.50: IS +0.4177 (n  35) OOS +0.6695 (n  94) BOTH+
+        tpR1.5: IS +0.3334 (n  54) OOS +0.4659 (n 130) BOTH+
+        tpR2.5: IS +0.5649 (n  54) OOS +0.7861 (n 129) BOTH+
+         ema34: IS +0.5370 (n  64) OOS +0.4552 (n 147) BOTH+
+        ema100: IS +0.4953 (n  54) OOS +0.4977 (n 113) BOTH+
+         cost2: IS +0.4938 (n  54) OOS +0.4755 (n 129) BOTH+
+     ote_58_82: IS +0.4921 (n  29) OOS +0.7394 (n  74) BOTH+
+     ote_66_79: IS +0.4273 (n   8) OOS +0.6515 (n  19) BOTH+
+        htf_k3: IS +0.5556 (n  54) OOS +0.5566 (n 129) BOTH+
+  --> 13/13 perturbations positive in BOTH
+
+Saved -> /tmp/opencode/agent_AF_result.json (chosen=session:ote_50_79, verdict=works (thin) — premium/discount HALF-rule additively improves per-trade avgR in BOTH regimes (session/swing range), but OTE 62-79 band does NOT add over it and the overlay collapses frequency (bad for prop speed))
+LOGPAYLOAD {"verdict": "works (thin) \u2014 premium/discount HALF-rule additively improves per-trade avgR in BOTH regimes (session/swing range), but OTE 62-79 band does NOT add over it and the overlay collapses frequency (bad for prop speed)", "chosen": "session:ote_50_79", "n_variants": 21, "IS": {"n": 54, "tpd": 0.117, "win": 53.7, "avgR": 0.5556, "PF": 2.15, "Rm": 1.37, "t": 2.72}, "OOS": {"n": 129, "tpd": 0.201, "win": 55.8, "avgR": 0.5566, "PF": 2.18, "Rm": 2.35, "t": 4.29}, "additive": ["swing:pd", "session:pd", "swing:ote_50_79", "swing:pd_60", "session:ote_50_79"], "base_IS": 0.4439, "base_OOS": 0.3703, "sens": "13/13"}

@@ -6,6 +6,7 @@ import { subscribe } from "../state";
 import { fetchData, setupAutoRefresh, loadScreeners } from "../api";
 import { useStoreSubscription } from "./useStoreSubscription";
 import { approachingStocksOf, touchedStocksOf } from "@/api/screenerQuery";
+import { DEFAULT_SCREENER_MODE, DEFAULT_SCREENER_PROVIDER } from "@/config/constants";
 import type { ScreenerData } from "../types";
 
 interface ScreenerDefaults {
@@ -15,9 +16,35 @@ interface ScreenerDefaults {
 
 export function getScreenerDefaults(data?: ScreenerData | null): ScreenerDefaults {
   return {
-    provider: data?.provider || "upstox",
-    mode: data?.mode || "intraday",
+    provider: data?.provider || DEFAULT_SCREENER_PROVIDER,
+    mode: data?.mode || DEFAULT_SCREENER_MODE,
   };
+}
+
+/**
+ * The one count/predicate/status derivation for the screener page. The hook
+ * getters below and the props-driven Page/Content delegates all funnel here:
+ * sections exist iff their stock array is non-empty, so "sections > 0" and
+ * "approaching + touched > 0" are the same boolean.
+ */
+export function screenerTotalStocks(
+  approaching: readonly unknown[],
+  touched: readonly unknown[],
+): number {
+  return approaching.length + touched.length;
+}
+
+export function hasScreenerResults(
+  approaching: readonly unknown[],
+  touched: readonly unknown[],
+): boolean {
+  return screenerTotalStocks(approaching, touched) > 0;
+}
+
+export function screenerStatusLabel(totalStocks: number, isLoading: boolean): string {
+  return isLoading && totalStocks === 0
+    ? "Loading..."
+    : `${totalStocks} stocks${isLoading ? " • Updating..." : ""}`;
 }
 
 function fetchScreener(provider: string | undefined, mode: string | undefined, screener: string) {
@@ -148,6 +175,19 @@ export function useScreenerState(initialScreener?: string) {
     get error() {
       storeVersion();
       return state.error;
+    },
+    get totalStocks() {
+      return screenerTotalStocks(approachingStocks(), touchedStocks());
+    },
+    get hasResults() {
+      return hasScreenerResults(approachingStocks(), touchedStocks());
+    },
+    get statusLabel() {
+      storeVersion();
+      return screenerStatusLabel(
+        screenerTotalStocks(approachingStocks(), touchedStocks()),
+        state.isLoading,
+      );
     },
     get warning() {
       storeVersion();
