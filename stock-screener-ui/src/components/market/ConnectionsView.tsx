@@ -51,9 +51,23 @@ export const KIND_LABELS: Record<ConnectionKind, string> = {
 };
 
 const SANKEY_TOP = 12;
+const SANKEY_MARGIN_Y = 16;
+const SANKEY_MIN_BAR = 6;
 const CHART_HEIGHT = 380;
 const CHORD_PLACEHOLDER = 440;
 const DRILL_CAP = 200;
+
+export function sankeySideMargin(labels: readonly string[], minMargin = 160): number {
+  const longest = labels.reduce((max, label) => Math.max(max, label?.length ?? 0), 0);
+  return Math.min(300, Math.max(minMargin, Math.ceil(longest * 7) + 24));
+}
+
+export function sankeyNodeGap(plotHeight: number, maxColumnNodes: number): number {
+  const nodes = Math.max(1, Math.floor(maxColumnNodes) || 1);
+  const height =
+    Number.isFinite(plotHeight) && plotHeight > 0 ? plotHeight : CHART_HEIGHT - SANKEY_MARGIN_Y * 2;
+  return Math.min(16, Math.max(6, Math.floor((height - nodes * SANKEY_MIN_BAR) / nodes)));
+}
 
 export type DrillSelection = { title: string; symbols: string[] };
 
@@ -133,6 +147,7 @@ export interface ConnectionsSankey {
 export function buildConnectionsSankey(
   graph: MarketConnectionsResponse,
   sourceId: string,
+  plotHeight: number = CHART_HEIGHT - SANKEY_MARGIN_Y * 2,
 ): ConnectionsSankey {
   const nodesIn = graph?.nodes ?? [];
   const byId = new Map(nodesIn.map((node) => [node.id, node] as const));
@@ -303,6 +318,19 @@ export function buildConnectionsSankey(
     }),
   }));
   const links = [...linkByKey.values()];
+  const columnCount = (prefix: string) =>
+    nodes.filter((node) => node.name.startsWith(prefix)).length;
+  const left = sankeySideMargin(
+    nodes.filter((node) => node.name === SRC).map((node) => node.displayLabel),
+    120,
+  );
+  const right = sankeySideMargin(
+    nodes.filter((node) => node.name.startsWith("rgt:")).map((node) => node.displayLabel),
+  );
+  const nodeGap = sankeyNodeGap(
+    plotHeight,
+    Math.max(1, columnCount("mid:"), columnCount("rgt:")),
+  );
   const option = {
     tooltip: {
       trigger: "item",
@@ -318,12 +346,14 @@ export function buildConnectionsSankey(
     series: [
       {
         type: "sankey",
-        left: 120,
-        right: 120,
-        top: 16,
-        bottom: 16,
+        // Host resizes synchronously after the lazy first paint; animated labels then truncate permanently.
+        animation: false,
+        left,
+        right,
+        top: SANKEY_MARGIN_Y,
+        bottom: SANKEY_MARGIN_Y,
         nodeWidth: 14,
-        nodeGap: 10,
+        nodeGap,
         draggable: false,
         emphasis: { focus: "adjacency" },
         label: {
@@ -352,10 +382,16 @@ export interface ChordNodeInfo {
   score: number;
 }
 
+export interface ChordLinkInfo {
+  source: string;
+  target: string;
+  value: number;
+}
+
 export interface ConnectionsChord {
   option: Record<string, unknown>;
   nodes: ChordNodeInfo[];
-  matrix: number[][];
+  links: ChordLinkInfo[];
 }
 
 export function chordNodeScores(graph: MarketConnectionsResponse): Map<string, number> {
@@ -383,68 +419,75 @@ export function buildConnectionsChord(
       return { id, label: node.label, kind: node.kind, score };
     });
   const nodes = top === "all" ? ranked : ranked.slice(0, top);
-  const indexOf = new Map(nodes.map((node, index) => [node.id, index] as const));
-  const matrix = nodes.map(() => nodes.map(() => 0));
+  const included = new Set(nodes.map((node) => node.id));
+  const links: ChordLinkInfo[] = [];
   for (const edge of graph?.edges ?? []) {
-    const i = indexOf.get(edge.source);
-    const j = indexOf.get(edge.target);
-    if (i === undefined || j === undefined || i === j) continue;
-    const value = finiteOr(edge.shared_mcap_cr);
-    matrix[i]![j] = value;
-    matrix[j]![i] = value;
-  }
-  // ECharts chord consumes a node/edge graph (`data` + `edges`), not a
-  // matrix: with no edges its layout returns early and nothing is drawn.
-  // Build edges from the matrix's upper triangle; node `id`s are the graph
-  // keys so duplicate labels cannot collapse two nodes into one.
-  const edges: { source: string; target: string; value: number }[] = [];
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const value = matrix[i]?.[j] ?? 0;
-      if (value > 0) edges.push({ source: nodes[i]!.id, target: nodes[j]!.id, value });
+    if (!included.has(edge.source) || !included.has(edge.target) || edge.source === edge.target) {
+      continue;
     }
+    const value = finiteOr(edge.shared_mcap_cr);
+    if (!(value > 0)) continue;
+    links.push({ source: edge.source, target: edge.target, value });
   }
-  const labelById = new Map(nodes.map((node) => [node.id, node.label] as const));
+  const incident = new Map<string, number>(nodes.map((node) => [node.id, 0] as const));
+  for (const link of links) {
+    incident.set(link.source, (incident.get(link.source) ?? 0) + link.value);
+    incident.set(link.target, (incident.get(link.target) ?? 0) + link.value);
+  }
+  const labelOf = (id: string) => nodes.find((node) => node.id === id)?.label ?? id;
   const option = {
     tooltip: {
       formatter: (params: {
+        dataType?: string;
         data?: {
           label?: string;
           kind?: ConnectionKind;
-          source?: string | number;
-          target?: string | number;
+          source?: string;
+          target?: string;
+          value?: number;
         };
         name?: string;
+        value?: number;
       }) => {
         const datum = params.data;
-        if (datum?.source !== undefined && datum?.target !== undefined) {
-          const sourceLabel = labelById.get(String(datum.source)) ?? String(datum.source);
-          const targetLabel = labelById.get(String(datum.target)) ?? String(datum.target);
-          return `${sourceLabel} ∩ ${targetLabel}`;
+        if (params.dataType === "edge" && datum?.source && datum.target) {
+          return `${labelOf(datum.source)} ∩ ${labelOf(datum.target)}<br/>shared mcap ${formatMcapCr(datum.value ?? params.value)}`;
         }
-        if (datum?.label) return `${datum.label} (${KIND_LABELS[datum.kind ?? "index"]})`;
-        return params.name ?? "";
+        if (datum?.label) {
+          return `${datum.label} (${KIND_LABELS[datum.kind ?? "index"]})<br/>shared mcap ${formatMcapCr(datum.value ?? params.value)}`;
+        }
+        return params.name ? labelOf(params.name) : "";
       },
     },
     series: [
       {
         type: "chord",
-        radius: ["52%", "68%"],
+        padAngle: 1,
+        radius: ["52%", "72%"],
         center: ["50%", "50%"],
-        edges,
         data: nodes.map((node) => ({
-          id: node.id,
-          name: node.label,
+          name: node.id,
+          value: incident.get(node.id) ?? 0,
           label: node.label,
           kind: node.kind,
           nodeId: node.id,
           itemStyle: { color: KIND_COLORS[node.kind] },
         })),
-        label: { show: true, color: VIZ_TEXT },
+        links,
+        label: {
+          show: true,
+          position: "outside" as const,
+          distance: 6,
+          color: VIZ_TEXT,
+          formatter: (params: { data?: { label?: string }; name?: string }) =>
+            params.data?.label ?? (params.name ? labelOf(params.name) : ""),
+        },
+        lineStyle: { color: "source", opacity: 0.35 },
+        emphasis: { focus: "adjacency", lineStyle: { opacity: 0.7 } },
       },
     ],
   };
-  return { option: option as Record<string, unknown>, nodes, matrix };
+  return { option: option as Record<string, unknown>, nodes, links };
 }
 
 export function sankeySelectionFromParams(params: unknown): DrillSelection | null {
@@ -459,6 +502,7 @@ export function chordSelectionFromParams(
   graph: MarketConnectionsResponse,
 ): DrillSelection | null {
   const raw = params as {
+    dataType?: string;
     data?: { name?: string; label?: string; nodeId?: string; source?: unknown; target?: unknown };
     name?: string;
   } | null;
@@ -467,14 +511,15 @@ export function chordSelectionFromParams(
   const resolveId = (value: unknown): string | null => {
     if (typeof value === "number") return chordNodes[value]?.id ?? null;
     if (typeof value === "string") {
-      const byLabel = chordNodes.find((node) => node.label === value);
-      if (byLabel) return byLabel.id;
-      return chordNodes.some((node) => node.id === value) ? value : null;
+      if (chordNodes.some((node) => node.id === value)) return value;
+      return chordNodes.find((node) => node.label === value)?.id ?? null;
     }
     return null;
   };
-  const from = resolveId(datum.source);
-  const to = resolveId(datum.target);
+  const from =
+    datum.source !== undefined || raw.dataType === "edge" ? resolveId(datum.source) : null;
+  const to =
+    datum.target !== undefined || raw.dataType === "edge" ? resolveId(datum.target) : null;
   if (from && to && from !== to) {
     const a = chordNodes.find((node) => node.id === from);
     const b = chordNodes.find((node) => node.id === to);
@@ -485,7 +530,7 @@ export function chordSelectionFromParams(
   }
   const self = datum.nodeId && chordNodes.some((node) => node.id === datum.nodeId)
     ? datum.nodeId
-    : resolveId(datum.label ?? datum.name ?? raw.name);
+    : resolveId(datum.name ?? datum.label ?? raw.name);
   if (!self) return null;
   const node = chordNodes.find((entry) => entry.id === self);
   return {
@@ -530,10 +575,23 @@ export function ConnectionsView(props: VisRenderProps) {
   const [chordTop, setChordTop] = createSignal<string>("20");
   const [drill, setDrill] = createSignal<DrillSelection | null>(null);
   const [drillSearch, setDrillSearch] = createSignal("");
+  const [sankeyHeight, setSankeyHeight] = createSignal(CHART_HEIGHT);
 
   let disposed = false;
   let requestSeq = 0;
+  let sankeyObserver: ResizeObserver | undefined;
   const controllers = new Set<AbortController>();
+
+  const attachSankeyWrap = (el: HTMLDivElement) => {
+    sankeyObserver?.disconnect();
+    sankeyObserver = undefined;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    sankeyObserver = new ResizeObserver((entries) => {
+      const height = entries[entries.length - 1]?.contentRect.height ?? el.clientHeight;
+      if (height > 0) setSankeyHeight(Math.max(CHART_HEIGHT, Math.round(height / 40) * 40));
+    });
+    sankeyObserver.observe(el);
+  };
 
   const load = async () => {
     if (isUsa()) return;
@@ -579,6 +637,8 @@ export function ConnectionsView(props: VisRenderProps) {
 
   onCleanup(() => {
     disposed = true;
+    sankeyObserver?.disconnect();
+    sankeyObserver = undefined;
     for (const controller of controllers) controller.abort();
     controllers.clear();
   });
@@ -620,7 +680,13 @@ export function ConnectionsView(props: VisRenderProps) {
 
   const sankey = createMemo(() => {
     const current = graph();
-    return current ? buildConnectionsSankey(current, sourceId()) : null;
+    return current
+      ? buildConnectionsSankey(
+          current,
+          sourceId(),
+          Math.max(0, sankeyHeight() - SANKEY_MARGIN_Y * 2),
+        )
+      : null;
   });
 
   const chord = createMemo(() => {
@@ -799,14 +865,15 @@ export function ConnectionsView(props: VisRenderProps) {
                               },
                             }}
                             data-testid="connections-chord"
+                            class="flex-1 min-h-[440px]"
                             style={{
-                              height: `${CHORD_PLACEHOLDER}px`,
-                              flex: "none",
+                              height: "100%",
+                              flex: "1 1 0%",
                               width: "100%",
-                              "min-height": "0px",
+                              "min-height": `${CHORD_PLACEHOLDER}px`,
                             }}
                           />
-                          <Text span size="xs" c={VIZ_MUTED} className="px-2 pb-1" data-testid="connections-chord-note">
+                          <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-chord-note">
                             Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members.
                           </Text>
                         </>
@@ -815,20 +882,27 @@ export function ConnectionsView(props: VisRenderProps) {
                   }
                 >
                   <>
-                    <EChart
-                      option={sankey()!.option}
-                      onEvents={{
-                        click: (params: unknown) => applyDrill(sankeySelectionFromParams(params)),
-                      }}
-                      data-testid="connections-sankey"
-                      style={{
-                        height: `${CHART_HEIGHT}px`,
-                        flex: "none",
-                        width: "100%",
-                        "min-height": "0px",
-                      }}
-                    />
-                    <Text span size="xs" c={VIZ_MUTED} className="px-2 pb-1" data-testid="connections-sankey-note">
+                    <div
+                      ref={attachSankeyWrap}
+                      className="flex-1 min-h-[380px] w-full min-w-0"
+                      data-testid="connections-sankey-wrap"
+                    >
+                      <EChart
+                        option={sankey()!.option}
+                        onEvents={{
+                          click: (params: unknown) => applyDrill(sankeySelectionFromParams(params)),
+                        }}
+                        data-testid="connections-sankey"
+                        class="h-full flex-1 min-h-[380px]"
+                        style={{
+                          height: "100%",
+                          flex: "1 1 0%",
+                          width: "100%",
+                          "min-height": `${CHART_HEIGHT}px`,
+                        }}
+                      />
+                    </div>
+                    <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-sankey-note">
                       Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for
                       members.
                     </Text>
