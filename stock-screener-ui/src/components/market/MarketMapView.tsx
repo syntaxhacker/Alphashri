@@ -8,7 +8,10 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, Select, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { IconArrowsMaximize } from "@/ui/icons";
+import { displaySymbol } from "@/config/tvSymbols";
+import { VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
   buildStockTreemapOption,
@@ -22,6 +25,7 @@ import { loadEcharts } from "@/utils/loadEcharts";
 import { getRawMetricValue } from "@/components/heatmap/heatmapUtils";
 import * as palette from "@/ui/palette";
 import {
+  buildSectorTreemapOption,
   DEFAULT_MARKET_SIZE_METRIC,
   isMarketSizeMetric,
   marketColorDomain,
@@ -38,10 +42,10 @@ import {
   type MarketSizeMetric,
   type MarketSnapshotAggregates,
   type MarketTreemapRow,
+  type SectorTreemapTile,
 } from "./marketTreemap";
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
-import { MarketSectorTreemap } from "./MarketSectorTreemap";
 import { ThemeBoard } from "./ThemeBoard";
 import { Range52View } from "./Range52View";
 import { Sector52BreadthView } from "./Sector52BreadthView";
@@ -73,6 +77,15 @@ export interface MarketMapViewProps {
    * is exactly one control on the page.
    */
   showSizeControl?: boolean;
+  /**
+   * Shows the Group by / Logos controls in the heatmap toolbar. Defaults to
+   * following `showSizeControl` (direct renders show them). The screener
+   * panel passes true explicitly because it owns the Size by control in its
+   * pill and suppresses this toolbar's size select; the window desk panel
+   * passes neither, so its own control row stays the only one and the desk
+   * heatmap is unchanged (grouping stays None there).
+   */
+  showGroupControls?: boolean;
   /**
    * Registers the legend node into the panel's status-bar legend slot (UX
    * plan §8.3). Absent on direct renders, which keep the inline footer.
@@ -114,7 +127,6 @@ export function normalizeMarketView(raw: unknown): MarketViewMode {
  */
 export const VIS_OPTIONS = [
   { value: "heatmap", label: "Heatmap" },
-  { value: "sector", label: "Sector treemap" },
   { value: "themes", label: "Themes" },
   { value: "flow", label: "Money flow" },
   { value: "range52", label: "52W range" },
@@ -147,13 +159,21 @@ export const VIS_DATA_SCOPE: Record<VisMode, VisDataScope> = Object.fromEntries(
 const VIS_IDS: ReadonlySet<string> = new Set(VIS_OPTIONS.map((o) => o.value));
 export const DEFAULT_VIS_MODE: VisMode = VIS_OPTIONS[0]!.value;
 
+// The retired sector treemap tab folded into the heatmap's Group by control,
+// so a saved view or `?vis=sector` link normalises to the (flat) heatmap on
+// read — the same legacy-id mechanism as LEGACY_VIEW_IDS above. Grouping is
+// a session-local heatmap choice, never a saved vis id.
+const LEGACY_VIS_IDS: Readonly<Record<string, VisMode>> = { sector: "heatmap" };
+
 /**
  * Viz ids are the stable registry values, never display labels. A missing or
  * unknown id (stale bookmark, hand-edited URL) falls back to the first option
  * so the Vis panel always has a renderer to mount.
  */
 export function normalizeVis(raw: unknown): VisMode {
-  return typeof raw === "string" && VIS_IDS.has(raw) ? (raw as VisMode) : DEFAULT_VIS_MODE;
+  if (typeof raw !== "string") return DEFAULT_VIS_MODE;
+  const id = LEGACY_VIS_IDS[raw] ?? raw;
+  return VIS_IDS.has(id) ? (id as VisMode) : DEFAULT_VIS_MODE;
 }
 
 export interface VisRenderProps {
@@ -174,6 +194,8 @@ export interface VisRenderProps {
   onSizeByChange?: (metric: MarketSizeMetric) => void;
   colorBy?: MarketSizeMetric;
   showSizeControl?: boolean;
+  /** Heatmap Group by / Logos controls (see `MarketMapViewProps.showGroupControls`). */
+  showGroupControls?: boolean;
   /** Panel status-bar legend slot (see `MarketMapViewProps.onLegend`). */
   onLegend?: (node: JSX.Element | null) => void;
   /**
@@ -186,7 +208,6 @@ export interface VisRenderProps {
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
   heatmap: (props) => <MarketMapView {...props} />,
-  sector: (props) => <MarketSectorTreemap {...props} />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
   range52: (props) => <Range52View {...props} />,
@@ -219,6 +240,28 @@ const TREEMAP_STYLE: StockTreemapStyle = {
   // The map is a ranked list in rectangle form: biggest tile first.
   sortTilesByValueDesc: true,
 };
+
+/** Same leaf look as the flat map: only the sector nesting is different. */
+const NESTED_TREEMAP_STYLE: StockTreemapStyle = {
+  borderDark: palette.SURFACE,
+  borderLight: palette.CREAM,
+  label: { fontSize: typeSize("micro"), fontWeight: "bold", lineHeight: 14 },
+  colorSaturation: [0.35, 0.5],
+  changePositive: palette.POSITIVE_COLOR,
+  changeNegative: palette.NEGATIVE_COLOR,
+};
+
+/**
+ * Stored logo by logoid when present, else the symbol endpoint (which
+ * resolves the stored symbol→logoid mapping). Exchange prefixes are stripped
+ * first so `NASDAQ:AAPL` resolves as `AAPL`; symbols outside the endpoint
+ * slug shape get no badge — the tile label still names the stock.
+ */
+function groupedTileLogoUrl(child: SectorTreemapTile): string | null {
+  if (hasLogo(child.logoid)) return logoUrl(String(child.logoid));
+  const symbol = displaySymbol(typeof child.name === "string" ? child.name : "");
+  return symbol && /^[A-Za-z0-9-]+$/.test(symbol) ? symbolLogoUrl(symbol) : null;
+}
 
 /** Smallest painted tile logo (the old fixed size elsewhere, e.g. SymbolAvatar). */
 export const TILE_LOGO_MIN_PX = 16;
@@ -312,6 +355,8 @@ function MarketTreemapCanvas(props: {
   chartHeight?: number;
   /** Backend colour domains; absent means the disclosed visible min/max fallback. */
   colorDomains?: MarketColorDomains;
+  /** Painted tile logos; anything but explicit false keeps today's behaviour. */
+  logosEnabled?: boolean;
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -482,7 +527,11 @@ function MarketTreemapCanvas(props: {
     | undefined;
   const option = createMemo(() => {
     const builtNow = props.built;
-    const readyNow = logosReady();
+    // Logos off gates painting exactly like not-yet-ready: every overlay
+    // label stays hidden and the option cache key changes, so toggling
+    // repaints once without touching the main series. The idle flip above
+    // still runs, so re-enabling paints without a second idle wait.
+    const readyNow = logosReady() && props.logosEnabled !== false;
     const infoNow = logoInfo();
     const gateNow = logoGateSignature(infoNow, readyNow, props.chartWidth, props.chartHeight);
     const domainNow = colorDomain();
@@ -557,7 +606,7 @@ function MarketTreemapCanvas(props: {
       const { itemStyle: _itemStyle, label: _label, ...base } = datum as Record<string, unknown>;
       // Use the exact same 2-element value array as main series for layout alignment.
       const value = base.value as [number, number];
-      if (!logosReady() || !url) return { ...base, value, label: { show: false } };
+      if (!readyNow || !url) return { ...base, value, label: { show: false } };
       const area = Array.isArray(value) ? Number(value[0]) || 0 : Number(value) || 0;
       const mainLabelShown =
         ((_label ?? {}) as { show?: unknown }).show !== false;
@@ -861,6 +910,618 @@ function MarketTreemapCanvas(props: {
   );
 }
 
+/**
+ * Grouped (sector) canvas: the former sector treemap tab, folded behind the
+ * heatmap's Group by control. The shared builder owns tile area and order;
+ * this canvas repaints stock children from the single selected metric (label,
+ * size and colour agree, exactly as the old tab), so there is no separate
+ * colour metric in grouped mode. Sector parents and the "Other (n)" rollup
+ * keep their neutral fill. The legend carries the old sector semantics —
+ * `marketColorDomain` over that same metric (backend aggregates first) — and
+ * now registers into the panel status-bar slot like the flat legend instead
+ * of spending its own inline band.
+ */
+function SectorTreemapCanvas(props: {
+  option: ReturnType<typeof buildSectorTreemapOption>["option"];
+  stocks: HeatmapStock[];
+  metric: MarketSizeMetric;
+  metrics: MetricConfig[];
+  /** Backend colour domains; absent means the disclosed visible min/max fallback. */
+  colorDomains?: MarketColorDomains;
+  /** Canvas box reported by this canvas; the logo fit gate reads the same size as the label gate. */
+  chartWidth?: number;
+  chartHeight?: number;
+  onSymbolClick?: (symbol: string) => void;
+  onSizeChange?: (width: number, height: number) => void;
+  onLegend?: (node: JSX.Element | null) => void;
+  /** Painted tile logos; anything but explicit false keeps today's behaviour. */
+  logosEnabled?: boolean;
+  testId: string;
+  emptyTestId: string;
+}) {
+  let chartEl: HTMLDivElement | undefined;
+  let chart: any = null;
+  let disposed = false;
+  let resizeFrame = 0;
+  let observer: ResizeObserver | null = null;
+
+  const [logosReady, setLogosReady] = createSignal(false);
+  let idleHandle: number | undefined;
+  let idleTimer: number | undefined;
+  const cancelIdle = () => {
+    const w = window as Window & { cancelIdleCallback?: (handle: number) => void };
+    if (idleHandle !== undefined && typeof w.cancelIdleCallback === "function") {
+      w.cancelIdleCallback(idleHandle);
+    }
+    idleHandle = undefined;
+    if (idleTimer !== undefined) {
+      window.clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+  };
+  // Poll ticks deliver fresh row identities with identical content; guard by a
+  // symbol+logoid signature so unchanged data keeps logos ready (flat-map
+  // rationale in MarketTreemapCanvas's scheduleLogos).
+  let logoSignature = "";
+  const scheduleLogos = () => {
+    cancelIdle();
+    const signature = props.stocks
+      .map((s) => `${s.symbol}:${(s as { logoid?: unknown }).logoid ?? ""}`)
+      .join("|");
+    if (signature === logoSignature && logosReady()) return;
+    logoSignature = signature;
+    setLogosReady(false);
+    const run = () => {
+      idleHandle = undefined;
+      idleTimer = undefined;
+      setLogosReady(true);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      idleHandle = w.requestIdleCallback(run, { timeout: 400 });
+    } else {
+      idleTimer = window.setTimeout(run, 400);
+    }
+  };
+  createEffect(on(() => props.stocks, () => scheduleLogos(), { defer: false }));
+
+  // No usable sector tiles means the canvas would be blank. Derive this from
+  // the built option so rows filtered out by an unusable size metric count as
+  // empty too, not just a literally empty `rows` array.
+  const hasTiles = createMemo(() => (props.option.series[0].data ?? []).length > 0);
+
+  const colorDomain = createMemo(() => marketColorDomain(props.stocks, props.metric, props.colorDomains));
+
+  const coloredOption = createMemo(() => {
+    const { min, max } = colorDomain();
+    // Tail stocks nested under an Other rollup repaint exactly like shown
+    // tiles, so the drilled view uses the same ramp as the initial map.
+    const recolorTile = (child: SectorTreemapTile): SectorTreemapTile => {
+      if (child.isOther) {
+        return { ...child, children: child.children?.map(recolorTile) };
+      }
+      // Missing values stay NaN so the shared ramp paints the midpoint
+      // (marketPositionColor: non-finite -> marketLerpRgb(50)), mirroring
+      // the flat map — never a fabricated zero at the domain's zero position.
+      const numeric = child.metricNumeric;
+      const value = typeof numeric === "number" && Number.isFinite(numeric) ? numeric : Number.NaN;
+      return {
+        ...child,
+        itemStyle: { ...(child.itemStyle as Record<string, unknown> | undefined), color: marketTileColor(props.metric, value, min, max) },
+        label: { ...(child.label as Record<string, unknown> | undefined), color: marketTileTextColor(props.metric, value, min, max) },
+      };
+    };
+    const data = (props.option.series[0].data ?? []).map((sector) => ({
+      ...sector,
+      children: sector.children?.map(recolorTile),
+    }));
+    // Second series: transparent tiles carrying only logo badges, mirroring
+    // the flat map's overlay. Identical nesting/order/values to the main
+    // series so ECharts lays it out over the same rects; sector parents and
+    // the "Other (n)" rollup never get a badge, and only tiles whose main
+    // label already passed the builder's size gate are eligible — the badge
+    // then has to fit above that centred label (tileLogoSizePx, whose
+    // constants are the former sector copy's exact values).
+    const ready = logosReady() && props.logosEnabled !== false;
+    const totalArea = data.reduce((sum, sector) => sum + (Number(sector.value) || 0), 0);
+    const entries: {
+      parentIndex: number;
+      childIndex: number;
+      flatIndex: number;
+      value: number;
+      url: string;
+      mainLabelShown: boolean;
+    }[] = [];
+    let flatIndex = 0;
+    data.forEach((sector, parentIndex) => {
+      sector.children?.forEach((child, childIndex) => {
+        const index = flatIndex++;
+        if (child.sectorParent || child.isOther) return;
+        const label = child.label as Record<string, unknown> | undefined;
+        if (label?.show === false) return;
+        const url = groupedTileLogoUrl(child);
+        if (!url) return;
+        const value = Number(child.value) || 0;
+        if (!(value > 0)) return;
+        entries.push({
+          parentIndex,
+          childIndex,
+          flatIndex: index,
+          value,
+          url,
+          mainLabelShown: label?.show !== false,
+        });
+      });
+    });
+    const topEntries = entries
+      .sort((a, b) => b.value - a.value || a.flatIndex - b.flatIndex)
+      .slice(0, 24);
+    const largestLogoArea = topEntries[0]?.value ?? 0;
+    const logoByChild = new Map(topEntries.map((entry) => [`${entry.parentIndex}:${entry.childIndex}`, entry]));
+    // Tail stocks under an Other rollup are a separate logo pool: they only
+    // paint once the overlay is rooted at that Other, so they must not eat
+    // the direct-child cap. Sizing is per-rollup (see logoData below).
+    const tailCandidates: {
+      key: string;
+      parentIndex: number;
+      childIndex: number;
+      grandchildIndex: number;
+      flatIndex: number;
+      value: number;
+      url: string;
+      mainLabelShown: boolean;
+    }[] = [];
+    let tailFlatIndex = 0;
+    data.forEach((sector, parentIndex) => {
+      sector.children?.forEach((child, childIndex) => {
+        if (!child.isOther) return;
+        child.children?.forEach((grandchild, grandchildIndex) => {
+          const index = tailFlatIndex++;
+          const label = grandchild.label as Record<string, unknown> | undefined;
+          if (label?.show === false) return;
+          const url = groupedTileLogoUrl(grandchild);
+          if (!url) return;
+          const value = Number(grandchild.value) || 0;
+          if (!(value > 0)) return;
+          tailCandidates.push({
+            key: `${parentIndex}:${childIndex}:${grandchildIndex}`,
+            parentIndex,
+            childIndex,
+            grandchildIndex,
+            flatIndex: index,
+            value,
+            url,
+            mainLabelShown: label?.show !== false,
+          });
+        });
+      });
+    });
+    const largestTailByOther = new Map<string, number>();
+    for (const candidate of tailCandidates) {
+      const otherKey = `${candidate.parentIndex}:${candidate.childIndex}`;
+      largestTailByOther.set(otherKey, Math.max(largestTailByOther.get(otherKey) ?? 0, candidate.value));
+    }
+    const tailEntries = tailCandidates
+      .sort((a, b) => b.value - a.value || a.flatIndex - b.flatIndex)
+      .slice(0, 24);
+    const tailByKey = new Map(
+      tailEntries.map((entry) => [
+        entry.key,
+        {
+          ...entry,
+          largestTailArea:
+            largestTailByOther.get(`${entry.parentIndex}:${entry.childIndex}`) ?? entry.value,
+        },
+      ]),
+    );
+    const logoData = data.map((sector, parentIndex) => {
+      const { itemStyle: _sectorItemStyle, label: _sectorLabel, children: _sectorChildren, ...sectorBase } =
+        sector as typeof sector & Record<string, unknown>;
+      return {
+        ...sectorBase,
+        label: { show: false },
+        children: sector.children?.map((child, childIndex) => {
+          const { itemStyle: _itemStyle, label: _label, children: childChildren, ...base } = child;
+          // Overlay tiles are transparent; a tail stock repaints only its
+          // badge through here, never its main-series label.
+          const overlayBase = {
+            ...base,
+            ...(childChildren
+              ? {
+                  children: childChildren.map((grandchild, grandchildIndex) => {
+                    const { itemStyle: _gItemStyle, label: _gLabel, ...gBase } = grandchild;
+                    const tailEntry = tailByKey.get(`${parentIndex}:${childIndex}:${grandchildIndex}`);
+                    if (ready && tailEntry) {
+                      // Tail sizing mirrors the builder's tail-label gate:
+                      // measured against this Other rollup's own total.
+                      const size = tileLogoSizePx({
+                        area: tailEntry.value,
+                        largestLogoArea: tailEntry.largestTailArea,
+                        totalArea: Number(child.value) || 0,
+                        widthPx: props.chartWidth,
+                        heightPx: props.chartHeight,
+                        mainLabelShown: tailEntry.mainLabelShown,
+                      });
+                      if (size != null) {
+                        return {
+                          ...gBase,
+                          label: {
+                            show: true,
+                            position: "insideTop",
+                            padding: TILE_LOGO_TOP_PADDING_PX,
+                            formatter: "{logo|}",
+                            rich: {
+                              logo: {
+                                backgroundColor: { image: tailEntry.url },
+                                width: size,
+                                height: size,
+                              },
+                            },
+                          },
+                        };
+                      }
+                    }
+                    return { ...gBase, label: { show: false } };
+                  }),
+                }
+              : {}),
+          };
+          const entry = logoByChild.get(`${parentIndex}:${childIndex}`);
+          if (!ready || !entry) return { ...overlayBase, label: { show: false } };
+          const size = tileLogoSizePx({
+            area: entry.value,
+            largestLogoArea,
+            totalArea,
+            widthPx: props.chartWidth,
+            heightPx: props.chartHeight,
+            mainLabelShown: entry.mainLabelShown,
+          });
+          if (size == null) return { ...overlayBase, label: { show: false } };
+          return {
+            ...overlayBase,
+            label: {
+              show: true,
+              position: "insideTop",
+              padding: TILE_LOGO_TOP_PADDING_PX,
+              formatter: "{logo|}",
+              rich: {
+                logo: {
+                  backgroundColor: { image: entry.url },
+                  width: size,
+                  height: size,
+                },
+              },
+            },
+          };
+        }),
+      };
+    });
+    // Overlay rects must line up with the main series: replicate its
+    // level-1 upperLabel reservation (invisibly) or badges shift up by the
+    // sector header height onto the parent strip.
+    const mainUpperLabel = (
+      props.option.series[0] as {
+        levels?: Array<{ upperLabel?: { show?: boolean; height?: number } }>;
+      }
+    )?.levels?.[1]?.upperLabel;
+    const logoSeries = {
+      type: "treemap",
+      sort: false,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      roam: false,
+      nodeClick: false,
+      // Mirror the main series: leafDepth is relative to the view root, so at
+      // the sector root grandchildren stay hidden inside Other, and once the
+      // overlay is rooted at Other its tail stocks become leaves and paint.
+      leafDepth: 2,
+      squareRatio: 1,
+      silent: true,
+      tooltip: { show: false },
+      emphasis: { disabled: true },
+      animation: false,
+      breadcrumb: { show: false },
+      color: ["transparent"],
+      itemStyle: { color: "transparent", borderWidth: 0, gapWidth: 0 },
+      levels: [
+        {
+          itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 },
+          color: ["transparent"],
+          colorMappingBy: "index",
+        },
+        {
+          itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 },
+          upperLabel: {
+            show: mainUpperLabel?.show ?? false,
+            height: mainUpperLabel?.height ?? 18,
+            color: "transparent",
+            fontWeight: "bold",
+            formatter: "{b}",
+          },
+        },
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+        { itemStyle: { borderColor: "transparent", borderWidth: 0, gapWidth: 0 } },
+      ],
+      data: logoData,
+    };
+    return {
+      ...props.option,
+      series: [{ ...props.option.series[0], data }, logoSeries],
+    };
+  });
+
+  const colorMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
+  const sizeMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
+  const isRelVolSize = createMemo(() => props.metric === "relative_volume");
+  const sizeNoteText = createMemo(() =>
+    isRelVolSize()
+      ? relVolSizeNoteText(
+          props.stocks
+            .map((s) => getRawMetricValue(s, "relative_volume"))
+            .filter((v): v is number => v !== null && Number.isFinite(v)),
+        )
+      : `size: ${sizeMetric().label}`,
+  );
+
+  // The logo overlay is a second treemap series with its own view root, so
+  // a native re-root of the main series would strand its badges at the
+  // initial layout. Mirror the root onto it by tree path, read back from
+  // the main model after the native click settles.
+  const viewRootPath = (seriesIndex: number): string[] => {
+    const node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getViewRoot?.();
+    const names: string[] = [];
+    for (let current = node; current?.parentNode; current = current.parentNode) {
+      names.unshift(String(current?.name ?? ""));
+    }
+    return names;
+  };
+  // TreeNode exposes only `name`, and the Other count/chunking changes between
+  // polls as the tail size changes — match any "Other (n)" or chunked
+  // "Other k (n)" segment flexibly.
+  const isOtherName = (name: unknown): boolean =>
+    typeof name === "string" && /^Other(?:\s\d+)?\s*\(/.test(name);
+  const nodeByPath = (seriesIndex: number, segments: string[]) => {
+    let node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getData?.()?.tree?.root;
+    if (!node) return null;
+    for (const segment of segments) {
+      node = node?.children?.find(
+        (child: { name?: unknown }) =>
+          child?.name === segment || (isOtherName(segment) && isOtherName(child?.name)),
+      );
+      if (!node) return null;
+    }
+    return node ?? null;
+  };
+  const restoreRoot = (seriesIndex: number, segments: string[]) => {
+    if (!segments.length || typeof chart?.dispatchAction !== "function") return;
+    for (let length = segments.length; length >= 1; length--) {
+      const node = nodeByPath(seriesIndex, segments.slice(0, length));
+      if (!node) continue;
+      chart.dispatchAction({ type: "treemapRootToNode", seriesIndex, targetNode: node });
+      return;
+    }
+  };
+  const syncOverlayRoot = () => {
+    const mainPath = viewRootPath(0);
+    const overlayPath = viewRootPath(1);
+    if (mainPath.join("\u0001") === overlayPath.join("\u0001")) return;
+    const target = nodeByPath(1, mainPath);
+    if (target && typeof chart?.dispatchAction === "function") {
+      chart.dispatchAction({ type: "treemapRootToNode", seriesIndex: 1, targetNode: target });
+    }
+  };
+
+  const handleClick = (params: { data?: SectorTreemapTile; selfType?: string }) => {
+    const tile = params?.data;
+    // Leaves only: sector parents and the "Other (n)" rollup are internal
+    // nodes the native drilldown consumes, so they must never open a symbol.
+    // Tail stocks nested under Other carry no flags and no children.
+    if (
+      tile &&
+      !tile.sectorParent &&
+      !tile.isOther &&
+      !(tile.children && tile.children.length > 0) &&
+      typeof tile.name === "string"
+    ) {
+      props.onSymbolClick?.(tile.name);
+    }
+    // nodeClick "link" means leaf/sector clicks cause no native zoom, so
+    // only re-roots (Other drill, breadcrumb back) need overlay mirroring.
+    if (!chart || disposed) return;
+    if (params?.selfType === "breadcrumb" || tile?.isOther || !tile?.name) {
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => syncOverlayRoot());
+      }
+    }
+  };
+
+  onMount(() => {
+    // A ResizeObserver is the source of truth for tile-width label hiding;
+    // report the first measured box too so the option starts out correct in
+    // browsers where the observer has not fired yet.
+    if (chartEl && chartEl.clientWidth > 0 && chartEl.clientHeight > 0) {
+      props.onSizeChange?.(chartEl.clientWidth, chartEl.clientHeight);
+    }
+    void loadEcharts().then((lib) => {
+      if (disposed || !lib || !chartEl) return;
+      chart = lib.init(chartEl, undefined, { renderer: "canvas" });
+      chart.setOption(coloredOption());
+      chart.on("click", handleClick);
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver((entries) => {
+          const rect = entries[entries.length - 1]?.contentRect;
+          if (!rect || rect.width <= 0 || rect.height <= 0 || resizeFrame) return;
+          props.onSizeChange?.(rect.width, rect.height);
+          resizeFrame = requestAnimationFrame(() => {
+            resizeFrame = 0;
+            chart?.resize();
+          });
+        });
+        observer.observe(chartEl);
+      }
+    });
+  });
+
+  createEffect(() => {
+    const next = coloredOption();
+    // Every setOption rebuilds the tree and resets the view root to it, so a
+    // drill into Other would auto-return on the next poll without this.
+    const drilled = viewRootPath(0);
+    chart?.setOption(next, { notMerge: true });
+    if (drilled.length) restoreRoot(0, drilled);
+    syncOverlayRoot();
+  });
+
+  onCleanup(() => {
+    cancelIdle();
+    disposed = true;
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    observer?.disconnect();
+    observer = null;
+    chart?.dispose();
+    chart = null;
+  });
+
+  // Same legend contract as the flat canvas (slot first, inline footer on
+  // direct renders) but with the grouped path's single-metric domain: the
+  // label, size note and range all name `metric`, as the old sector tab did.
+  const legendNode = createMemo(() =>
+    hasTiles() && props.stocks.length > 0 ? (
+      <Box
+        className="flex flex-wrap items-center gap-2 px-2 min-h-6 flex-shrink-0"
+        title={`${sizeNoteText()} · ${MARKET_COLOR_SCALE_NOTE}${
+          colorDomain().clampedLow || colorDomain().clampedHigh ? " · saturates past bounds" : ""
+        }`}
+        data-testid="market-map-legend"
+      >
+        <Text size="xs" fw={600} data-testid="market-map-color-label">
+          {colorMetric().label}
+        </Text>
+        <Text size="xs" c="dimmed" className="hidden sm:inline" data-testid="market-map-size-note">
+          {sizeNoteText()}
+        </Text>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="hidden sm:inline"
+          title={MARKET_COLOR_SCALE_NOTE}
+          data-testid="market-map-color-direction"
+        >
+          {MARKET_COLOR_SCALE_NOTE}
+        </Text>
+        <Box className="flex flex-wrap items-center gap-2" data-testid="market-map-color-range">
+          <Box
+            className="size-3 rounded"
+            style={{
+              width: "12px",
+              height: "12px",
+              "background-color": marketTileColor(
+                props.metric,
+                colorDomain().min,
+                colorDomain().min,
+                colorDomain().max,
+              ),
+              "border-radius": "2px",
+            }}
+          />
+          <Text size="xs">
+            {colorDomain().clampedLow ? "≤" : ""}
+            {safeFmt(colorMetric(), colorDomain().min)}
+          </Text>
+          <Box
+            className="flex-1 max-w-[120px] h-[8px] rounded-[4px]"
+            style={{ background: marketColorRampCss() }}
+          />
+          <Box
+            className="size-3 rounded"
+            style={{
+              width: "12px",
+              height: "12px",
+              "background-color": marketTileColor(
+                props.metric,
+                colorDomain().max,
+                colorDomain().min,
+                colorDomain().max,
+              ),
+              "border-radius": "2px",
+            }}
+          />
+          <Text size="xs">
+            {safeFmt(colorMetric(), colorDomain().max)}
+            {colorDomain().clampedHigh ? "≥" : ""}
+          </Text>
+        </Box>
+        <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+          <Text
+            size="xs"
+            c="dimmed"
+            className="hidden sm:inline"
+            title="saturates past bounds"
+            data-testid="market-map-color-clamp-note"
+          >
+            saturates past bounds
+          </Text>
+        </Show>
+        <Box
+          className="sm:hidden flex flex-wrap w-full h-auto gap-1"
+          data-testid="market-map-narrow-notes"
+        >
+          <Text
+            size="xs"
+            c="dimmed"
+            className="w-full"
+            data-testid="market-map-color-direction-narrow"
+          >
+            {MARKET_COLOR_SCALE_NOTE}
+          </Text>
+          <Show when={colorDomain().clampedLow || colorDomain().clampedHigh}>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="w-full"
+              data-testid="market-map-color-clamp-note-narrow"
+            >
+              saturates past bounds
+            </Text>
+          </Show>
+        </Box>
+      </Box>
+    ) : null,
+  );
+  createEffect(() => {
+    props.onLegend?.(legendNode());
+  });
+  onCleanup(() => props.onLegend?.(null));
+
+  return (
+    <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid={props.testId}>
+      <Show
+        when={hasTiles()}
+        fallback={
+          <Box className={VIS_EMPTY_FILL_CLASS} data-testid={props.emptyTestId}>
+            <Text span size="sm" c={palette.VIZ_MUTED}>
+              No sector data in the current filter.
+            </Text>
+          </Box>
+        }
+      >
+        <Box className="flex-1 w-full flex p-2" style={{ "min-height": "320px" }}>
+          <div
+            ref={(el) => (chartEl = el)}
+            data-testid={`${props.testId}-canvas`}
+            style={{ height: "100%", width: "100%" }}
+          />
+        </Box>
+      </Show>
+      <Show when={!props.onLegend}>{legendNode()}</Show>
+    </Box>
+  );
+}
+
 export function MarketMapView(props: MarketMapViewProps) {
   const { colorScheme } = useColorScheme();
   const initialMetric: MarketSizeMetric = isMarketSizeMetric(props.sizeBy)
@@ -869,6 +1530,19 @@ export function MarketMapView(props: MarketMapViewProps) {
   const [localMetric, setLocalMetric] = createSignal<MarketSizeMetric>(initialMetric);
   const [chartWidth, setChartWidth] = createSignal<number | undefined>(undefined);
   const [chartHeight, setChartHeight] = createSignal<number | undefined>(undefined);
+  // Grouping and logo painting are session-local display choices. They are
+  // deliberately NOT written to the saved market config: that surface is the
+  // filter/sort/size state shared with the window desk panel, whose heatmap
+  // must keep its flat, logos-on rendering, and a reload should return to
+  // the flat default every existing saved view already shows. The signals
+  // live here like the map's other transient controls.
+  const [groupBy, setGroupBy] = createSignal<"none" | "sector">("none");
+  const grouped = createMemo(() => groupBy() === "sector");
+  const [logosOn, setLogosOn] = createSignal(true);
+  const [expanded, setExpanded] = createSignal(false);
+  const [groupedWidth, setGroupedWidth] = createSignal<number | undefined>(undefined);
+  const [groupedHeight, setGroupedHeight] = createSignal<number | undefined>(undefined);
+  const showGroupControls = () => props.showGroupControls ?? props.showSizeControl !== false;
   createEffect(
     on(
       () => props.sizeBy,
@@ -966,18 +1640,91 @@ export function MarketMapView(props: MarketMapViewProps) {
   // row with no drawable area must not be reported as a tile on the map.
   const tileCount = createMemo(() => (built().series[0].data as unknown[]).length);
 
+  // Grouped builder output. A plain lazy getter, NOT a memo: Solid memos
+  // compute eagerly at creation, so a memo here would pay the sector builder
+  // pass on every flat render. Keyed on the exact inputs the builder reads
+  // (row-list and metric-list identities, metric, theme, canvas box) — the
+  // same invalidation the old sector memo had via its tracked signals.
+  let groupedCache:
+    | {
+        rows: MarketTreemapRow[];
+        metricList: ReturnType<typeof metrics>;
+        metric: MarketSizeMetric;
+        dark: boolean;
+        width: number | undefined;
+        height: number | undefined;
+        value: ReturnType<typeof buildSectorTreemapOption>;
+      }
+    | undefined;
+  const groupedBuilt = () => {
+    const rowsNow = stocks();
+    const metricList = metrics();
+    const dark = colorScheme() === "dark";
+    const width = groupedWidth();
+    const height = groupedHeight();
+    if (
+      groupedCache &&
+      groupedCache.rows === rowsNow &&
+      groupedCache.metricList === metricList &&
+      groupedCache.metric === metric() &&
+      groupedCache.dark === dark &&
+      groupedCache.width === width &&
+      groupedCache.height === height
+    ) {
+      return groupedCache.value;
+    }
+    const value = buildSectorTreemapOption(
+      rowsNow,
+      metric(),
+      metricList,
+      dark,
+      NESTED_TREEMAP_STYLE,
+      { width, height },
+    );
+    groupedCache = { rows: rowsNow, metricList, metric: metric(), dark, width, height, value };
+    return value;
+  };
+  const groupedCountText = () =>
+    `${groupedBuilt().stockCount} stocks · ${groupedBuilt().sectorCount} sectors`;
+
   const chooseMetric = (value: string | null) => {
     if (!isMarketSizeMetric(value)) return;
     setLocalMetric(value);
     props.onSizeByChange?.(value);
   };
 
+  const chooseGroup = (value: string | null) => {
+    if (value !== "none" && value !== "sector") return;
+    // Leaving grouped mode closes its fullscreen overlay with the canvas.
+    if (value !== "sector") setExpanded(false);
+    setGroupBy(value);
+  };
+
+  const groupedCanvasProps = () => ({
+    option: groupedBuilt().option,
+    stocks: stocks() as HeatmapStock[],
+    metric: metric(),
+    metrics: metrics(),
+    colorDomains: props.aggregates?.color_domains,
+    chartWidth: groupedWidth(),
+    chartHeight: groupedHeight(),
+    onSymbolClick: props.onSymbolClick,
+    onLegend: props.onLegend,
+    logosEnabled: logosOn(),
+    onSizeChange: (width: number, height: number) => {
+      if (groupedWidth() !== width) setGroupedWidth(width);
+      if (groupedHeight() !== height) setGroupedHeight(height);
+    },
+  });
+
   return (
     <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid="market-map-view">
-      {/* With the panel's Size control the row would hold only the tile
-          count — deleted; the count lives in the panel status bar now
-          (UX plan §8.3). Direct renders keep the row with its own select. */}
-      <Show when={props.showSizeControl !== false}>
+      {/* The row renders when this view owns any control in it: its Size by
+          select on direct renders, or the Group by / Logos controls when the
+          panel opts in via `showGroupControls` (the panel's pill owns Size
+          by there, so no second size select mounts). The window desk panel
+          opts into neither, so it gains no row and no behaviour change. */}
+      <Show when={props.showSizeControl !== false || showGroupControls()}>
         <ToolbarRow
           gap={8}
           wrap={false}
@@ -985,38 +1732,140 @@ export function MarketMapView(props: MarketMapViewProps) {
           className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
           data-testid="market-map-toolbar"
         >
-          <Select
-            size="xs"
-            w={128}
-            className="min-w-[128px]"
-            value={metric()}
-            onChange={chooseMetric}
-            data={metricOptions()}
-            aria-label="Size the map by"
-            data-testid="market-map-metric"
-          />
+          <Show when={props.showSizeControl !== false}>
+            <Select
+              size="xs"
+              w={128}
+              className="min-w-[128px]"
+              value={metric()}
+              onChange={chooseMetric}
+              data={metricOptions()}
+              aria-label="Size the map by"
+              data-testid="market-map-metric"
+            />
+          </Show>
+          <Show when={showGroupControls()}>
+            <Text size="xs" c="dimmed" className="whitespace-nowrap">
+              Group by
+            </Text>
+            <Select
+              size="xs"
+              w={110}
+              className="min-w-[110px]"
+              value={groupBy()}
+              onChange={chooseGroup}
+              data={[
+                { value: "none", label: "None" },
+                { value: "sector", label: "Sector" },
+              ]}
+              aria-label="Group the map by"
+              data-testid="market-map-group"
+            />
+            <Switch
+              size="xs"
+              label="Logos"
+              checked={logosOn()}
+              onChange={(checked) => setLogosOn(checked)}
+              data-testid="market-map-logos"
+            />
+          </Show>
           <Box className="flex-1 min-w-0" />
+          <Show when={grouped()}>
+            <button
+              type="button"
+              aria-label="Expand sector treemap"
+              title="Expand to fullscreen"
+              onClick={() => setExpanded(true)}
+              data-testid="market-map-grouped-expand"
+              className="flex size-6 shrink-0 items-center justify-center rounded text-fin-text-muted hover:text-fin-text hover:bg-fin-border focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+            >
+              <IconArrowsMaximize size={14} />
+            </button>
+          </Show>
           <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="market-map-count">
-            {tileCount()} stocks
+            {grouped() ? groupedCountText() : `${tileCount()} stocks`}
           </Text>
         </ToolbarRow>
       </Show>
-      <MarketTreemapCanvas
-        built={built()}
-        stocks={stocks()}
-        metric={metric()}
-        colorMetric={colorMetric()}
-        metrics={metrics()}
-        onSymbolClick={props.onSymbolClick}
-        onLegend={props.onLegend}
-        colorDomains={props.aggregates?.color_domains}
-        chartWidth={chartWidth()}
-        chartHeight={chartHeight()}
-        onSizeChange={(width, height) => {
-          if (chartWidth() !== width) setChartWidth(width);
-          if (chartHeight() !== height) setChartHeight(height);
-        }}
-      />
+      <Show when={!grouped()}>
+        <MarketTreemapCanvas
+          built={built()}
+          stocks={stocks()}
+          metric={metric()}
+          colorMetric={colorMetric()}
+          metrics={metrics()}
+          onSymbolClick={props.onSymbolClick}
+          onLegend={props.onLegend}
+          colorDomains={props.aggregates?.color_domains}
+          chartWidth={chartWidth()}
+          chartHeight={chartHeight()}
+          logosEnabled={logosOn()}
+          onSizeChange={(width, height) => {
+            if (chartWidth() !== width) setChartWidth(width);
+            if (chartHeight() !== height) setChartHeight(height);
+          }}
+        />
+      </Show>
+      {/* Function children keep groupedCanvasProps (and its builder pass)
+          unevaluated while flat — an eager spread would rebuild the sector
+          option on every flat render. */}
+      <Show when={grouped() && !expanded()}>
+        {(_visible) => (
+          <SectorTreemapCanvas
+            {...groupedCanvasProps()}
+            testId="market-map-grouped"
+            emptyTestId="market-map-grouped-empty"
+          />
+        )}
+      </Show>
+      <Show when={grouped() && expanded()}>
+        {(_visible) => (
+        <Modal
+          opened
+          onClose={() => setExpanded(false)}
+          fullScreen
+          withCloseButton
+          padding={0}
+          title="Sector treemap"
+          data-testid="market-map-grouped-fullscreen-modal"
+        >
+          <Box className="flex h-full min-h-0 flex-col">
+            <ToolbarRow
+              gap={8}
+              wrap={false}
+              clip
+              className="px-2 h-10 flex-shrink-0 border-b border-fin-border"
+              data-testid="market-map-grouped-fullscreen-toolbar"
+            >
+              <Show when={props.showSizeControl !== false}>
+                <Text size="xs" c="dimmed">
+                  Size by
+                </Text>
+                <Select
+                  size="xs"
+                  w={128}
+                  className="min-w-[128px]"
+                  value={metric()}
+                  onChange={chooseMetric}
+                  data={metricOptions()}
+                  aria-label="Size the sector map by"
+                  data-testid="market-map-grouped-fullscreen-metric"
+                />
+              </Show>
+              <Box className="flex-1 min-w-0" />
+              <Text size="xs" c="dimmed" className="whitespace-nowrap">
+                {groupedCountText()}
+              </Text>
+            </ToolbarRow>
+            <SectorTreemapCanvas
+              {...groupedCanvasProps()}
+              testId="market-map-grouped-full"
+              emptyTestId="market-map-grouped-full-empty"
+            />
+          </Box>
+        </Modal>
+        )}
+      </Show>
     </Box>
   );
 }
