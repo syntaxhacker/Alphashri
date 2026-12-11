@@ -18,6 +18,7 @@ const ctl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
   setLoading: null as unknown as (value: boolean) => void,
   setError: null as unknown as (error: Error | null) => void,
+  setVersion: null as unknown as (value: string | null) => void,
   universe: null as unknown as () => string,
   options: null as unknown as Record<string, unknown>,
   fetches: [] as string[],
@@ -25,6 +26,7 @@ const ctl = vi.hoisted(() => ({
   stale: false,
   ageSec: null as number | null,
   refresh: vi.fn(),
+  applyExternalFrame: vi.fn(() => true),
   dockOpen: vi.fn(),
   chart: null as unknown as { handlers: Record<string, (payload: unknown) => void> },
   option: null as any,
@@ -36,11 +38,14 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   const [rows, setRows] = createSignal<MarketRow[]>([]);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<Error | null>(null);
+  const [version, setVersion] = createSignal<string | null>(null);
   ctl.setRows = setRows;
   ctl.setLoading = setLoading;
   ctl.setError = setError;
+  ctl.setVersion = setVersion;
   return {
     MARKET_LIVE_POLL_MS: 5000,
+    MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: (universe: () => string, options: Record<string, unknown>) => {
       ctl.universe = universe;
       ctl.options = options;
@@ -70,6 +75,8 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
         stale: () => ctl.stale,
         ageSec: () => ctl.ageSec,
         warming: () => false,
+        snapshotVersion: version,
+        applyExternalFrame: ctl.applyExternalFrame,
       };
     },
   };
@@ -176,6 +183,8 @@ beforeEach(() => {
   ctl.setRows([]);
   ctl.setLoading(false);
   ctl.setError(null);
+  ctl.setVersion?.(null);
+  ctl.applyExternalFrame.mockClear();
   ctl.fetches = [];
   ctl.errorOnUniverse = null;
   ctl.stale = false;
@@ -586,5 +595,27 @@ describe("market.heatmap — one shared metric encoding", () => {
     await waitFor(() => expect(ctl.universe()).toBe("us"));
     expect(sizeSelect().value).toBe("rsi");
     expect(sizeSelect().selectedIndex).toBe(2);
+  });
+});
+
+describe("market.heatmap — stream subscription wiring", () => {
+  it("hub passes stream-health safety-poll options into the shared hook", async () => {
+    ctl.setRows([row("RELIANCE", 1)]);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
+    expect(typeof ctl.options.streamHealthy).toBe("function");
+    expect(typeof (ctl.options.streamHealthy as () => unknown)()).toBe("boolean");
+    expect(ctl.options.safetyPollWhenHealthyMs).toBe(60_000);
+  });
+
+  it("a version bump with no active filters triggers no slice fetch", async () => {
+    ctl.setRows([row("RELIANCE", 1)]);
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
+    const before = ctl.fetches.length;
+    ctl.setVersion("2026-11-17T10:00:05Z");
+    await waitFor(() => expect(ctl.fetches.length).toBe(before));
   });
 });

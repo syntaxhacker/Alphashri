@@ -35,8 +35,24 @@ const marketMocks = vi.hoisted(() => ({
 
 vi.mock("./useMarketSnapshotSolid", () => ({
   MARKET_LIVE_POLL_MS: 5000,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: marketMocks.isLiveUniverse,
+}));
+
+// The panel only acquires hub entries for stream lifetime (entry data is
+// unused); the real hub would open live SSE connections + reconnect timers
+// that leak across tests and kill the worker. Fake the lifetime surface.
+vi.mock("../window/panels/marketSnapshotHub", () => ({
+  acquireMarketSnapshot: vi.fn(() => ({
+    hook: undefined,
+    refs: 1,
+    dispose: vi.fn(),
+    streamHealthy: () => false,
+    streamVersion: () => null,
+  })),
+  releaseMarketSnapshot: vi.fn(),
+  marketSnapshotStreamState: () => ({ healthy: () => false, version: () => null }),
 }));
 
 // The embedded Value view runs its own scan; keep it offline in this suite.
@@ -293,6 +309,8 @@ type HookOverrides = {
   stale?: boolean;
   ageSec?: number | null;
   warming?: boolean;
+  snapshotVersion?: string | null;
+  applyExternalFrame?: (frame: unknown) => boolean;
 };
 
 /** Backend-style aggregates.breadth payload derived from a fixture frame. */
@@ -351,6 +369,8 @@ function hookResult(overrides: HookOverrides = {}) {
     lastUpdated: new Date().toISOString() as string | null,
     stale: false,
     warming: false,
+    snapshotVersion: null as string | null,
+    applyExternalFrame: vi.fn(() => false) as (frame: unknown) => boolean,
     ...overrides,
   };
   // Unless a test supplies its own snapshot, facets/aggregates describe the
@@ -382,6 +402,8 @@ function hookResult(overrides: HookOverrides = {}) {
     stale: () => o.stale,
     ageSec: () => o.ageSec ?? null,
     warming: () => o.warming,
+    snapshotVersion: () => o.snapshotVersion ?? o.asOf,
+    applyExternalFrame: o.applyExternalFrame,
   };
 }
 
@@ -3969,6 +3991,37 @@ describe("MarketScreenerPanel — bulk add to watchlist", () => {
     fireEvent.click(screen.getByTestId("market-bulk-add-confirm"));
     await waitFor(() => expect(watchlistMocks.bulkAdd).toHaveBeenCalledTimes(1));
     expect(watchlistMocks.bulkAdd).toHaveBeenCalledWith([{ symbol: "RELIANCE", market: "india" }]);
+  });
+});
+
+describe("MarketScreenerPanel — stream-health wiring", () => {
+  test("both snapshot hooks receive the safety-poll contract (healthy=60s accessor)", async () => {
+    renderPanel();
+    await screen.findByTestId("market-universe-select");
+
+    const optionSets = mockUseMarketSnapshot.mock.calls
+      .map((c) => c[1] as Record<string, unknown> | undefined)
+      .filter((o) => o && "safetyPollWhenHealthyMs" in o);
+    expect(optionSets.length).toBeGreaterThanOrEqual(1);
+    for (const options of optionSets) {
+      expect(options.safetyPollWhenHealthyMs).toBe(60_000);
+      expect(typeof options.streamHealthy).toBe("function");
+      expect(typeof (options.streamHealthy as () => unknown)()).toBe("boolean");
+    }
+  });
+
+  test("snapshotVersion from the hook result is readable", async () => {
+    const version = "2026-11-17T10:00:05Z";
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ snapshotVersion: version }));
+    renderPanel();
+    await screen.findByTestId("market-universe-select");
+    const result = mockUseMarketSnapshot.mock.results[0].value as {
+      snapshotVersion?: () => string | null;
+      applyExternalFrame?: unknown;
+    };
+    expect(typeof result.snapshotVersion).toBe("function");
+    expect(result.snapshotVersion?.()).toBe(version);
+    expect(typeof result.applyExternalFrame).toBe("function");
   });
 });
 

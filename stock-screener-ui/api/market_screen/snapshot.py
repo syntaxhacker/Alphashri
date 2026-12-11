@@ -151,6 +151,14 @@ _inflight_lock = threading.Lock()
 _force_last_at: dict[tuple[str, int], float] = {}
 _force_lock = threading.Lock()
 
+#: Bounds concurrent scan+shape+aggregate computes across *distinct* cache
+#: keys. Singleflight already collapses same-key computes, but concurrent
+#: force/universe/rung requests each materialize a full shaped frame plus
+#: aggregates and a disk payload at once (CPU/GIL/memory spike that starved
+#: the event loop in the 2026-12-11 wedge). Two in flight keeps the spike
+#: bounded while sequential singleflight waiters still share one result.
+_compute_semaphore = threading.BoundedSemaphore(2)
+
 
 # --------------------------------------------------------------------------- #
 # Session liveness and read-time freshness
@@ -1387,6 +1395,18 @@ def select_rows(
 
 
 def _compute_once(universe: str, limit: int):
+    """Bounded entry to one TV scan + shape; see ``_compute_semaphore``.
+
+    Returns ``(rows, update_mode, as_of, stored_at, aggregates)``. Waiters
+    beyond the bound block here (in their compute thread), never on the
+    event loop, and same-key joining is unaffected (singleflight decides
+    the winner before this is reached).
+    """
+    with _compute_semaphore:
+        return _compute_once_inner(universe, limit)
+
+
+def _compute_once_inner(universe: str, limit: int):
     """One TV scan + shape (+ cookie self-heal). Never falls back to cache.
 
     Returns ``(rows, update_mode, as_of, stored_at, aggregates)`` with shaped
@@ -1510,11 +1530,104 @@ def _claim_slot(key: tuple[str, int]) -> tuple[dict[str, Any], bool]:
         return inf, True
 
 
+def diff_snapshot_frames(
+    old_rows: list[dict[str, Any]] | None,
+    new_rows: list[dict[str, Any]] | None,
+) -> tuple[list[dict[str, Any]], list[str]] | None:
+    """Symbol-keyed diff between two shaped frames.
+
+    Returns ``(upserts, deletes)``: full new rows whose symbol is new or
+    whose row dict changed (in new-frame order), plus symbols present only
+    in the old frame (old-frame order). Returns ``None`` when a diff is
+    unavailable — either frame missing, any row not a dict, any row without
+    a usable (non-empty str) ``symbol``, or a duplicated symbol — so the
+    caller falls back to a full frame instead of keying changes on a
+    missing/ambiguous identity.
+    """
+    if old_rows is None or new_rows is None:
+        return None
+
+    def _index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
+        by_symbol: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                return None
+            symbol = row.get("symbol")
+            if not isinstance(symbol, str) or not symbol or symbol in by_symbol:
+                return None
+            by_symbol[symbol] = row
+        return by_symbol
+
+    old_by = _index(old_rows)
+    if old_by is None:
+        return None
+    new_by = _index(new_rows)
+    if new_by is None:
+        return None
+    upserts = [row for symbol, row in new_by.items() if old_by.get(symbol) != row]
+    deletes = [symbol for symbol in old_by if symbol not in new_by]
+    return upserts, deletes
+
+
+def _prepare_frame_publish(
+    prev_entry: dict[str, Any] | None,
+    entry: dict[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    """Build the SSE publish payload for a freshly computed cache entry.
+
+    Emits a ``snapshot_delta`` against the previous frame for the same cache
+    key when a symbol diff is available and changed rows (upserts+deletes)
+    are at most half the previous row count; otherwise a full ``snapshot``
+    frame. Aggregates/facets are the new frame's pre-gate envelope values
+    (facets via the canonical ``snapshot_facets`` over the new rows).
+    Sequence assignment is the stream publisher's job, not done here.
+    """
+    new_rows = entry.get("rows") or []
+    aggregates = entry.get("aggregates")
+    as_of = entry.get("as_of")
+    try:
+        facets = snapshot_facets(new_rows)
+    except Exception:
+        facets = {"total_before_filter": len(new_rows), "sectors": [], "cap_tier_counts": {}}
+    prev_rows = prev_entry.get("rows") if prev_entry else None
+    diff = diff_snapshot_frames(prev_rows, new_rows) if prev_rows else None
+    if diff is not None and prev_rows:
+        upserts, deletes = diff
+        if len(upserts) + len(deletes) <= 0.5 * len(prev_rows):
+            return "snapshot_delta", {
+                "version": as_of,
+                "base_version": (prev_entry or {}).get("as_of"),
+                "as_of": as_of,
+                "total": len(new_rows),
+                "upserts": upserts,
+                "deletes": deletes,
+                "aggregates": aggregates,
+                "facets": facets,
+            }
+    return "snapshot", {
+        "version": as_of,
+        "as_of": as_of,
+        "total": len(new_rows),
+        "rows": new_rows,
+        "aggregates": aggregates,
+        "facets": facets,
+    }
+
+
 def _publish_snapshot_version(universe: str, as_of: Any) -> None:
     try:
         from .stream import publish
 
         publish(universe, as_of)
+    except Exception:
+        log.debug("snapshot SSE publish failed for %s", universe, exc_info=True)
+
+
+def _publish_snapshot_frame(universe: str, event: str, data: dict[str, Any]) -> None:
+    try:
+        from .stream import publish_frame
+
+        publish_frame(universe, event, data)
     except Exception:
         log.debug("snapshot SSE publish failed for %s", universe, exc_info=True)
 
@@ -1525,7 +1638,10 @@ def _complete_inflight(key: tuple[str, int], inf: dict[str, Any]) -> None:
         if _inflight.get(key) is inf:
             _inflight.pop(key, None)
     if inf.get("exc") is None and inf.get("as_of"):
-        _publish_snapshot_version(key[0], inf["as_of"])
+        if inf.get("publish_data") is not None and inf.get("publish_event"):
+            _publish_snapshot_frame(key[0], inf["publish_event"], inf["publish_data"])
+        else:
+            _publish_snapshot_version(key[0], inf["as_of"])
     inf["event"].set()
 
 
@@ -1551,11 +1667,15 @@ def _run_singleflight(key: tuple[str, int], universe: str, limit: int) -> dict[s
             "aggregates": aggregates,
         }
         with _cache_lock:
+            prev_entry = _cache.get(key)
             _cache[key] = entry
         inf.update(
             stored_at=stored_at, as_of=as_of, update_mode=update_mode,
             rows=rows, aggregates=aggregates,
         )
+        publish_event, publish_data = _prepare_frame_publish(prev_entry, entry)
+        inf["publish_event"] = publish_event
+        inf["publish_data"] = publish_data
     except Exception as exc:  # waiters surface the upstream failure
         inf["exc"] = exc
         raise
@@ -1594,11 +1714,15 @@ def _maybe_start_background_refresh(key: tuple[str, int], universe: str, limit: 
                 "aggregates": aggregates,
             }
             with _cache_lock:
+                prev_entry = _cache.get(key)
                 _cache[key] = entry
             inf.update(
                 stored_at=stored_at, as_of=as_of, update_mode=update_mode,
                 rows=rows, aggregates=aggregates,
             )
+            publish_event, publish_data = _prepare_frame_publish(prev_entry, entry)
+            inf["publish_event"] = publish_event
+            inf["publish_data"] = publish_data
         except Exception as exc:
             log.warning("background snapshot refresh failed for %s/%s: %s", universe, limit, exc)
             inf["exc"] = exc

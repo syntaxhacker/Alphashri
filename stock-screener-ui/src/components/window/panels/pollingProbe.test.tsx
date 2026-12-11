@@ -15,6 +15,37 @@ const ctl = vi.hoisted(() => ({
   dockOpen: vi.fn(),
 }));
 
+const streamCtl = vi.hoisted(() => ({
+  fetchWithAuth: vi.fn(),
+  channels: [] as Array<{
+    stream: ReadableStream<Uint8Array>;
+    enqueue: (text: string) => void;
+    close: () => void;
+  }>,
+}));
+
+vi.mock("@/state/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/state/auth")>();
+  return {
+    ...actual,
+    fetchWithAuth: (...args: unknown[]) => streamCtl.fetchWithAuth(...args),
+  };
+});
+
+function controllableStream() {
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  return {
+    stream,
+    enqueue: (text: string) => controller?.enqueue(new TextEncoder().encode(text)),
+    close: () => controller?.close(),
+  };
+}
+
 vi.mock("@/api/marketScreener", () => ({
   fetchMarketSnapshot: vi.fn(async () => {
     ctl.snapshotFetches += 1;
@@ -85,6 +116,10 @@ afterEach(() => {
 beforeEach(() => {
   ctl.snapshotFetches = 0;
   ctl.dockOpen.mockClear();
+  streamCtl.channels = [];
+  // Default: stream never answers (dead stream → plain 5s poll, as before).
+  streamCtl.fetchWithAuth.mockReset();
+  streamCtl.fetchWithAuth.mockImplementation(() => new Promise(() => {}));
 });
 
 describe("PERF PROBE — real panel fetch counts", () => {
@@ -135,5 +170,37 @@ describe("PERF PROBE — real panel fetch counts", () => {
     // Steady state: one visible panel polls at MARKET_LIVE_POLL_MS=5s, so ~2
     // requests per 11s. Two live panels would produce ~4 in the same window.
     expect(afterMore - afterMinimize).toBeLessThanOrEqual(2);
+  });
+
+  it("(6) healthy SSE stream: snapshot requests stay at the 60s safety cadence", async () => {
+    vi.useFakeTimers();
+    streamCtl.fetchWithAuth.mockImplementation(async () => {
+      const channel = controllableStream();
+      streamCtl.channels.push(channel);
+      return { ok: true, status: 200, body: channel.stream } as unknown as Response;
+    });
+    render(() => (
+      <UIProvider>
+        <Desk />
+      </UIProvider>
+    ));
+    await vi.advanceTimersByTimeAsync(20);
+    const afterMount = ctl.snapshotFetches;
+
+    // Stream connects and seeds health; the push then owns freshness.
+    streamCtl.channels[0]?.enqueue(
+      'event: connected\ndata: {"universe":"all_equity","version":"v1","as_of":"v1","heartbeat_sec":15}\n\n',
+    );
+    await vi.advanceTimersByTimeAsync(20);
+
+    // 60s of healthy stream: at most the mount fetch plus one safety tick —
+    // a dead stream would have polled ~12 times in the same window.
+    await vi.advanceTimersByTimeAsync(60_000);
+    console.log("[PERF healthy-stream-fetch]", JSON.stringify({
+      afterMount,
+      after60s: ctl.snapshotFetches,
+      requestsIn60s: ctl.snapshotFetches - afterMount,
+    }));
+    expect(ctl.snapshotFetches - afterMount).toBeLessThanOrEqual(1);
   });
 });
