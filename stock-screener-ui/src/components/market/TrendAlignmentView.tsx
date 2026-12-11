@@ -11,7 +11,7 @@ import { For, Show, createMemo, createSignal } from "solid-js";
 import { Box, Text, ToolbarRow } from "@/ui";
 import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
-import { symbolLogoUrl } from "@/config/logos";
+import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
@@ -37,6 +37,8 @@ export const TREND_FILTERS: ReadonlyArray<{ value: TrendFilter; label: string }>
 
 export interface TrendAlignmentRow {
   symbol: string;
+  /** TradingView logoid (slug) for the stored logo; null when absent. */
+  logoid: string | null;
   /** Finite day change in percent; null when the source has no quote. */
   change: number | null;
   /** MA states in MA_PERIODS order: 20-day, 50-day, 200-day. */
@@ -67,6 +69,7 @@ export function toAlignmentRow(row: MarketRow): TrendAlignmentRow {
   const count = states.filter((state) => state === "above").length;
   return {
     symbol: typeof row?.symbol === "string" ? row.symbol : "",
+    logoid: typeof row?.logoid === "string" ? row.logoid : null,
     change: finite(row?.change),
     states,
     count,
@@ -331,7 +334,8 @@ export function TrendAlignmentView(props: VisRenderProps) {
                   <SymbolAvatar
                     symbol={item.symbol}
                     name={displaySymbol(item.symbol)}
-                    logo={symbolLogoUrl(displaySymbol(item.symbol))}
+                    logo={hasLogo(item.logoid) ? undefined : symbolLogoUrl(displaySymbol(item.symbol))}
+                    logoid={item.logoid ?? undefined}
                     size={18}
                   />
                   <Text
