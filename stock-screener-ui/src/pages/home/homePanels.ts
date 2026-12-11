@@ -90,6 +90,8 @@ export interface PresetCell {
 export interface HomePreset {
   id: string;
   label: string;
+  /** Markets the preset is offered in; absent means every market. */
+  markets?: HomeMarket[];
   columns: PresetColumn[];
   cells: PresetCell[];
 }
@@ -145,12 +147,25 @@ export const PRESETS: HomePreset[] = [
   {
     id: "monitor",
     label: "Monitor",
+    markets: ["india"],
     columns: MONITOR_COLUMNS,
     cells: [
       { panel: "catalyst.radar", column: 0, row: 0 },
       { panel: "market.heatmap", column: 0, row: 1 },
       { panel: "sector.heatmap", column: 1, row: 0 },
       { panel: "news.feed", column: 1, row: 1 },
+    ],
+  },
+  {
+    id: "usa-monitor",
+    label: "USA Monitor",
+    markets: ["usa"],
+    columns: MONITOR_COLUMNS,
+    cells: [
+      { panel: "catalyst.radar", column: 0, row: 0 },
+      { panel: "market.heatmap", column: 0, row: 1 },
+      { panel: "sector.heatmap", column: 1, row: 0 },
+      { panel: "sector.table", column: 1, row: 1 },
     ],
   },
   {
@@ -319,14 +334,14 @@ export function defaultHomeConfig(
         // Seed with real, self-contained panels at a deliberate two-column
         // geometry. A cascade belongs to the picker (added windows), not here:
         // two 420x260 cards at cascade offsets overlapped and left 90% of the
-        // canvas empty on first load. USA has no options chain, so its second
-        // column seeds the sector table over the same rects.
+        // canvas empty on first load. USA has no options chain or market-aware
+        // news feed, so a fresh USA desk seeds the USA Monitor preset instead.
         windows:
           market === "usa"
-            ? [
-                seedWindow("market.heatmap", 1, heatmap, 1),
-                seedWindow("sector.table", 2, options, 2),
-              ]
+            ? presetWindows(
+                PRESETS.find((preset) => preset.id === "usa-monitor")!,
+                seedCanvas(canvas),
+              )
             : [
                 seedWindow("market.heatmap", 1, heatmap, 1),
                 seedWindow("options.chain", 2, options, 2),
