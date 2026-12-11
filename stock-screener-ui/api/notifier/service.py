@@ -37,6 +37,7 @@ import config
 from sqlalchemy.exc import IntegrityError
 
 from .detectors import (
+    NIFTY500_MOVE_5M_PCT,
     PATTERN_BREAKOUT_HIGH_SCORE,
     PATTERN_BREAKOUT_MIN_SCORE,
     PRICE_MOVE_1M_COOLDOWN_SEC,
@@ -57,6 +58,7 @@ from .detectors import (
     detect_index_level_cross,
     index_level_fingerprint,
     detect_pattern_transitions,
+    detect_nifty500_move,
     detect_pattern_trigger_cross,
     detect_price_move,
     detect_sector_turn,
@@ -91,6 +93,8 @@ __all__ = [
     "MAX_EVENTS_PER_MINUTE",
     "STALE_MAX_AGE_SEC",
     "WEEK52_REF_TTL_SEC",
+    "NIFTY500_MEMBERS_TTL_SEC",
+    "NIFTY500_MOVE_5M_PCT_ENV",
     "WATCHLIST_SCOPE",
     "WATCHLIST_TTL_SEC",
     "WATCH_MAX_EVALUATED_PER_TICK",
@@ -703,6 +707,56 @@ def _resolve_week52_refs(
         rows = bulk.get("rows") if isinstance(bulk, Mapping) else bulk
         return dict(rows) if isinstance(rows, Mapping) else {}
     return _cached_week52_refs(now)
+
+
+# --- NIFTY 500 5m move (global limb): membership + env threshold ------------
+NIFTY500_MEMBERS_TTL_SEC = 3600
+NIFTY500_MOVE_5M_PCT_ENV = "NOTIFIER_NIFTY500_MOVE_5M_PCT"
+_NIFTY500_MEMBERS_CACHE: dict[str, Any] = {"members": None, "at": 0.0}
+
+
+def bust_nifty500_members_cache() -> None:
+    """Drop the cached NIFTY 500 member set (test isolation)."""
+    _NIFTY500_MEMBERS_CACHE.update({"members": None, "at": 0.0})
+
+
+def _cached_nifty500_members() -> set[str]:
+    """Member symbols via the canonical loader, cached for the TTL window.
+
+    A load failure (exception/None/empty) caches an empty set for the TTL
+    and logs once for that window; the limb then skips without failing ticks.
+    """
+    mono = time.monotonic()
+    cached = _NIFTY500_MEMBERS_CACHE.get("members")
+    if cached is not None and mono - float(_NIFTY500_MEMBERS_CACHE["at"]) < NIFTY500_MEMBERS_TTL_SEC:
+        return cached
+    try:
+        from chart_patterns.index_members import members_for_index
+
+        symbols = members_for_index("NIFTY500")
+    except Exception:
+        symbols = None
+    members = {
+        str(s).strip().upper() for s in (symbols or []) if str(s).strip()
+    }
+    if not members:
+        logger.warning("notifier NIFTY500 membership load failed; skipping nifty500 limb")
+    _NIFTY500_MEMBERS_CACHE.update({"members": members, "at": mono})
+    return members
+
+
+def _nifty500_move_threshold_pct() -> float:
+    """``NOTIFIER_NIFTY500_MOVE_5M_PCT`` clamped to [0.05, 2.0]; default 0.3."""
+    raw = os.getenv(NIFTY500_MOVE_5M_PCT_ENV)
+    if raw is None:
+        return float(NIFTY500_MOVE_5M_PCT)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return float(NIFTY500_MOVE_5M_PCT)
+    if not math.isfinite(value):
+        return float(NIFTY500_MOVE_5M_PCT)
+    return min(2.0, max(0.05, value))
 
 
 # --- Watchlist rules (BACKEND §2.1 loader, §2.3 clone layer, §2.5 dedupe) ----
@@ -2239,6 +2293,9 @@ def tick_snapshot_detectors(
     # params.key is the canonical key ("india"/"us") already resolved (and
     # validated) once at tick entry above, so "india" literals resolve here.
     vol_india = run_globals and params.key == "india"
+    nifty500_india = run_globals and params.key == "india"
+    nifty500_members = _cached_nifty500_members() if nifty500_india else set()
+    nifty500_thr = _nifty500_move_threshold_pct() if nifty500_india else None
 
     # S/R universe (R5): India-only via the resolved universe params (no US
     # LevelBook source, V503), allowlist-first then F&O by value_traded desc,
@@ -2338,6 +2395,25 @@ def tick_snapshot_detectors(
             if new_state is not None and (prev is not None or found or _near_price_move(row)):
                 store.put(key, new_state, expires_at=expires)
             candidates.extend(found)
+        if (
+            nifty500_india
+            and symbol in nifty500_members
+            and _watch_finite(row.get("change_5m")) is not None
+        ):
+            nifty_key = f"symbol:{symbol}:nifty500_5m"
+            nifty_prev = store.get(nifty_key, now=now_ist)
+            try:
+                nifty_state, nifty_found = detect_nifty500_move(
+                    nifty_prev, row, now_ist, threshold_pct=nifty500_thr
+                )
+            except Exception:
+                logger.warning(
+                    "notifier nifty500-move detector failed symbol=%s", symbol, exc_info=True
+                )
+                nifty_found, nifty_state = [], None
+            if nifty_state is not None and (nifty_prev is not None or nifty_found):
+                store.put(nifty_key, nifty_state, expires_at=expires)
+            candidates.extend(nifty_found)
         if vol_india:
             vol_key = f"symbol:{symbol}:vol_spike"
             vol_prev = store.get(vol_key, now=now_ist)

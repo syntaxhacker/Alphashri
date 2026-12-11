@@ -127,7 +127,7 @@ describe("NotificationsDrawer", () => {
 
   afterEach(() => cleanup());
 
-  it("renders entity, type label, time-ago and severity text with unread highlighted", async () => {
+  it("renders a simple collapsed row: entity, move, HH:MM and plain reason, severity only in aria-label", async () => {
     renderDrawer({
       events: [
         makeEvent({ id: 1 }),
@@ -148,13 +148,19 @@ describe("NotificationsDrawer", () => {
 
     const row1 = await screen.findByTestId("notifier-row-1");
     expect(row1).toHaveTextContent("RELIANCE");
-    expect(row1).toHaveTextContent("[52W]");
-    expect(screen.getByTestId("notifier-row-time-1")).toHaveTextContent(/^\d{2}:\d{2}:\d{2}$/);
-    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("WARN");
+    expect(row1.textContent).not.toContain("[52W]");
+    expect(row1.textContent).not.toContain("NSE");
+    expect(screen.getByTestId("notifier-row-time-1").textContent?.trim()).toMatch(/^\d{2}:\d{2}$/);
+    expect(screen.queryByTestId("notifier-row-severity-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-type-1")).not.toBeInTheDocument();
+    expect(row1.textContent).not.toContain("WARN");
+    expect(screen.getByTestId("notifier-row-action-1")).toHaveAttribute("aria-label", expect.stringContaining("WARN"));
+    expect(screen.getByTestId("notifier-row-line2-1")).toHaveTextContent("Hit 52-week high");
     expect(row1).toHaveAttribute("data-unread", "true");
 
     const row2 = screen.getByTestId("notifier-row-2");
-    expect(row2).toHaveTextContent("[PATTERN]");
+    expect(row2.textContent).not.toContain("[PATTERN]");
+    expect(screen.getByTestId("notifier-row-line2-2")).toHaveTextContent("Pattern breakout");
     expect(row2).toHaveAttribute("data-unread", "false");
   });
 
@@ -491,7 +497,8 @@ describe("NotificationsDrawer", () => {
     const row = await screen.findByTestId("notifier-row-42");
     expect(row).toHaveTextContent("RELIANCE");
     expect(screen.getByTestId("notifier-row-move-42")).toHaveTextContent("+4.0%");
-    expect(row).toHaveTextContent("[MOVE]");
+    expect(row.textContent).not.toContain("[MOVE]");
+    expect(screen.getByTestId("notifier-row-line2-42")).toHaveTextContent("Up 4.0% today");
   });
 
   it("shows the empty state when there are no events", async () => {
@@ -684,7 +691,8 @@ describe("notifierTypeLabel watch labels (V775)", () => {
       ],
     });
     const row = await screen.findByTestId("notifier-row-11");
-    expect(row).toHaveTextContent("[SMA]");
+    expect(row.textContent).not.toContain("[SMA]");
+    expect(screen.getByTestId("notifier-row-line2-11")).toHaveTextContent("Your alert");
     expect(row).not.toHaveTextContent("watch sma cross");
   });
 });
@@ -692,7 +700,7 @@ describe("notifierTypeLabel watch labels (V775)", () => {
 describe("prefs rows: watch exclusion + global defaults (V775 follow-up)", () => {
   afterEach(() => cleanup());
 
-  const ALL_15_CATALOG_TYPES = [
+  const ALL_16_CATALOG_TYPES = [
     "sector_turn_bullish",
     "sector_turn_bearish",
     "sector_velocity_spike",
@@ -700,6 +708,7 @@ describe("prefs rows: watch exclusion + global defaults (V775 follow-up)", () =>
     "stock_52w_low_touch",
     "volume_spike_symbol",
     "price_move_spike",
+    "nifty500_move_5m",
     "watch_price_cross",
     "index_move_spike",
     "pattern_failed",
@@ -710,24 +719,24 @@ describe("prefs rows: watch exclusion + global defaults (V775 follow-up)", () =>
     "price_surge_legacy",
   ];
 
-  it("(a) a 15-type server record yields 13 rows with no watch rows", () => {
+  it("(a) a 16-type server record yields 14 rows with no watch rows", () => {
     const stored = { enabled: true, min_severity: "info" as const, toast: false, telegram: false };
     const record = {
-      types: Object.fromEntries(ALL_15_CATALOG_TYPES.map((id) => [id, { ...stored }])),
+      types: Object.fromEntries(ALL_16_CATALOG_TYPES.map((id) => [id, { ...stored }])),
       cooldown_scale: 1,
       telegram_chat_ref: null,
     };
     const rows = notifierPrefsToRows(record);
-    expect(rows).toHaveLength(13);
+    expect(rows).toHaveLength(14);
     expect(rows.some((row) => row.type.startsWith("watch_"))).toBe(false);
     expect(rows.map((row) => row.type)).not.toContain("watch_price_cross");
     expect(rows.map((row) => row.type)).not.toContain("watch_sma_cross");
   });
 
-  it("(b) null prefs yield 13 DEFAULT rows incl. the 3 missing globals, no watch", () => {
+  it("(b) null prefs yield 14 DEFAULT rows incl. the 3 missing globals, no watch", () => {
     const rows = notifierPrefsToRows(null);
-    expect(DEFAULT_NOTIFIER_PREFS).toHaveLength(13);
-    expect(rows).toHaveLength(13);
+    expect(DEFAULT_NOTIFIER_PREFS).toHaveLength(14);
+    expect(rows).toHaveLength(14);
     expect(rows).toContainEqual({
       type: "sector_velocity_spike",
       label: "Sector velocity spike",
@@ -764,7 +773,7 @@ describe("prefs rows: watch exclusion + global defaults (V775 follow-up)", () =>
     const back = notifierRowsToPrefs(rows, null);
     expect(back.types.watch_price_cross).toBeUndefined();
     expect(back.types.watch_sma_cross).toBeUndefined();
-    expect(Object.keys(back.types)).toHaveLength(13);
+    expect(Object.keys(back.types)).toHaveLength(14);
     expect(back.types.sector_velocity_spike).toEqual({
       enabled: true,
       min_severity: "info",
@@ -1596,7 +1605,7 @@ describe("NotificationsDrawer final row + group anatomy (V889)", () => {
       makeEvent({ id: 102, type: "price_move_spike", entity_id: "KALYANIFRG", symbol: "KALYANIFRG", severity: "critical", title: "KALYANIFRG +3.4% 5m move", body: null, occurred_at: "2026-12-10T09:45:00+05:30", payload: { trigger_kind: "5m", trigger_move_pct: 3.4, threshold_pct: 1 } }),
     ];
 
-  it("renders the D1 dense row: tick, entity+tag, big mono move, clock, [DAY] metric, WARN text", async () => {
+  it("renders a simple collapsed row; full body and thr appear only in expanded detail", async () => {
     renderDrawer({
       events: [
         makeEvent({
@@ -1629,27 +1638,38 @@ describe("NotificationsDrawer final row + group anatomy (V889)", () => {
     const row = await screen.findByTestId("notifier-row-1");
     expect(screen.getByTestId("notifier-row-dot-1").className).toContain("bg-fin-warning");
     expect(row).toHaveTextContent("KALYANIFRG");
-    expect(row).toHaveTextContent("NSE");
+    expect(row.textContent).not.toContain("NSE");
     const move = screen.getByTestId("notifier-row-move-1");
     expect(move).toHaveTextContent("+5.3%");
     expect(move.className).toContain("font-mono");
     expect(move.className).toContain("tabular-nums");
-    expect(screen.getByTestId("notifier-row-time-1")).toHaveTextContent("09:41:07");
-    expect(row).toHaveTextContent("[DAY]");
-    expect(row).toHaveTextContent("Day move");
-    expect(row).toHaveTextContent("thr 5.0%");
-    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("WARN");
-    // Body restates the move + threshold already in the metric line: suppressed.
+    expect(screen.getByTestId("notifier-row-time-1").textContent?.trim()).toBe("09:41");
+    expect(row.textContent).not.toContain("[DAY]");
+    expect(row.textContent).not.toContain("Day move");
+    expect(row.textContent).not.toContain("thr 5.0%");
+    expect(screen.queryByTestId("notifier-row-severity-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-type-1")).not.toBeInTheDocument();
+    expect(row.textContent).not.toContain("WARN");
+    expect(screen.getByTestId("notifier-row-action-1")).toHaveAttribute("aria-label", expect.stringContaining("WARN"));
+    expect(screen.getByTestId("notifier-row-line2-1")).toHaveTextContent("Up 5.3% today");
     expect(row.textContent).not.toContain("(today, threshold");
     // A single price_move_spike stays a flat row (no group card).
     expect(screen.queryByTestId("notifier-group-KALYANIFRG")).not.toBeInTheDocument();
 
+    await expandRow(1);
+    const detail = screen.getByTestId("notifier-row-detail-1");
+    expect(detail).toHaveTextContent("(today, threshold 5%)");
+    expect(detail).toHaveTextContent("Day move");
+    expect(detail).toHaveTextContent("thr 5.0%");
+
     const sector = screen.getByTestId("notifier-row-2");
-    expect(sector).toHaveTextContent("SECTOR");
-    expect(sector).toHaveTextContent("[VELOCITY]");
+    expect(sector.textContent).not.toContain("SECTOR");
+    expect(sector.textContent).not.toContain("[VELOCITY]");
     expect(screen.getByTestId("notifier-row-move-2")).toHaveTextContent(/304/);
-    expect(sector).toHaveTextContent("turnover relvol 1.0x");
-    expect(screen.getByTestId("notifier-row-severity-2")).toHaveTextContent("HIGH");
+    expect(screen.getByTestId("notifier-row-line2-2")).toHaveTextContent("Sector surge · Consumer Durables");
+    expect(sector.textContent).not.toContain("turnover relvol 1.0x");
+    expect(screen.queryByTestId("notifier-row-severity-2")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-row-action-2")).toHaveAttribute("aria-label", expect.stringContaining("HIGH"));
   });
 
   it("shows a group card (latest + count + peak), caps mini-rows at 3, expands to all", async () => {
@@ -1657,11 +1677,17 @@ describe("NotificationsDrawer final row + group anatomy (V889)", () => {
     const group = await screen.findByTestId("notifier-group-KALYANIFRG");
     expect(group).toHaveTextContent("KALYANIFRG");
     expect(screen.getByTestId("notifier-group-count-KALYANIFRG")).toHaveTextContent("5 alerts");
-    expect(screen.getByTestId("notifier-group-severity-KALYANIFRG")).toHaveTextContent("CRITICAL");
+    expect(screen.queryByTestId("notifier-group-severity-KALYANIFRG")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-group-time-KALYANIFRG")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-group-dot-KALYANIFRG").className).toContain("bg-fin-negative");
+    expect(screen.getByTestId("notifier-group-dot-KALYANIFRG")).toHaveAttribute("aria-label", expect.stringContaining("CRITICAL"));
+    expect(group.textContent).not.toContain("CRITICAL");
     expect(screen.getByTestId("notifier-group-move-KALYANIFRG")).toHaveTextContent("+5.3%");
-    expect(screen.getByTestId("notifier-group-time-KALYANIFRG")).toHaveTextContent("15:29:07");
     expect(screen.getAllByTestId(/^notifier-group-row-KALYANIFRG-/)).toHaveLength(3);
-    expect(screen.getByTestId("notifier-group-row-KALYANIFRG-105")).toHaveTextContent("Day move");
+    expect(screen.getByTestId("notifier-group-row-line2-105")).toHaveTextContent("Up 5.3% today");
+    expect(screen.getByTestId("notifier-group-row-KALYANIFRG-105").textContent).not.toContain("[DAY]");
+    expect(screen.getByTestId("notifier-group-row-KALYANIFRG-105").textContent).not.toContain("Day move");
+    expect(screen.queryByTestId("notifier-group-row-type-105")).not.toBeInTheDocument();
     expect(screen.queryByTestId("notifier-group-row-KALYANIFRG-101")).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByTestId("notifier-group-toggle-KALYANIFRG"));
@@ -1690,7 +1716,7 @@ describe("NotificationsDrawer final row + group anatomy (V889)", () => {
     expect(screen.getByRole("button", { name: "Chronological" })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("line 2 is one truncating span: metric wins over body, body is the no-metric fallback", async () => {
+  it("line 2 is one truncating span: plain reason wins over body, shown in full only on expand", async () => {
     renderDrawer({
       events: [
         makeEvent({
@@ -1723,12 +1749,19 @@ describe("NotificationsDrawer final row + group anatomy (V889)", () => {
     for (const row of [row1, row2]) {
       expect(row.querySelectorAll('[data-testid^="notifier-row-line2-"]')).toHaveLength(1);
     }
-    expect(screen.getByTestId("notifier-row-line2-1")).toHaveTextContent("Day move +5.3% vs thr 5.0%");
+    expect(screen.getByTestId("notifier-row-line2-1")).toHaveTextContent("Up 5.3% today");
     expect(row1.textContent).not.toContain("in detail");
-    expect(screen.getByTestId("notifier-row-line2-2")).toHaveTextContent("TCS day high reached prior high");
-    expect(screen.getByTestId("notifier-row-severity-1")).toHaveTextContent("WARN");
-    expect(screen.getByTestId("notifier-row-severity-1").className).toContain("flex-none");
-    expect(screen.getByTestId("notifier-row-severity-2")).toHaveTextContent("INFO");
+    expect(row1.textContent).not.toContain("thr 5.0%");
+    expect(screen.getByTestId("notifier-row-line2-2")).toHaveTextContent("Hit 52-week high");
+    expect(row2.textContent).not.toContain("TCS day high reached prior high");
+    expect(screen.queryByTestId("notifier-row-severity-1")).not.toBeInTheDocument();
+    expect(row1.textContent).not.toContain("WARN");
+    expect(screen.getByTestId("notifier-row-action-1")).toHaveAttribute("aria-label", expect.stringContaining("WARN"));
+    expect(screen.queryByTestId("notifier-row-severity-2")).not.toBeInTheDocument();
+
+    await expandRow(1);
+    expect(screen.getByTestId("notifier-row-detail-1")).toHaveTextContent("thr 5.0%");
+    expect(screen.getByTestId("notifier-row-detail-1")).toHaveTextContent("RELIANCE moved +5.30% in detail");
   });
 
   it("chronological mode stable-sorts a copy desc by occurred_at (unparseable last)", async () => {
@@ -2026,7 +2059,7 @@ describe("NotificationsDrawer inline expand (V897)", () => {
   });
 });
 
-describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
+describe("NotificationsDrawer plain line2 + grouping (V957)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.assign(notifierMock.store, {
@@ -2050,7 +2083,7 @@ describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
 
   afterEach(() => cleanup());
 
-  it("line2 carries the decisive payload fact per type, one span per row", async () => {
+  it("line2 carries the plain reason per type, one span per row", async () => {
     const at = (min: number) => `2026-12-10T10:${String(min).padStart(2, "0")}:00+05:30`;
     renderDrawer({
       events: [
@@ -2065,28 +2098,45 @@ describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
         makeEvent({ id: 309, type: "index_level_cross", entity_kind: "symbol", entity_id: "NIFTY", symbol: "NIFTY", title: "NIFTY crossed", body: null, occurred_at: at(9), payload: { level: 25000, price: 25120.5, cross_direction: "above", direction: "above" } }),
         makeEvent({ id: 310, type: "watch_price_cross", entity_id: "ADANIENT", symbol: "ADANIENT", title: "ADANIENT crossed", body: null, occurred_at: at(10), payload: { threshold: 2500, price: 2525, close: 2525, distance_pct: 1 } }),
         makeEvent({ id: 311, type: "watch_sma_cross", entity_id: "SBIN", symbol: "SBIN", title: "SBIN crossed SMA", body: null, occurred_at: at(11), payload: { sma: 2400, close: 2450, distance_pct: 2.08, timeframe: "1D" } }),
+        makeEvent({ id: 312, type: "price_move_spike", entity_id: "TATAMOTORS", symbol: "TATAMOTORS", title: "TATAMOTORS day move", body: null, occurred_at: at(12), payload: { trigger_kind: "day", trigger_move_pct: -4.2, threshold_pct: 5 } }),
+        makeEvent({ id: 313, type: "sr_level_touch", entity_kind: "level", entity_id: "HDFCBANK", symbol: "HDFCBANK", title: "HDFCBANK touched support", body: null, occurred_at: at(13), payload: { level_price: 1500, close: 1510, timeframe: "1D", role: "S1" } }),
+        makeEvent({ id: 314, type: "sector_turn_bearish", entity_kind: "sector", entity_id: "Auto", symbol: null, sector: "Auto", title: "Auto turned bearish", body: null, occurred_at: at(14), payload: { signed_turnover: -800_000_000, currency: "INR" } }),
+        makeEvent({ id: 315, type: "pattern_failed", entity_kind: "pattern", entity_id: "SBIN", symbol: "SBIN", title: "SBIN pattern failed", body: null, occurred_at: at(15), payload: { pattern_name: "Double top", timeframe: "15m" } }),
+        makeEvent({ id: 316, type: "index_move_spike", entity_kind: "index", entity_id: "NIFTY", symbol: null, title: "NIFTY 5m move", body: null, occurred_at: at(16), payload: { trigger_kind: "5m", trigger_move_pct: 0.8, threshold_pct: 1 } }),
       ],
-      unreadCount: 11,
+      unreadCount: 16,
     });
     await screen.findByTestId("notifier-row-301");
     const expected: Record<number, string> = {
-      301: "Day move +5.3% vs thr 5.0%",
-      302: "relvol 5.2x · avg 12.0L · ₹90.0Cr traded · +2.34% today",
-      303: "day high 2,950 · ref high 2,900 · broke",
-      304: "level 800 · px 820 · dist +2.50% · 1D · R1",
-      305: "signed turnover -₹304.0Cr · turnover relvol 1.0x · 2.3x median",
-      306: "signed turnover ₹120.0Cr",
-      307: "Bull flag · pct_to_trigger +1.20% · 15m · confirmed",
-      308: "Triangle · pct_to_trigger +0.50% · continuous_cross · 5m · confirmed",
-      309: "level 25,000 · px 25,120.5 · above",
-      310: "thr 2,500 · px 2,525 · dist +1.00%",
-      311: "sma 2,400 · px 2,450 · dist +2.08%",
+      301: "Up 5.3% today",
+      302: "Volume spike 5.2×",
+      303: "Hit 52-week high",
+      304: "Broke resistance",
+      305: "Sector surge · Banking",
+      306: "Turned bullish · Pharma",
+      307: "Bull flag breakout",
+      308: "Triangle breakout",
+      309: "NIFTY crossed 25,000",
+      310: "Your alert · price crossed ₹2,500",
+      311: "Your alert · crossed SMA 2,400",
+      312: "Down 4.2% today",
+      313: "At support level",
+      314: "Turned bearish · Auto",
+      315: "Double top failed",
+      316: "Up 0.8% in 5m",
     };
     for (const [id, text] of Object.entries(expected)) {
       const row = screen.getByTestId(`notifier-row-${id}`);
       expect(row.querySelectorAll('[data-testid^="notifier-row-line2-"]')).toHaveLength(1);
       expect(screen.getByTestId(`notifier-row-line2-${id}`)).toHaveTextContent(text);
+      expect(row.querySelector('[data-testid^="notifier-row-type-"]')).not.toBeInTheDocument();
+      expect(row.querySelector('[data-testid^="notifier-row-severity-"]')).not.toBeInTheDocument();
     }
+    expect(screen.getByTestId("notifier-row-301").textContent).not.toContain("thr");
+    expect(screen.getByTestId("notifier-row-301").textContent).not.toContain("Day move");
+
+    await expandRow(301);
+    expect(screen.getByTestId("notifier-row-detail-301")).toHaveTextContent("thr 5.0%");
   });
 
   it("line2 omits absent payload facts instead of inventing numbers", async () => {
@@ -2096,17 +2146,48 @@ describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
         makeEvent({ id: 402, type: "stock_52w_low_touch", entity_id: "TCS", symbol: "TCS", title: "TCS 52W low", body: null, occurred_at: "2026-12-10T10:01:00+05:30", payload: { reference_low: 1800, broke: false } }),
         makeEvent({ id: 403, type: "pattern_breakout", entity_kind: "pattern", entity_id: "ITC", symbol: "ITC", title: "ITC breakout", body: null, occurred_at: "2026-12-10T10:02:00+05:30", payload: { pattern_name: "Hammer", timeframe: "15m" } }),
         makeEvent({ id: 404, type: "sector_turn_bullish", entity_kind: "sector", entity_id: "Pharma", symbol: null, sector: "Pharma", title: "Pharma turned", body: null, occurred_at: "2026-12-10T10:03:00+05:30", payload: { turnover: 5_000_000_000, currency: "INR" } }),
+        makeEvent({ id: 405, type: "watch_price_cross", entity_id: "ADANIENT", symbol: "ADANIENT", title: "ADANIENT crossed", body: null, occurred_at: "2026-12-10T10:04:00+05:30", payload: {} }),
+        makeEvent({ id: 406, type: "index_level_cross", entity_kind: "symbol", entity_id: "NIFTY", symbol: "NIFTY", title: "NIFTY crossed a level", body: "Index crossed a level. Extra detail stays in the expanded view.", occurred_at: "2026-12-10T10:05:00+05:30", payload: {} }),
+        makeEvent({ id: 407, type: "price_move_spike", entity_id: "SBIN", symbol: "SBIN", title: "SBIN moved", body: "Moved sharply. Threshold detail stays expanded.", occurred_at: "2026-12-10T10:06:00+05:30", payload: {} }),
       ],
-      unreadCount: 4,
+      unreadCount: 7,
     });
     await screen.findByTestId("notifier-row-401");
-    expect(screen.getByTestId("notifier-row-line2-401").textContent?.trim()).toBe("₹90.0Cr traded");
-    expect(screen.getByTestId("notifier-row-line2-402").textContent?.trim()).toBe("ref low 1,800");
-    expect(screen.getByTestId("notifier-row-line2-403").textContent?.trim()).toBe("Hammer · 15m");
-    expect(screen.getByTestId("notifier-row-line2-404").textContent?.trim()).toBe("turnover ₹500.0Cr");
+    expect(screen.getByTestId("notifier-row-line2-401").textContent?.trim()).toBe("Volume spike");
+    expect(screen.getByTestId("notifier-row-line2-402").textContent?.trim()).toBe("Hit 52-week low");
+    expect(screen.getByTestId("notifier-row-line2-403").textContent?.trim()).toBe("Hammer breakout");
+    expect(screen.getByTestId("notifier-row-line2-404").textContent?.trim()).toBe("Turned bullish · Pharma");
+    expect(screen.getByTestId("notifier-row-line2-405").textContent?.trim()).toBe("Your alert");
+    expect(screen.getByTestId("notifier-row-line2-406").textContent?.trim()).toBe("Index crossed a level");
+    expect(screen.getByTestId("notifier-row-line2-407").textContent?.trim()).toBe("Moved sharply");
+    expect(screen.getByTestId("notifier-row-406").textContent).not.toContain("Extra detail");
   });
 
-  it("mixed symbol group renders type chips + latest move, chronological flattens it", async () => {
+  it("pins nifty500_move_5m catalog label, default pref and plain line2", async () => {
+    expect(notifierTypeLabel("nifty500_move_5m")).toBe("NIFTY 500 · 5m move");
+    expect(DEFAULT_NOTIFIER_PREFS).toContainEqual({
+      type: "nifty500_move_5m",
+      label: "NIFTY 500 · 5m move",
+      enabled: true,
+      min_severity: "info",
+      toast: false,
+      telegram: false,
+    });
+    renderDrawer({
+      events: [
+        makeEvent({ id: 317, type: "nifty500_move_5m", entity_kind: "symbol", entity_id: "TATASTEEL", symbol: "TATASTEEL", title: "TATASTEEL moved +0.86% in 5m", body: "TATASTEEL moved +0.86% in 5m", occurred_at: "2026-12-10T10:07:00+05:30", payload: { change_5m: 0.86, threshold_pct: 0.3, direction: "bullish", market: "india", universe: "NIFTY500" } }),
+        makeEvent({ id: 318, type: "nifty500_move_5m", entity_kind: "symbol", entity_id: "SBIN", symbol: "SBIN", title: "SBIN moved -1.24% in 5m", body: "SBIN moved -1.24% in 5m", occurred_at: "2026-12-10T10:08:00+05:30", payload: { change_5m: -1.24, threshold_pct: 0.3, direction: "bearish", market: "india", universe: "NIFTY500" } }),
+      ],
+      unreadCount: 2,
+    });
+    await screen.findByTestId("notifier-row-317");
+    expect(screen.getByTestId("notifier-row-move-317")).toHaveTextContent("+0.9%");
+    expect(screen.getByTestId("notifier-row-line2-317")).toHaveTextContent("NIFTY 500 · moved +0.9% in 5m");
+    expect(screen.getByTestId("notifier-row-line2-318")).toHaveTextContent("NIFTY 500 · moved -1.2% in 5m");
+    expect(screen.getByTestId("notifier-row-317").textContent).not.toContain("thr");
+  });
+
+  it("mixed symbol group renders simplified mini-rows + latest move, chronological flattens it", async () => {
     renderDrawer({
       events: [
         makeEvent({ id: 501, type: "price_move_spike", entity_id: "RELIANCE", symbol: "RELIANCE", severity: "warning", title: "RELIANCE day move", body: null, occurred_at: "2026-12-10T10:00:00+05:30", payload: { trigger_kind: "day", trigger_move_pct: 5.3, threshold_pct: 5 } }),
@@ -2118,16 +2199,19 @@ describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
     const group = await screen.findByTestId("notifier-group-RELIANCE");
     expect(group).toHaveTextContent("RELIANCE");
     expect(screen.getByTestId("notifier-group-count-RELIANCE")).toHaveTextContent("3 alerts");
-    expect(screen.getByTestId("notifier-group-severity-RELIANCE")).toHaveTextContent("WARN");
+    expect(screen.queryByTestId("notifier-group-severity-RELIANCE")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-group-time-RELIANCE")).not.toBeInTheDocument();
+    expect(group.textContent).not.toContain("WARN");
     expect(screen.getByTestId("notifier-group-move-RELIANCE")).toHaveTextContent("5.2x");
-    expect(screen.getByTestId("notifier-group-time-RELIANCE")).toHaveTextContent("11:00:00");
     expect(screen.getAllByTestId(/^notifier-group-row-RELIANCE-/)).toHaveLength(3);
-    expect(screen.getByTestId("notifier-group-row-RELIANCE-502")).toHaveTextContent("[VOLUME]");
-    expect(screen.getByTestId("notifier-group-row-RELIANCE-502")).toHaveTextContent("Volume spike");
-    expect(screen.getByTestId("notifier-group-row-RELIANCE-501")).toHaveTextContent("[DAY]");
-    expect(screen.getByTestId("notifier-group-row-RELIANCE-501")).toHaveTextContent("Day move");
-    expect(screen.getByTestId("notifier-group-row-RELIANCE-503")).toHaveTextContent("[5M]");
-    expect(screen.getByTestId("notifier-group-row-type-502")).toHaveTextContent("[VOLUME]");
+    expect(screen.getByTestId("notifier-group-row-RELIANCE-502").textContent).not.toContain("[VOLUME]");
+    expect(screen.getByTestId("notifier-group-row-line2-502")).toHaveTextContent("Volume spike 5.2×");
+    expect(screen.getByTestId("notifier-group-row-RELIANCE-501").textContent).not.toContain("[DAY]");
+    expect(screen.getByTestId("notifier-group-row-line2-501")).toHaveTextContent("Up 5.3% today");
+    expect(screen.getByTestId("notifier-group-row-RELIANCE-501").textContent).not.toContain("Day move");
+    expect(screen.getByTestId("notifier-group-row-line2-503")).toHaveTextContent("Up 3.6% in 5m");
+    expect(screen.getByTestId("notifier-group-row-RELIANCE-503").textContent).not.toContain("[5M]");
+    expect(screen.queryByTestId("notifier-group-row-type-502")).not.toBeInTheDocument();
     expect(screen.queryByTestId("notifier-row-502")).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("button", { name: "Chronological" }));
@@ -2135,10 +2219,11 @@ describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
     for (const id of [501, 502, 503]) {
       expect(screen.getByTestId(`notifier-row-${id}`)).toBeInTheDocument();
     }
-    expect(screen.getByTestId("notifier-row-line2-502")).toHaveTextContent(/relvol 5\.2x/);
+    expect(screen.getByTestId("notifier-row-line2-502")).toHaveTextContent("Volume spike 5.2×");
+    expect(screen.getByTestId("notifier-row-502").textContent).not.toContain("relvol");
   });
 
-  it("sector group header shows the latest metric, mini-rows distinguish types, dismiss acks all", async () => {
+  it("sector group header shows only the latest move, mini-rows use plain reasons, dismiss acks all", async () => {
     const onClearEvent = vi.fn(async (_id: number | string) => true);
     renderDrawer({
       events: [
@@ -2152,16 +2237,17 @@ describe("NotificationsDrawer why-it-fired line2 + grouping v2 (V901)", () => {
     const group = await screen.findByTestId("notifier-group-sector-Banking");
     expect(group).toHaveTextContent("Banking");
     expect(screen.getByTestId("notifier-group-count-sector-Banking")).toHaveTextContent("3 alerts");
-    expect(screen.getByTestId("notifier-group-severity-sector-Banking")).toHaveTextContent("HIGH");
-    expect(screen.getByTestId("notifier-group-move-sector-Banking").textContent?.trim()).toBe(
-      "signed turnover -₹304.0Cr · turnover relvol 1.0x · 2.3x median",
-    );
-    expect(screen.getByTestId("notifier-group-time-sector-Banking")).toHaveTextContent("11:00:00");
+    expect(screen.queryByTestId("notifier-group-severity-sector-Banking")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-group-time-sector-Banking")).not.toBeInTheDocument();
+    expect(screen.getByTestId("notifier-group-dot-sector-Banking").className).toContain("bg-fin-negative");
+    expect(group.textContent).not.toContain("HIGH");
+    expect(screen.getByTestId("notifier-group-move-sector-Banking").textContent?.trim()).toBe("-₹304.0Cr");
     expect(screen.getAllByTestId(/^notifier-group-row-sector-Banking-/)).toHaveLength(3);
-    expect(screen.getByTestId("notifier-group-row-sector-Banking-602")).toHaveTextContent("[VELOCITY]");
-    expect(screen.getByTestId("notifier-group-row-sector-Banking-601")).toHaveTextContent("[TURN]");
-    expect(screen.getByTestId("notifier-group-row-sector-Banking-601")).toHaveTextContent("Sector turn bullish");
-    expect(screen.getByTestId("notifier-group-row-sector-Banking-603")).toHaveTextContent("Sector turn bearish");
+    expect(screen.getByTestId("notifier-group-row-sector-Banking-602").textContent).not.toContain("[VELOCITY]");
+    expect(screen.getByTestId("notifier-group-row-line2-602")).toHaveTextContent("Sector surge · Banking");
+    expect(screen.getByTestId("notifier-group-row-sector-Banking-601").textContent).not.toContain("[TURN]");
+    expect(screen.getByTestId("notifier-group-row-line2-601")).toHaveTextContent("Turned bullish · Banking");
+    expect(screen.getByTestId("notifier-group-row-line2-603")).toHaveTextContent("Turned bearish · Banking");
     expect(screen.queryByTestId("notifier-row-602")).not.toBeInTheDocument();
 
     await fireEvent.click(screen.getByTestId("notifier-group-clear-sector-Banking"));

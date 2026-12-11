@@ -85,10 +85,14 @@ def _sr_isolation(monkeypatch):
         notifier_service._SR_BOOK_CACHE.update(
             {"date": None, "books": {}, "missing_at": {}, "logged_missing": set()}
         )
+        notifier_service.bust_nifty500_members_cache()
 
     _reset()
     monkeypatch.delenv("NOTIFIER_SR_SYMBOLS", raising=False)
     monkeypatch.delenv("NOTIFIER_SR_MAX_SYMBOLS", raising=False)
+    # NIFTY500 limb is covered in test_nifty500_move.py; stub membership empty
+    # here so legacy tick expectations (RELIANCE rows) stay focused.
+    monkeypatch.setattr(notifier_service, "_cached_nifty500_members", lambda: set())
     yield
     _reset()
 
