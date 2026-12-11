@@ -1,0 +1,30 @@
+{
+  "feature": "swing-desk",
+  "route": "/home",
+  "head": "944c603fb0e5d8d1e1722f56051f3f0b3d9d5785",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "swing-india-1600.png": "98a157b8cfefe43aaeb05265c04c4cf44819a4eeeeaad20c9ab7b1e63d9877bb",
+    "swing-usa-1600.png": "6ec870d274a1438dbabdd5e2bcc39756f48223898c9749438cb4416f1fea0d15"
+  },
+  "states": [
+    {
+      "id": "india-swing",
+      "files": {
+        "1600": "swing-india-1600.png"
+      },
+      "covers": "Home Desk, INDIA market, after applying the Swing preset through the preset menu (home-preset-swing, night): the Swing layout tab is active with PATTERNS left full-height (48 hits, Data through 2026-12-11, 1D timeframe, scored rows ICICIBANK/NTPC/TATACONSUM/ITC… with STATUS badges), SECTOR ROTATION top-right (RRG, Sectors 1M, Indian sector heads labelled across IMPROVING/LEADING/WEAKENING/LAGGING quadrants), and MARKET HEATMAP bottom-right (All NSE universe, Size & Colour = Day Change, 3,607 stocks · 368 ETFs painted). No loading, skeleton, error, or empty panes in any panel."
+    },
+    {
+      "id": "usa-swing",
+      "files": {
+        "1600": "swing-usa-1600.png"
+      },
+      "covers": "Home Desk, USA market, after switching the Home market to USA and applying the same Swing preset through the preset menu (verified present for USA before clicking; the preset declares no markets, so it is offered in both): identical Swing geometry with the Swing tab active — SECTOR ROTATION top-right (RRG, Sectors 1M, US sector heads for the america market), MARKET HEATMAP bottom-right (USA universe, Size & Colour = Day Change, 2,338 stocks · 0 ETFs painted, stale-data badge shown), and PATTERNS left full-height in its designed unavailable state ('Patterns unavailable — Pattern scans are not available for USA yet.', Scan disabled; the toolbar still carries the previous India total of 48 hits). No loading, skeleton, or error panes; the patterns panel is present but honestly unavailable for USA."
+    }
+  ],
+  "source": "real-app http://127.0.0.1:5173 served by vite HMR (uncommitted Swing preset in the working tree), own headless Playwright page with a real QA login through the UI form (qa@test.com), no API mocks — live APIs; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots; preset applied only via the UI preset menu in each market; servers untouched. Capture script: /workspaces/codespaces-blank/.artifacts-pr658/capture-swing-desk.mjs",
+  "withheld_states": []
+}
