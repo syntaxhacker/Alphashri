@@ -59,6 +59,42 @@ describe("fetchMarketConnections", () => {
     expect(init).toEqual({ signal: controller.signal });
   });
 
+  it("passes USD cap fields through untouched (mcap_usd_b / shared_usd_b)", async () => {
+    const usdPayload = {
+      meta: { universe: "us" },
+      nodes: [
+        {
+          id: "SP500",
+          label: "S&P 500",
+          kind: "index",
+          members_count: 1,
+          in_snapshot_count: 1,
+          mcap_cr: null,
+          empty: false,
+          members: [{ symbol: "AAA", mcap_cr: null, mcap_usd_b: 40.5, sector: "Energy" }],
+        },
+      ],
+      edges: [
+        {
+          source: "SP500",
+          target: "NASDAQ100",
+          pair: "index-index",
+          shared_symbols: 1,
+          shared_mcap_cr: null,
+          shared_usd_b: 40.5,
+          top_symbols: ["AAA"],
+        },
+      ],
+    };
+    mockedFetch.mockResolvedValue({ ok: true, json: async () => usdPayload } as Response);
+
+    const result = await fetchMarketConnections({ universe: "us" });
+
+    expect(result).toEqual(usdPayload);
+    expect(result.nodes[0]!.members[0]!.mcap_usd_b).toBe(40.5);
+    expect(result.edges[0]!.shared_usd_b).toBe(40.5);
+  });
+
   it("throws the server detail on a non-ok response", async () => {
     mockedFetch.mockResolvedValue({
       ok: false,

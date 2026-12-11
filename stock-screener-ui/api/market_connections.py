@@ -223,6 +223,18 @@ def _mcap_of(row: dict) -> float | None:
     return None
 
 
+def _usd_b_of(row: dict) -> float | None:
+    value = row.get("marketCapUsdB")
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    ):
+        return float(value)
+    return None
+
+
 def _load_aliases() -> dict[str, str]:
     aliases = {"M_M": "M&M"}
     try:
@@ -313,6 +325,7 @@ def _build_payload(universe: object = None) -> dict[str, Any]:
         snapshot[sym] = {
             "sector": str(sector).strip() if isinstance(sector, str) and str(sector).strip() else None,
             "mcap": _mcap_of(row),
+            "usd_b": _usd_b_of(row) if is_us else None,
         }
     if not snapshot:
         raise SnapshotUnavailable("snapshot has no equity rows")
@@ -420,6 +433,9 @@ def _build_payload(universe: object = None) -> dict[str, Any]:
                 {
                     "symbol": s,
                     "mcap_cr": round(snapshot[s]["mcap"], 2) if snapshot[s]["mcap"] is not None else None,
+                    "mcap_usd_b": round(snapshot[s]["usd_b"], 2)
+                    if snapshot[s].get("usd_b") is not None
+                    else None,
                     "sector": nid if kind == "sector" else snapshot[s]["sector"],
                 }
                 for s in ranked
@@ -455,6 +471,9 @@ def _build_payload(universe: object = None) -> dict[str, Any]:
                     continue
                 ranked = sorted(shared, key=lambda s: (-(snapshot[s]["mcap"] or -1.0), s))
                 mcap_vals = [snapshot[s]["mcap"] for s in shared if snapshot[s]["mcap"] is not None]
+                usd_vals = [
+                    snapshot[s]["usd_b"] for s in shared if snapshot[s].get("usd_b") is not None
+                ]
                 edges.append({
                     "source": a,
                     "target": b,
@@ -462,6 +481,7 @@ def _build_payload(universe: object = None) -> dict[str, Any]:
                     "shared_symbols": len(shared),
                     "shared_raw": len(raw_shared),
                     "shared_mcap_cr": round(sum(mcap_vals), 2),
+                    "shared_usd_b": round(sum(usd_vals), 2) if usd_vals else None,
                     "shared_mcap_coverage": round(len(mcap_vals) / len(shared), 4) if shared else 0.0,
                     "top_symbols": ranked[:10],
                 })
@@ -497,11 +517,13 @@ def _build_payload(universe: object = None) -> dict[str, Any]:
             "indices": "api.us_index_members.members_for_us_index",
             "index_ids_source": "api/us_index_members.py US_INDICES",
             "themes": "none (US universe has no theme nodes)",
+            "mcap_usd_b": "snapshot rows marketCapUsdB (USD billions)",
         }
         notes = [
             "No intra-kind edges; sector-sector is structurally 0 (single-valued sector).",
             "Edges require shared symbols in the equity (etf!=true) snapshot; mcap sums skip null mcap.",
-            "US rows carry USD market cap, not INR crore; mcap_cr is null for US and edges are count-driven.",
+            "US rows carry USD market cap in USD billions (marketCapUsdB), not INR crore; "
+            "mcap_cr is null and shared_mcap_cr stays 0 for US — use mcap_usd_b / shared_usd_b.",
             "No theme nodes for the US universe.",
         ]
     else:
