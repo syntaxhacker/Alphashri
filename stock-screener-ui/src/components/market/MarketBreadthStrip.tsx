@@ -329,14 +329,14 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               testId="market-breadth-new-highs"
               value={countText(breadth().newHighs)}
               tone="success"
-              hint="Close at/above 52W high (raw level or signed gap)"
+              hint="Session high reached 52W high (snapshot session)"
             />
             <BreadthStat
               label="New lows"
               testId="market-breadth-new-lows"
               value={countText(breadth().newLows)}
               tone="error"
-              hint="Close at/below 52W low (raw level or signed gap)"
+              hint="Session low reached 52W low (snapshot session)"
             />
             <BreadthStat
               label="Avg"

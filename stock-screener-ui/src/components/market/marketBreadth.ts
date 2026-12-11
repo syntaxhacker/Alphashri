@@ -36,7 +36,11 @@ export interface MarketBreadth {
   /** Snapshot rows with no signed move (including a null change). */
   unchanged: number | null;
   changeCoverage: BreadthFieldCoverage;
-  /** `null` means "not enough 52W data", never "no new highs". */
+  /**
+   * Session touches (day high/low reached the 52W level in the snapshot's
+   * session), computed backend-side. `null` means "not enough 52W data",
+   * never "no new highs".
+   */
   newHighs: number | null;
   newLows: number | null;
   high52Coverage: BreadthFieldCoverage;
