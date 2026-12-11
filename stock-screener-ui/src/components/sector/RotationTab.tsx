@@ -452,7 +452,7 @@ export function RotationTab(props: { market: "india" | "america" }) {
                   Rotation board
                 </Text>
               }
-              description={<Text className="text-ui-micro text-fin-text-muted">sorted by {period()}</Text>}
+              description={<Text className="text-ui-micro text-fin-text-muted">return · {period()} — RRG always RS 1M</Text>}
             >
               <RotationBoard
                 rows={visible()}

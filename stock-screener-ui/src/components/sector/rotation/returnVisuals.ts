@@ -1,8 +1,9 @@
-import { NEGATIVE, POSITIVE, SURFACE, TEXT_MUTED } from "@/ui/palette";
+import { alpha, NEGATIVE, POSITIVE, SURFACE, TEXT_MUTED } from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
 import { formatSectorPercentage as formatPercentage } from "../sectorUtils";
-import type { RotationPeriod, RotationRow } from "@/types/rotation";
+import { ROTATION_QUADRANT_COLORS_BOARD } from "../rotationStatus";
+import type { RotationPeriod, RotationQuadrant, RotationRow } from "@/types/rotation";
 import { returnRamp } from "../history/visuals/chartPalette";
 
 // Canonical period list lives in types/rotation (audit #10); re-exported
@@ -102,6 +103,75 @@ export function sortRowsByPeriod(
       const av = a.value ?? Number.NEGATIVE_INFINITY;
       const bv = b.value ?? Number.NEGATIVE_INFINITY;
       return bv - av || a.index - b.index;
+    })
+    .map((entry) => entry.row);
+}
+
+export interface QuadrantChipColors {
+  fill: string;
+  ink: string;
+}
+
+/** Filled quadrant chip: the ink is picked against the composited tint, not the raw token. */
+export function quadrantChipColors(quadrant: RotationQuadrant): QuadrantChipColors {
+  const token = ROTATION_QUADRANT_COLORS_BOARD[quadrant] ?? TEXT_MUTED;
+  return {
+    fill: alpha(token, 0.15),
+    ink: pickTextColor(compositeOver(token, SURFACE, 0.15)),
+  };
+}
+
+export type BoardSortKey = "group" | "delta" | "return" | "rs" | "mom";
+export type BoardSortDirection = "asc" | "desc";
+
+export interface BoardSort {
+  key: BoardSortKey;
+  direction: BoardSortDirection;
+}
+
+function boardSortValue(row: RotationRow, key: BoardSortKey, period: RotationPeriod): number | null {
+  switch (key) {
+    case "delta":
+      return finiteReturn(row.rank_delta);
+    case "return":
+      return finiteReturn(row.returns[period]);
+    case "rs":
+      return finiteReturn(row.rs_pct);
+    case "mom":
+      return finiteReturn(row.mom_pct);
+    case "group":
+      return null;
+  }
+}
+
+/**
+ * Board multi-key sort. `null` is the default: selected-period return
+ * descending. Ties break by name ascending; non-finite values sort last in
+ * both directions.
+ */
+export function sortRowsForBoard(
+  rows: RotationRow[],
+  period: RotationPeriod,
+  sort: BoardSort | null,
+): RotationRow[] {
+  const effective = sort ?? { key: "return", direction: "desc" };
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      if (effective.key === "group") {
+        const byName = a.row.name.localeCompare(b.row.name);
+        if (byName !== 0) return effective.direction === "asc" ? byName : -byName;
+        return a.index - b.index;
+      }
+      const av = boardSortValue(a.row, effective.key, period);
+      const bv = boardSortValue(b.row, effective.key, period);
+      if (av === null && bv === null) {
+        return a.row.name.localeCompare(b.row.name) || a.index - b.index;
+      }
+      if (av === null) return 1;
+      if (bv === null) return -1;
+      if (av !== bv) return effective.direction === "desc" ? bv - av : av - bv;
+      return a.row.name.localeCompare(b.row.name) || a.index - b.index;
     })
     .map((entry) => entry.row);
 }
