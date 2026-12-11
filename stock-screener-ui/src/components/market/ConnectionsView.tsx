@@ -13,7 +13,6 @@ import {
   Box,
   Button,
   SegmentedControl,
-  Select,
   Skeleton,
   Text,
   TextInput,
@@ -28,6 +27,8 @@ import {
   VIZ_TEXT,
 } from "@/ui/palette";
 import { EChart } from "@/components/common/EChart";
+import { TreeSelect } from "@/components/common/TreeSelect";
+import type { IndiaTreeNode } from "@/config/indianMarketTree";
 import { EmptyState } from "@/components/common/states";
 import {
   fetchMarketConnections,
@@ -467,14 +468,39 @@ export function chordSelectionFromParams(
   };
 }
 
-const KIND_ORDER: Record<ConnectionKind, number> = { index: 0, sector: 1, theme: 2 };
+const SOURCE_GROUPS: { kind: ConnectionKind; id: string; label: string }[] = [
+  { kind: "index", id: "indices", label: "Indices" },
+  { kind: "sector", id: "sectors", label: "Sectors" },
+  { kind: "theme", id: "themes", label: "Themes" },
+];
+
+export function buildConnectionsSourceTree(
+  graph: MarketConnectionsResponse,
+): IndiaTreeNode[] {
+  const nodes = graph?.nodes ?? [];
+  const groups: IndiaTreeNode[] = [];
+  for (const group of SOURCE_GROUPS) {
+    const children: IndiaTreeNode[] = nodes
+      .filter((node) => node.kind === group.kind)
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map((node) => ({
+        id: node.id,
+        label: node.label,
+        kind: node.kind,
+        hint: `${node.members_count.toLocaleString("en-IN")} ${node.members_count === 1 ? "stock" : "stocks"}`,
+      }));
+    if (children.length > 0) {
+      groups.push({ id: group.id, label: group.label, kind: "group", children });
+    }
+  }
+  return groups;
+}
 
 export function ConnectionsView(props: VisRenderProps) {
   const isUsa = createMemo(() => props.currency === "USD");
   const [phase, setPhase] = createSignal<LoadPhase>({ status: "loading" });
   const [mode, setMode] = createSignal<"sankey" | "chord">("sankey");
   const [chosenSourceId, setChosenSourceId] = createSignal<string | undefined>(undefined);
-  const [sourceSearch, setSourceSearch] = createSignal("");
   const [chordTop, setChordTop] = createSignal<string>("20");
   const [drill, setDrill] = createSignal<DrillSelection | null>(null);
   const [drillSearch, setDrillSearch] = createSignal("");
@@ -536,22 +562,9 @@ export function ConnectionsView(props: VisRenderProps) {
     return current.status === "ready" ? current.data : undefined;
   });
 
-  const sourceOptions = createMemo(() => {
+  const sourceTree = createMemo(() => {
     const current = graph();
-    if (!current) return [];
-    const needle = sourceSearch().trim().toLowerCase();
-    return [...current.nodes]
-      .filter(
-        (node) =>
-          !needle ||
-          node.label.toLowerCase().includes(needle) ||
-          node.id.toLowerCase().includes(needle),
-      )
-      .sort(
-        (a, b) =>
-          KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.label.localeCompare(b.label),
-      )
-      .map((node) => ({ value: node.id, label: `${node.label} · ${KIND_LABELS[node.kind]}` }));
+    return current ? buildConnectionsSourceTree(current) : [];
   });
 
   const sourceId = createMemo(() => {
@@ -563,6 +576,15 @@ export function ConnectionsView(props: VisRenderProps) {
     const firstIndex = current.nodes.find((node) => node.kind === "index");
     return firstIndex?.id ?? current.nodes[0]?.id ?? "";
   });
+
+  const handleSourceChange = (next: string[]) => {
+    const last = next[next.length - 1];
+    if (!last) {
+      setChosenSourceId(undefined);
+      return;
+    }
+    if (graph()?.nodes.some((node) => node.id === last)) setChosenSourceId(last);
+  };
 
   createEffect(() => {
     void sourceId();
@@ -676,27 +698,16 @@ export function ConnectionsView(props: VisRenderProps) {
             aria-label="Connections chart type"
           />
           <Show when={graph()}>
-            <TextInput
-              size="xs"
-              h={24}
-              w={140}
-              placeholder="Search groups…"
-              value={sourceSearch()}
-              onChange={(value) => setSourceSearch(value)}
-              aria-label="Search connection groups"
-              data-testid="connections-source-search"
-            />
-            <Select
-              size="xs"
-              w={200}
-              value={sourceId()}
-              onChange={(value) => {
-                if (value) setChosenSourceId(value);
-              }}
-              data={sourceOptions()}
-              aria-label="Source group"
-              data-testid="connections-source"
-            />
+            <Box className="w-52 shrink-0">
+              <TreeSelect
+                tree={sourceTree()}
+                value={sourceId() ? [sourceId()] : []}
+                onChange={handleSourceChange}
+                placeholder="Source category"
+                testId="connections-source"
+                maxChips={1}
+              />
+            </Box>
           </Show>
           <Show when={mode() === "chord" && graph()}>
             <SegmentedControl

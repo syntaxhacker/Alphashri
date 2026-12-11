@@ -7,6 +7,7 @@ import type { MarketConnectionsResponse } from "@/api/marketConnections";
 import {
   buildConnectionsChord,
   buildConnectionsSankey,
+  buildConnectionsSourceTree,
   ConnectionsView,
   formatMcapCr,
   intersectionMembers,
@@ -173,8 +174,9 @@ describe("ConnectionsView", () => {
     expect(labels).toContain("Energy");
     expect(labels).toContain("Finance");
     expect(labels).toContain("NIFTY 50");
-    const select = screen.getByTestId("connections-source").querySelector("select") as HTMLSelectElement;
-    expect(select.value).toBe("NIFTY500");
+    expect(screen.getByTestId("connections-source-chip-NIFTY500")).toHaveTextContent("NIFTY 500");
+    expect(screen.queryByTestId("connections-source-search")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("connections-source").querySelector("select")).toBeNull();
   });
 
   test("sankey link click drills to the exact triple intersection and rows open the chart", async () => {
@@ -245,13 +247,36 @@ describe("ConnectionsView", () => {
     expect(drillRows()).toEqual(["CCC", "AAA"]);
   });
 
+  test("source picker lists index and sector groups with leaf counts", async () => {
+    mockedFetch.mockResolvedValue(GRAPH);
+    renderView();
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("connections-source-trigger"));
+
+    expect(screen.getByTestId("connections-source-group-indices")).toHaveTextContent("Indices");
+    expect(screen.getByTestId("connections-source-count-indices")).toHaveTextContent("2");
+    expect(screen.getByTestId("connections-source-group-sectors")).toHaveTextContent("Sectors");
+    expect(screen.getByTestId("connections-source-count-sectors")).toHaveTextContent("2");
+    expect(screen.queryByTestId("connections-source-group-themes")).not.toBeInTheDocument();
+    expect(screen.getByTestId("connections-source-leaf-Energy")).toHaveTextContent("3 stocks");
+    expect(screen.getByTestId("connections-source-leaf-NIFTY500")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("connections-source-leaf-Energy")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
   test("choosing a sector source routes flows through indices", async () => {
     mockedFetch.mockResolvedValue(GRAPH);
     renderView();
 
     await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
-    const select = screen.getByTestId("connections-source").querySelector("select") as HTMLSelectElement;
-    fireEvent.input(select, { target: { value: "Energy" } });
+    fireEvent.click(screen.getByTestId("connections-source-trigger"));
+    fireEvent.click(screen.getByTestId("connections-source-leaf-Energy"));
 
     await waitFor(() => {
       const labels = sankeySeries().data.map((datum: any) => datum.displayLabel);
@@ -262,6 +287,30 @@ describe("ConnectionsView", () => {
     expect(labels).toContain("NIFTY 500");
     expect(labels).toContain("NIFTY 50");
     expect(sankeySeries().links.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("connections-source-chip-Energy")).toHaveTextContent("Energy");
+  });
+
+  test("clearing the source chip reverts to the default NIFTY500 source", async () => {
+    mockedFetch.mockResolvedValue(GRAPH);
+    renderView();
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("connections-source-trigger"));
+    fireEvent.click(screen.getByTestId("connections-source-leaf-Energy"));
+    await waitFor(() =>
+      expect(screen.getByTestId("connections-source-chip-Energy")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("connections-source-chip-remove-Energy"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("connections-source-chip-NIFTY500")).toHaveTextContent("NIFTY 500"),
+    );
+    await waitFor(() => {
+      const labels = sankeySeries().data.map((datum: any) => datum.displayLabel);
+      expect(labels).toContain("Finance");
+      expect(labels).not.toContain("Other indices");
+    });
   });
 });
 
@@ -298,6 +347,45 @@ describe("ConnectionsView builders", () => {
     expect(intersectionMembers(GRAPH, ["Energy", "NIFTY50"]).map((member) => member.symbol)).toEqual(["AAA"]);
     expect(intersectionMembers(GRAPH, []).map((member) => member.symbol)).toEqual([]);
     expect(intersectionMembers(GRAPH, ["MISSING"]).map((member) => member.symbol)).toEqual([]);
+  });
+
+  test("source tree groups payload nodes by kind with member-count hints", () => {
+    const withTheme: MarketConnectionsResponse = {
+      ...GRAPH,
+      nodes: [
+        ...GRAPH.nodes,
+        {
+          id: "theme:green-energy",
+          label: "Green Energy",
+          kind: "theme",
+          members_count: 1,
+          in_snapshot_count: 1,
+          mcap_cr: 100,
+          empty: false,
+          members: [m("AAA", "Energy", 100)],
+        },
+      ],
+    };
+    const tree = buildConnectionsSourceTree(withTheme);
+    expect(tree.map((group) => [group.id, group.label, group.kind])).toEqual([
+      ["indices", "Indices", "group"],
+      ["sectors", "Sectors", "group"],
+      ["themes", "Themes", "group"],
+    ]);
+    expect(tree[0]?.children?.map((leaf) => leaf.id)).toEqual(["NIFTY50", "NIFTY500"]);
+    expect(tree[0]?.children?.map((leaf) => leaf.kind)).toEqual(["index", "index"]);
+    expect(tree[1]?.children?.find((leaf) => leaf.id === "Energy")).toMatchObject({
+      label: "Energy",
+      kind: "sector",
+      hint: "3 stocks",
+    });
+    expect(tree[2]?.children).toEqual([
+      { id: "theme:green-energy", label: "Green Energy", kind: "theme", hint: "1 stock" },
+    ]);
+    expect(buildConnectionsSourceTree(GRAPH).map((group) => group.id)).toEqual([
+      "indices",
+      "sectors",
+    ]);
   });
 
   test("formatMcapCr groups crore values and never prints NaN", () => {
