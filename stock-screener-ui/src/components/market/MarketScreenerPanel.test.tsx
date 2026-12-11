@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, cleanup, within, waitFor } from "@solidjs/testing-library";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { createMemo, createSignal, type Accessor, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 import { MarketScreenerPanel, marketSortToSortEntry, sortEntryToMarketSort } from "./MarketScreenerPanel";
 import { valueScan } from "../../api/valueScan";
@@ -17,6 +17,7 @@ import {
   marketMetricOptions,
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
+import type { DockPanelContext } from "../dock/types";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
 import { SymbolDockContext, type SymbolDockApi } from "../common/symbolDockContext";
 
@@ -762,9 +763,9 @@ describe("MarketScreenerPanel — server-filtered snapshot params & facets", () 
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("2 / 7");
 
     // "Pharma" exists only in the facet — the rows never carry it.
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Pharma" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    expect(await screen.findByTestId("market-filter-sector-leaf-Pharma")).toBeInTheDocument();
+    expect(screen.getByTestId("market-filter-sector-group-sectors")).toHaveTextContent("Sectors");
   });
 });
 
@@ -827,9 +828,9 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => {
   function HeatmapWindow() {
     const spec = getPanelSpec("market.heatmap")!;
-    const ctx = () => ({ market: "india" }) as never;
-    const data = createMemo(() => spec.data?.(ctx()));
-    return <>{spec.mount(ctx(), { data, commands: spec.commands ?? {} })}</>;
+    const ctx: Accessor<DockPanelContext> = () => ({ market: "india" });
+    const data = createMemo(() => spec.data?.(ctx));
+    return <>{spec.mount(ctx, { data, commands: spec.commands ?? {} })}</>;
   }
 
   const optionsOf = (select: HTMLSelectElement) =>
@@ -1155,10 +1156,8 @@ describe("MarketScreenerPanel — views & presets", () => {
 
 describe("MarketScreenerPanel — active-filter row layout stability", () => {
   async function applySectorFilter() {
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
   }
 
   test("chips render inline in the command bar; empty renders nothing", async () => {
@@ -1230,10 +1229,8 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     expect(screen.getByText("SECTOR")).toBeInTheDocument();
 
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const itOption = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(itOption).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     // Every visible row is now IT, so the column carries no information.
     await waitFor(() => expect(screen.queryByText("SECTOR")).toBeNull());
@@ -1266,13 +1263,9 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const energy = await screen.findByRole("option", { name: "Energy" });
-    await fireEvent.click(within(energy).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-Energy"));
 
     // Inline contract (§8.3): first sector chip + overflow; the second
     // sector lives behind the overflow until the first is removed.
@@ -1514,10 +1507,8 @@ describe("MarketScreenerPanel — saved filters", () => {
     // starts collapsed with no saved preference, so open it first — that
     // click is itself a pre-GET mutation.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const energy = await screen.findByRole("option", { name: "Energy" });
-    await fireEvent.click(within(energy).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-Energy"));
     expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
 
     resolveGet!({
@@ -1541,10 +1532,8 @@ describe("MarketScreenerPanel — saved filters", () => {
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     // The debounce is real time here (800ms); the chip is the only new chrome.
     const chip = await screen.findByTestId("saved-config-error", {}, { timeout: 4000 });
@@ -1564,10 +1553,8 @@ describe("MarketScreenerPanel — saved filters", () => {
 
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     // Wait for the debounce to reach the API, then make the GET answer with
     // exactly what the PUT carried — that is what a page reload sees.
@@ -1686,10 +1673,8 @@ describe("MarketScreenerPanel — saved filters", () => {
     // A 401 applies defaults, which carry no rail preference — the rail
     // starts collapsed, so open it before using its controls.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     expect(screen.queryByTestId("saved-config-error")).toBeNull();
     expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
@@ -2001,10 +1986,8 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
   }
 
   async function selectSector(sector: string) {
-    const select = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(select).getByRole("combobox"));
-    const option = await screen.findByRole("option", { name: sector });
-    await fireEvent.click(within(option).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId(`market-filter-sector-leaf-${sector}`));
   }
 
   test("ticking the ETF tier filters the grid to ETFs", async () => {

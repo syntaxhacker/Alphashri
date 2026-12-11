@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { createComponent, createSignal } from "solid-js";
-import { cleanup, render, screen } from "@solidjs/testing-library";
-import { afterEach, describe, expect, test } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   MarketFilterRail,
   formatRailMcap,
@@ -153,6 +153,106 @@ describe("MarketFilterRail cap-tier labels", () => {
     expect(screen.getByText("Mid (1030)")).toBeInTheDocument();
     expect(screen.queryByText("Large (3)")).toBeNull();
     expect(screen.queryByText("Mid (2)")).toBeNull();
+  });
+});
+
+describe("MarketFilterRail — sector TreeSelect", () => {
+  function mountRail(opts: {
+    sectors: string[];
+    selected?: string[];
+    currency?: "USD";
+    onChange?: (patch: Partial<ReturnType<typeof defaultMarketFilters>>) => void;
+  }) {
+    const onChange = opts.onChange ?? vi.fn();
+    render(() =>
+      createComponent(MarketFilterRail, {
+        filters: { ...defaultMarketFilters(), sectors: opts.selected ?? [] },
+        onChange,
+        sectors: opts.sectors,
+        ...(opts.currency ? { currency: opts.currency } : {}),
+      }),
+    );
+    return onChange;
+  }
+
+  function openSectorPanel() {
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    return screen.getByTestId("market-filter-sector-panel");
+  }
+
+  test("picker lists facet sectors sorted under the Sectors group, placeholder when empty", () => {
+    mountRail({ sectors: ["Technology Services", "Energy", "IT"] });
+    expect(screen.getByTestId("market-filter-sector")).toBeInTheDocument();
+    expect(screen.getByTestId("market-filter-sector-trigger")).toHaveTextContent("All sectors");
+
+    const panel = openSectorPanel();
+    expect(screen.getByTestId("market-filter-sector-group-sectors")).toHaveTextContent("Sectors");
+    expect(screen.getByTestId("market-filter-sector-count-sectors")).toHaveTextContent("3");
+    const leafIds = [...panel.querySelectorAll("[data-testid^='market-filter-sector-leaf-']")].map(
+      (el) => el.getAttribute("data-testid"),
+    );
+    expect(leafIds).toEqual([
+      "market-filter-sector-leaf-Energy",
+      "market-filter-sector-leaf-IT",
+      "market-filter-sector-leaf-Technology Services",
+    ]);
+    // Facet rows are plain names (no counts), so leaves carry no hint.
+    expect(screen.getByTestId("market-filter-sector-leaf-Energy")).not.toHaveTextContent("stock");
+  });
+
+  test("selecting a leaf toggles filters.sectors with the exact array", () => {
+    const onChange = mountRail({ sectors: ["Energy", "IT"] });
+    openSectorPanel();
+    fireEvent.click(screen.getByTestId("market-filter-sector-leaf-Energy"));
+    expect(onChange).toHaveBeenCalledWith({ sectors: ["Energy"] });
+
+    cleanup();
+    const onChange2 = mountRail({ sectors: ["Energy", "IT"], selected: ["IT"] });
+    openSectorPanel();
+    fireEvent.click(screen.getByTestId("market-filter-sector-leaf-Energy"));
+    expect(onChange2).toHaveBeenCalledWith({ sectors: ["IT", "Energy"] });
+    fireEvent.click(screen.getByTestId("market-filter-sector-leaf-IT"));
+    expect(onChange2).toHaveBeenLastCalledWith({ sectors: [] });
+  });
+
+  test("chip remove drops only that sector", () => {
+    const onChange = mountRail({ sectors: ["Energy", "IT"], selected: ["Energy", "IT"] });
+    expect(screen.getByTestId("market-filter-sector-chip-Energy")).toHaveTextContent("Energy");
+    fireEvent.click(screen.getByTestId("market-filter-sector-chip-remove-Energy"));
+    expect(onChange).toHaveBeenCalledWith({ sectors: ["IT"] });
+    expect(screen.queryByTestId("market-filter-sector-panel")).toBeNull();
+  });
+
+  test("empty facet renders the picker with an empty panel and no phantom leaf", () => {
+    const onChange = mountRail({ sectors: [] });
+    expect(screen.getByTestId("market-filter-sector-trigger")).toHaveTextContent("All sectors");
+    openSectorPanel();
+    expect(screen.getByTestId("market-filter-sector-empty")).toHaveTextContent("No matches");
+    expect(screen.queryByTestId("market-filter-sector-group-sectors")).toBeNull();
+    expect(screen.queryByTestId("market-filter-sector-leaf-sectors")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("USD facet names pass through unchanged as leaf ids and values", () => {
+    const onChange = mountRail({
+      sectors: ["Technology Services", "Health Technology"],
+      currency: "USD",
+    });
+    openSectorPanel();
+    fireEvent.click(screen.getByTestId("market-filter-sector-leaf-Technology Services"));
+    expect(onChange).toHaveBeenCalledWith({ sectors: ["Technology Services"] });
+
+    cleanup();
+    const onChange2 = mountRail({
+      sectors: ["Technology Services", "Health Technology"],
+      selected: ["Technology Services"],
+      currency: "USD",
+    });
+    openSectorPanel();
+    fireEvent.click(screen.getByTestId("market-filter-sector-leaf-Health Technology"));
+    expect(onChange2).toHaveBeenCalledWith({
+      sectors: ["Technology Services", "Health Technology"],
+    });
   });
 });
 
