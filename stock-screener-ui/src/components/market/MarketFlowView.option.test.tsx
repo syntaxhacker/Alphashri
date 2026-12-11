@@ -74,24 +74,26 @@ describe("MarketFlowView — ECharts option", () => {
     const markLine = option.series[0].markLine;
     expect(markLine?.data).toEqual([expect.objectContaining({ xAxis: 0 })]);
     expect(markLine?.lineStyle?.color).toBe(palette.VIZ_MUTED);
+    expect(option.xAxis.axisLabel?.color).toBe(palette.VIZ_MUTED);
   });
 
-  test("sign-based colours come from the semantic viz palette tokens", () => {
+  test("sign-based colours come from the semantic viz palette tokens, with no background track", () => {
     const option = renderFlow();
     const colors = option.series[0].data.map((d: any) => d.itemStyle?.color);
     expect(colors).toEqual([palette.VIZ_UP, palette.VIZ_DOWN, palette.VIZ_DOWN]);
-    expect(option.series[0].showBackground).toBe(true);
-    expect(option.series[0].backgroundStyle?.color).toBe(palette.VIZ_GRID);
+    expect(option.series[0].showBackground).toBeFalsy();
+    expect(option.series[0].backgroundStyle).toBeUndefined();
+    expect(option.series[0].barWidth).toBe(14);
   });
 
-  test("animation is on with a nonzero poll-tied duration update inside the poll period", () => {
+  test("animation is off so poll updates land still, with no tween durations", () => {
     const option = renderFlow();
-    expect(option.animation).toBe(true);
-    expect(option.animationDuration).toBeGreaterThan(0);
-    // min(5s poll × 0.8, 800ms) — tween inside the poll, then hold.
-    expect(option.animationDurationUpdate).toBe(800);
-    expect(option.animationDurationUpdate).toBeGreaterThan(0);
-    expect(option.yAxis.animationDurationUpdate).toBeGreaterThan(0);
+    expect(option.animation).toBe(false);
+    expect(option.animationDuration).toBeUndefined();
+    expect(option.animationDurationUpdate).toBeUndefined();
+    expect(option.yAxis.animationDuration).toBeUndefined();
+    expect(option.yAxis.animationDurationUpdate).toBeUndefined();
+    expect(option.series[0].label?.valueAnimation).toBe(false);
     // Merge updates let ECharts diff bars by series id / datum name across polls.
     expect(captured.hostProps.notMerge).toBe(false);
   });
@@ -112,6 +114,7 @@ describe("MarketFlowView — ECharts option", () => {
     const text = option.tooltip.formatter({ data: option.series[0].data[2] });
     expect(text).toContain("Gamma");
     expect(text).toContain("signed turnover");
+    expect(text).toContain(`turnover ${formatAmount(9000, "INR")}`);
     expect(text).toContain("median change");
     expect(text).toContain("advances");
     expect(text).toContain("missing turnover");
@@ -130,10 +133,10 @@ describe("MarketFlowView — ECharts option", () => {
     expect(screen.getByTestId("market-flow-bars")).toHaveAttribute("role", "img");
   });
 
-  test("host keeps the PRIMARY_OVERRIDE testid and an explicit chart height", () => {
+  test("host keeps the PRIMARY_OVERRIDE testid and flex-fills instead of a fixed height", () => {
     renderFlow();
     expect(captured.hostProps["data-testid"]).toBe("market-flow-bars");
-    const height = Number.parseFloat(String(captured.hostProps.style?.height));
-    expect(height).toBeGreaterThanOrEqual(280);
+    expect(captured.hostProps.style?.height).toBeUndefined();
+    expect(String(captured.hostProps.class ?? "")).toContain("mf-chart");
   });
 });
