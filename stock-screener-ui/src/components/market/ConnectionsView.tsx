@@ -393,10 +393,35 @@ export function buildConnectionsChord(
     matrix[i]![j] = value;
     matrix[j]![i] = value;
   }
+  // ECharts chord consumes a node/edge graph (`data` + `edges`), not a
+  // matrix: with no edges its layout returns early and nothing is drawn.
+  // Build edges from the matrix's upper triangle; node `id`s are the graph
+  // keys so duplicate labels cannot collapse two nodes into one.
+  const edges: { source: string; target: string; value: number }[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const value = matrix[i]?.[j] ?? 0;
+      if (value > 0) edges.push({ source: nodes[i]!.id, target: nodes[j]!.id, value });
+    }
+  }
+  const labelById = new Map(nodes.map((node) => [node.id, node.label] as const));
   const option = {
     tooltip: {
-      formatter: (params: { data?: { label?: string; kind?: ConnectionKind }; name?: string }) => {
+      formatter: (params: {
+        data?: {
+          label?: string;
+          kind?: ConnectionKind;
+          source?: string | number;
+          target?: string | number;
+        };
+        name?: string;
+      }) => {
         const datum = params.data;
+        if (datum?.source !== undefined && datum?.target !== undefined) {
+          const sourceLabel = labelById.get(String(datum.source)) ?? String(datum.source);
+          const targetLabel = labelById.get(String(datum.target)) ?? String(datum.target);
+          return `${sourceLabel} ∩ ${targetLabel}`;
+        }
         if (datum?.label) return `${datum.label} (${KIND_LABELS[datum.kind ?? "index"]})`;
         return params.name ?? "";
       },
@@ -406,8 +431,9 @@ export function buildConnectionsChord(
         type: "chord",
         radius: ["52%", "68%"],
         center: ["50%", "50%"],
-        matrix,
+        edges,
         data: nodes.map((node) => ({
+          id: node.id,
           name: node.label,
           label: node.label,
           kind: node.kind,
