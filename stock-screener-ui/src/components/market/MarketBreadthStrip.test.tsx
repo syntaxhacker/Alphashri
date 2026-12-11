@@ -93,6 +93,21 @@ describe("MarketBreadthStrip", () => {
     expect(screen.queryByTestId("market-breadth-index")).not.toBeInTheDocument();
   });
 
+  test("filtered: muted Whole market disclosure shows on the strip; absent by default", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip filtered breadth={BREADTH} asOf={AS_OF} isLoading={false} />
+    ));
+    expect(screen.getByTestId("market-breadth-whole-market")).toHaveTextContent("Whole market");
+    // Breadth numbers themselves are unchanged — disclosure only.
+    expect(screen.getByTestId("market-breadth-advances")).toHaveTextContent("1");
+    cleanup();
+
+    renderWithProviders(() => (
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
+    ));
+    expect(screen.queryByTestId("market-breadth-whole-market")).not.toBeInTheDocument();
+  });
+
   test("a bare load shows only the loading state", () => {
     renderWithProviders(() => (
       <MarketBreadthStrip breadth={undefined} asOf={null} isLoading />
@@ -285,6 +300,27 @@ describe("breadth cluster short forms (§8.3)", () => {
     expect(root.title).toContain("Unchanged 1");
     // No strip stat testids in cluster form.
     expect(screen.queryByTestId("market-breadth-advances")).toBeNull();
+  });
+
+  test("filtered: Whole market suffix + title segment on the cluster; absent by default", () => {
+    const b = computeMarketBreadth(CLUSTER_BREADTH);
+    expect(breadthTitleSentence(b, AS_OF, true)).toContain("Whole market");
+    expect(breadthTitleSentence(b, AS_OF)).not.toContain("Whole market");
+
+    renderWithProviders(() => (
+      <MarketBreadthStrip variant="cluster" form="compact" filtered breadth={CLUSTER_BREADTH} asOf={AS_OF} />
+    ));
+    const root = screen.getByTestId("market-breadth");
+    expect(screen.getByTestId("market-breadth-whole-market")).toHaveTextContent("Whole market");
+    expect(root.title).toContain("Whole market");
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
+    cleanup();
+
+    renderWithProviders(() => (
+      <MarketBreadthStrip variant="cluster" form="compact" breadth={CLUSTER_BREADTH} asOf={AS_OF} />
+    ));
+    expect(screen.queryByTestId("market-breadth-whole-market")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth").title).not.toContain("Whole market");
   });
 
   test("cluster text truncates inside its band instead of hard-clipping mid-glyph", () => {

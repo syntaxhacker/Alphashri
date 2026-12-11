@@ -1863,6 +1863,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               breadth={snapshot()?.aggregates?.breadth}
               asOf={asOf()}
               isLoading={isLoading() || waitingForConfig()}
+              filtered={hasActiveFilters()}
             />
           </Show>
           </Box>
@@ -2093,6 +2094,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             breadth={snapshot()?.aggregates?.breadth}
             asOf={asOf()}
             isLoading={isLoading() || waitingForConfig()}
+            filtered={hasActiveFilters()}
           />
         </Paper>
       </Show>
@@ -2417,6 +2419,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         component={VIS_RENDERERS[visMode()]}
                         rows={filteredRows()}
                         overallRows={overallRows()}
+                        hasActiveFilters={hasActiveFilters()}
                         onSymbolClick={(symbol) => selectAndOpen(symbol, visExchangeBySymbol().get(symbol))}
                         currency={currency()}
                         sizeBy={sizeBy()}
