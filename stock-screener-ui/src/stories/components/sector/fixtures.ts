@@ -1340,7 +1340,7 @@ export const ROTATION_RRG_DENSE_ROWS: RotationRow[] = [
 ];
 
 /**
- * Twenty board rows in rank order for the six-column RankedBoard. Quadrant
+ * Twenty board rows in rank order for the quadrant-grouped RankedBoard. Quadrant
  * follows the backend rs/mom >50 rule and status its thresholds (booming
  * rs>=75 & mom>=60 & 1W>0; dumping rs<=25 & mom<=40 & 1W<0; heating mom>=60 &
  * rs<75; cooling mom<=40 & rs>25; else neutral), giving five rows per quadrant
@@ -1354,7 +1354,8 @@ export const ROTATION_RRG_DENSE_ROWS: RotationRow[] = [
  * covered < members (31 of 38); members span 2 (Non-Energy Minerals) to 90
  * (Miscellaneous); Producer Manufacturing is the long-name truncation
  * specimen. Period winners differ: 1W Electronic Technology, 1M Health
- * Technology, 1Y Finance. Trails are omitted — the board never reads them.
+ * Technology, 1Y Finance. Trails are omitted here, so the board's conditional
+ * Heading/Travel columns stay hidden; trailed rows (ROTATION_RRG_ROWS) switch them on.
  */
 export const ROTATION_BOARD_ROWS: RotationRow[] = [
   {

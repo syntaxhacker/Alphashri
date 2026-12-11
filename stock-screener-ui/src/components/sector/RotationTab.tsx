@@ -31,7 +31,6 @@ import { fetchRotationOverview } from "../../api/rotation";
 import { formatTimeOnly } from "../../utils/ui-helpers";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { RotationRrg } from "./RotationRrg";
-import { RotationMatrix } from "./RotationMatrix";
 import { RotationBoard } from "./RotationBoard";
 import { RotationDetail } from "./RotationDetail";
 import { ThemeMembersDrawer } from "./ThemeMembersDrawer";
@@ -174,6 +173,19 @@ export function RotationTab(props: { market: "india" | "america" }) {
   const { data, loading, error, refresh } = useRotationData(market, kind);
 
   const [membersRow, setMembersRow] = createSignal<RotationRow | null>(null);
+  // Board checkboxes hide groups from the RRG only; the board stays complete.
+  const [hiddenIds, setHiddenIds] = createSignal<ReadonlySet<string>>(new Set<string>());
+  const toggleVisible = (id: string) =>
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const handleKind = (next: RotationKind) => {
+    setKind(next);
+    setHiddenIds(new Set<string>());
+  };
 
   const visible = createMemo(() =>
     (data()?.rows ?? []).filter((row) => row.members >= minMembers()),
@@ -221,7 +233,7 @@ export function RotationTab(props: { market: "india" | "america" }) {
         </Text>
         <SegmentedControl
           value={kind()}
-          onChange={(value) => setKind(value as RotationKind)}
+          onChange={(value) => handleKind(value as RotationKind)}
           data={ROTATION_KIND_OPTIONS}
           size="xs"
           data-testid="rotation-kind"
@@ -390,9 +402,12 @@ export function RotationTab(props: { market: "india" | "america" }) {
           </Box>
         </Match>
         <Match when={true}>
+          {/* Direction A: RRG left (~62%) + board right (~38%), detail as a
+              bottom strip inside the board panel. The multi-period matrix is
+              intentionally not mounted in this tab (follow-up slot). */}
           <Box
             data-testid="rotation-grid"
-            className="flex-1 min-h-0 min-w-0 grid gap-[2px] p-[2px] overflow-x-hidden overflow-y-auto lg:overflow-hidden grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1.05fr)_minmax(0,0.95fr)]"
+            className="flex-1 min-h-0 min-w-0 grid gap-[2px] p-[2px] overflow-x-hidden overflow-y-auto lg:overflow-hidden grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.62fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
           >
             <CompactPanel
               testId="rotation-rrg-panel"
@@ -407,7 +422,7 @@ export function RotationTab(props: { market: "india" | "america" }) {
               }
               description={
                 <Text className="text-ui-micro text-fin-text-muted">
-                  RS 1M vs momentum · 50 = benchmark
+                  RS 1M vs momentum · 50 = benchmark · selected trail only
                 </Text>
               }
             >
@@ -419,27 +434,9 @@ export function RotationTab(props: { market: "india" | "america" }) {
                   rows={visible()}
                   selectedId={selectedRowId()}
                   onSelect={setSelectedId}
+                  hiddenIds={hiddenIds()}
                 />
               </Box>
-            </CompactPanel>
-            <CompactPanel
-              testId="rotation-matrix-panel"
-              scrollable
-              flush
-              padded={false}
-              className="min-h-0"
-              title={
-                <Text className="text-ui-micro font-bold uppercase tracking-[0.5px] text-fin-text-muted">
-                  Multi-period
-                </Text>
-              }
-              description={<Text className="text-ui-micro text-fin-text-muted">group returns</Text>}
-            >
-              <RotationMatrix
-                rows={visible()}
-                selectedId={selectedRowId()}
-                onSelect={setSelectedId}
-              />
             </CompactPanel>
             <CompactPanel
               testId="rotation-board-panel"
@@ -454,25 +451,26 @@ export function RotationTab(props: { market: "india" | "america" }) {
               }
               description={<Text className="text-ui-micro text-fin-text-muted">return · {period()} — RRG always RS 1M</Text>}
             >
-              <RotationBoard
-                rows={visible()}
-                selectedId={selectedRowId()}
-                onSelect={setSelectedId}
-                period={period()}
-              />
-            </CompactPanel>
-            <CompactPanel
-              testId="rotation-detail-panel"
-              scrollable
-              flush
-              padded={false}
-              className="min-h-0"
-            >
-              <Box
-                data-testid="rotation-detail-body"
-                className="flex min-h-[200px] w-full min-w-0 flex-1 flex-col lg:min-h-0"
-              >
-                <RotationDetail row={selectedRow()} onOpenMembers={(row) => setMembersRow(row)} />
+              <Box className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+                <RotationBoard
+                  rows={visible()}
+                  selectedId={selectedRowId()}
+                  onSelect={setSelectedId}
+                  period={period()}
+                  hiddenIds={hiddenIds()}
+                  onToggleVisible={toggleVisible}
+                />
+                <Box
+                  data-testid="rotation-detail-strip"
+                  className="shrink-0 border-t border-fin-border"
+                >
+                  <Box
+                    data-testid="rotation-detail-body"
+                    className="flex w-full min-w-0 flex-col"
+                  >
+                    <RotationDetail row={selectedRow()} onOpenMembers={(row) => setMembersRow(row)} />
+                  </Box>
+                </Box>
               </Box>
             </CompactPanel>
           </Box>

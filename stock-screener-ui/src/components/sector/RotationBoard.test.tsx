@@ -52,10 +52,21 @@ function renderBoard(
   period: RotationPeriod,
   selectedId: string | null = null,
   onSelect: (id: string) => void = () => {},
+  extra?: {
+    hiddenIds?: ReadonlySet<string>;
+    onToggleVisible?: (id: string) => void;
+  },
 ) {
   return render(
     () => (
-      <RotationBoard rows={rows} selectedId={selectedId} onSelect={onSelect} period={period} />
+      <RotationBoard
+        rows={rows}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        period={period}
+        hiddenIds={extra?.hiddenIds}
+        onToggleVisible={extra?.onToggleVisible}
+      />
     ),
     { wrapper: ({ children }) => <UIProvider>{children}</UIProvider> },
   );
@@ -69,31 +80,55 @@ function boardRowTestIds(): (string | null)[] {
     .filter((testId) => testId?.startsWith("rotation-row-"));
 }
 
-describe("RotationBoard", () => {
+describe("RotationBoard grouped default", () => {
   afterEach(() => {
     cleanup();
   });
 
-  test("sorts rows by the selected period descending by default, with header glyph and aria", () => {
+  test("groups Leading→Improving→Weakening→Lagging with counts, Euclidean distance desc within group", () => {
     const rows = [
-      makeRow("a", "Alpha", { "1W": -2 }),
-      makeRow("b", "Bravo", { "1W": 4 }),
-      makeRow("c", "Charlie", { "1W": 0 }),
+      makeRow("lag", "Lagging One", { "1M": 50 }, { quadrant: "lagging", rs_pct: 20, mom_pct: 20 }),
+      makeRow("lead-near", "Lead Near", { "1M": 99 }, { quadrant: "leading", rs_pct: 55, mom_pct: 55 }),
+      makeRow("weak", "Weak One", { "1M": 1 }, { quadrant: "weakening", rs_pct: 80, mom_pct: 40 }),
+      makeRow("imp", "Improving One", { "1M": 2 }, { quadrant: "improving", rs_pct: 40, mom_pct: 80 }),
+      makeRow("lead-far", "Lead Far", { "1M": -5 }, { quadrant: "leading", rs_pct: 90, mom_pct: 80 }),
     ];
-    renderBoard(rows, "1W");
+    renderBoard(rows, "1M");
 
+    // Grouped by quadrant (not by return: lead-near has the top return but
+    // sits second within Leading by distance-from-centre).
     expect(boardRowTestIds()).toEqual([
-      "rotation-row-b",
-      "rotation-row-c",
-      "rotation-row-a",
+      "rotation-row-lead-far",
+      "rotation-row-lead-near",
+      "rotation-row-imp",
+      "rotation-row-weak",
+      "rotation-row-lag",
     ]);
-    expect(screen.getByTestId("rotation-board")).toHaveAttribute("data-period", "1W");
+    // No position column: group headers + order imply placement.
+    expect(document.querySelector('[data-testid^="rotation-board-pos-"]')).toBeNull();
+    expect(screen.queryByTestId("rotation-board-header-pos")).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("rotation-board-group-leading")).toHaveTextContent("LEADING");
+    expect(screen.getByTestId("rotation-board-group-leading")).toHaveTextContent("2");
+    expect(screen.getByTestId("rotation-board-group-improving")).toHaveTextContent("1");
+    expect(screen.getByTestId("rotation-board-group-weakening")).toHaveTextContent("1");
+    expect(screen.getByTestId("rotation-board-group-lagging")).toHaveTextContent("1");
+    const groupHeader = screen.getByTestId("rotation-board-group-leading");
+    expect(groupHeader).toHaveClass("sticky");
+    expect(groupHeader.getAttribute("style") ?? "").toContain("top:26px");
+    // The within-group metric is discoverable from the header itself.
+    expect(groupHeader).toHaveAttribute(
+      "title",
+      "Within-group order: Euclidean distance from centre (50, 50) — sqrt((RS−50)² + (Mom−50)²) — descending",
+    );
+
+    expect(screen.getByTestId("rotation-board")).toHaveAttribute("data-period", "1M");
 
     const returnHeader = screen.getByTestId("rotation-board-sort-return");
-    expect(returnHeader).toHaveTextContent("Return 1W");
-    expect(returnHeader).toHaveTextContent("↓");
-    expect(returnHeader).toHaveAttribute("aria-label", "Sort by Return 1W, descending");
-    expect(returnHeader).toHaveAttribute("data-sort-direction", "desc");
+    expect(returnHeader).toHaveTextContent("Return 1M");
+    expect(returnHeader).not.toHaveTextContent("↓");
+    expect(returnHeader).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(returnHeader.getAttribute("data-sort-direction")).toBeNull();
     expect(returnHeader.getAttribute("title") ?? "").toContain("largest |return|");
 
     const deltaHeader = screen.getByTestId("rotation-board-sort-delta");
@@ -103,45 +138,94 @@ describe("RotationBoard", () => {
     );
     expect(screen.getByTestId("rotation-board-header-state")).toHaveAttribute(
       "title",
-      "Filled = RRG quadrant (RS×Mom vs 50) · Outline = status signal",
+      "RRG quadrant (RS×Mom vs 50)",
     );
+  });
+
+  test("within-group order is Euclidean distance desc: Consumer (85,35) beats Retail (55,15)", () => {
+    // Round-3 verifier pair, same quadrant: Consumer dist sqrt(35²+15²)=38.1
+    // must lead Retail sqrt(5²+35²)=35.4 (input order is Retail-first on purpose).
+    const rows = [
+      makeRow("retail", "Retail Trade", { "1M": 3 }, { quadrant: "weakening", rs_pct: 55, mom_pct: 15 }),
+      makeRow("consumer", "Consumer Non-Durables", { "1M": 2 }, { quadrant: "weakening", rs_pct: 85, mom_pct: 35 }),
+    ];
+    renderBoard(rows, "1M");
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-consumer",
+      "rotation-row-retail",
+    ]);
+  });
+
+  test("within-group distance ties break by name; non-finite percentiles sort last in group", () => {
+    const rows = [
+      makeRow("zeta", "Zeta Tie", { "1M": 1 }, { quadrant: "leading", rs_pct: 60, mom_pct: 60 }),
+      makeRow("aardvark-nan", "Aardvark Missing", { "1M": 9 }, { quadrant: "leading", rs_pct: Number.NaN, mom_pct: 90 }),
+      makeRow("alpha", "Alpha Tie", { "1M": 2 }, { quadrant: "leading", rs_pct: 60, mom_pct: 60 }),
+      makeRow("centre", "Centre Row", { "1M": 3 }, { quadrant: "leading", rs_pct: 50, mom_pct: 50 }),
+    ];
+    renderBoard(rows, "1M");
+    // Tie pair (both dist sqrt(200)) by name asc; centre row next; NaN row
+    // last despite its alphabetically-first name and top return.
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-alpha",
+      "rotation-row-zeta",
+      "rotation-row-centre",
+      "rotation-row-aardvark-nan",
+    ]);
   });
 
   test("uses short visible header labels that fit, keeping full names in aria-label and title", () => {
     renderBoard([makeRow("a", "Alpha", { "1M": 1 })], "1M");
 
-    // Exact visible (short) labels — the cramped Δ/RS/Mom columns must not
-    // depend on rendered truncation to fit narrow panels.
+    expect(screen.queryByTestId("rotation-board-header-pos")).not.toBeInTheDocument();
+    expect(screen.getByTestId("rotation-board-header-visible")).toHaveTextContent(
+      "Show on rotation chart",
+    );
     expect(screen.getByTestId("rotation-board-sort-group-label")).toHaveTextContent("Group");
     expect(screen.getByTestId("rotation-board-sort-delta-label").textContent).toBe("Δ");
     expect(screen.getByTestId("rotation-board-sort-return-label").textContent).toBe("Return 1M");
-    expect(screen.getByTestId("rotation-board-sort-rs-label").textContent).toBe("RS %");
-    expect(screen.getByTestId("rotation-board-sort-mom-label").textContent).toBe("Mom %");
+    // Short visible labels (round-3 truncation fix); full names stay in aria/title below.
+    expect(screen.getByTestId("rotation-board-sort-rs-label").textContent).toBe("RS");
+    expect(screen.getByTestId("rotation-board-sort-mom-label").textContent).toBe("Mom");
+    // Label+glyph (≈29px "RS", ≈42px "Mom" incl. the 10px sort-arrow slot)
+    // fits inside the RS/Mom track minimums, so headers cannot ellipsise.
+    const headerMins = [
+      ...screen.getByTestId("rotation-board-header").className.matchAll(/minmax\((\d+)px/g),
+    ].map((m) => Number(m[1]));
+    expect(headerMins[4]).toBeGreaterThan(29);
+    expect(headerMins[5]).toBeGreaterThan(42);
+    expect(headerMins[1]).toBeGreaterThanOrEqual(150);
     expect(screen.getByTestId("rotation-board-header-state").textContent).toBe("State");
 
     for (const key of ["group", "delta", "return", "rs", "mom"] as const) {
       expect(screen.getByTestId(`rotation-board-sort-${key}`).textContent).not.toContain("…");
     }
 
-    // Full accessible names and definitions stay in aria-label / title.
     const deltaHeader = screen.getByTestId("rotation-board-sort-delta");
     expect(deltaHeader).toHaveAttribute("aria-label", "Sort by Δ rank, descending");
     expect(deltaHeader).toHaveAttribute(
       "title",
       "Δ rank = RS 1M rank − RS 1W rank (backend). + means the 1-week rank is better than the 1-month rank.",
     );
-    const rsHeader = screen.getByTestId("rotation-board-sort-rs");
-    expect(rsHeader).toHaveAttribute("aria-label", "Sort by RS percentile, descending");
-    expect(rsHeader).toHaveAttribute("title", "RS percentile");
-    const momHeader = screen.getByTestId("rotation-board-sort-mom");
-    expect(momHeader).toHaveAttribute("aria-label", "Sort by Momentum percentile, descending");
-    expect(momHeader).toHaveAttribute("title", "Momentum percentile");
+    expect(screen.getByTestId("rotation-board-sort-rs")).toHaveAttribute(
+      "aria-label",
+      "Sort by RS percentile, descending",
+    );
+    expect(screen.getByTestId("rotation-board-sort-rs")).toHaveAttribute("title", "RS percentile");
+    expect(screen.getByTestId("rotation-board-sort-mom")).toHaveAttribute(
+      "aria-label",
+      "Sort by Momentum percentile, descending",
+    );
+    expect(screen.getByTestId("rotation-board-sort-mom")).toHaveAttribute(
+      "title",
+      "Momentum percentile",
+    );
   });
 
-  test("re-sorts and repaints when the period prop changes and resets the sort", async () => {
+  test("re-sorts and repaints when the period prop changes and resets any column sort to grouped", async () => {
     const rows = [
-      makeRow("a", "Alpha", { "1W": -2, "1M": 12 }),
-      makeRow("b", "Bravo", { "1W": 4, "1M": 2 }),
+      makeRow("a", "Alpha", { "1W": -2, "1M": 12 }, { rs_pct: 60, mom_pct: 60 }),
+      makeRow("b", "Bravo", { "1W": 4, "1M": 2 }, { rs_pct: 90, mom_pct: 90 }),
     ];
     const [period, setPeriod] = createSignal<RotationPeriod>("1W");
     render(
@@ -151,24 +235,26 @@ describe("RotationBoard", () => {
       { wrapper: ({ children }) => <UIProvider>{children}</UIProvider> },
     );
 
+    // Grouped: Bravo is further from centre, so it leads regardless of 1W return.
     expect(boardRowTestIds()).toEqual(["rotation-row-b", "rotation-row-a"]);
     expect(screen.getByTestId("rotation-board-value-b")).toHaveTextContent("+4.0%");
     expect(screen.getByTestId("rotation-board-value-a")).toHaveTextContent("-2.0%");
 
-    // Move away from the default sort so the period reset is observable.
+    // An explicit column sort flattens the groups.
     fireEvent.click(screen.getByTestId("rotation-board-sort-group"));
     expect(boardRowTestIds()).toEqual(["rotation-row-a", "rotation-row-b"]);
+    expect(screen.queryByTestId("rotation-board-group-leading")).not.toBeInTheDocument();
 
     setPeriod("1M");
     await waitFor(() =>
-      expect(boardRowTestIds()).toEqual(["rotation-row-a", "rotation-row-b"]),
+      expect(boardRowTestIds()).toEqual(["rotation-row-b", "rotation-row-a"]),
     );
     expect(screen.getByTestId("rotation-board-value-a")).toHaveTextContent("+12.0%");
     expect(screen.getByTestId("rotation-board-value-b")).toHaveTextContent("+2.0%");
     expect(screen.getByTestId("rotation-board-bar-a")).toHaveAttribute("data-width", "50");
     const returnHeader = screen.getByTestId("rotation-board-sort-return");
     expect(returnHeader).toHaveTextContent("Return 1M");
-    expect(returnHeader).toHaveTextContent("↓");
+    expect(returnHeader).not.toHaveTextContent("↓");
     expect(returnHeader).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
     expect(screen.getByTestId("rotation-board-sort-group")).toHaveAttribute(
       "aria-label",
@@ -176,9 +262,10 @@ describe("RotationBoard", () => {
     );
     expect(screen.getByTestId("rotation-board-sort-group")).not.toHaveTextContent("↑");
     expect(screen.getByTestId("rotation-board-sort-group")).not.toHaveTextContent("↓");
+    expect(screen.getByTestId("rotation-board-group-leading")).toBeInTheDocument();
   });
 
-  test("cycles the Return header desc -> asc -> default", () => {
+  test("cycles the Return header desc -> asc -> grouped default, hiding group headers while sorted", () => {
     const rows = [
       makeRow("a", "Alpha", { "1M": -2 }),
       makeRow("b", "Bravo", { "1M": 4 }),
@@ -187,11 +274,23 @@ describe("RotationBoard", () => {
     renderBoard(rows, "1M");
     const header = screen.getByTestId("rotation-board-sort-return");
 
+    // Grouped default: all leading at the centre, distance tie -> name asc.
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-a",
+      "rotation-row-b",
+      "rotation-row-c",
+    ]);
+
+    fireEvent.click(header);
     expect(boardRowTestIds()).toEqual([
       "rotation-row-b",
       "rotation-row-c",
       "rotation-row-a",
     ]);
+    expect(header).toHaveTextContent("↓");
+    expect(header).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(screen.queryByTestId("rotation-board-group-leading")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-board-pos-b")).not.toBeInTheDocument();
 
     fireEvent.click(header);
     expect(boardRowTestIds()).toEqual([
@@ -204,16 +303,17 @@ describe("RotationBoard", () => {
 
     fireEvent.click(header);
     expect(boardRowTestIds()).toEqual([
+      "rotation-row-a",
       "rotation-row-b",
       "rotation-row-c",
-      "rotation-row-a",
     ]);
     expect(header).not.toHaveTextContent("↑");
     expect(header).not.toHaveTextContent("↓");
     expect(header).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(screen.getByTestId("rotation-board-group-leading")).toBeInTheDocument();
   });
 
-  test("sorts by Δ rank and by Group alphabetically through their cycles", () => {
+  test("sorts by Δ rank and by Group alphabetically through their cycles back to grouped", () => {
     const rows = [
       makeRow("c", "Charlie", { "1M": 3 }, { rank_delta: -3 }),
       makeRow("a", "Alpha", { "1M": 2 }, { rank_delta: 4 }),
@@ -229,7 +329,6 @@ describe("RotationBoard", () => {
       "rotation-row-c",
     ]);
     expect(deltaHeader).toHaveTextContent("↓");
-    expect(deltaHeader).toHaveAttribute("aria-label", "Sort by Δ rank, descending");
 
     fireEvent.click(deltaHeader);
     expect(boardRowTestIds()).toEqual([
@@ -241,10 +340,12 @@ describe("RotationBoard", () => {
 
     fireEvent.click(deltaHeader);
     expect(boardRowTestIds()).toEqual([
-      "rotation-row-c",
       "rotation-row-a",
       "rotation-row-b",
+      "rotation-row-c",
     ]);
+    expect(deltaHeader).not.toHaveTextContent("↑");
+    expect(screen.getByTestId("rotation-board-group-leading")).toBeInTheDocument();
 
     const groupHeader = screen.getByTestId("rotation-board-sort-group");
     fireEvent.click(groupHeader);
@@ -255,6 +356,7 @@ describe("RotationBoard", () => {
     ]);
     expect(groupHeader).toHaveTextContent("↑");
     expect(groupHeader).toHaveAttribute("aria-label", "Sort by Group, ascending");
+    expect(screen.queryByTestId("rotation-board-group-leading")).not.toBeInTheDocument();
 
     fireEvent.click(groupHeader);
     expect(boardRowTestIds()).toEqual([
@@ -263,16 +365,16 @@ describe("RotationBoard", () => {
       "rotation-row-a",
     ]);
     expect(groupHeader).toHaveTextContent("↓");
-    expect(groupHeader).toHaveAttribute("aria-label", "Sort by Group, descending");
 
     fireEvent.click(groupHeader);
     expect(boardRowTestIds()).toEqual([
-      "rotation-row-c",
       "rotation-row-a",
       "rotation-row-b",
+      "rotation-row-c",
     ]);
     expect(groupHeader).not.toHaveTextContent("↑");
     expect(groupHeader).not.toHaveTextContent("↓");
+    expect(screen.getByTestId("rotation-board-group-leading")).toBeInTheDocument();
   });
 
   test("sorts by RS and Mom percentiles, with non-finite last in both directions", () => {
@@ -315,28 +417,38 @@ describe("RotationBoard", () => {
     expect(momHeader).toHaveAttribute("aria-label", "Sort by Momentum percentile, descending");
   });
 
-  test("breaks return ties by name ascending", () => {
+  test("breaks return ties by name ascending once the Return column is sorted", () => {
     const rows = [
       makeRow("c", "Charlie", { "1M": 5 }),
       makeRow("a", "Alpha", { "1M": 5 }),
       makeRow("b", "Bravo", { "1M": 5 }),
     ];
     renderBoard(rows, "1M");
-
+    const header = screen.getByTestId("rotation-board-sort-return");
+    fireEvent.click(header);
     expect(boardRowTestIds()).toEqual([
       "rotation-row-a",
       "rotation-row-b",
       "rotation-row-c",
     ]);
+    expect(header).toHaveTextContent("↓");
   });
 
-  test("keeps non-finite period returns last in both directions", () => {
+  test("keeps non-finite period returns last in both return directions", () => {
     const rows = [
       makeRow("nan", "Missing", { "1M": Number.NaN }),
       makeRow("pos", "Positive", { "1M": 5 }),
       makeRow("neg", "Negative", { "1M": -5 }),
     ];
     renderBoard(rows, "1M");
+    // Grouped default first: centre-distance tie -> name asc.
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-nan",
+      "rotation-row-neg",
+      "rotation-row-pos",
+    ]);
+
+    fireEvent.click(screen.getByTestId("rotation-board-sort-return"));
     expect(boardRowTestIds()).toEqual([
       "rotation-row-pos",
       "rotation-row-neg",
@@ -351,7 +463,7 @@ describe("RotationBoard", () => {
     ]);
   });
 
-  test("renders chips, delta glyphs and the exact row aria-label", () => {
+  test("renders the single quadrant chip (alpha 0.18), delta glyphs and the exact row aria-label", () => {
     const rows = [
       makeRow(
         "tech",
@@ -387,21 +499,16 @@ describe("RotationBoard", () => {
     expect(quadrant).toHaveAttribute("data-quadrant", "leading");
     expect(quadrant).toHaveTextContent("LEADING");
     expect(quadrant.getAttribute("style") ?? "").toContain("rgba(");
+    expect(quadrant.getAttribute("style") ?? "").toContain("0.18");
 
-    const status = screen.getByTestId("rotation-board-status-tech");
-    expect(status).toHaveAttribute("data-status", "booming");
-    expect(status).toHaveTextContent("BOOM");
-
+    // Exactly one chip per row: no status chip anywhere on the board.
+    expect(document.querySelectorAll('[data-testid^="rotation-board-status-"]')).toHaveLength(0);
     expect(screen.getByTestId("rotation-board-quadrant-lag")).toHaveAttribute(
       "data-quadrant",
       "lagging",
     );
     expect(screen.getByTestId("rotation-board-quadrant-lag")).toHaveTextContent("LAGGING");
-    expect(screen.getByTestId("rotation-board-status-lag")).toHaveAttribute(
-      "data-status",
-      "dumping",
-    );
-    expect(screen.getByTestId("rotation-board-status-lag")).toHaveTextContent("DUMP");
+    expect(screen.getByTestId("rotation-board-quadrant-flat")).toHaveTextContent("IMPROVING");
 
     expect(screen.getByTestId("rotation-board-delta-tech")).toHaveTextContent("▲+4");
     expect(screen.getByTestId("rotation-board-delta-lag")).toHaveTextContent("▼−3");
@@ -410,15 +517,14 @@ describe("RotationBoard", () => {
     const techRow = screen.getByTestId("rotation-row-tech");
     expect(techRow).toHaveAttribute(
       "aria-label",
-      "Technology, LEADING quadrant, BOOMING status, 1M return +8.8%, RS percentile 82, momentum percentile 74, rank change +4, 80 of 88 members covered, breadth 72%",
+      "Technology, LEADING quadrant, 1M return +8.8%, RS percentile 82, momentum percentile 74, rank change +4, 80 of 88 members covered, breadth 72%",
     );
-    expect(screen.getByTestId("rotation-row-lag")).toHaveAttribute(
-      "aria-label",
-      expect.stringContaining("DUMPING status"),
+    expect(screen.getByTestId("rotation-row-lag").getAttribute("aria-label") ?? "").not.toContain(
+      "DUMPING",
     );
   });
 
-  test("places percentile markers at 0/50/100 with a centre tick and hides the marker for NaN", () => {
+  test("RS and Mom are plain mono numbers — no percentile tracks, ticks or markers", () => {
     const rows = [
       makeRow("zero", "Zero", { "1M": 4 }, { rs_pct: 0, mom_pct: 100 }),
       makeRow("mid", "Mid", { "1M": 3 }, { rs_pct: 50, mom_pct: 50 }),
@@ -427,41 +533,21 @@ describe("RotationBoard", () => {
     ];
     renderBoard(rows, "1M");
 
-    expect(screen.getByTestId("rotation-board-rs-zero-marker").getAttribute("style") ?? "").toContain(
-      "left: 0%",
-    );
-    expect(screen.getByTestId("rotation-board-mom-zero-marker").getAttribute("style") ?? "").toContain(
-      "left: 100%",
-    );
-    expect(screen.getByTestId("rotation-board-rs-mid-marker").getAttribute("style") ?? "").toContain(
-      "left: 50%",
-    );
-    expect(screen.getByTestId("rotation-board-rs-top-marker").getAttribute("style") ?? "").toContain(
-      "left: 100%",
-    );
-    expect(screen.getByTestId("rotation-board-rs-top-track")).toHaveAttribute("data-pct", "100");
-    expect(screen.getByTestId("rotation-board-rs-zero-value")).toHaveTextContent("0");
+    expect(screen.getByTestId("rotation-board-rs-zero")).toHaveTextContent("0");
+    expect(screen.getByTestId("rotation-board-mom-zero")).toHaveTextContent("100");
+    expect(screen.getByTestId("rotation-board-rs-mid")).toHaveTextContent("50");
+    expect(screen.getByTestId("rotation-board-rs-top")).toHaveTextContent("100");
+    expect(screen.getByTestId("rotation-board-rs-nan")).toHaveTextContent("—");
+    expect(screen.getByTestId("rotation-board-mom-nan")).toHaveTextContent("—");
 
-    for (const id of ["zero", "mid", "top", "nan"]) {
-      expect(screen.getByTestId(`rotation-board-rs-${id}-tick`)).toHaveClass(
-        "left-1/2",
-        "w-[2px]",
-        "bg-fin-text-muted",
-      );
-      expect(screen.getByTestId(`rotation-board-mom-${id}-tick`)).toHaveClass(
-        "left-1/2",
-        "w-[2px]",
-        "bg-fin-text-muted",
-      );
-    }
-
-    expect(screen.getByTestId("rotation-board-rs-nan-value")).toHaveTextContent("—");
-    expect(screen.getByTestId("rotation-board-mom-nan-value")).toHaveTextContent("—");
-    expect(screen.queryByTestId("rotation-board-rs-nan-marker")).toBeNull();
-    expect(screen.queryByTestId("rotation-board-mom-nan-marker")).toBeNull();
+    const board = screen.getByTestId("rotation-board");
+    expect(board.querySelector('[data-testid$="-track"]')).toBeNull();
+    expect(board.querySelector('[data-testid$="-marker"]')).toBeNull();
+    expect(board.querySelector('[data-testid$="-tick"]')).toBeNull();
+    expect(board.querySelector('[data-testid$="-value"]')).toBeNull();
   });
 
-  test("drops position number and the 1D/1W/1M, raw RS and breadth micros from visible text", () => {
+  test("drops status and the 1D/1W/1M, raw RS and breadth micros from visible text", () => {
     const row = makeRow(
       "tech",
       "Technology",
@@ -472,10 +558,18 @@ describe("RotationBoard", () => {
 
     const rowElement = screen.getByTestId("rotation-row-tech");
     expect(screen.queryByTestId("rotation-board-rank-tech")).toBeNull();
+    expect(screen.queryByTestId("rotation-board-pos-tech")).not.toBeInTheDocument();
     expect(rowElement).toHaveTextContent("Technology");
-    expect(rowElement).toHaveTextContent("7 stocks");
-    expect(rowElement).toHaveTextContent("BOOM");
+    // Round-4: no visible covered suffix; counts live in title + aria-label.
+    expect(rowElement.textContent).not.toContain("stocks");
+    expect(screen.getByTestId("rotation-board-name-tech")).toHaveAttribute(
+      "title",
+      "Technology · leading · 7/10 covered",
+    );
+    expect(rowElement.getAttribute("aria-label") ?? "").toContain("7 of 10 members covered");
+    expect(rowElement).toHaveTextContent("LEADING");
     expect(rowElement).toHaveTextContent("+8.8%");
+    expect(rowElement.textContent).not.toContain("BOOM");
     expect(rowElement.textContent).not.toContain("+1.1%");
     expect(rowElement.textContent).not.toContain("+2.2%");
     expect(rowElement.textContent).not.toContain("9.10");
@@ -508,7 +602,6 @@ describe("RotationBoard", () => {
     const flat = screen.getByTestId("rotation-board-bar-flat");
     expect(flat).toHaveAttribute("data-width", "0");
     expect(flat).toHaveAttribute("data-zero", "true");
-    // Only the centre tick remains — no fill for a flat return.
     expect(flat.querySelectorAll("span")).toHaveLength(1);
   });
 
@@ -536,7 +629,7 @@ describe("RotationBoard", () => {
     expect(bar.querySelectorAll("span")).toHaveLength(1);
   });
 
-  test("keeps rows single-line and compact inside a labelled sticky-header scroller", () => {
+  test("keeps rows ~28px single-line inside a labelled sticky-header scroller, no scroll cue", () => {
     const rows = Array.from({ length: 8 }, (_, index) =>
       makeRow(`r${index}`, `Row ${index}`, { "1M": 8 - index }),
     );
@@ -548,21 +641,34 @@ describe("RotationBoard", () => {
     expect(scroller).toHaveAttribute("role", "region");
     expect(scroller).toHaveAttribute("aria-label", "Rotation board");
     expect(scroller.getAttribute("style") ?? "").toContain("scrollbar-width:thin");
+    expect(screen.queryByTestId("rotation-board-scroll-cue")).not.toBeInTheDocument();
 
     const header = screen.getByTestId("rotation-board-header");
     expect(header).toHaveClass("sticky");
     expect(header).toHaveClass("top-0");
     expect(header).toHaveClass("bg-fin-surface");
-    // Bounded tracks: Group keeps a floor at narrow panel widths while the
-    // fixed columns stay within their min/max instead of starving/clipping.
-    expect(header.className).toContain("minmax(52px,1fr)");
-    expect(header.className).toContain("minmax(30px,34px)");
-    expect(header.className).toContain("minmax(112px,132px)");
+    expect(header).toHaveClass("h-[26px]");
+    expect(header.className).toContain("minmax(16px,20px)");
+    expect(header.className).toContain("minmax(150px,1fr)");
+    expect(header.className).toContain("minmax(92px,104px)");
+    expect(header.className).toContain("minmax(40px,44px)");
+    expect(header.className).toContain("minmax(52px,56px)");
+    expect(header.className).toContain("minmax(62px,78px)");
+    // Round-4 truncation budget: track minimums + 2px gaps + 4px side padding
+    // must fit a 460px panel inner width so Group never falls below 150px,
+    // while RS/Mom minimums (40/52) leave label+glyph room at their maxes.
+    const mins = [...header.className.matchAll(/minmax\((\d+)px/g)].map((m) => Number(m[1]));
+    expect(mins).toEqual([16, 150, 28, 92, 40, 52, 62]);
+    expect(mins.reduce((sum, min) => sum + min, 0) + (mins.length - 1) * 2 + 8).toBeLessThanOrEqual(
+      460,
+    );
+    expect(header).toHaveClass("gap-x-[2px]");
+    expect(header).toHaveClass("px-[4px]");
 
     const first = screen.getByTestId("rotation-row-r0");
-    expect(first).toHaveClass("min-h-[30px]");
+    expect(first).toHaveClass("min-h-[28px]");
     expect(first).toHaveClass("py-[1px]");
-    expect(first).toHaveClass("px-[6px]");
+    expect(first).toHaveClass("px-[4px]");
     expect(first).toHaveClass("focus-visible:outline-fin-primary");
     expect(first).toHaveClass("focus-visible:outline-offset-[-2px]");
   });
@@ -579,16 +685,24 @@ describe("RotationBoard", () => {
     const name = screen.getByTestId("rotation-board-name-long");
     expect(name).toHaveTextContent("International Consolidated Holdings And Diversified Services");
     expect(name).toHaveClass("truncate");
+    // Round-4: no visible covered suffix anywhere on the row; the name is the
+    // sole occupant of the Group cell with near-zero shrink (last to truncate).
+    expect(name.className).toContain("[flex-shrink:0.05]");
+    expect(screen.getByTestId("rotation-row-long").textContent).not.toContain("stocks");
     expect(name).toHaveAttribute(
       "title",
-      "Diversified Financials · weakening · 42 members",
+      "Diversified Financials · weakening · 7/42 covered",
     );
-    expect(screen.getByTestId("rotation-row-long")).toHaveTextContent("7 stocks");
+    expect(screen.getByTestId("rotation-row-long").getAttribute("aria-label") ?? "").toContain(
+      "7 of 42 members covered",
+    );
   });
 
-  test("shows No groups for empty rows", () => {
+  test("shows No groups for empty rows, with the header but no group headers", () => {
     renderBoard([], "1M");
     expect(screen.getByTestId("rotation-board")).toHaveTextContent("No groups");
+    expect(screen.getByTestId("rotation-board-header-state")).toHaveTextContent("State");
+    expect(document.querySelector('[data-testid^="rotation-board-group-"]')).toBeNull();
   });
 
   test("click selects the group id exactly once", () => {
@@ -680,6 +794,133 @@ describe("RotationBoard", () => {
     } finally {
       delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
     }
+  });
+});
+
+describe("RotationBoard RRG visibility checkboxes", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  test("uncontrolled: toggling the checkbox hides the group without selecting the row", () => {
+    const onSelect = vi.fn();
+    renderBoard(
+      [
+        makeRow("a", "Alpha", { "1M": 2 }),
+        makeRow("b", "Bravo", { "1M": 1 }),
+      ],
+      "1M",
+      null,
+      onSelect,
+    );
+
+    const checkbox = screen.getByTestId("rotation-board-visible-a") as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox).toHaveAttribute("aria-label", "Show Alpha on rotation chart");
+
+    fireEvent.click(checkbox);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(checkbox.checked).toBe(false);
+
+    fireEvent.click(checkbox);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(checkbox.checked).toBe(true);
+  });
+
+  test("controlled: onToggleVisible fires with the row id and checked follows hiddenIds", async () => {
+    const [hiddenIds, setHiddenIds] = createSignal<ReadonlySet<string>>(new Set());
+    const onToggleVisible = vi.fn((id: string) =>
+      setHiddenIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
+    );
+    const onSelect = vi.fn();
+    render(
+      () => (
+        <RotationBoard
+          rows={[
+            makeRow("a", "Alpha", { "1M": 2 }),
+            makeRow("b", "Bravo", { "1M": 1 }),
+          ]}
+          selectedId={null}
+          onSelect={onSelect}
+          period="1M"
+          hiddenIds={hiddenIds()}
+          onToggleVisible={onToggleVisible}
+        />
+      ),
+      { wrapper: ({ children }) => <UIProvider>{children}</UIProvider> },
+    );
+
+    const checkbox = screen.getByTestId("rotation-board-visible-b") as HTMLInputElement;
+    fireEvent.click(checkbox);
+    expect(onToggleVisible).toHaveBeenCalledTimes(1);
+    expect(onToggleVisible).toHaveBeenCalledWith("b");
+    expect(onSelect).not.toHaveBeenCalled();
+    await waitFor(() => expect(checkbox.checked).toBe(false));
+    // The row itself stays on the board; only its RRG head/trail is hidden.
+    expect(screen.getByTestId("rotation-row-b")).toBeInTheDocument();
+  });
+});
+
+describe("RotationBoard conditional Heading/Travel columns", () => {
+  const tp = (period: string, rs: number, momentum: number) => ({ period, rs, momentum });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test("no trail data: Heading/Travel headers and cells are absent", () => {
+    renderBoard([makeRow("a", "Alpha", { "1M": 1 })], "1M");
+    expect(screen.queryByTestId("rotation-board-header-heading")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-board-header-travel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-board-heading-a")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-board-travel-a")).not.toBeInTheDocument();
+  });
+
+  test("trail data on any row switches both columns on, with heading glyphs and travel scaled to the max", () => {
+    const rows = [
+      makeRow(
+        "ne",
+        "North East",
+        { "1M": 3 },
+        {
+          quadrant: "leading",
+          rs_pct: 70,
+          mom_pct: 70,
+          trail: [tp("2026-11-06", 50, 50), tp("2026-11-13", 60, 60), tp("2026-11-20", 0, 0)],
+        },
+      ),
+      makeRow(
+        "east",
+        "East",
+        { "1M": 2 },
+        {
+          quadrant: "weakening",
+          rs_pct: 55,
+          mom_pct: 50,
+          trail: [tp("2026-11-06", 50, 50), tp("2026-11-13", 52, 50), tp("2026-11-20", 0, 0)],
+        },
+      ),
+      makeRow("plain", "Plain", { "1M": 1 }, { quadrant: "lagging", rs_pct: 40, mom_pct: 40 }),
+    ];
+    renderBoard(rows, "1M");
+
+    expect(screen.getByTestId("rotation-board-header-heading")).toHaveTextContent("Heading");
+    expect(screen.getByTestId("rotation-board-header-travel")).toHaveTextContent("Travel");
+
+    // Last-segment compass: NE row moved (+10,+10); east row (+3,0) after head pinning.
+    expect(screen.getByTestId("rotation-board-heading-ne")).toHaveTextContent("↗");
+    expect(screen.getByTestId("rotation-board-heading-east")).toHaveTextContent("→");
+    expect(screen.getByTestId("rotation-board-heading-plain")).toHaveTextContent("—");
+
+    // Path lengths: NE = 2·√200 ≈ 28.3 (the max), east = 2+3 = 5 → 17.7%, plain = 0.
+    expect(screen.getByTestId("rotation-board-travel-ne")).toHaveAttribute("data-pct", "100");
+    expect(screen.getByTestId("rotation-board-travel-east")).toHaveAttribute("data-pct", "17.7");
+    expect(screen.getByTestId("rotation-board-travel-plain")).toHaveAttribute("data-pct", "0");
   });
 });
 

@@ -47,6 +47,14 @@ export const ROTATION_STATUS_COLORS_PANEL: Record<RotationStatus, string> = {
   neutral: TEXT_MUTED,
 };
 
+/** Board grouping order (Direction A): strongest quadrant first. */
+export const ROTATION_QUADRANT_ORDER: RotationQuadrant[] = [
+  "leading",
+  "improving",
+  "weakening",
+  "lagging",
+];
+
 export const ROTATION_QUADRANT_LABELS: Record<RotationQuadrant, string> = {
   leading: "LEADING",
   improving: "IMPROVING",
