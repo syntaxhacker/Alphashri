@@ -1,0 +1,22 @@
+{
+  "feature": "money-flow-simplified",
+  "route": "/screener/market",
+  "head": "3a334462ac79124d33fd5add157e4e2203f66389",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "money-flow-simplified-1600.png": "f8dddc625d8c29a2ca365e3e34c83f0eefa3590e3e7d8496a9411e10c32378d3"
+  },
+  "states": [
+    {
+      "id": "india-filtered",
+      "files": {
+        "1600": "money-flow-simplified-1600.png"
+      },
+      "covers": "Market \u2192 Vis Money flow (simplified chart-only surface) with Large filter applied: signed-turnover bars recomputed over the 100-stock subset, header totals + filtered disclosure, no stat cards/lists/background tracks. Header reads \u201cSigned turnover by sector\u201d + \u201cFiltered subset \u00b7 100 stocks\u201d + definition + inline totals \u201cNet +\u20b913.1KCr \u00b7 14 in / 5 out \u00b7 19 sectors\u201d; unfiltered baseline was \u201cNet +\u20b921.2KCr \u00b7 15 in / 6 out \u00b7 21 sectors\u201d with no filtered note \u2014 e.g. Energy Minerals rises to the #2 inflow and Producer Manufacturing falls from #3 to #8."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks \u2014 live India snapshot from the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched). The QA account's saved state found on load (USA universe, Large+Mid cap tiers, Vis view) was restored after capture and verified by the matching saved-config PUT (universe/cap tiers/view) plus final UI state and a follow-up API read of market.filters.",
+  "withheld_states": []
+}
