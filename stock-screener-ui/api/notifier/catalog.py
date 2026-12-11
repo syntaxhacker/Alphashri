@@ -23,6 +23,7 @@ from .detectors import (
     INDEX_MOVE_COOLDOWN_SEC,
     INDEX_MOVE_DAY_PCT,
     INDEX_MOVE_REARM_PCT,
+    NIFTY500_MOVE_5M_PCT,
     PATTERN_BREAKOUT_HIGH_SCORE,
     PATTERN_BREAKOUT_MIN_SCORE,
     PATTERN_VANISHED_MIN_COVERAGE,
@@ -242,6 +243,22 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "cooldown_sec": PRICE_MOVE_COOLDOWN_SEC,
             "day_exempt_first_min": PRICE_MOVE_DAY_EXEMPT_MIN,
             "high_multiple": 2.0,
+        },
+    ),
+    EventType(
+        id="nifty500_move_5m",
+        label="NIFTY 500 · 5m move",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity="info",
+        description=(
+            "A NIFTY 500 stock's absolute 5-min move reaches the threshold "
+            "(default 0.3%, env-tunable); global alert."
+        ),
+        thresholds={
+            "change_5m_pct": NIFTY500_MOVE_5M_PCT,
+            "retreat_fraction": PRICE_MOVE_RETREAT_FRACTION,
+            "cooldown_sec": PRICE_MOVE_COOLDOWN_SEC,
         },
     ),
     # Watchlist per-user price rules (V738; after their pct sibling):

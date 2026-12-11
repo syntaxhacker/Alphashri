@@ -67,6 +67,7 @@ __all__ = [
     "SECTOR_TURN_HIGH_TURNOVER_BY_UNIVERSE",
     "SECTOR_MEDIAN_STRONG_PCT",
     "SECTOR_SAMPLE_CAP",
+    "NIFTY500_MOVE_5M_PCT",
     "PRICE_MOVE_1M_PCT",
     "PRICE_MOVE_5M_PCT",
     "PRICE_MOVE_DAY_PCT",
@@ -137,6 +138,7 @@ __all__ = [
     "detect_sector_turn",
     "detect_sector_velocity_spike",
     "detect_price_move",
+    "detect_nifty500_move",
     "canonical_index_id",
     "detect_index_move",
     "detect_volume_spike",
@@ -315,6 +317,7 @@ PRICE_MOVE_COOLDOWN_SEC = 900  # 15 min
 PRICE_MOVE_DAY_EXEMPT_MIN = 30  # day-move threshold exempt in first 30 min
 PRICE_MOVE_MIN_VALUE_TRADED_INR = 1_00_00_000  # ₹1 cr (5m-leg liquidity floor, india)
 PRICE_MOVE_MAX_EMITS_PER_DAY = 3  # global price_move emits per symbol per day
+NIFTY500_MOVE_5M_PCT = 0.3  # default; service env NOTIFIER_NIFTY500_MOVE_5M_PCT overrides
 SESSION_OPEN_IST = (9, 15)
 SESSION_OPEN_ET = (9, 30)  # mirrors market_data.providers.sessions.OPEN_TIME
 
@@ -1122,6 +1125,85 @@ def detect_price_move(
         state["emit_date"] = today
         state["emit_today"] = emit_base + 1
     return state, candidates
+
+
+# --------------------------------------------------------------------------- #
+# NIFTY 500 5m move (global; membership is the service's gate, not this fn)
+# --------------------------------------------------------------------------- #
+def detect_nifty500_move(
+    prev_state: Optional[Mapping[str, Any]],
+    row: Mapping[str, Any],
+    now: datetime,
+    *,
+    threshold_pct: Optional[float] = NIFTY500_MOVE_5M_PCT,
+    cooldown_sec: Optional[float] = PRICE_MOVE_COOLDOWN_SEC,
+) -> tuple[dict, list[dict]]:
+    """``|change_5m| >= threshold_pct`` for a NIFTY 500 member row.
+
+    Emits on first sight (no prev side), on a side flip, or same-side once
+    the cooldown has elapsed AND a retreat tick (``|change_5m|`` below
+    ``threshold_pct * PRICE_MOVE_RETREAT_FRACTION``) has been seen since the
+    last emit. State is ``{side, last_emit_at_epoch, last_change_5m,
+    retreated}``; a missing/non-finite ``change_5m`` never emits or advances.
+    """
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+    symbol = str(row.get("symbol") or "").strip().upper() if isinstance(row, Mapping) else ""
+    if not symbol:
+        return state, []
+    thr = _finite(threshold_pct)
+    if thr is None or thr <= 0:
+        return state, []
+    change_5m = _finite(row.get("change_5m"))
+    if change_5m is None:
+        return state, []
+    cooldown_eff = _finite(cooldown_sec)
+    if cooldown_eff is None:
+        cooldown_eff = float(PRICE_MOVE_COOLDOWN_SEC)
+    cooldown_eff = max(0.0, cooldown_eff)
+
+    prev_side = state.get("side") if state.get("side") in ("bullish", "bearish") else None
+    if prev_side is not None and abs(change_5m) < thr * PRICE_MOVE_RETREAT_FRACTION:
+        state["retreated"] = True
+    state["last_change_5m"] = change_5m
+
+    cur_side = "bullish" if change_5m > 0 else "bearish"
+    now_epoch = _ist_dt(now).timestamp()
+    last_emit_epoch = _finite(state.get("last_emit_at_epoch"))
+    cooldown_elapsed = last_emit_epoch is None or now_epoch - last_emit_epoch >= cooldown_eff
+    emit = abs(change_5m) >= thr and (
+        prev_side is None
+        or cur_side != prev_side
+        or (cooldown_elapsed and bool(state.get("retreated")))
+    )
+    if not emit:
+        return state, []
+    state["side"] = cur_side
+    state["last_emit_at_epoch"] = now_epoch
+    state["retreated"] = False
+    bucket = int(now_epoch) // 300
+    return state, [
+        _candidate(
+            now=_ist_dt(now),
+            event_type="nifty500_move_5m",
+            entity_kind="symbol",
+            entity_id=symbol,
+            symbol=symbol,
+            sector=str(row.get("sector") or "").strip() or None,
+            direction=cur_side,
+            severity="info",
+            title=f"{symbol} moved {change_5m:+.2f}% in 5m",
+            body=f"{symbol} moved {change_5m:+.2f}% in 5m",
+            payload={
+                "symbol": symbol,
+                "change_5m": change_5m,
+                "threshold_pct": thr,
+                "direction": cur_side,
+                "market": "india",
+                "universe": "NIFTY500",
+            },
+            dedupe_key=f"nifty500_move:{symbol}:{cur_side}:{bucket}",
+        )
+    ]
 
 
 # --------------------------------------------------------------------------- #
