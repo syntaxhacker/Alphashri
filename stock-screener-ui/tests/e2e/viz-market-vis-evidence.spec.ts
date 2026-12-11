@@ -142,7 +142,6 @@ const NSE_ROWS = [
 const SERIES_SELECTOR = [
   "canvas",
   '[data-testid="market-flow-bars"]',
-  '[data-testid="market-flow-lists"]',
   '[data-testid^="range52-row-"]',
   '[data-testid^="range52-histogram-bar-"]',
   '[data-testid^="relvol-row-"]',
@@ -501,15 +500,20 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
     case "flow": {
       // #598: the bars are an ECharts canvas inside the `market-flow-bars`
       // host, so there are no `[data-sector]` descendants under it. The
-      // per-sector DOM bars (V490 contract: `market-flow-bar-<i>` items
-      // carrying `data-sector`) live in the sibling sr-only list.
+      // per-sector DOM bars (`market-flow-bar-<i>` items carrying
+      // `data-sector`) live in the sibling sr-only list.
       const bars = await page.locator('[data-testid="market-flow-sr-list"] [data-sector]').count();
-      expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
+      expect(bars, `money flow rendered ${bars} sector bars`).toBe(8);
       await expect(page.getByTestId("market-flow-bars").locator("canvas")).toBeVisible();
-      await expect(page.getByTestId("market-flow-summary")).toBeVisible();
-      await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
-      await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
-      await expect(page.getByTestId("market-flow-count")).toHaveText(/\d+ sectors · \d+ stocks/);
+      await expect(page.getByTestId("market-flow-title")).toHaveText("Signed turnover by sector");
+      await expect(page.getByTestId("market-flow-definition")).toContainText(
+        "Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows",
+      );
+      // Header totals line: `Net {signed} · {in} in / {out} out · {n} sectors`
+      // over FIXTURE_SECTOR_FLOW's eight sectors (6 inflow, 2 outflow).
+      await expect(page.getByTestId("market-flow-count")).toHaveText(
+        /Net [+-]\S+ · 6 in \/ 2 out · 8 sectors/,
+      );
       break;
     }
     case "range52": {
@@ -687,10 +691,17 @@ async function assertRailSeam(page: Page, testId: string, captureId: string, wid
     seams: [...track.querySelectorAll<HTMLElement>("button")].map((chip) => chip.offsetLeft),
   }));
   if (rail.scrollLeft <= 0 || rail.scrollLeft >= rail.maxScroll - 1) return;
+  // Reveal-active rests the track a few px in (border+padding offset): the
+  // segmented control itself treats <=8px as at-start
+  // (SEGMENTED_LEFT_CUE_TOLERANCE_PX), and snap rests can land 1px off a
+  // chip's offsetLeft seam by the same border offset. Mid-label starts are
+  // tens of px from any seam and still fail.
+  const atStart = rail.scrollLeft <= 8;
+  const onSeam = rail.seams.some((seam) => Math.abs(seam - rail.scrollLeft) <= 1);
   expect(
-    rail.seams,
+    atStart || onSeam,
     `${captureId} @${width}: ${testId} starts mid-chip at ${rail.scrollLeft}px`,
-  ).toContain(rail.scrollLeft);
+  ).toBe(true);
 }
 
 /** Overflow cues are DOM-visible affordances, not decoration: gate them at capture. */
@@ -706,8 +717,20 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
     const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
     expect(touchCues, `${capture.id} @${width}: touch timeline scroll cues`).toBeGreaterThanOrEqual(0);
   }
-  // The vis selector fits at desktop width, so no scroll cue paints.
-  expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(0);
+  // The vis selector paints its cue iff the rail actually overflows at this
+  // viewport and is not scrolled to the end — the same contract as
+  // `shouldShowSegmentedScrollCue` (SegmentedControl.tsx). The 13-option rail
+  // overflows at 1600, so the cue legitimately shows there instead of the old
+  // fits-at-desktop expectation of zero.
+  const overflow = await page.getByTestId("market-vis-selector").evaluate((track) => ({
+    overflows: track.clientWidth > 0 && track.scrollWidth > track.clientWidth + 1,
+    atEnd: track.scrollLeft + track.clientWidth >= track.scrollWidth - 1,
+  }));
+  const expectedVisCues = overflow.overflows && !overflow.atEnd ? 1 : 0;
+  expect(
+    visCues,
+    `${capture.id} @${width}: vis selector scroll cues (overflows=${overflow.overflows}, atEnd=${overflow.atEnd})`,
+  ).toBe(expectedVisCues);
   await assertRailSeam(page, "market-vis-selector", capture.id, width);
   // Selected treatment is the shared selection vocabulary (src/ui/selection.ts,
   // #559): tone wash + ink + a 1px tone edge — not a shadow ring (the pre-#559
