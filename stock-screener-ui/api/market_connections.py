@@ -139,7 +139,7 @@ def _seed_from_disk_if_cold() -> None:
     with _cache_lock:
         if _cache.get("payload") is None:
             _cache["payload"] = payload
-            _cache["built_at_monotonic"] = 0.0
+            _cache["built_at_monotonic"] = float("-inf")
             _cache_lock.notify_all()
 
 
