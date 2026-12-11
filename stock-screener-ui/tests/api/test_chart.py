@@ -25,6 +25,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+pytestmark = pytest.mark.unit
+
 
 def _make_chart_api(return_data=None, side_effect=None):
     mock_api = Mock()

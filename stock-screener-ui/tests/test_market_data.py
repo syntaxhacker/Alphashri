@@ -21,6 +21,7 @@ from market_data.market_data import (
 )
 from market_data.providers.base import OHLCV
 
+pytestmark = pytest.mark.unit
 
 
 def _make_1m_candles(n: int, base_price: float = 100.0, start: str = "2026-04-09 09:15:00"):
