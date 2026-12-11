@@ -1,0 +1,22 @@
+{
+  "feature": "themeboard-usa-empty",
+  "route": "/screener/market",
+  "head": "f4289ca446e9a52d881f35bb0aa5a46cb5a69668",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "themeboard-usa-empty-1600.png": "0c24815183b5ef4899b505030c036152fcb14c74160a711609a1a99968f31e76"
+  },
+  "states": [
+    {
+      "id": "usa-empty",
+      "files": {
+        "1600": "themeboard-usa-empty-1600.png"
+      },
+      "covers": "Market → Vis Themes with USA universe selected: honest India-universe empty state instead of the misleading period message (backend classify=theme has no US curated themes)"
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks — live API from the running server; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}
