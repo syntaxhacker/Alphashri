@@ -10,6 +10,9 @@ import requests
 from api import tv
 from api.tv import client, status
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 class _Response:
     """Minimal requests.Response stand-in for transport tests."""
