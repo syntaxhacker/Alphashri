@@ -14,7 +14,6 @@ import {
   CREAM,
   BROWN_DARK,
   VIRIDIS_STOPS,
-  VIZ_SCALE_PNL,
   SURFACE_ALT,
   TEXT,
   TEXT_ON_ACCENT,
@@ -28,11 +27,6 @@ export interface MarketTreemapRow extends HeatmapStock {
   perf_w: number | null;
   perf_1m: number | null;
   logoid?: string | null;
-  /** Share volume / traded value carried for turnover sizing (see `rowTurnover`). */
-  volume: number | null;
-  valueTraded: number | null;
-  /** Usable traded value: `valueTraded`, else `volume × close`, else null (missing). */
-  turnover: number | null;
 }
 
 function num(value: number | null | undefined): number | null {
@@ -71,30 +65,7 @@ export function toTreemapRow(row: MarketRow, currency?: CurrencyCode): MarketTre
     perf_w: num(safeRow.perfW),
     perf_1m: num(safeRow.perf1m),
     logoid: safeRow.logoid,
-    volume: num(safeRow.volume),
-    valueTraded: num(safeRow.valueTraded),
-    turnover: rowTurnover(safeRow),
   };
-}
-
-/**
- * Usable traded value for one snapshot row, mirroring the money-flow
- * semantics in `MarketFlowView.sectorFlowFromRows` (backend `_sector_flow`):
- * finite `valueTraded` wins, else finite `volume × close`, else missing.
- * A non-positive product is missing for sizing too — it would size to the
- * same epsilon a missing row gets, so only the tooltip wording differs.
- */
-export function rowTurnover(row: {
-  valueTraded?: number | null;
-  volume?: number | null;
-  close?: number | null;
-}): number | null {
-  const traded = num(row?.valueTraded);
-  if (traded != null && traded > 0) return traded;
-  const volume = num(row?.volume);
-  const close = num(row?.close);
-  if (volume != null && close != null && volume > 0 && close > 0) return volume * close;
-  return null;
 }
 
 /**
@@ -269,10 +240,6 @@ export function isMarketSignedMetric(metric: string): boolean {
  * the visible rows. When aggregates are absent (old cache, or a caller not
  * yet threaded) the disclosed fallback is the visible rows' own min/max —
  * a temporary display stand-in, never a recomputed statistic.
- *
- * Legacy surfaces only (flat heatmap + window desk): the unified treemap
- * uses the fixed domains below instead, so its scale cannot move with a
- * snapshot. This helper stays for those callers.
  */
 export interface MarketColorDomainBoundInput {
   min?: number | null;
@@ -500,174 +467,19 @@ export function marketColorRampCss(): string {
 export const MARKET_COLOR_SCALE_NOTE = "low → high · position in range, not gain/loss";
 
 /**
- * Unified treemap vocabulary (Direction A redesign). Size and colour are
- * decoupled: area comes from one of three magnitudes, hue from one of three
- * signed percents. These are component-local selections — deliberately NOT
- * folded into the persisted `MarketSizeMetric` vocabulary, whose backend
- * Literal (`api/user_configs.py: MarketColorBy`) cannot express Equal or
- * Turnover and would reject the save.
- */
-export const MARKET_TREEMAP_SIZE_MODES = ["market_cap", "equal", "turnover"] as const;
-export type MarketTreemapSizeMode = (typeof MARKET_TREEMAP_SIZE_MODES)[number];
-export const DEFAULT_TREEMAP_SIZE_MODE: MarketTreemapSizeMode = "market_cap";
-
-export const MARKET_TREEMAP_COLOR_METRICS = ["change_pct", "perf_w", "perf_1m"] as const;
-export type MarketTreemapColorMetric = (typeof MARKET_TREEMAP_COLOR_METRICS)[number];
-export const DEFAULT_TREEMAP_COLOR_METRIC: MarketTreemapColorMetric = "change_pct";
-
-export type MarketTreemapGroupBy = "sector" | "none";
-
-export const MARKET_TREEMAP_SIZE_OPTIONS: Array<{ value: MarketTreemapSizeMode; label: string }> = [
-  { value: "market_cap", label: "Market cap" },
-  { value: "equal", label: "Equal" },
-  { value: "turnover", label: "Turnover" },
-];
-
-export const MARKET_TREEMAP_COLOR_OPTIONS: Array<{ value: MarketTreemapColorMetric; label: string }> = [
-  { value: "change_pct", label: "1D %" },
-  { value: "perf_w", label: "1W %" },
-  { value: "perf_1m", label: "1M %" },
-];
-
-export const MARKET_TREEMAP_GROUP_OPTIONS: Array<{ value: MarketTreemapGroupBy; label: string }> = [
-  { value: "sector", label: "Sector" },
-  { value: "none", label: "None" },
-];
-
-const TREEMAP_SIZE_MODES = new Set<string>(MARKET_TREEMAP_SIZE_MODES);
-const TREEMAP_COLOR_METRICS = new Set<string>(MARKET_TREEMAP_COLOR_METRICS);
-
-export function isMarketTreemapSizeMode(value: unknown): value is MarketTreemapSizeMode {
-  return typeof value === "string" && TREEMAP_SIZE_MODES.has(value);
-}
-
-export function isMarketTreemapColorMetric(value: unknown): value is MarketTreemapColorMetric {
-  return typeof value === "string" && TREEMAP_COLOR_METRICS.has(value);
-}
-
-export function isMarketTreemapGroupBy(value: unknown): value is MarketTreemapGroupBy {
-  return value === "sector" || value === "none";
-}
-
-/**
- * Raw (pre-epsilon) tile size for the unified modes, or `null` when the row
- * has no usable magnitude. Equal is always 1. Market cap reads the row's
- * scaled `market_cap`. Turnover prefers the `turnover` field carried by
- * `toTreemapRow` and falls back to `valueTraded` / `volume × price` for rows
- * built by older callers. Missing magnitudes are the caller's epsilon case:
- * the tile stays, sized at the smallest positive tile's 1% (the shared
- * builder's zero-area rule), and the tooltip says the size value is missing.
- */
-export function treemapTileSize(
-  row: Pick<MarketTreemapRow, "market_cap" | "turnover" | "valueTraded" | "volume" | "price">,
-  mode: MarketTreemapSizeMode,
-): number | null {
-  if (mode === "equal") return 1;
-  if (mode === "market_cap") {
-    const cap = row?.market_cap;
-    return typeof cap === "number" && Number.isFinite(cap) && cap > 0 ? cap : null;
-  }
-  const carried = row?.turnover;
-  if (typeof carried === "number" && Number.isFinite(carried) && carried > 0) return carried;
-  return rowTurnover({ valueTraded: row?.valueTraded, volume: row?.volume, close: row?.price });
-}
-
-/**
- * Fixed diverging domains for the unified colour metrics. One scale per
- * horizon, stable across polls, filters and universes — a tile's hue means
- * the same percent tomorrow as today, which a per-snapshot min/max (or the
- * backend robust window, whose bounds move with the visible frame) cannot
- * promise. Magnitudes saturate beyond the ends. The extents cover the bulk
- * of a normal session's distribution (the backend robust domains in
- * `snapshot.py` are median ± 4·MAD-σ windows, typically single-digit for
- * 1D) while leaving genuine stress moves visibly pinned at the ends:
- * 1D ±3%, 1W ±6%, 1M ±10%.
- */
-export const MARKET_FIXED_COLOR_DOMAINS: Record<
-  MarketTreemapColorMetric,
-  { min: number; max: number }
-> = {
-  change_pct: { min: -3, max: 3 },
-  perf_w: { min: -6, max: 6 },
-  perf_1m: { min: -10, max: 10 },
-};
-
-export function fixedColorDomain(metric: string): { min: number; max: number } {
-  const domain = (MARKET_FIXED_COLOR_DOMAINS as Record<string, { min: number; max: number }>)[
-    metric
-  ];
-  return domain ?? MARKET_FIXED_COLOR_DOMAINS[DEFAULT_TREEMAP_COLOR_METRIC];
-}
-
-const fixedPctTick = (v: number): string =>
-  v === 0 ? "0.0%" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
-
-/** The five legend ticks for a fixed domain: -max / -mid / 0 / +mid / +max. */
-export function fixedColorTicks(metric: string): Array<{ value: number; label: string }> {
-  const { max } = fixedColorDomain(metric);
-  const mid = max / 2;
-  return [-max, -mid, 0, mid, max].map((value) => ({ value, label: fixedPctTick(value) }));
-}
-
-/** VIZ_SCALE_PNL stops as RGB rows for the unified ramp interpolator. */
-const VIZ_PNL_RGB: Rgb[] = VIZ_SCALE_PNL.map(hexToRgb);
-const VIZ_PNL_LAST = VIZ_PNL_RGB.length - 1;
-
-/** t is the 0..100 position on the VIZ_SCALE_PNL ramp; NaN degrades to neutral. */
-export function marketFixedLerpRgb(t: number): string {
-  if (!Number.isFinite(t)) return `rgb(${VIZ_PNL_RGB[Math.floor(VIZ_PNL_LAST / 2)]!.join(",")})`;
-  const scaled = (Math.min(Math.max(t, 0), 100) / 100) * VIZ_PNL_LAST;
-  const index = Math.min(Math.floor(scaled), VIZ_PNL_LAST - 1);
-  const p = scaled - index;
-  const a = VIZ_PNL_RGB[index]!;
-  const b = VIZ_PNL_RGB[index + 1]!;
-  const r = Math.round(a[0] + p * (b[0] - a[0]));
-  const g = Math.round(a[1] + p * (b[1] - a[1]));
-  const blue = Math.round(a[2] + p * (b[2] - a[2]));
-  return `rgb(${r},${g},${blue})`;
-}
-
-/**
- * Unified tile fill: the colour metric's value positioned in its FIXED
- * domain on the VIZ_SCALE_PNL ramp, clamped (saturated) past the ends. A
- * missing/non-finite value paints the neutral midpoint, never a fabricated
- * zero position — a real 0% and a missing quote must not read alike beyond
- * the ramp's centre stop itself.
- */
-export function marketFixedTileColor(colorMetric: string, value: number): string {
-  const { min, max } = fixedColorDomain(colorMetric);
-  if (!Number.isFinite(value)) return marketFixedLerpRgb(50);
-  const position = Math.min(Math.max((value - min) / (max - min), 0), 1);
-  return marketFixedLerpRgb(position * 100);
-}
-
-export function marketFixedTileTextColor(colorMetric: string, value: number): string {
-  return pickTextColor(marketFixedTileColor(colorMetric, value), TEXT_ON_ACCENT);
-}
-
-/** The exact VIZ_SCALE_PNL ramp used by unified tiles, for the legend bar. */
-export function marketFixedRampCss(): string {
-  return `linear-gradient(to right, ${VIZ_SCALE_PNL.join(", ")})`;
-}
-
-/**
  * Legibility guard for the nested map. A full snapshot has thousands of
  * names; drawing every stock inside its sector destroys the map. Keep the
- * largest N stocks per sector and roll the remainder into ONE "Other" tile
- * per sector whose area sums the whole tail — every name stays represented
- * (drill into Other to reach the tail leaves) and the sector block still
- * equals the sum of all of its stocks. One Other per sector, never chunks:
- * chunk badges repeated per tile and read as several black voids louder
- * than the stocks they folded.
+ * largest N stocks per sector and roll the remainder into "Other" chunk
+ * children whose areas sum to the tail — every name stays represented and
+ * the sector block still equals the sum of all of its stocks.
  *
  * Measured on the live US snapshot (2,348 rows, sector mcap): at cap 12 the
  * tail folded into Other was 28.6% of total US mcap, and Finance (500
  * stocks) alone put 54% of its sector — 8.3% of the whole market — into one
- * Other tile. Cap 20 cuts the US tail share to 20.4% (Finance 45%).
+ * Other tile. Cap 20 cuts the US tail share to 20.4% (Finance 45%), and the
+ * chunking below stops any single chunk exceeding the largest shown tile.
  */
 export const MAX_STOCKS_PER_SECTOR = 20;
-/** Wide-container cap alias: at most this many named stock tiles per sector. */
-export const MAX_STOCKS_PER_SECTOR_WIDE = MAX_STOCKS_PER_SECTOR;
 
 /**
  * On a phone the chart is only ~390px wide. Twenty stock tiles inside each of
@@ -710,16 +522,14 @@ export interface SectorTreemapTile {
   value: number;
   sector?: string;
   change?: number;
-  /** True on the sector's single "Other" rollup — no symbol, so a click must not open the dock. */
+  /** True on an "Other" rollup chunk — no symbol, so a click must not open the dock. */
   isOther?: boolean;
   /**
-   * Unified tiles only: true when the size magnitude was missing and the
-   * tile was floored to epsilon (turnover/market-cap modes). The tooltip
-   * names the missing size instead of printing the epsilon as a value.
+   * Total tail stocks in the sector across ALL its Other chunks — kept for
+   * tooltip/drilldown and total checks. The painted badge is per-chunk (its
+   * own `children.length`); chunk badges sum to this total.
    */
-  sizeMissing?: boolean;
-  /** Unified tiles only: raw colour-metric value, or null when missing. */
-  colorNumeric?: number | null;
+  otherTotalCount?: number;
   /** True on a sector parent — the canvas recolours only stock children. */
   sectorParent?: boolean;
   children?: SectorTreemapTile[];
@@ -737,7 +547,7 @@ export interface SectorTreemapBuild {
   /** Real stock tiles represented (excludes the "Other" rollups). */
   stockCount: number;
   sectorCount: number;
-  /** "Other" rollup tiles (one per sector with a tail). */
+  /** "Other" chunk tiles (one per chunk; a split tail contributes more than one). */
   otherBlockCount: number;
 }
 
@@ -746,16 +556,6 @@ export interface SectorTreemapBuildOptions {
   width?: number;
   /** Chart container height in px. Used with width by the tile-width proxy. */
   height?: number;
-  /**
-   * Unified sizing mode. Present (with `colorMetric` and/or `groupBy`) it
-   * switches the builder off the legacy single-metric path: area comes from
-   * the mode, the label/tooltip colour line from `colorMetric`.
-   */
-  sizeMode?: MarketTreemapSizeMode;
-  /** Unified colour metric; defaults to 1D when unified sizing is requested. */
-  colorMetric?: MarketTreemapColorMetric;
-  /** "sector" nests under sector parents; "none" is one hidden root group. */
-  groupBy?: MarketTreemapGroupBy;
 }
 
 /** Below this width a sector header overlaps its tiles, so it is hidden instead. */
@@ -1082,20 +882,11 @@ export function sectorOf(value: unknown): string {
   return trimmed === "" || trimmed === "—" ? UNCLASSIFIED_SECTOR : trimmed;
 }
 
-/** Smallest-positive share a missing/zero unified size is floored to (mirrors stockTreemap). */
-const UNIFIED_ZERO_TILE_AREA_RATIO = 0.01;
-
 /**
  * Builds the nested treemap from the shared builder's flat tiles. The shared
  * function is called unchanged (with its sort flag off — sorting is done here
- * per sector), so the NSE and sector heatmaps keep their exact output.
- *
- * Two modes: with none of `sizeMode`/`colorMetric`/`groupBy` in options the
- * legacy single-metric path runs byte-identically (area = |metric|, colour
- * and label from the same metric, shared tooltip). With any unified option
- * present, area comes from `sizeMode`, the label's second line and the
- * tooltip colour from `colorMetric`, and Group=None emits one hidden root
- * group holding every tile (no cap, no Other — the flat Finviz shape).
+ * per sector), so the NSE and sector heatmaps keep their exact output. Tile
+ * areas, missing-value dropping and metric labels all come from that one source.
  */
 export function buildSectorTreemapOption(
   stocks: MarketTreemapRow[],
@@ -1105,58 +896,16 @@ export function buildSectorTreemapOption(
   style: StockTreemapStyle,
   options?: SectorTreemapBuildOptions,
 ): SectorTreemapBuild {
-  const validRows = (stocks ?? []).filter((row) => !!row);
-  const unified =
-    options?.sizeMode !== undefined || options?.colorMetric !== undefined || options?.groupBy !== undefined;
-  const colorMetric: MarketTreemapColorMetric =
-    options?.colorMetric ?? (isMarketTreemapColorMetric(metric) ? metric : DEFAULT_TREEMAP_COLOR_METRIC);
-  const sizeMode: MarketTreemapSizeMode = options?.sizeMode ?? DEFAULT_TREEMAP_SIZE_MODE;
-  const groupBy: MarketTreemapGroupBy = options?.groupBy ?? "sector";
-  const activeMetricKey = unified ? colorMetric : metric;
-
   const flat = buildStockTreemapOption(
-    validRows as HeatmapStock[],
-    activeMetricKey,
+    stocks as HeatmapStock[],
+    metric,
     metrics,
     isDark,
     { ...style, sortTilesByValueDesc: false },
-    unified ? "uniform" : "metric",
+    "metric",
   );
 
   const tiles = (flat.series[0].data ?? []) as SectorTreemapTile[];
-
-  if (unified) {
-    // Uniform sizing keeps one tile per row in input order, so the zip is
-    // index-exact (never a symbol lookup that duplicate symbols could skew).
-    const rawSizes = validRows.map((row) => treemapTileSize(row, sizeMode));
-    const positives = rawSizes.filter((v): v is number => v != null && v > 0);
-    const smallest = positives.length ? Math.min(...positives) : 0;
-    const epsilon = smallest > 0 ? smallest * UNIFIED_ZERO_TILE_AREA_RATIO : 1;
-    tiles.forEach((tile, index) => {
-      const row = validRows[index]!;
-      const raw = rawSizes[index] ?? null;
-      const colourRaw = getRawMetricValue(row as HeatmapStock, colorMetric);
-      tile.value = raw != null && raw > 0 ? raw : epsilon;
-      tile.sizeMissing = raw == null;
-      tile.colorNumeric = colourRaw;
-      tile.metricNumeric =
-        colourRaw != null && Number.isFinite(colourRaw) ? colourRaw : Number.NaN;
-    });
-  }
-
-  const sizeModeLabel =
-    MARKET_TREEMAP_SIZE_OPTIONS.find((o) => o.value === sizeMode)?.label ?? sizeMode;
-  const capFmt =
-    metrics.find((m) => m.value === "market_cap")?.fmt ?? ((v: number) => String(v));
-  const formatUnifiedSize = (value: number): string => {
-    if (!Number.isFinite(value)) return dash;
-    if (sizeMode === "equal") return `${Math.round(value)}`;
-    try {
-      return capFmt(value);
-    } catch {
-      return dash;
-    }
-  };
   const groups = new Map<string, SectorTreemapTile[]>();
   for (const tile of tiles) {
     const sector = sectorOf(tile.sector);
@@ -1182,93 +931,95 @@ export function buildSectorTreemapOption(
   const bySizeThenName = (a: SectorTreemapTile, b: SectorTreemapTile) =>
     b.value - a.value || String(a.name ?? "").localeCompare(String(b.name ?? ""));
 
-  // One label gate for shown and tail tiles. Tail tiles only paint when
-  // the Other node is drilled into, where Other fills the canvas — so
-  // their gate measures against Other's own total, not the grand total.
-  const chartedTile = (child: SectorTreemapTile, total: number): SectorTreemapTile => ({
-    ...child,
-    label: {
-      ...(child.label as Record<string, unknown> | undefined),
-      // One gate for both lines: the symbol and value share this single
-      // ECharts label object, so hiding it removes the whole block. The
-      // tile's fill, tooltip datum and click target are untouched.
-      show: stockTileLabelVisible(child.value, total, options?.width, options?.height),
-      ...(narrow
-        ? {
-            // A short single-line symbol fits a narrow tile; the "name" datum
-            // still carries the full symbol to the tooltip. The canvas spread
-            // preserves both this formatter and `show` when it recolours.
-            // No {logo|} token here: the nested option defines no rich.logo
-            // style, and tile badges come from the overlay series instead.
-            formatter: () => shortTreemapSymbol(child.name),
-          }
-        : {}),
-    },
-  });
-
-  // Group=None: every tile under one hidden root group — no sector parents,
-  // no cap, no Other. The flat label suppressor (strip-safe) decides labels,
-  // since thousands of leaves would otherwise clip into stubs.
-  const parents: SectorTreemapTile[] =
-    unified && groupBy === "none"
-      ? tiles.length
-        ? [
-            {
-              name: "",
-              value: totalLeafValue,
-              sectorParent: true,
-              stockCount: tiles.length,
-              children: suppressTinyFlatLabels(
-                [...tiles].sort(bySizeThenName) as Array<SectorTreemapTile & { label?: Record<string, unknown> }>,
-                options?.width,
-                options?.height,
-              ) as SectorTreemapTile[],
-              label: { show: false, color: parentLabelColor },
-              itemStyle: { color: parentFill },
-            },
-          ]
-        : []
-      : Array.from(groups, ([name, members]) => {
+  const parents: SectorTreemapTile[] = Array.from(groups, ([name, members]) => {
     const sorted = [...members].sort(bySizeThenName);
     const shown = sorted.slice(0, stockCap);
     const tail = sorted.slice(stockCap);
+    // One label gate for shown and tail tiles. Tail tiles only paint when
+    // the Other node is drilled into, where Other fills the canvas — so
+    // their gate measures against Other's own total, not the grand total.
+    const chartedTile = (child: SectorTreemapTile, total: number): SectorTreemapTile => ({
+      ...child,
+      label: {
+        ...(child.label as Record<string, unknown> | undefined),
+        // One gate for both lines: the symbol and value share this single
+        // ECharts label object, so hiding it removes the whole block. The
+        // tile's fill, tooltip datum and click target are untouched.
+        show: stockTileLabelVisible(child.value, total, options?.width, options?.height),
+        ...(narrow
+          ? {
+              // A short single-line symbol fits a narrow tile; the "name" datum
+              // still carries the full symbol to the tooltip. The canvas spread
+              // preserves both this formatter and `show` when it recolours.
+              // No {logo|} token here: the nested option defines no rich.logo
+              // style, and tile badges come from the overlay series instead.
+              formatter: () => shortTreemapSymbol(child.name),
+            }
+          : {}),
+      },
+    });
     const children: SectorTreemapTile[] = shown.map((child) => chartedTile(child, totalLeafValue));
 
     if (tail.length) {
-      // ONE Other tile per sector carries the whole tail (its children are
-      // the tail leaves for drilldown; its value sums them, so the sector
-      // block still equals the sum of every stock). The painted badge is
-      // the tail count; the count also lives on the datum name/metricValue
-      // and in `children.length` for the tooltip — no separate total field.
-      otherBlockCount += 1;
-      const tailSum = tail.reduce((sum, child) => sum + child.value, 0);
-      const badge = otherCompactLabel(tail.length);
-      children.push({
-        // Full identity stays on the datum for the tooltip; the painted
-        // label is the short badge below, which survives a 4px tile.
-        name: otherLabel(tail.length),
-        value: tailSum,
-        isOther: true,
-        // Native drilldown reveals the tail stocks under the rollup.
-        children: tail.map((child) => chartedTile(child, tailSum)),
-        metricLabel: "Aggregate",
-        metricValue: `${tail.length} stocks`,
-        label: {
-          show: true,
-          // ECharts ellipsises by pixel width, which a formatter cannot read.
-          // "+n" is short enough never to truncate into a bare "S…"; italic
-          // text and a dashed neutral hairline mark it as an aggregate, not a
-          // stock. The rollup name remains in the tooltip.
-          formatter: () => badge,
-          fontStyle: "italic",
-          color: parentLabelColor,
-        },
-        itemStyle: {
-          color: parentFill,
-          borderColor: boundary,
-          borderWidth: 1,
-          borderType: "dashed",
-        },
+      // Partition the desc-sorted tail greedily into consecutive chunks no
+      // larger (by summed value) than the largest SHOWN stock tile, so no
+      // aggregate tile dwarfs every named tile beside it. A tail stock never
+      // exceeds that bound alone (shown tiles are the sector's largest), and
+      // a tail whose sum fits the bound stays a single chunk — today's
+      // behaviour and name. Chunk names stay sibling-unique for ECharts and
+      // drilldown paths.
+      const largestShown = shown[0]?.value ?? 0;
+      const chunks: SectorTreemapTile[][] = [];
+      let chunk: SectorTreemapTile[] = [];
+      let chunkValue = 0;
+      for (const child of tail) {
+        if (chunk.length > 0 && chunkValue + child.value > largestShown) {
+          chunks.push(chunk);
+          chunk = [];
+          chunkValue = 0;
+        }
+        chunk.push(child);
+        chunkValue += child.value;
+      }
+      if (chunk.length) chunks.push(chunk);
+
+      otherBlockCount += chunks.length;
+      chunks.forEach((chunkStocks, index) => {
+        const chunkSum = chunkStocks.reduce((sum, child) => sum + child.value, 0);
+        // Painted badge is THIS chunk's own count (chunkStocks.length, the
+        // same count as `children`/`metricValue` below) — repeating the whole
+        // tail total on every chunk read as duplication in the live USA
+        // Finance map ("+479" on five tiles). Chunk badges sum to
+        // otherTotalCount; a single chunk's badge is unchanged (+tail count).
+        const badge = otherCompactLabel(chunkStocks.length);
+        children.push({
+          // Full identity stays on the datum for the tooltip; the painted
+          // label is the short badge below, which survives a 4px tile.
+          name: chunks.length === 1 ? otherLabel(chunkStocks.length) : `Other ${index + 1} (${chunkStocks.length})`,
+          value: chunkSum,
+          isOther: true,
+          otherTotalCount: tail.length,
+          // Native drilldown reveals this chunk's tail stocks under the rollup.
+          children: chunkStocks.map((child) => chartedTile(child, chunkSum)),
+          metricLabel: "Aggregate",
+          metricValue: `${chunkStocks.length} stocks`,
+          label: {
+            show: true,
+            // ECharts ellipsises by pixel width, which a formatter cannot read.
+            // "+n" is short enough never to truncate into a bare "S…"; italic
+            // text and a dashed neutral hairline mark it as an aggregate, not a
+            // stock. The chunk name remains in the tooltip.
+            formatter: () => badge,
+            fontStyle: "italic",
+            color: parentLabelColor,
+          },
+          itemStyle: {
+            color: parentFill,
+            borderColor: boundary,
+            borderWidth: 1,
+            borderType: "dashed",
+          },
+        });
       });
     }
 
@@ -1287,53 +1038,8 @@ export function buildSectorTreemapOption(
 
   const flatLevels = flat.series[0].levels;
   const levels: unknown[] = Array.isArray(flatLevels) ? flatLevels : [];
-  const flatGrouping = unified && groupBy === "none";
-  // Unified tooltip: exact size + colour + change. The legacy single-metric
-  // tooltip (shared builder) is kept untouched on the legacy path.
-  const unifiedTooltip = unified
-    ? {
-        ...(flat.tooltip as Record<string, unknown>),
-        formatter: (params: { data?: Record<string, unknown> }) => {
-          const d = params.data;
-          if (!d || typeof d.name !== "string" || !d.name) return "";
-          const lines = [`<div style="font-weight:bold">${d.name}</div>`];
-          if (d.sectorParent && !d.isOther) {
-            lines.push(`<div>${Number(d.stockCount ?? 0)} stocks</div>`);
-            lines.push(
-              `<div>${sizeModeLabel}: <b>${formatUnifiedSize(Number(d.value))}</b></div>`,
-            );
-            return lines.join("\n");
-          }
-          if (d.isOther) {
-            const count = Array.isArray(d.children) ? d.children.length : 0;
-            lines.push(`<div>${count} stocks</div>`);
-            lines.push(
-              `<div>${sizeModeLabel}: <b>${formatUnifiedSize(Number(d.value))}</b></div>`,
-            );
-            return lines.join("\n");
-          }
-          if (typeof d.nameFull === "string" && d.nameFull.trim()) {
-            lines.push(`<div>${d.nameFull}</div>`);
-          }
-          lines.push(
-            d.sizeMissing
-              ? `<div>${sizeModeLabel}: <b>— (missing)</b></div>`
-              : `<div>${sizeModeLabel}: <b>${formatUnifiedSize(Number(d.value))}</b></div>`,
-          );
-          lines.push(`<div>${String(d.metricLabel ?? "")}: <b>${String(d.metricValue ?? "—")}</b></div>`);
-          if (typeof d.change === "number" && Number.isFinite(d.change)) {
-            lines.push(`<div>Change: <b>${pct(d.change)}</b></div>`);
-          }
-          if (typeof d.sector === "string" && d.sector) {
-            lines.push(`<div>Sector: ${d.sector}</div>`);
-          }
-          return lines.join("\n");
-        },
-      }
-    : flat.tooltip;
   const option: SectorTreemapOption = {
     ...flat,
-    tooltip: unifiedTooltip,
     series: [{
       ...flat.series[0],
       data: parents,
@@ -1350,10 +1056,7 @@ export function buildSectorTreemapOption(
       animation: false,
       leafDepth: 2,
       breadcrumb: {
-        // Flat grouping has no drill path (no Other, no sector root to
-        // re-root into), so the breadcrumb would only ever name the hidden
-        // root group — hide it there.
-        show: !flatGrouping,
+        show: true,
         height: 18,
         bottom: 2,
         itemStyle: { color: parentFill, textStyle: { color: parentLabelColor } },
@@ -1368,9 +1071,8 @@ export function buildSectorTreemapOption(
           upperLabel: {
             // At narrow widths a header overlaps its children — hide it rather
             // than draw unreadable text over the tiles (level 2 still labels).
-            // Flat grouping reserves no header band at all.
-            show: flatGrouping ? false : showSectorLabels,
-            height: flatGrouping ? 0 : 18,
+            show: showSectorLabels,
+            height: 18,
             color: parentLabelColor,
             fontWeight: "bold",
             formatter: "{b}",
@@ -1383,14 +1085,7 @@ export function buildSectorTreemapOption(
     }],
   };
 
-  return {
-    option,
-    stockCount: tiles.length,
-    // Distinct sectors represented; in flat grouping `parents` is the one
-    // hidden root group, so the group count is the truthful sector count.
-    sectorCount: groups.size,
-    otherBlockCount,
-  };
+  return { option, stockCount: tiles.length, sectorCount: parents.length, otherBlockCount };
 }
 
 /** Named label used by the nested map's "Other (n)" rollup. */
@@ -1399,9 +1094,9 @@ export function otherLabel(count: number): string {
 }
 
 /**
- * Painted label for the Other rollup. ECharts truncates by available pixels, so
+ * Painted label for an Other chunk. ECharts truncates by available pixels, so
  * a formatter cannot ask for more room: the badge must be short enough to read
- * inside a tiny tile. `+n` means "n more names in the tail".
+ * inside a tiny tile. `+n` means "n more names in this chunk".
  */
 export function otherCompactLabel(count: number): string {
   return `+${count}`;

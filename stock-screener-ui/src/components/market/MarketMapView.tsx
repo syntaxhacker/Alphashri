@@ -185,13 +185,8 @@ export interface VisRenderProps {
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
-  // One unified treemap surface (Direction A): both treemap entries mount
-  // MarketSectorTreemap, differing only in the grouping it opens with —
-  // Heatmap flat, Sector treemap nested under sector parents. The flat
-  // MarketMapView component below remains for the window desk panel and
-  // stories, which pass their own persisted metric explicitly.
-  heatmap: (props) => <MarketSectorTreemap {...props} initialGroupBy="none" />,
-  sector: (props) => <MarketSectorTreemap {...props} initialGroupBy="sector" />,
+  heatmap: (props) => <MarketMapView {...props} />,
+  sector: (props) => <MarketSectorTreemap {...props} />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
   range52: (props) => <Range52View {...props} />,
