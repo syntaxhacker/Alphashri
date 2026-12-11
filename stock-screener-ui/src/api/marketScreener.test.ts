@@ -17,6 +17,7 @@ import { MARKET_UNIVERSE_DESCRIPTORS } from "../config/marketUniverses";
 import type { MarketSnapshot } from "../types/marketScreener";
 import { fetchWithAuth } from "../state/auth";
 import { ApiError } from "./apiError";
+import * as marketScreenerModule from "./marketScreener";
 
 vi.mock("../state/auth", () => ({
   fetchWithAuth: vi.fn(),
@@ -1324,5 +1325,108 @@ describe("fetchMarketSnapshot typed errors", () => {
     expect((error as ApiError).status).toBe(429);
     expect((error as ApiError).kind).toBe("rate_limited");
     expect((error as ApiError).retryAfterMs).toBe(15_000);
+  });
+});
+
+describe("mergeSnapshotDelta (SSE delta apply)", () => {
+  // Resolved via the namespace so this suite still loads before the export
+  // lands; a missing export fails only these tests (pending-lane signal).
+  const mergeSnapshotDelta = (
+    marketScreenerModule as unknown as {
+      mergeSnapshotDelta?: (
+        base: MarketSnapshot,
+        delta: Record<string, unknown>,
+      ) => MarketSnapshot;
+    }
+  ).mergeSnapshotDelta;
+
+  function baseSnapshot(): MarketSnapshot {
+    return mapMarketSnapshot({
+      as_of: "2026-11-17T10:00:00Z",
+      universe: "all_equity",
+      total: 3,
+      update_mode: "streaming",
+      total_before_filter: 3,
+      sectors: ["Energy"],
+      cap_tier_counts: { large: 3 },
+      aggregates: { advancers: 1 },
+      rows: [
+        { symbol: "AAA", close: 100, change: 1 },
+        { symbol: "BBB", close: 200, change: 2 },
+        { symbol: "CCC", close: 300, change: 3 },
+      ],
+    } as never);
+  }
+
+  test("export exists", () => {
+    expect(typeof mergeSnapshotDelta).toBe("function");
+  });
+
+  test("upserts replace/insert, deletes remove, unchanged rows keep identity", () => {
+    const base = baseSnapshot();
+    const [aaa, bbb, ccc] = base.rows;
+    expect(mergeSnapshotDelta).toBeTypeOf("function");
+    const delta = {
+      version: "2026-11-17T10:00:05Z",
+      sequence: 42,
+      base_version: "2026-11-17T10:00:00Z",
+      as_of: "2026-11-17T10:00:05Z",
+      total: 3,
+      upserts: [
+        mapMarketRow({ symbol: "AAA", close: 101, change: 1.5 }),
+        mapMarketRow({ symbol: "DDD", close: 400, change: 4 }),
+      ],
+      deletes: ["CCC"],
+      aggregates: { advancers: 2 },
+      facets: {
+        totalBeforeFilter: 99,
+        total_before_filter: 99,
+        sectors: ["Energy", "IT"],
+        capTierCounts: { large: 2, mid: 1 },
+        cap_tier_counts: { large: 2, mid: 1 },
+      },
+    };
+
+    const merged = mergeSnapshotDelta!(base, delta);
+
+    const bySymbol = new Map(merged.rows.map((r) => [r.symbol, r]));
+    expect([...bySymbol.keys()].sort()).toEqual(["AAA", "BBB", "DDD"]);
+    // Changed row: new object carrying the upsert values.
+    expect(bySymbol.get("AAA")).toBeDefined();
+    expect(bySymbol.get("AAA")).not.toBe(aaa);
+    expect(bySymbol.get("AAA")?.close).toBe(101);
+    // Untouched row: identical object (referential stability for memos).
+    expect(bySymbol.get("BBB")).toBe(bbb);
+    expect(ccc).toBeDefined();
+    // Frame-level fields are replaced from the delta.
+    expect(merged.total).toBe(3);
+    expect(merged.asOf).toBe("2026-11-17T10:00:05Z");
+    expect(merged.aggregates).toEqual({ advancers: 2 });
+    expect(merged.totalBeforeFilter).toBe(99);
+    expect(merged.sectors).toEqual(["Energy", "IT"]);
+    expect(merged.capTierCounts).toEqual({ large: 2, mid: 1 });
+    // Base is not mutated.
+    expect(base.rows).toHaveLength(3);
+    expect(base.rows[0]).toBe(aaa);
+    expect(base.rows[0].close).toBe(100);
+  });
+
+  test("empty delta returns an equal frame (total/aggregates still replaced)", () => {
+    const base = baseSnapshot();
+    expect(mergeSnapshotDelta).toBeTypeOf("function");
+    const merged = mergeSnapshotDelta!(base, {
+      version: "2026-11-17T10:00:05Z",
+      sequence: 43,
+      base_version: "2026-11-17T10:00:00Z",
+      as_of: "2026-11-17T10:00:05Z",
+      total: 3,
+      upserts: [],
+      deletes: [],
+      aggregates: { advancers: 1 },
+      facets: {},
+    });
+    expect(merged.rows.map((r) => r.symbol)).toEqual(["AAA", "BBB", "CCC"]);
+    expect(merged.rows[0]).toBe(base.rows[0]);
+    expect(merged.asOf).toBe("2026-11-17T10:00:05Z");
   });
 });

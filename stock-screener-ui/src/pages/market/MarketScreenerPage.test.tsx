@@ -27,6 +27,7 @@ const marketMocks = vi.hoisted(() => ({
 
 vi.mock("../../components/market/useMarketSnapshotSolid", () => ({
   MARKET_LIVE_POLL_MS: 5000,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: marketMocks.isLiveUniverse,
 }));
@@ -233,6 +234,8 @@ function hookResult(overrides: Partial<UseMarketSnapshotResult> = {}): UseMarket
     stale: () => false,
     ageSec: () => null,
     warming: () => false,
+    snapshotVersion: () => null,
+    applyExternalFrame: () => false,
     ...overrides,
   };
 }

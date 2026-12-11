@@ -19,6 +19,7 @@ vi.mock("@solidjs/router", async (importOriginal) => {
 
 vi.mock("./useMarketSnapshotSolid", () => ({
   MARKET_LIVE_POLL_MS: 5000,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: () => true,
 }));
@@ -292,6 +293,8 @@ beforeEach(() => {
       stale: () => false,
       ageSec: () => null,
       warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
     } as never;
   });
   mockValueScan.mockResolvedValue({
