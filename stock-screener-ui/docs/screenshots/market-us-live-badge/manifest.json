@@ -1,0 +1,22 @@
+{
+  "feature": "market-us-live-badge",
+  "route": "/screener/market",
+  "head": "5b57e911d3ebdd64746af5cb14e0684e524004d1",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "market-us-live-badge-1600.png": "f59745cc32af27663409482e5b9af151e44a02c5f48a7b0808bdbc7758a23e51"
+  },
+  "states": [
+    {
+      "id": "us-live",
+      "files": {
+        "1600": "market-us-live-badge-1600.png"
+      },
+      "covers": "Market screener with USA universe selected; mode badge reads Live (update_mode=streaming) after the snapshot fix — before the fix the same view showed Delayed on the mixed delayed_streaming_900,streaming string. The QA account's saved Mega \u2265200B cap filter narrows the table to 61 rows and its saved Vis/heatmap view was switched to Table for this capture, so US rows render with $ prices (NVDA, ORCL, GOOG, BAC, CAT, NFLX, GS, LRCX, AXP, AMAT, \u2026); no Stale badge is showing."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks \u2014 live US snapshot from the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}
