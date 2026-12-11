@@ -9179,6 +9179,16 @@ paths:
           minimum: 1
           title: Min Shared
           type: integer
+      - description: Universe to build connections for (all_equity or us).
+        in: query
+        name: universe
+        required: false
+        schema:
+          default: all_equity
+          description: Universe to build connections for (all_equity or us).
+          pattern: ^(all_equity|us)$
+          title: Universe
+          type: string
       responses:
         '200':
           content:
