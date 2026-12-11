@@ -15,6 +15,7 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   SegmentedControl,
   Skeleton,
   Text,
@@ -47,6 +48,8 @@ import {
   type WatchlistStoreHandle,
 } from "@/state/watchlistStore";
 import { IconBellRinging, IconPencil, IconTrash, IconX } from "@/ui/icons";
+import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import type { CsvColumn } from "@/utils/copyCsv";
 import type { AlertRuleDraft } from "./AlertRuleDialog";
 import {
   closestAlertProximity,
@@ -86,6 +89,14 @@ export interface WatchlistPanelProps {
 export type { WatchlistItem, WatchlistMarket };
 
 const DASH = "–";
+
+const WATCHLIST_BULK_CSV_COLUMNS: CsvColumn[] = [
+  { key: "symbol", header: "Symbol" },
+  { key: "market", header: "Market" },
+  { key: "close", header: "Close" },
+  { key: "change", header: "Change%" },
+  { key: "alerts", header: "Alerts" },
+];
 
 function finite(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -503,6 +514,11 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   // The store's own save error wins; a resolved-false delete has no store
   // error of its own in mocks/edge paths, so it surfaces here too.
   const saveErrorText = createMemo(() => storeError() ?? alertDeleteError());
+  const [selectedItemIds, setSelectedItemIds] = createSignal<Set<string>>(new Set());
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = createSignal(false);
+  const [bulkDeleting, setBulkDeleting] = createSignal(false);
+  const bulkCopy = useCopyFeedback();
+  const selectedCount = createMemo(() => selectedItemIds().size);
   let addBarEl: HTMLDivElement | undefined;
 
   const needsIndia = createMemo(() => items().some((item) => !isUsMarket(item.market)));
@@ -555,7 +571,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     return usEntry?.hook ?? null;
   };
 
-  const rows = createMemo<WatchlistRowVM[]>(() => {
+  const quoteByKey = createMemo(() => {
     const byKey = new Map<string, MarketRow>();
     for (const row of indiaHook()?.rows() ?? []) {
       byKey.set(`india:${row.symbol.toUpperCase()}`, row);
@@ -563,6 +579,11 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     for (const row of usHook()?.rows() ?? []) {
       byKey.set(`usa:${row.symbol.toUpperCase()}`, row);
     }
+    return byKey;
+  });
+
+  const rows = createMemo<WatchlistRowVM[]>(() => {
+    const byKey = quoteByKey();
     // "Added" keeps insertion order; "Closest first" is a session-only display sort.
     const sourceItems = triggeredOnly() ? items().filter((item) => isItemTriggered(item)) : items();
     const mapped = sourceItems.map((item) => {
@@ -589,6 +610,93 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       })
       .map((entry) => entry.row);
   });
+
+  createEffect(() => {
+    const ids = new Set(items().map((item) => item.id));
+    setSelectedItemIds((previous) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of previous) {
+        if (ids.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : previous;
+    });
+  });
+
+  const visibleSelectedAll = createMemo(() => {
+    const visible = rows();
+    return visible.length > 0 && visible.every((row) => selectedItemIds().has(row.item.id));
+  });
+  const visibleSelectedSome = createMemo(() =>
+    rows().some((row) => selectedItemIds().has(row.item.id)),
+  );
+  const toggleSelected = (id: string, checked: boolean) => {
+    setConfirmingBulkDelete(false);
+    setSelectedItemIds((previous) => {
+      const next = new Set(previous);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+  const toggleSelectAllVisible = (checked: boolean) => {
+    setConfirmingBulkDelete(false);
+    const visibleIds = rows().map((row) => row.item.id);
+    setSelectedItemIds((previous) => {
+      const next = new Set(previous);
+      for (const id of visibleIds) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+  const clearSelection = () => {
+    setConfirmingBulkDelete(false);
+    setSelectedItemIds(new Set<string>());
+  };
+  const deleteSelectedItems = async () => {
+    if (bulkDeleting()) return;
+    const ids = [...selectedItemIds()];
+    if (ids.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      const saved = await storeHandle().removeItems(ids);
+      if (!saved) {
+        setAlertDeleteError("Could not delete selected symbols.");
+        return;
+      }
+      setSelectedItemIds(new Set<string>());
+      setConfirmingBulkDelete(false);
+    } catch (failure) {
+      setAlertDeleteError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Could not delete selected symbols.",
+      );
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+  const copySelectedCsv = async () => {
+    const byKey = quoteByKey();
+    const selectedRows = items()
+      .filter((item) => selectedItemIds().has(item.id))
+      .map((item) => {
+        const market = isUsMarket(item.market) ? "usa" : "india";
+        const quote = byKey.get(`${market}:${item.symbol.toUpperCase()}`) ?? null;
+        return {
+          symbol: item.symbol,
+          market: market === "usa" ? "USA" : "INDIA",
+          close: quote?.close ?? "",
+          change: quote?.change ?? "",
+          alerts: item.alerts?.length ?? 0,
+        };
+      });
+    if (selectedRows.length === 0) return;
+    await bulkCopy.copyRows(selectedRows, WATCHLIST_BULK_CSV_COLUMNS);
+  };
 
   const delayed = createMemo(() => {
     for (const hook of [indiaHook(), usHook()]) {
@@ -806,6 +914,37 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   };
 
   const columns: Array<TableColumnDef<WatchlistRowVM>> = [
+    {
+      id: "__bulk_select",
+      header: () => (
+        <Checkbox
+          size="xs"
+          aria-label="Select all visible rows"
+          data-testid="watchlist-select-all"
+          checked={visibleSelectedAll()}
+          indeterminate={visibleSelectedSome() && !visibleSelectedAll()}
+          onChange={(checked) => toggleSelectAllVisible(checked)}
+        />
+      ),
+      size: 36,
+      enableSorting: false,
+      accessorFn: (row) => row.item.id,
+      meta: { align: "center" },
+      cell: ({ row }) => (
+        <Box
+          className="flex justify-center"
+          onClick={(event: MouseEvent) => event.stopPropagation()}
+        >
+          <Checkbox
+            size="xs"
+            aria-label={`Select ${row.original.item.symbol} for watchlist`}
+            data-testid={`watchlist-select-${row.original.item.symbol}`}
+            checked={selectedItemIds().has(row.original.item.id)}
+            onChange={(checked) => toggleSelected(row.original.item.id, checked)}
+          />
+        </Box>
+      ),
+    },
     {
       id: "symbol",
       header: "SYMBOL",
@@ -1357,6 +1496,85 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
           </Text>
         </Box>
       </ToolbarRow>
+
+      <Show when={selectedCount() > 0}>
+        <div
+          role="group"
+          aria-label="Bulk actions"
+          data-testid="watchlist-bulk-bar"
+          className="flex flex-shrink-0 flex-wrap items-center gap-2 rounded-sm border border-fin-border bg-fin-surface px-2 py-1"
+        >
+          <Text size="xs" fw={600} data-testid="watchlist-bulk-count">
+            {`${selectedCount()} selected`}
+          </Text>
+          <Show
+            when={confirmingBulkDelete()}
+            fallback={
+              <Button
+                size="xs"
+                variant="light"
+                color="error"
+                aria-label="Delete selected watchlist items"
+                data-testid="watchlist-bulk-delete"
+                onClick={() => setConfirmingBulkDelete(true)}
+              >
+                Delete
+              </Button>
+            }
+          >
+            <Box className="flex shrink-0 items-center gap-1">
+              <Button
+                size="xs"
+                color="error"
+                disabled={bulkDeleting()}
+                loading={bulkDeleting()}
+                aria-label="Confirm delete selected watchlist items"
+                data-testid="watchlist-bulk-delete-confirm"
+                onClick={() => void deleteSelectedItems()}
+              >
+                Delete?
+              </Button>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                className="shrink-0"
+                disabled={bulkDeleting()}
+                aria-label="Cancel delete selected watchlist items"
+                data-testid="watchlist-bulk-delete-cancel"
+                onClick={() => setConfirmingBulkDelete(false)}
+              >
+                <IconX size={12} />
+              </ActionIcon>
+            </Box>
+          </Show>
+          <Button
+            size="xs"
+            variant="subtle"
+            aria-label="Copy selected rows as CSV"
+            data-testid="watchlist-bulk-copy"
+            onClick={() => void copySelectedCsv()}
+          >
+            Copy CSV
+          </Button>
+          <Show when={bulkCopy.copyMsg()}>
+            <div role="status" data-testid="watchlist-bulk-copy-status">
+              <Text size="xs" c={bulkCopy.copyFailed() ? "error" : "success"}>
+                {bulkCopy.copyMsg()}
+              </Text>
+            </div>
+          </Show>
+          <ActionIcon
+            size="xs"
+            variant="subtle"
+            className="ml-auto shrink-0"
+            aria-label="Clear selection"
+            data-testid="watchlist-bulk-clear"
+            onClick={clearSelection}
+          >
+            <IconX size={12} />
+          </ActionIcon>
+        </div>
+      </Show>
 
       <Show when={addMessage()}>
         {(message) => (

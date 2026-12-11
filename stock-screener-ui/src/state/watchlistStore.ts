@@ -121,6 +121,7 @@ export interface WatchlistStoreHandle {
     options?: WatchlistAddOptions,
   ) => Promise<boolean>;
   removeSymbol: (id: string) => Promise<boolean>;
+  removeItems: (ids: string[]) => Promise<boolean>;
   bulkAdd: (items: BulkAddItemInput[]) => Promise<BulkAddResult>;
   addRule: (itemId: string, ruleDraft: WatchlistRuleDraft) => Promise<boolean>;
   /**
@@ -585,6 +586,20 @@ export function removeSymbol(id: string): Promise<boolean> {
   return commitMutation(items);
 }
 
+/**
+ * Remove several items in one optimistic apply + one queued PUT (same
+ * rollback semantics as `removeRules`). An empty list is a no-op resolving
+ * `true` without a PUT; no matching ids resolve `false`.
+ */
+export function removeItems(ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return Promise.resolve(true);
+  const items = draftItems();
+  const remove = new Set(ids);
+  const next = items.filter((item) => !remove.has(item.id));
+  if (next.length === items.length) return Promise.resolve(false);
+  return commitMutation(next);
+}
+
 interface MutationOutcome {
   applied: boolean;
   saved: Promise<boolean>;
@@ -742,6 +757,7 @@ const HANDLE: WatchlistStoreHandle = {
   load: loadWatchlist,
   addSymbol,
   removeSymbol,
+  removeItems,
   bulkAdd,
   addRule,
   addRuleOptimistic,
