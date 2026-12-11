@@ -9704,6 +9704,45 @@ paths:
       summary: Market snapshot (NSE / US) for the one-page screener
       tags:
       - market
+  /api/market/snapshot/stream:
+    get:
+      description: 'Notify on each newly computed frame: ``connected`` first (current
+
+        ``version``/``as_of``, possibly null), ``snapshot`` per new frame,
+
+        ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
+
+        Pre-stream failures: 401 (auth), 404 ``market_snapshot_sse_disabled``
+
+        (gate off), 422 ``invalid_universe``.'
+      operationId: snapshot_stream_api_market_snapshot_stream_get
+      parameters:
+      - description: 'Universe: all_equity, us, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+        in: query
+        name: universe
+        required: false
+        schema:
+          default: all_equity
+          description: 'Universe: all_equity, us, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+          title: Universe
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream market snapshot version notifications (SSE)
+      tags:
+      - market
   /api/news:
     get:
       operationId: get_news_api_news_get
@@ -14755,12 +14794,6 @@ paths:
         required: false
         schema:
           title: Max 52W Gap
-          type: number
-      - in: query
-        name: max_52w_low_gap
-        required: false
-        schema:
-          title: Max 52W Low Gap
           type: number
       - in: query
         name: max_rsi
