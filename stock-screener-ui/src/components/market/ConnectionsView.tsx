@@ -51,9 +51,23 @@ export const KIND_LABELS: Record<ConnectionKind, string> = {
 };
 
 const SANKEY_TOP = 12;
+const SANKEY_MARGIN_Y = 16;
+const SANKEY_MIN_BAR = 6;
 const CHART_HEIGHT = 380;
 const CHORD_PLACEHOLDER = 440;
 const DRILL_CAP = 200;
+
+export function sankeySideMargin(labels: readonly string[], minMargin = 160): number {
+  const longest = labels.reduce((max, label) => Math.max(max, label?.length ?? 0), 0);
+  return Math.min(300, Math.max(minMargin, Math.ceil(longest * 7) + 24));
+}
+
+export function sankeyNodeGap(plotHeight: number, maxColumnNodes: number): number {
+  const nodes = Math.max(1, Math.floor(maxColumnNodes) || 1);
+  const height =
+    Number.isFinite(plotHeight) && plotHeight > 0 ? plotHeight : CHART_HEIGHT - SANKEY_MARGIN_Y * 2;
+  return Math.min(16, Math.max(6, Math.floor((height - nodes * SANKEY_MIN_BAR) / nodes)));
+}
 
 export type DrillSelection = { title: string; symbols: string[] };
 
@@ -133,6 +147,7 @@ export interface ConnectionsSankey {
 export function buildConnectionsSankey(
   graph: MarketConnectionsResponse,
   sourceId: string,
+  plotHeight: number = CHART_HEIGHT - SANKEY_MARGIN_Y * 2,
 ): ConnectionsSankey {
   const nodesIn = graph?.nodes ?? [];
   const byId = new Map(nodesIn.map((node) => [node.id, node] as const));
@@ -303,6 +318,19 @@ export function buildConnectionsSankey(
     }),
   }));
   const links = [...linkByKey.values()];
+  const columnCount = (prefix: string) =>
+    nodes.filter((node) => node.name.startsWith(prefix)).length;
+  const left = sankeySideMargin(
+    nodes.filter((node) => node.name === SRC).map((node) => node.displayLabel),
+    120,
+  );
+  const right = sankeySideMargin(
+    nodes.filter((node) => node.name.startsWith("rgt:")).map((node) => node.displayLabel),
+  );
+  const nodeGap = sankeyNodeGap(
+    plotHeight,
+    Math.max(1, columnCount("mid:"), columnCount("rgt:")),
+  );
   const option = {
     tooltip: {
       trigger: "item",
@@ -318,12 +346,14 @@ export function buildConnectionsSankey(
     series: [
       {
         type: "sankey",
-        left: 120,
-        right: 120,
-        top: 16,
-        bottom: 16,
+        // Host resizes synchronously after the lazy first paint; animated labels then truncate permanently.
+        animation: false,
+        left,
+        right,
+        top: SANKEY_MARGIN_Y,
+        bottom: SANKEY_MARGIN_Y,
         nodeWidth: 14,
-        nodeGap: 10,
+        nodeGap,
         draggable: false,
         emphasis: { focus: "adjacency" },
         label: {
@@ -530,10 +560,23 @@ export function ConnectionsView(props: VisRenderProps) {
   const [chordTop, setChordTop] = createSignal<string>("20");
   const [drill, setDrill] = createSignal<DrillSelection | null>(null);
   const [drillSearch, setDrillSearch] = createSignal("");
+  const [sankeyHeight, setSankeyHeight] = createSignal(CHART_HEIGHT);
 
   let disposed = false;
   let requestSeq = 0;
+  let sankeyObserver: ResizeObserver | undefined;
   const controllers = new Set<AbortController>();
+
+  const attachSankeyWrap = (el: HTMLDivElement) => {
+    sankeyObserver?.disconnect();
+    sankeyObserver = undefined;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    sankeyObserver = new ResizeObserver((entries) => {
+      const height = entries[entries.length - 1]?.contentRect.height ?? el.clientHeight;
+      if (height > 0) setSankeyHeight(Math.max(CHART_HEIGHT, Math.round(height / 40) * 40));
+    });
+    sankeyObserver.observe(el);
+  };
 
   const load = async () => {
     if (isUsa()) return;
@@ -579,6 +622,8 @@ export function ConnectionsView(props: VisRenderProps) {
 
   onCleanup(() => {
     disposed = true;
+    sankeyObserver?.disconnect();
+    sankeyObserver = undefined;
     for (const controller of controllers) controller.abort();
     controllers.clear();
   });
@@ -620,7 +665,13 @@ export function ConnectionsView(props: VisRenderProps) {
 
   const sankey = createMemo(() => {
     const current = graph();
-    return current ? buildConnectionsSankey(current, sourceId()) : null;
+    return current
+      ? buildConnectionsSankey(
+          current,
+          sourceId(),
+          Math.max(0, sankeyHeight() - SANKEY_MARGIN_Y * 2),
+        )
+      : null;
   });
 
   const chord = createMemo(() => {
@@ -799,14 +850,15 @@ export function ConnectionsView(props: VisRenderProps) {
                               },
                             }}
                             data-testid="connections-chord"
+                            class="flex-1 min-h-[440px]"
                             style={{
-                              height: `${CHORD_PLACEHOLDER}px`,
-                              flex: "none",
+                              height: "100%",
+                              flex: "1 1 0%",
                               width: "100%",
-                              "min-height": "0px",
+                              "min-height": `${CHORD_PLACEHOLDER}px`,
                             }}
                           />
-                          <Text span size="xs" c={VIZ_MUTED} className="px-2 pb-1" data-testid="connections-chord-note">
+                          <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-chord-note">
                             Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members.
                           </Text>
                         </>
@@ -815,20 +867,27 @@ export function ConnectionsView(props: VisRenderProps) {
                   }
                 >
                   <>
-                    <EChart
-                      option={sankey()!.option}
-                      onEvents={{
-                        click: (params: unknown) => applyDrill(sankeySelectionFromParams(params)),
-                      }}
-                      data-testid="connections-sankey"
-                      style={{
-                        height: `${CHART_HEIGHT}px`,
-                        flex: "none",
-                        width: "100%",
-                        "min-height": "0px",
-                      }}
-                    />
-                    <Text span size="xs" c={VIZ_MUTED} className="px-2 pb-1" data-testid="connections-sankey-note">
+                    <div
+                      ref={attachSankeyWrap}
+                      className="flex-1 min-h-[380px] w-full min-w-0"
+                      data-testid="connections-sankey-wrap"
+                    >
+                      <EChart
+                        option={sankey()!.option}
+                        onEvents={{
+                          click: (params: unknown) => applyDrill(sankeySelectionFromParams(params)),
+                        }}
+                        data-testid="connections-sankey"
+                        class="h-full flex-1 min-h-[380px]"
+                        style={{
+                          height: "100%",
+                          flex: "1 1 0%",
+                          width: "100%",
+                          "min-height": `${CHART_HEIGHT}px`,
+                        }}
+                      />
+                    </div>
+                    <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-sankey-note">
                       Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for
                       members.
                     </Text>
