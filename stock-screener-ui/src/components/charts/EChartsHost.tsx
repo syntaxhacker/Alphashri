@@ -2,6 +2,9 @@ import { createEffect, onCleanup, onMount, type JSX } from "solid-js";
 import type * as ECharts from "echarts";
 import { loadEcharts } from "../../utils/loadEcharts";
 
+const hasArea = (size?: { width: number; height: number }): size is { width: number; height: number } =>
+  !!size && size.width > 0 && size.height > 0;
+
 /** Only the lifecycle methods the host owns are exposed to consumers. */
 export type EChartsHostInstance = Pick<
   ECharts.ECharts,
@@ -44,6 +47,8 @@ export function EChartsHost(props: EChartsHostProps) {
   let boundClick: ((params: any) => void) | undefined;
   let clickHandler: ((params: any) => void) | undefined;
   let readyNotified = false;
+  let resizeFrame = 0;
+  let resizeUseCachedSize = true;
 
   // An observation can arrive while the host is mounted but its node has been
   // detached (e.g. a window desk removed the panel). ECharts throws when a
@@ -57,13 +62,31 @@ export function EChartsHost(props: EChartsHostProps) {
 
   const resizeChart = (useCachedSize = true) => {
     if (!chart || !isAlive()) return;
-    if (useCachedSize && lastSize) chart.resize({ width: lastSize.width, height: lastSize.height });
+    if (useCachedSize && hasArea(lastSize)) chart.resize({ width: lastSize.width, height: lastSize.height });
     else chart.resize();
+  };
+
+  // Defer to a frame, coalescing bursts: a synchronous resize right after the
+  // first setOption can truncate labels (see EChart), and onReady waits for
+  // this first frame to land so it still follows the first resize.
+  const scheduleResize = (useCachedSize = true) => {
+    resizeUseCachedSize = useCachedSize;
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      const useCached = resizeUseCachedSize;
+      resizeUseCachedSize = true;
+      resizeChart(useCached);
+      if (!readyNotified && chart && isAlive()) {
+        readyNotified = true;
+        props.onReady?.(chart);
+      }
+    });
   };
 
   // A window resize can precede the observer's next callback; let ECharts
   // measure the live DOM instead of repainting at the last observed size.
-  const onWindowResize = () => resizeChart(false);
+  const onWindowResize = () => scheduleResize(false);
 
   const ensureChart = () => {
     if (loadStarted || !hasOption || !isAlive()) return;
@@ -80,11 +103,7 @@ export function EChartsHost(props: EChartsHostProps) {
         boundClick = clickHandler;
       }
       applyOption(pendingOption);
-      resizeChart();
-      if (!readyNotified) {
-        readyNotified = true;
-        props.onReady?.(chart);
-      }
+      scheduleResize();
     });
   };
 
@@ -124,7 +143,7 @@ export function EChartsHost(props: EChartsHostProps) {
         const rect = entries[entries.length - 1]?.contentRect;
         if (!rect || rect.width <= 0 || rect.height <= 0) return;
         lastSize = { width: rect.width, height: rect.height };
-        resizeChart();
+        if (chart) scheduleResize();
       });
       resizeObserver.observe(el);
     }
@@ -135,6 +154,11 @@ export function EChartsHost(props: EChartsHostProps) {
     window.removeEventListener("resize", onWindowResize);
     resizeObserver?.disconnect();
     resizeObserver = undefined;
+    if (resizeFrame) {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = 0;
+    }
+    resizeUseCachedSize = true;
     lastSize = undefined;
     boundClick = undefined;
     clickHandler = undefined;
