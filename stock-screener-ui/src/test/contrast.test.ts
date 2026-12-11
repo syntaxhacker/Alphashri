@@ -16,6 +16,10 @@ import {
   OI_PUT,
   POSITIVE,
   PRIMARY,
+  ROTATION_IMPROVING,
+  ROTATION_LAGGING,
+  ROTATION_LEADING,
+  ROTATION_WEAKENING,
   STATE_ACTIVE,
   STATE_DISABLED,
   STATE_FOCUS,
@@ -672,5 +676,29 @@ describe("contrast — replay payoff heatmap ramp clears AA at every intensity (
       const ratio = contrastRatio(TEXT, compositeOver(tone, SURFACE, stop.a));
       expect(ratio, `${tone}@${stop.a} on SURFACE = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
     }
+  });
+});
+
+describe("contrast — rotation board quadrant chip@tint ink", () => {
+  // Board quadrant chips fill at alpha(ROTATION_*, 0.15) over SURFACE and pick
+  // their ink with pickTextColor(compositeOver(token, SURFACE, 0.15)).
+  const QUADRANT_CHIP_CASES: ContrastCase[] = [
+    ["ROTATION_LEADING", ROTATION_LEADING],
+    ["ROTATION_IMPROVING", ROTATION_IMPROVING],
+    ["ROTATION_WEAKENING", ROTATION_WEAKENING],
+    ["ROTATION_LAGGING", ROTATION_LAGGING],
+  ].map(([name, token]) => {
+    const fill = compositeOver(token as string, SURFACE, 0.15);
+    return {
+      label: `quadrant chip ${name}@0.15 ink on tint`,
+      fg: pickTextColor(fill),
+      bg: fill,
+      min: AA_TEXT,
+    };
+  });
+
+  it.each(QUADRANT_CHIP_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
   });
 });

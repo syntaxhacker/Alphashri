@@ -22,7 +22,7 @@ import { chartTooltip } from "@/utils/chart/tooltip";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { sectorTileName } from "./SectorHeatmapView";
 import { escapeHtml } from "./history/visuals/shared";
-import type { RotationQuadrant, RotationRow } from "@/types/rotation";
+import type { RotationQuadrant, RotationRow, RotationTrailPoint } from "@/types/rotation";
 
 const QUADRANT_COLORS: Record<RotationQuadrant, string> = {
   leading: ROTATION_LEADING,
@@ -62,6 +62,45 @@ export function rrgDomainOf(values: number[]): { lo: number; hi: number } {
   const span = Math.max(8, max - min);
   const pad = span * 0.14;
   return { lo: Math.max(0, min - pad), hi: Math.min(100, max + pad) };
+}
+
+/**
+ * Clean a row's raw trail into the points the chart actually paints: finite
+ * in-range coordinates only, deduped by period (last wins), ascending by
+ * period string, capped at the last 12, with the final point pinned to the
+ * row head so the tail always lands exactly on the dot. Never synthesizes
+ * points — an absent/invalid trail stays heads-only.
+ */
+export function normalizeRotationTrail(row: RotationRow): RotationTrailPoint[] {
+  const raw = Array.isArray(row.trail) ? row.trail : [];
+  const byPeriod = new Map<string, RotationTrailPoint>();
+  for (const point of raw) {
+    if (!point || typeof point.period !== "string" || point.period.length === 0) continue;
+    const { rs, momentum } = point;
+    if (!Number.isFinite(rs) || !Number.isFinite(momentum)) continue;
+    if (rs < 0 || rs > 100 || momentum < 0 || momentum > 100) continue;
+    byPeriod.set(point.period, { period: point.period, rs, momentum });
+  }
+  const sorted = [...byPeriod.values()].sort((a, b) =>
+    a.period < b.period ? -1 : a.period > b.period ? 1 : 0,
+  );
+  const sliced = sorted.slice(-12);
+  if (
+    sliced.length > 0 &&
+    Number.isFinite(row.rs_pct) &&
+    Number.isFinite(row.mom_pct)
+  ) {
+    const last = sliced[sliced.length - 1];
+    sliced[sliced.length - 1] = { ...last, rs: row.rs_pct, momentum: row.mom_pct };
+  }
+  return sliced;
+}
+
+/** Signed 1-decimal delta for tooltips ("+24.0" / "-12.0", never "-0.0"). */
+function formatSigned1dp(value: number): string {
+  const fixed = value.toFixed(1);
+  const clean = fixed === "-0.0" ? "0.0" : fixed;
+  return value > 0 ? `+${clean}` : clean;
 }
 
 function extremity(row: RotationRow): number {
@@ -170,17 +209,27 @@ function inflateBox(box: RrgLabelBox, mx: number, my: number): RrgLabelBox {
 }
 
 /** Dot box (largest symbol, 18px) used so a label never sits on another point. */
+function dotBoxAt(
+  rs: number,
+  momentum: number,
+  xDomain: { lo: number; hi: number },
+  yDomain: { lo: number; hi: number },
+  compact: boolean,
+): RrgLabelBox {
+  const cx = normTo(rs, xDomain);
+  const cy = normTo(momentum, yDomain);
+  const hw = compact ? 0.03 : 0.016;
+  const hh = compact ? 0.042 : 0.021;
+  return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+}
+
 function dotBoxOf(
   row: RotationRow,
   xDomain: { lo: number; hi: number },
   yDomain: { lo: number; hi: number },
   compact: boolean,
 ): RrgLabelBox {
-  const cx = normTo(row.rs_pct, xDomain);
-  const cy = normTo(row.mom_pct, yDomain);
-  const hw = compact ? 0.03 : 0.016;
-  const hh = compact ? 0.042 : 0.021;
-  return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+  return dotBoxAt(row.rs_pct, row.mom_pct, xDomain, yDomain, compact);
 }
 
 function firstWordOf(text: string): string {
@@ -244,6 +293,18 @@ export function rrgLabelPlacements(
     mom: number;
   }> = [];
   const pointBoxes = new Map(rows.map((r) => [r.id, dotBoxOf(r, xDomain, yDomain, compact)]));
+  // Each row's previous trail point is an obstacle too: a label must not sit
+  // on the tail it annotates (including its own prev point, keyed "{id}#prev").
+  for (const row of rows) {
+    const trail = normalizeRotationTrail(row);
+    if (trail.length >= 2) {
+      const prev = trail[trail.length - 2];
+      pointBoxes.set(
+        `${row.id}#prev`,
+        dotBoxAt(prev.rs, prev.momentum, xDomain, yDomain, compact),
+      );
+    }
+  }
   // Quadrant graphic captions (z10) paint OVER series labels (z5): reserve
   // the corner zones they actually intrude into the plot (top captions sit
   // mostly in the 20px top gutter — only ~2px enters the plot; bottom
@@ -324,9 +385,8 @@ export function rrgLabelPlacements(
           )
         )
           continue;
-        const coversOtherPoint = rows.some(
-          (other) =>
-            other.id !== row.id && boxesOverlap(pointBoxes.get(other.id)!, box),
+        const coversOtherPoint = [...pointBoxes.entries()].some(
+          ([key, obstacle]) => key !== row.id && boxesOverlap(obstacle, box),
         );
         if (coversOtherPoint) continue;
         if (captionBoxes.some((caption) => boxesOverlap(caption, box))) continue;
@@ -392,11 +452,23 @@ export function buildRotationRrgOption(
   selectedId: string | null,
   compact = false,
 ): Record<string, unknown> {
-  const xDomain = rrgDomainOf(rows.map((row) => row.rs_pct));
-  const yDomain = rrgDomainOf(rows.map((row) => row.mom_pct));
+  const normalizedTrails = rows.map((row) => normalizeRotationTrail(row));
+  // Domains cover heads AND every normalized tail point so tails never clip.
+  const xDomain = rrgDomainOf(
+    rows.flatMap((row, index) => [
+      row.rs_pct,
+      ...normalizedTrails[index].map((point) => point.rs),
+    ]),
+  );
+  const yDomain = rrgDomainOf(
+    rows.flatMap((row, index) => [
+      row.mom_pct,
+      ...normalizedTrails[index].map((point) => point.momentum),
+    ]),
+  );
   const placements = rrgLabelPlacements(rows, selectedId, compact, xDomain, yDomain);
 
-  const seriesData = rows.map((row) => {
+  const seriesData = rows.map((row, rowIndex) => {
     const selected = row.id === selectedId;
     const placement = placements.get(row.id) ?? {
       show: false,
@@ -405,10 +477,23 @@ export function buildRotationRrgOption(
       offset: [0, 0] as [number, number],
       text: rrgLabelText(row.name, compact),
     };
+    const trail = normalizedTrails[rowIndex];
+    const trailDelta =
+      trail.length >= 2
+        ? {
+            dRs: row.rs_pct - trail[0].rs,
+            dMom: row.mom_pct - trail[0].momentum,
+            from: trail[0].period,
+            to: trail[trail.length - 1].period,
+          }
+        : null;
     return {
       id: row.id,
       name: row.name,
       value: [row.rs_pct, row.mom_pct],
+      rs_pct: row.rs_pct,
+      mom_pct: row.mom_pct,
+      trailDelta,
       members: row.members,
       quadrant: row.quadrant,
       category: row.category || row.kind,
@@ -441,7 +526,52 @@ export function buildRotationRrgOption(
   const tooltipFormatter = (params: { data?: Record<string, unknown> }): string => {
     const d = params.data;
     if (!d) return "";
+    const rowHtml = ([label, value]: [string, string]) =>
+      `<div style="display:flex;justify-content:space-between;gap:12px"><span style="opacity:.72">${label}</span><b>${value}</b></div>`;
+    // Trail dots carry period+age; heads never do, so shape alone branches.
+    if (
+      typeof d.period === "string" &&
+      typeof d.age === "number" &&
+      Array.isArray(d.value)
+    ) {
+      const [rs, momentum] = d.value as [unknown, unknown];
+      return [
+        `<div style="font-weight:600">${escapeHtml(`Sector trail · ${d.period}`)}</div>`,
+        `<div style="margin-top:4px">RS ${escapeHtml(Number(rs ?? 0).toFixed(1))} · Momentum ${escapeHtml(Number(momentum ?? 0).toFixed(1))}</div>`,
+        `<div style="opacity:.72">head-${escapeHtml(d.age)}</div>`,
+      ].join("");
+    }
     const returns = (d.returns ?? {}) as Record<string, number | undefined>;
+    const quadrantText =
+      QUADRANT_LABELS[d.quadrant as RotationQuadrant] ??
+      String(d.quadrant ?? "").toUpperCase();
+    const valuePair = Array.isArray(d.value) ? (d.value as [unknown, unknown]) : null;
+    const rsPct = Number(d.rs_pct ?? valuePair?.[0] ?? 0);
+    const momPct = Number(d.mom_pct ?? valuePair?.[1] ?? 0);
+    const topRowsHtml = [
+      ["Quadrant", escapeHtml(quadrantText)],
+      ["RS pct", rsPct.toFixed(1)],
+      ["Momentum pct", momPct.toFixed(1)],
+    ]
+      .map((entry) => rowHtml(entry as [string, string]))
+      .join("");
+    let deltaHtml = "";
+    const td = d.trailDelta as
+      | { dRs?: unknown; dMom?: unknown; from?: unknown; to?: unknown }
+      | null
+      | undefined;
+    if (
+      td &&
+      typeof td.dRs === "number" &&
+      Number.isFinite(td.dRs) &&
+      typeof td.dMom === "number" &&
+      Number.isFinite(td.dMom) &&
+      typeof td.from === "string" &&
+      typeof td.to === "string"
+    ) {
+      const deltaText = `RS ${formatSigned1dp(td.dRs)} · Mom ${formatSigned1dp(td.dMom)} over ${td.from}→${td.to}`;
+      deltaHtml = `<div style="margin-top:4px;opacity:.85">${escapeHtml(deltaText)}</div>`;
+    }
     const rowsHtml = [
       ["1D", formatPercentage(returns["1D"], 2, true)],
       ["1W", formatPercentage(returns["1W"], 2, true)],
@@ -450,15 +580,12 @@ export function buildRotationRrgOption(
       ["Breadth", `${Number(d.breadth ?? 0).toFixed(0)}%`],
       ["Status", String(d.status ?? "").toUpperCase()],
     ]
-      .map(
-        ([label, value]) =>
-          `<div style="display:flex;justify-content:space-between;gap:12px"><span style="opacity:.72">${label}</span><b>${value}</b></div>`,
-      )
+      .map((entry) => rowHtml(entry as [string, string]))
       .join("");
     return [
       `<div style="font-weight:600">${escapeHtml(d.name)}</div>`,
       `<div style="opacity:.72">${escapeHtml(d.category)} · ${Number(d.members ?? 0)} members</div>`,
-      `<div style="margin-top:6px;min-width:148px">${rowsHtml}</div>`,
+      `<div style="margin-top:6px;min-width:148px">${topRowsHtml}${deltaHtml}${rowsHtml}</div>`,
     ].join("");
   };
 
@@ -480,7 +607,157 @@ export function buildRotationRrgOption(
     },
   });
 
+  // --- Trail tails (z2 lines, z3 dots, z4 arrowhead spike, z5 heads) ---
+  // Segment age (into point i, n points incl. head): last segment age 1.
+  const TRAIL_BUCKETS = {
+    age1: { opacity: 0.85, width: 2 },
+    "age2-3": { opacity: 0.55, width: 1.5 },
+    "age4-6": { opacity: 0.35, width: 1.5 },
+    age7plus: { opacity: 0.18, width: 1 },
+  } as const;
+  type TrailBucket = keyof typeof TRAIL_BUCKETS;
+  const bucketOfAge = (age: number): TrailBucket =>
+    age <= 1 ? "age1" : age <= 3 ? "age2-3" : age <= 6 ? "age4-6" : "age7plus";
+  const trailDotOpacityOfAge = (age: number) =>
+    Math.max(0.25, 0.7 - (age - 1) * 0.045);
+  const trailDotSizeOfAge = (age: number) => Math.max(3, 6 - (age - 1) * 0.3);
+  const quadrantTokenOf = (row: RotationRow) =>
+    QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED;
+
+  const trailLineSeries: Record<string, unknown>[] = [];
+  rows.forEach((row, rowIndex) => {
+    const points = normalizedTrails[rowIndex];
+    if (points.length < 2) return;
+    const selected = row.id === selectedId;
+    const segmentsByBucket = new Map<TrailBucket, number[]>();
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const bucket = bucketOfAge(points.length - 1 - i);
+      const segments = segmentsByBucket.get(bucket) ?? [];
+      segments.push(i);
+      segmentsByBucket.set(bucket, segments);
+    }
+    for (const [bucket, segmentIndexes] of segmentsByBucket) {
+      const style = TRAIL_BUCKETS[bucket];
+      const opacity = selected ? Math.max(style.opacity, 0.5) : style.opacity;
+      const width = style.width + (selected ? 0.5 : 0);
+      const sortedSegments = [...segmentIndexes].sort((a, b) => a - b);
+      const vertices = [
+        points[sortedSegments[0]],
+        ...sortedSegments.map((i) => points[i + 1]),
+      ].map((point) => ({
+        id: row.id,
+        name: row.name,
+        value: [point.rs, point.momentum] as [number, number],
+      }));
+      trailLineSeries.push({
+        id: `${row.id}:trail:${bucket}`,
+        name: `${row.name} trail`,
+        type: "line",
+        data: vertices,
+        symbol: "none",
+        connectNulls: false,
+        clip: false,
+        z: 2,
+        tooltip: { show: false },
+        lineStyle: { color: alpha(quadrantTokenOf(row), opacity), width },
+      });
+    }
+  });
+
+  const trailDotData = rows.flatMap((row, rowIndex) => {
+    const points = normalizedTrails[rowIndex];
+    if (points.length < 2) return [];
+    return points.slice(0, -1).map((point, i) => {
+      const age = points.length - 1 - i;
+      return {
+        id: row.id,
+        name: row.name,
+        period: point.period,
+        age,
+        value: [point.rs, point.momentum] as [number, number],
+        symbolSize: trailDotSizeOfAge(age),
+        itemStyle: {
+          color: alpha(quadrantTokenOf(row), trailDotOpacityOfAge(age)),
+        },
+      };
+    });
+  });
+
+  const trailDotsSeries = {
+    name: "Sector trail points",
+    type: "scatter",
+    data: trailDotData,
+    symbolSize: (
+      _value: unknown,
+      params?: { data?: { symbolSize?: number; age?: number } },
+    ) => {
+      const datum = params?.data;
+      return typeof datum?.symbolSize === "number"
+        ? datum.symbolSize
+        : trailDotSizeOfAge(datum?.age ?? 1);
+    },
+    clip: false,
+    z: 3,
+    label: { show: false },
+  };
+
+  // SPIKE GATE (arrowheads): DISABLED for MVP after the independent visual
+  // verifier's 1600×1000 crops — at the last-segment midpoint under the z5
+  // heads, the triangles were occluded by head dots / merged into the trail
+  // line. Direction is already encoded by the opacity fade + Δ-tail tooltip.
+  // Revisit as a fast follow with offset placement + z-above-heads; do not
+  // delete this code path — flipping the flag re-emits the series.
+  const ARROWHEAD_SERIES_ENABLED = false;
+  const arrowheadData = rows.flatMap((row, rowIndex) => {
+    const points = normalizedTrails[rowIndex];
+    if (points.length < 2) return [];
+    const prev = points[points.length - 2];
+    const head = points[points.length - 1];
+    const dRs = head.rs - prev.rs;
+    const dMom = head.momentum - prev.momentum;
+    if (Math.abs(dRs) + Math.abs(dMom) < 1.0) return [];
+    const xSpan = xDomain.hi - xDomain.lo;
+    const ySpan = yDomain.hi - yDomain.lo;
+    const dx = xSpan > 0 ? dRs / xSpan : dRs;
+    const dy = ySpan > 0 ? dMom / ySpan : dMom;
+    const rotate = (Math.atan2(dx, dy) * 180) / Math.PI;
+    if (!Number.isFinite(rotate)) return [];
+    return [
+      {
+        id: row.id,
+        name: row.name,
+        value: [(prev.rs + head.rs) / 2, (prev.momentum + head.momentum) / 2] as [
+          number,
+          number,
+        ],
+        symbolRotate: rotate,
+        itemStyle: {
+          color: alpha(quadrantTokenOf(row), row.id === selectedId ? 0.95 : 0.85),
+        },
+      },
+    ];
+  });
+  const arrowheadSeries = {
+    name: "Trail direction",
+    type: "scatter",
+    data: arrowheadData,
+    symbol: "path://M0,-7 L5,6 L-5,6 Z",
+    symbolSize: 10,
+    // Defensive: per-datum rotation wins, series callback is the fallback
+    // path ECharts definitely honours — either way the series paints safely.
+    symbolRotate: (
+      _value: unknown,
+      params?: { data?: { symbolRotate?: number } },
+    ) => params?.data?.symbolRotate ?? 0,
+    clip: false,
+    z: 4,
+    silent: true,
+    tooltip: { show: false },
+    label: { show: false },
+  };
+
   return {
+    animation: false,
     backgroundColor: "transparent",
     textStyle: {
       color: TEXT_MUTED,
@@ -491,7 +768,7 @@ export function buildRotationRrgOption(
     grid: GRID,
     xAxis: {
       type: "value",
-      name: "RS 1M",
+      name: "RS percentile",
       nameLocation: "middle",
       nameGap: 24,
       nameTextStyle: { color: TEXT_MUTED, fontSize: LABEL_FONT_SIZE },
@@ -499,12 +776,19 @@ export function buildRotationRrgOption(
       max: xDomain.hi,
       splitLine: { show: false },
       axisLine: { lineStyle: { color: BORDER } },
-      axisLabel: { color: TEXT_MUTED, fontFamily: MONO, fontSize: LABEL_FONT_SIZE },
+      // Domains are float percentiles; tick VALUES stay float, labels round
+      // to integers so ticks never render as raw floats (90.96999…).
+      axisLabel: {
+        color: TEXT_MUTED,
+        fontFamily: MONO,
+        fontSize: LABEL_FONT_SIZE,
+        formatter: (value: number) => String(Math.round(value)),
+      },
       axisTick: { show: false },
     },
     yAxis: {
       type: "value",
-      name: "Momentum",
+      name: "Momentum percentile",
       nameLocation: "middle",
       nameGap: 34,
       nameRotate: 90,
@@ -513,7 +797,12 @@ export function buildRotationRrgOption(
       max: yDomain.hi,
       splitLine: { show: false },
       axisLine: { lineStyle: { color: BORDER } },
-      axisLabel: { color: TEXT_MUTED, fontFamily: MONO, fontSize: LABEL_FONT_SIZE },
+      axisLabel: {
+        color: TEXT_MUTED,
+        fontFamily: MONO,
+        fontSize: LABEL_FONT_SIZE,
+        formatter: (value: number) => String(Math.round(value)),
+      },
       axisTick: { show: false },
     },
     graphic: [
@@ -523,6 +812,9 @@ export function buildRotationRrgOption(
       caption("WEAKENING", { right: GRID.right, bottom: GRID.bottom + 2 }),
     ],
     series: [
+      ...trailLineSeries,
+      trailDotsSeries,
+      ...(ARROWHEAD_SERIES_ENABLED ? [arrowheadSeries] : []),
       {
         name: "Rotation groups",
         type: "scatter",
@@ -799,7 +1091,10 @@ export function RotationRrg(props: RotationRrgProps) {
           className="flex w-full min-w-0 flex-col gap-y-0.5 px-2 pb-[6px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-2"
         >
           <Text className="shrink-0 whitespace-nowrap text-ui-micro tracking-[0.6px] uppercase text-fin-text-muted">
-            RS 1M percentile
+            RS percentile
+          </Text>
+          <Text className="shrink-0 whitespace-nowrap text-ui-micro text-fin-text-muted">
+            ↻ Leading → Weakening → Lagging → Improving
           </Text>
           <Box
             data-testid="rotation-rrg-count-legend"
