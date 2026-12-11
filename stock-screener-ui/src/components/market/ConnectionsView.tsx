@@ -82,34 +82,81 @@ type LoadPhase =
 const finiteOr = (value: number | null | undefined): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
 
-// US payloads carry no ₹Cr mcap (every member is null), so a missing mcap weighs
-// one shared member; real mcaps pass through unchanged for India.
+// Within one graph all members share one unit system (India = ₹Cr, US = USD B),
+// so a missing value falls through to the other unit and then to a count weight
+// of one shared member; real mcaps pass through unchanged.
+const effectiveMcap = (member: ConnectionMember | null | undefined): number => {
+  const cr = finiteOr(member?.mcap_cr);
+  if (cr > 0) return cr;
+  const usdB = finiteOr(member?.mcap_usd_b);
+  return usdB > 0 ? usdB : 0;
+};
+
 const memberWeight = (member: ConnectionMember | null | undefined): number => {
-  const value = finiteOr(member?.mcap_cr);
+  const value = effectiveMcap(member);
   return value > 0 ? value : 1;
 };
 
 const edgeWeight = (edge: ConnectionEdge): number => {
-  const mcap = finiteOr(edge?.shared_mcap_cr);
-  return mcap > 0 ? mcap : finiteOr(edge?.shared_symbols);
+  const mcapCr = finiteOr(edge?.shared_mcap_cr);
+  if (mcapCr > 0) return mcapCr;
+  const usdB = finiteOr(edge?.shared_usd_b);
+  return usdB > 0 ? usdB : finiteOr(edge?.shared_symbols);
 };
 
-/** Count mode: payload has members/edges but no positive mcap anywhere (US). */
+export type ConnectionsWeightMode = "inr" | "usd" | "count";
+
+/** Unit system of a payload's caps: ₹Cr wins, then USD B, else shared-member counts. */
+export function connectionsWeightMode(
+  graph: MarketConnectionsResponse | null | undefined,
+): ConnectionsWeightMode {
+  if (!graph) return "count";
+  const members = (graph.nodes ?? []).flatMap((node) => node.members ?? []);
+  const edges = graph.edges ?? [];
+  const hasInr =
+    members.some((member) => finiteOr(member.mcap_cr) > 0) ||
+    edges.some((edge) => finiteOr(edge.shared_mcap_cr) > 0);
+  if (hasInr) return "inr";
+  const hasUsd =
+    members.some((member) => finiteOr(member.mcap_usd_b) > 0) ||
+    edges.some((edge) => finiteOr(edge.shared_usd_b) > 0);
+  return hasUsd ? "usd" : "count";
+}
+
+/** Count mode: payload has members/edges but no positive mcap in either unit anywhere. */
 export function isCountWeightedConnections(
   graph: MarketConnectionsResponse | null | undefined,
 ): boolean {
   if (!graph) return false;
-  const members = (graph.nodes ?? []).flatMap((node) => node.members ?? []);
-  const edges = graph.edges ?? [];
-  if (members.length === 0 && edges.length === 0) return false;
-  const hasMemberMcap = members.some((member) => finiteOr(member.mcap_cr) > 0);
-  const hasEdgeMcap = edges.some((edge) => finiteOr(edge.shared_mcap_cr) > 0);
-  return !hasMemberMcap && !hasEdgeMcap;
+  const hasData =
+    (graph.nodes ?? []).some((node) => (node.members ?? []).length > 0) ||
+    (graph.edges ?? []).length > 0;
+  return hasData && connectionsWeightMode(graph) === "count";
 }
 
 export function formatMcapCr(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   return `₹${Math.round(value).toLocaleString("en-IN")} Cr`;
+}
+
+/** USD billions read back as compact dollars ($40B), never ₹Cr. */
+export function formatMcapUsdB(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(value * 1e9);
+}
+
+/** A member's own cap in its payload unit: ₹Cr when positive, else USD B, else "—". */
+export function formatMemberMcap(member: ConnectionMember | null | undefined): string {
+  const mcapCr = member?.mcap_cr;
+  if (finiteOr(mcapCr) > 0) return formatMcapCr(mcapCr);
+  const usdB = member?.mcap_usd_b;
+  if (typeof usdB === "number" && Number.isFinite(usdB)) return formatMcapUsdB(usdB);
+  return formatMcapCr(mcapCr);
 }
 
 function dedupeMembers(members: ConnectionMember[]): ConnectionMember[] {
@@ -125,7 +172,7 @@ function dedupeMembers(members: ConnectionMember[]): ConnectionMember[] {
 
 export function sortMembersByMcap(members: ConnectionMember[]): ConnectionMember[] {
   return [...members].sort((a, b) => {
-    const diff = finiteOr(b.mcap_cr) - finiteOr(a.mcap_cr);
+    const diff = effectiveMcap(b) - effectiveMcap(a);
     if (diff !== 0) return diff;
     return a.symbol.localeCompare(b.symbol);
   });
@@ -339,7 +386,7 @@ export function buildConnectionsSankey(
   const nodes = [...datumByName.values()].map((datum) => ({
     ...datum,
     drillSymbols: [...datum.drillSymbols].sort((a, b) => {
-      const diff = finiteOr(sourceBySymbol.get(b)?.mcap_cr) - finiteOr(sourceBySymbol.get(a)?.mcap_cr);
+      const diff = effectiveMcap(sourceBySymbol.get(b)) - effectiveMcap(sourceBySymbol.get(a));
       return diff !== 0 ? diff : a.localeCompare(b);
     }),
   }));
@@ -357,6 +404,7 @@ export function buildConnectionsSankey(
     plotHeight,
     Math.max(1, columnCount("mid:"), columnCount("rgt:")),
   );
+  const weightMode = connectionsWeightMode(graph);
   const option = {
     tooltip: {
       trigger: "item",
@@ -364,9 +412,10 @@ export function buildConnectionsSankey(
         const datum = params.data;
         const title = datum?.drillTitle ?? "";
         const value = datum?.value ?? params.value;
-        return title && typeof value === "number"
-          ? `${title}<br/>shared mcap ${formatMcapCr(value)}`
-          : title;
+        if (!title || typeof value !== "number") return title;
+        if (weightMode === "usd") return `${title}<br/>shared mcap ${formatMcapUsdB(value)}`;
+        if (weightMode === "count") return `${title}<br/>shared members ${value}`;
+        return `${title}<br/>shared mcap ${formatMcapCr(value)}`;
       },
     },
     series: [
@@ -737,7 +786,7 @@ export function ConnectionsView(props: VisRenderProps) {
     );
   });
   const drillMaxMcap = createMemo(() =>
-    Math.max(0, ...drillMembers().map((member) => finiteOr(member.mcap_cr))),
+    Math.max(0, ...drillMembers().map((member) => effectiveMcap(member))),
   );
 
   const applyDrill = (selection: DrillSelection | null) => {
@@ -764,7 +813,21 @@ export function ConnectionsView(props: VisRenderProps) {
     return counts;
   });
 
-  const countWeighted = createMemo(() => isCountWeightedConnections(graph()));
+  const weightMode = createMemo(() => connectionsWeightMode(graph()));
+  const sankeyNote = createMemo(() =>
+    weightMode() === "count"
+      ? "Flow = shared members (count); US market cap not in ₹Cr. Click a node or flow for members."
+      : weightMode() === "usd"
+        ? "Flow = shared market cap (USD B); members split across overlapping groups. Click a node or flow for members."
+        : "Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for members.",
+  );
+  const chordNote = createMemo(() =>
+    weightMode() === "count"
+      ? "Ribbon width = shared members (count); US market cap not in ₹Cr. Click a segment or ribbon for members."
+      : weightMode() === "usd"
+        ? "Ribbon width = shared market cap (USD B). Click a segment or ribbon for members."
+        : "Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members.",
+  );
 
   return (
     <Box
@@ -878,10 +941,13 @@ export function ConnectionsView(props: VisRenderProps) {
                             }}
                           />
                           <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-chord-note">
-                            {countWeighted()
-                              ? "Ribbon width = shared members (count); US market cap not in ₹Cr. Click a segment or ribbon for members."
-                              : "Ribbon width = shared market cap (₹Cr). Click a segment or ribbon for members."}
+                            {chordNote()}
                           </Text>
+                          <Show when={props.hasActiveFilters}>
+                            <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-filter-scope-note">
+                              Whole-market graph — left filters don't apply.
+                            </Text>
+                          </Show>
                         </>
                       )}
                     </Show>
@@ -909,10 +975,13 @@ export function ConnectionsView(props: VisRenderProps) {
                       />
                     </div>
                     <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-sankey-note">
-                      {countWeighted()
-                        ? "Flow = shared members (count); US market cap not in ₹Cr. Click a node or flow for members."
-                        : "Flow = shared market cap (₹Cr); members split across overlapping groups. Click a node or flow for members."}
+                      {sankeyNote()}
                     </Text>
+                    <Show when={props.hasActiveFilters}>
+                      <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-filter-scope-note">
+                        Whole-market graph — left filters don't apply.
+                      </Text>
+                    </Show>
                   </>
                 </Show>
 
@@ -975,7 +1044,7 @@ export function ConnectionsView(props: VisRenderProps) {
                           {(member) => {
                             const barWidth = () => {
                               const max = drillMaxMcap();
-                              return max > 0 ? Math.max(2, (finiteOr(member.mcap_cr) / max) * 100) : 0;
+                              return max > 0 ? Math.max(2, (effectiveMcap(member) / max) * 100) : 0;
                             };
                             const rowContent = (
                               <>
@@ -995,7 +1064,7 @@ export function ConnectionsView(props: VisRenderProps) {
                                   />
                                 </Box>
                                 <Text span size="xs" c={VIZ_TEXT} className="flex-shrink-0 font-mono tabular-nums">
-                                  {formatMcapCr(member.mcap_cr)}
+                                  {formatMemberMcap(member)}
                                 </Text>
                               </>
                             );

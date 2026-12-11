@@ -166,7 +166,8 @@ def test_nodes_kinds_counts_meta_and_empty_index(auth_client, mock_loaders):
         assert {"id", "label", "kind", "members_count", "in_snapshot_count",
                 "mcap_cr", "mcap_coverage", "empty", "members"} <= set(node)
         for member in node["members"]:
-            assert set(member) == {"symbol", "mcap_cr", "sector"}
+            assert set(member) == {"symbol", "mcap_cr", "mcap_usd_b", "sector"}
+            assert member["mcap_usd_b"] is None
     assert kinds == {"index": 3, "sector": 2, "theme": 1}
     assert len(body["nodes"]) == 6
     assert all(n["id"] != "Miscellaneous" for n in body["nodes"])
@@ -612,6 +613,7 @@ def test_us_universe_payload(auth_client, mock_loaders, monkeypatch):
         node = _node(body, nid)
         assert node["in_snapshot_count"] == expected_in > 0
         assert all(m["mcap_cr"] is None for m in node["members"])
+        assert all(m["mcap_usd_b"] is not None for m in node["members"])
     assert _edge(body, "SP500", "Technology")["shared_symbols"] == 3
     assert _edge(body, "DOW30", "Healthcare")["shared_symbols"] == 2
     assert _edge(body, "NASDAQ100", "Technology")["shared_symbols"] == 3
@@ -620,6 +622,8 @@ def test_us_universe_payload(auth_client, mock_loaders, monkeypatch):
     for edge in body["edges"]:
         assert kind_of[edge["source"]] != kind_of[edge["target"]], edge
         assert edge["shared_symbols"] > 0
+        assert edge["shared_mcap_cr"] == 0.0
+        assert edge["shared_usd_b"] is not None
     assert body["meta"]["failures"] == []
     assert body["meta"]["coverage"]["theme_members_total"] == 0
 
@@ -722,3 +726,143 @@ def test_us_index_members_loader_normalization_and_unknown(tmp_path, monkeypatch
         assert us_members.members_for_us_index("UNKNOWN") is None
     finally:
         us_members._clear_cache()
+
+
+def test_usd_b_of_guard():
+    assert mc._usd_b_of({"marketCapUsdB": 12.5}) == 12.5
+    assert mc._usd_b_of({"marketCapUsdB": 3000}) == 3000.0
+    assert mc._usd_b_of({"marketCapUsdB": 0}) is None
+    assert mc._usd_b_of({"marketCapUsdB": -1.0}) is None
+    assert mc._usd_b_of({"marketCapUsdB": float("nan")}) is None
+    assert mc._usd_b_of({"marketCapUsdB": float("inf")}) is None
+    assert mc._usd_b_of({"marketCapUsdB": True}) is None
+    assert mc._usd_b_of({"marketCapUsdB": "12.5"}) is None
+    assert mc._usd_b_of({"marketCapUsdB": None}) is None
+    assert mc._usd_b_of({}) is None
+    # INR key must not leak into the USD helper.
+    assert mc._usd_b_of({"market_cap_cr": 100.0}) is None
+
+
+def test_us_members_and_edges_carry_usd_b(auth_client, mock_loaders, monkeypatch):
+    _install_us(monkeypatch)
+    body = auth_client.get("/api/market/connections?universe=us").json()
+    sp500 = {m["symbol"]: m for m in _node(body, "SP500")["members"]}
+    assert sp500["AAPL"] == {
+        "symbol": "AAPL",
+        "mcap_cr": None,
+        "mcap_usd_b": 3000.0,
+        "sector": "Technology",
+    }
+    assert sp500["MSFT"]["mcap_usd_b"] == 2500.0
+    assert sp500["NVDA"]["mcap_usd_b"] == 2000.0
+    assert sp500["UNH"]["mcap_usd_b"] == 500.0
+    assert sp500["JNJ"]["mcap_usd_b"] == 400.0
+    assert sp500["XOM"]["mcap_usd_b"] == 450.0
+    assert all(m["mcap_cr"] is None for node in body["nodes"] for m in node["members"])
+    # 3000 + 2500 + 2000 / 500 + 400 / 450 (USD billions, skipping no members here)
+    assert _edge(body, "SP500", "Technology")["shared_usd_b"] == 7500.0
+    assert _edge(body, "NASDAQ100", "Technology")["shared_usd_b"] == 7500.0
+    assert _edge(body, "DOW30", "Healthcare")["shared_usd_b"] == 900.0
+    assert _edge(body, "SP500", "Healthcare")["shared_usd_b"] == 900.0
+    assert _edge(body, "SP500", "Energy")["shared_usd_b"] == 450.0
+    # India fields keep today's US shape exactly: sums over no INR caps are 0.0.
+    for edge in body["edges"]:
+        assert edge["shared_mcap_cr"] == 0.0
+        assert edge["shared_usd_b"] is not None and edge["shared_usd_b"] > 0
+    assert body["meta"]["universe"] == "us"
+    assert any("USD billions" in n for n in body["meta"]["notes"])
+    assert "USD billions" in str(body["meta"]["sources"])
+    assert "marketCapUsdB" in str(body["meta"]["sources"])
+
+
+def test_us_missing_usd_caps_are_null_not_zero(auth_client, mock_loaders, monkeypatch):
+    rows_no_usd = [
+        {k: v for k, v in row.items() if k != "marketCapUsdB"} for row in US_ROWS
+    ]
+
+    def snap(universe="all_equity"):
+        return {
+            "as_of": "2026-12-11T01:35:09+05:30",
+            "total": len(rows_no_usd),
+            "stale": False,
+            "rows": copy.deepcopy(rows_no_usd),
+        }
+
+    monkeypatch.setattr(mc, "_load_snapshot", snap)
+    monkeypatch.setattr(mc, "_load_index_defs", lambda universe="all_equity": copy.deepcopy(US_INDEX_DEFS))
+    monkeypatch.setattr(
+        mc, "_load_index_members",
+        lambda index_id, universe="all_equity": list(US_MEMBERS.get(index_id, [])),
+    )
+    body = auth_client.get("/api/market/connections?universe=us").json()
+    assert body["edges"], "expected US edges even without USD caps"
+    for node in body["nodes"]:
+        for member in node["members"]:
+            assert member["mcap_usd_b"] is None
+            assert member["mcap_cr"] is None
+    for edge in body["edges"]:
+        assert edge["shared_usd_b"] is None
+        assert edge["shared_mcap_cr"] == 0.0
+
+
+def test_us_partial_usd_caps_edge_sums_known_members_only(auth_client, mock_loaders, monkeypatch):
+    rows = copy.deepcopy(US_ROWS)
+    for row in rows:
+        if row["symbol"] == "AAPL":
+            del row["marketCapUsdB"]
+
+    def snap(universe="all_equity"):
+        return {
+            "as_of": "2026-12-11T01:35:09+05:30",
+            "total": len(rows),
+            "stale": False,
+            "rows": copy.deepcopy(rows),
+        }
+
+    monkeypatch.setattr(mc, "_load_snapshot", snap)
+    monkeypatch.setattr(mc, "_load_index_defs", lambda universe="all_equity": copy.deepcopy(US_INDEX_DEFS))
+    monkeypatch.setattr(
+        mc, "_load_index_members",
+        lambda index_id, universe="all_equity": list(US_MEMBERS.get(index_id, [])),
+    )
+    body = auth_client.get("/api/market/connections?universe=us").json()
+    sp500 = {m["symbol"]: m for m in _node(body, "SP500")["members"]}
+    assert sp500["AAPL"]["mcap_usd_b"] is None
+    assert sp500["MSFT"]["mcap_usd_b"] == 2500.0
+    # Mirror shared_mcap_cr: sum skips null caps, null only when none are known.
+    assert _edge(body, "NASDAQ100", "Technology")["shared_usd_b"] == 4500.0
+    assert _edge(body, "DOW30", "Healthcare")["shared_usd_b"] == 900.0
+
+
+def test_india_payload_usd_fields_null_everywhere(auth_client, mock_loaders):
+    body = auth_client.get("/api/market/connections").json()
+    assert body["meta"]["universe"] == "all_equity"
+    for node in body["nodes"]:
+        for member in node["members"]:
+            assert member["mcap_usd_b"] is None
+    for edge in body["edges"]:
+        assert edge["shared_usd_b"] is None
+    assert _edge(body, "BANKNIFTY", "Finance")["shared_mcap_cr"] == 500.0
+    finance = {m["symbol"]: m for m in _node(body, "Finance")["members"]}
+    assert finance["RELIANCE"]["mcap_cr"] == 300.0
+    assert finance["RELIANCE"]["mcap_usd_b"] is None
+
+
+def test_legacy_disk_payload_without_usd_fields_not_rejected(auth_client, mock_loaders, monkeypatch, tmp_path):
+    path = _enable_disk(monkeypatch, tmp_path)
+    body = auth_client.get("/api/market/connections").json()
+    # Strip the additive fields to mimic a schema=1 payload written before they existed.
+    legacy = copy.deepcopy(body)
+    for node in legacy["nodes"]:
+        for member in node["members"]:
+            member.pop("mcap_usd_b", None)
+    for edge in legacy["edges"]:
+        edge.pop("shared_usd_b", None)
+    data = {"cache_schema": 1, "saved_at": time.time(), "payload": legacy}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    mc._clear_cache()
+    loaded = mc._load_disk_payload()
+    assert loaded is not None
+    assert loaded["nodes"] == legacy["nodes"]
+    assert loaded["edges"] == legacy["edges"]
+    assert all("mcap_usd_b" not in m for n in loaded["nodes"] for m in n["members"])
