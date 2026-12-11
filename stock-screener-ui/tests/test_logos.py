@@ -26,6 +26,8 @@ from api.logo_store import (
 from db.database import Base, get_db
 from db.models import StockLogo  # noqa: F401
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def test_engine():
