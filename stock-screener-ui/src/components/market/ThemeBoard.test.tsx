@@ -20,6 +20,7 @@ import {
 import { marketTileColor } from "./marketTreemap";
 import type { SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
+import type { CurrencyCode } from "@/config/currency";
 import { ThemeBoard, themeBarColor } from "./ThemeBoard";
 
 const THEME_NAMES = [
@@ -237,9 +238,15 @@ function renderBoard(
   onSymbolClick = vi.fn(),
   overallRows: MarketRow[] = [],
   rows: MarketRow[] = overallRows,
+  currency?: CurrencyCode,
 ) {
   renderWithProviders(() => (
-    <ThemeBoard rows={rows} overallRows={overallRows} onSymbolClick={onSymbolClick} />
+    <ThemeBoard
+      rows={rows}
+      overallRows={overallRows}
+      onSymbolClick={onSymbolClick}
+      currency={currency}
+    />
   ));
   return onSymbolClick;
 }
@@ -1345,6 +1352,45 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.queryByText("Beta")).not.toBeInTheDocument();
     expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
     expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
+  });
+
+  test("empty groups in the USA universe explain themes are India-only, not a period problem", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    renderBoard(vi.fn(), [], [], "USD");
+    const empty = await screen.findByTestId("theme-board-empty");
+    expect(empty).toHaveTextContent("Themes are available for the India universe");
+    expect(empty).toHaveTextContent(
+      "Switch to the India universe to explore curated sector themes.",
+    );
+    expect(empty.textContent).not.toContain("No themes for this period.");
+    expect(screen.queryByText("No themes for this period.")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+  });
+
+  test("empty groups in the India universe keep the exact period copy", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    renderBoard(vi.fn(), [], [], "INR");
+    const empty = await screen.findByTestId("theme-board-empty");
+    expect(empty.textContent?.trim()).toBe("No themes for this period.");
+    expect(empty).not.toHaveTextContent("Themes are available for the India universe");
+    expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+  });
+
+  test("empty groups with the default (India) universe keep the exact period copy", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    renderBoard();
+    const empty = await screen.findByTestId("theme-board-empty");
+    expect(empty.textContent?.trim()).toBe("No themes for this period.");
+  });
+
+  test("non-empty groups in the USA universe still render the board unchanged", async () => {
+    renderBoard(vi.fn(), [], [], "USD");
+    await screen.findByTestId("theme-board");
+    expect(screen.getAllByTestId(/^theme-board-row-/)).toHaveLength(24);
+    expect(screen.queryByTestId("theme-board-empty")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Themes are available for the India universe"),
+    ).not.toBeInTheDocument();
   });
 
   test("a single null breadth side keeps its dash on the board, tooltip and detail", async () => {
