@@ -50,6 +50,7 @@ from api.screener import (
 )
 from api.slow_api import SlowAPIMiddleware
 from api.screener_api.screener_scan import _enrich_with_touch_history
+from api.screener_api.disk_cache import load_screener_disk, persist_screener_disk
 from db.database import SessionLocal
 from db.models import Stock52WeekTouch, Screener
 from db.models.user import User
@@ -475,6 +476,7 @@ def _remember_screener(cache_key: str, data) -> None:
     ``is_cache_available()`` here would need a blocking probe on the event loop.
     """
     _screener_mem_set(cache_key, data)
+    persist_screener_disk(cache_key, data)
 
 
 def _ensure_screener_warm(cache_key, provider, mode, screener, profile_filters) -> bool:
@@ -1450,7 +1452,15 @@ async def get_screener_data(
         # No Redis: nothing to single-flight on, so the memo *is* the cache.
         data, status = cached_payload, "fresh"
 
-    if cold and screener_id == '52w_high':
+    if cold:
+        disk_payload = await asyncio.to_thread(load_screener_disk, cache_key)
+        if disk_payload is not None:
+            _ensure_screener_warm(cache_key, provider, mode, screener, profile_filters)
+            disk_payload['stale'] = True
+            disk_payload['disk_cache'] = True
+            data, status = disk_payload, "stale"
+
+    if cold and data is None and screener_id == '52w_high':
         # Cold start: the full compute makes ~200 sequential Upstox calls (~100s).
         # Serve a skeleton built from the stored range snapshot immediately and
         # fill the cache in the background instead of holding the request open.

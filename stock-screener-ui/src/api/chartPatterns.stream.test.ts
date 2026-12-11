@@ -154,9 +154,9 @@ describe("streamJobStatus", () => {
     let resynced = false;
     await streamJobStatus("cpj_1", {
       onConnected: (f) => {
-        connected = f as Record<string, unknown>;
+        connected = f as unknown as Record<string, unknown>;
       },
-      onStatus: (f) => statuses.push(f as Record<string, unknown>),
+      onStatus: (f) => statuses.push(f as unknown as Record<string, unknown>),
       onResync: () => {
         resynced = true;
       },
