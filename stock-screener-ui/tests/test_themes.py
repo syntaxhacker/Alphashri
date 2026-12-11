@@ -165,6 +165,46 @@ def test_psu_banks_round_trip(test_db):
     assert syms == EXPECTED_PSU_SYMBOLS
 
 
+def test_load_valid_symbols_falls_back_to_instruments_json_when_db_empty(
+    test_db, tmp_path, monkeypatch, capsys
+):
+    # Fresh-DB trap: instrument cache and instruments table both empty, so the
+    # curated symbols must come from nse_instruments.json (segment NSE_EQ only —
+    # a mapped BE symbol such as TBZ is valid, matching the DB-path behaviour).
+    instruments = tmp_path / "nse_instruments.json"
+    instruments.write_text(json.dumps([
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "hal"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "BEL"},
+        {"segment": "NSE_EQ", "instrument_type": "BE", "trading_symbol": "TBZ"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "RVNL"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "IRFC"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "hal"},
+        {"segment": "NSE_FO", "instrument_type": "CE", "trading_symbol": "NOPE"},
+        {"segment": "NSE_EQ", "instrument_type": "EQ"},
+        "not-a-dict",
+    ]), encoding="utf-8")
+    monkeypatch.setattr("api.symbols._load_instruments", lambda: [])
+    valid = seed_mod.load_valid_symbols(test_db, instruments_json_path=instruments)
+    assert valid == {"HAL", "BEL", "TBZ", "RVNL", "IRFC"}
+    assert "nse_instruments.json" in capsys.readouterr().out
+    summary = seed_mod.upsert_themes(test_db, SEED_ITEMS, valid_symbols=valid)
+    assert summary["constituents_inserted"] == 5
+    assert summary["unknown_symbols"] == ["BOGUS1"]
+
+
+def test_load_valid_symbols_prefers_instrument_cache_over_json_fallback(
+    tmp_path, monkeypatch
+):
+    instruments = tmp_path / "nse_instruments.json"
+    instruments.write_text(json.dumps([
+        {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "RVNL"},
+    ]), encoding="utf-8")
+    monkeypatch.setattr(
+        "api.symbols._load_instruments",
+        lambda: [{"segment": "NSE_EQ", "trading_symbol": "HAL"}],
+    )
+    assert seed_mod.load_valid_symbols(instruments_json_path=instruments) == {"HAL"}
+
 
 def _theme_df() -> pd.DataFrame:
     return pd.DataFrame({
