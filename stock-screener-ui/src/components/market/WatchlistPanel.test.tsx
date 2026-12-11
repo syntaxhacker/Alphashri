@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
@@ -12,9 +12,11 @@ import type {
   WatchlistState,
   WatchlistStoreHandle,
 } from "../../state/watchlistStore";
+import type { NotifierEvent } from "../../api/notifier";
 import {
   WatchlistPanel,
   alertRuleDraftToStoreDraft,
+  watchTriggeredSymbol,
   watchlistRuleToDialogDraft,
 } from "./WatchlistPanel";
 
@@ -26,6 +28,11 @@ vi.mock("@/api/symbols", () => ({
 const hookCtl = vi.hoisted(() => ({ handle: null as unknown as WatchlistStoreHandle }));
 vi.mock("../../state/watchlistStore", () => ({
   useWatchlistStore: () => hookCtl.handle,
+}));
+
+const notifierCtl = vi.hoisted(() => ({ events: [] as NotifierEvent[] }));
+vi.mock("../../state/notifierStore", () => ({
+  useNotifierStore: () => ({ store: { events: notifierCtl.events } }),
 }));
 
 const hubCtl = vi.hoisted(() => ({
@@ -140,6 +147,33 @@ function makeAlert(overrides: Partial<WatchlistAlert> = {}): WatchlistAlert {
     severity_floor: null,
     telegram: false,
     params: { threshold: 2500 },
+    ...overrides,
+  };
+}
+
+function makeEvent(overrides: Partial<NotifierEvent> = {}): NotifierEvent {
+  return {
+    id: 1,
+    uuid: null,
+    event_type: "watch_price_cross",
+    entity_kind: "symbol",
+    entity_id: "RELIANCE",
+    symbol: "RELIANCE",
+    sector: null,
+    direction: null,
+    severity: "warning",
+    title: "RELIANCE crossed above 2,500.00",
+    body: null,
+    payload: { watch: true, symbol: "RELIANCE", market: "india" },
+    payload_json: "",
+    dedupe_key: null,
+    user_id: 1,
+    source_job_id: null,
+    occurred_at: null,
+    created_at: null,
+    updated_at: null,
+    read: false,
+    read_at: null,
     ...overrides,
   };
 }
@@ -288,157 +322,6 @@ function mount(ui: () => JSX.Element) {
   return renderWithProviders(ui);
 }
 
-// --- Two-line alerts-cell contract (fix/watchlist-alerts-alignment) ---
-// The row cell is only: line 1 = Alerts badge (or dash) + bell manage button,
-// line 2 = proximity slot (bar/label/+N, or an empty placeholder). Per-rule
-// edit/delete and clear-all live in the manage dialog opened by the bell
-// (`watchlist-alerts-{symbol}`), never inside the row/cell.
-
-function watchlistRow(symbol: string): HTMLElement {
-  return screen.getByTestId(`watchlist-row-${symbol}`);
-}
-
-function expectNoInlineAlertActions(symbol: string) {
-  const row = watchlistRow(symbol);
-  expect(
-    within(row).queryAllByTestId(/^watchlist-alert-(edit|delete|clear-all)-/),
-  ).toEqual([]);
-  expect(within(row).queryByText("Clear all alerts")).toBeNull();
-  expect(within(row).queryByText("Delete?")).toBeNull();
-  expect(within(row).queryByText("Clear all?")).toBeNull();
-}
-
-/** The fixed-height line-2 slot every row carries, with or without a computable proximity. */
-function expectProximitySlot(symbol: string): HTMLElement {
-  const row = watchlistRow(symbol);
-  const slot =
-    within(row).queryByTestId(`watchlist-alert-proximity-${symbol}`) ??
-    within(row).queryByTestId(`watchlist-alert-proximity-placeholder-${symbol}`) ??
-    within(row).queryByTestId(`watchlist-alert-proximity-empty-${symbol}`);
-  expect(slot).not.toBeNull();
-  return slot as HTMLElement;
-}
-
-function expectEmptyProximitySlot(symbol: string) {
-  expectProximitySlot(symbol);
-  const row = watchlistRow(symbol);
-  expect(within(row).queryByTestId(`watchlist-alert-proximity-bar-${symbol}`)).toBeNull();
-  expect(within(row).queryByTestId(`watchlist-alert-proximity-label-${symbol}`)).toBeNull();
-  expect(within(row).queryByTestId(`watchlist-alert-proximity-more-${symbol}`)).toBeNull();
-}
-
-function manageDialogScope(): HTMLElement {
-  const byTestId = screen.queryByTestId("alert-rule-dialog");
-  if (byTestId) return byTestId;
-  const byRole = screen.queryByRole("dialog");
-  if (byRole) return byRole;
-  throw new Error("manage alerts dialog not found");
-}
-
-async function openManageDialog(symbol: string) {
-  fireEvent.click(screen.getByTestId(`watchlist-alerts-${symbol}`));
-  await waitFor(() => expect(manageDialogScope()).toBeTruthy());
-}
-
-function queryDialogControl(
-  candidates: string[],
-  ariaLabel?: string,
-  ariaIndex = 0,
-): HTMLElement | null {
-  let scope: HTMLElement;
-  try {
-    scope = manageDialogScope();
-  } catch {
-    return null;
-  }
-  for (const testId of candidates) {
-    const el = within(scope).queryByTestId(testId);
-    if (el) return el as HTMLElement;
-  }
-  if (ariaLabel) {
-    const matches = within(scope).queryAllByRole("button", { name: ariaLabel });
-    if (matches[ariaIndex]) return matches[ariaIndex] as HTMLElement;
-  }
-  return null;
-}
-
-async function findDialogControl(
-  candidates: string[],
-  ariaLabel?: string,
-  ariaIndex = 0,
-): Promise<HTMLElement> {
-  let found: HTMLElement | null = null;
-  await waitFor(
-    () => {
-      found = queryDialogControl(candidates, ariaLabel, ariaIndex);
-      expect(found).not.toBeNull();
-    },
-    { timeout: 3000 },
-  );
-  return found as HTMLElement;
-}
-
-// Agent 1's final dialog locators in AlertRuleDialog.tsx
-// (`alert-rule-edit-{id}`, `alert-rule-delete-{id}`, `alert-rule-clear-all-{symbol}`, …)
-// come first; earlier spellings remain as fallbacks only.
-const dialogEditCandidates = (symbol: string, ruleId: string) => [
-  `alert-rule-edit-${ruleId}`,
-  `alert-rule-existing-edit-${ruleId}`,
-  `watchlist-alert-edit-${symbol}-${ruleId}`,
-  `alert-rule-edit-${symbol}-${ruleId}`,
-  `alert-manage-edit-${symbol}-${ruleId}`,
-  `watchlist-alerts-edit-${symbol}-${ruleId}`,
-];
-const dialogDeleteCandidates = (symbol: string, ruleId: string) => [
-  `alert-rule-delete-${ruleId}`,
-  `alert-rule-existing-delete-${ruleId}`,
-  `watchlist-alert-delete-${symbol}-${ruleId}`,
-  `alert-rule-delete-${symbol}-${ruleId}`,
-  `alert-manage-delete-${symbol}-${ruleId}`,
-  `watchlist-alerts-delete-${symbol}-${ruleId}`,
-];
-const dialogDeleteConfirmCandidates = (symbol: string, ruleId: string) => [
-  `alert-rule-delete-confirm-${ruleId}`,
-  `alert-rule-existing-delete-confirm-${ruleId}`,
-  `watchlist-alert-delete-confirm-${symbol}-${ruleId}`,
-  `alert-rule-delete-confirm-${symbol}-${ruleId}`,
-  `alert-manage-delete-confirm-${symbol}-${ruleId}`,
-];
-const dialogDeleteCancelCandidates = (symbol: string, ruleId: string) => [
-  `alert-rule-delete-cancel-${ruleId}`,
-  `alert-rule-existing-delete-cancel-${ruleId}`,
-  `watchlist-alert-delete-cancel-${symbol}-${ruleId}`,
-  `alert-rule-delete-cancel-${symbol}-${ruleId}`,
-  `alert-manage-delete-cancel-${symbol}-${ruleId}`,
-];
-const dialogClearAllCandidates = (symbol: string) => [
-  `alert-rule-clear-all-${symbol}`,
-  `alert-rule-clear-all`,
-  `watchlist-alert-clear-all-${symbol}`,
-  `alert-manage-clear-all-${symbol}`,
-  `watchlist-alerts-clear-all-${symbol}`,
-];
-const dialogClearAllConfirmCandidates = (symbol: string) => [
-  `alert-rule-clear-all-confirm-${symbol}`,
-  `alert-rule-clear-all-confirm`,
-  `watchlist-alert-clear-all-confirm-${symbol}`,
-  `alert-manage-clear-all-confirm-${symbol}`,
-];
-/** Delete/clear failures surface on the panel banner and/or in the dialog. */
-async function expectDeleteErrorSurface(message: string) {
-  await waitFor(
-    () => {
-      const banner = screen.queryByTestId("watchlist-save-error");
-      const dialogError = screen.queryByTestId("alert-rule-delete-error");
-      const texts = [banner?.textContent, dialogError?.textContent]
-        .filter(Boolean)
-        .join(" ");
-      expect(texts).toContain(message);
-    },
-    { timeout: 3000 },
-  );
-}
-
 beforeEach(() => {
   searchSymbols.mockReset();
   searchSymbols.mockResolvedValue([]);
@@ -448,6 +331,7 @@ beforeEach(() => {
   hubCtl.acquire.mockClear();
   hubCtl.release.mockClear();
   hookCtl.handle = makeHandle();
+  notifierCtl.events = [];
 });
 
 afterEach(() => {
@@ -575,10 +459,8 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} onManageAlerts={onManageAlerts} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 2",
+      /^2$/,
     );
-    expect(screen.getByTestId("watchlist-alerts-RELIANCE")).toBeInTheDocument();
-    expectNoInlineAlertActions("RELIANCE");
     fireEvent.click(screen.getByRole("button", { name: "Manage alerts for RELIANCE" }));
     expect(onManageAlerts).toHaveBeenCalledWith(item);
     expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument();
@@ -742,7 +624,7 @@ describe("WatchlistPanel", () => {
     expect(screen.getByTestId("alert-rule-threshold-input")).toHaveValue(2500);
   });
 
-  it("deletes one alert rule through the manage dialog behind a two-step confirm and decrements the count", async () => {
+  it("deletes one alert rule behind an inline two-step confirm and decrements the count", async () => {
     const item = makeItem({
       alerts: [
         makeAlert({ id: "rule-1" }),
@@ -753,28 +635,14 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 2",
+      /^2$/,
     );
-    // No per-rule actions in the cell itself.
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
-    const deleteButton = await findDialogControl(
-      dialogDeleteCandidates("RELIANCE", "rule-1"),
-      "Delete alert for RELIANCE",
-      0,
-    );
-    expect(
-      deleteButton.getAttribute("aria-label") ?? deleteButton.getAttribute("title") ?? "",
-    ).toContain("Delete alert for RELIANCE");
+    const deleteButton = screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-1");
+    expect(deleteButton).toHaveAttribute("aria-label", "Delete alert for RELIANCE");
 
     // First click only arms the confirm — no store call yet.
     fireEvent.click(deleteButton);
-    const confirm = await findDialogControl(
-      dialogDeleteConfirmCandidates("RELIANCE", "rule-1"),
-      "Confirm delete alert for RELIANCE",
-      0,
-    );
+    const confirm = await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1");
     expect(confirm).toHaveTextContent("Delete?");
     expect(handle.removeRule).not.toHaveBeenCalled();
 
@@ -784,55 +652,15 @@ describe("WatchlistPanel", () => {
     );
     await waitFor(() =>
       expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-        "Alerts · 1",
+        /^1$/,
       ),
     );
-    expectNoInlineAlertActions("RELIANCE");
-    // The deleted rule's dialog controls are gone (dialog list updated or closed).
-    await waitFor(() =>
-      expect(
-        queryDialogControl(dialogDeleteCandidates("RELIANCE", "rule-1")),
-      ).toBeNull(),
-    );
+    expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-alert-delete-RELIANCE-rule-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-2")).toBeInTheDocument();
   });
 
-  it("edits a rule through the manage dialog and saves via updateRuleOptimistic with the id preserved", async () => {
-    const item = makeItem({ alerts: [makeAlert({ id: "rule-1", params: { threshold: 2500 } })] });
-    const handle = makeHandle({ items: [item] });
-    mount(() => <WatchlistPanel store={handle} />);
-
-    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 1",
-    );
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
-    const editButton = await findDialogControl(
-      dialogEditCandidates("RELIANCE", "rule-1"),
-      "Edit alert for RELIANCE",
-      0,
-    );
-    fireEvent.click(editButton);
-
-    const threshold = await screen.findByTestId("alert-rule-threshold-input");
-    await waitFor(() => expect(threshold).toHaveValue(2500));
-    fireEvent.input(threshold, { target: { value: "2600" } });
-    fireEvent.click(screen.getByTestId("alert-rule-save"));
-
-    await waitFor(() => expect(handle.updateRuleOptimistic).toHaveBeenCalled());
-    expect(handle.updateRuleOptimistic).toHaveBeenCalledWith(
-      "item-reliance",
-      "rule-1",
-      expect.objectContaining({
-        kind: "price_above",
-        params: expect.objectContaining({ threshold: 2600 }),
-      }),
-    );
-    expect(handle.addRuleOptimistic).not.toHaveBeenCalled();
-    expect(handle.addRule).not.toHaveBeenCalled();
-  });
-
-  it("cancelling the dialog delete confirm keeps the rule and makes no store call", async () => {
+  it("cancelling the delete confirm keeps the rule and makes no store call", async () => {
     const item = makeItem({
       alerts: [
         makeAlert({ id: "rule-1" }),
@@ -843,44 +671,24 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 2",
+      /^2$/,
     );
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2"));
     fireEvent.click(
-      await findDialogControl(
-        dialogDeleteCandidates("RELIANCE", "rule-2"),
-        "Delete alert for RELIANCE",
-        1,
-      ),
-    );
-    fireEvent.click(
-      await findDialogControl(
-        dialogDeleteCancelCandidates("RELIANCE", "rule-2"),
-        "Cancel delete alert for RELIANCE",
-        0,
-      ),
+      await screen.findByTestId("watchlist-alert-delete-cancel-RELIANCE-rule-2"),
     );
 
     await waitFor(() =>
       expect(
-        queryDialogControl(dialogDeleteConfirmCandidates("RELIANCE", "rule-2")),
-      ).toBeNull(),
+        screen.queryByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-2"),
+      ).not.toBeInTheDocument(),
     );
     expect(handle.removeRule).not.toHaveBeenCalled();
-    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 2");
-    expect(
-      await findDialogControl(
-        dialogDeleteCandidates("RELIANCE", "rule-2"),
-        "Delete alert for RELIANCE",
-        1,
-      ),
-    ).toBeInTheDocument();
-    expectNoInlineAlertActions("RELIANCE");
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^2$/);
+    expect(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2")).toBeInTheDocument();
   });
 
-  it("deletes an excluded-from-edit rule through the manage dialog (delete is the escape hatch for lossy rules)", async () => {
+  it("deletes an excluded-from-edit rule (delete is the escape hatch for lossy rules)", async () => {
     const item = makeItem({
       alerts: [makeAlert({ id: "rule-disabled", enabled: false })],
     });
@@ -888,28 +696,13 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 1",
+      /^1$/,
     );
-    expectNoInlineAlertActions("RELIANCE");
+    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-disabled")).toBeDisabled();
 
-    await openManageDialog("RELIANCE");
-    expect(
-      await findDialogControl(dialogEditCandidates("RELIANCE", "rule-disabled")),
-    ).toBeDisabled();
-
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-disabled"));
     fireEvent.click(
-      await findDialogControl(
-        dialogDeleteCandidates("RELIANCE", "rule-disabled"),
-        "Delete alert for RELIANCE",
-        0,
-      ),
-    );
-    fireEvent.click(
-      await findDialogControl(
-        dialogDeleteConfirmCandidates("RELIANCE", "rule-disabled"),
-        "Confirm delete alert for RELIANCE",
-        0,
-      ),
+      await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-disabled"),
     );
 
     await waitFor(() =>
@@ -918,12 +711,12 @@ describe("WatchlistPanel", () => {
     await waitFor(() =>
       expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
     );
-    expectNoInlineAlertActions("RELIANCE");
+    expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-disabled")).not.toBeInTheDocument();
     // Symbol row remains with zero alerts.
     expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
   });
 
-  it("clears all alerts through the manage dialog behind a two-step confirm and keeps the symbol row", async () => {
+  it("clears all alerts for a symbol behind a two-step confirm and keeps the symbol row", async () => {
     const item = makeItem({
       alerts: [
         makeAlert({ id: "rule-1" }),
@@ -934,23 +727,10 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 2",
+      /^2$/,
     );
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
-    fireEvent.click(
-      await findDialogControl(
-        dialogClearAllCandidates("RELIANCE"),
-        "Clear all alerts for RELIANCE",
-        0,
-      ),
-    );
-    const confirm = await findDialogControl(
-      dialogClearAllConfirmCandidates("RELIANCE"),
-      "Confirm clear all alerts for RELIANCE",
-      0,
-    );
+    fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
+    const confirm = await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE");
     expect(confirm).toHaveTextContent("Clear all?");
     expect(handle.removeRules).not.toHaveBeenCalled();
     expect(handle.removeRule).not.toHaveBeenCalled();
@@ -963,46 +743,35 @@ describe("WatchlistPanel", () => {
       expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
     );
     expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    expectNoInlineAlertActions("RELIANCE");
+    expect(screen.queryByTestId("watchlist-alert-clear-all-RELIANCE")).not.toBeInTheDocument();
   });
 
-  it("surfaces the save-error surface when the dialog removeRule resolves false", async () => {
+  it("surfaces the save-error surface when removeRule resolves false", async () => {
     const item = makeItem({ alerts: [makeAlert({ id: "rule-1" })] });
     const handle = makeHandle({ items: [item] });
     vi.mocked(handle.removeRule).mockResolvedValue(false);
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 1",
+      /^1$/,
     );
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-1"));
     fireEvent.click(
-      await findDialogControl(
-        dialogDeleteCandidates("RELIANCE", "rule-1"),
-        "Delete alert for RELIANCE",
-        0,
-      ),
-    );
-    fireEvent.click(
-      await findDialogControl(
-        dialogDeleteConfirmCandidates("RELIANCE", "rule-1"),
-        "Confirm delete alert for RELIANCE",
-        0,
-      ),
+      await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1"),
     );
 
-    // Error may surface on the panel banner or inside the dialog; the exact
-    // copy is the contract either way.
-    await expectDeleteErrorSurface("Could not delete the alert.");
+    expect(await screen.findByTestId("watchlist-save-error")).toHaveTextContent(
+      "Could not delete the alert.",
+    );
     expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-1");
-    // Rule remains (the mock store did not mutate).
-    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
-    expectNoInlineAlertActions("RELIANCE");
+    // Rule remains (the mock store did not mutate) and the armed confirm
+    // stays available for a retry or cancel.
+    expect(
+      screen.getByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-1"),
+    ).toBeInTheDocument();
   });
 
-  it("dialog clear-all issues a single bulk removeRules call with every rule id", async () => {
+  it("clear-all issues a single bulk removeRules call with every rule id", async () => {
     const item = makeItem({
       alerts: [
         makeAlert({ id: "rule-1" }),
@@ -1014,24 +783,11 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 3",
+      /^3$/,
     );
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
+    fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
     fireEvent.click(
-      await findDialogControl(
-        dialogClearAllCandidates("RELIANCE"),
-        "Clear all alerts for RELIANCE",
-        0,
-      ),
-    );
-    fireEvent.click(
-      await findDialogControl(
-        dialogClearAllConfirmCandidates("RELIANCE"),
-        "Confirm clear all alerts for RELIANCE",
-        0,
-      ),
+      await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE"),
     );
 
     await waitFor(() =>
@@ -1047,10 +803,9 @@ describe("WatchlistPanel", () => {
       expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
     );
     expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    expectNoInlineAlertActions("RELIANCE");
   });
 
-  it("surfaces the save-error banner when the dialog bulk clear resolves false", async () => {
+  it("surfaces the save-error banner when the bulk clear resolves false", async () => {
     const item = makeItem({
       alerts: [
         makeAlert({ id: "rule-1" }),
@@ -1062,29 +817,17 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 2",
+      /^2$/,
     );
-    expectNoInlineAlertActions("RELIANCE");
-
-    await openManageDialog("RELIANCE");
+    fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
     fireEvent.click(
-      await findDialogControl(
-        dialogClearAllCandidates("RELIANCE"),
-        "Clear all alerts for RELIANCE",
-        0,
-      ),
-    );
-    fireEvent.click(
-      await findDialogControl(
-        dialogClearAllConfirmCandidates("RELIANCE"),
-        "Confirm clear all alerts for RELIANCE",
-        0,
-      ),
+      await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE"),
     );
 
-    await expectDeleteErrorSurface("Could not delete all alerts.");
-    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 2");
-    expectNoInlineAlertActions("RELIANCE");
+    expect(await screen.findByTestId("watchlist-save-error")).toHaveTextContent(
+      "Could not delete all alerts.",
+    );
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^2$/);
   });
 
   it("closes the alert dialog on optimistic apply while the PUT is still pending, with the rule visible", async () => {
@@ -1107,7 +850,7 @@ describe("WatchlistPanel", () => {
       expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument(),
     );
     expect(handle.addRuleOptimistic).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^1$/);
 
     ctl.serverGate.resolve(true);
   });
@@ -1132,7 +875,7 @@ describe("WatchlistPanel", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument(),
     );
-    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^1$/);
 
     ctl.serverGate.resolve(false);
 
@@ -1141,78 +884,6 @@ describe("WatchlistPanel", () => {
       expect(screen.getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument(),
     );
     expect(screen.queryByTestId("watchlist-alerts-count-RELIANCE")).not.toBeInTheDocument();
-  });
-
-  it("alerts cell renders badge, bell and the proximity line with no inline per-rule or clear-all actions", async () => {
-    hubCtl.rows.all_equity = [makeRow({})];
-    const handle = makeHandle({
-      items: [
-        makeItem({
-          alerts: [
-            makeAlert({ id: "rule-far", params: { threshold: 3000 } }),
-            makeAlert({ id: "rule-near", kind: "price_below", params: { threshold: 2400 } }),
-          ],
-        }),
-      ],
-    });
-    mount(() => <WatchlistPanel store={handle} />);
-
-    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
-      "Alerts · 2",
-    );
-    const row = watchlistRow("RELIANCE");
-    // Line 1: badge + bell manage button.
-    expect(within(row).getByTestId("watchlist-alerts-RELIANCE")).toBeInTheDocument();
-    expect(within(row).queryByTestId("watchlist-dash-RELIANCE-alerts")).toBeNull();
-    // Line 2: proximity bar + label + muted +N for the remaining rule.
-    expectProximitySlot("RELIANCE");
-    expect(within(row).getByTestId("watchlist-alert-proximity-bar-RELIANCE")).toBeInTheDocument();
-    expect(within(row).getByTestId("watchlist-alert-proximity-label-RELIANCE")).toBeInTheDocument();
-    expect(within(row).getByTestId("watchlist-alert-proximity-more-RELIANCE")).toHaveTextContent(
-      "+1",
-    );
-    // Per-rule edit/delete and clear-all never live in the cell.
-    expectNoInlineAlertActions("RELIANCE");
-  });
-
-  it("alerts cell for a symbol with no alerts renders dash, bell and an empty proximity placeholder in the same slot as alert rows", async () => {
-    hubCtl.rows.all_equity = [
-      makeRow({}),
-      makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
-    ];
-    const handle = makeHandle({
-      items: [
-        makeItem({ alerts: [] }),
-        makeItem({
-          id: "item-tcs",
-          symbol: "TCS",
-          alerts: [makeAlert({ id: "rule-close", params: { threshold: 4020 } })],
-        }),
-      ],
-    });
-    mount(() => <WatchlistPanel store={handle} />);
-
-    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    expect(screen.getByTestId("watchlist-row-TCS")).toBeInTheDocument();
-
-    // No-alert row: dash (not badge) + bell + empty line-2 placeholder slot.
-    const relianceRow = watchlistRow("RELIANCE");
-    expect(within(relianceRow).getByTestId("watchlist-dash-RELIANCE-alerts")).toBeInTheDocument();
-    expect(within(relianceRow).queryByTestId("watchlist-alerts-count-RELIANCE")).toBeNull();
-    expect(within(relianceRow).getByTestId("watchlist-alerts-RELIANCE")).toBeInTheDocument();
-    expectEmptyProximitySlot("RELIANCE");
-    expectNoInlineAlertActions("RELIANCE");
-
-    // Alert row in the same render: badge + bell + filled line-2 slot — the
-    // same bell/proximity testids and structure, so rows keep one height.
-    const tcsRow = watchlistRow("TCS");
-    expect(within(tcsRow).getByTestId("watchlist-alerts-count-TCS")).toHaveTextContent("Alerts · 1");
-    expect(within(tcsRow).getByTestId("watchlist-alerts-TCS")).toBeInTheDocument();
-    expectProximitySlot("TCS");
-    expect(within(tcsRow).getByTestId("watchlist-alert-proximity-bar-TCS")).toBeInTheDocument();
-    expect(within(tcsRow).getByTestId("watchlist-alert-proximity-label-TCS")).toBeInTheDocument();
-    expect(within(tcsRow).queryByTestId("watchlist-alert-proximity-more-TCS")).toBeNull();
-    expectNoInlineAlertActions("TCS");
   });
 });
 
@@ -1346,12 +1017,10 @@ describe("WatchlistPanel alert proximity (V897)", () => {
       "title",
       expect.stringContaining("18.45"),
     );
-    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent("Alerts · 1");
-    expect(screen.getByTestId("watchlist-alerts-RELIANCE")).toBeInTheDocument();
-    expectNoInlineAlertActions("RELIANCE");
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^1$/);
   });
 
-  it("renders the empty proximity placeholder slot when the symbol has no quote", async () => {
+  it("shows no proximity when the symbol has no quote, leaving the chip alone", async () => {
     const handle = makeHandle({
       items: [
         makeItem({
@@ -1364,11 +1033,8 @@ describe("WatchlistPanel alert proximity (V897)", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-row-DELISTED")).toBeInTheDocument();
-    expect(screen.getByTestId("watchlist-alerts-count-DELISTED")).toHaveTextContent("Alerts · 1");
-    expect(screen.getByTestId("watchlist-alerts-DELISTED")).toBeInTheDocument();
-    // Line 2 still occupies its slot (empty placeholder) — no bar/label/more.
-    expectEmptyProximitySlot("DELISTED");
-    expectNoInlineAlertActions("DELISTED");
+    expect(screen.getByTestId("watchlist-alerts-count-DELISTED")).toHaveTextContent(/^1$/);
+    expect(screen.queryByTestId("watchlist-alert-proximity-DELISTED")).not.toBeInTheDocument();
   });
 
   it("shows only the closest rule proximity plus a muted +N for the remaining rules", async () => {
@@ -1395,9 +1061,6 @@ describe("WatchlistPanel alert proximity (V897)", () => {
       "1.3% away",
     );
     expect(proximity).toHaveTextContent("+1");
-    expect(screen.getByTestId("watchlist-alert-proximity-more-RELIANCE")).toHaveTextContent("+1");
-    expect(screen.getByTestId("watchlist-alerts-RELIANCE")).toBeInTheDocument();
-    expectNoInlineAlertActions("RELIANCE");
     expect(proximity).not.toHaveTextContent("23.4% away");
     const fill = screen.getByTestId("watchlist-alert-proximity-bar-RELIANCE")
       .firstElementChild as HTMLElement;
@@ -1435,5 +1098,205 @@ describe("WatchlistPanel alert proximity (V897)", () => {
         screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
       ).toEqual(["watchlist-row-TCS", "watchlist-row-RELIANCE", "watchlist-row-INFY"]),
     );
+  });
+});
+
+describe("WatchlistPanel alerts cell overflow guard (V897)", () => {
+  it("keeps a long SMA200 label inside a fixed nowrap cell with a truncated shortened label", async () => {
+    hubCtl.rows.all_equity = [makeRow({ symbol: "LONGITEM", sma200: 2400 })];
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          id: "item-long",
+          symbol: "LONGITEM",
+          alerts: [
+            makeAlert({
+              id: "rule-sma200",
+              kind: "sma_cross",
+              params: { period: 200, timeframe: "1D", direction: "above" },
+            }),
+          ],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    const cell = await screen.findByTestId("watchlist-alerts-cell-LONGITEM");
+    expect(cell.className).toContain("min-w-0");
+    expect(cell.className).toContain("flex-col");
+    expect(cell.querySelector('[class*="basis-full"]')).toBeNull();
+    const line1 = screen.getByTestId("watchlist-alerts-row-LONGITEM");
+    expect(line1.className).toContain("flex-nowrap");
+    expect(line1.className).toContain("min-w-0");
+    expect(line1.className).not.toContain("flex-wrap");
+    expect(screen.getByTestId("watchlist-alerts-LONGITEM").className).toContain("shrink-0");
+    expect(screen.getByTestId("watchlist-alert-edit-LONGITEM-rule-sma200").className).toContain(
+      "shrink-0",
+    );
+    expect(screen.getByTestId("watchlist-alert-delete-LONGITEM-rule-sma200").className).toContain(
+      "shrink-0",
+    );
+    const pill = screen.getByTestId("watchlist-alerts-count-LONGITEM");
+    expect(pill).toHaveTextContent(/^1$/);
+    expect(pill).toHaveAttribute("title", "Alerts · 1");
+    const proximity = screen.getByTestId("watchlist-alert-proximity-LONGITEM");
+    expect(proximity.className).toContain("flex-nowrap");
+    expect(proximity.className).toContain("min-w-0");
+    expect(proximity).not.toHaveTextContent("cross");
+    expect(proximity).toHaveAttribute("title", expect.stringContaining("SMA200 cross"));
+    const bar = screen.getByTestId("watchlist-alert-proximity-bar-LONGITEM");
+    expect(bar.className).toContain("w-14");
+    expect(bar.className).toContain("shrink-0");
+    expect(bar.className).not.toContain("w-16");
+    const label = screen.getByTestId("watchlist-alert-proximity-label-LONGITEM");
+    expect(label).toHaveTextContent("1.3% SMA200");
+    expect(label.className).toContain("truncate");
+    expect(label.className).toContain("min-w-0");
+  });
+
+  it("shortens a past-trigger label to 'past' while the tooltip keeps the distance", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({
+      items: [makeItem({ alerts: [makeAlert({ id: "rule-past", params: { threshold: 2400 } })] })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    const label = await screen.findByTestId("watchlist-alert-proximity-label-RELIANCE");
+    expect(label).toHaveTextContent("past");
+    expect(label).not.toHaveTextContent("past trigger");
+    const proximity = screen.getByTestId("watchlist-alert-proximity-RELIANCE");
+    expect(proximity).toHaveAttribute("title", expect.stringContaining("past trigger"));
+    expect(proximity).toHaveAttribute("title", expect.stringContaining("31.55"));
+  });
+});
+
+describe("WatchlistPanel triggered filter (V897)", () => {
+  it("matches watch price/SMA events and watch-stamped pct clones, never global spikes", () => {
+    expect(watchTriggeredSymbol(makeEvent())).toEqual({ symbol: "RELIANCE", market: "india" });
+    expect(
+      watchTriggeredSymbol(
+        makeEvent({
+          id: 2,
+          event_type: "watch_sma_cross",
+          symbol: null,
+          entity_id: "INFY",
+          payload: { watch: true, watch_rule: { symbol: "INFY", market: "usa" } },
+        }),
+      ),
+    ).toEqual({ symbol: "INFY", market: "usa" });
+    expect(
+      watchTriggeredSymbol(
+        makeEvent({
+          id: 3,
+          event_type: "price_move_spike",
+          symbol: "TCS",
+          payload: { watch: true, symbol: "TCS", market: "india" },
+        }),
+      ),
+    ).toEqual({ symbol: "TCS", market: "india" });
+    expect(
+      watchTriggeredSymbol(
+        makeEvent({
+          id: 4,
+          event_type: "price_move_spike",
+          symbol: "TCS",
+          payload: { symbol: "TCS", market: "india" },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      watchTriggeredSymbol(
+        makeEvent({ id: 5, event_type: "price_surge", symbol: "TCS", payload: {} }),
+      ),
+    ).toBeNull();
+    expect(
+      watchTriggeredSymbol(makeEvent({ id: 6, symbol: null, entity_id: null, payload: { watch: true } })),
+    ).toBeNull();
+  });
+
+  it("Triggered shows only alerted symbols with a watch event, counts items, and All restores", async () => {
+    hubCtl.rows.all_equity = [
+      makeRow({}),
+      makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
+    ];
+    notifierCtl.events = [
+      makeEvent({
+        id: 11,
+        event_type: "price_move_spike",
+        symbol: "RELIANCE",
+        payload: { watch: true, symbol: "RELIANCE", market: "india" },
+      }),
+      makeEvent({
+        id: 12,
+        event_type: "price_move_spike",
+        symbol: "TCS",
+        payload: { symbol: "TCS", market: "india" },
+      }),
+      makeEvent({ id: 13, symbol: "INFY", entity_id: "INFY" }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-tcs", params: { threshold: 4100 } })],
+        }),
+        makeItem({ id: "item-infy", symbol: "INFY", alerts: [] }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-triggered-filter")).toBeInTheDocument();
+    expect(screen.getByText("Triggered (1)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered (1)"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-RELIANCE"]),
+    );
+
+    fireEvent.click(screen.getByText("All"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-RELIANCE", "watchlist-row-TCS", "watchlist-row-INFY"]),
+    );
+  });
+
+  it("shows the triggered empty state when the filter is on and no item matches", async () => {
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-tcs", params: { threshold: 4100 } })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByText("Triggered")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered"));
+
+    expect(await screen.findByTestId("watchlist-triggered-empty")).toHaveTextContent(
+      "No triggered alerts yet",
+    );
+    expect(screen.queryByTestId("watchlist-row-RELIANCE")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-row-TCS")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("All"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("watchlist-row-RELIANCE")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("watchlist-triggered-empty")).not.toBeInTheDocument();
   });
 });
