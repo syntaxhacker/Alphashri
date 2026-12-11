@@ -61,7 +61,7 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "Already covered before this lane",
-    "MarketSectorTreemap, SectorPeriodView and Sector52BreadthView live under App/Components in src/stories/components/charts; MatrixFrame (the history matrices' shell) and MembersDrawer are also already storied. No direct SectorHeatmapView or SectorPage story existed before this lane.",
+    "SectorPeriodView and Sector52BreadthView live under App/Components in src/stories/components/charts; MatrixFrame (the history matrices' shell) and MembersDrawer are also already storied. No direct SectorHeatmapView or SectorPage story existed before this lane.",
   ],
 ];
 

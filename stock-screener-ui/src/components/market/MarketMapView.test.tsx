@@ -11,6 +11,7 @@ import {
   TILE_LOGO_MIN_PX,
   TILE_LOGO_TOP_PADDING_PX,
   tileLogoSizePx,
+  normalizeVis,
   VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
@@ -19,6 +20,8 @@ import {
 import {
   buildSectorTreemapOption,
   estimatedTileWidthPx,
+  marketLerpRgb,
+  marketTileColor,
   MARKET_SIZE_METRICS,
   MIN_LABEL_WIDTH_PX,
   toTreemapRow,
@@ -30,21 +33,69 @@ import type { MarketRow } from "../../types/marketScreener";
 
 // ECharts cannot be inspected in happy-dom. Capture the option the primitive
 // receives so the tile weights (size/order) and fills (colour) can be asserted apart.
+// The mock also mirrors the last option's nesting as a fake tree (and captures
+// the click handler) so the grouped mode's drill-root restore/sync logic is
+// identity-checkable.
 const captured = vi.hoisted(() => ({
   option: null as any,
   calls: [] as Array<{ option: any; opts: any }>,
+  clickHandler: null as ((params: any) => void) | null,
+  chart: null as any,
+  dispatchActions: [] as any[],
 }));
 vi.mock("@/utils/loadEcharts", () => ({
   loadEcharts: async () => ({
-    init: () => ({
-      setOption: (option: any, opts?: any) => {
-        captured.option = option;
-        captured.calls.push({ option, opts });
-      },
-      on: () => {},
-      resize: () => {},
-      dispose: () => {},
-    }),
+    init: () => {
+      const trees: any[] = [];
+      const viewRoots: any[] = [];
+      const buildNode = (datum: any, parentNode: any): any => {
+        const node: any = { name: datum?.name, value: datum?.value, parentNode, children: undefined };
+        if (Array.isArray(datum?.children)) {
+          node.children = datum.children.map((child: any) => buildNode(child, node));
+        }
+        return node;
+      };
+      const buildTree = (data: any[]) => {
+        const root: any = { name: "", parentNode: null, children: [] as any[] };
+        root.children = (data ?? []).map((datum: any) => buildNode(datum, root));
+        return { root };
+      };
+      const chart: any = {
+        setOption: (option: any, opts?: any) => {
+          captured.option = option;
+          captured.calls.push({ option, opts });
+          trees.length = 0;
+          viewRoots.length = 0;
+          (option?.series ?? []).forEach((series: any, index: number) => {
+            const tree = buildTree(series?.data ?? []);
+            trees[index] = tree;
+            viewRoots[index] = tree.root;
+          });
+        },
+        on: (event: string, handler: (params: any) => void) => {
+          if (event === "click") captured.clickHandler = handler;
+        },
+        resize: () => {},
+        dispose: () => {},
+        dispatchAction: (action: any) => {
+          captured.dispatchActions.push(action);
+          if (action?.type === "treemapRootToNode" && typeof action?.seriesIndex === "number") {
+            viewRoots[action.seriesIndex] = action.targetNode;
+          }
+        },
+        getModel: () => ({
+          getSeriesByIndex: (seriesIndex: number) => ({
+            getViewRoot: () => viewRoots[seriesIndex] ?? trees[seriesIndex]?.root ?? null,
+            getData: () => ({ tree: trees[seriesIndex] ?? { root: { name: "", parentNode: null, children: [] } } }),
+          }),
+        }),
+        __setViewRoot: (seriesIndex: number, node: any) => {
+          viewRoots[seriesIndex] = node;
+        },
+      };
+      captured.chart = chart;
+      return chart;
+    },
   }),
 }));
 
@@ -120,6 +171,9 @@ async function renderMap(jsx: () => unknown) {
 beforeEach(() => {
   captured.option = null;
   captured.calls = [];
+  captured.clickHandler = null;
+  captured.chart = null;
+  captured.dispatchActions = [];
 });
 
 afterEach(cleanup);
@@ -310,12 +364,14 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     expect(screen.getByTestId("market-map-count")).toHaveTextContent("2 stocks");
   });
 
-  test("exactly one dropdown exists in the map toolbar and market-map-sort is gone", async () => {
+  test("the map toolbar holds one Size dropdown plus Group by, and market-map-sort is gone", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
-    expect(toolbarSelects()).toHaveLength(1);
+    // Two selects total now (Size by + Group by); still exactly one Size by.
+    expect(toolbarSelects()).toHaveLength(2);
     expect(screen.queryByTestId("market-map-sort")).not.toBeInTheDocument();
     expect(within(screen.getByTestId("market-map-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     expect(select()).toHaveAccessibleName("Size the map by");
+    expect(screen.getByTestId("market-map-group").querySelector("select")).toHaveAccessibleName("Group the map by");
   });
 
   test("the native select renders five optgroups in the requested order", async () => {
@@ -721,10 +777,9 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all thirteen modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers all twelve modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
-      "sector",
       "themes",
       "flow",
       "range52",
@@ -739,7 +794,6 @@ describe("visualization registry", () => {
     ]);
     expect(VIS_OPTIONS.map((o) => o.label)).toEqual([
       "Heatmap",
-      "Sector treemap",
       "Themes",
       "Money flow",
       "52W range",
@@ -1065,4 +1119,356 @@ describe("MarketMapView — perf: merge updates and poll stability", () => {
     await vi.waitFor(() => expect(captured.calls.length).toBeGreaterThan(settledCalls));
     expect(tiles()[0]?.name).toBe("B");
   }, 10000);
+});
+
+/** Group by + Logos: the former sector tab folded into the heatmap. */
+describe("MarketMapView — Group by sector and Logos toggle", () => {
+  const groupSelect = () =>
+    screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
+  const chooseGroup = (value: string) =>
+    fireEvent.input(groupSelect(), { target: { value } });
+  const logosSwitch = () => screen.getByTestId("market-map-logos") as HTMLInputElement;
+  const groupedData = () => (captured.option?.series?.[0]?.data ?? []) as Tile[];
+  const groupedChildren = () => groupedData().flatMap((p: Tile) => p.children ?? []);
+  const flatLogoTiles = () => (captured.option?.series?.[1]?.data ?? []) as Tile[];
+  const groupedLogoChildren = () =>
+    ((captured.option?.series?.[1]?.data ?? []) as Tile[]).flatMap((p: Tile) => p.children ?? []);
+
+  async function renderGrouped(
+    jsx: () => unknown,
+  ) {
+    await renderMap(jsx);
+    chooseGroup("sector");
+    await vi.waitFor(() =>
+      expect(
+        groupedData().length > 0 && groupedData()[0]!.sectorParent === true,
+      ).toBe(true),
+    );
+  }
+
+  function stubIdleNow(): () => void {
+    const win = window as unknown as Record<string, unknown>;
+    const origIdle = win.requestIdleCallback;
+    const origCancel = win.cancelIdleCallback;
+    win.requestIdleCallback = (cb: () => void) => {
+      cb();
+      return 1;
+    };
+    win.cancelIdleCallback = () => {};
+    return () => {
+      if (origIdle === undefined) delete win.requestIdleCallback;
+      else win.requestIdleCallback = origIdle;
+      if (origCancel === undefined) delete win.cancelIdleCallback;
+      else win.cancelIdleCallback = origCancel;
+    };
+  }
+
+  test("default is flat with logos on; no sector mode remains in the registry", async () => {
+    expect(VIS_OPTIONS.map((o) => o.value)).not.toContain("sector");
+    expect("sector" in VIS_RENDERERS).toBe(false);
+    expect(normalizeVis("sector")).toBe("heatmap");
+    expect(normalizeVis("heatmap")).toBe("heatmap");
+
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
+    expect(groupSelect().value).toBe("none");
+    expect(logosSwitch().checked).toBe(true);
+    expect(tiles().every((d) => !d.sectorParent)).toBe(true);
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+  });
+
+  test("Group by Sector switches the builder: parents, children and Other chunks", async () => {
+    const rows = Array.from({ length: 23 }, (_, i) => ({
+      ...row(`S${i}`, 100, 50),
+      change: i + 1,
+    }));
+    await renderGrouped(() => <MarketMapView rows={rows} />);
+    const data = groupedData();
+    expect(data.map((p) => p.name)).toEqual(["Energy"]);
+    expect(data[0]!.sectorParent).toBe(true);
+    const children = data[0]!.children as Tile[];
+    expect(children).toHaveLength(21); // 20 shown + one Other rollup
+    const other = children.find((c) => c.isOther);
+    expect(other.name).toBe("Other (3)");
+    expect(other.children.map((c: Tile) => c.name)).toEqual(["S2", "S1", "S0"]);
+    // Drill flags from the grouped builder reach the chart.
+    const series = captured.option.series[0];
+    expect(series.nodeClick).toBe("link");
+    expect(series.leafDepth).toBe(2);
+    expect(series.breadcrumb.show).toBe(true);
+    expect(screen.getByTestId("market-map-count")).toHaveTextContent("23 stocks · 1 sectors");
+
+    chooseGroup("none");
+    await vi.waitFor(() => expect(tiles()[0]?.name).toBe("S22"));
+    expect(tiles().every((d) => !d.sectorParent)).toBe(true);
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+  });
+
+  test("grouped children keep the day-change ramp; parents keep a neutral fill", async () => {
+    const rows = [
+      { ...row("UP", 100, 50), change: 4 },
+      { ...row("DOWN", 100, 50), change: -2.5 },
+    ];
+    await renderGrouped(() => <MarketMapView rows={rows} />);
+    const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
+    const parent = groupedData()[0]!;
+    const down = parent.children.find((c: Tile) => c.name === "DOWN");
+    const up = parent.children.find((c: Tile) => c.name === "UP");
+    expect(down.itemStyle.color).toBe(marketTileColor(-2.5, min, max));
+    expect(up.itemStyle.color).toBe(marketTileColor(4, min, max));
+    expect(down.itemStyle.color).not.toBe(up.itemStyle.color);
+    expect(parent.itemStyle.color).not.toBe(up.itemStyle.color);
+  });
+
+  test("grouped clicks: leaves open the symbol, parents and Other do not", async () => {
+    const onSymbolClick = vi.fn();
+    await renderGrouped(() => (
+      <MarketMapView rows={[row("RELIANCE", 100, 50)]} onSymbolClick={onSymbolClick} />
+    ));
+    captured.clickHandler?.({ data: { name: "Energy", sectorParent: true } });
+    captured.clickHandler?.({ data: { name: "Other (7)", isOther: true } });
+    expect(onSymbolClick).not.toHaveBeenCalled();
+    captured.clickHandler?.({ data: { name: "RELIANCE", value: 1, sector: "Energy" } });
+    expect(onSymbolClick).toHaveBeenCalledWith("RELIANCE");
+  });
+
+  test("a drilled tail stock under Other is recoloured and clickable", async () => {
+    const rows = Array.from({ length: 23 }, (_, i) => ({
+      ...row(`S${i}`, 100, 50),
+      change: i + 1,
+    }));
+    const onSymbolClick = vi.fn();
+    await renderGrouped(() => <MarketMapView rows={rows} onSymbolClick={onSymbolClick} />);
+    const other = groupedData()[0]!.children.find((c: Tile) => c.isOther);
+    const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), "change_pct");
+    const tail = other.children.find((c: Tile) => c.name === "S0");
+    expect(tail.itemStyle.color).toBe(marketTileColor(1, min, max));
+    captured.clickHandler?.({ data: other });
+    expect(onSymbolClick).not.toHaveBeenCalled();
+    captured.clickHandler?.({ data: tail });
+    expect(onSymbolClick).toHaveBeenCalledWith("S0");
+  });
+
+  test("poll updates restore the drilled Other root on both series, even when the tail count changes", async () => {
+    const initial = Array.from({ length: 23 }, (_, i) => ({
+      ...row(`S${i}`, 100, 50),
+      change: i + 1,
+    }));
+    const [rows, setRows] = createSignal<MarketRow[]>(initial);
+    await renderGrouped(() => <MarketMapView rows={rows()} />);
+
+    const treeRootFor = (seriesIndex: number) =>
+      captured.chart.getModel().getSeriesByIndex(seriesIndex).getData().tree.root;
+    const findOtherNode = (node: any): any => {
+      if (!node) return null;
+      if (typeof node.name === "string" && node.name.startsWith("Other (")) return node;
+      for (const child of node.children ?? []) {
+        const found = findOtherNode(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other (3)"));
+
+    captured.chart.__setViewRoot(0, findOtherNode(treeRootFor(0)));
+    captured.chart.__setViewRoot(1, findOtherNode(treeRootFor(1)));
+    captured.dispatchActions.length = 0;
+    captured.calls.length = 0;
+
+    // Poll with one stock removed: the tail shrinks from 3 to 2.
+    setRows(initial.slice(1));
+    await vi.waitFor(() =>
+      expect(
+        captured.dispatchActions.some(
+          (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+        ),
+      ).toBe(true),
+    );
+    expect(captured.calls.some((c) => c.opts?.notMerge === true)).toBe(true);
+
+    const mainRestore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+    );
+    expect(mainRestore.targetNode.name).toBe("Other (2)");
+    expect(mainRestore.targetNode).toBe(findOtherNode(treeRootFor(0)));
+    const overlayRestore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
+    );
+    expect(overlayRestore.targetNode.name).toBe("Other (2)");
+    expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
+  });
+
+  test("expanding opens the grouped fullscreen overlay and Escape closes it", async () => {
+    await renderGrouped(() => <MarketMapView rows={[row("A", 100, 50)]} />);
+    expect(screen.queryByTestId("market-map-grouped-fullscreen-modal")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-map-grouped-expand"));
+    expect(await screen.findByTestId("market-map-grouped-fullscreen-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("market-map-grouped-full-canvas")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("market-map-grouped-fullscreen-modal")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument();
+  });
+
+  test("grouped aggregate domain drives tile colours and the legend range", async () => {
+    const rows = [
+      { ...row("MID", 100, 50), perf1m: 4 },
+      { ...row("LOW", 100, 50), perf1m: -4 },
+    ];
+    await renderGrouped(() => (
+      <MarketMapView
+        rows={rows}
+        sizeBy="perf_1m"
+        aggregates={{ color_domains: { perf_1m: { min: -2, max: 10 } } }}
+      />
+    ));
+    const mid = groupedChildren().find((c) => c.name === "MID");
+    expect(mid.itemStyle.color).toBe(marketTileColor("perf_1m", 4, -2, 10));
+    expect(mid.itemStyle.color).toBe(marketLerpRgb(50));
+    const range = screen.getByTestId("market-map-color-range");
+    expect(range).toHaveTextContent("≤-2.0%");
+    expect(range).toHaveTextContent("+10.0%");
+    expect(screen.getByTestId("market-map-color-label")).toHaveTextContent("1M Return");
+    expect(screen.getByTestId("market-map-color-direction")).toHaveTextContent(/position in range/i);
+  });
+
+  test("grouped empty rows show the sector empty message and no canvas", async () => {
+    await renderMap(() => <MarketMapView rows={[]} />);
+    chooseGroup("sector");
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("market-map-grouped-empty")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-map-grouped-empty")).toHaveTextContent(
+      "No sector data in the current filter.",
+    );
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+  });
+
+  test("Logos toggle off unpaints flat logos and back on repaints them", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const rows = [
+        { ...row("BIG", 100, 50), change: 100, logoid: "big-co" },
+        { ...row("MID", 100, 50), change: 25, logoid: "mid-co" },
+      ];
+      await renderMap(() => <MarketMapView rows={rows} />);
+      const logoOf = (name: string) => flatLogoTiles().find((d) => d.name === name);
+      await vi.waitFor(() => expect(logoOf("BIG")?.label?.show).toBe(true), { timeout: 3000 });
+
+      fireEvent.click(logosSwitch());
+      expect(logosSwitch().checked).toBe(false);
+      await vi.waitFor(() =>
+        expect(flatLogoTiles().every((d) => d.label?.show === false)).toBe(true),
+      );
+
+      fireEvent.click(logosSwitch());
+      await vi.waitFor(() => expect(logoOf("BIG")?.label?.show).toBe(true), { timeout: 3000 });
+      expect(logoOf("BIG")!.label.rich.logo.backgroundColor.image).toContain("/api/logos/big-co.svg");
+    } finally {
+      restoreIdle();
+    }
+  });
+
+  test("Logos toggle off unpaints grouped logos; parents and Other never carry one", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const rows = [
+        { ...row("BIG", 100, 50), change: 100, logoid: "big-co" },
+        { ...row("MID", 100, 50), change: 25, logoid: "mid-co" },
+      ];
+      await renderGrouped(() => <MarketMapView rows={rows} />);
+      const logoChild = (name: string) => groupedLogoChildren().find((c) => c.name === name);
+      await vi.waitFor(() => expect(logoChild("BIG")?.label?.show).toBe(true), { timeout: 3000 });
+      expect(logoChild("BIG")!.label.position).toBe("insideTop");
+      expect(logoChild("BIG")!.label.rich.logo.backgroundColor.image).toContain("/api/logos/big-co.svg");
+      for (const parent of captured.option.series[1].data) {
+        expect(parent.label.show).toBe(false);
+        expect(parent.label.rich).toBeUndefined();
+      }
+
+      fireEvent.click(logosSwitch());
+      await vi.waitFor(() =>
+        expect(groupedLogoChildren().every((c) => c.label?.show === false)).toBe(true),
+      );
+    } finally {
+      restoreIdle();
+    }
+  });
+
+  test("grouped Other rollup never gets a logo but its tail stocks do", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const rows = Array.from({ length: 22 }, (_, i) => ({
+        ...row(`T${i}`, 100, 50),
+        change: 30 - i,
+      }));
+      await renderGrouped(() => <MarketMapView rows={rows} />);
+      const otherOverlay = () =>
+        groupedLogoChildren().find((c) => c.isOther);
+      await vi.waitFor(() =>
+        expect((otherOverlay()?.children ?? []).some((c: any) => c.label?.show === true)).toBe(true),
+      );
+      const other = otherOverlay()!;
+      expect(other.name).toBe("Other (2)");
+      expect(other.label.show).toBe(false);
+      expect(other.label.rich).toBeUndefined();
+      const tailLogo = (other.children as Tile[]).find((c) => c.label?.show === true);
+      expect(tailLogo!.label.formatter).toBe("{logo|}");
+      expect(captured.option.series[1].leafDepth).toBe(2);
+    } finally {
+      restoreIdle();
+    }
+  });
+
+  // Badge-fit gate quantification (verifier blocker): tileLogoSizePx needs
+  // side >= 80px when the centred two-line label is shown
+  // (floor((side-28)/2-6-4) >= 16). At Day Change sizing over a full
+  // universe the largest tile's side is ~65px on the 1200x700 fallback box,
+  // so grouped badges are gate-excluded even though labels paint — the same
+  // inherited gate the legacy sector tab used (its copy of the constants
+  // was value-identical). At Market Cap sizing the largest tile dominates
+  // the total and clears the gate easily.
+  test("grouped Day Change sizing admits 0 badges (largest side below the 80px fit gate) though its label paints", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const rows: MarketRow[] = [
+        { ...row("BIG", 100, 50), change: 10, logoid: "big-co" },
+        ...Array.from({ length: 1999 }, (_, i) => row(`S${String(i).padStart(4, "0")}`, 100, 50)),
+      ];
+      await renderGrouped(() => <MarketMapView rows={rows} />);
+      await vi.waitFor(() => expect(captured.option.series[1]).toBeTruthy());
+      // The overlay series exists and mirrors the grouped nesting...
+      expect(captured.option.series[1].data[0].sectorParent).toBe(true);
+      // ...the largest tile keeps its centred label (side ~65px >= 38px
+      // label gate) but no badge fits above it (needs >= 80px).
+      const big = groupedChildren().find((c) => c.name === "BIG")!;
+      expect(big.label.show).toBe(true);
+      const badges = groupedLogoChildren().filter((c) => c.label?.show === true);
+      expect(badges).toHaveLength(0);
+      expect(groupedLogoChildren().find((c) => c.name === "BIG")?.label?.show).toBe(false);
+    } finally {
+      restoreIdle();
+    }
+  });
+
+  test("grouped Market Cap sizing admits the dominant tile's badge", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const rows: MarketRow[] = [
+        { ...row("BIG", 100_000_000, 50), logoid: "big-co" },
+        ...Array.from({ length: 1999 }, (_, i) => row(`S${String(i).padStart(4, "0")}`, 100, 50)),
+      ];
+      await renderGrouped(() => <MarketMapView rows={rows} sizeBy="market_cap" />);
+      const logoChild = (name: string) => groupedLogoChildren().find((c) => c.name === name);
+      await vi.waitFor(() => expect(logoChild("BIG")?.label?.show).toBe(true), { timeout: 3000 });
+      const badges = groupedLogoChildren().filter((c) => c.label?.show === true);
+      expect(badges.map((c) => c.name)).toEqual(["BIG"]);
+      expect(logoChild("BIG")!.label.rich.logo.width).toBe(TILE_LOGO_MAX_PX);
+      expect(logoChild("BIG")!.label.rich.logo.backgroundColor.image).toContain("/api/logos/big-co.svg");
+    } finally {
+      restoreIdle();
+    }
+  });
 });
