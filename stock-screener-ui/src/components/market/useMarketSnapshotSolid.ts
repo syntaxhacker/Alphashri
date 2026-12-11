@@ -18,8 +18,12 @@ import { isUsMarketOpen } from "../../utils/marketClock";
 export const MARKET_SNAPSHOT_TIMEOUT_MS = 15_000;
 /** After this long still loading, the UI may hint that All NSE is warming up. */
 export const MARKET_SNAPSHOT_WARMING_HINT_MS = 4_000;
-/** Auto-refresh cadence while the selected universe's cash session is live. */
-export const MARKET_LIVE_POLL_MS = 5_000;
+/**
+ * Auto-refresh cadence while the selected universe's cash session is live.
+ * SSE notify is primary; this 2s poll is the fallback/body cadence — with the
+ * backend's 5s cache TTL + scan, it bounds poll-phase display lag to ≤2s.
+ */
+export const MARKET_LIVE_POLL_MS = 2_000;
 /**
  * Session re-check cadence for a closed universe. A closed market cannot change,
  * so this timer never fetches: it only re-evaluates the session clock so a
