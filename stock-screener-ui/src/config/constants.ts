@@ -30,6 +30,12 @@ export const DEFAULT_SCREENER_OPTIONS: ScreenerOption[] = [
     description: "52-week high scanner using Upstox daily ranges",
     status: "current",
   },
+  {
+    id: "52w_low",
+    label: "52W Low",
+    description: "52-week low scanner using Upstox daily ranges",
+    status: "current",
+  },
   { id: "trending", label: "Trending", description: "Balanced trend + momentum candidates" },
   {
     id: "high_momentum",

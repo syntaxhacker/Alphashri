@@ -1733,14 +1733,19 @@ def test_us_cold_start_serves_disk_stale_and_refreshes(client, mock_tv):
         "us", MAX_LIMIT, time() - 120, "2026-01-05T00:00:00+05:30",
         "streaming", [{"symbol": "STALE", "currency": "USD"}],
     )
-    mock_tv.return_value = _us_frame([_us_row("AAPL", "NASDAQ", 2e12)])
-    out = build_snapshot("us", MAX_LIMIT)
-    assert out["stale"] is True and out["cached"] is False
-    assert out["rows"][0]["symbol"] == "STALE"
-
     key = ("us", MAX_LIMIT)
-    assert key in _inflight
-    _inflight[key]["event"].wait(timeout=5)
+    with _gated_tv_scan() as (scan, started, release, outcome):
+        outcome["rows"] = _us_frame([_us_row("AAPL", "NASDAQ", 2e12)])
+        out = build_snapshot("us", MAX_LIMIT)
+        assert out["stale"] is True and out["cached"] is False
+        assert out["rows"][0]["symbol"] == "STALE"
+
+        assert started.wait(timeout=5)
+        assert key in _inflight
+        entry = _inflight[key]
+        release.set()
+        assert entry["event"].wait(timeout=5), "refresh never signalled"
+
     assert key not in _inflight
 
     fresh = build_snapshot("us", MAX_LIMIT)
