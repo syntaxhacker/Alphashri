@@ -1,0 +1,46 @@
+{
+  "feature": "heatmap-consolidation",
+  "route": "/screener/market?view=vis",
+  "head": "123e928ec300456a62329a1be8071e691defac7c",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "heatmap-flat-1600.png": "86c1d128b914b57eee98e5394eed08d67256dcd44dc2158dd5a8f730349dca1c",
+    "heatmap-grouped-1600.png": "19700dca83c39b0c0f32d2c3f5f812930663c44fae20fbf6660c0a4f17300ad9",
+    "heatmap-grouped-marketcap-logos-on-1600.png": "d92289c68c65fea7358b6d88a395ad28bce51d7c68098b2bff15f442162248a1",
+    "heatmap-grouped-logos-off-1600.png": "451e93dbc127e18bbe0540aa776ac3defa54aa9f7a801a98e2e0252a977299df"
+  },
+  "states": [
+    {
+      "id": "flat",
+      "files": {
+        "1600": "heatmap-flat-1600.png"
+      },
+      "covers": "Market → Vis > Heatmap, India all_equity default, flat: Group by=None (market-map-group), Logos on (market-map-logos checked), Heatmap aria-pressed with no Sector treemap entry in the vis selector, 3607 stocks. Legacy legend unchanged: Day Change, ≤-6.6% / +6.6%≥ saturates past bounds (backend colour domain, no fixed ±3 ticks). Round-1 frame, sha256 re-verified unchanged in round 2."
+    },
+    {
+      "id": "grouped",
+      "files": {
+        "1600": "heatmap-grouped-1600.png"
+      },
+      "covers": "Same heatmap grouped by Sector at the default Day Change sizing (market-map-group=sector, market-map-grouped-canvas, Logos on): 3607 stocks · 21 sectors, sector parent headers by count line, dark Other rollup tiles badged ▶+n (round-1 tooltip sweep: 37 distinct Other chunk identities), stock labels on the large coloured tiles (TEC +19, PAT -15, KO +16 …). Legend keeps the legacy backend domain ≤-6.6% / +6.6%≥ saturates past bounds — not fixed ticks. At this sizing no logo badges paint in grouped mode: the inherited tileLogoSizePx fit gate needs side ≥80px under the two-line label and grouped Day Change tiles admit 0 badges — byte-identical legacy sector-treemap behaviour (owner diff-proof; pinning tests in MarketMapView.test.tsx: 'grouped Day Change sizing admits 0 badges…' and 'grouped Market Cap sizing admits the dominant tile's badge' at 36px), re-probed in round 2 with on/off/back-on canvas hashes all 18f0d850b16c66dd (pixel-identical, expected). Round-1 frame, sha256 re-verified unchanged in round 2. Logo on/off evidence is the Market Cap pair below."
+    },
+    {
+      "id": "grouped-marketcap-on",
+      "files": {
+        "1600": "heatmap-grouped-marketcap-logos-on-1600.png"
+      },
+      "covers": "Grouped by Sector sized by Market Cap (panel pill market-map-metric=market_cap, market-map-group=sector), Logos ON: 3614 stocks · 21 sectors. Logo badges visible top-centred on ~20 largest labelled tiles (HDFCBANK, ICICIBANK, SBIN, BAJFINANCE, LICI, KOTAKBANK, AXISBANK, RELIANCE, MARUTI, TITAN, M&M, TCS, INFY, JPL, BHARTIARTL, HAL, LT, HINDUNILVR, ITC, ADANIPORTS, ETERNAL …) with name + ₹ value labels legible beneath; dark Other ▶+n tiles carry no badge. Legend: Market Cap, ≤₹2.0Cr / ₹60.7B≥ saturates past bounds (backend domain). Stable grouped-canvas hash on = 9d60ec6149acb6ce."
+    },
+    {
+      "id": "grouped-marketcap-off",
+      "files": {
+        "1600": "heatmap-grouped-logos-off-1600.png"
+      },
+      "covers": "Same grouped Market Cap frame with Logos toggled OFF (market-map-logos unchecked): every badge from the on-frame is gone, labels and layout intact, Other tiles unchanged. Stable grouped-canvas hash off = 370bced1aad161ae (differs from on); toggling back on restored the exact on hash 9d60ec6149acb6ce. This file replaces the round-1 Day Change logos-off frame (pixel-identical there by the inherited gate, see grouped state)."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no mocks for market data — live India snapshot from the running API, CLOSED/STALE; market.filters config isolated in-page to the backend unsaved-defaults envelope, GET served locally and autosave PUTs acknowledged locally with no DB write; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots, servers untouched). Round-1 frames (flat, grouped Day Change) verified sha256-unchanged before/after the round-2 Market Cap pair capture. Capture URL after the Vis click is /screener/market?view=vis; the ?vis=sector alias spot-check (round 2) again landed on the flat heatmap at /screener?view=vis&vis=sector with Group=None, Day Change sizing, Logos on, no Sector treemap selector entry.",
+  "withheld_states": []
+}
