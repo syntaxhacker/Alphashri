@@ -67,10 +67,10 @@ describe("ChartIndicatorsMenu", () => {
     __resetChartIndicatorPrefsForTests();
   });
 
-  // Chart-supplied drawable presence: sma20 drawn, PDH/PDL LevelBook lines drawn.
-  const DRAWN_PDH_PDL = new Set<ChartIndicatorId>(["sma20", "pdh", "pdl"]);
+  // Chart-supplied drawable presence: sma20 drawn.
+  const DRAWN_SMA20 = new Set<ChartIndicatorId>(["sma20"]);
   const DRAWN_ALL = new Set<ChartIndicatorId>([
-    "sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones", "pdh", "pdl",
+    "sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones",
   ]);
 
   test("wide trigger shows the label and active count; compact hides only the word", () => {
@@ -79,13 +79,13 @@ describe("ChartIndicatorsMenu", () => {
         timeframe="5m"
         candleCount={300}
         indicators={indicators()}
-        presentIndicatorIds={DRAWN_PDH_PDL}
+        presentIndicatorIds={DRAWN_SMA20}
       />
     ));
     const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(trigger).toHaveTextContent("Indicators");
-    // Default: sma20=true, pdh=true, pdl=true = 3 active
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    // Default: sma20=true only = 1 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
     expect(trigger).toHaveStyle({ height: "28px" });
     wide.unmount();
 
@@ -95,16 +95,16 @@ describe("ChartIndicatorsMenu", () => {
         timeframe="5m"
         candleCount={300}
         indicators={indicators()}
-        presentIndicatorIds={DRAWN_PDH_PDL}
+        presentIndicatorIds={DRAWN_SMA20}
       />
     ));
     const compact = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(compact).not.toHaveTextContent("Indicators");
     // Compact pose shows only the count, so its visible text stays a single
     // token contained in the accessible name (axe WCAG 2.5.3).
-    expect(compact.textContent).toBe("3");
-    expect(compact).toHaveAttribute("aria-label", "Indicators 3 active");
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    expect(compact.textContent).toBe("1");
+    expect(compact).toHaveAttribute("aria-label", "Indicators 1 active");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
   });
 
   test("trigger accessible name contains the visible word and count without parentheticals", () => {
@@ -113,22 +113,22 @@ describe("ChartIndicatorsMenu", () => {
         timeframe="5m"
         candleCount={300}
         indicators={indicators()}
-        presentIndicatorIds={DRAWN_PDH_PDL}
+        presentIndicatorIds={DRAWN_SMA20}
       />
     ));
     const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
-    // Default: sma20=true, pdh=true, pdl=true = 3 active. The visible text is
-    // "Indicators 3"; axe strips parentheticals from accessible names, so
-    // "Indicators (3 active)" could never contain it.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    // Default: sma20=true only = 1 active. The visible text is
+    // "Indicators 1"; axe strips parentheticals from accessible names, so
+    // "Indicators (1 active)" could never contain it.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
     expect(trigger).toHaveTextContent("Indicators");
     // Visible text must be one spaced run: axe tokenises DOM textContent, so
-    // "Indicators3" is a single word absent from the accessible name.
-    expect(trigger.textContent).toBe("Indicators 3");
-    expect(trigger).toHaveAttribute("aria-label", "Indicators 3 active");
+    // "Indicators1" is a single word absent from the accessible name.
+    expect(trigger.textContent).toBe("Indicators 1");
+    expect(trigger).toHaveAttribute("aria-label", "Indicators 1 active");
   });
 
-  test("compact trigger exposes visible 1 / 8 / 0 active states", () => {
+  test("compact trigger exposes visible 1 / 6 / 0 active states", () => {
     render(() => (
       <ChartIndicatorsMenu
         compact
@@ -141,14 +141,14 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const count = () => screen.getByTestId("patterns-chart-indicators-count");
 
-    // Default: sma20=true, pdh=true, pdl=true = 3 active (VWAP disabled on 1D)
-    expect(count()).toHaveTextContent("3");
+    // Default: sma20=true only = 1 active (VWAP disabled on 1D)
+    expect(count()).toHaveTextContent("1");
 
     for (const id of ["sma50", "sma200", "vwap", "bb", "crosses", "srZones"] as const) {
       setChartIndicator(id, true);
     }
-    // VWAP is unavailable on 1D, so all-on tops out at eight drawable rows (9 total - VWAP).
-    expect(count()).toHaveTextContent("8");
+    // VWAP is unavailable on 1D, so all-on tops out at six drawable rows (7 total - VWAP).
+    expect(count()).toHaveTextContent("6");
 
     for (const id of [
       "sma20",
@@ -158,8 +158,6 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
-      "pdh",
-      "pdl",
     ] as const) {
       setChartIndicator(id, false);
     }
@@ -175,8 +173,6 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
-      "pdh",
-      "pdl",
     ] as const) {
       setChartIndicator(id, true);
     }
@@ -187,8 +183,6 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
-      "pdh",
-      "pdl",
     ]);
     render(() => (
       <ChartIndicatorsMenu
@@ -199,15 +193,15 @@ describe("ChartIndicatorsMenu", () => {
         presentIndicatorIds={present}
       />
     ));
-    // VWAP disabled on 1D, so 8 active
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
+    // VWAP disabled on 1D, so 6 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators 8 active",
+      "Indicators 6 active",
     );
   });
 
-  test("popover groups MAs, Studies, Signals, Zones and Levels with native checkbox rows", () => {
+  test("popover groups MAs, Studies, Signals and Zones with native checkbox rows", () => {
     render(() => (
       <ChartIndicatorsMenu
         timeframe="5m"
@@ -225,11 +219,13 @@ describe("ChartIndicatorsMenu", () => {
     expect(screen.getByTestId("chart-indicators-group-studies")).toHaveTextContent("Studies");
     expect(screen.getByTestId("chart-indicators-group-signals")).toHaveTextContent("Signals");
     expect(screen.getByTestId("chart-indicators-group-zones")).toHaveTextContent("Zones");
-    expect(screen.getByTestId("chart-indicators-group-levels")).toHaveTextContent("Levels");
+    expect(screen.queryByTestId("chart-indicators-group-levels")).toBeNull();
 
-    for (const id of ["sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones", "pdh", "pdl"]) {
+    for (const id of ["sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones"]) {
       expect(screen.getByTestId(`chart-indicator-${id}`)).toHaveAttribute("type", "checkbox");
     }
+    expect(screen.queryByTestId("chart-indicator-pdh")).toBeNull();
+    expect(screen.queryByTestId("chart-indicator-pdl")).toBeNull();
     expect(screen.getByText("BB 20,2")).toBeInTheDocument();
     expect(screen.getByText("Crosses 50/200")).toBeInTheDocument();
     expect(screen.getByText("Historical reaction zones, not forecasts")).toBeInTheDocument();
@@ -263,8 +259,6 @@ describe("ChartIndicatorsMenu", () => {
       "bb",
       "crosses",
       "srZones",
-      "pdh",
-      "pdl",
     ] as const) {
       setChartIndicator(id, true);
     }
@@ -282,26 +276,24 @@ describe("ChartIndicatorsMenu", () => {
     const vwap = () => screen.getByTestId("chart-indicator-vwap");
 
     expect(vwap()).toBeChecked();
-    // 9 total - all enabled on 1m
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("9");
+    // 7 total - all enabled on 1m
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("7");
 
     setTimeframe("1D");
     expect(vwap()).not.toBeChecked();
     expect(vwap()).toBeDisabled();
     expect(screen.getByTestId("chart-indicator-vwap-reason")).toHaveTextContent("Intraday only");
     expect(chartIndicatorPrefs().vwap).toBe(true);
-    // VWAP disabled on 1D, so 8 active
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
+    // VWAP disabled on 1D, so 6 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
 
     setTimeframe("1m");
     expect(vwap()).toBeChecked();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("9");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("7");
   });
 
   test("a lone stored VWAP preference shows no active count on a daily frame", () => {
     setChartIndicator("sma20", false);
-    setChartIndicator("pdh", false);
-    setChartIndicator("pdl", false);
     setChartIndicator("vwap", true);
     const [timeframe, setTimeframe] = createSignal<"1m" | "1D">("1m");
     render(() => (
@@ -315,7 +307,7 @@ describe("ChartIndicatorsMenu", () => {
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
 
     setTimeframe("1D");
-    // VWAP disabled on 1D, pdh/pdl are false
+    // VWAP disabled on 1D
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.getByTestId("chart-indicator-vwap")).not.toBeChecked();
@@ -334,8 +326,7 @@ describe("ChartIndicatorsMenu", () => {
         drawableZoneCount={0}
       />
     ));
-    // Only sma20 is in the present set: pdh/pdl need LevelBook drawable
-    // presence (candles alone never enable them), so 1 active.
+    // Only sma20 is in the present set, so 1 active.
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
@@ -364,7 +355,7 @@ describe("ChartIndicatorsMenu", () => {
         timeframe="5m"
         candleCount={300}
         indicators={indicators()}
-        presentIndicatorIds={new Set<ChartIndicatorId>(["sma20", "sma50", "pdh", "pdl"])}
+        presentIndicatorIds={new Set<ChartIndicatorId>(["sma20", "sma50"])}
       />
     ));
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
@@ -372,16 +363,16 @@ describe("ChartIndicatorsMenu", () => {
 
     fireEvent.click(screen.getByTestId("chart-indicator-sma50"));
     expect(chartIndicatorPrefs().sma50).toBe(true);
-    // Default 3 (sma20, pdh, pdl) + sma50 = 4
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("4");
+    // Default 1 (sma20) + sma50 = 2
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("2");
 
     fireEvent.click(screen.getByTestId("chart-indicators-reset"));
     expect(chartIndicatorPrefs()).toEqual(
-      expect.objectContaining({ sma20: true, sma50: false, sma200: false, vwap: false, pdh: true, pdl: true }),
+      expect.objectContaining({ sma20: true, sma50: false, sma200: false, vwap: false }),
     );
     expect(screen.queryByTestId("chart-indicators-reset")).toBeNull();
-    // Reset restores defaults: sma20, pdh, pdl = 3
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    // Reset restores defaults: sma20 = 1
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
   });
 
   test("disabled rows cannot be toggled", () => {
