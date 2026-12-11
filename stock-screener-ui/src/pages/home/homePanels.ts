@@ -174,8 +174,9 @@ export const PRESETS: HomePreset[] = [
     columns: [{ width: 1, rows: [1] }],
     cells: [{ panel: "market.heatmap", column: 0, row: 0 }],
   },
-  // Swing routine = patterns trigger scan + rotation regime + heatmap tape;
-  // a dedicated setup board panel arrives in a P1 follow-up.
+  // Swing routine = patterns trigger scan + rotation regime + setup board;
+  // market.heatmap remains on Main/Minimal/Monitor and in the picker. Columns
+  // stay 0.5/0.5: at 0.42 the patterns table's BO/DIR columns clipped mid-header.
   {
     id: "swing",
     label: "Swing",
@@ -183,7 +184,7 @@ export const PRESETS: HomePreset[] = [
     cells: [
       { panel: "patterns.results", column: 0, row: 0 },
       { panel: "sector.rotation", column: 1, row: 0 },
-      { panel: "market.heatmap", column: 1, row: 1 },
+      { panel: "screener.setupboard", column: 1, row: 1 },
     ],
   },
 ];
