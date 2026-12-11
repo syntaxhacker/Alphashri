@@ -1,12 +1,12 @@
 {
   "feature": "connections-usa",
   "route": "/screener/market",
-  "head": "a2e7a095fe97bb2a41fd9c8cc08d4d612c0b0f6a",
+  "head": "634e213fab75a07c2c9b02b762109f319f40bd7b",
   "viewports": [
     1600
   ],
   "sha256": {
-    "connections-usa-1600.png": "0a8d138916f57e2db96f09938fec8b6544a4d2f5035f62e58a366b0afdf85fb1"
+    "connections-usa-1600.png": "f45137535d09b93b69066ffcd264ebbfae1e519d82674c6ccb15a4238ebb1f4f"
   },
   "states": [
     {
@@ -14,9 +14,9 @@
       "files": {
         "1600": "connections-usa-1600.png"
       },
-      "covers": "Market → Vis Connections with USA universe: US index/sector overlap graph (S&P 500, Nasdaq-100, Dow Jones + TV sectors) rendered with count-weighted flows (shared members), no India gate"
+      "covers": "Market → Vis Connections with USA universe: US index/sector overlap graph (S&P 500, Nasdaq-100, Dow Jones + TV sectors) rendered with USD-billions market-cap weighted flows (shared_usd_b), no India gate"
     }
   ],
-  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks - live API universe=us connections payload; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched); recaptured after count-fallback weighting fix (US flows weighted by shared member count, mcap_cr null for US rows)",
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks - live API universe=us connections payload; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched); recaptured after count-fallback weighting fix (US flows weighted by shared member count, mcap_cr null for US rows); recaptured after USD mcap backend+frontend weighting",
   "withheld_states": []
 }
