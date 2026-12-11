@@ -8,15 +8,19 @@ import {
   buildConnectionsChord,
   buildConnectionsSankey,
   buildConnectionsSourceTree,
+  chordSelectionFromParams,
   ConnectionsView,
   formatMcapCr,
   intersectionMembers,
+  sankeyNodeGap,
+  sankeySideMargin,
 } from "./ConnectionsView";
 
 const captured = vi.hoisted(() => ({
   option: undefined as any,
   onEvents: undefined as any,
   testId: undefined as string | undefined,
+  style: undefined as any,
 }));
 
 vi.mock("@/components/common/EChart", async () => {
@@ -27,6 +31,7 @@ vi.mock("@/components/common/EChart", async () => {
         captured.option = props.option;
         captured.onEvents = props.onEvents;
         captured.testId = props["data-testid"];
+        captured.style = props.style;
       });
       return <div data-testid={props["data-testid"]} role="img" aria-label={props["data-testid"]} />;
     },
@@ -119,6 +124,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   captured.option = undefined;
   captured.onEvents = undefined;
+  captured.style = undefined;
 });
 
 afterEach(cleanup);
@@ -174,6 +180,8 @@ describe("ConnectionsView", () => {
     expect(labels).toContain("Energy");
     expect(labels).toContain("Finance");
     expect(labels).toContain("NIFTY 50");
+    expect(screen.getByTestId("connections-sankey-wrap")).toBeInTheDocument();
+    expect(captured.style).toMatchObject({ height: "100%", flex: "1 1 0%", "min-height": "380px" });
     expect(screen.getByTestId("connections-source-chip-NIFTY500")).toHaveTextContent("NIFTY 500");
     expect(screen.queryByTestId("connections-source-search")).not.toBeInTheDocument();
     expect(screen.queryByTestId("connections-source").querySelector("select")).toBeNull();
@@ -246,6 +254,7 @@ describe("ConnectionsView", () => {
     expect(formatter({ data: { source: "NIFTY500", target: "NIFTY50" } })).toBe(
       "NIFTY 500 ∩ NIFTY 50",
     );
+    expect(captured.style).toMatchObject({ height: "100%", flex: "1 1 0%", "min-height": "440px" });
     expect(screen.getByTestId("connections-kind-legend")).toHaveTextContent("Index (2)");
     expect(screen.getByTestId("connections-kind-legend")).toHaveTextContent("Sector (2)");
     expect(screen.getByTestId("connections-chord-top")).toBeInTheDocument();
@@ -352,6 +361,73 @@ describe("ConnectionsView builders", () => {
     expect(matrix[i]![j]).toBe(300);
     expect(matrix[j]![i]).toBe(300);
     expect(buildConnectionsChord(GRAPH, "all").nodes).toHaveLength(4);
+  });
+
+  test("chord Top-N scopes matrix and edges to included nodes", () => {
+    const { nodes, matrix, option } = buildConnectionsChord(GRAPH, 2);
+    expect(nodes.map((node) => node.id)).toEqual(["NIFTY500", "Finance"]);
+    expect(matrix).toEqual([
+      [0, 600],
+      [600, 0],
+    ]);
+    expect((option as any).series[0].edges).toEqual([{ source: "NIFTY500", target: "Finance", value: 600 }]);
+  });
+
+  test("chordSelectionFromParams resolves edge and node params", () => {
+    const { nodes } = buildConnectionsChord(GRAPH, 20);
+    expect(
+      chordSelectionFromParams(
+        { dataType: "edge", data: { source: "Energy", target: "NIFTY50", value: 100 } },
+        nodes,
+        GRAPH,
+      ),
+    ).toEqual({ title: "Energy ∩ NIFTY 50", symbols: ["AAA"] });
+    expect(
+      chordSelectionFromParams({ dataType: "node", name: "Finance", data: { name: "Finance" } }, nodes, GRAPH),
+    ).toEqual({ title: "Finance", symbols: ["DDD", "CCC"] });
+    expect(chordSelectionFromParams({ dataType: "node", name: "MISSING" }, nodes, GRAPH)).toBeNull();
+    expect(chordSelectionFromParams(null, nodes, GRAPH)).toBeNull();
+  });
+
+  test("sankeySideMargin grows with the longest label and sankeyNodeGap adapts to height and column size", () => {
+    expect(sankeySideMargin([])).toBe(160);
+    expect(sankeySideMargin(["Other groups"])).toBe(160);
+    expect(sankeySideMargin(["NIFTY 500"], 120)).toBe(120);
+    expect(sankeySideMargin(["x".repeat(30)])).toBe(234);
+    expect(sankeySideMargin(["x".repeat(50)])).toBe(300);
+    expect(sankeyNodeGap(348, 22)).toBe(9);
+    expect(sankeyNodeGap(748, 22)).toBe(16);
+    expect(sankeyNodeGap(348, 2)).toBe(16);
+    expect(sankeyNodeGap(100, 40)).toBe(6);
+    expect(sankeyNodeGap(Number.NaN, 10)).toBe(16);
+  });
+
+  test("sankey builder wires label margins and adaptive nodeGap into the option", () => {
+    const { option } = buildConnectionsSankey(GRAPH, "NIFTY500", 348);
+    const series = (option as any).series[0];
+    expect(series.left).toBe(120);
+    expect(series.right).toBe(160);
+    expect(series.nodeGap).toBe(16);
+    expect(series.animation).toBe(false);
+    expect(series.labelLayout).toEqual({ hideOverlap: true });
+
+    const withLongTheme: MarketConnectionsResponse = {
+      ...GRAPH,
+      nodes: [
+        ...GRAPH.nodes,
+        {
+          id: "theme:long",
+          label: "x".repeat(30),
+          kind: "theme",
+          members_count: 1,
+          in_snapshot_count: 1,
+          mcap_cr: 100,
+          empty: false,
+          members: [m("AAA", "Energy", 100)],
+        },
+      ],
+    };
+    expect((buildConnectionsSankey(withLongTheme, "NIFTY500", 348).option as any).series[0].right).toBe(234);
   });
 
   test("intersectionMembers returns the exact shared symbols, mcap-sorted", () => {
