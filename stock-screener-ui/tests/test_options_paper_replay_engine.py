@@ -21,6 +21,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 import config
 from options_paper import structures
 from options_paper.costs import COSTS_VERSION, option_entry_cost
@@ -2277,3 +2279,180 @@ def test_composite_replay_loads_each_snapshot_day_once(db, tmp_path, monkeypatch
          "o": 60.0, "h": 60.0, "l": 60.0, "c": 60.0},
     ]
     assert payload["legCandles"]["110-CE"][-1]["c"] == 40.0
+
+
+# ---------------------------------------------------------------------------
+# R2/R6/R7/R10 root-cause sweep: fill-gap bound, view-time rows,
+# minute-collapse last-print, honest per-day coverage, mark sources
+# ---------------------------------------------------------------------------
+def _snap_ns(ts, ltp, *, quotes_live=True, strike=100.0, side="CE", spot=100.0,
+             session_date=None):
+    return SimpleNamespace(
+        ts=ts, underlying="IRFC", expiry=EXPIRY, strike=strike, side=side,
+        ltp=ltp, spot=spot, quotes_live=quotes_live,
+        session_date=session_date or ts.date().isoformat(),
+    )
+
+
+def test_snapshot_series_minute_collapse_picks_last_print():
+    """R7: within a minute the LAST print (<= minute-end) wins, like files."""
+    rows = [
+        _snap_ns(T0 + timedelta(seconds=30), 8.0),
+        _snap_ns(T0 + timedelta(seconds=50), 9.0),
+        _snap_ns(T0 + timedelta(minutes=1, seconds=10), 10.0),
+    ]
+    provider = SnapshotChainProvider(session_factory=lambda: FakeSession(rows))
+    series = provider.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, T0 + timedelta(minutes=2))
+    assert [(t.strftime("%H:%M"), px) for t, px, _p in series] == [
+        ("09:15", 9.0), ("09:16", 10.0)]
+
+
+def test_snapshot_series_clamps_evening_view_time_rows_to_close():
+    """R6 follow-up: post-close view stamps clamp to 15:30, prints kept."""
+    evening = T0.replace(hour=18, minute=31)
+    rows = [
+        _snap_ns(T0, 8.0, quotes_live=True),
+        _snap_ns(T0 + timedelta(minutes=1), 9.0, quotes_live=False),
+        _snap_ns(evening, 99.0, quotes_live=False),
+        _snap_ns(evening + timedelta(minutes=1), 12.0, quotes_live=True),
+    ]
+    provider = SnapshotChainProvider(session_factory=lambda: FakeSession(rows))
+    series = provider.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, evening + timedelta(minutes=5))
+    # Daytime false row stays in place; the 18:31 view stamp (99.0) lands
+    # on the 15:30 close bar instead of leaving the grid (or stamping 18:31).
+    assert [(t.strftime("%H:%M"), px) for t, px, priced in series if priced] == [
+        ("09:15", 8.0), ("09:16", 9.0), ("15:30", 99.0), ("18:32", 12.0)]
+    candles = provider.premium_candles(
+        "IRFC", EXPIRY, 100.0, "CE", T0, evening + timedelta(minutes=5))
+    assert any(c["c"] == 99.0 for c in candles)
+    assert all(not c["t"].strftime("%H:%M").startswith("18:3")
+               or c["c"] == 12.0 for c in candles)
+
+
+def test_snapshot_series_clamps_post_close_capture_to_session_close():
+    """Live evidence: the 16:46 closing capture (344.0) is the 15:30 bar."""
+    stamp = T0.replace(hour=16, minute=46)
+    rows = [
+        _snap_ns(T0.replace(hour=15, minute=2), 351.4, quotes_live=True),
+        _snap_ns(stamp, 344.0, quotes_live=False),
+    ]
+    provider = SnapshotChainProvider(session_factory=lambda: FakeSession(rows))
+    series = provider.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", T0, stamp + timedelta(minutes=5))
+    assert [(t.strftime("%H:%M"), px) for t, px, priced in series if priced] == [
+        ("15:02", 351.4), ("15:30", 344.0)]
+
+
+def test_snapshot_series_clamps_preopen_prev_session_row():
+    """Pre-open view stamps carrying the previous session clamp to its close."""
+    yesterday = T0 - timedelta(days=1)
+    preopen = T0.replace(hour=8, minute=0)
+    rows = [
+        _snap_ns(preopen, 50.0, quotes_live=False,
+                 session_date=yesterday.date().isoformat()),
+        _snap_ns(T0, 8.0, quotes_live=True),
+    ]
+    provider = SnapshotChainProvider(session_factory=lambda: FakeSession(rows))
+    series = provider.premium_series(
+        "IRFC", EXPIRY, 100.0, "CE", yesterday.replace(hour=9, minute=15),
+        T0 + timedelta(minutes=5))
+    priced = [(t, px) for t, px, is_priced in series if is_priced]
+    assert [(t.strftime("%m-%d %H:%M"), px) for t, px in priced] == [
+        (yesterday.strftime("%m-%d") + " 15:30", 50.0), ("11-20 09:15", 8.0)]
+    stamps = [t for t, _px in priced]
+    assert stamps == sorted(stamps)  # no fake 08:00 bar, order preserved
+
+
+def test_fill_gap_too_far_marks_leg_unfilled_partial_replay():
+    """R2: a leg whose first fillable print is >1 session past signal is
+    explicitly unfilled; the filled leg still replays."""
+    fri = T0  # 2026-11-20 Friday
+    mon = fri + timedelta(days=3)
+    tue = fri + timedelta(days=4)
+    wed = fri + timedelta(days=5)
+    bars = [
+        (fri, 100.0, {(100.0, "CE"): (8.0, True), (110.0, "CE"): (3.0, True)}),
+        (fri + timedelta(minutes=1), 100.0,
+         {(100.0, "CE"): (8.5, True), (110.0, "CE"): (3.2, True)}),
+        (mon, 100.0, {(110.0, "CE"): (4.0, True)}),
+        (tue, 100.0, {(110.0, "CE"): (4.5, True)}),
+        (wed, 100.0, {(100.0, "CE"): (20.0, True), (110.0, "CE"): (5.0, True)}),
+    ]
+    legs = [leg(strike=100.0), leg(action="SELL", strike=110.0)]
+    r = build_replay(legs, fri + timedelta(minutes=1), wed + timedelta(minutes=1),
+                     FakeProvider(bars), lot_size=1, costs=False)
+    assert r.skipped is None
+    leg_a = next(item for item in r.legs if item["key"] == "100-CE")
+    assert leg_a["fillTime"] is None
+    assert leg_a["entryPremium"] == pytest.approx(0.0)
+    assert r.coverage["unfilledLegs"] == [
+        {"key": "100-CE", "reason": "fill_gap_too_far"}]
+    assert all(frame["active"]["100-CE"] is False for frame in r.frames)
+    assert r.frames[-1]["legs"]["100-CE"]["netPnl"] == pytest.approx(0.0)
+    # Only the filled SELL leg contributes: it fills Mon at 4.0, last 5.0.
+    assert r.frames[-1]["grossPnl"] == pytest.approx(-1.0)
+    assert r.frames[-1]["marks"]["110-CE"] == pytest.approx(5.0)
+
+    # No leg fills at all -> the preserved whole-replay skip.
+    only_a = build_replay(
+        [leg(strike=100.0)], fri + timedelta(minutes=1),
+        wed + timedelta(minutes=1), FakeProvider(bars), lot_size=1,
+        costs=False)
+    assert only_a.skipped == "no fill bar"
+
+
+def test_coverage_per_day_span_and_missing_minutes():
+    """R10: per-day expected/gaps count missing minutes inside the span."""
+    mon = T0 + timedelta(days=3)
+    bars = [
+        (T0, 100.0, {(100.0, "CE"): (8.0, True)}),
+        (T0 + timedelta(minutes=1), 100.0, {(100.0, "CE"): (9.0, True)}),
+        (T0 + timedelta(minutes=3), 100.0, {(100.0, "CE"): (11.0, True)}),
+        (mon, 100.0, {(100.0, "CE"): (12.0, True)}),
+        (mon + timedelta(minutes=1), 100.0, {(100.0, "CE"): (13.0, True)}),
+    ]
+    r = build_replay([leg()], T0, mon + timedelta(minutes=1),
+                     FakeProvider(bars), lot_size=1, costs=False)
+    assert r.skipped is None
+    assert r.coverage["spanDays"] == 2
+    assert r.coverage["perDay"]["2026-11-20"] == {
+        "frames": 3, "expected": 4, "gaps": 1}
+    assert r.coverage["perDay"]["2026-11-23"] == {
+        "frames": 2, "expected": 2, "gaps": 0}
+    assert r.coverage["frames"] == 5  # existing fields stay compatible
+
+    from options_paper.multi_day_replay import _coverage
+
+    sunday = datetime(2026, 11, 22, 9, 15, tzinfo=IST)
+    weekend = _coverage([sunday], [], "fake")
+    assert weekend["perDay"] == {
+        "2026-11-22": {"frames": 1, "expected": 0, "gaps": 0}}
+    assert weekend["spanDays"] == 1
+    assert weekend["unfilledLegs"] == []
+
+
+def test_frame_mark_source_from_composite_providers(tmp_path):
+    """Observed-at contract: per-leg markSource tracks the supplying tier."""
+    rows = [
+        snap_row(0, 100.0, "CE", 8.0, spot=100.0),
+        snap_row(1, 100.0, "CE", 9.0, spot=100.0),
+    ]
+    _write_chain_file(
+        tmp_path / "options_chain10s" / "IRFC" / "2026-11-20.jsonl",
+        spot=200.0, start=T0 + timedelta(minutes=2), count=2)
+    provider = CompositeChainProvider([
+        SnapshotChainProvider(session_factory=lambda: FakeSession(rows)),
+        FileChainProvider(root=tmp_path),
+    ])
+    r = build_replay([leg(strike=100.0)], T0, T0 + timedelta(minutes=3),
+                     provider, lot_size=1, costs=False)
+    assert r.skipped is None
+    first = r.frames[0]
+    assert first["markSource"]["100-CE"] == "snapshot"
+    assert first["markObservedAt"]["100-CE"] == T0.isoformat()
+    assert first["spotObservedAt"] is not None
+    last = r.frames[-1]
+    assert last["markSource"]["100-CE"] == "file"
+    assert last["markObservedAt"]["100-CE"] is not None

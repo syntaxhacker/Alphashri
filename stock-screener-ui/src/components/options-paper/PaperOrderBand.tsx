@@ -320,6 +320,14 @@ export function PaperOrderBand(props: PaperOrderBandProps) {
             data-testid="paper-order-slippage"
             aria-label="Slippage ticks"
           />
+          <Text
+            size="xs"
+            c="dimmed"
+            className="font-mono tabular-nums"
+            data-testid="paper-order-slippage-points"
+          >
+            {`₹${(Math.max(0, Math.floor(slippage())) * 0.05).toFixed(2)}`}
+          </Text>
         </Box>
         <Box className="flex min-w-0 flex-col gap-0.5" data-testid="paper-order-entry-field">
           <Text size="xs" c="dimmed" className="uppercase leading-none">ENTRY (IST)</Text>

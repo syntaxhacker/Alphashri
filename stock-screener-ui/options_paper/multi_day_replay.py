@@ -160,15 +160,31 @@ def _market_state(last: datetime) -> str:
     return "open"
 
 
-def _coverage(frame_times, gap_list, source) -> dict:
+def _is_session_day(day) -> bool:
+    """Weekday and not an exchange holiday (calendar via trading.utils
+    when it answers; the engine stays deterministic if it cannot)."""
+    if day.weekday() >= 5:
+        return False
+    try:
+        from trading.utils import is_trading_holiday
+
+        stamp = datetime(day.year, day.month, day.day, 12, 0, tzinfo=IST)
+        return not is_trading_holiday(stamp)
+    except Exception:
+        return True
+
+
+def _coverage(frame_times, gap_list, source, unfilled_legs=None) -> dict:
     """Coverage truth fields derived only from the emitted frame grid."""
     times = sorted(_as_ist(t) for t in frame_times or [])
     gaps = list(gap_list or [])
+    unfilled = list(unfilled_legs or [])
     if not times:
         return {
             "frames": 0, "first": None, "last": None, "gaps": len(gaps),
             "gapList": gaps[:50], "expectedFrames": None, "cadenceSec": None,
             "distinctDays": 0, "marketState": None, "source": source or "",
+            "spanDays": 0, "perDay": {}, "unfilledLegs": unfilled,
         }
     deltas = [(b - a).total_seconds() for a, b in zip(times, times[1:])]
     cadence_raw = float(median(deltas)) if deltas else None
@@ -185,6 +201,24 @@ def _coverage(frame_times, gap_list, source) -> dict:
             if hi >= lo:
                 total += int((hi - lo).total_seconds() // 60) + 1
         expected = total
+    # Honest per-day coverage: expected session minutes inside the span
+    # each present day actually covers; missing minutes are gaps even
+    # though no unpriced frame was emitted for them.
+    per_day: dict[str, dict] = {}
+    for day in distinct_days:
+        day_times = [t for t in times if t.date() == day]
+        day_expected = 0
+        if day_times and _is_session_day(day):
+            session_start = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+            session_end = datetime(day.year, day.month, day.day, 15, 30, tzinfo=IST)
+            lo, hi = max(day_times[0], session_start), min(day_times[-1], session_end)
+            if hi >= lo:
+                day_expected = int((hi - lo).total_seconds() // 60) + 1
+        per_day[day.isoformat()] = {
+            "frames": len(day_times),
+            "expected": day_expected,
+            "gaps": max(day_expected - len(day_times), 0),
+        }
     return {
         "frames": len(times),
         "first": times[0].isoformat(),
@@ -196,6 +230,9 @@ def _coverage(frame_times, gap_list, source) -> dict:
         "distinctDays": len(distinct_days),
         "marketState": _market_state(times[-1]),
         "source": source or "",
+        "spanDays": len(distinct_days),
+        "perDay": per_day,
+        "unfilledLegs": unfilled,
     }
 
 
@@ -314,7 +351,14 @@ def _infer_meta(legs, underlying, expiry):
 
 def _series_map(provider: ChainProvider, underlying: str, expiry: str,
                 legs, from_ts: datetime, to_ts: datetime):
+    """Per-leg minute-collapsed series plus per-timestamp winning sources.
+
+    Providers that record ``last_series_sources`` (the real snapshot/file/
+    upstox tiers and the composite merge) attribute each observation;
+    anything else leaves the source ``None`` rather than inventing one.
+    """
     out = []
+    sources = []
     for leg in legs:
         rows = provider.premium_series(underlying, expiry, float(leg.strike),
                                        str(leg.opt).upper(), from_ts, to_ts)
@@ -323,7 +367,13 @@ def _series_map(provider: ChainProvider, underlying: str, expiry: str,
             by_ts[_as_ist(ts).replace(second=0, microsecond=0)] = (
                 float(premium) if premium is not None else 0.0, bool(priced))
         out.append(by_ts)
-    return out
+        recorded = getattr(provider, "last_series_sources", None)
+        recorded = recorded if isinstance(recorded, dict) else {}
+        sources.append({
+            _as_ist(ts).replace(second=0, microsecond=0): str(src or "") or None
+            for ts, src in recorded.items()
+        })
+    return out, sources
 
 
 def _spot_at(provider: ChainProvider, underlying: str, expiry: str,
@@ -615,7 +665,8 @@ def build_replay(
             end = last_frame
 
     try:
-        series = _series_map(provider, und, exp, legs, earliest, end)
+        series, series_sources = _series_map(
+            provider, und, exp, legs, earliest, end)
     except (NotImplementedError, ConnectionError):
         return _shell(legs, und, exp, entry, "provider unavailable", source,
                       skipped_code="provider_unavailable")
@@ -629,19 +680,70 @@ def build_replay(
 
     grid = sorted({ts for s in series for ts in s})
 
+    def _booked_px(leg) -> float:
+        if not use_booked_entry_premiums:
+            return 0.0
+        try:
+            return float(getattr(leg, "entry_premium", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    # Fill-gap bound: a leg whose first priced print after its signal bar
+    # lands more than one distinct grid session-day later never fills in
+    # this replay — it is reported unfilled (fillTime null, excluded from
+    # gross/costs/payoff) instead of silently filling days later or
+    # refusing the whole structure. Booked legs are exempt: they filled
+    # at booking, whatever the tape does next.
+    distinct_days = sorted({t.date() for t in grid})
+    day_index = {day: idx for idx, day in enumerate(distinct_days)}
     signal_i: list[int] = []
     fill_i: list[int] = []
+    fill_ok: list[bool] = []
+    unfilled: list[tuple[int, str]] = []
     for i, entry_at in enumerate(leg_entries):
         si = next((idx for idx, t in enumerate(grid) if t >= entry_at), None)
         if si is None or si + 1 >= len(grid):
-            reason = ("no fill bar for leg " + _leg_key(legs[i])
-                      if leg_reasons else "no fill bar")
-            return _shell(legs, und, exp, entry, reason, source,
-                          skipped_code="no_fill_bar")
+            signal_i.append(si if si is not None else len(grid))
+            fill_i.append(len(grid))
+            fill_ok.append(False)
+            unfilled.append((i, "no_fill_bar"))
+            continue
+        if _booked_px(legs[i]) > 0:
+            signal_i.append(si)
+            fill_i.append(si + 1)
+            fill_ok.append(True)
+            continue
+        cand = next(
+            (j for j in range(si + 1, len(grid))
+             if (raw := series[i].get(grid[j])) is not None
+             and raw[1] and raw[0] > 0),
+            None)
+        if cand is not None and (
+                day_index[grid[cand].date()]
+                > day_index[grid[si].date()] + 1):
+            signal_i.append(si)
+            fill_i.append(len(grid))
+            fill_ok.append(False)
+            unfilled.append((i, "fill_gap_too_far"))
+            continue
+        if cand is None:
+            signal_i.append(si)
+            fill_i.append(len(grid))
+            fill_ok.append(False)
+            unfilled.append((i, "no_fill_bar"))
+            continue
         signal_i.append(si)
         fill_i.append(si + 1)
+        fill_ok.append(True)
+    if not any(fill_ok):
+        first_bad_i, first_bad_reason = unfilled[0]
+        reason = ("no fill bar for leg " + _leg_key(legs[first_bad_i])
+                  if leg_reasons and first_bad_reason == "no_fill_bar"
+                  else "no fill bar")
+        return _shell(legs, und, exp, entry, reason, source,
+                      skipped_code="no_fill_bar")
 
-    first = min(signal_i)
+    first = min(s for s in signal_i if s < len(grid))
     slip = max(float(slippage_ticks or 0.0), 0.0)
 
     # Each leg's premium comes from ITS OWN fill bar. A preset entry_premium is
@@ -651,12 +753,12 @@ def build_replay(
     # fill bar (possibly the next session) must not reprice it.
     entry_legs: list = []
     for i, leg in enumerate(legs):
-        booked_px = 0.0
-        if use_booked_entry_premiums:
-            try:
-                booked_px = float(getattr(leg, "entry_premium", 0.0) or 0.0)
-            except (TypeError, ValueError):
-                booked_px = 0.0
+        qty = int(leg.qty) if int(getattr(leg, "qty", 0) or 0) > 0 else (
+            int(getattr(leg, "lots", 1) or 1) * max(int(lot_size or 0), 1))
+        if not fill_ok[i]:
+            entry_legs.append(replace(leg, entry_premium=0.0, qty=qty))
+            continue
+        booked_px = _booked_px(leg)
         if booked_px > 0:
             fill_px = booked_px
         else:
@@ -668,11 +770,10 @@ def build_replay(
                               skipped_code="leg_unpriced_at_entry")
             sign = structures.leg_sign(leg.action)
             fill_px = max(raw[0] + sign * slip, 0.0)
-        qty = int(leg.qty) if int(getattr(leg, "qty", 0) or 0) > 0 else (
-            int(getattr(leg, "lots", 1) or 1) * max(int(lot_size or 0), 1))
         entry_legs.append(replace(leg, entry_premium=fill_px, qty=qty))
 
-    net_debit = structures.net_entry_cost(entry_legs)
+    filled_legs = [leg for leg, ok in zip(entry_legs, fill_ok) if ok]
+    net_debit = structures.net_entry_cost(filled_legs)
 
     # Per-leg OHLC candles bucketed in-memory from the already-fetched
     # premium series (``series[i]`` over the grid from this leg's fill) —
@@ -685,6 +786,8 @@ def build_replay(
     leg_candles: dict[str, list[dict]] = {}
     candles_for = getattr(provider, "premium_candles", None)
     for i, leg in enumerate(entry_legs):
+        if not fill_ok[i]:
+            continue
         fill_at = grid[fill_i[i]]
         interval_min = _candle_interval_min(fill_at, end)
         bars = []
@@ -710,8 +813,8 @@ def build_replay(
     # Entry-side cost per leg, computed from that leg's own fill premium —
     # never from a later mark. Booked when the leg fills, not at frame zero.
     leg_cost_details: list[dict] = []
-    for leg in entry_legs:
-        if costs:
+    for i, leg in enumerate(entry_legs):
+        if costs and fill_ok[i]:
             detail = option_entry_cost(
                 leg.entry_premium, leg.qty, is_short=(leg.action == "SELL"))
             leg_cost_details.append({
@@ -756,6 +859,7 @@ def build_replay(
     # before the frame that updated ``last``. ``None`` until such an
     # observation has been seen in this loop (never invented, never future).
     last_obs: list[Optional[datetime]] = [None] * len(entry_legs)
+    last_src: list[Optional[str]] = [None] * len(entry_legs)
     spot_cache: dict = {}
     spot_carry = [0.0]
     spot_carry_obs: list[Optional[datetime]] = [None]
@@ -766,17 +870,20 @@ def build_replay(
                                   spot_carry, spot_carry_obs)
         marks, active, leg_priced, prices = {}, {}, [], []
         mark_obs: dict[str, Optional[str]] = {}
+        mark_src: dict[str, Optional[str]] = {}
         for i, leg in enumerate(entry_legs):
             raw = series[i].get(t)
-            if raw is not None and raw[1] and raw[0] > 0:
+            if fill_ok[i] and raw is not None and raw[1] and raw[0] > 0:
                 last[i] = raw[0]
                 last_obs[i] = t
+                last_src[i] = series_sources[i].get(t)
                 leg_priced.append(True)
             else:
                 leg_priced.append(False)
             key = frame_keys[i]
             marks[key] = _r2(last[i])
             mark_obs[key] = last_obs[i].isoformat() if last_obs[i] else None
+            mark_src[key] = last_src[i] if fill_ok[i] else None
             active[key] = j >= fill_i[i]
             prices.append(last[i])
         active_flags = [j >= fi for fi in fill_i]
@@ -790,6 +897,7 @@ def build_replay(
             "prices": prices, "priced": priced,
             "spotObservedAt": spot_obs.isoformat() if spot_obs else None,
             "markObservedAt": mark_obs,
+            "markSource": mark_src,
         })
     if not priced_after_fill:
         return _shell(legs, und, exp, entry, "no marks after entry", source,
@@ -820,6 +928,7 @@ def build_replay(
             "priced": item["priced"],
             "spotObservedAt": item.get("spotObservedAt"),
             "markObservedAt": item.get("markObservedAt") or {},
+            "markSource": item.get("markSource") or {},
             "grossPnl": _r2(gross),
             "chargesBooked": _r2(charges_booked),
             "netPnl": net_r,
@@ -837,14 +946,15 @@ def build_replay(
         })
         path.append({"t": item["t"].isoformat(), "pnl": net_r})
 
-    # Payoff describes the final structure: every leg at its own fill premium,
-    # even though the P&L path above respects the staggered entries.
-    spots = structures.adaptive_spot_range(entry_legs)
-    payoff = structures.payoff_curve(entry_legs, spots) if spots else []
+    # Payoff describes the final (filled) structure: every filled leg at
+    # its own fill premium, even though the P&L path above respects the
+    # staggered entries. Unfilled legs are excluded.
+    spots = structures.adaptive_spot_range(filled_legs)
+    payoff = structures.payoff_curve(filled_legs, spots) if spots else []
     if spots:
         max_profit, max_loss = structures.max_profit_loss(
-            entry_legs, spots[0], spots[-1])
-        bes = structures.breakevens(entry_legs, spots[0], spots[-1])
+            filled_legs, spots[0], spots[-1])
+        bes = structures.breakevens(filled_legs, spots[0], spots[-1])
     else:
         max_profit = max_loss = 0.0
         bes = []
@@ -852,7 +962,8 @@ def build_replay(
     unrealized = frames[-1]["netPnl"] if frames else 0.0
     return ReplayResult(
         underlying=und, expiry=exp, entry_time=entry,
-        fill_time=grid[min(fill_i)], effective_end=end,
+        fill_time=grid[min(fill_i[i] for i, ok in enumerate(fill_ok) if ok)],
+        effective_end=end,
         legs=[{
             "key": frame_keys[i],
             "action": leg.action, "opt": leg.opt, "strike": _r2(leg.strike),
@@ -862,15 +973,18 @@ def build_replay(
             "entryCostBreakdown": leg_cost_details[i]["entryCostBreakdown"],
             "costsVersion": leg_cost_details[i]["costsVersion"],
             "entryTime": leg_entries[i].isoformat(),
-            "fillTime": grid[fill_i[i]].isoformat(),
+            "fillTime": grid[fill_i[i]].isoformat() if fill_ok[i] else None,
         } for i, leg in enumerate(entry_legs)],
         frames=frames, path=path,
         net_debit=_r2(net_debit), max_profit=_r2_or_none(max_profit),
         max_loss=_r2_or_none(max_loss), breakevens=bes,
         costs_total=_r2(costs_total),
         realized=0.0, unrealized=_r2(unrealized), total=_r2(unrealized),
-        coverage=_coverage([item["t"] for item in marks_by_frame],
-                             gap_list, coverage_source),
+        coverage=_coverage(
+            [item["t"] for item in marks_by_frame], gap_list, coverage_source,
+            unfilled_legs=[
+                {"key": frame_keys[i], "reason": reason}
+                for i, reason in unfilled]),
         payoff={"spots": spots, "expiry": payoff},
         leg_candles=leg_candles,
         skipped=None, skipped_code=None, source=source,

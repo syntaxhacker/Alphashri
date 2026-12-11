@@ -200,10 +200,12 @@ def _reset_analytics_rate_limiter():
 def _stub_chain_snapshot_writer(monkeypatch):
     """The live chain route now schedules a snapshot on every fresh poll.
 
-    ``record_chain_snapshot`` opens ``SessionLocal`` (the real SQLite file), so
-    API tests must never run it for real. Stub the imported name and clear the
-    process-local throttle between tests; tests that assert on the hook re-patch
-    it with their own recorder.
+    ``record_chain_snapshot`` and the held-underlying check
+    (``underlying_has_open_paper_position``) both open ``SessionLocal`` (the
+    real SQLite file), so API tests must never run them for real. Stub both
+    imported names in the ``api.options`` namespace (where ``_queue_snapshot``
+    looks them up) and clear the process-local throttle between tests; tests
+    that assert on the hook re-patch them with their own stubs.
     """
     try:
         from api import options as _options
@@ -212,6 +214,9 @@ def _stub_chain_snapshot_writer(monkeypatch):
         return
 
     monkeypatch.setattr(_options, "record_chain_snapshot", lambda payload: 0, raising=False)
+    monkeypatch.setattr(
+        _options, "underlying_has_open_paper_position", lambda underlying: False, raising=False
+    )
     if hasattr(_options, "_snapshot_last"):
         _options._snapshot_last.clear()
     yield

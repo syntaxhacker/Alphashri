@@ -240,6 +240,18 @@ describe("PaperOrderBand", () => {
     expect(warning).not.toHaveTextContent("defined-risk structure, loss capped");
   });
 
+  it("shows the slippage points equivalent beside SLIP TICKS and sends slippageTicks", async () => {
+    renderBand();
+    fireEvent.input(screen.getByTestId("paper-order-slippage-input"), { target: { value: "4" } });
+
+    // 4 ticks × ₹0.05/tick = ₹0.20 per unit.
+    expect(screen.getByTestId("paper-order-slippage-points")).toHaveTextContent("₹0.20");
+
+    fireEvent.click(screen.getByTestId("paper-order-place"));
+    await waitFor(() => expect(placeMock).toHaveBeenCalledTimes(1));
+    expect(placeMock.mock.calls[0][0]).toMatchObject({ slippageTicks: 4 });
+  });
+
   it("places a live order, upserts the position and toasts", async () => {
     renderBand();
     fireEvent.input(screen.getByTestId("paper-order-lots-input"), { target: { value: "3" } });
