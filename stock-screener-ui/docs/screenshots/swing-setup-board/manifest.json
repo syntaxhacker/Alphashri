@@ -1,0 +1,38 @@
+{
+  "feature": "swing-setup-board",
+  "route": "/home",
+  "head": "6f02842acf278ebaa2c2d9bdbfd39680799e2709",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "board-loaded-1600.png": "f0be4af7e3b4a464202a88c09578aaea4260a2edf98cbf4752d964fe298192d5",
+    "board-story-loaded-1600.png": "c97a290c9181e96a4fe015d4b3a2216469eea8d6950a8126a320030539ebe369",
+    "board-empty-1600.png": "8f7bae086b16e4b956a36017f50dce549f161824758af76ca1724d6b15f7f5c7"
+  },
+  "states": [
+    {
+      "id": "board-loaded",
+      "files": {
+        "1600": "board-loaded-1600.png"
+      },
+      "covers": "Real app Home Desk, INDIA market, Blank screen, night theme: SWING SETUP BOARD panel (screener.setupboard, 666x656 window, 664x626 panel) added via the home panel picker, settled on the All filter — filter chips All (873) / Near-high breakout (301) / Pullback to SMA20 (396) / RS leaders (279) on one line, top counter showing the active-filter count (873 setups on All), subtitle 'All NSE · Ranked by 1M percentile desc · ≥4 of 6 criteria pass · 3,614 rows scanned'. Top-60 cap rendered (footer 'Showing 60 of 873 · ranked by 1M percentile desc'); visible rows ORCHASP/SGLRES/WOMANCART/BI/GREAVESCOT/SHALPAINTS/EASTSILK/QUICKTOUCH/ASPIRE/EMUDHRA with 1M% and RS figures, passing-criterion chips only (Trend stack / RS 1M 100 / RelVol / RSI / ADX / Pos52 with figures) plus x/6 counts, and Off52H/ExtSMA20 figures right-aligned. No loading, skeleton, or error pane; at this resting (top) scroll position the QUICKHEAL row crosses the list scrollport bottom (normal mid-scroll partial row — the scroll-end state is probed separately, see source)."
+    },
+    {
+      "id": "board-story-loaded",
+      "files": {
+        "1600": "board-story-loaded-1600.png"
+      },
+      "covers": "Storybook static :6006 story app-window-swingsetupboard--loaded (App/Window/SwingSetupBoard, SwingSetupBoardView core · loaded), night theme, 880x420 DemoPanel: 2 setups from 10 scanned rows — LEAD (1M +9.0%, RS 100, 6/6 chips incl. Trend stack, Off52H -2.0%, ExtSMA20 +9.1%) and PULL (1M +8.0%, RS 89, 5/6 chips without Trend stack, Off52H -12.0%, ExtSMA20 -1.0%); filter chips All (2) / Near-high breakout (1) / Pullback to SMA20 (1) / RS leaders (1) match the rendered rows; 2 setups counter and subtitle 'All Equity · Ranked by 1M percentile desc · ≥4 of 6 criteria pass · 10 rows scanned'."
+    },
+    {
+      "id": "board-empty",
+      "files": {
+        "1600": "board-empty-1600.png"
+      },
+      "covers": "Storybook static :6006 story app-window-swingsetupboard--empty (App/Window/SwingSetupBoard, SwingSetupBoardView core · empty), night theme: honest empty state — all filter chips at (0), 0 setups counter, subtitle 'All Equity · Ranked by 1M percentile desc · ≥4 of 6 criteria pass · 8 rows scanned', centred copy 'No setups pass current criteria in this universe' with a Refresh snapshot button; no rows, loading, or error pane."
+    }
+  ],
+  "source": "Independent verifier capture (round 2), script /workspaces/codespaces-blank/.artifacts-pr658/capture-swing-setupboard.mjs (Playwright, createRequire anchored at the app package, real QA login qa@test.com through the UI form, no API mocks, night pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots, all waits web-first, CPU gate >=30% idle x3 consecutive before launch — final run attempt 3 at 67.3% idle). Real frame: :5173 Home, INDIA, Desk view, Blank screen; SWING SETUP BOARD added via home-panel-picker selectOption(screener.setupboard) (presence now judged by window title/id and any duplicate setupboard windows on the shared QA desk closed in-run — a round-1 race judged by the lazily-mounted panel body had double-added it there). Round-2 probes after the All shot (logged in capture-swing-setupboard.log): top counter shows the ACTIVE filter count — All 873 setups, RS leaders 279 setups (matches its chip count; round 1 incorrectly stayed at the 873 board total), Pullback 396 setups, restored All 873; rendered rows stay the 60 cap (RS top-60 symbols unchanged from All, footer Showing 60 of 279). Scroll-end probe: list scrolled to end (atEnd true, padding-bottom 8px), last row SAFARI fully visible in the list rect (bottom gap 8px). Row click ORCHASP -> symbol-dock and patterns-chart-dock visible with ORCHASP chart. Story frames: :6006 iframe.html?id=app-window-swingsetupboard--loaded / --empty resolved from index.json title App/Window/SwingSetupBoard; after the loaded shot, Pullback narrowed to [PULL], All restored 2 rows, LEAD row click wrote 'opened chart: LEAD' to the story readout; both story PNGs recomputed byte-identical to round 1. Servers untouched; no src edits.",
+  "withheld_states": []
+}
