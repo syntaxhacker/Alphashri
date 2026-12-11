@@ -1,7 +1,7 @@
 {
   "feature": "money-flow-redesign",
   "route": "/screener?view=vis&vis=flow",
-  "head": "c32c57dfd11cbf12b3a80d89bc4d99c02dcbbf45",
+  "head": "ded7631f1e406e6a980ed9e851e72d120256212f",
   "viewports": [
     1600,
     390
