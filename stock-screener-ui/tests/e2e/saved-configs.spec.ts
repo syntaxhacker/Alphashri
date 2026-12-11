@@ -167,7 +167,7 @@ test.describe("Saved screen state — market.filters", () => {
     await page.goto("/screener?tab=market&view=map");
 
     // URL owns the layout …
-    await expect(page.locator('[data-testid="market-sector-map-view"]')).toBeVisible();
+    await expect(page.locator('[data-testid="market-map-view"]')).toBeVisible();
     await expect(page.locator('[data-testid="market-grid"]')).toBeHidden();
     // … while the saved universe and sector still land.
     await expect(page.locator(SECTOR_CHIP_IT)).toBeVisible();

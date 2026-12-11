@@ -3155,10 +3155,11 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
       screen.getByTestId("market-main-column"),
     );
 
-    // Money flow (internally scrolling sections) follows the same contract.
+    // Money flow is chart-only (flex-1 ECharts host, no scrolling body), so
+    // it takes the canvas fill contract instead of sizing to content.
     await switchViz("Money flow");
-    expect(region()).toHaveClass("flex-none");
-    expect(region()).toHaveClass("max-h-full");
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
 
     await switchViz("Heatmap");
     expect(region()).toHaveClass("flex-1");
