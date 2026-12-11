@@ -47,6 +47,7 @@ __all__ = [
     "subscriber_count",
     "clear_subscribers",
     "publish",
+    "publish_frame",
     "event_stream",
     "router",
 ]
@@ -130,6 +131,25 @@ class Subscriber:
 _subscribers: set[Subscriber] = set()
 _subscribers_lock = threading.Lock()
 
+# Per-universe publish sequence. One counter orders *every* data
+# notification for the universe — version-only publishes (``publish``) and
+# data frames (``publish_frame``) alike — assigned under this lock at
+# publish time. Legacy ``snapshot`` frames do not carry the field (old hubs
+# parse version only), so a version-only publish consumes a sequence number
+# silently; clients must therefore treat ``sequence`` as strictly
+# increasing, never consecutive. In the production path every completion
+# goes through ``publish_frame``, so data-frame sequences are consecutive
+# unless an external ``publish`` call interleaves.
+_sequences: dict[str, int] = {}
+_sequence_lock = threading.Lock()
+
+
+def _next_sequence(universe: str) -> int:
+    with _sequence_lock:
+        value = _sequences.get(universe, 0) + 1
+        _sequences[universe] = value
+        return value
+
 
 def _norm_universe(universe: str) -> str:
     return str(universe or "").strip().lower()
@@ -172,22 +192,14 @@ def _offer(sub: Subscriber, item: dict) -> None:
         sub.resync_reason = "slow_consumer"
 
 
-def publish(universe: str, version: Any) -> int:
-    """Fan out one version notification; never raises, never blocks.
-
-    No-op when the gate is off or nobody subscribed to ``universe``.
-    Returns the number of deliveries scheduled.
-    """
-    if version is None or not sse_enabled():
-        return 0
-    wanted = _norm_universe(universe)
-    item = {"universe": wanted, "version": str(version), "as_of": str(version)}
+def _deliver(wanted: str, item: dict) -> int:
+    """Schedule ``item`` onto every subscriber queue for ``wanted``."""
     with _subscribers_lock:
         targets = [sub for sub in _subscribers if sub.universe == wanted]
     scheduled = 0
     for sub in targets:
         try:
-            sub.loop.call_soon_threadsafe(_offer, sub, dict(item))
+            sub.loop.call_soon_threadsafe(_offer, sub, item)
             scheduled += 1
         except RuntimeError:
             continue
@@ -195,6 +207,43 @@ def publish(universe: str, version: Any) -> int:
             logger.warning("snapshot SSE publish failed for one connection", exc_info=True)
             continue
     return scheduled
+
+
+def publish(universe: str, version: Any) -> int:
+    """Fan out one version notification; never raises, never blocks.
+
+    No-op when the gate is off or nobody subscribed to ``universe``.
+    Returns the number of deliveries scheduled. Consumes one per-universe
+    sequence number (see ``_sequences``) even though the legacy wire frame
+    does not expose it.
+    """
+    if version is None or not sse_enabled():
+        return 0
+    wanted = _norm_universe(universe)
+    item = {
+        "universe": wanted,
+        "version": str(version),
+        "as_of": str(version),
+        "sequence": _next_sequence(wanted),
+    }
+    return _deliver(wanted, item)
+
+
+def publish_frame(universe: str, event: str, data: Mapping[str, Any]) -> int:
+    """Fan out one data frame (``snapshot`` full / ``snapshot_delta``).
+
+    ``data`` is the frame payload (``version``/``as_of``/``total``/``rows``
+    or ``upserts``/``deletes``/``aggregates``/``facets``); the next
+    per-universe ``sequence`` is assigned here and merged in (any caller
+    supplied ``sequence`` is overwritten). Same no-op/never-raise contract
+    as ``publish``; when gated off no sequence is consumed.
+    """
+    if data is None or not sse_enabled():
+        return 0
+    wanted = _norm_universe(universe)
+    payload = dict(data)
+    payload["sequence"] = _next_sequence(wanted)
+    return _deliver(wanted, {"event": event, "payload": payload})
 
 
 async def event_stream(
@@ -238,11 +287,17 @@ async def event_stream(
             if sub.overflowed:
                 yield resync_frame(sub.resync_reason or "slow_consumer")
                 return
-            version = str(item["version"])
+            payload = item.get("payload")
+            has_payload = isinstance(payload, dict)
+            version = str(payload["version"] if has_payload else item["version"])
             if version == last_version:
                 continue
             last_version = version
-            yield snapshot_frame(item)
+            if has_payload:
+                yield format_sse_event(str(item.get("event") or "snapshot"), payload)
+            else:
+                # Legacy version-only publish: wire shape unchanged for old hubs.
+                yield snapshot_frame(item)
     finally:
         unsubscribe(sub)
 

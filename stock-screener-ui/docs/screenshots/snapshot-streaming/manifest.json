@@ -1,0 +1,31 @@
+{
+  "feature": "snapshot-streaming",
+  "route": "/screener?tab=market&view=vis&vis=range52",
+  "head": "d0deea4f3b290512baa1dc51fd9867a321029377",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "chord-connections-1600.png": "fda16b3b0b2835e17bd1ce75887b71270e98c619590b965be8d86c8f44d4efc0",
+    "market-range52-streaming-1600.png": "f9557b561ec6ef0c4f2856af043cf0f49307c7187642a6c811a9fe9f88d96af2"
+  },
+  "states": [
+    {
+      "id": "market-range52-streaming",
+      "files": {
+        "1600": "market-range52-streaming-1600.png"
+      },
+      "covers": "Market Range52 vis live at 14:04 IST on the streaming build: data flowing via SSE delta frames with the snapshot safety poll demoted (3 snapshot requests in 30s browser capture, no 5s polling).",
+      "mock": false
+    },
+    {
+      "id": "chord-connections",
+      "files": {
+        "1600": "chord-connections-1600.png"
+      },
+      "covers": "Connections Chord mode (Top 20): circular segments with ribbons by kind color (Index/Sector/Theme legend) — previously blank because ECharts 6 chord ignores the unsupported matrix option; fixed by sending edges.",
+      "mock": false
+    }
+  ],
+  "source": "live-app"
+}

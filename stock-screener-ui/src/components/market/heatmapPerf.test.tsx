@@ -143,6 +143,7 @@ vi.mock("./useMarketSnapshotSolid", async () => {
   panelCtl.getRows = rows;
   return {
     MARKET_LIVE_POLL_MS: 5000,
+    MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
       rows,
@@ -156,6 +157,8 @@ vi.mock("./useMarketSnapshotSolid", async () => {
       stale: () => false,
       ageSec: () => null,
       warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
     }),
     isLiveUniverse: () => true,
   };

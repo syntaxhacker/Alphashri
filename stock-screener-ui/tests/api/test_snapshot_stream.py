@@ -224,8 +224,17 @@ def test_registry_subscribe_publish_unsubscribe_filters_universe(monkeypatch):
             assert market_stream.publish("us", "v-us") == 1
             assert market_stream.publish("nifty50", "v-none") == 0
             item = await asyncio.wait_for(sub.queue.get(), timeout=2)
-            assert item == {"universe": "all_equity", "version": "v1", "as_of": "v1"}
+            # Legacy queue items now also carry the per-universe publish
+            # sequence (stream.publish); the wire frame still omits it.
+            assert item["universe"] == "all_equity"
+            assert item["version"] == "v1"
+            assert item["as_of"] == "v1"
+            assert isinstance(item["sequence"], int)
             assert (await asyncio.wait_for(other.queue.get(), timeout=2))["version"] == "v-us"
+            # Sequence is monotonic per universe across publishes.
+            assert market_stream.publish("all_equity", "v1b") == 1
+            next_item = await asyncio.wait_for(sub.queue.get(), timeout=2)
+            assert next_item["sequence"] > item["sequence"]
             market_stream.unsubscribe(sub)
             assert market_stream.subscriber_count() == 1
             assert market_stream.publish("all_equity", "v2") == 0
@@ -329,22 +338,58 @@ def _fake_compute(as_of):
     return _compute
 
 
+def _fake_compute_rows(rows, as_of):
+    def _compute(universe, limit):
+        return [dict(r) for r in rows], "streaming", as_of, time.time(), None
+
+    return _compute
+
+
 def test_singleflight_completion_publishes_to_subscriber(monkeypatch):
     monkeypatch.delenv("MARKET_SNAPSHOT_SSE_ENABLED", raising=False)
-    monkeypatch.setattr(snapshot_mod, "_compute_once", _fake_compute("v-singleflight"))
+    first_rows = [
+        {"symbol": "AAA", "close": 100.0},
+        {"symbol": "BBB", "close": 200.0},
+    ]
+    monkeypatch.setattr(
+        snapshot_mod, "_compute_once", _fake_compute_rows(first_rows, "v-singleflight")
+    )
 
     async def _scenario():
         sub = market_stream.subscribe("all_equity")
         try:
             # Sync completion on this loop thread; delivery lands via
             # call_soon_threadsafe on the subscriber's captured loop.
+            # First compute (no previous frame): a full `snapshot` frame
+            # envelope {event, payload} via publish_frame.
             snapshot_mod._run_singleflight(("all_equity", MAX_LIMIT), "all_equity", MAX_LIMIT)
             item = await asyncio.wait_for(sub.queue.get(), timeout=2)
-            assert item == {
-                "universe": "all_equity",
-                "version": "v-singleflight",
-                "as_of": "v-singleflight",
-            }
+            assert item["event"] == "snapshot"
+            payload = item["payload"]
+            assert payload["version"] == "v-singleflight"
+            assert payload["as_of"] == "v-singleflight"
+            assert payload["rows"] == first_rows
+            assert isinstance(payload["sequence"], int)
+
+            # Second compute against the cached frame: 1 of 2 rows changed
+            # (<=50% threshold) → snapshot_delta chained on the first version.
+            monkeypatch.setattr(
+                snapshot_mod,
+                "_compute_once",
+                _fake_compute_rows(
+                    [{"symbol": "AAA", "close": 101.0}, {"symbol": "BBB", "close": 200.0}],
+                    "v-second",
+                ),
+            )
+            snapshot_mod._run_singleflight(("all_equity", MAX_LIMIT), "all_equity", MAX_LIMIT)
+            delta_item = await asyncio.wait_for(sub.queue.get(), timeout=2)
+            assert delta_item["event"] == "snapshot_delta"
+            delta = delta_item["payload"]
+            assert delta["version"] == "v-second"
+            assert delta["base_version"] == "v-singleflight"
+            assert [r["symbol"] for r in delta["upserts"]] == ["AAA"]
+            assert delta["deletes"] == []
+            assert delta["sequence"] > payload["sequence"]
         finally:
             market_stream.unsubscribe(sub)
 
@@ -362,8 +407,13 @@ def test_background_refresh_completion_publishes_to_subscriber(monkeypatch):
                 ("all_equity", MAX_LIMIT), "all_equity", MAX_LIMIT
             )
             item = await asyncio.wait_for(sub.queue.get(), timeout=5)
-            assert item["version"] == "v-background"
-            assert item["as_of"] == "v-background"
+            # Data-frame envelope (publish_frame): event + payload; the
+            # version lives under payload, not at the item's top level.
+            assert item["event"] == "snapshot"
+            payload = item["payload"]
+            assert payload["version"] == "v-background"
+            assert payload["as_of"] == "v-background"
+            assert isinstance(payload["sequence"], int)
         finally:
             market_stream.unsubscribe(sub)
 

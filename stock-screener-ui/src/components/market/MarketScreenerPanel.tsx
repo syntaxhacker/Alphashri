@@ -92,6 +92,11 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import {
+  acquireMarketSnapshot,
+  marketSnapshotStreamState,
+  releaseMarketSnapshot,
+} from "../window/panels/marketSnapshotHub";
 import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import {
   MarketBreadthStrip,
@@ -1005,6 +1010,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     ),
   );
 
+  // One gate definition shared by the direct hooks below, their hub stream
+  // lifetime acquires, and their version-driven refreshes — they must not
+  // drift apart.
+  const primarySnapshotEnabled = () =>
+    viewMode() !== "value" && !sectionsActive() && configReady();
+  const overallSnapshotEnabled = () =>
+    VIS_DATA_SCOPE[visMode()] === "overall" && primarySnapshotEnabled();
+
   const {
     snapshot,
     rows,
@@ -1017,28 +1030,79 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     stale: cachedStale,
     ageSec,
     warming,
+    snapshotVersion: primarySnapshotVersion,
   } = useMarketSnapshotSolid(universe, {
     // Wait for `market.filters` so the first snapshot is the saved universe,
     // not defaults followed by a second fetch when hydration lands.
-    enabled: () => viewMode() !== "value" && !sectionsActive() && configReady(),
+    enabled: primarySnapshotEnabled,
     deferCacheUntilEnabled: true,
     wireFormat,
     // Reactive getter (mirrors `MarketSnapshotParams.filters`): the hook
     // tracks it like the universe, so any filter/search change refetches.
     filters: snapshotFilterParams,
+    // While the hub SSE for this universe is healthy the push drives
+    // freshness, so the poll is only a 60s safety net; absent/dead stream
+    // keeps the hook's 5s live cadence. The wrapper re-reads the current
+    // universe so a universe switch subscribes to that universe's stream.
+    safetyPollWhenHealthyMs: 60000,
+    streamHealthy: () => marketSnapshotStreamState?.(universe())?.healthy() ?? false,
   });
 
   // Themes joins curated members that can sit outside the selected universe, so
   // it alone reads the all-equity snapshot. Every other vis stays on the
   // selected universe — no second scan for sector treemap, heatmap or tables.
-  const { rows: overallRows } = useMarketSnapshotSolid(() => "all_equity", {
-    enabled: () =>
-      VIS_DATA_SCOPE[visMode()] === "overall" &&
-      viewMode() !== "value" &&
-      !sectionsActive() &&
-      configReady(),
+  const {
+    rows: overallRows,
+    snapshotVersion: overallSnapshotVersion,
+    isLoading: overallIsLoading,
+    refresh: overallRefresh,
+  } = useMarketSnapshotSolid(() => "all_equity", {
+    enabled: overallSnapshotEnabled,
     deferCacheUntilEnabled: true,
     wireFormat,
+    // Same safety-poll contract as the primary hook, for the all-equity
+    // stream the breadth pill's hub entry already keeps alive.
+    safetyPollWhenHealthyMs: 60000,
+    streamHealthy: () => marketSnapshotStreamState?.("all_equity")?.healthy() ?? false,
+  });
+
+  // The direct hooks above own the data (wire override + enabled gates), but
+  // the hub SSE only runs inside acquireMarketSnapshot entries — without an
+  // entry for a non-pill universe (e.g. nifty50) its streamState.healthy
+  // stays forever false and the safety poll never demotes. Acquire purely
+  // to own stream lifetime (entry data unused here; its own hook polls at
+  // the demoted cadence once healthy, sharing the ETag payload cache).
+  // onCleanup inside the effect releases on gate/universe change and on
+  // unmount; the hub refcounts, so a pill-held all_equity entry is shared.
+  createEffect(() => {
+    if (!primarySnapshotEnabled()) return;
+    const entry = acquireMarketSnapshot(universe(), { deferCacheUntilEnabled: true });
+    onCleanup(() => releaseMarketSnapshot(entry));
+  });
+  createEffect(() => {
+    if (!overallSnapshotEnabled()) return;
+    const entry = acquireMarketSnapshot("all_equity", { deferCacheUntilEnabled: true });
+    onCleanup(() => releaseMarketSnapshot(entry));
+  });
+
+  // Push bridging: the demoted 60s safety poll would otherwise lag hub
+  // delta frames by up to a minute. A hub stream version the direct hook
+  // has not applied yet triggers one conditional refresh; the fetch lands
+  // on that version, so the comparison then stops it (no loop). While a
+  // fetch is in flight the jump is ignored — tracking isLoading re-runs
+  // this effect when it settles, and the same comparison decides there.
+  // refresh() itself only nudges the hook's fetch effect, which re-checks
+  // `enabled`, but the gates are applied here too so a disabled hook's
+  // nonce is never churned.
+  createEffect(() => {
+    const version = marketSnapshotStreamState?.(universe())?.version() ?? null;
+    if (!version || !primarySnapshotEnabled() || isLoading()) return;
+    if (version !== primarySnapshotVersion()) refresh(false);
+  });
+  createEffect(() => {
+    const version = marketSnapshotStreamState?.("all_equity")?.version() ?? null;
+    if (!version || !overallSnapshotEnabled() || overallIsLoading()) return;
+    if (version !== overallSnapshotVersion()) overallRefresh(false);
   });
 
   // Filters belong to one universe's snapshot; carrying them across a universe

@@ -221,7 +221,7 @@ describe("ConnectionsView", () => {
     await waitFor(() => expect(screen.queryByTestId("connections-drill")).not.toBeInTheDocument());
   });
 
-  test("chord mode shows the matrix, kind legend and drill on segment and ribbon clicks", async () => {
+  test("chord mode shows the edges, kind legend and drill on segment and ribbon clicks", async () => {
     mockedFetch.mockResolvedValue(GRAPH);
     renderView();
 
@@ -230,7 +230,22 @@ describe("ConnectionsView", () => {
 
     await waitFor(() => expect(screen.getByTestId("connections-chord")).toBeInTheDocument());
     expect(sankeySeries().type).toBe("chord");
-    expect(sankeySeries().matrix).toHaveLength(4);
+    // ECharts 6 chord has no matrix support: B sends graph edges instead
+    // (upper triangle of the builder matrix, ranked node order). The
+    // builder still returns `matrix` for existing callers (asserted below).
+    expect(sankeySeries()).not.toHaveProperty("matrix");
+    const edges = sankeySeries().edges;
+    expect(edges.length).toBeGreaterThan(0);
+    expect(edges).toContainEqual({ source: "NIFTY500", target: "NIFTY50", value: 300 });
+    // Data items carry unique node ids (the graph keys ECharts links edges by).
+    const dataIds = sankeySeries().data.map((datum: any) => datum.id);
+    expect(dataIds).toEqual(["NIFTY500", "Finance", "NIFTY50", "Energy"]);
+    expect(new Set(dataIds).size).toBe(dataIds.length);
+    // Tooltip edge branch labels the intersection by node labels.
+    const formatter = (captured.option as any).tooltip.formatter as (p: unknown) => string;
+    expect(formatter({ data: { source: "NIFTY500", target: "NIFTY50" } })).toBe(
+      "NIFTY 500 ∩ NIFTY 50",
+    );
     expect(screen.getByTestId("connections-kind-legend")).toHaveTextContent("Index (2)");
     expect(screen.getByTestId("connections-kind-legend")).toHaveTextContent("Sector (2)");
     expect(screen.getByTestId("connections-chord-top")).toBeInTheDocument();
