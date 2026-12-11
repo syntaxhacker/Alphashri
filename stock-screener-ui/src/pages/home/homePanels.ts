@@ -174,6 +174,18 @@ export const PRESETS: HomePreset[] = [
     columns: [{ width: 1, rows: [1] }],
     cells: [{ panel: "market.heatmap", column: 0, row: 0 }],
   },
+  // Swing routine = patterns trigger scan + rotation regime + heatmap tape;
+  // a dedicated setup board panel arrives in a P1 follow-up.
+  {
+    id: "swing",
+    label: "Swing",
+    columns: [{ width: 0.5, rows: [1] }, { width: 0.5, rows: [0.5, 0.5] }],
+    cells: [
+      { panel: "patterns.results", column: 0, row: 0 },
+      { panel: "sector.rotation", column: 1, row: 0 },
+      { panel: "market.heatmap", column: 1, row: 1 },
+    ],
+  },
 ];
 
 /**
