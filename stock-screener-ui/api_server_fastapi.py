@@ -62,6 +62,7 @@ from api.news_routes import (
 from api.news.news_poller import _init_news_modules
 from api.bots_api.bot_operations import bot_auto_recovery_task
 from api.orderflow.auto_start import orderflow_auto_start_task
+from api.tv import TvCookiesUnavailable
 from trading import release_sync_watcher
 
 _news_available = False
@@ -1035,6 +1036,26 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
         }
     return JSONResponse(
         status_code=exc.status_code, content={"detail": detail}, headers=exc.headers
+    )
+
+
+@app.exception_handler(TvCookiesUnavailable)
+async def _tv_cookies_unavailable_handler(request: Request, exc: TvCookiesUnavailable):
+    """Cold routes that let a missing TradingView config propagate get a clean 503.
+
+    Same envelope as the catch-all below; exception text stays server-side only.
+    """
+    _server_logger.warning(
+        "tradingview cookies unavailable on %s %s: %s", request.method, request.url.path, exc
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": {
+                "code": "tradingview_cookies_unavailable",
+                "detail": "TradingView data source unavailable.",
+            }
+        },
     )
 
 
