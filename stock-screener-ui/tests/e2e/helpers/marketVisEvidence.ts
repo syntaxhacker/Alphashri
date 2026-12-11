@@ -69,6 +69,7 @@ export const VIS_MODES: VisModeSpec[] = [
   { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-note", expectCount: false },
   { mode: "corrmatrix", label: "Correlation", slug: "corrmatrix", rootTestId: "correlation-matrix-view", primaryTestId: "correlation-scroll", legendTestId: "correlation-legend", expectCount: false },
   { mode: "connections", label: "Connections", slug: "connections", rootTestId: "connections-view", primaryTestId: "connections-sankey", legendTestId: "connections-kind-legend", expectCount: false },
+  { mode: "swing", label: "Extension × Strength", slug: "swing-scatter", rootTestId: "swing-scatter-view", primaryTestId: "swing-scatter-canvas", legendTestId: "swing-scatter-legend", expectCount: false },
 ];
 
 export interface MockedState {
@@ -137,7 +138,7 @@ const SHARED_PANEL_STATES: MockedState[] = [
 
 /**
  * Every capture that is not reachable from the live backend. The manifest must
- * mark these `mock: true`; all eleven mode captures use real market/snapshot and
+ * mark these `mock: true`; all twelve mode captures use real market/snapshot and
  * real sector/groups data.
  */
 export const MOCKED_STATES: MockedState[] = [
