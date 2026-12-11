@@ -89,10 +89,10 @@ def _build_stock_data(
 
 def _passes_profile_filters(screener, stock_data, profile_filters):
     if screener in ('touched_52w_high', 'builtin:touched_52w_high'):
-        min_vol = _to_float(profile_filters.get('min_volume_m') if profile_filters else None, 0.1)
+        min_vol = _to_float(profile_filters.get('min_volume_m') if profile_filters else None, 0)
         if _to_float(stock_data.get('volume_m'), 0) < min_vol:
             return False
-        min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, 60)
+        min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, 0)
         if _to_float(stock_data.get('turnover_cr'), 0) < min_turnover:
             return False
 
@@ -101,6 +101,8 @@ def _passes_profile_filters(screener, stock_data, profile_filters):
         vol = _to_float(stock_data.get('volume_m'), 0)
         if min_vol > 0 and vol < min_vol:
             return False
+        # Default 0 via min_52w_turnover_cr() (PROFILE_META-aligned; the
+        # SCREENER_52W_MIN_TURNOVER_CR env override still applies).
         min_turnover = _to_float(profile_filters.get('min_turnover_cr') if profile_filters else None, min_52w_turnover_cr())
         turnover = _to_float(stock_data.get('turnover_cr'), 0)
         if min_turnover > 0 and turnover < min_turnover:
@@ -794,6 +796,12 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     if screener == '52w_high' or screener_raw in ('52w_high', 'builtin:52w_high'):
         from .screener_52w import fetch_52w_high_data
         data = fetch_52w_high_data(provider, mode, profile_filters)
+        _publish_screener_freshness(data)
+        return data
+
+    if screener == '52w_low' or screener_raw in ('52w_low', 'builtin:52w_low'):
+        from .screener_52w import fetch_52w_low_data
+        data = fetch_52w_low_data(provider, mode, profile_filters)
         _publish_screener_freshness(data)
         return data
 
