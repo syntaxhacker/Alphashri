@@ -624,6 +624,47 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
   });
 });
 
+describe("MarketScreenerPanel — updating overlay on refetch", () => {
+  test("shows the Updating overlay over stale rows while refetching", () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: true }));
+    r(() => <MarketScreenerPanel />);
+
+    const overlay = screen.getByTestId("market-updating-overlay");
+    expect(overlay).toHaveAttribute("role", "status");
+    expect(overlay).toHaveTextContent("Updating…");
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-skeleton")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-content-region")).toHaveAttribute("aria-busy", "true");
+  });
+
+  test("hides the overlay (and aria-busy) when not loading", () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: false }));
+    r(() => <MarketScreenerPanel />);
+
+    expect(screen.queryByTestId("market-updating-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-content-region").getAttribute("aria-busy")).toBeNull();
+  });
+
+  test("initial load still shows the skeleton, not the updating overlay", () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ rows: [], total: 0, snapshot: null, isLoading: true }),
+    );
+    r(() => <MarketScreenerPanel />);
+
+    expect(screen.getByTestId("market-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-updating-overlay")).not.toBeInTheDocument();
+  });
+
+  test("shows the overlay in Vis mode while refetching with rows", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: true }));
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-region");
+
+    expect(screen.getByTestId("market-updating-overlay")).toHaveAttribute("role", "status");
+    expect(screen.getByTestId("market-content-region")).toHaveAttribute("aria-busy", "true");
+  });
+});
+
 describe("MarketScreenerPanel — stale badge decays with time", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -3107,7 +3148,12 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(region()).toHaveClass("flex-none");
     expect(region()).toHaveClass("max-h-full");
     expect(region().className).not.toContain("flex-1");
-    expect(region().parentElement).toBe(screen.getByTestId("market-main-column"));
+    // The content-region wrapper (flex-1 under the main column) carries the
+    // height contract the vis region sizes against.
+    expect(region().parentElement).toBe(screen.getByTestId("market-content-region"));
+    expect(screen.getByTestId("market-content-region").parentElement).toBe(
+      screen.getByTestId("market-main-column"),
+    );
 
     // Money flow (internally scrolling sections) follows the same contract.
     await switchViz("Money flow");
