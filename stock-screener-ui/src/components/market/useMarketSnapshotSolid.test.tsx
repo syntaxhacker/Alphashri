@@ -177,7 +177,7 @@ describe("useMarketSnapshotSolid — live auto-refresh", () => {
     return result;
   }
 
-  test("live market: every 5s tick issues exactly one fetch", async () => {
+  test("live market: every 2s tick issues exactly one fetch", async () => {
     vi.useFakeTimers();
     const calls = api.fetchMarketSnapshot;
     mount();
@@ -189,7 +189,7 @@ describe("useMarketSnapshotSolid — live auto-refresh", () => {
 
     await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS);
     expect(calls).toHaveBeenCalledTimes(3);
-    expect(MARKET_LIVE_POLL_MS).toBe(5_000);
+    expect(MARKET_LIVE_POLL_MS).toBe(2_000);
     expect(clock.isMarketOpenNow).toHaveBeenCalled();
   });
 
@@ -266,7 +266,7 @@ describe("useMarketSnapshotSolid — live auto-refresh", () => {
     expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
 
     // The session reopens before the re-check fires. The re-check must not
-    // fetch; its re-arm adopts the 5s cadence instead.
+    // fetch; its re-arm adopts the 2s cadence instead.
     clock.isMarketOpenNow.mockReturnValue(true);
     await vi.advanceTimersByTimeAsync(1);
     expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
@@ -586,7 +586,7 @@ describe("useMarketSnapshotSolid — stream health, safety poll, external frames
     await flush();
     expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
 
-    // The old 5s cadence must not fire while the stream is healthy.
+    // The 2s live cadence must not fire while the stream is healthy.
     await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS * 4);
     expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
 
@@ -594,7 +594,7 @@ describe("useMarketSnapshotSolid — stream health, safety poll, external frames
     expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2);
   });
 
-  test("safety poll: dead stream keeps the 5s live cadence", async () => {
+  test("safety poll: dead stream keeps the 2s live cadence", async () => {
     vi.useFakeTimers();
     const [healthy] = createSignal(false);
     mountWithOptions({ safetyPollWhenHealthyMs: 60_000, streamHealthy: healthy });
