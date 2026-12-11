@@ -1,0 +1,30 @@
+{
+  "feature": "swing-scatter",
+  "route": "/screener/market?view=vis",
+  "head": "4a3f1094f735591e110fda718bf115950411dd3c",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "swing-scatter-1600.png": "f0e7cae2c28207d7de23255de08d10a55f0a0c55f9cb0f2ce434f2b6f1ce5823",
+    "swing-scatter-empty-1600.png": "54f1c245cbe5c54ac4ea6e137662f11713d51dc5d5141151ed5c9a62baa349d7"
+  },
+  "states": [
+    {
+      "id": "loaded",
+      "files": {
+        "1600": "swing-scatter-1600.png"
+      },
+      "covers": "Market > Vis > Extension × Strength (VIS_OPTIONS swing), India all_equity (All NSE): swing-scatter-view/canvas present, canvas host 1376x754 filling 754/842 = 89.5% of both swing-scatter-view and market-vis-region (no short-chart blank tail; dataZoom slider + legend below the plot). Count chip \"3580 / 3614\" (eligible / total), footer \"excluded 34 · missing close/SMA20/1M return\" and axis note \"x: extension vs SMA20 % (clamped ±15%) · y: 1M percentile · labels: extremes, ≤3 per corner\". Legend present: above SMA50 (green #26A269, 1516 pts), below SMA50 (red #D9485F, 2001 pts), SMA50 n/a (grey #9AA4B2, 63 pts). Quadrant captions legible at mid-edge quarter bands (top/bottom 25%, inset; rects y=329.5 top / y=714.5 bottom, not corners, occluding no labels). x=0 guide present (live option markLine xAxis 0, label \"at SMA20\", visible top-centre). Axes: x −15%..+15% ticks legible, y 1M return percentile 0..100. ROUND-3 A+ AT THRESHOLD (independent re-grade): selection caps each corner (wall x>=+12/<=-12 × rail y>=95/<=5) at 3 labels — top-right SGLRES/ORCHASP/PHANTOMFX, bottom-left PSRAJ/KAPSTON/FWSTC — with slots refilled from GOLDSTAR, ASCOM, FLEXITUFF, NAGAFERT, LASA, DRSCARGO (12 total); clamped wall points carry display jitter (true extension/percentile preserved in tooltip/labels). 8/12 labelled extremes legible in frame: PHANTOMFX, GOLDSTAR, NAGAFERT, FLEXITUFF, DRSCARGO, ASCOM, LASA, FWSTC. Illegible: SGLRES and ORCHASP stacked exactly behind PHANTOMFX at display [15,100], PSRAJ hidden behind the FWSTC/KAPSTON chips at y=0, KAPSTON truncated to \"KAPS\" by the FWSTC chip — the labelLayout dy callback (±20px steps) is not visually effective on coincident chips, so corner piles are capped but not separated. Tooltip probe (live convertToPixel on jittered LASA [-14.2, 9.94], page 304,781) returned the matching LASA tooltip with true values (Ext -30.62% vs SMA20 · 1M -14.86% (pct 8.9) / RSI 13.0 · Rel vol 1.0× · pos52 1.5), unlike round 2 (PSRAJ hover returned AGASTYAEN)."
+    },
+    {
+      "id": "empty",
+      "files": {
+        "1600": "swing-scatter-empty-1600.png"
+      },
+      "covers": "Same swing mode, empty state reached purely through the panel filter rail UI (rail open in frame): Price min typed 999999 clamped by the rail domain to 10000 (28/29 rows, not empty), then Day change min 20 → 0 rows. swing-scatter-empty message \"No SMA20 / 1M return data in the current filter.\" centred in a 1144x770 fill region (770/842 = 91% of the vis region), count chip \"0 / 0\", result count \"0 / 3,614\", canvas and quadrant captions absent, legend/footer retained without the SMA50 n/a swatch (no points), \"excluded 0\". Top bar filter chips context (LTP ≥10000 +1 more) visible."
+    }
+  ],
+  "source": "Independent visual re-grade (round 3), real-app http://localhost:5173 (vite HMR over the running API), own headless Playwright page with a real QA login through the UI login form (qa@test.com); no mocks for market data — live India snapshot (CLOSED/stale, 3,614 rows); market.filters config isolated in-page to the unsaved-defaults envelope (GET served locally, autosave PUTs acknowledged locally with no DB write for that scope, later GETs echo the last PUT so the savedConfig visibilitychange re-hydrate cannot flip viewMode back to table mid-capture; final counts GET 1 / PUT 3); night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots; CPU gate >=30% idle x3 consecutive before Chromium (round-3 run passed at attempt 3, 89.0% idle via /proc/stat samples; every wait web-first, no fixed page sleeps); script DOM/ECharts-probes the loaded frame before shooting (view/host/canvas rects, count, legend, quadrant texts/rects, axis note including 'labels: extremes, ≤3 per corner', painted-pixel sample 259376/259376, live option series swing-scatter-points with 3580 points, 12 labelled points) and hovers the most-interior labelled datum via live ECharts convertToPixel (seriesIndex:0) — round-3 candidate LASA returned the matching LASA tooltip. A verify-before-shot guard re-checks swing-scatter-canvas/empty visibility before every screenshot buffer (round-3 main shot succeeded on shotAttempt 1, stable pair at attempt 2); the script also recaptured the empty frame but round-1 empty bytes were restored so the empty sha below is verified unchanged. Capture script: /workspaces/codespaces-blank/.artifacts-pr658/capture-swing-scatter.mjs",
+  "withheld_states": []
+}
