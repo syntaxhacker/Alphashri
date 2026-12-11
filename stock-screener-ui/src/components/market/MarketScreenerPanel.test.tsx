@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, cleanup, within, waitFor } from "@solidjs/testing-library";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { createMemo, createSignal, type Accessor, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 import { MarketScreenerPanel, marketSortToSortEntry, sortEntryToMarketSort } from "./MarketScreenerPanel";
 import { valueScan } from "../../api/valueScan";
@@ -17,6 +17,7 @@ import {
   marketMetricOptions,
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
+import type { DockPanelContext } from "../dock/types";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
 import { SymbolDockContext, type SymbolDockApi } from "../common/symbolDockContext";
 
@@ -827,9 +828,9 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => {
   function HeatmapWindow() {
     const spec = getPanelSpec("market.heatmap")!;
-    const ctx = () => ({ market: "india" }) as never;
-    const data = createMemo(() => spec.data?.(ctx()));
-    return <>{spec.mount(ctx(), { data, commands: spec.commands ?? {} })}</>;
+    const ctx: Accessor<DockPanelContext> = () => ({ market: "india" });
+    const data = createMemo(() => spec.data?.(ctx));
+    return <>{spec.mount(ctx, { data, commands: spec.commands ?? {} })}</>;
   }
 
   const optionsOf = (select: HTMLSelectElement) =>
