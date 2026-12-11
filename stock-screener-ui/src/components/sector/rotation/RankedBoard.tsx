@@ -1,28 +1,39 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, type JSX } from "solid-js";
 import { Text } from "@/ui";
 import { alpha, NEGATIVE, POSITIVE, PRIMARY } from "@/ui/palette";
 import type { RotationPeriod, RotationRow } from "@/types/rotation";
-import {
-  ROTATION_QUADRANT_LABELS,
-  ROTATION_STATUS_COLORS_BOARD,
-  ROTATION_STATUS_LABELS,
-} from "../rotationStatus";
+import { ROTATION_QUADRANT_LABELS } from "../rotationStatus";
 import {
   finiteReturn,
   formatReturn,
+  groupRowsByQuadrant,
   quadrantChipColors,
   returnTone,
   signedBarScale,
   sortRowsForBoard,
+  trailHeadingOf,
+  trailTravelOf,
   type BoardSort,
   type BoardSortDirection,
   type BoardSortKey,
   type ReturnTone,
 } from "./returnVisuals";
-import { useVerticalScrollCue } from "./useVerticalScrollCue";
 
+// Checkbox | Group | Δ | Return+bar | RS | Mom | [Heading | Travel] | State
+// Round-4 rebalance: RS/Mom minimums widened (40/52px) so label+glyph fit at
+// their maxes too, funded by trimming Return max 120→104 and State max
+// 84→78 and the Δ/checkbox/State minimums. Minimums sum to 440px; + 6×2px
+// gaps + 2×4px padding = 460px exactly. Finite-track growth capacity above
+// the minimums is 46px, so Group holds its 150px floor until the panel
+// exceeds ~506px, then the 1fr Group track absorbs all remaining slack
+// (round-3 truncation defect). The trail variant adds Heading/Travel
+// minimums (66px + 2 gaps) and only renders when trail data is present,
+// which production does not send.
 const BOARD_GRID =
-  "grid-cols-[minmax(52px,1fr)_minmax(30px,34px)_minmax(104px,112px)_minmax(62px,70px)_minmax(62px,70px)_minmax(112px,132px)]";
+  "grid-cols-[minmax(16px,20px)_minmax(150px,1fr)_minmax(28px,34px)_minmax(92px,104px)_minmax(40px,44px)_minmax(52px,56px)_minmax(62px,78px)]";
+const BOARD_GRID_TRAIL =
+  "grid-cols-[minmax(16px,20px)_minmax(150px,1fr)_minmax(28px,34px)_minmax(92px,104px)_minmax(40px,44px)_minmax(52px,56px)_minmax(26px,32px)_minmax(40px,48px)_minmax(62px,78px)]";
+/** Column-header height is the literal h-[26px] below; group headers stick beneath it. */
 
 function deltaTone(delta: number): ReturnTone {
   if (!Number.isFinite(delta) || delta === 0) return "dimmed";
@@ -76,35 +87,19 @@ function SignedBar(props: { value: number; maxAbs: number; testId: string }) {
   );
 }
 
-function PercentileCell(props: { value: number; testId: string }) {
-  const finite = () => Number.isFinite(props.value);
-  const pct = () => (finite() ? Math.min(100, Math.max(0, props.value)) : null);
+function TravelBar(props: { pct: number; testId: string }) {
+  const width = Math.max(0, Math.min(100, props.pct));
   return (
-    <span class="flex min-w-0 items-center justify-end gap-1">
+    <span
+      data-testid={props.testId}
+      data-pct={`${Math.round(width * 10) / 10}`}
+      aria-hidden="true"
+      class="relative block h-[6px] w-[40px] shrink-0 overflow-hidden rounded-[2px] bg-fin-surface-alt"
+    >
       <span
-        data-testid={`${props.testId}-value`}
-        class="font-mono text-ui-micro tabular-nums text-fin-text"
-      >
-        {formatPercentile(props.value)}
-      </span>
-      <span
-        data-testid={`${props.testId}-track`}
-        data-pct={pct() === null ? "" : `${pct()}`}
-        aria-hidden="true"
-        class="relative block h-[6px] w-[40px] shrink-0 rounded-[2px] bg-fin-surface-alt"
-      >
-        <span
-          data-testid={`${props.testId}-tick`}
-          class="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-fin-text-muted"
-        />
-        <Show when={pct() !== null}>
-          <span
-            data-testid={`${props.testId}-marker`}
-            class="absolute top-1/2 size-[6px] -translate-x-1/2 -translate-y-1/2 rounded-full"
-            style={{ left: `${pct()}%`, "background-color": PRIMARY }}
-          />
-        </Show>
-      </span>
+        class="absolute inset-y-0 left-0 rounded-[1px]"
+        style={{ width: `${width}%`, "background-color": PRIMARY }}
+      />
     </span>
   );
 }
@@ -119,25 +114,6 @@ function QuadrantChip(props: { row: RotationRow }) {
       style={{ "background-color": chip().fill, color: chip().ink }}
     >
       {ROTATION_QUADRANT_LABELS[props.row.quadrant]}
-    </span>
-  );
-}
-
-function StatusChip(props: { row: RotationRow }) {
-  const color = () => ROTATION_STATUS_COLORS_BOARD[props.row.status];
-  return (
-    <span
-      data-testid={`rotation-board-status-${props.row.id}`}
-      data-status={props.row.status}
-      class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-[5px] py-px text-ui-micro font-bold tracking-[0.3px]"
-      style={{ "border-color": color(), color: color() }}
-    >
-      <span
-        class="size-[5px] shrink-0 rounded-full"
-        style={{ "background-color": color() }}
-        aria-hidden="true"
-      />
-      {ROTATION_STATUS_LABELS[props.row.status].short}
     </span>
   );
 }
@@ -181,23 +157,58 @@ export interface RankedBoardProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   period: RotationPeriod;
+  /** Groups hidden from the RRG (absent/empty = all shown). Optional for standalone use. */
+  hiddenIds?: ReadonlySet<string> | readonly string[];
+  onToggleVisible?: (id: string) => void;
 }
 
 /**
- * Ranked board: six single-line columns (Group, Δ rank, period return,
- * RS/Mom percentiles, State). The header row sorts; rows stay plain buttons.
+ * Ranked board (Direction A): quadrant-grouped by default
+ * (Leading→Improving→Weakening→Lagging, Euclidean distance from centre
+ * sqrt((rs_pct−50)² + (mom_pct−50)²) desc within a group, non-finite last),
+ * flattened while a column sort is active. One State chip (quadrant
+ * only); RS/Mom are plain numbers; the leading checkbox hides a group from
+ * the RRG. Heading/Travel columns appear only when a row carries a trail.
  */
 export function RankedBoard(props: RankedBoardProps) {
-  const [sort, setSort] = createSignal<BoardSort | null>({
-    key: "return",
-    direction: "desc",
-  });
-  const sortedRows = createMemo(() => sortRowsForBoard(props.rows, props.period, sort()));
+  // null sort = grouped default; any header click flattens into that column's order.
+  const [sort, setSort] = createSignal<BoardSort | null>(null);
+  const [localHiddenIds, setLocalHiddenIds] = createSignal<ReadonlySet<string>>(new Set());
+
+  const hiddenSet = createMemo(() => new Set(props.hiddenIds ?? localHiddenIds()));
+  const isHidden = (id: string) => hiddenSet().has(id);
+  const toggleVisible = (id: string) => {
+    if (!props.onToggleVisible) {
+      setLocalHiddenIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    }
+    props.onToggleVisible?.(id);
+  };
+
+  const hasTrailCols = createMemo(() =>
+    props.rows.some((row) => Array.isArray(row.trail) && row.trail.length >= 2),
+  );
+  const gridClass = () => (hasTrailCols() ? BOARD_GRID_TRAIL : BOARD_GRID);
+
+  const groups = createMemo(() => groupRowsByQuadrant(props.rows));
+  const sortedRows = createMemo(() =>
+    sort() ? sortRowsForBoard(props.rows, props.period, sort()) : null,
+  );
+  const flatRows = createMemo(() =>
+    sortedRows() ?? groups().flatMap((group) => group.rows),
+  );
   const maxAbs = createMemo(() =>
     Math.max(
       0,
-      ...sortedRows().map((row) => Math.abs(finiteReturn(row.returns[props.period]) ?? 0)),
+      ...flatRows().map((row) => Math.abs(finiteReturn(row.returns[props.period]) ?? 0)),
     ),
+  );
+  const maxTravel = createMemo(() =>
+    Math.max(0, ...props.rows.map((row) => trailTravelOf(row))),
   );
 
   let previousPeriod = props.period;
@@ -205,11 +216,10 @@ export function RankedBoard(props: RankedBoardProps) {
     const period = props.period;
     if (period !== previousPeriod) {
       previousPeriod = period;
-      setSort({ key: "return", direction: "desc" });
+      setSort(null);
     }
   });
 
-  const cue = useVerticalScrollCue();
   let scrollerEl: HTMLElement | undefined;
   let lastBoardClickedId: string | null = null;
 
@@ -219,7 +229,6 @@ export function RankedBoard(props: RankedBoardProps) {
   };
   const onRowKeyDown = (event: KeyboardEvent, id: string) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    // Cancel the native button activation so the selection fires exactly once.
     event.preventDefault();
     select(id);
   };
@@ -261,7 +270,129 @@ export function RankedBoard(props: RankedBoardProps) {
   };
 
   const rowAriaLabel = (row: RotationRow) =>
-    `${row.name}, ${ROTATION_QUADRANT_LABELS[row.quadrant]} quadrant, ${ROTATION_STATUS_LABELS[row.status].long} status, ${props.period} return ${formatReturn(row.returns[props.period], 1)}, RS percentile ${formatPercentile(row.rs_pct)}, momentum percentile ${formatPercentile(row.mom_pct)}, rank change ${formatRankDeltaAria(row.rank_delta)}, ${row.covered} of ${row.members} members covered, breadth ${formatBreadthAria(row.breadth)}`;
+    `${row.name}, ${ROTATION_QUADRANT_LABELS[row.quadrant]} quadrant, ${props.period} return ${formatReturn(row.returns[props.period], 1)}, RS percentile ${formatPercentile(row.rs_pct)}, momentum percentile ${formatPercentile(row.mom_pct)}, rank change ${formatRankDeltaAria(row.rank_delta)}, ${row.covered} of ${row.members} members covered, breadth ${formatBreadthAria(row.breadth)}`;
+
+  const renderRow = (row: RotationRow): JSX.Element => {
+    const selected = () => row.id === props.selectedId;
+    const value = () => row.returns[props.period];
+    const heading = () => trailHeadingOf(row);
+    const travel = () => trailTravelOf(row);
+    return (
+      <button
+        type="button"
+        data-testid={`rotation-row-${row.id}`}
+        data-active={selected() ? "true" : undefined}
+        aria-pressed={selected()}
+        aria-label={rowAriaLabel(row)}
+        onClick={() => select(row.id)}
+        onKeyDown={(event) => onRowKeyDown(event, row.id)}
+        class={`grid w-full min-w-0 cursor-pointer ${gridClass()} min-h-[28px] items-center gap-x-[2px] border-0 border-b border-fin-border/50 bg-transparent px-[4px] py-[1px] text-left transition-colors last:border-b-0 hover:bg-fin-surface-alt focus-visible:bg-fin-surface-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-fin-primary focus-visible:outline-offset-[-2px]`}
+        style={
+          selected()
+            ? {
+                "background-color": alpha(PRIMARY, 0.1),
+                "box-shadow": `inset 2px 0 0 ${PRIMARY}`,
+              }
+            : undefined
+        }
+      >
+        <span class="flex min-w-0 items-center justify-center">
+          <input
+            type="checkbox"
+            data-testid={`rotation-board-visible-${row.id}`}
+            checked={!isHidden(row.id)}
+            aria-label={`Show ${row.name} on rotation chart`}
+            title={`Show ${row.name} on rotation chart`}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleVisible(row.id);
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+            class="size-[13px] shrink-0 cursor-pointer accent-fin-primary"
+          />
+        </span>
+
+        {/* Name is the sole occupant of the Group cell (round-4: the visible
+            covered suffix was dropped — it traded width with the name and
+            both truncated). Covered/members counts live in the title and the
+            row aria-label. Near-zero flex-shrink keeps the name last to
+            truncate, only when the track itself is narrower than the name. */}
+        <span class="flex min-w-0 items-baseline">
+          <span
+            data-testid={`rotation-board-name-${row.id}`}
+            class="min-w-0 truncate [flex-shrink:0.05] text-ui-micro font-semibold text-fin-text"
+            title={`${row.category || row.kind} · ${row.quadrant} · ${row.covered}/${row.members} covered`}
+          >
+            {row.name}
+          </span>
+        </span>
+
+        <span class="flex min-w-0 justify-end">
+          <Text
+            span
+            c={deltaTone(row.rank_delta)}
+            data-testid={`rotation-board-delta-${row.id}`}
+            class="font-mono text-ui-micro font-semibold tabular-nums"
+          >
+            {formatRankDeltaGlyph(row.rank_delta)}
+          </Text>
+        </span>
+
+        <span class="flex min-w-0 items-center justify-end gap-1.5">
+          <Text
+            span
+            c={returnTone(value())}
+            data-testid={`rotation-board-value-${row.id}`}
+            class="font-mono text-ui-body font-bold tabular-nums"
+          >
+            {formatReturn(value(), 1)}
+          </Text>
+          <SignedBar
+            value={Number.isFinite(value()) ? value() : 0}
+            maxAbs={maxAbs()}
+            testId={`rotation-board-bar-${row.id}`}
+          />
+        </span>
+
+        <span
+          data-testid={`rotation-board-rs-${row.id}`}
+          class="text-right font-mono text-ui-micro tabular-nums text-fin-text"
+        >
+          {formatPercentile(row.rs_pct)}
+        </span>
+        <span
+          data-testid={`rotation-board-mom-${row.id}`}
+          class="text-right font-mono text-ui-micro tabular-nums text-fin-text"
+        >
+          {formatPercentile(row.mom_pct)}
+        </span>
+
+        <Show when={hasTrailCols()}>
+          <span
+            data-testid={`rotation-board-heading-${row.id}`}
+            title={
+              heading()
+                ? `Trail heading ${heading()!.glyph} (ΔRS ${heading()!.dRs.toFixed(1)}, ΔMom ${heading()!.dMom.toFixed(1)} on last segment)`
+                : "No trail"
+            }
+            class="text-center text-ui-micro text-fin-text"
+          >
+            {heading()?.glyph ?? "—"}
+          </span>
+          <span class="flex min-w-0 items-center justify-center">
+            <TravelBar
+              pct={maxTravel() > 0 ? (travel() / maxTravel()) * 100 : 0}
+              testId={`rotation-board-travel-${row.id}`}
+            />
+          </span>
+        </Show>
+
+        <span class="flex min-w-0 items-center justify-center gap-1">
+          <QuadrantChip row={row} />
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div
@@ -272,7 +403,6 @@ export function RankedBoard(props: RankedBoardProps) {
       <div
         ref={(element) => {
           scrollerEl = element;
-          cue.setRef(element);
         }}
         data-testid="rotation-board-scroller"
         tabIndex={0}
@@ -286,8 +416,11 @@ export function RankedBoard(props: RankedBoardProps) {
       >
         <div
           data-testid="rotation-board-header"
-          class={`sticky top-0 z-10 grid ${BOARD_GRID} min-w-0 items-center gap-x-[4px] border-b border-fin-border bg-fin-surface px-[6px] py-[3px]`}
+          class={`sticky top-0 z-10 grid ${gridClass()} h-[26px] min-w-0 items-center gap-x-[2px] border-b border-fin-border bg-fin-surface px-[4px]`}
         >
+          <span data-testid="rotation-board-header-visible" class="flex min-w-0 justify-center">
+            <span class="sr-only">Show on rotation chart</span>
+          </span>
           <SortHeader
             testId="rotation-board-sort-group"
             label="Group"
@@ -316,7 +449,7 @@ export function RankedBoard(props: RankedBoardProps) {
           />
           <SortHeader
             testId="rotation-board-sort-rs"
-            label="RS %"
+            label="RS"
             direction={sortDirectionFor("rs")}
             ariaLabel={sortAriaLabel("rs", "RS percentile")}
             title="RS percentile"
@@ -325,109 +458,68 @@ export function RankedBoard(props: RankedBoardProps) {
           />
           <SortHeader
             testId="rotation-board-sort-mom"
-            label="Mom %"
+            label="Mom"
             direction={sortDirectionFor("mom")}
             ariaLabel={sortAriaLabel("mom", "Momentum percentile")}
             title="Momentum percentile"
             align="right"
             onSort={() => cycleSort("mom")}
           />
+          <Show when={hasTrailCols()}>
+            <span
+              data-testid="rotation-board-header-heading"
+              title="Compass heading from the trail's last segment"
+              class="flex min-w-0 items-center justify-center text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted uppercase"
+            >
+              Heading
+            </span>
+            <span
+              data-testid="rotation-board-header-travel"
+              title="Trail path length relative to the longest in view"
+              class="flex min-w-0 items-center justify-center text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted uppercase"
+            >
+              Travel
+            </span>
+          </Show>
           <span
             data-testid="rotation-board-header-state"
-            title="Filled = RRG quadrant (RS×Mom vs 50) · Outline = status signal"
+            title="RRG quadrant (RS×Mom vs 50)"
             class="flex min-w-0 items-center justify-center text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted uppercase"
           >
             State
           </span>
         </div>
-        <For each={sortedRows()}>
-          {(row) => {
-            const selected = () => row.id === props.selectedId;
-            const value = () => row.returns[props.period];
-            const pnl = () => formatReturn(value(), 1);
-            return (
-              <button
-                type="button"
-                data-testid={`rotation-row-${row.id}`}
-                data-active={selected() ? "true" : undefined}
-                aria-pressed={selected()}
-                aria-label={rowAriaLabel(row)}
-                onClick={() => select(row.id)}
-                onKeyDown={(event) => onRowKeyDown(event, row.id)}
-                class={`grid w-full min-w-0 cursor-pointer ${BOARD_GRID} min-h-[30px] items-center gap-x-[4px] border-0 border-b border-fin-border/50 bg-transparent px-[6px] py-[1px] text-left transition-colors last:border-b-0 hover:bg-fin-surface-alt focus-visible:bg-fin-surface-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-fin-primary focus-visible:outline-offset-[-2px]`}
-                style={
-                  selected()
-                    ? {
-                        "background-color": alpha(PRIMARY, 0.1),
-                        "box-shadow": `inset 2px 0 0 ${PRIMARY}`,
-                      }
-                    : undefined
-                }
-              >
-                <span class="flex min-w-0 items-baseline gap-1.5">
-                  <span
-                    data-testid={`rotation-board-name-${row.id}`}
-                    class="min-w-0 truncate text-ui-micro font-semibold text-fin-text"
-                    title={`${row.category || row.kind} · ${row.quadrant} · ${row.members} members`}
+
+        <Show
+          when={sort()}
+          fallback={
+            <For each={groups()}>
+              {(group) => (
+                <>
+                  <div
+                    data-testid={`rotation-board-group-${group.quadrant}`}
+                    title="Within-group order: Euclidean distance from centre (50, 50) — sqrt((RS−50)² + (Mom−50)²) — descending"
+                    class={`sticky z-[9] flex min-w-0 items-center gap-1.5 border-b border-fin-border/50 bg-fin-surface px-[4px] py-[3px] text-ui-micro font-bold tracking-[0.5px] text-fin-text-muted uppercase`}
+                    style={{ top: "26px" }}
                   >
-                    {row.name}
-                  </span>
-                  <span class="shrink-0 font-mono text-ui-micro tabular-nums text-fin-text-muted">
-                    {`${row.covered} stocks`}
-                  </span>
-                </span>
+                    <span>{ROTATION_QUADRANT_LABELS[group.quadrant]}</span>
+                    <span class="font-mono font-semibold tabular-nums">
+                      {group.rows.length}
+                    </span>
+                  </div>
+                  <For each={group.rows}>{(row) => renderRow(row)}</For>
+                </>
+              )}
+            </For>
+          }
+        >
+          <For each={flatRows()}>{(row) => renderRow(row)}</For>
+        </Show>
 
-                <span class="flex min-w-0 justify-end">
-                  <Text
-                    span
-                    c={deltaTone(row.rank_delta)}
-                    data-testid={`rotation-board-delta-${row.id}`}
-                    class="font-mono text-ui-micro font-semibold tabular-nums"
-                  >
-                    {formatRankDeltaGlyph(row.rank_delta)}
-                  </Text>
-                </span>
-
-                <span class="flex min-w-0 items-center justify-end gap-1.5">
-                  <Text
-                    span
-                    c={returnTone(value())}
-                    data-testid={`rotation-board-value-${row.id}`}
-                    class="font-mono text-ui-body font-bold tabular-nums"
-                  >
-                    {pnl()}
-                  </Text>
-                  <SignedBar
-                    value={Number.isFinite(value()) ? value() : 0}
-                    maxAbs={maxAbs()}
-                    testId={`rotation-board-bar-${row.id}`}
-                  />
-                </span>
-
-                <PercentileCell value={row.rs_pct} testId={`rotation-board-rs-${row.id}`} />
-                <PercentileCell value={row.mom_pct} testId={`rotation-board-mom-${row.id}`} />
-
-                <span class="flex min-w-0 items-center justify-center gap-1">
-                  <QuadrantChip row={row} />
-                  <StatusChip row={row} />
-                </span>
-              </button>
-            );
-          }}
-        </For>
-        <Show when={sortedRows().length === 0}>
+        <Show when={props.rows.length === 0}>
           <div class="px-2 py-3 text-center text-ui-micro text-fin-text-muted">No groups</div>
         </Show>
       </div>
-      <Show when={cue.overflowing() && !cue.atEnd()}>
-        <div
-          data-testid="rotation-board-scroll-cue"
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center bg-gradient-to-t from-fin-bg via-fin-bg/90 to-transparent pb-0.5 pt-3 text-ui-micro font-semibold text-fin-text-muted"
-        >
-          Scroll ↓
-        </div>
-      </Show>
     </div>
   );
 }

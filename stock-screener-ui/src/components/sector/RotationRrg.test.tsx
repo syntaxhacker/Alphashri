@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import {
   ROTATION_IMPROVING,
@@ -26,16 +26,17 @@ import {
 import {
   RotationRrg,
   buildRotationRrgOption,
+  jitteredDisplayPoints,
   normalizeRotationTrail,
   rrgDomainOf,
   rrgLabelBox,
-  rrgLabelPlacements,
+  type BuildRotationRrgOptions,
 } from "./RotationRrg";
 
 /**
  * The ECharts canvas cannot be inspected in happy-dom. The stub captures the
  * option and event map so the test asserts the same contract ECharts consumes:
- * domains, label budget, quadrant captions, tooltip and click identity.
+ * data domain, all-heads labels, tapered trail, quadrant tints, crosshair.
  */
 const captured = vi.hoisted(() => ({
   option: undefined as Record<string, any> | undefined,
@@ -97,29 +98,13 @@ function renderRrg(
   rows: RotationRow[],
   selectedId: string | null = null,
   onSelect: (id: string) => void = () => {},
+  hiddenIds?: ReadonlySet<string>,
 ) {
   return render(() => (
     <UIProvider>
-      <RotationRrg rows={rows} selectedId={selectedId} onSelect={onSelect} />
+      <RotationRrg rows={rows} selectedId={selectedId} onSelect={onSelect} hiddenIds={hiddenIds} />
     </UIProvider>
   ));
-}
-
-function stubCompactMatchMedia(): () => void {
-  const original = window.matchMedia;
-  window.matchMedia = ((query: string) => ({
-    matches: query.includes("max-width: 640px"),
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  })) as unknown as typeof window.matchMedia;
-  return () => {
-    window.matchMedia = original;
-  };
 }
 
 const REAL_SHAPED_ROWS: RotationRow[] = [
@@ -153,26 +138,16 @@ const REAL_SHAPED_ROWS: RotationRow[] = [
   }),
 );
 
-type Caption = {
-  type: string;
-  text: string;
-  left?: number;
-  right?: number;
-  top?: number;
-  bottom?: number;
-  style: { fill: string; text: string; backgroundColor: string };
-};
-
 type Datum = {
   id: string;
   name: string;
   value: [number, number];
+  selected?: boolean;
   rs_pct?: number;
   mom_pct?: number;
   period?: string;
   age?: number;
   symbolSize?: number;
-  symbolRotate?: number;
   trailDelta?: { dRs: number; dMom: number; from: string; to: string } | null;
   members: number;
   label: {
@@ -183,9 +158,16 @@ type Datum = {
     formatter: string;
     color: string;
     fontWeight: number;
+    fontSize: number;
     backgroundColor: string;
   };
-  itemStyle: { color: string; borderColor: string; borderWidth: number };
+  itemStyle: {
+    color: string;
+    borderColor: string;
+    borderWidth: number;
+    shadowBlur?: number;
+    shadowColor?: string;
+  };
 };
 
 type RrgOption = {
@@ -201,6 +183,7 @@ type RrgOption = {
     nameLocation: string;
     min: number;
     max: number;
+    splitLine: { show: boolean };
     axisLabel: { color: string; formatter?: (value: number) => string };
   };
   yAxis: {
@@ -209,11 +192,12 @@ type RrgOption = {
     nameRotate: number;
     min: number;
     max: number;
+    splitLine: { show: boolean };
     axisLabel: { color: string; formatter?: (value: number) => string };
   };
   animation?: boolean;
   dataZoom?: unknown;
-  graphic: Caption[];
+  graphic?: unknown;
   series: Array<{
     id?: string;
     name?: string;
@@ -221,71 +205,71 @@ type RrgOption = {
     z?: number;
     silent?: boolean;
     symbol?: string;
+    smooth?: boolean;
     connectNulls?: boolean;
     tooltip?: { show: boolean };
     lineStyle?: { color?: string; width?: number; opacity?: number };
-    symbolRotate?:
-      | number
-      | ((value: unknown, params?: { data?: { symbolRotate?: number } }) => number);
     data: Datum[];
     clip: boolean;
     symbolSize: (
       value: unknown,
-      params?: { data?: { members?: number } },
+      params?: { data?: { id?: string; members?: number; symbolSize?: number; age?: number } },
     ) => number;
     labelLayout: { hideOverlap: boolean; moveOverlap?: string };
-    markLine: { data: Array<Record<string, number>> };
+    emphasis: { label: { show: boolean } };
+    markLine: {
+      data: Array<Record<string, number>>;
+      lineStyle: { color: string; type: string; width: number };
+    };
     markArea: {
       label: { show: boolean };
-      data: Array<Array<{ name?: string; coord: number[]; itemStyle?: { color: string } }>>;
+      data: Array<
+        Array<{
+          name?: string;
+          coord: number[];
+          itemStyle?: { color: string; borderColor?: string; borderWidth?: number };
+        }>
+      >;
     };
   }>;
 };
 
-const optionOf = (rows: RotationRow[], selectedId: string | null = null, compact = false) =>
-  buildRotationRrgOption(rows, selectedId, compact) as unknown as RrgOption;
+const optionOf = (
+  rows: RotationRow[],
+  selectedId: string | null = null,
+  compact = false,
+  options?: BuildRotationRrgOptions,
+) => buildRotationRrgOption(rows, selectedId, compact, options) as unknown as RrgOption;
 
-/** Heads are the last series (z5) after lines (z2) and dots (z3); arrows (z4) are spike-disabled. */
+/** Heads are the last series (z5) after trail lines/dots (z2–z3). */
 const headOf = (option: RrgOption) => option.series[option.series.length - 1];
+const shownLabelIds = (option: RrgOption) =>
+  headOf(option).data.filter((datum) => datum.label.show).map((datum) => datum.id);
+const boxesOverlap = (
+  a: { x0: number; y0: number; x1: number; y1: number },
+  b: { x0: number; y0: number; x1: number; y1: number },
+) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
 afterEach(() => cleanup());
 
-describe("RotationRrg quadrant labels and benchmark", () => {
-  test("places the four quadrant captions in their corners and the crosshair at the 50/50 benchmark", () => {
+describe("RotationRrg quadrant fields, crosshair and captions", () => {
+  test("quadrant tints are distinct tokens at alpha 0.13 with borders; no graphic captions", () => {
     const option = optionOf([
       row({ id: "lead", name: "Lead", rs_pct: 70, mom_pct: 70, quadrant: "leading" }),
       row({ id: "lag", name: "Lag", rs_pct: 30, mom_pct: 30, quadrant: "lagging" }),
     ]);
-    const captions = Object.fromEntries(option.graphic.map((item) => [item.text, item]));
-
-    expect(captions.IMPROVING).toMatchObject({ left: option.grid.left, top: 6 });
-    expect(captions.LEADING).toMatchObject({ right: option.grid.right, top: 6 });
-    expect(captions.LAGGING).toMatchObject({ left: option.grid.left, bottom: option.grid.bottom + 2 });
-    expect(captions.WEAKENING).toMatchObject({
-      right: option.grid.right,
-      bottom: option.grid.bottom + 2,
-    });
-
+    expect(option.graphic).toBeUndefined();
     const series = headOf(option);
-    expect(series.markLine.data).toEqual([{ xAxis: 50 }, { yAxis: 50 }]);
-    // ECharts markArea wants opposite-corner pairs; the single-object
-    // {coord: [from, to]} form throws when the series renders. The graphic
-    // captions are the visible quadrant labels, so area names stay metadata.
     expect(series.markArea.label.show).toBe(false);
+    expect(series.markArea.data[0][0].itemStyle?.color).toBe(alpha(ROTATION_IMPROVING, 0.13));
+    expect(series.markArea.data[1][0].itemStyle?.color).toBe(alpha(ROTATION_LEADING, 0.13));
+    expect(series.markArea.data[2][0].itemStyle?.color).toBe(alpha(ROTATION_LAGGING, 0.13));
+    expect(series.markArea.data[3][0].itemStyle?.color).toBe(alpha(ROTATION_WEAKENING, 0.13));
+    expect(series.markArea.data[0][0].itemStyle?.borderColor).toBe(alpha(ROTATION_IMPROVING, 0.35));
     for (const pair of series.markArea.data) {
       expect(pair).toHaveLength(2);
       expect(Object.keys(pair[1])).toEqual(["coord"]);
     }
-    expect(series.markArea.data.map((area) => area[0].name)).toEqual([
-      "IMPROVING",
-      "LEADING",
-      "LAGGING",
-      "WEAKENING",
-    ]);
-    expect(series.markArea.data[0][0].itemStyle?.color).toBe(alpha(ROTATION_IMPROVING, 0.055));
-    expect(series.markArea.data[1][0].itemStyle?.color).toBe(alpha(ROTATION_LEADING, 0.055));
-    expect(series.markArea.data[2][0].itemStyle?.color).toBe(alpha(ROTATION_LAGGING, 0.055));
-    expect(series.markArea.data[3][0].itemStyle?.color).toBe(alpha(ROTATION_WEAKENING, 0.055));
     expect(series.markArea.data.map((pair) => pair.map((corner) => corner.coord))).toEqual([
       [
         [option.xAxis.min, 50],
@@ -306,13 +290,32 @@ describe("RotationRrg quadrant labels and benchmark", () => {
     ]);
   });
 
-  test("keeps the quadrant captions readable with TEXT ink on the panel surface", () => {
-    const option = optionOf([row({})]);
-    for (const caption of option.graphic) {
-      expect(caption.style.fill).toBe(TEXT);
-      expect(caption.style.backgroundColor).toBe(SURFACE);
-      expect(contrastRatio(TEXT, SURFACE)).toBeGreaterThanOrEqual(4.5);
+  test("the 50/50 crosshair is visually primary: thick dashed light line, faint gridlines behind", () => {
+    const option = optionOf([row({ id: "a", rs_pct: 60, mom_pct: 60 })]);
+    const series = headOf(option);
+    expect(series.markLine.data).toEqual([{ xAxis: 50 }, { yAxis: 50 }]);
+    expect(series.markLine.lineStyle).toEqual({
+      color: alpha(TEXT, 0.55),
+      type: "dashed",
+      width: 1.5,
+    });
+    expect(option.xAxis.splitLine.show).toBe(true);
+    expect(option.yAxis.splitLine.show).toBe(true);
+  });
+
+  test("DOM corner caption pills carry a quadrant colour chip and off-white text", () => {
+    renderRrg([row({ id: "a", name: "Alpha", rs_pct: 60, mom_pct: 60 })]);
+    for (const quadrant of ["improving", "leading", "lagging", "weakening"] as const) {
+      const corner = screen.getByTestId(`rotation-rrg-corner-${quadrant}`);
+      expect(corner).toHaveTextContent(quadrant.toUpperCase());
+      expect(corner).toHaveClass("pointer-events-none");
+      expect(corner).toHaveClass("text-fin-text");
+      expect(corner.getAttribute("style") ?? "").toContain("background-color");
+      // Colour chip dot inside the pill.
+      expect(corner.querySelector("span")).not.toBeNull();
     }
+    const leading = screen.getByTestId("rotation-rrg-corner-leading");
+    expect(leading.getAttribute("style") ?? "").toContain("right: 24px");
   });
 
   test("reserves separate x and y axis gutters instead of sharing a tick corner", () => {
@@ -320,10 +323,9 @@ describe("RotationRrg quadrant labels and benchmark", () => {
       row({ id: "lead", rs_pct: 74.5, mom_pct: 51, quadrant: "leading" }),
       row({ id: "lag", rs_pct: 50, mom_pct: 18, quadrant: "lagging" }),
     ]);
-
     expect(option.grid.left).toBeGreaterThanOrEqual(40);
     expect(option.grid.right).toBeGreaterThanOrEqual(12);
-    expect(option.grid.top).toBeGreaterThanOrEqual(16);
+    expect(option.grid.top).toBeGreaterThanOrEqual(20);
     expect(option.grid.bottom).toBeGreaterThanOrEqual(36);
     expect(option.xAxis.nameLocation).toBe("middle");
     expect(option.yAxis.nameLocation).toBe("middle");
@@ -333,162 +335,245 @@ describe("RotationRrg quadrant labels and benchmark", () => {
   });
 });
 
-describe("RotationRrg legends and compact summary", () => {
-  test("keeps the rich sector legend at every width and shows a compact summary at 390", () => {
-    renderRrg([
-      row({ id: "technology", name: "Technology", quadrant: "leading" }),
-      row({ id: "financials", name: "Financials", quadrant: "improving" }),
-      row({ id: "energy", name: "Energy", quadrant: "lagging" }),
-    ]);
-
-    // Unlabelled points match by this legend, so it must never be width-gated.
-    const legend = screen.getByTestId("rotation-rrg-legend");
-    expect(legend).not.toHaveClass("hidden");
-    expect(legend).toHaveClass("flex");
-    expect(legend).toHaveTextContent("Technology");
-    expect(legend).toHaveTextContent("Financials");
-    expect(legend).toHaveTextContent("Energy");
-
-    const summary = screen.getByTestId("rotation-rrg-compact-summary");
-    expect(summary).toHaveClass("xl:hidden");
-    expect(summary).toHaveTextContent("Technology");
-    expect(summary).toHaveTextContent("LEADING");
-    expect(summary).toHaveTextContent("3 groups");
-  });
-
-  test("labels at most five groups on a 20-row real-shaped plot at 390", () => {
-    const restore = stubCompactMatchMedia();
-    try {
-      renderRrg(REAL_SHAPED_ROWS, "technology");
-
-      const option = captured.option as unknown as RrgOption;
-      const labels = headOf(option).data.filter((datum) => datum.label.show);
-      expect(labels.length).toBeGreaterThan(1);
-      expect(labels.length).toBeLessThanOrEqual(5);
-      expect(labels.map((datum) => datum.id)).toContain("technology");
-
-      const selected = headOf(option).data.find((datum) => datum.id === "technology")!;
-      expect(selected.label).toMatchObject({
-        show: true,
-        color: TEXT,
-        fontWeight: 700,
-        backgroundColor: SURFACE_ALT,
-      });
-      expect(headOf(option).labelLayout.hideOverlap).toBe(true);
-      // No shiftY: runtime shifting moved labels into fresh collisions
-      // ("Utilities"/"Communications" ghost at 1600); placement is authoritative.
-      expect(headOf(option).labelLayout.moveOverlap).toBeUndefined();
-
-      const summary = screen.getByTestId("rotation-rrg-compact-summary");
-      expect(summary).toHaveTextContent("Technology");
-      expect(summary).toHaveTextContent("LEADING");
-      expect(summary).toHaveTextContent("20 groups");
-      // At 390 the legend starts collapsed (it must not eat the plot height);
-      // the toggle expands it so suppressed labels still match a point.
-      const toggle = screen.getByTestId("rotation-rrg-legend-toggle");
-      expect(toggle).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
-      fireEvent.click(toggle);
-      expect(toggle).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Consumer Non-Durables");
-    } finally {
-      restore();
+describe("RotationRrg data domain", () => {
+  test("rrgDomainOf pads the data range, always contains 50, clamped 0–100, min span 24", () => {
+    // Old symmetric contract: []→15–85, [70]→15–85, [100]→0–100. New padded
+    // data contract replaces the mirror-with-floor formula.
+    expect(rrgDomainOf([])).toEqual({ lo: 25, hi: 75 });
+    expect(rrgDomainOf([70])).toEqual({ lo: 47, hi: 73 });
+    expect(rrgDomainOf([100])).toEqual({ lo: 45, hi: 100 });
+    expect(rrgDomainOf([0])).toEqual({ lo: 0, hi: 55 });
+    expect(rrgDomainOf([90, 40])).toEqual({ lo: 35, hi: 95 });
+    expect(rrgDomainOf([50])).toEqual({ lo: 38, hi: 62 });
+    for (const values of [[62, 44], [88, 12, 51], [33], [50, 50]]) {
+      const domain = rrgDomainOf(values);
+      expect(domain.lo).toBeLessThanOrEqual(50);
+      expect(domain.hi).toBeGreaterThanOrEqual(50);
+      expect(domain.hi - domain.lo).toBeGreaterThanOrEqual(24);
+      expect(domain.lo).toBeGreaterThanOrEqual(0);
+      expect(domain.hi).toBeLessThanOrEqual(100);
     }
   });
 
-  test("labels at most ten groups on the desktop plot", () => {
-    const option = optionOf(REAL_SHAPED_ROWS, "technology", false);
-    const labels = headOf(option).data.filter((datum) => datum.label.show);
-    expect(labels.length).toBeGreaterThan(5);
-    expect(labels.length).toBeLessThanOrEqual(10);
+  test("domains hug the data instead of wasting the frame on a fixed symmetric span", () => {
+    const option = optionOf([
+      row({ id: "a", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
+      row({ id: "b", rs_pct: 45, mom_pct: 45, quadrant: "lagging" }),
+    ]);
+    // Tight cluster: span is the 24-point minimum around the data, not 15–85.
+    expect(option.xAxis.max - option.xAxis.min).toBeLessThan(40);
+    expect(option.xAxis.min).toBeLessThanOrEqual(45);
+    expect(option.xAxis.max).toBeGreaterThanOrEqual(55);
   });
 
-  test("wraps all four quadrant counts inside the panel at 390", () => {
-    renderRrg([
-      row({ id: "lead-1", name: "Lead 1", quadrant: "leading" }),
-      row({ id: "lead-2", name: "Lead 2", quadrant: "leading" }),
-      row({ id: "improve-1", name: "Improve 1", quadrant: "improving" }),
-      row({ id: "weaken-1", name: "Weaken 1", quadrant: "weakening" }),
-      row({ id: "lag-1", name: "Lag 1", quadrant: "lagging" }),
-      row({ id: "lag-2", name: "Lag 2", quadrant: "lagging" }),
+  test("axis tick labels round float domain ticks to integers while tick values stay float", () => {
+    const option = optionOf([
+      row({ id: "lo", rs_pct: 12.5, mom_pct: 14, quadrant: "lagging" }),
+      row({ id: "hi", rs_pct: 84, mom_pct: 82, quadrant: "leading" }),
     ]);
+    for (const axis of [option.xAxis, option.yAxis]) {
+      expect(axis.axisLabel.formatter).toBeDefined();
+      expect(axis.axisLabel.formatter!(90.97)).toBe("91");
+      expect(axis.axisLabel.formatter!(1.36)).toBe("1");
+      expect(axis.axisLabel.formatter!(axis.min)).toBe(String(Math.round(axis.min)));
+      expect(axis.axisLabel.formatter!(axis.max)).toBe(String(Math.round(axis.max)));
+      expect(axis.axisLabel.color).toBe(TEXT_MUTED);
+    }
+  });
 
-    const footer = screen.getByTestId("rotation-rrg-footer");
-    expect(footer).toHaveClass("flex-col");
-    expect(footer).toHaveClass("sm:flex-row");
-    expect(footer).toHaveClass("min-w-0");
+  test("edge heads render unclipped with uniform size regardless of members", () => {
+    const option = optionOf([
+      row({ id: "edge", name: "Edge", rs_pct: 100, mom_pct: 100, members: 100 }),
+      row({ id: "low", name: "Low", rs_pct: 0, mom_pct: 0, members: 1 }),
+    ]);
+    expect(headOf(option).clip).toBe(false);
+    const sizeOf = (id: string) => headOf(option).symbolSize(null, { data: { id } });
+    // No selection -> first row selected (larger); the other is the uniform size.
+    expect(sizeOf("edge")).toBeGreaterThan(sizeOf("low"));
+    expect(sizeOf("low")).toBe(sizeOf("unknown-id"));
+  });
+});
 
-    const legend = screen.getByTestId("rotation-rrg-count-legend");
-    expect(legend).toHaveClass("flex-wrap");
-    expect(legend).not.toHaveClass("overflow-hidden");
+describe("RotationRrg labels on every head", () => {
+  test("most heads are labelled on a spread plot; selected emphasised; all labels are 12px", () => {
+    const option = optionOf(REAL_SHAPED_ROWS, "technology");
+    const shown = shownLabelIds(option);
+    expect(shown).toContain("technology");
+    expect(shown.length).toBeGreaterThanOrEqual(15);
+    for (const datum of headOf(option).data) {
+      expect(datum.label.formatter.length).toBeGreaterThan(0);
+      expect(datum.label.fontSize).toBe(12);
+      expect(datum.label.color).toBe(TEXT);
+    }
+    const selected = headOf(option).data.find((d) => d.id === "technology")!;
+    expect(selected.label).toMatchObject({ show: true, fontWeight: 700, backgroundColor: SURFACE_ALT });
+    const other = headOf(option).data.find((d) => d.id === "utilities")!;
+    expect(other.label.backgroundColor).toBe(alpha(SURFACE, 0.78));
+    expect(headOf(option).emphasis.label.show).toBe(true);
+    expect(headOf(option).labelLayout.hideOverlap).toBe(true);
+  });
 
-    const expected: [string, string, number][] = [
-      ["leading", "LEADING", 2],
-      ["improving", "IMPROVING", 1],
-      ["weakening", "WEAKENING", 1],
-      ["lagging", "LAGGING", 2],
+  test("loaded fixture (ROTATION_RRG_ROWS, Finance selected): ≥18/20 labelled, every pill anchored to its own head, boxes disjoint", () => {
+    const option = optionOf(ROTATION_RRG_ROWS, "sector:finance");
+    const shown = shownLabelIds(option);
+    expect(shown.length).toBeGreaterThanOrEqual(18);
+    expect(shown).toContain("sector:finance");
+
+    const xDomain = { lo: option.xAxis.min, hi: option.xAxis.max };
+    const yDomain = { lo: option.yAxis.min, hi: option.yAxis.max };
+    const norm = (v: number, d: { lo: number; hi: number }) => (v - d.lo) / (d.hi - d.lo);
+    const rectDist = (
+      box: { x0: number; y0: number; x1: number; y1: number },
+      px: number,
+      py: number,
+    ) => {
+      const dx = Math.max(box.x0 - px, 0, px - box.x1);
+      const dy = Math.max(box.y0 - py, 0, py - box.y1);
+      return Math.hypot(dx, dy);
+    };
+    const heads = headOf(option).data.map((d) => ({
+      id: d.id,
+      x: norm(d.value[0], xDomain),
+      y: norm(d.value[1], yDomain),
+    }));
+    const shownBoxes = headOf(option).data
+      .filter((d) => d.label.show)
+      .map((d) => ({
+        id: d.id,
+        box: rrgLabelBox(
+          { rs: d.value[0], mom: d.value[1] },
+          { position: d.label.position as "top", offset: d.label.offset ?? [0, 0], text: d.label.formatter },
+          xDomain,
+          yDomain,
+          false,
+        ),
+      }));
+    for (const { id, box } of shownBoxes) {
+      const owner = heads.find((h) => h.id === id)!;
+      const ownerGap = rectDist(box, owner.x, owner.y);
+      expect(ownerGap, `${id} pill hugs its head`).toBeLessThanOrEqual(0.05);
+      for (const other of heads) {
+        if (other.id === id) continue;
+        expect(
+          rectDist(box, other.x, other.y),
+          `${id} pill nearest head is its owner (vs ${other.id})`,
+        ).toBeGreaterThan(ownerGap);
+      }
+    }
+    for (let i = 0; i < shownBoxes.length; i += 1) {
+      for (let j = i + 1; j < shownBoxes.length; j += 1) {
+        expect(
+          boxesOverlap(shownBoxes[i].box, shownBoxes[j].box),
+          `${shownBoxes[i].id} vs ${shownBoxes[j].id}`,
+        ).toBe(false);
+      }
+    }
+    // Round-12: no arrowhead anywhere in the emitted option (serialized dump
+    // search): no Trail direction series, no custom path symbol, no rotation.
+    const serialized = JSON.stringify(option);
+    expect(serialized).not.toContain("Trail direction");
+    expect(serialized).not.toContain("path://");
+    expect(serialized).not.toContain("symbolRotate");
+    expect(option.series.map((series) => series.name)).not.toContain("Trail direction");
+  });
+
+  test("dense centre: jitter separates coincident heads and shown labels never overlap", () => {
+    const option = optionOf(ROTATION_RRG_DENSE_ROWS, "sector:electronic-technology");
+    const shown = shownLabelIds(option);
+    expect(shown).toContain("sector:electronic-technology");
+    expect(shown.length).toBeGreaterThanOrEqual(8);
+
+    const xDomain = { lo: option.xAxis.min, hi: option.xAxis.max };
+    const yDomain = { lo: option.yAxis.min, hi: option.yAxis.max };
+    const boxes = headOf(option).data
+      .filter((d) => d.label.show)
+      .map((d) => ({
+        id: d.id,
+        box: rrgLabelBox(
+          { rs: d.value[0], mom: d.value[1] },
+          { position: d.label.position as "top", offset: d.label.offset ?? [0, 0], text: d.label.formatter },
+          xDomain,
+          yDomain,
+          false,
+        ),
+      }));
+    // Round-7: pill BOXES fully inside the plot rect (no edge clipping, no
+    // strike-through into the tick-label gutter).
+    for (const { id, box } of boxes) {
+      expect(box.x0, `${id} left`).toBeGreaterThanOrEqual(0.005);
+      expect(box.x1, `${id} right`).toBeLessThanOrEqual(0.995);
+      expect(box.y0, `${id} bottom`).toBeGreaterThanOrEqual(0.005);
+      expect(box.y1, `${id} top`).toBeLessThanOrEqual(0.995);
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        expect(boxesOverlap(boxes[i].box, boxes[j].box), `${boxes[i].id} vs ${boxes[j].id}`).toBe(false);
+      }
+    }
+  });
+
+  test("coincident heads are display-jittered apart while true values stay in the datum", () => {
+    const rows = [
+      row({ id: "a", name: "Alpha Sector", rs_pct: 50, mom_pct: 50 }),
+      row({ id: "b", name: "Beta Sector", rs_pct: 50, mom_pct: 50 }),
+      row({ id: "c", name: "Gamma Sector", rs_pct: 50, mom_pct: 50 }),
     ];
-    for (const [key, label, count] of expected) {
-      expect(screen.getByTestId(`rotation-rrg-count-${key}`)).toHaveTextContent(
-        new RegExp(`${label}\\s*${count}`),
-      );
+    const option = optionOf(rows, "a");
+    const values = headOf(option).data.map((d) => d.value);
+    expect(new Set(values.map((v) => v.join(","))).size).toBe(3);
+    for (const datum of headOf(option).data) {
+      expect(datum.rs_pct).toBe(50);
+      expect(datum.mom_pct).toBe(50);
     }
+    expect(shownLabelIds(option)).toContain("a");
 
-    const root = screen.getByTestId("rotation-rrg");
-    expect(root).toHaveClass("min-w-0");
-    expect(root).toHaveClass("overflow-hidden");
+    const display = jitteredDisplayPoints(rows, { lo: 38, hi: 62 }, { lo: 38, hi: 62 });
+    expect(display.get("a")).toEqual({ rs: 50, mom: 50 });
+    expect(display.get("b")).not.toEqual({ rs: 50, mom: 50 });
+  });
+
+  test("there is no label-mode toggle, legend, footer counts or compact summary anymore", () => {
+    renderRrg(REAL_SHAPED_ROWS, "technology");
+    expect(screen.queryByTestId("rotation-rrg-label-mode")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-rrg-legend-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-rrg-footer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-rrg-compact-summary")).not.toBeInTheDocument();
+    expect(screen.getByTestId("rotation-rrg-chart")).toBeInTheDocument();
+    expect(screen.getByTestId("rotation-rrg")).toHaveAttribute("role", "figure");
+    expect(screen.getByTestId("rotation-rrg").getAttribute("aria-label") ?? "").toContain(
+      "Every group is labelled by name",
+    );
     expect(captured.className).toContain("max-w-full");
     expect(captured.className).toContain("min-w-0");
     expect(captured.className).toContain("overflow-hidden");
   });
+
+  test("(NEW-8) the plot box carries a >=180px minimum below lg", () => {
+    renderRrg([row({ id: "a", name: "Alpha", rs_pct: 60, mom_pct: 60 })]);
+    const plot = screen.getByTestId("rotation-rrg-plot");
+    expect(plot).toHaveClass("min-h-[180px]");
+    expect(plot).toHaveClass("lg:min-h-0");
+  });
 });
 
-describe("RotationRrg domains and edge clamping", () => {
-  test("keeps the 50 benchmark inside a 0–100 domain and pads the plot edges", () => {
-    expect(rrgDomainOf([])).toEqual({ lo: 25, hi: 75 });
-    expect(rrgDomainOf([100])).toEqual({ lo: 43, hi: 100 });
-    expect(rrgDomainOf([0])).toEqual({ lo: 0, hi: 57 });
-
-    const option = optionOf([
-      row({ id: "edge", name: "Edge", rs_pct: 100, mom_pct: 100, members: 100 }),
-      row({ id: "low", name: "Low", rs_pct: 0, mom_pct: 0, members: 1 }),
-    ]);
-    expect(option.xAxis.min).toBe(0);
-    expect(option.xAxis.max).toBe(100);
-    expect(option.yAxis.min).toBe(0);
-    expect(option.yAxis.max).toBe(100);
-    expect(headOf(option).clip).toBe(false);
-  });
-
-  test("keeps edge dots fully inside the chart with edge-aware label positions", () => {
-    const option = optionOf([
-      row({ id: "edge", name: "Edge", rs_pct: 100, mom_pct: 100, members: 100 }),
-      row({ id: "low", name: "Low", rs_pct: 0, mom_pct: 0, members: 1 }),
-    ]);
-    const radius = headOf(option).symbolSize(null, { data: { members: 100 } }) / 2;
-    expect(radius).toBe(9);
-    // The gutter must be wider than the largest dot plus its selected ring.
-    expect(option.grid.right).toBeGreaterThanOrEqual(radius + 4);
-    expect(option.grid.left).toBeGreaterThanOrEqual(radius + 4);
-    expect(option.grid.top).toBeGreaterThanOrEqual(radius + 4);
-    expect(option.grid.bottom).toBeGreaterThanOrEqual(radius + 4);
-
+describe("RotationRrg head styling", () => {
+  test("crisp rings: surface border unselected, cream ring + halo when selected", () => {
+    const option = optionOf(
+      [
+        row({ id: "tech", name: "Technology" }),
+        row({ id: "energy", name: "Energy" }),
+      ],
+      "tech",
+    );
     const data = Object.fromEntries(headOf(option).data.map((datum) => [datum.id, datum]));
-    expect(data.edge.label.position).toBe("left");
-    expect(data.low.label.position).toBe("right");
-  });
-
-  test("delegates label collision avoidance to ECharts labelLayout", () => {
-    const option = optionOf([
-      row({ id: "selected", name: "Technology", rs_pct: 50, mom_pct: 50 }),
-      row({ id: "extra-1", name: "Finance", rs_pct: 50, mom_pct: 50 }),
-      row({ id: "extra-2", name: "Energy", rs_pct: 50, mom_pct: 50 }),
-    ], "selected");
-    const series = headOf(option);
-    expect(series.labelLayout).toEqual({ hideOverlap: true });
-    // All three share a dot; the selected label stays and ECharts hides the
-    // overlapping extras at paint time.
-    expect(series.data.find((datum) => datum.id === "selected")?.label.show).toBe(true);
+    expect(data.tech.itemStyle).toMatchObject({
+      borderColor: "#F0F6FC",
+      borderWidth: 2,
+      shadowBlur: 10,
+    });
+    expect(data.energy.itemStyle).toMatchObject({ borderColor: SURFACE, borderWidth: 1.5 });
+    expect(data.energy.itemStyle.shadowBlur).toBeUndefined();
   });
 });
 
@@ -503,7 +588,7 @@ describe("RotationRrg tooltip and selection", () => {
     expect(contrastRatio(TOOLTIP_TEXT, TOOLTIP_BG)).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("tooltip shows the sector returns, RS, breadth and status", () => {
+  test("tooltip shows name, quadrant, RS/Mom pct, 1D/1W/1M, breadth and status (no RS 1M row)", () => {
     const option = optionOf([
       row({
         id: "tech",
@@ -514,25 +599,16 @@ describe("RotationRrg tooltip and selection", () => {
       }),
     ]);
     const html = option.tooltip.formatter({ data: headOf(option).data[0] });
-
     expect(html).toContain("Technology");
-    expect(html).toContain("Technology · 42 members");
+    expect(html).toContain("LEADING");
+    expect(html).toContain("RS pct");
+    expect(html).toContain("Momentum pct");
     expect(html).toContain("1D");
     expect(html).toContain("+1.00%");
-    expect(html).toContain("RS 1M");
     expect(html).toContain("Breadth");
     expect(html).toContain("50%");
     expect(html).toContain("BOOMING");
-  });
-
-  test("selected rows carry a CREAM ring and unselected rows stay transparent", () => {
-    const option = optionOf([
-      row({ id: "tech", name: "Technology" }),
-      row({ id: "energy", name: "Energy" }),
-    ], "tech");
-    const data = Object.fromEntries(headOf(option).data.map((datum) => [datum.id, datum]));
-    expect(data.tech.itemStyle).toMatchObject({ borderColor: "#F0F6FC", borderWidth: 2 });
-    expect(data.energy.itemStyle).toMatchObject({ borderColor: "transparent", borderWidth: 0 });
+    expect(html).not.toContain("RS 1M");
   });
 
   test("clicks select by row id, never by display name", () => {
@@ -543,26 +619,9 @@ describe("RotationRrg tooltip and selection", () => {
     expect(onSelect).toHaveBeenCalledWith("sector:technology");
     expect(onSelect).not.toHaveBeenCalledWith("Technology");
   });
-
-  test("legend rows are keyboard-selectable buttons carrying the row identity", () => {
-    const onSelect = vi.fn();
-    renderRrg(
-      [row({ id: "sector:technology", name: "Technology", quadrant: "leading" })],
-      "sector:technology",
-      onSelect,
-    );
-
-    const legendRow = screen.getByTestId("rrg-legend-sector:technology");
-    expect(legendRow.tagName).toBe("BUTTON");
-    expect(legendRow).toHaveAttribute("aria-pressed", "true");
-    expect(legendRow).toHaveAttribute("aria-label", "Technology — LEADING");
-
-    fireEvent.click(legendRow);
-    expect(onSelect).toHaveBeenCalledWith("sector:technology");
-  });
 });
 
-describe("RotationRrg edge cases", () => {
+describe("RotationRrg edge cases and hidden groups", () => {
   test("survives a group with an unknown quadrant colour", () => {
     const broken = row({
       id: "broken",
@@ -571,7 +630,6 @@ describe("RotationRrg edge cases", () => {
       rs_pct: 50,
       mom_pct: 50,
     });
-
     expect(() => renderRrg([broken])).not.toThrow();
     const option = captured.option as unknown as RrgOption;
     expect(headOf(option).data[0].itemStyle.color).toBe(TEXT_MUTED);
@@ -583,305 +641,20 @@ describe("RotationRrg edge cases", () => {
     expect(screen.queryByTestId("rotation-rrg-chart")).not.toBeInTheDocument();
     expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
   });
-});
 
-describe("RotationRrg label placement de-collision", () => {
-  const xDomainOf = (rows: RotationRow[]) => rrgDomainOf(rows.map((r) => r.rs_pct));
-  const yDomainOf = (rows: RotationRow[]) => rrgDomainOf(rows.map((r) => r.mom_pct));
-  const overlaps = (
-    a: { x0: number; y0: number; x1: number; y1: number },
-    b: { x0: number; y0: number; x1: number; y1: number },
-  ) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
-  const shownBoxes = (rows: RotationRow[], selectedId: string | null, compact: boolean) => {
-    const xDomain = xDomainOf(rows);
-    const yDomain = yDomainOf(rows);
-    const placements = rrgLabelPlacements(rows, selectedId, compact, xDomain, yDomain);
-    const boxes = rows.flatMap((r) => {
-      const placement = placements.get(r.id)!;
-      return placement.show
-        ? [{ id: r.id, placement, box: rrgLabelBox(r, placement, xDomain, yDomain, compact) }]
-        : [];
-    });
-    return { placements, boxes };
-  };
-
-  const TOP_RIGHT_CLUSTER: RotationRow[] = [
-    row({ id: "technology-services", name: "Technology Services", rs_pct: 96, mom_pct: 94, quadrant: "leading" }),
-    row({ id: "health-technology", name: "Health Technology", rs_pct: 93, mom_pct: 88, quadrant: "leading" }),
-    row({ id: "consumer-non-durables", name: "Consumer Non-Durables", rs_pct: 97, mom_pct: 82, quadrant: "leading" }),
-    row({ id: "health-services", name: "Health Services", rs_pct: 90, mom_pct: 90, quadrant: "leading" }),
-    row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 88, mom_pct: 79, quadrant: "leading" }),
-  ];
-
-  test("top-right cluster labels stay inside the plot and never overlap each other", () => {
-    const { boxes } = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", false);
-    // Five points within 15 momentum points on a ~200px plot: with realistic
-    // label heights (~0.09 of plot height) only two labels fit separated —
-    // the rest are suppressed and identified via legend/tooltip. (The old
-    // >=3 expectation was calibrated to the underestimated 0.052 height
-    // that produced the on-screen overlaps.)
-    expect(boxes.length).toBeGreaterThanOrEqual(2);
-    expect(boxes.map((b) => b.id)).toContain("technology-services");
-    for (const { id, box } of boxes) {
-      expect(box.x0, `${id} left`).toBeGreaterThanOrEqual(-0.02);
-      expect(box.x1, `${id} right`).toBeLessThanOrEqual(1.02);
-      expect(box.y0, `${id} bottom`).toBeGreaterThanOrEqual(-0.035);
-      expect(box.y1, `${id} top`).toBeLessThanOrEqual(1.035);
-    }
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        expect(overlaps(boxes[i].box, boxes[j].box), `${boxes[i].id} vs ${boxes[j].id}`).toBe(false);
-      }
-    }
-    // Short display names, not the raw sector names that clipped in evidence.
-    const placements = rrgLabelPlacements(
-      TOP_RIGHT_CLUSTER,
-      "technology-services",
-      false,
-      xDomainOf(TOP_RIGHT_CLUSTER),
-      yDomainOf(TOP_RIGHT_CLUSTER),
-    );
-    expect(placements.get("electronic-technology")?.text).toBe("Electronics");
-    expect(placements.get("technology-services")?.text).toBe("Technology");
-  });
-
-  test("coincident points suppress lesser labels instead of stacking short labels", () => {
+  test("hiddenIds remove heads from the chart; a hidden selection falls back to the first visible row", () => {
     const rows = [
-      row({ id: "a", name: "Alpha Sector", rs_pct: 50, mom_pct: 50 }),
-      row({ id: "b", name: "Beta Sector", rs_pct: 50, mom_pct: 50 }),
-      row({ id: "c", name: "Gamma Sector", rs_pct: 50, mom_pct: 50 }),
+      row({ id: "a", name: "Alpha", rs_pct: 60, mom_pct: 60 }),
+      row({ id: "b", name: "Beta", rs_pct: 40, mom_pct: 40 }),
     ];
-    const { placements, boxes } = shownBoxes(rows, "a", false);
-    expect(placements.get("a")?.show).toBe(true);
-    // Same-point cluster: the legend carries b/c full names; their short
-    // direct labels would collide at any offset (hideOverlap drops them in
-    // the real render today, leaving ghosts — suppression decides earlier).
-    expect(placements.get("b")?.show).toBe(false);
-    expect(placements.get("c")?.show).toBe(false);
-    expect(boxes.map((b) => b.id)).toEqual(["a"]);
-  });
+    const option = optionOf(rows, "a", false, { hiddenIds: new Set(["a"]) });
+    expect(headOf(option).data.map((datum) => datum.id)).toEqual(["b"]);
+    expect(headOf(option).data[0].selected).toBe(true);
+    expect(shownLabelIds(option)).toContain("b");
 
-  test("coincident clusters suppress lesser labels at every width; compact never exceeds wide", () => {
-    const coincident = Array.from({ length: 8 }, (_, i) =>
-      row({
-        id: `c${i}`,
-        name: `Cluster Sector ${i}`,
-        rs_pct: 60 + (i % 3),
-        mom_pct: 62 + (i % 2),
-        quadrant: "leading",
-      }),
-    );
-    const wide = shownBoxes(coincident, "c0", false);
-    const compact = shownBoxes(coincident, "c0", true);
-    expect(compact.placements.get("c0")?.show).toBe(true);
-    expect(wide.placements.get("c0")?.show).toBe(true);
-    // Cluster suppression (points within a few percentile points) decides
-    // before width budgets: only the selected label survives the pile-up.
-    expect(wide.boxes.map((b) => b.id)).toEqual(["c0"]);
-    expect(compact.boxes.length).toBeLessThanOrEqual(5);
-    expect(compact.boxes.length).toBeLessThanOrEqual(wide.boxes.length);
-  });
-
-  test("(NEW-1 residual) bottom-left and top-right near-duplicate clusters keep one label each", () => {
-    const rows = [
-      row({ id: "distribution-services", name: "Distribution Services", rs_pct: 28, mom_pct: 26, quadrant: "lagging" }),
-      row({ id: "utilities", name: "Utilities", rs_pct: 31, mom_pct: 23, quadrant: "lagging" }),
-      row({ id: "communications", name: "Communications", rs_pct: 34, mom_pct: 29, quadrant: "lagging" }),
-      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 88, mom_pct: 90, quadrant: "leading" }),
-      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 92, mom_pct: 86, quadrant: "leading" }),
-      row({ id: "finance", name: "Finance", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
-    ];
-    const { placements } = shownBoxes(rows, "distribution-services", false);
-    // Bottom-left cluster (points within 9 percentile points): selected only.
-    expect(placements.get("distribution-services")?.show).toBe(true);
-    expect(placements.get("utilities")?.show).toBe(false);
-    expect(placements.get("communications")?.show).toBe(false);
-    expect(placements.get("finance")?.show).toBe(true);
-    // Top-right pair: stronger (miscellaneous) wins, electronics suppressed.
-    const topRight = ["miscellaneous", "electronic-technology"].filter(
-      (id) => placements.get(id)?.show,
-    );
-    expect(topRight.length).toBeLessThanOrEqual(1);
-    expect(topRight).toContain("miscellaneous");
-  });
-
-  test("(NEW-1 residual) labels pushed out of a neighbour use leader offsets (distance grows)", () => {
-    // B sits 12 percentile points from A (outside the <9 cluster-suppression
-    // radius): its first-choice box still overlaps A's inflated box, so it
-    // survives only at a ladder offset — with a grown leader distance.
-    const rows = [
-      row({ id: "a", name: "Alpha Sector", rs_pct: 50, mom_pct: 50 }),
-      row({ id: "b", name: "Beta Sector", rs_pct: 62, mom_pct: 62 }),
-      row({ id: "c", name: "Gamma Far", rs_pct: 10, mom_pct: 90 }),
-      row({ id: "d", name: "Delta Far", rs_pct: 90, mom_pct: 10 }),
-    ];
-    const { placements } = shownBoxes(rows, "a", false);
-    expect(placements.get("a")?.show).toBe(true);
-    const b = placements.get("b")!;
-    expect(b.show).toBe(true);
-    expect(b.offset[0] !== 0 || b.offset[1] !== 0).toBe(true);
-    expect(b.distance).toBeGreaterThan(5);
-  });
-
-  test("(NEW-1 residual) Miscellaneous/Electronics-style pair (Δrs small, Δmom >9) cannot collide", () => {
-    const rows = [
-      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 95, mom_pct: 92, quadrant: "leading" }),
-      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 99, mom_pct: 79, quadrant: "leading" }),
-      row({ id: "alpha", name: "Alpha", rs_pct: 10, mom_pct: 10, quadrant: "lagging" }),
-      row({ id: "beta", name: "Beta", rs_pct: 90, mom_pct: 15, quadrant: "weakening" }),
-    ];
-    const xDomain = xDomainOf(rows);
-    const yDomain = yDomainOf(rows);
-    // The real plot at 1600 is ~170-240px tall, so a rendered label is
-    // ~0.09-0.11 of plot height — not the 0.052 a 480px plot would imply.
-    // That underestimate is why the pair overlapped on screen but not on paper.
-    const probe = rrgLabelBox(
-      rows[0],
-      { position: "left", offset: [0, 0], text: "Miscellaneous" },
-      xDomain,
-      yDomain,
-      false,
-    );
-    expect(probe.y1 - probe.y0).toBeGreaterThanOrEqual(0.085);
-
-    const { placements, boxes } = shownBoxes(rows, "miscellaneous", false);
-    expect(placements.get("miscellaneous")?.show).toBe(true);
-    const electronics = placements.get("electronic-technology")!;
-    // Either suppressed (legend carries it) or pushed out along a leader.
-    expect(
-      electronics.show === false ||
-        ((electronics.offset[0] !== 0 || electronics.offset[1] !== 0) && electronics.distance > 5),
-      `electronics placement ${JSON.stringify(electronics)}`,
-    ).toBe(true);
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const a = boxes[i].box;
-        const b = boxes[j].box;
-        const separated =
-          a.x1 + 0.02 <= b.x0 || b.x1 + 0.02 <= a.x0 || a.y1 + 0.04 <= b.y0 || b.y1 + 0.04 <= a.y0;
-        expect(separated, `${boxes[i].id} vs ${boxes[j].id} separation`).toBe(true);
-      }
-    }
-  });
-
-  test("(compact audit) selected fallback labels are clamped inside the plot bounds", () => {
-    // Every ladder candidate is bounds-checked, but the selected-row
-    // fallback used the preferred anchor unchecked: a long-named selected
-    // point near the right edge (all sides blocked by neighbour dots) kept
-    // offset [0,0] with its box reaching x1=1.13 — clipped by the container.
-    const rows = [
-      row({ id: "sel", name: "International Consolidated Holdings", rs_pct: 88, mom_pct: 50 }),
-      row({ id: "b1", name: "Blocker One", rs_pct: 80, mom_pct: 50 }),
-      row({ id: "b2", name: "Blocker Two", rs_pct: 80, mom_pct: 54 }),
-      row({ id: "b3", name: "Blocker Three", rs_pct: 80, mom_pct: 46 }),
-      row({ id: "a1", name: "Anchor Low", rs_pct: 20, mom_pct: 20, quadrant: "lagging" }),
-      row({ id: "a2", name: "Anchor High", rs_pct: 20, mom_pct: 80, quadrant: "improving" }),
-    ];
-    for (const compact of [true, false]) {
-      const { placements } = shownBoxes(rows, "sel", compact);
-      const sel = placements.get("sel")!;
-      expect(sel.show, `selected shows (compact=${compact})`).toBe(true);
-      const box = rrgLabelBox(rows[0], sel, xDomainOf(rows), yDomainOf(rows), compact);
-      expect(box.x0, `left compact=${compact}`).toBeGreaterThanOrEqual(-0.02);
-      expect(box.x1, `right compact=${compact}`).toBeLessThanOrEqual(1.02);
-      expect(box.y0, `bottom compact=${compact}`).toBeGreaterThanOrEqual(-0.035);
-      expect(box.y1, `top compact=${compact}`).toBeLessThanOrEqual(1.035);
-    }
-  });
-
-  test("(compact audit) per-cluster visible counts at 390 match the wide layout", () => {
-    const bottomLeft = [
-      row({ id: "distribution-services", name: "Distribution Services", rs_pct: 28, mom_pct: 26, quadrant: "lagging" }),
-      row({ id: "utilities", name: "Utilities", rs_pct: 31, mom_pct: 23, quadrant: "lagging" }),
-      row({ id: "communications", name: "Communications", rs_pct: 34, mom_pct: 29, quadrant: "lagging" }),
-      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 88, mom_pct: 90, quadrant: "leading" }),
-      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 92, mom_pct: 86, quadrant: "leading" }),
-      row({ id: "finance", name: "Finance", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
-    ];
-    for (const compact of [true, false]) {
-      const { placements } = shownBoxes(bottomLeft, "distribution-services", compact);
-      // Bottom-left trio: exactly one direct label (selected), rest in legend.
-      const trio = ["distribution-services", "utilities", "communications"].filter(
-        (id) => placements.get(id)?.show,
-      );
-      expect(trio, `bottom-left compact=${compact}`).toEqual(["distribution-services"]);
-      // Top-right pair: miscellaneous carries the label, electronics suppressed.
-      expect(placements.get("miscellaneous")?.show, `misc compact=${compact}`).toBe(true);
-      expect(placements.get("electronic-technology")?.show, `elec compact=${compact}`).toBe(false);
-    }
-    // Untouched by suppression: no quadrant is left with zero direct labels
-    // in these fixtures — and the legend toggle (compact tests above) is
-    // always rendered when rows exist, collapsed by default at 390.
-    const pileupCompact = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", true);
-    expect(pileupCompact.boxes.map((b) => b.id).sort()).toEqual([
-      "electronic-technology",
-      "technology-services",
-    ]);
-    const pileupWide = shownBoxes(TOP_RIGHT_CLUSTER, "technology-services", false);
-    expect(pileupWide.boxes.map((b) => b.id).sort()).toEqual([
-      "electronic-technology",
-      "technology-services",
-    ]);
-  });
-
-  test("(freeze) evidence-fixture Utilities label clears the LAGGING caption and Distribution", () => {
-    // Exact live fixture values (evidence API): Utilities (5,15),
-    // Distribution (15,25) — Δrs=10, Δmom=10, outside the <9 cluster rule.
-    const rows = [
-      row({ id: "health-services", name: "Health Services", rs_pct: 100, mom_pct: 80, quadrant: "leading" }),
-      row({ id: "miscellaneous", name: "Miscellaneous", rs_pct: 95, mom_pct: 100, quadrant: "leading" }),
-      row({ id: "electronic-technology", name: "Electronic Technology", rs_pct: 90, mom_pct: 85, quadrant: "leading" }),
-      row({ id: "health-technology", name: "Health Technology", rs_pct: 85, mom_pct: 75, quadrant: "leading" }),
-      row({ id: "consumer-non-durables", name: "Consumer Non-Durables", rs_pct: 80, mom_pct: 45, quadrant: "weakening" }),
-      row({ id: "retail-trade", name: "Retail Trade", rs_pct: 75, mom_pct: 30, quadrant: "weakening" }),
-      row({ id: "finance", name: "Finance", rs_pct: 70, mom_pct: 5, quadrant: "weakening" }),
-      row({ id: "technology-services", name: "Technology Services", rs_pct: 65, mom_pct: 95, quadrant: "leading" }),
-      row({ id: "process-industries", name: "Process Industries", rs_pct: 60, mom_pct: 70, quadrant: "leading" }),
-      row({ id: "producer-manufacturing", name: "Producer Manufacturing", rs_pct: 55, mom_pct: 50, quadrant: "weakening" }),
-      row({ id: "commercial-services", name: "Commercial Services", rs_pct: 50, mom_pct: 90, quadrant: "improving" }),
-      row({ id: "transportation", name: "Transportation", rs_pct: 45, mom_pct: 60, quadrant: "improving" }),
-      row({ id: "consumer-services", name: "Consumer Services", rs_pct: 40, mom_pct: 55, quadrant: "improving" }),
-      row({ id: "consumer-durables", name: "Consumer Durables", rs_pct: 35, mom_pct: 35, quadrant: "lagging" }),
-      row({ id: "industrial-services", name: "Industrial Services", rs_pct: 30, mom_pct: 40, quadrant: "lagging" }),
-      row({ id: "energy-minerals", name: "Energy Minerals", rs_pct: 25, mom_pct: 10, quadrant: "lagging" }),
-      row({ id: "communications", name: "Communications", rs_pct: 20, mom_pct: 20, quadrant: "lagging" }),
-      row({ id: "distribution-services", name: "Distribution Services", rs_pct: 15, mom_pct: 25, quadrant: "lagging" }),
-      row({ id: "non-energy-minerals", name: "Non-Energy Minerals", rs_pct: 10, mom_pct: 65, quadrant: "improving" }),
-      row({ id: "utilities", name: "Utilities", rs_pct: 5, mom_pct: 15, quadrant: "lagging" }),
-    ];
-    for (const compact of [false, true]) {
-      const xDomain = xDomainOf(rows);
-      const yDomain = yDomainOf(rows);
-      const placements = rrgLabelPlacements(rows, "health-services", compact, xDomain, yDomain);
-      const util = placements.get("utilities")!;
-      // Wide: Utilities itself shows, displaced clear of the caption.
-      // Compact: the caption+dot obstacles may suppress it outright — then
-      // another bottom-left label must carry the quadrant (asserted below).
-      if (!compact) expect(util.show, "utilities shows wide").toBe(true);
-      const utilBox = rrgLabelBox(rows[19], util, xDomain, yDomain, compact);
-      // LAGGING graphic caption intrusion zone (bottom-left, normalized).
-      const laggingCaption = { x0: -0.02, y0: -0.035, x1: compact ? 0.22 : 0.14, y1: 0.1 };
-      if (util.show) {
-        expect(overlaps(utilBox, laggingCaption), `utilities vs LAGGING caption compact=${compact}`).toBe(false);
-      }
-      // No two shown bottom-left labels may overlap (with the model's
-      // separation margins): a squeezed-out label is suppressed to the
-      // legend, never painted over its neighbour.
-      const trio = [rows[19], rows[17], rows[16]].flatMap((r) => {
-        const p = placements.get(r.id)!;
-        return p.show ? [{ id: r.id, box: rrgLabelBox(r, p, xDomain, yDomain, compact) }] : [];
-      });
-      const mx = compact ? 0.03 : 0.025;
-      const my = compact ? 0.055 : 0.045;
-      for (let i = 0; i < trio.length; i += 1) {
-        for (let j = i + 1; j < trio.length; j += 1) {
-          const a = trio[i].box;
-          const b = trio[j].box;
-          const inflated = { x0: a.x0 - mx, y0: a.y0 - my, x1: a.x1 + mx, y1: a.y1 + my };
-          expect(overlaps(inflated, b), `${trio[i].id} vs ${trio[j].id} compact=${compact}`).toBe(false);
-        }
-      }
-    }
+    renderRrg(rows, "a", () => {}, new Set(["a"]));
+    const capturedOption = captured.option as unknown as RrgOption;
+    expect(headOf(capturedOption).data.map((datum) => datum.id)).toEqual(["b"]);
   });
 
   test("(NEW-11) the plot shows an explicit loading skeleton until the ECharts canvas paints", async () => {
@@ -890,8 +663,6 @@ describe("RotationRrg label placement de-collision", () => {
       row({ id: "b", name: "Beta Sector", rs_pct: 40, mom_pct: 40 }),
     ]);
 
-    // The EChart stub mounts no canvas: the plot must say "loading", never
-    // render as a blank black rectangle (sector-error-390 capture).
     const skeleton = screen.getByTestId("rotation-rrg-chart-loading");
     expect(skeleton).toHaveTextContent(/loading rotation chart/i);
 
@@ -907,98 +678,6 @@ describe("RotationRrg label placement de-collision", () => {
       () => expect(screen.queryByTestId("rotation-rrg-chart-loading")).not.toBeInTheDocument(),
       { timeout: 3000 },
     );
-  });
-
-  test("placements never move the points: series values stay the input rs/mom", () => {
-    const option = optionOf(TOP_RIGHT_CLUSTER, "technology-services", true);
-    expect(headOf(option).data.map((datum) => datum.value)).toEqual(
-      TOP_RIGHT_CLUSTER.map((r) => [r.rs_pct, r.mom_pct]),
-    );
-    const shown = headOf(option).data.filter((datum) => datum.label.show);
-    expect(shown.map((datum) => datum.id)).toContain("technology-services");
-    expect(shown.length).toBeLessThanOrEqual(5);
-  });
-
-  test("legend names are full-length with a title, so unlabelled points match by colour + name", () => {
-    renderRrg([
-      row({ id: "consumer-non-durables", name: "Consumer Non-Durables", quadrant: "leading" }),
-    ]);
-    const item = screen.getByTestId("rrg-legend-consumer-non-durables");
-    expect(item).toHaveTextContent("Consumer Non-Durables");
-    expect(item).not.toHaveTextContent("…");
-    expect(item).toHaveAttribute("title", "Consumer Non-Durables");
-    expect(item).toHaveAttribute("aria-label", "Consumer Non-Durables — LEADING");
-  });
-
-  test("(NEW-8) the plot box carries a >=180px minimum below lg so a 390px panel cannot squash it", () => {
-    renderRrg([row({ id: "a", name: "Alpha", rs_pct: 60, mom_pct: 60 })]);
-    const plot = screen.getByTestId("rotation-rrg-plot");
-    expect(plot).toHaveClass("min-h-[180px]");
-    expect(plot).toHaveClass("lg:min-h-0");
-  });
-
-  test("(NEW-8) the legend toggle collapses and re-expands the full-name legend", () => {
-    renderRrg([row({ id: "a", name: "Alpha Sector", rs_pct: 60, mom_pct: 60 })]);
-    const toggle = screen.getByTestId("rotation-rrg-legend-toggle");
-    // Wide (no compact stub): expanded by default.
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Alpha Sector");
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("rotation-rrg-legend")).toHaveTextContent("Alpha Sector");
-  });
-
-  test("(NEW-1 residual) the 1600 overlapping pairs are separated or suppressed, never stacked", () => {
-    const rows = [
-      row({ id: "health-technology", name: "Health Technology", rs_pct: 92, mom_pct: 88, quadrant: "leading" }),
-      row({ id: "health-services", name: "Health Services", rs_pct: 94, mom_pct: 84, quadrant: "leading" }),
-      row({ id: "utilities", name: "Utilities", rs_pct: 40, mom_pct: 30, quadrant: "lagging" }),
-      row({ id: "communications", name: "Communications", rs_pct: 43, mom_pct: 27, quadrant: "lagging" }),
-    ];
-    const { placements, boxes } = shownBoxes(rows, "health-technology", false);
-
-    // Duplicate short labels ("Health Tech" / "Health") share a first word:
-    // the lesser is suppressed and the legend carries its full name.
-    const healthShown = ["health-technology", "health-services"].filter(
-      (id) => placements.get(id)?.show,
-    );
-    expect(healthShown).toEqual(["health-technology"]);
-
-    // Every shown pair keeps a real margin (not merely non-overlap), and no
-    // shown label box covers another row's point centre.
-    const xDomain = xDomainOf(rows);
-    const yDomain = yDomainOf(rows);
-    const centreOf = (r: RotationRow) => ({
-      x: (r.rs_pct - xDomain.lo) / (xDomain.hi - xDomain.lo),
-      y: (r.mom_pct - yDomain.lo) / (yDomain.hi - yDomain.lo),
-    });
-    for (const { id, box } of boxes) {
-      for (const other of rows) {
-        if (other.id === id) continue;
-        const c = centreOf(other);
-        const covered = c.x > box.x0 && c.x < box.x1 && c.y > box.y0 && c.y < box.y1;
-        expect(covered, `${id} label covers ${other.id} point`).toBe(false);
-      }
-    }
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const a = boxes[i].box;
-        const b = boxes[j].box;
-        const separated =
-          a.x1 + 0.008 <= b.x0 || b.x1 + 0.008 <= a.x0 || a.y1 + 0.012 <= b.y0 || b.y1 + 0.012 <= a.y0;
-        expect(separated, `${boxes[i].id} vs ${boxes[j].id} margin`).toBe(true);
-      }
-    }
-
-    // Runtime must not shift labels back together after placement.
-    const option = optionOf(rows, "health-technology", false);
-    expect(headOf(option).labelLayout.moveOverlap).toBeUndefined();
-    expect(headOf(option).labelLayout.hideOverlap).toBe(true);
   });
 });
 
@@ -1029,7 +708,6 @@ describe("RotationRrg trail normalization", () => {
       "2026-11-20",
     ]);
     expect(out[1]).toEqual({ period: "2026-11-13", rs: 71, momentum: 61 });
-    // Last point keeps its period but takes the exact head coordinates.
     expect(out[2]).toEqual({ period: "2026-11-20", rs: 66, momentum: 57 });
   });
 
@@ -1067,17 +745,17 @@ describe("RotationRrg trail normalization", () => {
   });
 });
 
-describe("RotationRrg trail domains and series structure", () => {
+describe("RotationRrg designed selected trail", () => {
   const tp = (period: string, rs: number, momentum: number) => ({ period, rs, momentum });
   const W5 = ["2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20"];
   const alphaOf = (color: string | undefined): number => {
     const match = /rgba\([^)]*,\s*([0-9.]+)\)$/.exec(color ?? "");
     return match ? Number(match[1]) : Number.NaN;
   };
-  const trailRow = () =>
+  const trailRow = (id = "sector:a", name = "Alpha") =>
     row({
-      id: "sector:a",
-      name: "Alpha",
+      id,
+      name,
       rs_pct: 62,
       mom_pct: 44,
       quadrant: "weakening",
@@ -1092,60 +770,14 @@ describe("RotationRrg trail domains and series structure", () => {
   const plainRow = () =>
     row({ id: "sector:b", name: "Beta", rs_pct: 30, mom_pct: 30, quadrant: "lagging" });
 
-  test("a trail outlier extends the domain beyond the heads-only domain", () => {
-    const headed = [
-      row({ id: "a", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
-      row({ id: "b", rs_pct: 45, mom_pct: 45, quadrant: "lagging" }),
-    ];
-    const trailed = [
-      row({
-        id: "a",
-        rs_pct: 55,
-        mom_pct: 55,
-        quadrant: "leading",
-        trail: [tp("2026-11-13", 5, 55), tp("2026-11-20", 55, 55)],
-      }),
-      headed[1],
-    ];
-    expect(optionOf(trailed).xAxis.min).toBeLessThan(optionOf(headed).xAxis.min);
-    // Domain contracts themselves are unchanged (covered above); axes are honest.
-    const option = optionOf(trailed);
-    expect(option.xAxis.name).toBe("RS percentile");
-    expect(option.yAxis.name).toBe("Momentum percentile");
-  });
-
-  test("axis tick labels round float domain ticks to integers while tick values stay float", () => {
-    // Dense-like spread: domains land on raw floats (e.g. min ~1.92, max ~94.08),
-    // which ECharts rendered verbatim ("90.96999999999999") before the formatter.
-    const option = optionOf([
-      row({ id: "lo", rs_pct: 12, mom_pct: 14, quadrant: "lagging" }),
-      row({ id: "hi", rs_pct: 84, mom_pct: 82, quadrant: "leading" }),
-    ]);
-    expect(Number.isInteger(option.xAxis.min)).toBe(false);
-    expect(Number.isInteger(option.xAxis.max)).toBe(false);
-    expect(Number.isInteger(option.yAxis.min)).toBe(false);
-    expect(Number.isInteger(option.yAxis.max)).toBe(false);
-    for (const axis of [option.xAxis, option.yAxis]) {
-      expect(axis.axisLabel.formatter).toBeDefined();
-      expect(axis.axisLabel.formatter!(90.97)).toBe("91");
-      expect(axis.axisLabel.formatter!(1.36)).toBe("1");
-      expect(axis.axisLabel.formatter!(axis.min)).toBe(String(Math.round(axis.min)));
-      expect(axis.axisLabel.formatter!(axis.max)).toBe(String(Math.round(axis.max)));
-      expect(axis.axisLabel.color).toBe(TEXT_MUTED);
-    }
-  });
-
-  test("builder emits bucketed lines, dots, then heads last — animation off, no zoom", () => {
-    const option = optionOf([trailRow(), plainRow()]);
+  test("smooth tapered curve + shrinking dots under the heads, and no arrowhead anywhere", () => {
+    const other = trailRow("sector:c", "Gamma");
+    const option = optionOf([trailRow(), other, plainRow()], "sector:a");
     expect(option.animation).toBe(false);
     expect(option.dataZoom).toBeUndefined();
 
     const head = headOf(option);
     expect(head.z).toBe(5);
-    expect(head.markArea.data).toHaveLength(4);
-    for (const pair of head.markArea.data) expect(pair).toHaveLength(2);
-    expect(head.markLine.data).toEqual([{ xAxis: 50 }, { yAxis: 50 }]);
-    expect(option.series.length).toBeLessThanOrEqual(2 * 4 + 3);
 
     const lines = option.series.filter((series) => series.type === "line");
     expect(lines.map((series) => series.id)).toEqual([
@@ -1155,45 +787,57 @@ describe("RotationRrg trail domains and series structure", () => {
     ]);
     for (const line of lines) {
       expect(line.z).toBeLessThan(head.z);
+      expect(line.smooth).toBe(true);
       expect(line.symbol).toBe("none");
-      expect(line.connectNulls).toBe(false);
       expect(line.tooltip).toEqual({ show: false });
       expect(line.data[0].id).toBe("sector:a");
     }
-    // Buckets share boundary vertices: age2-3 spans points 2→3→4 continuously.
-    const age23 = lines.find((series) => series.id === "sector:a:trail:age2-3")!;
-    expect(age23.data.map((datum) => datum.value)).toEqual([
-      [42, 60],
-      [52, 66],
-      [63, 47],
-    ]);
-    // Opacities strictly increase towards the head (series order is oldest bucket first).
-    const opacities = lines.map((series) => alphaOf(series.lineStyle?.color));
-    expect(opacities).toEqual([0.35, 0.55, 0.85]);
-    expect(opacities[0]).toBeLessThan(opacities[1]);
-    expect(opacities[1]).toBeLessThan(opacities[2]);
+    // Taper rises monotonically towards the head in opacity and width.
+    expect(lines.map((s) => alphaOf(s.lineStyle?.color))).toEqual([0.42, 0.65, 0.95]);
+    expect(lines.map((s) => s.lineStyle?.width)).toEqual([1.6, 2.2, 3]);
 
     const dots = option.series.find((series) => series.z === 3)!;
-    expect(dots.type).toBe("scatter");
-    expect(dots.data.map((datum) => datum.period)).toEqual(W5.slice(0, 4));
-    expect(dots.data.map((datum) => datum.age)).toEqual([4, 3, 2, 1]);
-    // Head point excluded from trail dots.
-    expect(dots.data.map((datum) => datum.value)).not.toContainEqual([62, 44]);
-    const recent = dots.data.find((datum) => datum.age === 1)!;
-    const oldest = dots.data.find((datum) => datum.age === 4)!;
-    expect(recent).toMatchObject({ id: "sector:a", name: "Alpha", period: W5[3], value: [63, 47] });
-    expect(recent.symbolSize).toBe(6);
-    expect(oldest.symbolSize).toBeLessThan(recent.symbolSize!);
-    expect(alphaOf(recent.itemStyle.color)).toBeGreaterThan(alphaOf(oldest.itemStyle.color));
-    expect(
-      (dots.symbolSize as unknown as (value: unknown, params?: { data?: Datum }) => number)(
-        null,
-        { data: recent },
-      ),
-    ).toBe(6);
+    expect(dots).toBeDefined();
+    expect(dots.z).toBeLessThan(head.z);
+    expect(dots.data.map((d) => d.period)).toEqual(W5.slice(0, 4));
+    expect(dots.data.map((d) => d.age)).toEqual([4, 3, 2, 1]);
+    // Direction primitives: along trail order (oldest -> newest towards the
+    // head) dot sizes strictly grow and opacities strictly strengthen.
+    const sizes = dots.data.map((d) => d.symbolSize!);
+    for (let i = 1; i < sizes.length; i += 1) {
+      expect(sizes[i], `dot size step ${i}`).toBeGreaterThan(sizes[i - 1]);
+    }
+    const dotAlphas = dots.data.map((d) => alphaOf(d.itemStyle.color));
+    for (let i = 1; i < dotAlphas.length; i += 1) {
+      expect(dotAlphas[i], `dot alpha step ${i}`).toBeGreaterThan(dotAlphas[i - 1]);
+    }
+    // Segment opacity/width strictly decrease with age (lines are oldest-first).
+    const lineAlphas = lines.map((s) => alphaOf(s.lineStyle?.color));
+    const lineWidths = lines.map((s) => s.lineStyle?.width!);
+    for (let i = 1; i < lines.length; i += 1) {
+      expect(lineAlphas[i]).toBeGreaterThan(lineAlphas[i - 1]);
+      expect(lineWidths[i]).toBeGreaterThan(lineWidths[i - 1]);
+    }
+
+    // NO arrowhead: no arrow series/datum anywhere in the serialized option.
+    const serialized = JSON.stringify(option);
+    expect(serialized).not.toContain("Trail direction");
+    expect(serialized).not.toContain("path://");
+    expect(serialized).not.toContain("symbolRotate");
+    expect(option.series.map((series) => series.z)).not.toContain(6);
+
+    expect(option.series).toHaveLength(lines.length + 2);
   });
 
-  test("selected rows raise bucket opacities to at least 0.5 and widen lines by 0.5", () => {
+  test("selecting a trailless row draws no trail, dots or arrowhead", () => {
+    const option = optionOf([trailRow(), plainRow()], "sector:b");
+    expect(option.series.filter((series) => series.type === "line")).toEqual([]);
+    expect(option.series.map((series) => series.z)).not.toContain(3);
+    expect(option.series.map((series) => series.z)).not.toContain(6);
+    expect(headOf(option).data).toHaveLength(2);
+  });
+
+  test("a long selected trail emits all four taper buckets", () => {
     const periods12 = [
       "2026-09-04", "2026-09-11", "2026-09-18", "2026-09-25", "2026-10-02", "2026-10-09",
       "2026-10-16", "2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20",
@@ -1206,51 +850,18 @@ describe("RotationRrg trail domains and series structure", () => {
       quadrant: "weakening",
       trail: periods12.map((period, i) => tp(period, 30 + i * 3, 60 - i * 2)),
     });
-    const styleOf = (option: RrgOption, bucket: string) =>
-      option.series.find((series) => series.id === `sector:a:trail:${bucket}`)!.lineStyle;
-    const plain = optionOf([longTrail]);
-    const strong = optionOf([longTrail], "sector:a");
-    expect([alphaOf(styleOf(plain, "age7plus")?.color), alphaOf(styleOf(plain, "age1")?.color)]).toEqual([
-      0.18, 0.85,
+    const option = optionOf([longTrail], "sector:a");
+    const lines = option.series.filter((series) => series.type === "line");
+    expect(lines.map((series) => series.id)).toEqual([
+      "sector:a:trail:age7plus",
+      "sector:a:trail:age4-6",
+      "sector:a:trail:age2-3",
+      "sector:a:trail:age1",
     ]);
-    expect(alphaOf(styleOf(strong, "age7plus")?.color)).toBe(0.5);
-    expect(alphaOf(styleOf(strong, "age4-6")?.color)).toBe(0.5);
-    expect(alphaOf(styleOf(strong, "age1")?.color)).toBe(0.85);
-    expect(styleOf(strong, "age7plus")?.width).toBe(1.5);
-    expect(styleOf(strong, "age1")?.width).toBe(2.5);
+    expect(lines.map((s) => alphaOf(s.lineStyle?.color))).toEqual([0.24, 0.42, 0.65, 0.95]);
   });
 
-  // Arrowhead spike DISABLED for MVP (ARROWHEAD_SERIES_ENABLED=false): the
-  // verifier's crops showed midpoint triangles occluded by z5 heads. The
-  // rotation/midpoint maths was verified correct pre-disable; coverage now
-  // asserts the shipped absence even for rows that would have qualified.
-  test("arrowhead series is absent from builder output even for large last-step deltas", () => {
-    const upRight = row({
-      id: "sector:up",
-      name: "Up Right",
-      rs_pct: 64,
-      mom_pct: 62,
-      quadrant: "leading",
-      trail: [tp(W5[0], 50, 50), tp(W5[1], 58, 55), tp(W5[2], 0, 0)],
-    });
-    const downLeft = row({
-      id: "sector:down",
-      name: "Down Left",
-      rs_pct: 44,
-      mom_pct: 34,
-      quadrant: "lagging",
-      trail: [tp(W5[0], 52, 46), tp(W5[1], 50, 40), tp(W5[2], 0, 0)],
-    });
-    const option = optionOf([upRight, downLeft]);
-    expect(option.series.some((series) => series.z === 4)).toBe(false);
-    expect(option.series.some((series) => series.name === "Trail direction")).toBe(false);
-    expect(option.series.map((series) => series.z)).not.toContain(4);
-    // Remaining z ladder intact: lines (2) → dots (3) → heads (5, last).
-    expect(headOf(option).z).toBe(5);
-    expect(option.series.find((series) => series.z === 3)).toBeDefined();
-  });
-
-  test("rows with <2 valid points get no tail or dot series data (and no arrowhead series exists)", () => {
+  test("rows with <2 valid selected points get heads only", () => {
     const single = row({
       id: "sector:single",
       name: "Single",
@@ -1259,14 +870,44 @@ describe("RotationRrg trail domains and series structure", () => {
       quadrant: "leading",
       trail: [tp("2026-11-20", 20, 20)],
     });
-    const option = optionOf([single, plainRow()]);
-    expect(option.series.filter((series) => series.type === "line")).toEqual([]);
-    expect(option.series.find((series) => series.z === 3)?.data).toEqual([]);
-    expect(option.series.find((series) => series.z === 4)).toBeUndefined();
+    const option = optionOf([single, plainRow()], "sector:single");
+    expect(option.series).toHaveLength(1);
     expect(headOf(option).data).toHaveLength(2);
   });
 
-  test("heads-only rows mount the chart with no line series", () => {
+  test("only the selected trail extends the data domain; other tails are ignored", () => {
+    const headed = [
+      row({ id: "a", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
+      row({ id: "b", rs_pct: 45, mom_pct: 45, quadrant: "lagging" }),
+    ];
+    const trailedB = [
+      headed[0],
+      row({
+        id: "b",
+        rs_pct: 45,
+        mom_pct: 45,
+        quadrant: "lagging",
+        trail: [tp("2026-11-13", 5, 45), tp("2026-11-20", 45, 45)],
+      }),
+    ];
+    // B unselected: its outlier tail must not stretch the domain either.
+    expect(optionOf(trailedB, "a").xAxis.min).toBeGreaterThan(5);
+    const trailedA = [
+      row({
+        id: "a",
+        rs_pct: 55,
+        mom_pct: 55,
+        quadrant: "leading",
+        trail: [tp("2026-11-13", 5, 55), tp("2026-11-20", 55, 55)],
+      }),
+      headed[1],
+    ];
+    // Selected outlier at rs=5: domain lo = floor(5 - pad) with pad 5 -> 0.
+    expect(optionOf(trailedA, "a").xAxis.min).toBe(0);
+    expect(optionOf(trailedA, "a").xAxis.min).toBeLessThan(optionOf(headed, "a").xAxis.min);
+  });
+
+  test("heads-only rows mount the chart with no trail series", () => {
     renderRrg([row({ id: "sector:a", name: "Alpha", trail: [] })], "sector:a");
     expect(screen.getByTestId("rotation-rrg-chart")).toBeInTheDocument();
     const option = captured.option as unknown as RrgOption;
@@ -1274,66 +915,20 @@ describe("RotationRrg trail domains and series structure", () => {
     expect(headOf(option).data).toHaveLength(1);
   });
 
-  test("trail line clicks select by row id", () => {
+  test("selected trail line clicks select by row id", () => {
     const onSelect = vi.fn();
-    renderRrg([trailRow(), plainRow()], "sector:b", onSelect);
+    renderRrg([trailRow(), plainRow()], "sector:a", onSelect);
     const option = captured.option as unknown as RrgOption;
     const line = option.series.find((series) => series.type === "line")!;
     captured.onEvents?.click({ data: line.data[0] });
     expect(onSelect).toHaveBeenCalledWith("sector:a");
-  });
-
-  test("a row's previous trail point blocks its own label's first-choice box", () => {
-    const withTrail = [
-      row({
-        id: "a",
-        name: "Alpha",
-        rs_pct: 50,
-        mom_pct: 50,
-        quadrant: "lagging",
-        trail: [tp("2026-11-13", 50, 58), tp("2026-11-20", 50, 50)],
-      }),
-      row({ id: "b", name: "Beta", rs_pct: 15, mom_pct: 15, quadrant: "lagging" }),
-      row({ id: "c", name: "Gamma", rs_pct: 85, mom_pct: 85, quadrant: "leading" }),
-    ];
-    const flatDomain = (axis: "rs_pct" | "mom_pct") =>
-      rrgDomainOf(
-        withTrail.flatMap((r) => [
-          r[axis],
-          ...(r.trail ?? []).map((point) => (axis === "rs_pct" ? point.rs : point.momentum)),
-        ]),
-      );
-    const xDomain = flatDomain("rs_pct");
-    const yDomain = flatDomain("mom_pct");
-    const placement = rrgLabelPlacements(withTrail, "a", false, xDomain, yDomain).get("a")!;
-    // Control: without the trail the first-choice top box at [0,0] is free.
-    const bare = withTrail.map((r) => ({ ...r, trail: undefined }));
-    const bareX = rrgDomainOf(bare.map((r) => r.rs_pct));
-    const bareY = rrgDomainOf(bare.map((r) => r.mom_pct));
-    expect(rrgLabelPlacements(bare, "a", false, bareX, bareY).get("a")).toMatchObject({
-      show: true,
-      position: "top",
-      offset: [0, 0],
-    });
-    // With the prev point directly above the head, the label is pushed down
-    // the ladder so its box clears that obstacle.
-    expect(placement).toMatchObject({ show: true, position: "top", offset: [0, 14] });
-    const box = rrgLabelBox(withTrail[0], placement, xDomain, yDomain, false);
-    const prevNx = (50 - xDomain.lo) / (xDomain.hi - xDomain.lo);
-    const prevNy = (58 - yDomain.lo) / (yDomain.hi - yDomain.lo);
-    const prevBox = { x0: prevNx - 0.016, y0: prevNy - 0.021, x1: prevNx + 0.016, y1: prevNy + 0.021 };
-    const overlapsPrev = box.x0 < prevBox.x1 && box.x1 > prevBox.x0 && box.y0 < prevBox.y1 && box.y1 > prevBox.y0;
-    expect(overlapsPrev).toBe(false);
-    // The builder (flattened domains) reaches the same placement.
-    const datum = headOf(optionOf(withTrail, "a", false)).data.find((d) => d.id === "a")!;
-    expect(datum.label.offset).toEqual([0, 14]);
   });
 });
 
 describe("RotationRrg trail tooltips", () => {
   const tp = (period: string, rs: number, momentum: number) => ({ period, rs, momentum });
 
-  test("head tooltip shows quadrant, 1dp percentiles and the trail delta before returns", () => {
+  test("selected head tooltip shows quadrant, 1dp percentiles and the trail delta before returns", () => {
     const finance = row({
       id: "sector:finance",
       name: "Finance",
@@ -1348,7 +943,7 @@ describe("RotationRrg trail tooltips", () => {
         tp("2026-11-20", 0, 0),
       ],
     });
-    const option = optionOf([finance]);
+    const option = optionOf([finance], "sector:finance");
     const html = option.tooltip.formatter({ data: headOf(option).data[0] });
     expect(html).toContain("WEAKENING");
     expect(html).toContain("RS pct");
@@ -1358,25 +953,23 @@ describe("RotationRrg trail tooltips", () => {
     expect(html).toContain("RS +24.0 · Mom -12.0 over 2026-09-04→2026-11-20");
     expect(html.indexOf("WEAKENING")).toBeLessThan(html.indexOf("RS +24.0"));
     expect(html.indexOf("RS +24.0")).toBeLessThan(html.indexOf(">1D<"));
-    expect(html).toContain("Finance · 42 members");
   });
 
-  test("trail delta is omitted entirely with fewer than 2 normalized points", () => {
-    const single = row({
-      id: "sector:single",
-      name: "Single",
-      rs_pct: 55,
-      mom_pct: 55,
-      quadrant: "leading",
-      trail: [tp("2026-11-20", 10, 10)],
+  test("a non-selected trailed row's tooltip carries no trail delta", () => {
+    const trailed = row({
+      id: "sector:a",
+      name: "Alpha",
+      rs_pct: 62,
+      mom_pct: 44,
+      quadrant: "weakening",
+      trail: [tp("2026-10-23", 38, 56), tp("2026-11-20", 0, 0)],
     });
-    const none = row({ id: "sector:none", name: "None", rs_pct: 40, mom_pct: 40, quadrant: "lagging" });
-    const option = optionOf([single, none]);
-    for (const datum of headOf(option).data) {
-      const html = option.tooltip.formatter({ data: datum });
-      expect(html).not.toContain("over 2026");
-      expect(html).not.toMatch(/RS \+.*over/);
-    }
+    const selected = row({ id: "sector:b", name: "Beta", rs_pct: 30, mom_pct: 30, quadrant: "lagging" });
+    const option = optionOf([trailed, selected], "sector:b");
+    const html = option.tooltip.formatter({
+      data: headOf(option).data.find((d) => d.id === "sector:a"),
+    });
+    expect(html).not.toContain("over 2026");
   });
 
   test("trail dot tooltip shows period, values and head-relative age", () => {
@@ -1393,7 +986,7 @@ describe("RotationRrg trail tooltips", () => {
         tp("2026-11-20", 0, 0),
       ],
     });
-    const option = optionOf([trailed]);
+    const option = optionOf([trailed], "sector:a");
     const dots = option.series.find((series) => series.z === 3)!;
     const age2 = dots.data.find((datum) => datum.age === 2)!;
     const html = option.tooltip.formatter({ data: age2 });
@@ -1402,7 +995,7 @@ describe("RotationRrg trail tooltips", () => {
     expect(html).toContain("head-2");
   });
 
-  test("head and trail tooltips escape markup in names, categories and periods", () => {
+  test("head tooltips escape markup in names and delta periods", () => {
     const evil = row({
       id: "sector:evil",
       name: "<script>alert(1)</script>",
@@ -1415,15 +1008,11 @@ describe("RotationRrg trail tooltips", () => {
         tp("2026-11-20", 50, 50),
       ],
     });
-    const option = optionOf([evil]);
+    const option = optionOf([evil], "sector:evil");
     const headHtml = option.tooltip.formatter({ data: headOf(option).data[0] });
     expect(headHtml).not.toContain("<script>");
     expect(headHtml).toContain("&lt;script&gt;");
     expect(headHtml).not.toContain("<b>Cat</b>");
-    const dots = option.series.find((series) => series.z === 3)!;
-    const dotHtml = option.tooltip.formatter({ data: dots.data[0] });
-    expect(dotHtml).not.toContain("<script>");
-    expect(dotHtml).toContain("&lt;script&gt;");
   });
 });
 
