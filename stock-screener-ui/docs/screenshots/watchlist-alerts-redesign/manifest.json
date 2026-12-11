@@ -1,7 +1,7 @@
 {
   "feature": "watchlist-alerts-redesign",
   "route": "/screener/watchlist",
-  "head": "ff739cc7c108b831c4d4b2fecebcbd946e67a68d",
+  "head": "04063bba61140e9bad0b62802f7c7895b4ed975f",
   "viewports": [
     1600
   ],
