@@ -507,9 +507,10 @@ for (const viewport of VIEWPORTS) {
       await waitForSettled(page, '[data-testid="rsi-adx-view"]');
       const rank = page.getByTestId("rsi-adx-rank-0");
       await expect(rank).toBeVisible();
-      await expect(rank).toContainText("RELIANCE");
-      await expect(rank).not.toContainText("NSE:RELIANCE");
-      await expect(rank).toHaveAttribute("title", /RELIANCE · Reliance Industries Ltd/);
+      // Trending first: INFY carries the fixture's highest ADX (38.6).
+      await expect(rank).toContainText("INFY");
+      await expect(rank).not.toContainText("NSE:INFY");
+      await expect(rank).toHaveAttribute("title", /INFY · Infosys Ltd/);
       await expect(page.getByTestId("rsi-adx-ranks")).toBeVisible();
       await capture(page, "vis-url-rsiadx");
       expect(consoleErrors).toEqual([]);
