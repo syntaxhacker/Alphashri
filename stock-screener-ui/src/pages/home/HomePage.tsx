@@ -359,6 +359,8 @@ export function HomePage(props: HomePageProps) {
   // unmemoised function sorted and mapped the panel list several times per mount.
   const pickerOptions = createMemo(() =>
     [...HOME_PANELS, ...sectionPanels().live]
+      // Markets without options never offer options panels (mirrors applyPresetToDesk).
+      .filter((spec) => descriptor().supportsOptions || !spec.id.startsWith("options."))
       .sort((a, b) => PAGE_ORDER.indexOf(a.page) - PAGE_ORDER.indexOf(b.page))
       .map((spec) => ({
         value: spec.id,
@@ -559,7 +561,11 @@ export function HomePage(props: HomePageProps) {
               </button>
             </MenuTarget>
             <MenuDropdown data-testid="home-preset-menu-dropdown">
-              <For each={PRESETS}>
+              <For
+                each={PRESETS.filter(
+                  (preset) => !preset.markets || preset.markets.includes(market()),
+                )}
+              >
                 {(preset) => (
                   <MenuItem
                     data-testid={`home-preset-${preset.id}`}

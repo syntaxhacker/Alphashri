@@ -1,0 +1,22 @@
+{
+  "feature": "home-usa-monitor-desk",
+  "route": "/home",
+  "head": "73da1ffe030c072294cae7f327f2e542f54bac88",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "home-usa-monitor-desk-1600.png": "ae6a7bf458052c15d042b8e1bf10aca9c48c39ffb910b0dfa9eb20b3a3f8397a"
+  },
+  "states": [
+    {
+      "id": "usa-monitor-desk",
+      "files": {
+        "1600": "home-usa-monitor-desk-1600.png"
+      },
+      "covers": "Home Desk, USA market, fresh account: USA Monitor monitoring desk seeded by default (catalyst radar, market heatmap, sector heatmap, sector table) under window.home.usa scope. The fresh account's sidebar chip is visible; the preset menu was verified in-page before the shot (USA Monitor present, India Monitor absent for the USA market) and closed again so all four windows show undimmed: Catalyst Radar LIVE ET with 7 rows (AVGO, DELL, MU, COST, META, SHOP, XOM), Market Heatmap on the USA/us universe with 2,344 stocks painted, Sector Heatmap for america with 19 sectors, and the Sector Performance table with US sector rows (Commercial Services +2.74%, Electronic Technology +2.50%, Consumer Services +1.53%, …). No India news.feed or options.chain windows, and no loading/error/empty panes."
+    }
+  ],
+  "source": "real-app (fresh throwaway account registered through the UI register form on an own headless Playwright page; no API mocks — live APIs; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}

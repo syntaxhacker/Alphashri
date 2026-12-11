@@ -51,7 +51,24 @@ function makeTransport() {
   return { transport: { get, put, del }, put };
 }
 
+/** The chosen Home market persists in URL + storage; neither may leak between renders. */
+const resetMarketSelection = () => {
+  localStorage.removeItem("home.market");
+  window.history.replaceState(null, "", "/");
+};
+
+/** Write the value outside Solid's tracker, then notify both native listeners. */
+function selectOption(el: HTMLElement, value: string) {
+  const select = el as HTMLSelectElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  if (setter) setter.call(select, value);
+  else select.value = value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 beforeEach(() => {
+  resetMarketSelection();
   // Permissive boundary: panels on a preset tab may fetch; an empty payload
   // renders their empty state without leaking a request to localhost.
   vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ rows: [], sectors: [], chain: [] })));
@@ -59,6 +76,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetMarketSelection();
   vi.unstubAllGlobals();
 });
 
@@ -70,12 +88,24 @@ describe("HOME layout presets — data", () => {
       research: ["patterns.results", "sector.rotation", "sector.correlation"],
       macro: ["sector.heatmap", "sector.table", "news.feed"],
       monitor: ["catalyst.radar", "market.heatmap", "sector.heatmap", "news.feed"],
+      "usa-monitor": ["catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table"],
       minimal: ["market.heatmap"],
     };
     expect(PRESETS.map((preset) => preset.id)).toEqual(Object.keys(expected));
     for (const preset of PRESETS) {
       expect(presetWindows(preset, CANVAS).map((w) => w.type), preset.id).toEqual(expected[preset.id]);
     }
+    // Market gating: monitor is India-only (its news.feed is not USA-capable),
+    // usa-monitor is USA-only, and every other preset serves both markets.
+    const marketsById = Object.fromEntries(PRESETS.map((preset) => [preset.id, preset.markets]));
+    expect(marketsById).toEqual({
+      trading: undefined,
+      research: undefined,
+      macro: undefined,
+      monitor: ["india"],
+      "usa-monitor": ["usa"],
+      minimal: undefined,
+    });
   });
 
   it("(b) every preset rect fits its canvas at 1280, 1920 and 2560", async () => {
@@ -123,6 +153,23 @@ describe("HOME layout presets — data", () => {
     expect(next.layouts[3].windows.map((w) => w.type)).toEqual([
       "patterns.results", "sector.rotation", "sector.correlation",
     ]);
+    expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
+  });
+
+  it("(d2) applying USA Monitor on a USA desk seeds sector.table not news.feed, other tabs byte-identical", async () => {
+    const { PRESETS, applyPreset, defaultHomeConfig, normalizeHomeConfig, serializeHomeConfig } = await api();
+    const original = defaultHomeConfig(CANVAS, "usa");
+    const before = JSON.parse(JSON.stringify(original.layouts));
+    const usaMonitor = PRESETS.find((preset) => preset.id === "usa-monitor")!;
+    const next = applyPreset(original, usaMonitor, CANVAS);
+
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Blank", "Macro", "USA Monitor"]);
+    expect(next.layouts.slice(0, 3)).toEqual(before);
+    expect(next.active).toBe("USA Monitor");
+    expect(next.layouts[3].windows.map((w) => w.type)).toEqual([
+      "catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table",
+    ]);
+    expect(next.layouts[3].windows.some((w) => w.type === "news.feed")).toBe(false);
     expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
   });
 
@@ -180,5 +227,64 @@ describe("HOME layout presets — chrome", () => {
       .toEqual(["patterns.results", "sector.rotation", "sector.correlation"]);
     expect(saved.layouts.find((layout) => layout.name === "Main")!.windows.map((w) => w.type))
       .toEqual(["market.heatmap", "options.chain"]);
+  });
+
+  it("(g) the India preset menu shows Monitor and the shared presets, never USA Monitor", async () => {
+    const { transport } = makeTransport();
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    fireEvent.click(await screen.findByTestId("home-view-desk"));
+    fireEvent.click(await screen.findByTestId("home-preset-menu-trigger"));
+
+    expect(await screen.findByTestId("home-preset-monitor")).toBeInTheDocument();
+    expect(screen.queryByTestId("home-preset-usa-monitor")).toBeNull();
+    for (const id of ["trading", "research", "macro", "minimal"]) {
+      expect(screen.getByTestId(`home-preset-${id}`), id).toBeInTheDocument();
+    }
+  });
+
+  it("(h) the USA preset menu shows USA Monitor not Monitor, and applying it saves sector.table not news.feed", async () => {
+    const { transport, put } = makeTransport();
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    fireEvent.click(await screen.findByTestId("home-view-desk"));
+    selectOption(screen.getByLabelText("Home market"), "usa");
+    // The fresh USA desk is the USA Monitor seed, so its last frame is sector.table-4.
+    expect(await screen.findByTestId("window-sector.table-4", {}, { timeout: 3000 })).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByTestId("home-preset-menu-trigger"));
+    const usaMonitor = await screen.findByTestId("home-preset-usa-monitor");
+    expect(screen.queryByTestId("home-preset-monitor")).toBeNull();
+    for (const id of ["trading", "research", "macro", "minimal"]) {
+      expect(screen.getByTestId(`home-preset-${id}`), id).toBeInTheDocument();
+    }
+    fireEvent.click(usaMonitor);
+
+    await waitFor(() => {
+      const saved = put.mock.lastCall?.[1] as unknown as { active?: string } | undefined;
+      expect(saved?.active).toBe("USA Monitor");
+    }, { timeout: 2000 });
+
+    expect(put.mock.lastCall![0]).toBe("window.home.usa");
+    const saved = put.mock.lastCall![1] as unknown as {
+      active: string;
+      layouts: { name: string; windows: { type: string }[] }[];
+    };
+    const applied = saved.layouts.find((layout) => layout.name === "USA Monitor")!;
+    expect(applied.windows.map((w) => w.type)).toEqual([
+      "catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table",
+    ]);
+    expect(applied.windows.some((w) => w.type === "news.feed")).toBe(false);
+    // Other tabs stay as they were: Main keeps the USA seed, the rest stay empty.
+    expect(saved.layouts.find((layout) => layout.name === "Main")!.windows.map((w) => w.type))
+      .toEqual(["catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table"]);
+    expect(saved.layouts.find((layout) => layout.name === "Blank")!.windows).toEqual([]);
+    expect(saved.layouts.find((layout) => layout.name === "Macro")!.windows).toEqual([]);
   });
 });
