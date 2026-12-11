@@ -213,7 +213,7 @@ describe("PatternFullscreenView", () => {
     expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
       /52W Low\s*₹80\.00/,
     );
-    // PDH/PDL are filtered from the legend (they still exist as price lines on the chart)
+    // PDH/PDL session levels are not drawn on the chart (no legend entries)
     expect(screen.queryByTestId("patterns-chart-legend-item-PDH")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-chart-legend-item-PDL")).not.toBeInTheDocument();
     expect(fetchLevelBook).toHaveBeenCalledWith(
@@ -716,8 +716,8 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         end_date: candles[candles.length - 1]!.t,
       },
     ];
-    // PDH/PDL are drawable only from LevelBook session levels, and a loaded
-    // LevelBook suppresses the srZones fallback — mirror the zone into the book.
+    // A loaded LevelBook suppresses the srZones fallback — mirror the zone
+    // into the book. Its PDH/PDL session fixtures must be ignored by the chart.
     const levelBook: LevelBookPayload = {
       schema_version: 1,
       symbol: "IRCON",
@@ -770,22 +770,22 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
       />
     ));
 
-    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
+    // VWAP is disabled on 1D. Total 6 active (PDH/PDL session levels are not drawn).
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators 8 active",
+      "Indicators 6 active",
     );
     const chipRow = screen.getByTestId("chart-active-indicators");
-    expect(chipRow).toHaveAttribute("data-active-count", "8");
-    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(7);
+    expect(chipRow).toHaveAttribute("data-active-count", "6");
+    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(5);
     expect(chipRow).toHaveTextContent("SMA20");
     expect(chipRow).toHaveTextContent("SMA50");
     expect(chipRow).toHaveTextContent("SMA200");
     expect(chipRow).toHaveTextContent("BB");
     expect(chipRow).toHaveTextContent("S/R");
-    expect(chipRow).toHaveTextContent("PDH");
-    expect(chipRow).toHaveTextContent("PDL");
+    expect(chipRow).not.toHaveTextContent("PDH");
+    expect(chipRow).not.toHaveTextContent("PDL");
     expect(chipRow).not.toHaveTextContent("Crosses");
     expect(chipRow.querySelector('[data-indicator="crosses"]')).toBeNull();
 
@@ -804,14 +804,14 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         levelBook={levelBook}
       />
     ));
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
     expect(screen.getByTestId("chart-active-indicators")).toHaveAttribute(
       "data-active-count",
-      "8",
+      "6",
     );
     expect(
       screen.getByTestId("chart-active-indicators").querySelectorAll("[data-indicator]"),
-    ).toHaveLength(7);
+    ).toHaveLength(5);
   });
 });
 

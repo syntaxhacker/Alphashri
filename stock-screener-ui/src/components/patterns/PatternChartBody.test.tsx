@@ -33,6 +33,7 @@ vi.mock("./PatternTradingViewChart", () => ({
     market?: string;
     timeframe?: string;
     hiddenNames?: ReadonlySet<string>;
+    historyHits?: PatternHitDTO[];
     data?: { candles: unknown[] };
   }) => (
     <div
@@ -43,6 +44,8 @@ vi.mock("./PatternTradingViewChart", () => ({
       data-timeframe={props.timeframe ?? "unset"}
       data-data-candles={String(props.data?.candles.length ?? -1)}
       data-hidden={[...(props.hiddenNames ?? [])].sort().join(",")}
+      data-history-count={String(props.historyHits?.length ?? -1)}
+      data-history-ids={(props.historyHits ?? []).map((h) => String(h.id ?? h.symbol)).join(",")}
     />
   ),
 }));
@@ -239,17 +242,14 @@ describe("PatternChartBody", () => {
     __resetChartIndicatorPrefsForTests();
   });
 
-  test("default render (no hit): body, history control, empty TV, no chart data", () => {
+  test("default render (no hit): body, no history control, empty TV, no chart data", () => {
     render(() => <PatternChartBody hit={null} candles={[]} />);
     expect(screen.getByTestId("patterns-chart-body")).toBeInTheDocument();
-    const history = screen.getByTestId("patterns-history-count");
-    expect(history).toBeInTheDocument();
-    expect(within(history).getByRole("button", { name: "1" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "5" })).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-history-count")).toBeNull();
     const tv = screen.getByTestId("pattern-tv-stub");
     expect(tv).toHaveAttribute("data-hit-symbol", "null");
     expect(tv).toHaveAttribute("data-candle-count", "0");
+    expect(tv).toHaveAttribute("data-history-count", "0");
     expect(screen.getByText("No chart data")).toBeInTheDocument();
     expect(screen.queryByTestId("patterns-fullscreen-panel")).toBeNull();
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
@@ -756,25 +756,32 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-fullscreen-panel")).toBeNull();
   });
 
-  test("history segmented control defaults to 1 and toggles between 1/3/5", () => {
-    const hits: PatternHitDTO[] = [1, 2, 3].map((n) => ({
-      ...HIT,
-      id: n,
-      end_date: `2026-09-${String(27 - n).padStart(2, "0")}`,
-      pattern_id: `pattern_${n}`,
-      symbol: `SYM${n}`,
-    }));
-    render(() => <PatternChartBody hit={HIT} hits={hits} onSelectHit={vi.fn()} candles={CANDLES} />);
-    const box = screen.getByTestId("patterns-history-count");
-    expect(within(box).getByRole("button", { name: "1" })).toHaveAttribute("aria-pressed", "true");
-
-    fireEvent.click(within(box).getByRole("button", { name: "3" }));
-    expect(within(box).getByRole("button", { name: "3" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(box).getByRole("button", { name: "1" })).toHaveAttribute("aria-pressed", "false");
-
-    fireEvent.click(within(box).getByRole("button", { name: "5" }));
-    expect(within(box).getByRole("button", { name: "5" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(box).getByRole("button", { name: "3" })).toHaveAttribute("aria-pressed", "false");
+  test("chart draws only the latest hit (selectLastN end_date order), no history selector", () => {
+    // Latest by selectLastN = max end_date (confidence tie-break), not the last
+    // array element (id 23, oldest end_date) nor the highest confidence.
+    const hits: PatternHitDTO[] = [
+      { ...HIT, id: 21, end_date: "2026-09-20", pattern_id: "middle", symbol: "MID", confidence: 90 },
+      { ...HIT, id: 22, end_date: "2026-09-26", pattern_id: "latest", symbol: "LATEST", confidence: 50 },
+      { ...HIT, id: 24, end_date: "2026-09-26", pattern_id: "tie_loser", symbol: "TIE", confidence: 40 },
+      { ...HIT, id: 23, end_date: "2026-09-10", pattern_id: "naive_last", symbol: "NAIVE", confidence: 99 },
+    ];
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        hits={hits}
+        onSelectHit={vi.fn()}
+        candles={CANDLES}
+        feedLabel="Yahoo"
+        delayLabel="~1 min (forming)"
+      />
+    ));
+    expect(screen.queryByTestId("patterns-history-count")).toBeNull();
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Yahoo · ~1 min (forming)");
+    const tv = screen.getByTestId("pattern-tv-stub");
+    expect(tv).toHaveAttribute("data-history-count", "1");
+    expect(tv).toHaveAttribute("data-history-ids", "22");
+    // The side-panel history list is untouched: it still receives every hit.
+    expect(screen.getByTestId("patterns-fullscreen-list-stub")).toHaveAttribute("data-count", "4");
   });
 
   test("clicking the history list calls onSelectHit with the selected hit payload", () => {
@@ -1047,9 +1054,7 @@ describe("PatternChartBody", () => {
     const chart = screen.getByTestId("pattern-tv-stub");
     expect(chart).toHaveAttribute("data-timeframe", "5m");
     expect(chart).toHaveAttribute("data-data-candles", "2");
-    // Default SMA20 is on; every other indicator starts hidden. PDH/PDL add
-    // no name: their hidden names derive per drawn session level, and no
-    // LevelBook session level was supplied, so none is drawn.
+    // Default SMA20 is on; every other indicator starts hidden.
     expect(chart).toHaveAttribute(
       "data-hidden",
       "BB,Crosses,Pivots,Resistance,S/R,SMA200,SMA50,Support,VWAP",
@@ -1085,7 +1090,8 @@ describe("PatternChartBody", () => {
 
     expect(screen.getByTestId("chart-indicator-srZones-reason")).toHaveTextContent("No zones");
     expect(screen.queryByTestId("chart-indicator-zones-count")).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("3");
+    // Only SMA20 is active: the book's PDH/PDL session levels are not drawn.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
   });
 
   test("indicator prefs persist across pattern navigation while the pattern legend hidden set resets", () => {    const illustrated: PatternHitDTO = {
@@ -1288,7 +1294,7 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("chart-indicator-vwap-reason")).toHaveTextContent("Intraday only");
   });
 
-  test("default state shows active-indicator chips: SMA20, PDH, PDL", () => {
+  test("default state shows active-indicator chips: SMA20 only (PDH/PDL session levels are not drawn)", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1299,15 +1305,15 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "3");
-    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(3);
+    expect(row).toHaveAttribute("data-active-count", "1");
+    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(1);
     expect(row.querySelector('[data-indicator="sma20"]')).toHaveTextContent("SMA20");
-    expect(row.querySelector('[data-indicator="pdh"]')).toHaveTextContent("PDH");
-    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
+    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
     expect(row.querySelector('[data-indicator="sma50"]')).toBeNull();
   });
 
-  test("PDH-only LevelBook makes pdh drawable and leaves pdl absent", () => {
+  test("a PDH-only LevelBook does not make pdh drawable (session levels are not drawn)", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1318,18 +1324,17 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "2");
-    expect(row.querySelector('[data-indicator="pdh"]')).toHaveTextContent("PDH");
+    expect(row).toHaveAttribute("data-active-count", "1");
+    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
     expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
-    expect(screen.getByTestId("chart-indicator-pdh")).toBeEnabled();
-    expect(screen.getByTestId("chart-indicator-pdl")).toBeDisabled();
-    expect(screen.getByTestId("chart-indicator-pdl-reason")).toHaveTextContent("No levels");
+    expect(screen.queryByTestId("chart-indicator-pdh")).toBeNull();
+    expect(screen.queryByTestId("chart-indicator-pdl")).toBeNull();
   });
 
-  test("evidence.role PDL fallback makes pdl drawable without a top-level role", () => {
+  test("evidence.role PDL fallback does not make pdl drawable (session levels are not drawn)", () => {
     const legacyPdl: LevelBookLevel = {
       id: "pdl-legacy", symbol: "IRCON", timeframe: "1D", as_of: "2026-09-26",
       kind: "support", source: "session", geometry: "horizontal",
@@ -1345,8 +1350,8 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "2");
-    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
+    expect(row).toHaveAttribute("data-active-count", "1");
+    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
     expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
   });
 
@@ -1371,7 +1376,7 @@ describe("PatternChartBody", () => {
     expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
   });
 
-  test("a session PDL labelled PDH makes only pdl drawable", () => {
+  test("a session PDL labelled PDH does not make pdl drawable", () => {
     const mislabelledPdl: LevelBookLevel = {
       ...PDL_LEVEL,
       id: "pdl-mislabel",
@@ -1387,13 +1392,12 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "2");
-    expect(row.querySelector('[data-indicator="pdl"]')).toHaveTextContent("PDL");
+    expect(row).toHaveAttribute("data-active-count", "1");
+    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
     expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
   });
 
-  test("a PDH labelled 'Prev High' is hidden by its TV title when the pdh pref is off", () => {
-    setChartIndicator("pdh", false);
+  test("a PDH labelled 'Prev High' is not drawn, so no TV title is hidden for it", () => {
     const customPdh: LevelBookLevel = { ...PDH_LEVEL, id: "pdh-custom", label: "Prev High" };
     render(() => (
       <PatternChartBody
@@ -1407,12 +1411,11 @@ describe("PatternChartBody", () => {
     const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
       .split(",")
       .filter(Boolean);
-    expect(hiddenNames).toContain("Prev High");
+    expect(hiddenNames).not.toContain("Prev High");
     expect(hiddenNames).not.toContain("PDH");
   });
 
-  test("a PDL labelled 'PDH' is not hidden by the pdh name when only pdl is drawn", () => {
-    setChartIndicator("pdh", false);
+  test("a PDL labelled 'PDH' is not drawn, so no TV title is hidden for it", () => {
     const mislabelledPdl: LevelBookLevel = { ...PDL_LEVEL, id: "pdl-mislabel", label: "PDH" };
     render(() => (
       <PatternChartBody
@@ -1430,9 +1433,7 @@ describe("PatternChartBody", () => {
     expect(hiddenNames).not.toContain("PDL");
   });
 
-  test("canonical PDH/PDL levels hide under PDH/PDL when their prefs are off", () => {
-    setChartIndicator("pdh", false);
-    setChartIndicator("pdl", false);
+  test("canonical PDH/PDL levels are not drawn, so no TV title is hidden for them", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1445,12 +1446,11 @@ describe("PatternChartBody", () => {
     const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
       .split(",")
       .filter(Boolean);
-    expect(hiddenNames).toContain("PDH");
-    expect(hiddenNames).toContain("PDL");
+    expect(hiddenNames).not.toContain("PDH");
+    expect(hiddenNames).not.toContain("PDL");
   });
 
-  test("collision: a canonical PDH and a PDL both titled 'PDH' hide together when pdh is off", () => {
-    setChartIndicator("pdh", false);
+  test("collision: a canonical PDH and a PDL both titled 'PDH' are both not drawn", () => {
     const mislabelledPdl: LevelBookLevel = { ...PDL_LEVEL, id: "pdl-mislabel", label: "PDH" };
     render(() => (
       <PatternChartBody
@@ -1464,11 +1464,10 @@ describe("PatternChartBody", () => {
     const hiddenNames = (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
       .split(",")
       .filter(Boolean);
-    // TV hides by title only, so both 'PDH'-titled lines hide together.
-    expect(hiddenNames).toContain("PDH");
+    expect(hiddenNames).not.toContain("PDH");
   });
 
-  test("no LevelBook leaves pdh and pdl undrawable (candles alone never enable them)", () => {
+  test("no LevelBook: only the SMA20 chip, no pdh/pdl chips", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1520,20 +1519,20 @@ describe("PatternChartBody", () => {
       />
     ));
     const row = screen.getByTestId("chart-active-indicators");
-    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
-    expect(row).toHaveAttribute("data-active-count", "8");
+    // VWAP is disabled on 1D. Total 6 active (PDH/PDL session levels in the book are not drawn).
+    expect(row).toHaveAttribute("data-active-count", "6");
     const ids = [...row.querySelectorAll("[data-indicator]")].map((chip) =>
       chip.getAttribute("data-indicator"),
     );
-    // Non-Crosses chips: SMA20, SMA50, SMA200, BB, S/R, PDH, PDL = 7
-    expect(ids).toEqual(["sma20", "sma50", "sma200", "bb", "srZones", "pdh", "pdl"]);
+    // Non-Crosses chips: SMA20, SMA50, SMA200, BB, S/R = 5
+    expect(ids).toEqual(["sma20", "sma50", "sma200", "bb", "srZones"]);
     expect(row).toHaveTextContent("SMA20");
     expect(row).toHaveTextContent("SMA50");
     expect(row).toHaveTextContent("SMA200");
     expect(row).toHaveTextContent("BB");
     expect(row).toHaveTextContent("S/R");
-    expect(row).toHaveTextContent("PDH");
-    expect(row).toHaveTextContent("PDL");
+    expect(row).not.toHaveTextContent("PDH");
+    expect(row).not.toHaveTextContent("PDL");
     expect(row).not.toHaveTextContent("Crosses");
     expect(row).not.toHaveTextContent("VWAP");
   });
@@ -1547,8 +1546,6 @@ describe("PatternChartBody", () => {
       "bb",
       "crosses",
       "srZones",
-      "pdh",
-      "pdl",
     ] as const) {
       setChartIndicator(id, false);
     }

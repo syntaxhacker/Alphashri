@@ -6,7 +6,7 @@ import type { LevelBookPayload } from "@/types/levels";
  * The precomputed LevelBook for a chart symbol, plus an on-demand live
  * recompute.
  *
- * This is the single source for reference levels (S/R, 52W, PDH/PDL/PDC,
+ * This is the single source for reference levels (S/R, 52W, PDC,
  * pivots, VWAP). A missing snapshot or transient failure is non-fatal: the
  * chart simply has no LevelBook overlay. US and historical replay charts
  * disable the read because the snapshot is current-session India data.
