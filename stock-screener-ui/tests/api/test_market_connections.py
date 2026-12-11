@@ -37,13 +37,31 @@ INDEX_MEMBERS = {
 }
 THEME_INFO = {"psu-banks": {"name": "PSU Banks", "category": "Banks"}}
 THEME_MEMBERS = {"psu-banks": {"HDFCBANK", "SBIN"}}
+US_ROWS = [
+    {"symbol": "AAPL", "sector": "Technology", "exchange": "NASDAQ", "marketCapUsdB": 3000.0, "etf": False},
+    {"symbol": "MSFT", "sector": "Technology", "exchange": "NASDAQ", "marketCapUsdB": 2500.0, "etf": False},
+    {"symbol": "NVDA", "sector": "Technology", "exchange": "NASDAQ", "marketCapUsdB": 2000.0, "etf": False},
+    {"symbol": "UNH", "sector": "Healthcare", "exchange": "NYSE", "marketCapUsdB": 500.0, "etf": False},
+    {"symbol": "JNJ", "sector": "Healthcare", "exchange": "NYSE", "marketCapUsdB": 400.0, "etf": False},
+    {"symbol": "XOM", "sector": "Energy", "exchange": "NYSE", "marketCapUsdB": 450.0, "etf": False},
+]
+US_INDEX_DEFS = [
+    {"id": "SP500", "label": "S&P 500"},
+    {"id": "NASDAQ100", "label": "Nasdaq-100"},
+    {"id": "DOW30", "label": "Dow Jones Industrial Average"},
+]
+US_MEMBERS = {
+    "SP500": ["AAPL", "MSFT", "NVDA", "UNH", "JNJ", "XOM"],
+    "NASDAQ100": ["AAPL", "MSFT", "NVDA"],
+    "DOW30": ["AAPL", "UNH", "JNJ"],
+}
 
 
 @pytest.fixture(autouse=True)
 def mock_loaders(monkeypatch):
     counters = {"snapshot": 0, "index": 0, "theme": 0}
 
-    def fake_snapshot():
+    def fake_snapshot(universe="all_equity"):
         counters["snapshot"] += 1
         return {
             "as_of": "2026-12-11T01:35:09+05:30",
@@ -52,7 +70,7 @@ def mock_loaders(monkeypatch):
             "rows": copy.deepcopy(ROWS),
         }
 
-    def fake_index(index_id):
+    def fake_index(index_id, universe="all_equity"):
         counters["index"] += 1
         return list(INDEX_MEMBERS.get(index_id, []))
 
@@ -64,7 +82,7 @@ def mock_loaders(monkeypatch):
     monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", "0")
     monkeypatch.delenv("MARKET_CONNECTIONS_DISK_MAX_AGE_SEC", raising=False)
     monkeypatch.setattr(mc, "_load_snapshot", fake_snapshot)
-    monkeypatch.setattr(mc, "_load_index_defs", lambda: copy.deepcopy(INDEX_DEFS))
+    monkeypatch.setattr(mc, "_load_index_defs", lambda universe="all_equity": copy.deepcopy(INDEX_DEFS))
     monkeypatch.setattr(mc, "_load_index_members", fake_index)
     monkeypatch.setattr(mc, "_load_theme_membership", fake_themes)
     yield counters
@@ -102,6 +120,32 @@ def _enable_disk(monkeypatch, tmp_path):
     return path
 
 
+def _install_us(monkeypatch):
+    calls = {"theme": 0, "snapshot_universes": []}
+
+    def snap(universe="all_equity"):
+        calls["snapshot_universes"].append(universe)
+        return {
+            "as_of": "2026-12-11T01:35:09+05:30",
+            "total": len(US_ROWS),
+            "stale": False,
+            "rows": copy.deepcopy(US_ROWS),
+        }
+
+    def themes():
+        calls["theme"] += 1
+        return copy.deepcopy(THEME_INFO), {k: set(v) for k, v in THEME_MEMBERS.items()}
+
+    monkeypatch.setattr(mc, "_load_snapshot", snap)
+    monkeypatch.setattr(mc, "_load_index_defs", lambda universe="all_equity": copy.deepcopy(US_INDEX_DEFS))
+    monkeypatch.setattr(
+        mc, "_load_index_members",
+        lambda index_id, universe="all_equity": list(US_MEMBERS.get(index_id, [])),
+    )
+    monkeypatch.setattr(mc, "_load_theme_membership", themes)
+    return calls
+
+
 def _wait_for_fresh(auth_client, timeout=5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -131,6 +175,7 @@ def test_nodes_kinds_counts_meta_and_empty_index(auth_client, mock_loaders):
     assert vix["members"] == [] and vix["members_count"] == 0
     assert "Volatility" in vix.get("note", "")
     meta = body["meta"]
+    assert meta["universe"] == "all_equity"
     assert datetime.fromisoformat(meta["generated_at"]).utcoffset() == timedelta(hours=5, minutes=30)
     assert meta["snapshot_as_of"] == "2026-12-11T01:35:09+05:30"
     assert meta["coverage"]["snapshot_as_of"] == meta["snapshot_as_of"]
@@ -203,7 +248,7 @@ def test_min_shared_bounds_422(auth_client, mock_loaders):
 
 
 def test_snapshot_unavailable_503_no_secret(auth_client, mock_loaders, monkeypatch):
-    def boom():
+    def boom(universe="all_equity"):
         raise RuntimeError("boom-secret")
 
     monkeypatch.setattr(mc, "_load_snapshot", boom)
@@ -214,7 +259,7 @@ def test_snapshot_unavailable_503_no_secret(auth_client, mock_loaders, monkeypat
 
 
 def test_single_index_failure_recorded_not_500(auth_client, mock_loaders, monkeypatch):
-    def flaky(index_id):
+    def flaky(index_id, universe="all_equity"):
         if index_id == "BANKNIFTY":
             raise RuntimeError("csv down")
         return list(INDEX_MEMBERS.get(index_id, []))
@@ -256,9 +301,9 @@ def test_cache_ttl_env_clamped(monkeypatch):
 
 def test_alias_resolved_only_when_raw_absent(auth_client, mock_loaders, monkeypatch):
     def snapshot_with(rows):
-        return lambda: {"as_of": "2026-12-11T01:35:09+05:30", "rows": copy.deepcopy(rows)}
+        return lambda universe="all_equity": {"as_of": "2026-12-11T01:35:09+05:30", "rows": copy.deepcopy(rows)}
 
-    monkeypatch.setattr(mc, "_load_index_members", lambda _id: ["M_M"])
+    monkeypatch.setattr(mc, "_load_index_members", lambda _id, universe="all_equity": ["M_M"])
     monkeypatch.setattr(mc, "_load_snapshot", snapshot_with([
         {"symbol": "M&M", "sector": "Finance", "market_cap_cr": 50.0, "etf": False},
     ]))
@@ -284,7 +329,7 @@ def test_expired_cache_serves_stale_then_rebuilds_async(auth_client, mock_loader
     release = threading.Event()
     entries = {"n": 0}
 
-    def gated_snapshot():
+    def gated_snapshot(universe="all_equity"):
         entries["n"] += 1
         entered.set()
         release.wait(timeout=10)
@@ -336,7 +381,7 @@ def test_stale_served_when_background_rebuild_raises(auth_client, mock_loaders, 
     entered = threading.Event()
     calls = {"n": 0}
 
-    def boom():
+    def boom(universe="all_equity"):
         calls["n"] += 1
         entered.set()
         raise RuntimeError("boom-secret")
@@ -426,7 +471,7 @@ def test_disk_seed_served_stale_on_cold_and_rebuild_triggered(auth_client, mock_
     release = threading.Event()
     entries = {"n": 0}
 
-    def gated_snapshot():
+    def gated_snapshot(universe="all_equity"):
         entries["n"] += 1
         entered.set()
         release.wait(timeout=10)
@@ -544,3 +589,136 @@ def test_disk_roundtrip_equality(auth_client, mock_loaders, monkeypatch, tmp_pat
     assert len(loaded["edges"]) == len(body["edges"])
     assert loaded["nodes"] == body["nodes"]
     assert loaded["edges"] == body["edges"]
+
+
+def test_us_universe_payload(auth_client, mock_loaders, monkeypatch):
+    calls = _install_us(monkeypatch)
+    resp = auth_client.get("/api/market/connections?universe=us")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["meta"]["universe"] == "us"
+    assert body["meta"]["sources"]["snapshot"] == "build_snapshot(universe=us)"
+    assert "us_index_members" in body["meta"]["sources"]["indices"]
+    assert calls["snapshot_universes"] == ["us"]
+    assert calls["theme"] == 0
+    kinds = {}
+    for node in body["nodes"]:
+        kinds[node["kind"]] = kinds.get(node["kind"], 0) + 1
+    assert kinds == {"index": 3, "sector": 3}
+    assert all(n["kind"] != "theme" for n in body["nodes"])
+    assert {n["id"] for n in body["nodes"] if n["kind"] == "index"} == {"SP500", "NASDAQ100", "DOW30"}
+    assert {n["id"] for n in body["nodes"] if n["kind"] == "sector"} == {"Technology", "Healthcare", "Energy"}
+    for nid, expected_in in (("SP500", 6), ("NASDAQ100", 3), ("DOW30", 3)):
+        node = _node(body, nid)
+        assert node["in_snapshot_count"] == expected_in > 0
+        assert all(m["mcap_cr"] is None for m in node["members"])
+    assert _edge(body, "SP500", "Technology")["shared_symbols"] == 3
+    assert _edge(body, "DOW30", "Healthcare")["shared_symbols"] == 2
+    assert _edge(body, "NASDAQ100", "Technology")["shared_symbols"] == 3
+    assert all(e["pair"] == "index-sector" for e in body["edges"])
+    kind_of = {n["id"]: n["kind"] for n in body["nodes"]}
+    for edge in body["edges"]:
+        assert kind_of[edge["source"]] != kind_of[edge["target"]], edge
+        assert edge["shared_symbols"] > 0
+    assert body["meta"]["failures"] == []
+    assert body["meta"]["coverage"]["theme_members_total"] == 0
+
+
+def test_us_universe_bogus_422(auth_client, mock_loaders):
+    assert auth_client.get("/api/market/connections?universe=bogus").status_code == 422
+    assert mock_loaders["snapshot"] == 0
+
+
+def test_caches_are_per_universe(auth_client, mock_loaders, monkeypatch):
+    india = auth_client.get("/api/market/connections").json()
+    assert india["meta"]["universe"] == "all_equity"
+    assert mock_loaders["snapshot"] == 1
+    _install_us(monkeypatch)
+    us = auth_client.get("/api/market/connections?universe=us").json()
+    assert us["meta"]["universe"] == "us"
+    india2 = auth_client.get("/api/market/connections").json()
+    assert india2["meta"]["universe"] == "all_equity"
+    assert india2["nodes"] == india["nodes"]
+    assert mock_loaders["snapshot"] == 1
+    us2 = auth_client.get("/api/market/connections?universe=us").json()
+    assert us2["nodes"] == us["nodes"]
+
+
+def test_disk_cache_path_per_universe_and_disabled_values(monkeypatch, tmp_path):
+    monkeypatch.delenv("MARKET_CONNECTIONS_DISK_CACHE", raising=False)
+    default = mc._resolved_disk_cache_path()
+    us_default = mc._resolved_disk_cache_path("us")
+    assert default.name == "market_connections_cache.json"
+    assert us_default.name == "market_connections_cache_us.json"
+    assert default.parent == us_default.parent
+
+    path = tmp_path / "cache.json"
+    monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", str(path))
+    assert mc._resolved_disk_cache_path() == path.resolve()
+    assert mc._resolved_disk_cache_path("us") == (tmp_path / "cache_us.json").resolve()
+    assert mc._disk_cache_path("us") == (tmp_path / "cache_us.json").resolve()
+
+    monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", "relative/cache.json")
+    assert mc._resolved_disk_cache_path("us") == (mc._ROOT / "relative" / "cache_us.json").resolve()
+
+    for value in ("0", "off", "false", "no", "FALSE", " No "):
+        monkeypatch.setenv("MARKET_CONNECTIONS_DISK_CACHE", value)
+        assert mc._resolved_disk_cache_path() is None
+        assert mc._resolved_disk_cache_path("us") is None
+
+
+def test_us_disk_roundtrip_and_universe_mismatch(auth_client, mock_loaders, monkeypatch, tmp_path):
+    default_path = _enable_disk(monkeypatch, tmp_path)
+    us_path = mc._resolved_disk_cache_path("us")
+    assert us_path == (tmp_path / "market_connections_cache_us.json").resolve()
+    _install_us(monkeypatch)
+    body = auth_client.get("/api/market/connections?universe=us").json()
+    assert body["meta"]["universe"] == "us"
+    assert us_path.exists()
+    assert not default_path.exists()
+    data = json.loads(us_path.read_text(encoding="utf-8"))
+    assert data["cache_schema"] == 1
+    assert data["payload"]["meta"]["universe"] == "us"
+    loaded = mc._load_disk_payload("us")
+    assert loaded is not None
+    assert loaded["nodes"] == body["nodes"]
+    assert mc._load_disk_payload() is None
+    # A US payload sitting at the default path must not seed the India cache.
+    default_path.write_text(json.dumps(data), encoding="utf-8")
+    assert mc._load_disk_payload() is None
+    assert mc._load_disk_payload("all_equity") is None
+
+
+def test_us_index_members_loader_normalization_and_unknown(tmp_path, monkeypatch):
+    import api.us_index_members as us_members
+
+    assert us_members._normalize_symbol(" brk/b ") == "BRK.B"
+    assert us_members._normalize_symbol("BF/B") == "BF.B"
+    assert us_members.members_for_us_index("NOPE") is None
+    assert us_members.members_for_us_index("") is None
+    sp500 = us_members.members_for_us_index("SP500")
+    assert sp500 is not None and len(sp500) >= 500
+    for sym in ("AAPL", "MSFT", "NVDA", "BRK.B", "BF.B"):
+        assert sym in sp500
+    assert all("/" not in s for s in sp500)
+    assert sp500 == sorted(sp500)
+    ndx = us_members.members_for_us_index("NASDAQ100")
+    assert ndx is not None and len(ndx) >= 100
+    for sym in ("AAPL", "MSFT", "NVDA"):
+        assert sym in ndx
+    dow = us_members.members_for_us_index("DOW30")
+    assert dow is not None and len(dow) == 30
+    for sym in ("AAPL", "UNH", "JNJ"):
+        assert sym in dow
+
+    fake = tmp_path / "us_index_members.json"
+    fake.write_text(
+        json.dumps({"indices": {"TEST": [" brk/b ", "aapl", "BF/B"]}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(us_members, "_DATA_PATH", fake)
+    us_members._clear_cache()
+    try:
+        assert us_members.members_for_us_index("test") == ["AAPL", "BF.B", "BRK.B"]
+        assert us_members.members_for_us_index("UNKNOWN") is None
+    finally:
+        us_members._clear_cache()
