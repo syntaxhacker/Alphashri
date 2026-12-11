@@ -1609,6 +1609,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const waitingForConfig = () => !configReady() && viewMode() !== "value";
   const showInitialLoading = () => (waitingForConfig() || isLoading()) && rows().length === 0;
+  // Refetch with stale rows on screen: the table/vis stay mounted, so the
+  // overlay below is the only signal that the view is updating.
+  const showUpdatingOverlay = () => isLoading() && rows().length > 0 && showMarketChrome();
   const showError = () => error() !== null && rows().length === 0;
   const showErrorBanner = () => error() !== null && !isLoading() && rows().length > 0;
 
@@ -2353,6 +2356,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       reset TanStack's internal sorting state, so Table → Map →
                       Table silently lost the user's sort. */}
                   <Box
+                    data-testid="market-content-region"
+                    aria-busy={showUpdatingOverlay() ? "true" : undefined}
+                    className="relative flex-1 min-w-0 min-h-0 flex flex-col"
+                  >
+                  <Box
                     // One busy flag for the whole table: the PATTERNS lookup is
                     // supplementary, so it must never mount a per-row spinner.
                     aria-busy={patterns.loading() ? "true" : undefined}
@@ -2421,6 +2429,19 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       />
                     </Box>
                   </Show>
+                  <Show when={showUpdatingOverlay()}>
+                    <Box className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center pt-3">
+                      <Box
+                        role="status"
+                        data-testid="market-updating-overlay"
+                        className="flex items-center gap-2 bg-fin-surface border border-fin-border rounded-full px-3 py-1 text-ui-micro shadow-sm"
+                      >
+                        <Loader size={12} />
+                        Updating…
+                      </Box>
+                    </Box>
+                  </Show>
+                  </Box>
                 </Show>
               }
             >
