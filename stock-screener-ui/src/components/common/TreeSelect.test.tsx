@@ -68,6 +68,23 @@ describe("TreeSelect", () => {
     expect(screen.getByTestId("tree-overflow")).toHaveTextContent("+1 more");
   });
 
+  it("keeps chips on one line: labels truncate, overflow and chevron never shrink", () => {
+    renderTree({ value: ["sector-banks", "sector-it", "index-nifty"] });
+    const trigger = screen.getByTestId("tree-trigger");
+    const row = trigger.firstElementChild as HTMLElement;
+    expect(row.className).toContain("flex-nowrap");
+    expect(row.className).not.toContain("flex-wrap");
+    const chip = screen.getByTestId("tree-chip-sector-it");
+    expect(chip.className).toContain("min-w-0");
+    expect(chip.className).toContain("shrink");
+    const label = chip.firstElementChild as HTMLElement;
+    expect(label.className).toContain("min-w-0");
+    expect(label.className).toContain("truncate");
+    expect(label).toHaveAttribute("title", "Information Technology");
+    expect(screen.getByTestId("tree-overflow").className).toContain("shrink-0");
+    expect((trigger.lastElementChild as HTMLElement).className).toContain("shrink-0");
+  });
+
   it("chip × removes that id without toggling the panel", () => {
     const { onChange } = renderTree({ value: ["sector-banks"] });
     fireEvent.click(screen.getByTestId("tree-chip-remove-sector-banks"));

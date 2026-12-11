@@ -1,7 +1,7 @@
 {
   "feature": "oi-alert-labels",
   "route": "/report/index",
-  "head": "6cb12416ff8edb1d7ad721a1f4d6143b40a78f8a",
+  "head": "d21164123b0ef912ae68e4fb48f6bcac20705e0d",
   "viewports": [
     1600,
     390

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { Box, Text } from "@/ui";
 import { TreeSelect } from "@/components/common/TreeSelect";
 import { INDIAN_MARKET_TREE, flattenIndiaLeaves } from "@/config/indianMarketTree";
@@ -70,6 +70,9 @@ function TreeSelectDemo(props: {
         defaultOpen={props.defaultOpen}
         testId={props.testId}
       />
+      <Show when={props.defaultOpen}>
+        <Box style={{ height: "346px" }} />
+      </Show>
       <Text size="xs" c="secondary" aria-live="polite">
         {`${value().length} selected`}
       </Text>
