@@ -27,6 +27,9 @@ from api import sector as sector_module  # noqa: E402
 from api.sector import router  # noqa: E402
 from db.models.taxonomy import Theme, ThemeConstituent  # noqa: E402
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 def _load_seed_module():
     path = ROOT / "scripts" / "seed_themes.py"
