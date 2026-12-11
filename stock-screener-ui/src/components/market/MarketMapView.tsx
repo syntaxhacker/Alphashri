@@ -49,7 +49,7 @@ import { RsiAdxScatterView } from "./RsiAdxScatterView";
 import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
-import { SectorPeriodView } from "./SectorPeriodView";
+import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
 import { ConnectionsView } from "./ConnectionsView";
@@ -185,8 +185,13 @@ export interface VisRenderProps {
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
-  heatmap: (props) => <MarketMapView {...props} />,
-  sector: (props) => <MarketSectorTreemap {...props} />,
+  // One unified treemap surface (Direction A): both treemap entries mount
+  // MarketSectorTreemap, differing only in the grouping it opens with —
+  // Heatmap flat, Sector treemap nested under sector parents. The flat
+  // MarketMapView component below remains for the window desk panel and
+  // stories, which pass their own persisted metric explicitly.
+  heatmap: (props) => <MarketSectorTreemap {...props} initialGroupBy="none" />,
+  sector: (props) => <MarketSectorTreemap {...props} initialGroupBy="sector" />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
   range52: (props) => <Range52View {...props} />,
@@ -195,7 +200,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   trend: (props) => <TrendAlignmentView {...props} />,
   relvol: (props) => <RelVolView {...props} />,
   race: (props) => <BarRaceView {...props} />,
-  sectorperiod: (props) => <SectorPeriodView {...props} />,
+  sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
   connections: (props) => <ConnectionsView {...props} />,
 };
