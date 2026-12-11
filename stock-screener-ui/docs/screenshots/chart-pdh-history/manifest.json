@@ -1,0 +1,22 @@
+{
+  "feature": "chart-pdh-history",
+  "route": "/patterns?avgvol=150&universe=nifty50&view=list",
+  "head": "264c1330d084daca9850c384e8866caf42e813f7",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "chart-indicators-menu-1600.png": "d1c0ceee7837110c28427ac2a5327a3e642849378deb2a5f5061780dac478876"
+  },
+  "states": [
+    {
+      "id": "indicators-menu",
+      "files": {
+        "1600": "chart-indicators-menu-1600.png"
+      },
+      "covers": "Pattern chart indicators menu after PDH/PDL removal (no PDH/PDL entries, no empty Levels section) and chart toolbar without the history selector \u2014 latest pattern hit only. /patterns List view (NIFTY 50, 1D) after a live scan (Scanned 50, Patterns 48 in the page header); first hit ICICIBANK Ascending Channel opened in the docked PatternChartBody with the indicators menu open showing MAS SMA20/SMA50/SMA200, STUDIES VWAP/BB 20,2, SIGNALS Crosses 50/200, ZONES S/R zones; dock toolbar (ICICIBANK \u00b7 1D timeframe dropdown, 1/48 hit stepper) with no History 1/3/5 selector; single Ascending Channel pattern drawn (legend + side panel), candles and SMA20 rendering behind the menu."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks \u2014 live NIFTY 50 1D pattern scan through the running API (job cpj_d8af2f56920c424796bd921bd52cb93c completed done=50 failed=0, 48 patterns, candles fetched from Upstox with the configured UPSTOX_ANALYTICS_TOKEN); List view, first hit opened in the UI; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched)",
+  "withheld_states": []
+}
