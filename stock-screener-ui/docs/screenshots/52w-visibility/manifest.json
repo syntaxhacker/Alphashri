@@ -1,0 +1,49 @@
+{
+  "feature": "52w-visibility",
+  "route": "/screener/screener",
+  "head": "3fcf49a43fe0eae6b298b053a8cded6e31bc6b90",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "admin-after-sync-1600.png": "d5a1ac35507c375fbed863c9d7346e30ee24058ec1f9a75bfa8c9852bb92663e",
+    "screener-52w-high-1600.png": "c4d4974b613855970824c47c560009c10907ff1c60554a7adbfa1fa2d551843e",
+    "screener-52w-low-1600.png": "c469f3e87d27209308e1827f359e264070c9d65751ef65ce84121d700f1b0c3f",
+    "screener-touched-52w-1600.png": "8d08244f174249eb7d060c9bf88383c8a44be8df8919598c38c582022a239183"
+  },
+  "states": [
+    {
+      "id": "admin-after-sync",
+      "files": {
+        "1600": "admin-after-sync-1600.png"
+      },
+      "covers": "Admin LevelBook refresh after Sync release assets: Applied LevelBook 2026-12-10, result '52W: 1 day(s) - agri: 1 day(s) - levels: current' with no ACE error line (previously partial with ValueError).",
+      "mock": false
+    },
+    {
+      "id": "screener-52w-high",
+      "files": {
+        "1600": "screener-52w-high-1600.png"
+      },
+      "covers": "52W High screen after fixes: APPROACHING 52W HIGH (362) including liquid ETFs; TOUCHED 52W HIGH (230) bucketed by Days Ago = 0, showing Dec-10 touchers (BI, NINSYS, SGLRES, KAPSTON, AAREYDRUGS) with Today recency.",
+      "mock": false
+    },
+    {
+      "id": "screener-52w-low",
+      "files": {
+        "1600": "screener-52w-low-1600.png"
+      },
+      "covers": "New 52W Low screen: NEAR 52W LOW (596) and TOUCHED 52W LOW (77) with 52W Low Gap % / 52W Low / 52W High columns and Days Ago = Today for Dec-10 new lows (BOHRAIND, KKCL, LFIC, MITSU, PASHUPATI).",
+      "mock": false
+    },
+    {
+      "id": "screener-touched-52w",
+      "files": {
+        "1600": "screener-touched-52w-1600.png"
+      },
+      "covers": "Touched 52W screen after default filter widening (volume/turnover defaults 0).",
+      "mock": false
+    }
+  ],
+  "source": "live-app"
+}

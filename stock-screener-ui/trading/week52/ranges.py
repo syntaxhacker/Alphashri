@@ -1,8 +1,13 @@
-"""Canonical 52W range lookups: bulk Redis cache first, then LevelBook rows.
+"""Canonical 52W range lookups: bulk Redis cache overlaid with LevelBook rows.
 
 The batch writes one bulk key (``keys.BULK``) only, so a single-symbol lookup
-reads that payload rather than a per-symbol key. The DB fallback reads the four
-``*_52w`` columns on the ``stock_level_book`` ``1D`` row directly.
+reads that payload rather than a per-symbol key. The bulk snapshot is a cache:
+it is refreshed by the ranges batch/sync, but a LevelBook import rewrites the
+``*_52w`` DB columns without touching Redis, so ``load_all_52w_ranges`` overlays
+DB rows whose stamp is at least the bulk entry's (plus DB-only symbols) on top
+of the bulk — the DB is the source of truth and the bulk must never shadow
+newer rows. The DB fallback reads the four ``*_52w`` columns on the
+``stock_level_book`` ``1D`` row directly.
 """
 import math
 
@@ -112,16 +117,8 @@ def get_52w_range(symbol: str) -> dict | None:
         db.close()
 
 
-def load_all_52w_ranges() -> dict[str, dict]:
-    """Bulk Redis key 52w_range:all, else every complete 52W LevelBook row."""
-    from cache.redis_client import cache_get
-
-    bulk = cache_get(BULK)
-    if isinstance(bulk, dict) and bulk:
-        clean = sanitize_bulk(bulk)
-        if clean:
-            return clean
-
+def _load_db_ranges() -> dict[str, dict]:
+    """Every complete 52W LevelBook ``1D`` row, sanitized."""
     db = SessionLocal()
     try:
         rows = _populated_1d(db.query(StockLevelBook)).all()
@@ -132,6 +129,44 @@ def load_all_52w_ranges() -> dict[str, dict]:
         }
     finally:
         db.close()
+
+
+def _stamp(entry: dict) -> str:
+    return str(entry.get("updated_at") or "")
+
+
+def load_all_52w_ranges() -> dict[str, dict]:
+    """Bulk Redis key 52w_range:all overlaid with every complete LevelBook row.
+
+    The bulk snapshot alone is not authoritative: a LevelBook import rewrites
+    the DB ``*_52w`` columns (stamping every row) without refreshing Redis, so
+    returning the bulk wholesale silently drops DB-only symbols and serves
+    stale values for refreshed ones — the 52W-high skeleton then misses
+    symbols that exist in the DB. The DB is the source of truth: a DB row wins
+    whenever its stamp is at least the bulk entry's (or the bulk entry has no
+    stamp), DB-only symbols are included, and bulk-only symbols are retained
+    (they can carry batch-computed ranges with no complete DB row). If the DB
+    read fails and a bulk snapshot exists, the bulk is served as before.
+    """
+    from cache.redis_client import cache_get
+
+    bulk = cache_get(BULK)
+    clean = sanitize_bulk(bulk) if isinstance(bulk, dict) and bulk else {}
+    try:
+        db_ranges = _load_db_ranges()
+    except Exception:
+        if clean:
+            return clean
+        raise
+    if not clean:
+        return db_ranges
+
+    merged = dict(clean)
+    for symbol, entry in db_ranges.items():
+        current = merged.get(symbol)
+        if current is None or _stamp(entry) >= _stamp(current):
+            merged[symbol] = entry
+    return merged
 
 
 __all__ = ["sanitize_entry", "sanitize_bulk", "get_52w_range", "load_all_52w_ranges"]
