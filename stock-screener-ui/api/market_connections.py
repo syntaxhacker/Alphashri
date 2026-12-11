@@ -31,8 +31,10 @@ _SNAPSHOT_UNAVAILABLE_DETAIL = {
     "detail": "Market snapshot is unavailable. Retry shortly.",
 }
 
-_cache: dict[str, Any] = {"built_at_monotonic": None, "payload": None}
-_cache_lock = threading.Lock()
+_cache: dict[str, Any] = {"built_at_monotonic": None, "payload": None, "building": False}
+# Condition on the existing cache lock: the single builder works outside it,
+# so stale readers never queue behind a rebuild.
+_cache_lock = threading.Condition(threading.Lock())
 
 
 class SnapshotUnavailable(RuntimeError):
@@ -43,6 +45,8 @@ def _clear_cache() -> None:
     with _cache_lock:
         _cache["built_at_monotonic"] = None
         _cache["payload"] = None
+        _cache["building"] = False
+        _cache_lock.notify_all()
 
 
 def _cache_ttl_seconds() -> float:
@@ -352,32 +356,113 @@ def _build_payload() -> dict[str, Any]:
     }
 
 
-def _filtered_payload(base: dict[str, Any], min_shared: int) -> dict[str, Any]:
+def _filtered_payload(base: dict[str, Any], min_shared: int, stale: bool = False) -> dict[str, Any]:
     if min_shared <= 1:
         edges = base["edges"]
     else:
         edges = [e for e in base["edges"] if e["shared_symbols"] >= min_shared]
+    meta = {**base["meta"], "min_shared": min_shared}
+    if stale:
+        meta["stale"] = True
     return {
-        "meta": {**base["meta"], "min_shared": min_shared},
+        "meta": meta,
         "nodes": base["nodes"],
         "edges": edges,
     }
 
 
-def _get_payload(min_shared: int) -> dict[str, Any]:
+def _store_built_payload(payload: dict[str, Any]) -> None:
     with _cache_lock:
-        payload = _cache.get("payload")
-        built_at = _cache.get("built_at_monotonic")
-        if (
-            payload is not None
-            and built_at is not None
-            and time.monotonic() - built_at < _cache_ttl_seconds()
-        ):
-            return _filtered_payload(payload, min_shared)
-        payload = _build_payload()
         _cache["payload"] = payload
         _cache["built_at_monotonic"] = time.monotonic()
-        return _filtered_payload(payload, min_shared)
+        _cache["building"] = False
+        _cache_lock.notify_all()
+
+
+def _clear_building() -> None:
+    with _cache_lock:
+        _cache["building"] = False
+        _cache_lock.notify_all()
+
+
+def _rebuild_background() -> None:
+    try:
+        payload = _build_payload()
+    except Exception as exc:
+        logger.warning("market connections background rebuild failed: %s", type(exc).__name__)
+        _clear_building()
+        return
+    _store_built_payload(payload)
+
+
+def _get_payload(min_shared: int) -> dict[str, Any]:
+    while True:
+        spawn_rebuild = False
+        stale_payload: dict[str, Any] | None = None
+        is_builder = False
+        with _cache_lock:
+            payload = _cache.get("payload")
+            built_at = _cache.get("built_at_monotonic")
+            if (
+                payload is not None
+                and built_at is not None
+                and time.monotonic() - built_at < _cache_ttl_seconds()
+            ):
+                return _filtered_payload(payload, min_shared)
+            if payload is not None:
+                # Expired: serve stale now, rebuild once in the background.
+                stale_payload = payload
+                if not _cache.get("building"):
+                    _cache["building"] = True
+                    spawn_rebuild = True
+            elif _cache.get("building"):
+                _cache_lock.wait()
+                continue
+            else:
+                _cache["building"] = True
+                is_builder = True
+        if stale_payload is not None:
+            if spawn_rebuild:
+                try:
+                    threading.Thread(
+                        target=_rebuild_background,
+                        name="market-connections-rebuild",
+                        daemon=True,
+                    ).start()
+                except Exception as exc:
+                    logger.warning("market connections rebuild spawn failed: %s", type(exc).__name__)
+                    _clear_building()
+            return _filtered_payload(stale_payload, min_shared, stale=True)
+        if is_builder:
+            try:
+                built = _build_payload()
+            except BaseException:
+                _clear_building()
+                raise
+            _store_built_payload(built)
+            return _filtered_payload(built, min_shared)
+
+
+def _prebuild_connections_bg() -> None:
+    try:
+        _get_payload(1)
+    except Exception as exc:
+        logger.warning("market connections prebuild failed: %s", type(exc).__name__)
+
+
+def _maybe_prebuild_connections() -> bool:
+    if os.environ.get("MARKET_CONNECTIONS_PREBUILD", "1").strip().lower() in ("0", "false", "no", "off"):
+        return False
+    try:
+        threading.Thread(
+            target=_prebuild_connections_bg,
+            name="market-connections-prebuild",
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        logger.warning("market connections prebuild failed: %s", type(exc).__name__)
+        return False
+    return True
 
 
 @router.get(

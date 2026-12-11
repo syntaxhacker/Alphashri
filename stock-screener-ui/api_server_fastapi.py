@@ -556,6 +556,16 @@ async def _shutdown_cancel_and_wait(*tasks, timeout: float = _SHUTDOWN_CANCEL_TI
             )
 
 
+def _maybe_prebuild_connections() -> bool:
+    try:
+        import api.market_connections as _mc
+
+        return _mc._maybe_prebuild_connections()
+    except Exception as e:
+        print(f"⚠️ Market connections prebuild unavailable: {e}")
+        return False
+
+
 def _prebuild_route_dependants(app: FastAPI) -> int:
     """Build included-router dependants at boot rather than on the first request.
 
@@ -700,6 +710,8 @@ async def lifespan(app: FastAPI):
             from api.screener_api.dashboard import dashboard_prewarm_task
             _dashboard_task = _spawn_task("Screener dashboard prewarm", dashboard_prewarm_task, started="📊 Screener dashboard prewarm task started", failed="⚠️ Screener dashboard prewarm failed: {e}")
             _market_snapshot_task = _spawn_task("Market snapshot prewarm", market_snapshot_prewarm_task, started="📸 Market snapshot prewarm started", failed="⚠️ Market snapshot prewarm failed: {e}")
+            if _maybe_prebuild_connections():
+                print("🔗 Market connections prebuild scheduled")
 
             try:
                 _touch_task = asyncio.create_task(touch_recorder_task())
@@ -1541,6 +1553,7 @@ _include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded 
 _include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
 _include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
+_include_api("api.market_screen.stream", "router", "market snapshot stream", msg="✅ Market Snapshot Stream API loaded at /api/market/snapshot/stream")
 _include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")

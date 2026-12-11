@@ -301,6 +301,71 @@ class InMemoryDetectorStateStore:
         self._rows[key] = (json.loads(json.dumps(dict(payload), default=str)), expires_at)
 
 
+def _release_read_txn(db: Any) -> None:
+    # A read-only commit ends the SELECT txn without discarding flushed
+    # caller rows, so pure detector work runs with no DB txn open; the
+    # tick's write lock is then held only for the closing replay+emit.
+    try:
+        if db is None or not hasattr(db, "in_transaction"):
+            return
+        if getattr(db, "new", None) or getattr(db, "dirty", None) or getattr(db, "deleted", None):
+            return
+        if db.in_transaction():
+            db.commit()
+    except Exception:
+        logger.warning("notifier read-txn release failed; continuing with open txn", exc_info=True)
+
+
+class _BufferedDetectorStateStore:
+    """Per-limb buffer over a DetectorStateStore (prod: DbDetectorStateStore).
+
+    ``put`` records in memory only, so no flush upgrades the session to a
+    write txn during detector computation / snapshot shaping; ``replay``
+    writes the batch in the limb's short closing txn (states + events
+    commit together, so a limb failure rolls back only this limb).
+    """
+
+    def __init__(self, underlying: Any, db: Any = None) -> None:
+        self._underlying = underlying
+        self._db = db
+        self._puts: dict[str, tuple[dict, Optional[datetime]]] = {}
+        self._reads: dict[tuple[str, Optional[datetime]], Optional[dict]] = {}
+
+    @staticmethod
+    def _copy(payload: Optional[Mapping[str, Any]]) -> Optional[dict]:
+        if payload is None:
+            return None
+        return json.loads(json.dumps(dict(payload), default=str))
+
+    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]:
+        if key in self._puts:
+            payload, expires_at = self._puts[key]
+            return None if _is_expired(expires_at, now) else self._copy(payload)
+        cache_key = (key, now)
+        if cache_key in self._reads:
+            return self._copy(self._reads[cache_key])
+        result = self._underlying.get(key, now=now)
+        if isinstance(self._underlying, DbDetectorStateStore):
+            _release_read_txn(self._db)
+        self._reads[cache_key] = self._copy(result)
+        return self._copy(result)
+
+    def put(
+        self, key: str, payload: Mapping[str, Any], *, expires_at: Optional[datetime] = None
+    ) -> None:
+        self._puts[key] = (self._copy(payload) or {}, expires_at)
+
+    def replay(self) -> None:
+        for key in list(self._puts):
+            payload, expires_at = self._puts[key]
+            self._underlying.put(key, payload, expires_at=expires_at)
+            del self._puts[key]
+
+
+def _buffered_store(db: Any, store: Optional[DetectorStateStore]) -> _BufferedDetectorStateStore:
+    return _BufferedDetectorStateStore(store or make_detector_state_store(db), db)
+
+
 def make_detector_state_store(db: Any) -> DetectorStateStore:
     return DbDetectorStateStore(db)
 
@@ -2035,7 +2100,9 @@ def _evaluate_pattern_trigger_crosses(
         return candidates, evaluated
     # Match tick_pattern_detectors' 7-day pattern-state expiry.
     expires = now_ist + timedelta(days=7)
-    for state_key in _pattern_state_keys(db):
+    _pattern_keys = _pattern_state_keys(db)
+    _release_read_txn(db)
+    for state_key in _pattern_keys:
         try:
             state = store.get(state_key, now=now_ist)
         except Exception:
@@ -2212,7 +2279,7 @@ def tick_snapshot_detectors(
     use server closes for read-time ``pct_to_trigger``.
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -2345,6 +2412,7 @@ def tick_snapshot_detectors(
     watch_evaluated = 0
     watch_cap_logged = False
 
+    _release_read_txn(db)
     candidates: list[dict] = []
     for sector_row in (sector_flow if run_globals else ()):
         if not isinstance(sector_row, Mapping):
@@ -2583,6 +2651,7 @@ def tick_snapshot_detectors(
         except Exception:  # noqa: BLE001 - accounting must never fail a tick
             watch_emitted = 0
             watch_suppressed = 0
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, emit_candidates, now_ist
     )
@@ -2675,7 +2744,7 @@ def tick_index_detectors(
     any loader failure skips only this limb that tick.
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -2764,6 +2833,7 @@ def tick_index_detectors(
         level_entries = []
         level_load_failed = True
 
+    _release_read_txn(db)
     if level_entries and not level_load_failed:
         level_fn = index_level_fn or globals().get("detect_index_level_cross")
         by_index: dict[str, list[dict[str, Any]]] = {}
@@ -2868,6 +2938,7 @@ def tick_index_detectors(
                 store.put(state_key, state_to_put, expires_at=expires)
     candidates.extend(level_candidates)
 
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -2914,7 +2985,7 @@ def tick_pattern_detectors(
     enrichment close for read-time ``pct_to_trigger`` — never stored.
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -2984,6 +3055,7 @@ def tick_pattern_detectors(
             "total": job.total or 0,
             "done": job.done or 0,
         }
+        _release_read_txn(db)
         try:
             new_state, found = detect_pattern_transitions(prev_state, hit_dicts, curr_job, now_ist)
         except Exception:
@@ -2998,6 +3070,7 @@ def tick_pattern_detectors(
         candidates.extend(found)
         processed += 1
 
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -3336,7 +3409,7 @@ def tick_watch_sma_detectors(
     ``snapshot_rows`` is a presence gate only (see section header).
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -3379,6 +3452,7 @@ def tick_watch_sma_detectors(
     if not infos:
         return summary
 
+    _release_read_txn(db)
     fn = candle_fn or _default_watch_sma_candle_fn
     cache = _watch_sma_pair_cache_for(now_ist)
     pairs: dict[str, Any] = cache["pairs"]
@@ -3529,6 +3603,7 @@ def tick_watch_sma_detectors(
             "notifier watch SMA seed budget exhausted deferred_pairs=%d cap=%d",
             deferred_pairs, seed_cap,
         )
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -3564,7 +3639,7 @@ def tick_eod_reconcile(
 ) -> dict:
     """Daily after-16:00 IST 52W backfill (#3 EOD reconcile, PLAN §2.2)."""
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -3595,6 +3670,7 @@ def tick_eod_reconcile(
         {"date": today, "candidates": len(candidates)},
         expires_at=_session_state_expires_at(now_ist),
     )
+    store.replay()
     db.commit()
     _fanout_telegram_after_commit(db, created_events)
     _publish_sse_after_commit(created_events)
