@@ -139,15 +139,21 @@ export function formatMcapCr(value: number | null | undefined): string {
   return `₹${Math.round(value).toLocaleString("en-IN")} Cr`;
 }
 
-/** USD billions read back as compact dollars ($40B), never ₹Cr. */
+/** USD billions as compact dollars ($40B, $1T, $500M), never ₹Cr; manual 1dp trim so output is ICU-independent. */
 export function formatMcapUsdB(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value * 1e9);
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  const trimmed1dp = (n: number): string => {
+    const text = n.toFixed(1);
+    return text.endsWith(".0") ? text.slice(0, -2) : text;
+  };
+  if (abs >= 1000) return `${sign}$${trimmed1dp(abs / 1000)}T`;
+  if (abs >= 1) {
+    if (Math.round(abs * 10) / 10 >= 1000) return `${sign}$${trimmed1dp(abs / 1000)}T`;
+    return `${sign}$${trimmed1dp(abs)}B`;
+  }
+  return `${sign}$${Math.round(abs * 1000)}M`;
 }
 
 /** A member's own cap in its payload unit: ₹Cr when positive, else USD B, else "—". */
