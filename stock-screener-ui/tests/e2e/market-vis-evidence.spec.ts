@@ -50,9 +50,6 @@ import {
 // Current-component overrides for helper tables that predate the bundle
 // redesign (spec-local; the helper's other importers only use QA_CREDENTIALS /
 // realLogin):
-// - Money flow is now the CSS diverging-bar view whose primary visual is
-//   `market-flow-bars` (MarketFlowView.tsx:201); the old `market-flow-svg`
-//   primary in VIS_MODES no longer exists anywhere in src.
 // - The 52W distance control is now the native select
 //   `range52-nearness-select` (Range52View.tsx:445; options incl. id "5" =
 //   <=5% in RANGE52_FILTERS, range52Metrics.ts:30-37); the old segmented
@@ -71,8 +68,6 @@ import {
 //   (VIS_FILL_HEIGHT_MODES) and the accepted heatmap-empty centres its message
 //   in the tall panel, so a 68px strip over a blank 842px panel is a component
 //   defect to fix in src, not an assertion to relax here.
-const PRIMARY_OVERRIDE: Record<string, string> = { flow: "market-flow-bars" };
-const primaryOf = (mode: VisModeSpec): string => PRIMARY_OVERRIDE[mode.mode] ?? mode.primaryTestId;
 const ALTERNATE_OVERRIDE: Record<string, Partial<(typeof ALTERNATE_STATES)[number]>> = {
   "range52-within5": { controlTestId: "range52-nearness-select", controlKind: "native-select", value: "5" },
 };
@@ -104,9 +99,9 @@ for (const mode of VIS_MODES) {
 
       await selectVisMode(page, mode.mode);
       await waitForVisMode(page, mode.rootTestId);
-      await expect(page.getByTestId(primaryOf(mode))).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId(mode.primaryTestId)).toBeVisible({ timeout: 30_000 });
 
-      const layout = await measureLayout(page, mode, viewport.width, primaryOf(mode));
+      const layout = await measureLayout(page, mode, viewport.width, mode.primaryTestId);
       assertLayout(layout, viewport.width, mode.expectCount);
 
       const capture = captureFileName(mode.slug, viewport.width);
@@ -145,12 +140,12 @@ for (const state of ALTERNATE_STATES) {
       expect(mode, `no Vis mode spec for ${state.mode}`).toBeTruthy();
       await selectVisMode(page, state.mode);
       await waitForVisMode(page, mode!.rootTestId);
-      await expect(page.getByTestId(primaryOf(mode!))).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId(mode!.primaryTestId)).toBeVisible({ timeout: 30_000 });
 
       await applyAlternateState(page, { ...state, ...ALTERNATE_OVERRIDE[state.id] });
       await waitForSettled(page, `[data-testid="${mode!.rootTestId}"]`);
 
-      const layout = await measureLayout(page, mode!, viewport.width, primaryOf(mode!));
+      const layout = await measureLayout(page, mode!, viewport.width, mode!.primaryTestId);
       assertLayout(layout, viewport.width, mode!.expectCount);
 
       const capture = captureFileName(state.id, viewport.width);
@@ -279,7 +274,7 @@ for (const state of MOCKED_STATES) {
       }
 
       const layout = await measureLayout(page, mode, viewport.width, state.signalTestId);
-      // Designed compact empties (see PRIMARY_OVERRIDE note): exempt only the
+      // Designed compact empties (see note above): exempt only the
       // >=half-of-panel ratio for shrink-panel empty signals; the unfiltered
       // layout is still what recordMetric publishes below.
       const assertableLayout = COMPACT_EMPTY_SIGNALS.has(state.signalTestId)

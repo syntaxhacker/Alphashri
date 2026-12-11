@@ -246,24 +246,34 @@ describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow
 });
 
 describe("MarketFlowView — render", () => {
-  test("renders the aggregate summary, bars and top lists", () => {
+  test("renders header totals and bars, without stat cards, legend or top lists", () => {
     renderView(ROWS);
-    expect(screen.getByTestId("market-flow-summary")).toBeInTheDocument();
-    // −7777 + 1234 − 100 from the aggregates; the rows would give +1900.
-    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(
-      formatAmount(-6643, "INR", true),
+    expect(screen.getByTestId("market-flow-view")).toBeInTheDocument();
+    expect(screen.getByTestId("market-flow-title")).toHaveTextContent("Signed turnover by sector");
+    expect(screen.getByTestId("market-flow-definition")).toHaveTextContent(
+      "Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows",
     );
-    expect(screen.getByTestId("market-flow-inflow-count")).toHaveTextContent("1");
-    expect(screen.getByTestId("market-flow-outflow-count")).toHaveTextContent("2");
-    expect(screen.getByTestId("market-flow-sector-coverage")).toHaveTextContent("3");
+    // −7777 + 1234 − 100 from the aggregates; the rows would give +1900.
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
+      `Net ${formatAmount(-6643, "INR", true)} · 1 in / 2 out · 3 sectors`,
+    );
+    expect(screen.queryByTestId("market-flow-summary")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-total-signed")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-inflow-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-outflow-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-sector-coverage")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-legend")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-lists")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-top-inflows")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-top-outflows")).not.toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toContain("Top 5 inflows");
+    expect(document.body.textContent ?? "").not.toContain("Top 5 outflows");
+    expect(document.body.textContent ?? "").not.toContain("Total signed turnover (proxy)");
+    expect(document.body.textContent ?? "").not.toContain("Sector coverage");
     expect(screen.getByTestId("market-flow-bars")).toBeInTheDocument();
-    expect(screen.getByTestId("market-flow-legend")).toHaveTextContent("Inflow");
-    expect(screen.getByTestId("market-flow-legend")).toHaveTextContent("Outflow");
     // Bars sort by signed turnover desc: Alpha (+1234) leads, Gamma (−7777) trails.
     expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
     expect(screen.getByTestId("market-flow-bar-2")).toHaveAttribute("data-sector", "Gamma");
-    expect(screen.getByTestId("market-flow-top-inflows")).toHaveTextContent("Alpha");
-    expect(screen.getByTestId("market-flow-top-outflows")).toHaveTextContent("Gamma");
   });
 
   test("empty state when aggregates are absent, even with rows present", () => {
@@ -283,8 +293,8 @@ describe("MarketFlowView — render", () => {
     renderView(ROWS, AGGREGATES, true);
     // Rows aggregate to Alpha +3000 / Beta −1000 / Unclassified −100 = +1900;
     // the aggregates would give −6643 with Gamma leading turnover.
-    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(
-      formatAmount(1900, "INR", true),
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
+      `Net ${formatAmount(1900, "INR", true)} · 1 in / 2 out · 3 sectors`,
     );
     expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
     expect(screen.getByTestId("market-flow-bar-2")).toHaveAttribute("data-sector", "Beta");
@@ -296,8 +306,8 @@ describe("MarketFlowView — render", () => {
 
   test("unfiltered (explicit false): aggregates win and no disclosure note", () => {
     renderView(ROWS, AGGREGATES, false);
-    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(
-      formatAmount(-6643, "INR", true),
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
+      `Net ${formatAmount(-6643, "INR", true)} · 1 in / 2 out · 3 sectors`,
     );
     expect(screen.queryByTestId("market-flow-filtered-note")).not.toBeInTheDocument();
   });
@@ -324,16 +334,23 @@ describe("MarketFlowView — render", () => {
     fireEvent.keyDown(chart, { key: "Enter" });
   });
 
-  test("css keeps the 12px type floor and the 8pt gap rhythm", () => {
+  test("css keeps only the chart container styles and the 12px type floor", () => {
     renderView(ROWS);
     const css = screen.getByTestId("market-flow-css").textContent ?? "";
+    expect(css).toContain(".mf-chart");
+    expect(css).toContain("flex: 1");
+    expect(css).not.toContain(".mf-stat");
+    expect(css).not.toContain(".mf-summary");
+    expect(css).not.toContain(".mf-legend");
+    expect(css).not.toContain(".mf-lists");
+    expect(css).not.toContain(".mf-list");
     expect(css).not.toMatch(/font-size:\s*11px/);
     expect(css).not.toMatch(/gap:\s*6px/);
   });
 
   test("sector-only surfaces render no per-symbol logos", () => {
     renderView(ROWS);
-    // Every surface here is a sector aggregate (bars, summary, top lists);
+    // Every surface here is a sector aggregate (header totals, bars);
     // none has a single symbol, so no row's logo is borrowed for a sector.
     expect(document.querySelector('[data-testid="symbol-avatar"]')).toBeNull();
     expect(document.querySelector('img[src*="/api/logos"]')).toBeNull();
@@ -347,6 +364,7 @@ describe("MarketFlowView — render", () => {
     const title = bar.getAttribute("title") ?? "";
     expect(title).toContain("Gamma");
     expect(title).toContain("signed turnover");
+    expect(title).toContain(`turnover ${formatAmount(9000, "INR")}`);
     expect(title).toContain("median change");
     expect(title).toContain("advances");
     expect(title).toContain("missing turnover");
