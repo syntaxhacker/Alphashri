@@ -103,6 +103,184 @@ vi.mock("../../api/symbols", () => ({
   searchSymbols: mockSearchSymbols,
 }));
 
+// Spotlight boundary: the palette is stubbed (it renders four fixed apply
+// buttons + a close button, each mimicking the real applyAndClose contract of
+// onApply-then-onClose), and the data modules are spies with faithful
+// defaults. `useSpotlightHotkey`, `spotlightApply` and `spotlightIndex` stay
+// real (pure / listener-only) so the wiring under test is the panel's.
+const spotlightMocks = vi.hoisted(() => ({
+  loadSpotlightCache: vi.fn(() => null),
+  saveSpotlightCache: vi.fn(() => true),
+  loadRecents: vi.fn(() => [] as Array<Record<string, unknown>>),
+  pushRecent: vi.fn((item: Record<string, unknown>) => [item]),
+  // Mirrors the real fetchers' USA short-circuit (options.universe === "usa"
+  // resolves []/empty Map without fetching).
+  fetchSpotlightThemes: vi.fn(
+    async (_fetcher?: unknown, options?: { universe?: string | null }) =>
+      options?.universe === "usa" ? [] : [{ name: "Defence", memberCount: 1 }],
+  ),
+  fetchSpotlightThemeMembers: vi.fn(
+    async (_fetcher?: unknown, options?: { universe?: string | null }) =>
+      options?.universe === "usa"
+        ? new Map<string, Set<string>>()
+        : new Map<string, Set<string>>([["Defence", new Set(["RELIANCE"])]]),
+  ),
+  loadSpotlightIndexMembers: vi.fn(async () => ["RELIANCE"]),
+  paletteProps: null as null | {
+    open: boolean;
+    universe: string;
+    index: { universe?: string; items?: Array<{ symbol?: string }> } | null;
+    recents: Array<{ id?: string }>;
+  },
+}));
+
+vi.mock("@/components/search/SpotlightPalette", async () => {
+  const { Show, createEffect } = await import("solid-js");
+  type MockItem = {
+    id: string;
+    kind: string;
+    title: string;
+    symbol?: string;
+    exchange?: string;
+    sector?: string;
+    keywords: string;
+  };
+  const applyButton = (
+    props: { onApply: (item: MockItem) => void; onClose: () => void },
+    testId: string,
+    label: string,
+    item: MockItem,
+  ) => (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={() => {
+        props.onApply(item);
+        props.onClose();
+      }}
+    >
+      {label}
+    </button>
+  );
+  return {
+    SpotlightPalette: (props: {
+      open: boolean;
+      universe: "india" | "usa";
+      index: { universe?: string; items?: Array<{ symbol?: string }> } | null;
+      recents?: Array<{ id?: string }>;
+      onClose: () => void;
+      onApply: (item: MockItem) => void;
+    }) => {
+      createEffect(() => {
+        spotlightMocks.paletteProps = {
+          open: props.open,
+          universe: props.universe,
+          index: props.index,
+          recents: props.recents ?? [],
+        };
+      });
+      return (
+        <Show when={props.open}>
+          <div data-testid="spotlight-palette-mock">
+            {applyButton(props, "spotlight-mock-apply-symbol", "Apply symbol", {
+              id: "stock:NSE:RELIANCE",
+              kind: "stock",
+              title: "Reliance Ltd",
+              symbol: "RELIANCE",
+              exchange: "NSE",
+              keywords: "reliance",
+            })}
+            {applyButton(props, "spotlight-mock-apply-sector", "Apply sector", {
+              id: "sector:IT",
+              kind: "sector",
+              title: "IT",
+              sector: "IT",
+              keywords: "it",
+            })}
+            {applyButton(props, "spotlight-mock-apply-theme", "Apply theme", {
+              id: "theme:Defence",
+              kind: "theme",
+              title: "Defence",
+              keywords: "defence",
+            })}
+            {applyButton(props, "spotlight-mock-apply-index", "Apply index", {
+              id: "index:nifty50",
+              kind: "index",
+              title: "Nifty 50",
+              keywords: "nifty 50",
+            })}
+            <button type="button" data-testid="spotlight-mock-close" onClick={() => props.onClose()}>
+              Close
+            </button>
+          </div>
+        </Show>
+      );
+    },
+  };
+});
+
+vi.mock("@/components/search/spotlightCache", () => ({
+  loadSpotlightCache: spotlightMocks.loadSpotlightCache,
+  saveSpotlightCache: spotlightMocks.saveSpotlightCache,
+}));
+
+vi.mock("@/components/search/spotlightRecents", () => ({
+  loadRecents: spotlightMocks.loadRecents,
+  pushRecent: spotlightMocks.pushRecent,
+}));
+
+vi.mock("@/components/search/spotlightThemes", () => ({
+  fetchSpotlightThemes: spotlightMocks.fetchSpotlightThemes,
+  fetchSpotlightThemeMembers: spotlightMocks.fetchSpotlightThemeMembers,
+}));
+
+vi.mock("@/config/spotlightIndices", () => ({
+  SPOTLIGHT_INDICES: [{ id: "nifty50", title: "Nifty 50", universe: "india", memberCount: 50 }],
+  loadSpotlightIndexMembers: spotlightMocks.loadSpotlightIndexMembers,
+}));
+
+// Faithful stand-in for the I2 predicate: exact sector match, symbol/name/
+// sector substring for the query (mirroring the emulated backend `q` above),
+// and exact theme/index membership sets — fail-closed when an active bound's
+// membership is still pending (null map/set), matching `surfacedRows`.
+vi.mock("@/components/market/surfacedRows", () => ({
+  surfacedRows: (
+    rows: MarketRow[],
+    filters: {
+      sectors?: string[];
+      themes?: string[];
+      indexId?: string | null;
+      symbolQuery?: string;
+    },
+    themeMembers?: ReadonlyMap<string, ReadonlySet<string>> | null,
+    indexMembers?: ReadonlySet<string> | null,
+  ) => {
+    let out = rows;
+    if (filters.sectors && filters.sectors.length > 0) {
+      out = out.filter((r) => filters.sectors!.includes(r.sector ?? ""));
+    }
+    const q = filters.symbolQuery?.trim().toLowerCase();
+    if (q) {
+      out = out.filter((r) =>
+        `${r.symbol} ${r.name} ${r.sector ?? ""}`.toLowerCase().includes(q),
+      );
+    }
+    if (filters.themes && filters.themes.length > 0) {
+      if (!themeMembers) return [];
+      const allowed = new Set<string>();
+      for (const theme of filters.themes) {
+        for (const symbol of themeMembers.get(theme) ?? []) allowed.add(symbol);
+      }
+      out = out.filter((r) => allowed.has(r.symbol));
+    }
+    if (filters.indexId) {
+      if (!indexMembers) return [];
+      out = out.filter((r) => indexMembers.has(r.symbol));
+    }
+    return out;
+  },
+}));
+
 // happy-dom has no 2D canvas context: the real treemap's async init can land
 // after an unmount and then throws from zrender's dispose. The map's DOM is what
 // these tests assert, so the renderer is stubbed out.
@@ -434,6 +612,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  spotlightMocks.paletteProps = null;
   mockIsLiveUniverse.mockReturnValue(true);
   // Default to a wide desktop viewport (dock outlet / vis-toolbar queries).
   // The rail itself now starts collapsed when no preference is saved, so the
@@ -4112,6 +4291,204 @@ describe("MarketScreenerPanel — stream-health wiring", () => {
     expect(typeof result.snapshotVersion).toBe("function");
     expect(result.snapshotVersion?.()).toBe(version);
     expect(typeof result.applyExternalFrame).toBe("function");
+  });
+});
+
+describe("MarketScreenerPanel — spotlight palette wiring", () => {
+  const openPalette = async () => {
+    fireEvent.click(screen.getByTestId("spotlight-trigger"));
+    expect(await screen.findByTestId("spotlight-palette-mock")).toBeInTheDocument();
+  };
+
+  test("toolbar trigger opens the palette and the debounced index is built from snapshot rows + saved", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    const trigger = screen.getByTestId("spotlight-trigger");
+    expect(trigger).toHaveTextContent("Search");
+    expect(trigger).toHaveTextContent("⌘K");
+    // Existing symbol search box keeps working alongside the trigger.
+    expect(screen.getByTestId("market-search")).toBeInTheDocument();
+
+    await openPalette();
+    await waitFor(() => expect(spotlightMocks.paletteProps?.open).toBe(true));
+    expect(spotlightMocks.paletteProps?.universe).toBe("india");
+
+    // Rows settle -> debounced rebuild -> cache save with the fixture symbols.
+    await waitFor(() => expect(spotlightMocks.saveSpotlightCache).toHaveBeenCalled(), {
+      timeout: 3000,
+    });
+    const savedIndex = spotlightMocks.saveSpotlightCache.mock.calls.at(-1)?.[0] as unknown as {
+      universe: string;
+      items: Array<{ symbol?: string }>;
+    };
+    expect(savedIndex.universe).toBe("india");
+    expect(savedIndex.items.map((item) => item.symbol)).toEqual(
+      expect.arrayContaining(["RELIANCE", "MPHASIS"]),
+    );
+    await waitFor(() =>
+      expect(
+        spotlightMocks.paletteProps?.index?.items?.map((item) => item.symbol),
+      ).toEqual(expect.arrayContaining(["RELIANCE", "MPHASIS"])),
+    );
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-close"));
+    await waitFor(() => expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull());
+    expect(spotlightMocks.paletteProps?.open).toBe(false);
+  });
+
+  test("Cmd+K toggles the palette open and closed", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(await screen.findByTestId("spotlight-palette-mock")).toBeInTheDocument();
+
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull());
+  });
+
+  test("applying a symbol sets the existing search query, pushes a recent and closes", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-symbol"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "stock:NSE:RELIANCE", symbol: "RELIANCE" }),
+      "india",
+    );
+    expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("RELIANCE");
+    expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" });
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+
+    // The pushed recent is refreshed into the palette props on the next open.
+    await openPalette();
+    expect(spotlightMocks.paletteProps?.recents.map((recent) => recent.id)).toEqual([
+      "stock:NSE:RELIANCE",
+    ]);
+  });
+
+  test("applying a sector merges it into the sectors filter", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-sector"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sector:IT" }),
+      "india",
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "IT" });
+    expect(screen.getByTestId("market-filter-chip-sector:IT")).toHaveTextContent("Sector: IT");
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+  });
+
+  test("applying a theme sets the themes filter and surfacedRows narrows the grid", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "theme:Defence" }),
+      "india",
+    );
+    // Defence members (mocked loader) are {RELIANCE} only: MPHASIS surfaces out.
+    // (Fail-closed while members are pending, so wait for RELIANCE to surface.)
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 2");
+  });
+
+  test("applying an index loads members, then sets the index filter", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "index:nifty50" }),
+      "india",
+    );
+    await waitFor(() => expect(spotlightMocks.loadSpotlightIndexMembers).toHaveBeenCalledWith("nifty50"));
+    // Members {RELIANCE} land with the filter: only RELIANCE surfaces.
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 2");
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+  });
+
+  test("a restored saved indexId loads its members instead of staying fail-closed empty", async () => {
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({
+        ...defaultMarketConfig(),
+        filters: { ...defaultMarketFilters(), indexId: "nifty50" },
+        railCollapsed: false,
+      }),
+    });
+    renderPanel();
+
+    await waitFor(() => expect(spotlightMocks.loadSpotlightIndexMembers).toHaveBeenCalledWith("nifty50"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+  });
+
+  test("USA universe passes universe:\"usa\" to both theme fetchers and the built index has no themes", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(spotlightMocks.fetchSpotlightThemes).toHaveBeenCalledWith(undefined, {
+        universe: "india",
+      }),
+    );
+
+    chooseUniverse("USA");
+
+    await waitFor(() =>
+      expect(spotlightMocks.fetchSpotlightThemes).toHaveBeenCalledWith(undefined, {
+        universe: "usa",
+      }),
+    );
+    expect(spotlightMocks.fetchSpotlightThemeMembers).toHaveBeenCalledWith(undefined, {
+      universe: "usa",
+    });
+
+    await openPalette();
+    expect(spotlightMocks.paletteProps?.universe).toBe("usa");
+    // Debounced USA rebuild: themes cleared by the short-circuit, so the
+    // index carries no theme items for the palette to group.
+    await waitFor(
+      () => {
+        const saved = spotlightMocks.saveSpotlightCache.mock.calls.at(-1)?.[0] as unknown as {
+          universe: string;
+          items: Array<{ kind: string }>;
+        };
+        expect(saved.universe).toBe("usa");
+        expect(saved.items.map((item) => item.kind)).not.toContain("theme");
+      },
+      { timeout: 3000 },
+    );
   });
 });
 
