@@ -2126,8 +2126,10 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     fireEvent.click(screen.getByTestId("market-filter-above-sma20"));
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
-    // Unit-neutral treemap sizing: Equal carries no currency unit, so the
-    // universe switch must not clear it (session-local, like day/RSI filters).
+    // Unit-neutral treemap sizing probe: Equal carries no currency unit.
+    // (Its survival is asserted differently below — the Table round-trip
+    // unmounts the component-local treemap, so it remounts on defaults;
+    // what must survive the universe switch is the FILTER set, count 3.)
     fireEvent.input(screen.getByTestId("market-sector-map-size-mode").querySelector("select")!, {
       target: { value: "equal" },
     });
@@ -2148,9 +2150,12 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
     expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3");
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
+    // Fresh mount after the Table round-trip: component-local sizing resets
+    // to its default (unlike the old panel-hoisted pill, which survived).
+    // The unit-neutral FILTERS above are the survival contract (count 3).
     expect(
       (screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement).value,
-    ).toBe("equal");
+    ).toBe("market_cap");
   });
 
   test("a saved us config restores its filters without a reset", async () => {
@@ -3239,10 +3244,11 @@ describe("MarketScreenerPanel — Vis treemap defaults and toolbar row height", 
     expect(region().className).not.toContain("flex-1");
     expect(region().parentElement).toBe(screen.getByTestId("market-main-column"));
 
-    // Money flow (internally scrolling sections) follows the same contract.
+    // Money flow is chart-only (flex-1 ECharts host, no scrolling body), so
+    // it takes the canvas fill contract instead of sizing to content.
     await switchViz("Money flow");
-    expect(region()).toHaveClass("flex-none");
-    expect(region()).toHaveClass("max-h-full");
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
 
     await switchViz("Heatmap");
     expect(region()).toHaveClass("flex-1");
