@@ -1203,7 +1203,7 @@ async def get_screeners(user: User = Depends(get_current_user)):
                 'section_descriptions': meta.get('section_descriptions', {}),
                 'score_formula': meta.get('score_formula', ''),
             }
-            if profile_id == '52w_high':
+            if profile_id in ('52w_high', '52w_low'):
                 entry['status'] = 'current'
             elif profile_id in ('near_52w_breakout', 'touched_52w_high'):
                 entry['status'] = 'legacy'
@@ -1328,6 +1328,7 @@ async def get_screener_data(
     min_score: float = Query(default=None),
     min_vol_surge: float = Query(default=None),
     max_52w_gap: float = Query(default=None),
+    max_52w_low_gap: float = Query(default=None),
     max_rsi: float = Query(default=None),
     min_stoch_k: float = Query(default=None),
     min_gap_pct: float = Query(default=None),
@@ -1363,6 +1364,8 @@ async def get_screener_data(
         profile_filters['min_vol_surge'] = min_vol_surge
     if max_52w_gap is not None:
         profile_filters['max_52w_gap'] = max_52w_gap
+    if max_52w_low_gap is not None:
+        profile_filters['max_52w_low_gap'] = max_52w_low_gap
     if max_rsi is not None:
         profile_filters['max_rsi'] = max_rsi
     if min_stoch_k is not None:
