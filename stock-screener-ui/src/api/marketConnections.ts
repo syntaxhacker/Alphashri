@@ -9,6 +9,8 @@ export type ConnectionsUniverse = "all_equity" | "us";
 export interface ConnectionMember {
   symbol: string;
   mcap_cr: number | null;
+  /** USD billions (US rows); optional so old cached payloads without caps still parse. */
+  mcap_usd_b?: number | null;
   sector: string | null;
 }
 
@@ -29,6 +31,8 @@ export interface ConnectionEdge {
   pair: string;
   shared_symbols: number;
   shared_mcap_cr: number | null;
+  /** Sum of shared members' USD billions; null when no shared member has caps. */
+  shared_usd_b?: number | null;
   top_symbols: string[];
 }
 
