@@ -1,0 +1,22 @@
+{
+  "feature": "market-flow-filtered",
+  "route": "/screener/market",
+  "head": "006769e4e2fd71a8e53f3c2c19a3fd38ecc56c9e",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "market-flow-filtered-1600.png": "d67803f25247cc539846dfad441adf6e841237da795cb90732b027baf154c8f3"
+  },
+  "states": [
+    {
+      "id": "india-filtered",
+      "files": {
+        "1600": "market-flow-filtered-1600.png"
+      },
+      "covers": "Market \u2192 Vis Money flow with a left cap-tier filter applied: bars recomputed over the filtered subset (Filtered subset \u00b7 100 stocks disclosure) instead of whole-market aggregates. All NSE universe with the rail's Large tier checked (India rank 1\u2013100; India has no Mega tier), so the toolbar reads 19 sectors \u00b7 100 stocks and total signed turnover +13.1KCr over the subset, vs the same view unfiltered at 21 sectors \u00b7 3,607 stocks / +21.2KCr with no filtered note \u2014 e.g. Energy Minerals rises to the #2 inflow and Producer Manufacturing falls from #3 to #8."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks \u2014 live India snapshot from the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched). The QA account's saved state found on load (USA universe, Large+Mid cap tiers, Vis view) was restored after capture and verified by the matching saved-config PUT (universe/cap tiers/view) plus final UI state.",
+  "withheld_states": []
+}

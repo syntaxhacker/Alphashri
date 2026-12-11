@@ -1,0 +1,22 @@
+{
+  "feature": "sector-period-filtered",
+  "route": "/screener/market",
+  "head": "006769e4e2fd71a8e53f3c2c19a3fd38ecc56c9e",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "sector-period-filtered-1600.png": "245e5101cda17d9eec0fcab449f7175b2f083694e147c2a118e445a289610b97"
+  },
+  "states": [
+    {
+      "id": "india-filtered",
+      "files": {
+        "1600": "sector-period-filtered-1600.png"
+      },
+      "covers": "Market → Vis Sector × period with a left cap-tier filter applied: sector medians recomputed over the filtered subset (Filtered subset · N stocks disclosure) instead of whole-market aggregates. All NSE universe with the rail's Large tier checked (India rank 1–100; India has no Mega tier), so the toolbar reads Filtered subset · 100 stocks and 19 sectors · 100 stocks over the subset, vs the same view unfiltered at 20 sectors · 3,594 stocks with no filtered note."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks — live India snapshot from the running API; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched). The QA account's saved state found on load (USA universe, Large+Mid cap tiers, Vis view) was restored after capture and verified by the matching saved-config PUT (universe/cap tiers/view) plus final UI state.",
+  "withheld_states": []
+}
