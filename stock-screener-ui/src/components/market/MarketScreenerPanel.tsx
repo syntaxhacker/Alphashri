@@ -140,6 +140,9 @@ const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 // or the chart collapses to that floor. Money flow joined them when it
 // became chart-only: its flex-1 ECharts host has no intrinsic height or
 // scrolling body, so a content-sized region collapses the chart to zero.
+// Swing (Extension × Strength) is the same canvas shape as RSI × ADX — a
+// flex-1 scatter host over a 320px floor — so it fills rather than collapsing
+// to that floor in a content-sized region.
 // Every other mode (themes, 52W range, sector breadth/period, trend,
 // relative volume, correlation) is a list/table whose body already owns
 // bounded internal scrolling, so its region follows content — capped at the
@@ -147,7 +150,7 @@ const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 // height and leaving a 35-55% empty tail at 1600px. Range52View already
 // shrinks its own body to content at ≥900px and records the residual space
 // below it as parent-owned; that parent height is decided here, not there.
-const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "rsiadx", "race", "connections", "flow"]);
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "rsiadx", "race", "connections", "flow", "swing"]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload

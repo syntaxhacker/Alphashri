@@ -3170,6 +3170,12 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(region()).toHaveClass("flex-1");
     expect(region().className).not.toContain("max-h-full");
 
+    // Swing scatter is a canvas fill view like RSI × ADX (flex-1 ECharts host
+    // over a 320px floor), so it takes the same contract, not content sizing.
+    await switchViz("Extension × Strength");
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
+
     await switchViz("Heatmap");
     expect(region()).toHaveClass("flex-1");
   });
