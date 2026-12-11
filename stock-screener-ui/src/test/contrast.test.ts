@@ -680,17 +680,17 @@ describe("contrast — replay payoff heatmap ramp clears AA at every intensity (
 });
 
 describe("contrast — rotation board quadrant chip@tint ink", () => {
-  // Board quadrant chips fill at alpha(ROTATION_*, 0.15) over SURFACE and pick
-  // their ink with pickTextColor(compositeOver(token, SURFACE, 0.15)).
+  // Board quadrant chips fill at alpha(ROTATION_*, 0.18) over SURFACE and pick
+  // their ink with pickTextColor(compositeOver(token, SURFACE, 0.18)).
   const QUADRANT_CHIP_CASES: ContrastCase[] = [
     ["ROTATION_LEADING", ROTATION_LEADING],
     ["ROTATION_IMPROVING", ROTATION_IMPROVING],
     ["ROTATION_WEAKENING", ROTATION_WEAKENING],
     ["ROTATION_LAGGING", ROTATION_LAGGING],
   ].map(([name, token]) => {
-    const fill = compositeOver(token as string, SURFACE, 0.15);
+    const fill = compositeOver(token as string, SURFACE, 0.18);
     return {
-      label: `quadrant chip ${name}@0.15 ink on tint`,
+      label: `quadrant chip ${name}@0.18 ink on tint`,
       fg: pickTextColor(fill),
       bg: fill,
       min: AA_TEXT,

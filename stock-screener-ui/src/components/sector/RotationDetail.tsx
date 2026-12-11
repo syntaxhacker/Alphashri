@@ -129,7 +129,7 @@ export function RotationDetail(props: RotationDetailProps) {
         <Text c="dimmed" truncate className="block text-ui-micro">
           {row()
             ? `${row()!.category ? `${row()!.category} · ` : ""}${row()!.kind} · ${row()!.quadrant} · ${row()!.members} members`
-            : "Pick a row in the board, matrix or rotation map."}
+            : "Pick a row in the board or rotation map."}
         </Text>
       </Box>
 

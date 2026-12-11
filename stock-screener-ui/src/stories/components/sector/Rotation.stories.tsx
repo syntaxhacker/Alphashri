@@ -47,11 +47,12 @@ export const RrgLoaded: Story = {
     docs: {
       description: {
         story:
-          "RS percentile (x) against momentum percentile (y) on percentile domains centred on 50. " +
-          "Each sector carries its last-12 weekly trail fading from the head towards older " +
-          "points, tracing the clockwise rotation Leading → Weakening → Lagging → Improving. " +
-          "Finance is selected, so its dot carries the cream ring and bold label and its trail " +
-          "reads stronger; quadrant captions sit in the corners.",
+          "RS percentile (x) against momentum percentile (y) on data-padded percentile domains " +
+          "that always contain the 50 benchmark crosshair. Every head carries its short sector " +
+          "name (de-collided placement, selected emphasised); Finance is selected, so its head " +
+          "is larger with a cream ring/halo and bold label, and its last-12 weekly trail is the " +
+          "designed tail: smooth curve tapering by age with weekly dots and a terminal arrowhead. " +
+          "Quadrant fields are tinted with corner caption pills; the plot fills the frame.",
       },
     },
   },
@@ -65,7 +66,7 @@ export const RrgLoaded: Story = {
             detail={SECTOR_SNAPSHOT_LABEL}
             testId="story-rotation-rrg-frame"
           >
-            <ChartStage height={460}>
+            <ChartStage height={540}>
               <RotationRrg
                 rows={ROTATION_RRG_ROWS}
                 selectedId={selected()}
@@ -84,9 +85,12 @@ export const RrgDenseCentre: Story = {
     docs: {
       description: {
         story:
-          "Sixteen short trails crossing the centre lines plus four extreme anchors: the " +
-          "percentile domains stretch to the anchors while the centre cluster stays legible. " +
-          "Electronic Technology is selected.",
+          "Sixteen centre heads plus four extreme anchors on data-padded domains: the anchors " +
+          "stretch the axes while the centre cluster resolves via display jitter for " +
+          "near-coincident heads and de-collided labels around the pile. Every head is labelled " +
+          "where the placement engine finds room (hover reveals any suppressed label); only the " +
+          "selected sector's tapered trail is drawn. Electronic Technology is selected (larger " +
+          "head, cream ring/halo, bold label).",
       },
     },
   },
@@ -102,7 +106,7 @@ export const RrgDenseCentre: Story = {
             detail={SECTOR_SNAPSHOT_LABEL}
             testId="story-rotation-rrg-dense-frame"
           >
-            <ChartStage height={460}>
+            <ChartStage height={540}>
               <RotationRrg
                 rows={ROTATION_RRG_DENSE_ROWS}
                 selectedId={selected()}
@@ -121,9 +125,9 @@ export const RrgNoTrail: Story = {
     docs: {
       description: {
         story:
-          "The same twenty sectors with empty trails: the degraded heads-only picture the " +
-          "chart falls back to until rotation history is served — dots only, no tails or " +
-          "trail deltas in the tooltip.",
+          "The same twenty sectors with empty trails: the heads-only picture until rotation " +
+          "history is served — labelled uniform heads only, no selected trail and no trail " +
+          "delta in the tooltip. Finance remains the emphasised selected head.",
       },
     },
   },
@@ -138,7 +142,7 @@ export const RrgNoTrail: Story = {
             detail={SECTOR_SNAPSHOT_LABEL}
             testId="story-rotation-rrg-no-trail-frame"
           >
-            <ChartStage height={460}>
+            <ChartStage height={540}>
               <RotationRrg rows={headsOnly} selectedId={selected()} onSelect={setSelected} />
             </ChartStage>
           </DemoPanel>
@@ -152,7 +156,7 @@ export const RrgEmpty: Story = {
   parameters: {
     docs: {
       description: {
-        story: "No groups leaves the chart shell with quadrant captions and a 50-centred domain.",
+        story: "No groups leaves the explicit empty state inside the chart shell.",
       },
     },
   },
@@ -160,7 +164,7 @@ export const RrgEmpty: Story = {
     solidStory(() => (
       <DemoStack width={1024}>
         <DemoPanel title="Rotation map · empty" testId="story-rotation-rrg-empty-frame">
-          <ChartStage height={460}>
+          <ChartStage height={540}>
             <RotationRrg rows={[]} selectedId={null} onSelect={() => undefined} />
           </ChartStage>
         </DemoPanel>
@@ -174,11 +178,13 @@ export const BoardWithDetailSelected: Story = {
     docs: {
       description: {
         story:
-          "Six-column ranked board (Group with covered count, Δ rank, 1M return with signed " +
-          "bar, RS %ile and Mom %ile percentile tracks, and State chips — filled for the RRG " +
-          "quadrant, outline for the status signal), defaulted to 1M return descending; the " +
-          "detail panel follows the same selection signal. Picking another row updates both. " +
-          "Finance is a sector row, so no members button shows.",
+          "Quadrant-grouped ranked board (Leading→Improving→Weakening→Lagging sticky group " +
+          "headers with counts, distance-from-centre descending within a group): columns are " +
+          "position, Group with covered count, Δ rank, the 1M return with signed bar, plain " +
+          "RS % and Mom % numbers, and a single State chip for the RRG quadrant (status lives " +
+          "in the detail panel only). The leading checkbox hides a group from the RRG. " +
+          "Clicking a header flattens the groups into that column's sort. The detail panel " +
+          "follows the same selection signal. Finance is a sector row, so no members button shows.",
       },
     },
   },
@@ -214,14 +220,15 @@ export const BoardDefault: Story = {
     docs: {
       description: {
         story:
-          "Twenty-group board at the default sort — 1M return descending, ties by group name, " +
-          "non-finite returns last. Columns: Group with its covered-stock count, Δ rank glyph " +
-          "(RS 1M rank minus RS 1W rank), the period return with a signed bar scaled to the " +
-          "largest |return| in view, RS %ile and Mom %ile percentile tracks plotted against the " +
-          "50 centre tick, and State chips (filled quadrant, outline status). Every sortable " +
-          "header cycles descending → ascending → the default return order. Industrial " +
-          "Services (12th by 1M return) starts selected; Transportation shows the flat 0.0% " +
-          "return and Non-Energy Minerals the missing-return — at the foot of the board.",
+          "Twenty-group board at the grouped default — Leading→Improving→Weakening→Lagging " +
+          "sticky headers with counts, distance-from-centre descending within each group, " +
+          "position number in that flat order. Columns: RRG-visibility checkbox, #, Group " +
+          "with its covered-stock count, Δ rank glyph (RS 1M rank minus RS 1W rank), the " +
+          "period return with a signed bar scaled to the largest |return| in view, plain " +
+          "RS % / Mom % numbers, and one quadrant State chip. Every sortable header cycles " +
+          "descending → ascending → back to grouped. Industrial Services starts selected " +
+          "(last of the Improving group by distance); Transportation shows the flat 0.0% " +
+          "return and Non-Energy Minerals the missing-return —.",
       },
     },
   },
@@ -253,9 +260,10 @@ export const BoardDenseCluster: Story = {
     docs: {
       description: {
         story:
-          "The same twenty groups squeezed into a 300px frame: the header row stays stuck " +
-          "while the rows scroll beneath it, the Scroll ↓ cue marks the rows still below, " +
-          "and all six columns hold their alignment through the scroll. Finance is selected.",
+          "The same twenty groups squeezed into a 300px frame: the column header and each " +
+          "quadrant group header stay stuck while rows scroll beneath them (styled scrollbar, " +
+          "no scroll cue), and all columns hold their alignment through the scroll. Finance " +
+          "is selected.",
       },
     },
   },
@@ -289,8 +297,8 @@ export const BoardEmpty: Story = {
     docs: {
       description: {
         story:
-          "No groups keeps the sticky six-column header and renders the explicit No groups " +
-          "row beneath it.",
+          "No groups keeps the sticky column header and renders the explicit No groups " +
+          "row beneath it, with no group headers.",
       },
     },
   },
@@ -311,10 +319,11 @@ export const RankedBoardOneWeek: Story = {
       description: {
         story:
           "The board renderer behind RotationBoard at a different period: the period prop " +
-          "changes only the Return column (value, signed bar, and the default return sort) — " +
-          "Δ rank, the RS %ile / Mom %ile tracks and the State chips stay on their fixed " +
-          "reads (the RRG percentile basis is always RS 1M), so switching 1M → 1W reorders " +
-          "rows by the week without moving their quadrant or status chips.",
+          "changes only the Return column (value and signed bar) and resets any explicit " +
+          "column sort back to the quadrant-grouped default — Δ rank, the plain RS % / " +
+          "Mom % numbers and the single quadrant State chip stay on their fixed reads (the " +
+          "RRG percentile basis is always RS 1M), so switching 1M → 1W changes the returns " +
+          "without moving the grouped order.",
       },
     },
   },

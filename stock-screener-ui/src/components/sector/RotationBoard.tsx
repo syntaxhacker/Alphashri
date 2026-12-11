@@ -6,6 +6,8 @@ export interface RotationBoardProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   period: RotationPeriod;
+  hiddenIds?: ReadonlySet<string> | readonly string[];
+  onToggleVisible?: (id: string) => void;
 }
 
 export function RotationBoard(props: RotationBoardProps) {
@@ -15,6 +17,8 @@ export function RotationBoard(props: RotationBoardProps) {
       selectedId={props.selectedId}
       onSelect={props.onSelect}
       period={props.period}
+      hiddenIds={props.hiddenIds}
+      onToggleVisible={props.onToggleVisible}
     />
   );
 }

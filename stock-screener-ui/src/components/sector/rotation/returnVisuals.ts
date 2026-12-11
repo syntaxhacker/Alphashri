@@ -2,7 +2,7 @@ import { alpha, NEGATIVE, POSITIVE, SURFACE, TEXT_MUTED } from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
 import { formatSectorPercentage as formatPercentage } from "../sectorUtils";
-import { ROTATION_QUADRANT_COLORS_BOARD } from "../rotationStatus";
+import { ROTATION_QUADRANT_COLORS_BOARD, ROTATION_QUADRANT_ORDER } from "../rotationStatus";
 import type { RotationPeriod, RotationQuadrant, RotationRow } from "@/types/rotation";
 import { returnRamp } from "../history/visuals/chartPalette";
 
@@ -112,13 +112,120 @@ export interface QuadrantChipColors {
   ink: string;
 }
 
-/** Filled quadrant chip: the ink is picked against the composited tint, not the raw token. */
+/**
+ * Filled quadrant chip at alpha 0.18. The ink stays the contrast-picked
+ * off-white, not the raw token: token ink on its own 0.18 tint fails 4.5:1
+ * for leading/improving/lagging.
+ */
 export function quadrantChipColors(quadrant: RotationQuadrant): QuadrantChipColors {
   const token = ROTATION_QUADRANT_COLORS_BOARD[quadrant] ?? TEXT_MUTED;
   return {
-    fill: alpha(token, 0.15),
-    ink: pickTextColor(compositeOver(token, SURFACE, 0.15)),
+    fill: alpha(token, 0.18),
+    ink: pickTextColor(compositeOver(token, SURFACE, 0.18)),
   };
+}
+
+/** Euclidean distance from the RRG centre (50, 50); non-finite sinks last. */
+export function distanceFromCentre(row: RotationRow): number {
+  const drs = finiteReturn(row.rs_pct);
+  const dmom = finiteReturn(row.mom_pct);
+  if (drs === null || dmom === null) return Number.NEGATIVE_INFINITY;
+  return Math.hypot(drs - 50, dmom - 50);
+}
+
+export interface QuadrantGroup {
+  quadrant: RotationQuadrant;
+  rows: RotationRow[];
+}
+
+/**
+ * Quadrant-grouped board order: Leading→Improving→Weakening→Lagging, within a
+ * group by Euclidean distance from the RRG centre descending —
+ * sqrt((rs_pct−50)² + (mom_pct−50)²) — so a row further from the benchmark
+ * crosshair in combined RS/momentum terms leads its quadrant. Ties break by
+ * name, then input order. Rows with a non-finite percentile (distance
+ * −Infinity) sort last within their group, consistent with the board's other
+ * nulls-last rules; the comparator compares explicitly rather than subtracting
+ * distances so two −Infinity rows reach the name tiebreak instead of NaN.
+ */
+export function groupRowsByQuadrant(rows: RotationRow[]): QuadrantGroup[] {
+  return ROTATION_QUADRANT_ORDER.map((quadrant) => ({
+    quadrant,
+    rows: rows
+      .map((row, index) => ({ row, index }))
+      .filter((entry) => entry.row.quadrant === quadrant)
+      .sort((a, b) => {
+        const da = distanceFromCentre(a.row);
+        const db = distanceFromCentre(b.row);
+        const aFinite = Number.isFinite(da);
+        const bFinite = Number.isFinite(db);
+        if (aFinite && bFinite && da !== db) return db - da;
+        if (aFinite !== bFinite) return aFinite ? -1 : 1;
+        return a.row.name.localeCompare(b.row.name) || a.index - b.index;
+      })
+      .map((entry) => entry.row),
+  })).filter((group) => group.rows.length > 0);
+}
+
+/**
+ * Cleaned trail for board Heading/Travel: finite in-range points, deduped by
+ * period (last wins), ascending, capped at the last 12, head pinned to the row.
+ */
+export function normalizedBoardTrail(row: RotationRow) {
+  const raw = Array.isArray(row.trail) ? row.trail : [];
+  const byPeriod = new Map<string, { period: string; rs: number; momentum: number }>();
+  for (const point of raw) {
+    if (!point || typeof point.period !== "string" || point.period.length === 0) continue;
+    if (!Number.isFinite(point.rs) || !Number.isFinite(point.momentum)) continue;
+    if (point.rs < 0 || point.rs > 100 || point.momentum < 0 || point.momentum > 100) continue;
+    byPeriod.set(point.period, { period: point.period, rs: point.rs, momentum: point.momentum });
+  }
+  const sorted = [...byPeriod.values()].sort((a, b) =>
+    a.period < b.period ? -1 : a.period > b.period ? 1 : 0,
+  );
+  const sliced = sorted.slice(-12);
+  if (sliced.length > 0 && Number.isFinite(row.rs_pct) && Number.isFinite(row.mom_pct)) {
+    const last = sliced[sliced.length - 1];
+    sliced[sliced.length - 1] = { ...last, rs: row.rs_pct, momentum: row.mom_pct };
+  }
+  return sliced;
+}
+
+const HEADING_GLYPHS = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"] as const;
+
+export interface TrailHeading {
+  glyph: string;
+  /** Degrees clockwise from momentum-up (north). */
+  angleDeg: number;
+  dRs: number;
+  dMom: number;
+}
+
+/** Compass glyph from the trail's last segment; null without ≥2 valid points. */
+export function trailHeadingOf(row: RotationRow): TrailHeading | null {
+  const trail = normalizedBoardTrail(row);
+  if (trail.length < 2) return null;
+  const prev = trail[trail.length - 2];
+  const head = trail[trail.length - 1];
+  const dRs = head.rs - prev.rs;
+  const dMom = head.momentum - prev.momentum;
+  if (Math.hypot(dRs, dMom) < 1e-9) {
+    return { glyph: "●", angleDeg: 0, dRs, dMom };
+  }
+  const angleDeg = ((Math.atan2(dRs, dMom) * 180) / Math.PI + 360) % 360;
+  const glyph = HEADING_GLYPHS[Math.round(angleDeg / 45) % 8];
+  return { glyph, angleDeg, dRs, dMom };
+}
+
+/** Total path length travelled along the cleaned trail; 0 without ≥2 points. */
+export function trailTravelOf(row: RotationRow): number {
+  const trail = normalizedBoardTrail(row);
+  if (trail.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < trail.length; i += 1) {
+    total += Math.hypot(trail[i].rs - trail[i - 1].rs, trail[i].momentum - trail[i - 1].momentum);
+  }
+  return total;
 }
 
 export type BoardSortKey = "group" | "delta" | "return" | "rs" | "mom";
@@ -145,9 +252,10 @@ function boardSortValue(row: RotationRow, key: BoardSortKey, period: RotationPer
 }
 
 /**
- * Board multi-key sort. `null` is the default: selected-period return
- * descending. Ties break by name ascending; non-finite values sort last in
- * both directions.
+ * Board multi-key sort for an explicit column sort. `null` resolves to
+ * selected-period return descending for legacy callers; the board itself uses
+ * quadrant grouping as its null (unsorted) state. Ties break by name
+ * ascending; non-finite values sort last in both directions.
  */
 export function sortRowsForBoard(
   rows: RotationRow[],

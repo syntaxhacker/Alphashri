@@ -180,40 +180,59 @@ describe("RotationTab", () => {
     cleanup();
   });
 
-  test("renders the rotation screen, board, matrix and selected detail", async () => {
+  test("renders the rotation screen, grouped board and the detail strip inside the board panel", async () => {
     renderTab();
 
     expect(await screen.findByTestId("rotation-board")).toBeInTheDocument();
     expect(screen.getByTestId("rotation-rrg")).toBeInTheDocument();
-    expect(screen.getByTestId("rotation-matrix")).toBeInTheDocument();
-    expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Technology");
+    // Direction A: the multi-period matrix is not mounted in this tab.
+    expect(screen.queryByTestId("rotation-matrix")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-matrix-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("rotation-detail-panel")).not.toBeInTheDocument();
+
+    const boardPanel = screen.getByTestId("rotation-board-panel");
+    expect(within(boardPanel).getByTestId("rotation-detail-strip")).toBeInTheDocument();
+    expect(within(boardPanel).getByTestId("rotation-detail")).toHaveTextContent("Technology");
     expect(screen.getByTestId("rotation-detail")).toHaveTextContent("+8.80%");
     expect(screen.getByTestId("rotation-detail")).toHaveTextContent("TCS");
     expect(screen.getByTestId("rotation-row-sector:technology")).toBeInTheDocument();
-    expect(screen.getByTestId("rotation-matrix-row-sector:technology")).toBeInTheDocument();
+    // Grouped default: Leading (Technology) → Improving (Financials) → Weakening (Energy).
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-sector:technology",
+      "rotation-row-sector:financials",
+      "rotation-row-sector:energy",
+    ]);
+    expect(screen.getByTestId("rotation-board-group-leading")).toHaveTextContent("LEADING");
     expect(screen.getByText("RISK-OFF")).toBeInTheDocument();
     expect(screen.getAllByText("72%").length).toBeGreaterThanOrEqual(1);
   });
 
-  test("replaces both TanStack tables with direct-labeled DOM visuals", async () => {
+  test("the board panel is a direct-labeled DOM visual, not a TanStack table", async () => {
     renderTab();
     await screen.findByTestId("rotation-board");
 
-    for (const panelId of ["rotation-matrix-panel", "rotation-board-panel"]) {
-      const panel = screen.getByTestId(panelId);
-      expect(panel.querySelector("table")).toBeNull();
-      expect(panel.querySelector('[role="table"]')).toBeNull();
-      expect(panel.querySelector('[role="row"]')).toBeNull();
-      expect(panel.querySelector("th, td")).toBeNull();
-    }
+    const panel = screen.getByTestId("rotation-board-panel");
+    expect(panel.querySelector("table")).toBeNull();
+    expect(panel.querySelector('[role="table"]')).toBeNull();
+    expect(panel.querySelector('[role="row"]')).toBeNull();
+    expect(panel.querySelector("th, td")).toBeNull();
     expect(screen.queryByTestId("rotation-matrix-table")).not.toBeInTheDocument();
     expect(screen.queryByTestId("rotation-board-table")).not.toBeInTheDocument();
   });
 
-  test("period switch re-sorts the board by the selected period without refetching", async () => {
+  test("period switch updates the return column and resets a column sort to grouped, without refetching", async () => {
     renderTab();
     await screen.findByTestId("rotation-board");
 
+    // Grouped default (not return-sorted).
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-sector:technology",
+      "rotation-row-sector:financials",
+      "rotation-row-sector:energy",
+    ]);
+
+    // Flatten into a 1M-return sort first so the reset is observable.
+    fireEvent.click(screen.getByTestId("rotation-board-sort-return"));
     expect(boardRowTestIds()).toEqual([
       "rotation-row-sector:energy",
       "rotation-row-sector:technology",
@@ -230,6 +249,7 @@ describe("RotationTab", () => {
       "rotation-row-sector:financials",
       "rotation-row-sector:energy",
     ]);
+    expect(screen.getByTestId("rotation-board-group-leading")).toBeInTheDocument();
     expect(mockFetchRotationOverview).toHaveBeenCalledTimes(1);
   });
 
@@ -266,44 +286,40 @@ describe("RotationTab", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("rotation-row-sector:financials")).toBeNull(),
     );
+    // Grouped: Leading (Technology) before Weakening (Energy).
     expect(boardRowTestIds()).toEqual([
-      "rotation-row-sector:energy",
       "rotation-row-sector:technology",
+      "rotation-row-sector:energy",
     ]);
     expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Technology");
   });
 
-  test("matrix rows sort by 1M and select the matching group", async () => {
+  test("board checkbox hides a group from the RRG while the row stays on the board", async () => {
     renderTab();
-    await screen.findByTestId("rotation-matrix");
+    await screen.findByTestId("rotation-board");
 
-    const matrix = screen.getByTestId("rotation-matrix");
-    const matrixOrder = within(matrix)
-      .getAllByRole("button")
-      .map((element) => element.getAttribute("data-testid"));
-    expect(matrixOrder).toEqual([
-      "rotation-matrix-row-sector:energy",
-      "rotation-matrix-row-sector:technology",
-      "rotation-matrix-row-sector:financials",
-    ]);
+    const checkbox = screen.getByTestId(
+      "rotation-board-visible-sector:financials",
+    ) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(checkbox);
 
-    fireEvent.click(screen.getByTestId("rotation-matrix-row-sector:financials"));
-    expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Financials");
-    expect(mockFetchRotationOverview).toHaveBeenCalledTimes(1);
+    // Row still listed and selection/detail untouched; only visibility flipped.
+    expect(screen.getByTestId("rotation-row-sector:financials")).toBeInTheDocument();
+    expect(checkbox.checked).toBe(false);
+    expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Technology");
   });
 
-  test("keeps the 390 layout single-column and free of a fixed matrix width", async () => {
+  test("keeps the narrow layout single-column: RRG stacked above the board, no matrix", async () => {
     renderTab();
-    await screen.findByTestId("rotation-matrix");
+    await screen.findByTestId("rotation-board");
 
     const grid = screen.getByTestId("rotation-grid");
     expect(grid).toHaveClass("grid-cols-[minmax(0,1fr)]");
     expect(grid).toHaveClass("overflow-x-hidden");
-
-    const matrix = screen.getByTestId("rotation-matrix");
-    expect(matrix).toHaveClass("min-w-0");
-    expect(matrix).toHaveClass("overflow-hidden");
-    expect(matrix.getAttribute("style") ?? "").not.toMatch(/min-width/i);
+    expect(screen.queryByTestId("rotation-matrix")).not.toBeInTheDocument();
+    expect(screen.getByTestId("rotation-rrg-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("rotation-board-panel")).toBeInTheDocument();
 
     const board = screen.getByTestId("rotation-board");
     expect(board).toHaveClass("min-w-0");
@@ -358,9 +374,10 @@ describe("RotationTab", () => {
     expect(screen.getByTestId("rotation-regime")).toHaveClass("flex-wrap");
 
     const rrgBody = screen.getByTestId("rotation-rrg-body");
-    // 440px at narrow: plot (>=180px) + collapsible legend + summary/footer
-    // must fit without the plot being squashed to a strip (NEW-8).
+    // 440px at narrow keeps the plot (>=180px) from being squashed to a strip
+    // (NEW-8); the full-name legend/footer are gone, so the plot fills it.
     expect(rrgBody).toHaveClass("min-h-[440px]");
+    expect(screen.queryByTestId("rotation-rrg-legend")).not.toBeInTheDocument();
     expect(rrgBody).toHaveClass("lg:min-h-0");
     const rrgPanel = screen.getByTestId("rotation-rrg-panel");
     expect(rrgPanel.getAttribute("style") ?? "").not.toContain("min-height: 300px");
@@ -379,7 +396,7 @@ describe("RotationTab", () => {
     await screen.findByTestId("rotation-board");
 
     const root = screen.getByTestId("rotation-tab");
-    // h-full lets the desktop SectionShell (lg:h-[900px]) size the 2x2 grid;
+    // h-full lets the desktop SectionShell (lg:h-[900px]) size the 62/38 split;
     // below lg the percentage resolves against an auto-height parent and the
     // panel column grows with the page.
     for (const cls of ["h-full", "min-h-0", "flex-col", "overflow-hidden"]) {
@@ -389,7 +406,10 @@ describe("RotationTab", () => {
     const grid = screen.getByTestId("rotation-grid");
     expect(grid).toHaveClass("flex-1");
     expect(grid).toHaveClass("min-h-0");
-    // Below lg the four stacked panels scroll as one column; at lg each panel owns its body.
+    // Direction A split: RRG ~62% left, board ~38% right, one full-height row at lg.
+    expect(grid).toHaveClass("lg:grid-cols-[minmax(0,1.62fr)_minmax(0,1fr)]");
+    expect(grid).toHaveClass("lg:grid-rows-[minmax(0,1fr)]");
+    // Below lg the two stacked panels scroll as one column; at lg each panel owns its body.
     expect(grid).toHaveClass("overflow-y-auto");
     expect(grid).toHaveClass("lg:overflow-hidden");
   });
