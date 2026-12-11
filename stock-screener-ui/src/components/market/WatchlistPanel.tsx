@@ -1413,7 +1413,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   return (
     <div
       ref={(el) => (addBarEl = el)}
-      className="flex h-full min-h-0 flex-col gap-2"
+      className="flex min-h-0 flex-1 flex-col gap-2"
       data-testid="watchlist-panel"
     >
       <ToolbarRow gap={8} data-testid="watchlist-toolbar">
@@ -1664,7 +1664,10 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       </Show>
 
       <Show when={rows().length > 0}>
-        <div className="min-h-0 flex-1 overflow-hidden">
+        <div
+          data-testid="watchlist-table-scroll"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <TanStackTable
             data={rows()}
             columns={columns}

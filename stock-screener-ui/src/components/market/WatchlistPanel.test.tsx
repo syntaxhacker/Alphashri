@@ -1478,6 +1478,27 @@ describe("WatchlistPanel triggered filter (V897)", () => {
   });
 });
 
+describe("WatchlistPanel table scroll chain (V897)", () => {
+  it("wraps the table in a flex column scroll chain with the internal scrollport present", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({ items: [makeItem({})] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    const root = screen.getByTestId("watchlist-panel");
+    expect(root.className).toContain("flex-col");
+    expect(root.className).toContain("min-h-0");
+    expect(root.className).toContain("flex-1");
+    const scroll = screen.getByTestId("watchlist-table-scroll");
+    expect(scroll.className).toContain("flex");
+    expect(scroll.className).toContain("flex-col");
+    expect(scroll.className).toContain("min-h-0");
+    expect(scroll.className).toContain("flex-1");
+    expect(scroll.className).toContain("overflow-hidden");
+    expect(scroll.querySelector(".paper-tanstack-scroll")).not.toBeNull();
+  });
+});
+
 function stubClipboard() {
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "clipboard", {
