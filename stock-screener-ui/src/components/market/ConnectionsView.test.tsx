@@ -781,6 +781,8 @@ describe("ConnectionsView builders", () => {
 
     expect(formatMcapUsdB(40)).toBe("$40B");
     expect(formatMcapUsdB(12.5)).toBe("$12.5B");
+    expect(formatMcapUsdB(1000)).toBe("$1T");
+    expect(formatMcapUsdB(0.5)).toBe("$500M");
     expect(formatMcapUsdB(null)).toBe("—");
     expect(formatMcapUsdB(Number.NaN)).toBe("—");
     expect(formatMemberMcap({ symbol: "AAA", sector: "Energy", mcap_cr: null, mcap_usd_b: 10 })).toBe("$10B");
