@@ -129,9 +129,10 @@ const SECTION_TABS: { value: string; label: string }[] = [
 ];
 type ScreenerTab = MarketViewMode | "sections";
 
-// Only the two treemaps size their tiles. Every other Vis mode owns its own
-// scale (ranks, periods, coefficients), so a Size by control there is a lie.
-const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
+// Only the heatmap sizes its tiles (flat or grouped by sector). Every other
+// Vis mode owns its own scale (ranks, periods, coefficients), so a Size by
+// control there is a lie.
+const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 
 // Vis height contract (F11 residual). Canvas modes below host an ECharts div
 // at height:100% over a px floor (treemaps/scatter 320px, bar race 280px,
@@ -146,7 +147,7 @@ const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
 // height and leaving a 35-55% empty tail at 1600px. Range52View already
 // shrinks its own body to content at ≥900px and records the residual space
 // below it as parent-owned; that parent height is decided here, not there.
-const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race", "connections", "flow"]);
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "rsiadx", "race", "connections", "flow"]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
@@ -2427,6 +2428,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         sizeBy={sizeBy()}
                         onSizeByChange={setSizeBy}
                         showSizeControl={false}
+                        showGroupControls={true}
                         onLegend={setVisLegend}
                         aggregates={
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
