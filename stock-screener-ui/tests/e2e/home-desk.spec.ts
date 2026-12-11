@@ -149,6 +149,8 @@ const EXPECTED_PICKER_PANELS: ReadonlyArray<{ id: string; title: string }> = [
   { id: "sector.table", title: "SECTOR PERFORMANCE" },
   { id: "sector.movers", title: "INTERVAL MOVERS" },
   { id: "sector.rotation", title: "SECTOR ROTATION" },
+  { id: "screener.setupboard", title: "SWING SETUP BOARD" },
+  { id: "sector.tailwind", title: "SECTOR TAILWIND" },
 ];
 
 const SECTOR_RESPONSE = {
