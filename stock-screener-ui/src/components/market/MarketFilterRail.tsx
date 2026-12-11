@@ -1,9 +1,8 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import {
   Box,
   Checkbox,
   Divider,
-  MultiSelect,
   Switch,
   Text,
   ActionIcon,
@@ -19,6 +18,8 @@ import {
   IconSparkles,
 } from "../common/Icons";
 import { RangeInput } from "../common/RangeInput";
+import { TreeSelect } from "../common/TreeSelect";
+import type { IndiaTreeNode } from "@/config/indianMarketTree";
 import { currencyFor, type CurrencyCode } from "@/config/currency";
 import { descriptorForCurrency } from "@/config/marketUniverses";
 import {
@@ -132,6 +133,16 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
     const count = tierCounts()?.[tier.value];
     return count !== undefined ? `${tier.label} (${count})` : tier.label;
   };
+
+  // TreeSelect treats a childless group as a leaf, so an empty facet is an empty tree.
+  const sectorTree = createMemo<IndiaTreeNode[]>(() => {
+    const leaves: IndiaTreeNode[] = [...new Set(props.sectors)]
+      .sort((a, b) => a.localeCompare(b))
+      .map((sector) => ({ id: sector, label: sector, kind: "sector" as const }));
+    return leaves.length > 0
+      ? [{ id: "sectors", label: "Sectors", kind: "group" as const, children: leaves }]
+      : [];
+  });
 
   const toggleTier = (tier: { value: string }, checked: boolean): void => {
     const next = new Set(filters().capTiers);
@@ -376,16 +387,12 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
       <Divider />
 
       <RailSection title="Sector">
-        <MultiSelect
-          size="xs"
-          data={props.sectors}
+        <TreeSelect
+          tree={sectorTree()}
           value={filters().sectors}
           onChange={(v) => props.onChange({ sectors: v })}
           placeholder="All sectors"
-          clearable
-          searchable
-          aria-label="Sectors"
-          data-testid="market-filter-sector"
+          testId="market-filter-sector"
         />
       </RailSection>
 
