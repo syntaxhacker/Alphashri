@@ -131,6 +131,63 @@ describe("monitor desk preset", () => {
   });
 });
 
+describe("swing desk preset", () => {
+  const swing = () => PRESETS.find((preset) => preset.id === "swing");
+  const SWING_TYPES = ["patterns.results", "sector.rotation", "market.heatmap"];
+  const SWING_CANVASES: CanvasSize[] = [
+    { w: 1280, h: 800 },
+    { w: 2560, h: 1440 },
+  ];
+
+  it("(a) exists for both markets with the trigger/regime/tape cells", () => {
+    const preset = swing();
+    expect(preset?.label).toBe("Swing");
+    // Absent `markets` is the both-markets contract (india + usa).
+    expect(preset?.markets).toBeUndefined();
+    for (const market of ["india", "usa"] as const) {
+      expect(preset?.markets === undefined || preset.markets.includes(market), market).toBe(true);
+    }
+    expect(preset?.columns).toEqual([
+      { width: 0.5, rows: [1] },
+      { width: 0.5, rows: [0.5, 0.5] },
+    ]);
+    expect(preset?.cells).toEqual([
+      { panel: "patterns.results", column: 0, row: 0 },
+      { panel: "sector.rotation", column: 1, row: 0 },
+      { panel: "market.heatmap", column: 1, row: 1 },
+    ]);
+    for (const type of SWING_TYPES) {
+      expect(getPanelSpec(type), type).toBeDefined();
+    }
+  });
+
+  it("(b) resolves to 3 non-overlapping in-canvas windows at 1280x800 and 2560x1440", () => {
+    const preset = swing();
+    expect(preset).toBeDefined();
+    for (const canvas of SWING_CANVASES) {
+      const windows = presetWindows(preset!, canvas);
+      expect(windows, `window count at ${canvas.w}`).toHaveLength(3);
+      expect(windows.map((win) => win.type), `types at ${canvas.w}`).toEqual(SWING_TYPES);
+      for (const win of windows) {
+        expect(win.title, `${win.type} title at ${canvas.w}`).toBe(getPanelSpec(win.type)?.title);
+        expect(win.w, `${win.type} w at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.h, `${win.type} h at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.x, `${win.type} x at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.y, `${win.type} y at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        // In-canvas at both sizes means the clamp in presetWindows is a no-op here.
+        expect(win.x + win.w, `${win.type} right edge at ${canvas.w}`).toBeLessThanOrEqual(canvas.w);
+        expect(win.y + win.h, `${win.type} bottom edge at ${canvas.h}`).toBeLessThanOrEqual(canvas.h);
+      }
+      for (let i = 0; i < windows.length; i += 1) {
+        for (let j = i + 1; j < windows.length; j += 1) {
+          expect(overlaps(windows[i], windows[j]), `${windows[i].type} / ${windows[j].type} at ${canvas.w}`)
+            .toBe(false);
+        }
+      }
+    }
+  });
+});
+
 describe("home default desk seed", () => {
   it("(a) the no-canvas seed fits entirely inside canvases of 1280..2560 widths", () => {
     stubViewport(1920, 950);

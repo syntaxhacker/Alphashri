@@ -90,6 +90,7 @@ describe("HOME layout presets — data", () => {
       monitor: ["catalyst.radar", "market.heatmap", "sector.heatmap", "news.feed"],
       "usa-monitor": ["catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table"],
       minimal: ["market.heatmap"],
+      swing: ["patterns.results", "sector.rotation", "market.heatmap"],
     };
     expect(PRESETS.map((preset) => preset.id)).toEqual(Object.keys(expected));
     for (const preset of PRESETS) {
@@ -105,6 +106,7 @@ describe("HOME layout presets — data", () => {
       monitor: ["india"],
       "usa-monitor": ["usa"],
       minimal: undefined,
+      swing: undefined,
     });
   });
 
@@ -241,7 +243,7 @@ describe("HOME layout presets — chrome", () => {
 
     expect(await screen.findByTestId("home-preset-monitor")).toBeInTheDocument();
     expect(screen.queryByTestId("home-preset-usa-monitor")).toBeNull();
-    for (const id of ["trading", "research", "macro", "minimal"]) {
+    for (const id of ["trading", "research", "macro", "minimal", "swing"]) {
       expect(screen.getByTestId(`home-preset-${id}`), id).toBeInTheDocument();
     }
   });
@@ -261,7 +263,7 @@ describe("HOME layout presets — chrome", () => {
     fireEvent.click(await screen.findByTestId("home-preset-menu-trigger"));
     const usaMonitor = await screen.findByTestId("home-preset-usa-monitor");
     expect(screen.queryByTestId("home-preset-monitor")).toBeNull();
-    for (const id of ["trading", "research", "macro", "minimal"]) {
+    for (const id of ["trading", "research", "macro", "minimal", "swing"]) {
       expect(screen.getByTestId(`home-preset-${id}`), id).toBeInTheDocument();
     }
     fireEvent.click(usaMonitor);
