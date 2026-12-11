@@ -1,15 +1,15 @@
 {
   "feature": "rotation-mvp",
   "route": "/sector (real tab) + storybook App/Sector/Rotation",
-  "head": "826fffed954d9981926d7e2dbe572ce608188cf0",
+  "head": "2332e10a94a0715a65441ffef2923273f37a9c83",
   "viewports": [
     1600
   ],
   "sha256": {
-    "rrg-loaded-1600.png": "71766062f7748e1c679b23b1a25360add9cf22ca97c1c08510a7c1256c81ddad",
-    "rrg-dense-centre-1600.png": "1b77c70af8c6481757f46dc9415d5cc14820b6d8af15d1318e7509f045db959e",
-    "board-default-1600.png": "834218fa5cdf4d7e0247049d1fd48c2df8606a9feab1d17d14822deeb2206a77",
-    "real-rotation-tab-1600.png": "4e8e09b388b7157f74de3e17d398e1b4bd492c5aa761788cb18574b2616ad9e4"
+    "rrg-loaded-1600.png": "46e25b2aeea5199a56b40c85e1c1bc5b26e42fb712d23cd9a5e698b89df4ae8e",
+    "rrg-dense-centre-1600.png": "26e0845680bd39aadace6ad3b517c8c5ebe27ac6089f4ba233acd41a9e96b91d",
+    "board-default-1600.png": "c5500e9e10fa6dcd1c326488d685583fb69cbb94797bd3bf09d8520ca85f1a47",
+    "real-rotation-tab-1600.png": "46d983cfca7f83ff1d05a5875dc4605a4b1f10409482cbaf5cb5c17b97743129"
   },
   "states": [
     {
@@ -17,28 +17,28 @@
       "files": {
         "1600": "rrg-loaded-1600.png"
       },
-      "covers": "Storybook App/Sector/Rotation RrgLoaded (fixture rows, night): RS percentile vs momentum percentile with per-sector fading trail polylines ending at head dots, Finance selected (cream ring) with its gold trail crossing from Leading/Improving down into Weakening, quadrant captions and dashed 50 crosshair, expanded legend and the clockwise Leading → Weakening → Lagging → Improving footer; eight sector labels shown. Recaptured after the verifier spike: arrowhead series disabled (ARROWHEAD_SERIES_ENABLED=false — midpoint triangles were occluded by head dots) and axis ticks rounded to integers."
+      "covers": "Storybook App/Sector/Rotation RrgLoaded after the RRG v2 redesign (fixture rows, night): data-padded percentile domain with integer ticks and the 50-crosshair always in-range, alpha-0.13 quadrant tints with borders and DOM caption pills, dashed crosshair, uniform heads with the selected Finance enlarged (cream ring + halo, boxed label) and its tapered selected-only trail (smooth curve under the heads, weekly dots shrinking and fading away from the head so direction reads from taper alone; arrowhead removed entirely after repeated render-mirror failures); every head labelled via the placement engine (selected first, extremity order, hard anchor rule — pill only shown when unambiguously nearest its owner head, overlap-rejecting with hideOverlap backstop; 19/20 shown here, the centre utilities head suppresses), no Selected/Extreme-4 toggle, no full-name legend, no footer quadrant counts."
     },
     {
       "id": "rrg-dense-centre",
       "files": {
         "1600": "rrg-dense-centre-1600.png"
       },
-      "covers": "Storybook App/Sector/Rotation RrgDenseCentre (fixture rows, night): sixteen short trails clustered at the centre lines plus four extreme anchors (Health Tech, Technology, Finance, Utilities) stretching the percentile domains; Electronic Technology is selected with its bold label and cream-ring head at the cluster edge, all centre heads remain visible as coloured dots. Recaptured after the verifier spike: arrowheads disabled and axis extremes now render as rounded integers (1/99, 9/91) with no float-string collisions against the quadrant captions."
+      "covers": "Storybook App/Sector/Rotation RrgDenseCentre after the RRG v2 redesign (fixture rows, night): sixteen-head centre cluster plus four extreme anchors on the data-padded domain; uniform heads with Electronic Technology selected (ring + halo + boxed label) and its trail the only one drawn; placement-engine labels with honest suppression in the pile (unplaceable labels are dropped rather than overlapped), quadrant pills and dashed crosshair, integer ticks. Dense-centre label count is lower than loaded by design."
     },
     {
       "id": "board-default",
       "files": {
         "1600": "board-default-1600.png"
       },
-      "covers": "Storybook App/Sector/Rotation BoardDefault (fixture rows, night): the six-column RotationBoard at default 1M-return-descending sort — Group with covered-stock counts, Δ (Δ rank, full name in aria-label/title), Return 1M with signed bars and sort glyph, RS % and Mom % percentile tracks with centre ticks, and State chips (filled quadrant, outline status) — with Industrial Services selected mid-list and the flat/missing returns at the foot. Recaptured after widening the grid tracks and shortening the visible headers so Δ / RS % / Mom % render un-truncated."
+      "covers": "Storybook App/Sector/Rotation BoardDefault (fixture rows, night; round-5 A+ frame restored verbatim from checkpoint/pre-pull-20261211 for the final assembly set): quadrant-grouped RotationBoard (Leading → Improving → Weakening → Lagging group headers with counts, within-group Euclidean distance descending) — columns checkbox / Group (no visible covered suffix; covered counts in the name title) / Δ / Return 1M with signed bars / RS / Mom as plain numbers / State as a single filled quadrant chip (no # column, no percentile tracks, no status chip, no scroll cue); Industrial Services selected mid-list, all names and headers un-truncated."
     },
     {
       "id": "real-rotation-tab",
       "files": {
         "1600": "real-rotation-tab-1600.png"
       },
-      "covers": "Real app /sector rotation section after a real QA login (night, live API data, no mocks): regime strip (NIFTY 50, VIX, breadth, mixed counts), heads-only RRG (no trails until rotation history is served — the production degraded mode) with quadrant captions, 50 crosshair and eight labels, the multi-period matrix, the redesigned RotationBoard with real ranked rows (Health Services selected; Δ / RS % / Mom % headers un-truncated at panel width) and the detail panel for the selected group."
+      "covers": "Real app assembled Rotation tab after a real QA login (night, live API data, no mocks; RRG v2 + redesigned board together in the 62/38 layout): left Relative Rotation panel — data-padded domain, quadrant tints with caption pills, dashed 50-crosshair, placement-labelled uniform heads at prod width (heads-only in prod: no trail history served yet, so no selected trail is drawn; arrowhead removed by design), selected Health Services head with cream ring and boxed label at the right edge; right full-height RotationBoard — quadrant-grouped (Leading → Improving → Weakening → Lagging with counts), checkbox / Group (covered counts in titles) / Δ / Return 1M with bars / RS / Mom plain numbers / single filled quadrant chip, no matrix panel, no Heading/Travel columns, detail strip for the selected group inside the board panel bottom. Final assembly capture for the PR set."
     }
   ],
   "source": "own headless Playwright pages, night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots; storybook static build served at 127.0.0.1:6006 with exact story ids resolved from its index.json (stories use fixtures by design) + real app at localhost:5173 with a real QA login through the UI form and live API data, no API mocks; servers untouched",
