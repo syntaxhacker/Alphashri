@@ -14,6 +14,7 @@ vi.mock("@/ui", async () => {
         type="button"
         data-testid={props["data-testid"]}
         aria-label={props["aria-label"]}
+        aria-pressed={props["aria-pressed"]}
         aria-busy={props.loading ? "true" : undefined}
         disabled={Boolean(props.loading || props.disabled)}
         onClick={props.onClick}
@@ -622,6 +623,32 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
       />);
     fireEvent.click(screen.getByTestId("patterns-chart-live"));
     expect(onLive).toHaveBeenCalledTimes(1);
+  });
+
+  test("docked pin button toggles the pinned state via onPin", () => {
+    const [pinned, setPinned] = createSignal(false);
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        onPin={() => setPinned((prev) => !prev)}
+        pinned={pinned()}
+        hit={HIT}
+        candles={[]}
+      />
+    ));
+
+    const pin = screen.getByTestId("patterns-chart-pin");
+    expect(pin).toHaveAttribute("aria-label", "Pin chart");
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(pin);
+    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-label", "Chart pinned");
+    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("patterns-chart-pin"));
+    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("docked variant hides the expand control when no maximize handler is given", () => {

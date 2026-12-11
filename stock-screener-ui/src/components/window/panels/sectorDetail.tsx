@@ -156,6 +156,7 @@ function SectorDetailPanel(props: { ctx: Accessor<DockPanelContext> }) {
                   getRowTestId={(row) => `sector-detail-row-${row.symbol}`}
                   onRowClick={(row) => dock.open(row.symbol)}
                   dense
+                  stickyHeader
                   fillContainer
                   style={{ "min-width": "100%" }}
                 />

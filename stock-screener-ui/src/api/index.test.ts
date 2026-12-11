@@ -267,8 +267,70 @@ describe("detectAutoRefreshChanges", () => {
   });
 });
 
+interface ControllableSse {
+  stream: ReadableStream<Uint8Array>;
+  enqueue: (text: string) => void;
+  close: () => void;
+}
+
+function controllableSse(): ControllableSse {
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  return {
+    stream,
+    enqueue: (text) => controller?.enqueue(new TextEncoder().encode(text)),
+    close: () => controller?.close(),
+  };
+}
+
+const sseFrame = (event: string, payload: Record<string, unknown>) =>
+  `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+
 describe("setupAutoRefresh", () => {
+  let streamChannels: ControllableSse[] = [];
+
+  const streamCallList = () =>
+    mockedFetch.mock.calls.filter(([url]) => String(url).includes("/api/screeners/stream"));
+  const dataCallList = () =>
+    mockedFetch.mock.calls.filter(([url]) => !String(url).includes("/api/screeners/stream"));
+  const screenerDataResponse = () =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => ({ screener: "trending", symbols: [] }),
+    }) as unknown as Response;
+
+  function installControllableStream(): void {
+    streamChannels = [];
+    mockedFetch.mockImplementation(async (url: unknown) => {
+      if (String(url).includes("/api/screeners/stream")) {
+        const channel = controllableSse();
+        streamChannels.push(channel);
+        return { ok: true, status: 200, body: channel.stream } as unknown as Response;
+      }
+      return screenerDataResponse();
+    });
+  }
+
+  async function flushStream(): Promise<void> {
+    for (let i = 0; i < 10; i += 1) {
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+  }
+
   beforeEach(() => {
+    // Default: stream gate off (404) so existing poll tests stay poll-only.
+    mockedFetch.mockImplementation(async (url: unknown) => {
+      if (String(url).includes("/api/screeners/stream")) {
+        return { ok: false, status: 404, body: null } as unknown as Response;
+      }
+      return screenerDataResponse();
+    });
     mockStateData.data = { screener: "trending", symbols: [{ symbol: "RELIANCE" }] };
     // `mockReturnValue` survives clearAllMocks, so a "backtest" view from an
     // earlier case would silently gate every later interval tick.
@@ -302,7 +364,7 @@ describe("setupAutoRefresh", () => {
     } as unknown as BacktestState);
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("skips auto-refresh on config tab", async () => {
@@ -310,7 +372,7 @@ describe("setupAutoRefresh", () => {
     window.location.search = "?tab=config";
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("skips auto-refresh on correlation tab", async () => {
@@ -318,7 +380,7 @@ describe("setupAutoRefresh", () => {
     window.location.search = "?tab=correlation";
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("skips auto-refresh on the /screener/config path tab", async () => {
@@ -326,7 +388,7 @@ describe("setupAutoRefresh", () => {
     window.location.pathname = "/screener/config";
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("skips auto-refresh on the /screener/correlation path tab", async () => {
@@ -334,7 +396,7 @@ describe("setupAutoRefresh", () => {
     window.location.pathname = "/screener/correlation";
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("refreshes on the default /screener path", async () => {
@@ -365,7 +427,7 @@ describe("setupAutoRefresh", () => {
     setClock("2026-11-16T11:41:00Z"); // Monday 17:11 IST
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("refreshes at 11:00 IST on a weekday", async () => {
@@ -382,7 +444,7 @@ describe("setupAutoRefresh", () => {
     await setHoliday("2026-01-26", "Republic Day");
     setupAutoRefresh();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(dataCallList()).toHaveLength(0);
   });
 
   it("__E2E_MOCK_MARKET_OPEN__ refreshes at 17:11 IST", async () => {
@@ -409,5 +471,121 @@ describe("setupAutoRefresh", () => {
       (state as any).activeScreener = "trending";
       setIntervalSpy.mockRestore();
     }
+  });
+
+  it("freshness frame triggers one debounced refresh, dedupes repeats, and suppresses poll while connected", async () => {
+    vi.useFakeTimers();
+    installControllableStream();
+    setupAutoRefresh();
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+    const [url, init] = streamCallList()[0] as [string, { headers: Record<string, string> }];
+    expect(url).toContain("/api/screeners/stream?screener=trending");
+    expect(init.headers.Accept).toBe("text/event-stream");
+
+    streamChannels[0].enqueue(
+      sseFrame("connected", { screener: "trending", last_updated: "2026-11-16T05:30:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(0);
+
+    // Same last_updated as the connected seed: no refresh.
+    streamChannels[0].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:30:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dataCallList()).toHaveLength(0);
+
+    streamChannels[0].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:31:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(499);
+    expect(dataCallList()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dataCallList()).toHaveLength(1);
+
+    streamChannels[0].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:31:00Z" }),
+    );
+    streamChannels[0].enqueue(
+      sseFrame("snapshot-freshness", { screener: "52w_high", last_updated: "2026-11-16T05:32:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dataCallList()).toHaveLength(1);
+
+    streamChannels[0].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:33:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dataCallList()).toHaveLength(2);
+  });
+
+  it("resync refetches once and reconnects, reseeding from the new connected frame", async () => {
+    vi.useFakeTimers();
+    installControllableStream();
+    setupAutoRefresh();
+    await flushStream();
+    streamChannels[0].enqueue(
+      sseFrame("connected", { screener: "trending", last_updated: "2026-11-16T05:30:00Z" }),
+    );
+    streamChannels[0].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:31:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dataCallList()).toHaveLength(1);
+
+    streamChannels[0].enqueue(sseFrame("resync", { reason: "max_lifetime" }));
+    await flushStream();
+    expect(dataCallList()).toHaveLength(2);
+    expect(streamCallList()).toHaveLength(2);
+    expect(streamChannels).toHaveLength(2);
+
+    streamChannels[1].enqueue(
+      sseFrame("connected", { screener: "trending", last_updated: "2026-11-16T05:31:00Z" }),
+    );
+    streamChannels[1].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:31:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dataCallList()).toHaveLength(2);
+
+    streamChannels[1].enqueue(
+      sseFrame("snapshot-freshness", { screener: "trending", last_updated: "2026-11-16T05:34:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(dataCallList()).toHaveLength(3);
+  });
+
+  it("stream 404 falls back to the existing poll with no reconnect", async () => {
+    vi.useFakeTimers();
+    setupAutoRefresh();
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(2);
+    expect(streamCallList()).toHaveLength(1);
+  });
+
+  it("stream network error falls back to the existing poll", async () => {
+    vi.useFakeTimers();
+    mockedFetch.mockImplementation(async (url: unknown) => {
+      if (String(url).includes("/api/screeners/stream")) throw new Error("network down");
+      return screenerDataResponse();
+    });
+    setupAutoRefresh();
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(1);
+    expect(streamCallList()).toHaveLength(1);
   });
 });

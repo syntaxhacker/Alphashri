@@ -52,7 +52,7 @@ function LadderRow(props: {
         "padding-right": `${REPORT_PAD.sm}px`,
         "padding-top": `${REPORT_PAD.xs}px`,
         "padding-bottom": `${REPORT_PAD.xs}px`,
-        "min-height": `${REPORT_ROW.walls}px`,
+        "min-height": `${REPORT_ROW.dense}px`,
         "border-left": props.row.tracked ? `2px solid ${color}` : "2px solid transparent",
         "background-color": props.row.tracked ? palette.SURFACE_ALT : "transparent",
         transition: "background-color 180ms ease",

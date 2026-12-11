@@ -86,6 +86,10 @@ function makeEvent(overrides: Partial<NotifierEventItem> = {}): NotifierEventIte
   };
 }
 
+beforeEach(() => {
+  localStorage.clear();
+});
+
 function renderDrawer(props: Partial<Parameters<typeof NotificationsDrawer>[0]> = {}) {
   return render(() => (
     <UIProvider>
@@ -1218,10 +1222,60 @@ describe("NotificationsDrawer clear/dismiss (V850clear)", () => {
     await waitFor(() => expect(screen.getByTestId("notifier-row-3")).toBeInTheDocument());
   });
 
-  it("hides Clear all at zero unread", async () => {
-    renderDrawer({ events: [makeEvent({ id: 1, read: true })], unreadCount: 0 });
+  it("shows Clear all at zero unread when read rows are visible, and clears them (V1005)", async () => {
+    const onClearAll = vi.fn(async (_maxId: number | undefined) => true);
+    renderDrawer({
+      events: [makeEvent({ id: 1, read: true }), makeEvent({ id: 2, read: true, entity_id: "INFY", symbol: "INFY", title: "INFY read row" })],
+      unreadCount: 0,
+      onClearAll,
+    });
     await screen.findByTestId("notifier-row-1");
+    await fireEvent.click(screen.getByTestId("notifier-clear-all"));
+    await waitFor(() => expect(onClearAll).toHaveBeenCalledWith(2));
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-1")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("notifier-row-2")).not.toBeInTheDocument();
     expect(screen.queryByTestId("notifier-clear-all")).not.toBeInTheDocument();
+  });
+
+  it("dismissed row stays hidden after remount with same localStorage (V1005 reload)", async () => {
+    const events = [
+      makeEvent({ id: 9101, read: true }),
+      makeEvent({ id: 9102, read: true, entity_id: "INFY", symbol: "INFY", title: "INFY stays" }),
+    ];
+    const onClearEvent = vi.fn(async (_id: number | string) => true);
+    renderDrawer({ events, unreadCount: 0, onClearEvent });
+    await screen.findByTestId("notifier-row-9101");
+    await fireEvent.click(screen.getByTestId("notifier-clear-9101"));
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-9101")).not.toBeInTheDocument());
+
+    cleanup();
+    renderDrawer({ events, unreadCount: 0, onClearEvent });
+    expect(await screen.findByTestId("notifier-row-9102")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-9101")).not.toBeInTheDocument();
+  });
+
+  it("clear-all watermark persists after remount, newer rows still show (V1005 reload)", async () => {
+    const onClearAll = vi.fn(async (_maxId: number | undefined) => true);
+    renderDrawer({
+      events: [makeEvent({ id: 9201, read: true })],
+      unreadCount: 0,
+      onClearAll,
+    });
+    await screen.findByTestId("notifier-row-9201");
+    await fireEvent.click(screen.getByTestId("notifier-clear-all"));
+    await waitFor(() => expect(screen.queryByTestId("notifier-row-9201")).not.toBeInTheDocument());
+
+    cleanup();
+    renderDrawer({
+      events: [
+        makeEvent({ id: 9202, read: true, entity_id: "INFY", symbol: "INFY", title: "Newer arrival" }),
+        makeEvent({ id: 9201, read: true }),
+      ],
+      unreadCount: 0,
+      onClearAll,
+    });
+    expect(await screen.findByTestId("notifier-row-9202")).toBeInTheDocument();
+    expect(screen.queryByTestId("notifier-row-9201")).not.toBeInTheDocument();
   });
 
   it("controlled dismiss uses onClearEvent and removes the row without navigating", async () => {

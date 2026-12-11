@@ -41,6 +41,9 @@ vi.mock("./history/SectorHistoryTab", () => ({
 
 vi.mock("./SectorTable", () => ({
   SectorTable: () => <div data-testid="sector-table">SectorTable</div>,
+  sectorScreenerHref: (sector: string) =>
+    `/screener/market?sector=${encodeURIComponent(sector)}&vis=sector`,
+  useSectorScreenerNavigate: () => undefined,
   getMovementBarValue: vi.fn(),
   getStrengthInfo: vi.fn(),
 }));
@@ -246,6 +249,47 @@ describe("SectorPage", () => {
     expect(screen.queryByText(/evidence fixture/)).not.toBeInTheDocument();
     expect(screen.getByText("Retry")).toBeInTheDocument();
     expect(screen.getByTestId("sector-overview-error")).toHaveAttribute("role", "alert");
+  });
+
+  it("times out a hanging fetch into the error state instead of spinning forever", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
+      render(() => <SectorPage />);
+      expect(screen.getByText("Fetching sector performance")).toBeInTheDocument();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(screen.queryByText("Fetching sector performance")).not.toBeInTheDocument();
+      expect(screen.getByTestId("sector-overview-error")).toBeInTheDocument();
+      expect(screen.getByText("Retry")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Retry after a failed fetch loads again instead of staying on the error", async () => {
+    mockFetchSectorPerformance
+      .mockRejectedValueOnce(new Error("evidence fixture: upstream 500"))
+      .mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+    await waitFor(() => expect(screen.getByTestId("sector-overview-error")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText("Retry"));
+
+    await waitFor(() => expect(screen.getByTestId("sector-heatmap-view")).toBeInTheDocument());
+    expect(mockFetchSectorPerformance).toHaveBeenCalledTimes(2);
+  });
+
+  it("Top and Weakest summary names link to the market screener for their sector", async () => {
+    mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+    render(() => <SectorPage />);
+
+    const top = await screen.findByTestId("sector-top-summary-name");
+    expect(top.tagName).toBe("A");
+    expect(top).toHaveAttribute("href", "/screener/market?sector=IT&vis=sector");
+    const bottom = await screen.findByTestId("sector-bottom-summary-name");
+    expect(bottom).toHaveAttribute("href", "/screener/market?sector=Banking&vis=sector");
   });
 
   it("shows empty state when response has no sectors", async () => {

@@ -55,7 +55,7 @@ export function DiaryStrip(props: DiaryStripProps) {
 
   const columns: TableColumnDef<PaperTrade>[] = [
     { id: "date", header: "Date", accessorKey: "date", meta: { align: "left" } },
-    { id: "underlying", header: "Und", accessorKey: "underlying", meta: { align: "center" } },
+    { id: "underlying", header: "Und", accessorKey: "underlying", meta: { align: "left" } },
     {
       id: "side",
       header: "Side",
@@ -212,6 +212,9 @@ export function DiaryStrip(props: DiaryStripProps) {
         data={dayTrades()}
         columns={columns}
         dataTestId="diary-table"
+        dense
+        stickyHeader
+        fillContainer
         emptyMessage="No fills this day — paper trade from a strategy card above."
       />
       <Show when={reviewTrade()}>

@@ -22,6 +22,9 @@ vi.mock("../api/chartPatterns", async () => {
     streamResults: vi.fn(async (_query: unknown, handlers: { onError?: (e: Error) => void }) => {
       handlers.onError?.(new Error("stream unavailable"));
     }),
+    streamJobStatus: vi.fn(async (_id: unknown, handlers: { onError?: (e: Error) => void }) => {
+      handlers.onError?.(new Error("job stream unavailable"));
+    }),
   };
 });
 
@@ -38,6 +41,7 @@ import {
   fetchSymbolDetail,
   fetchSymbolChart,
   streamResults,
+  streamJobStatus,
 } from "../api/chartPatterns";
 import {
   POLL_INTERVAL_MS,
@@ -85,6 +89,7 @@ const mocked = {
   fetchSymbolDetail: vi.mocked(fetchSymbolDetail),
   fetchSymbolChart: vi.mocked(fetchSymbolChart),
   streamResults: vi.mocked(streamResults),
+  streamJobStatus: vi.mocked(streamJobStatus),
 };
 
 const SUMMARY: PatternSummary = {
@@ -128,6 +133,9 @@ function mockDefaults() {
   // next case: reset to the deterministic non-streaming fallback every time.
   mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
     handlers.onError?.(new Error("stream unavailable"));
+  });
+  mocked.streamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+    handlers.onError?.(new Error("job stream unavailable"));
   });
   // Auto-scan may fire when results are empty; keep the scan queue happy and
   // its poll pending so no timer work runs unexpectedly.

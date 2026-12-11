@@ -308,7 +308,7 @@ export function createPositionsColumns(
     },
   ];
   if (!options.compact) return columns;
-  // 390px budget (panel uses the dense `paper` metrics: 16px cell padding;
+  // 390px budget (panel uses the dense metrics: 12px cell padding;
   // usable ≈340px inside the shell px-4 + panel p-2): structure 148 (booked
   // "#19 · 8 Dec 09:40" = 17ch ≈ 122px ≤ 132px content) + P&L 96 (body-tier
   // 13px mono = 7.8px/ch, values ≤10ch ≈ 78px ≤ 80px content) + ACTION 76
