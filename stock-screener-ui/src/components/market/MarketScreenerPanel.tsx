@@ -1328,6 +1328,33 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     return undefined;
   });
   const hideSector = createMemo(() => filters().sectors.length > 0);
+  // Header cells are invoked once by the table renderer, so plain booleans
+  // captured there freeze. This component's prop getters re-read the signals
+  // inside Checkbox's memos, so the header tracks selections without
+  // rebuilding the column list (which would remount every row).
+  const BulkSelectAllHeader = () => {
+    const pageSymbols = () => visibleRows().map((row) => row.symbol);
+    const allSelected = () => {
+      const page = pageSymbols();
+      const selected = bulkSelected();
+      return page.length > 0 && page.every((symbol) => selected.includes(symbol));
+    };
+    const someSelected = () => {
+      const page = pageSymbols();
+      const selected = bulkSelected();
+      return page.some((symbol) => selected.includes(symbol));
+    };
+    return (
+      <Checkbox
+        size="xs"
+        aria-label="Select all visible rows"
+        data-testid="market-bulk-select-all"
+        checked={allSelected()}
+        indeterminate={someSelected() && !allSelected()}
+        onChange={(checked) => toggleSelectAllVisible(checked)}
+      />
+    );
+  };
   const columns = createMemo(() => {
     const built = buildMarketColumns({
       onSymbolOpen: selectAndOpen,
@@ -1341,25 +1368,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       universe: universe(),
       narrow: narrow(),
     });
-    const pageSymbols = () => visibleRows().map((row) => row.symbol);
     const selectColumn: ColumnDef<MarketRow> = {
       id: "__bulk_select",
-      header: () => {
-        const page = pageSymbols();
-        const selected = bulkSelected();
-        const all = page.length > 0 && page.every((symbol) => selected.includes(symbol));
-        const some = page.some((symbol) => selected.includes(symbol));
-        return (
-          <Checkbox
-            size="xs"
-            aria-label="Select all visible rows"
-            data-testid="market-bulk-select-all"
-            checked={all}
-            indeterminate={some && !all}
-            onChange={(checked) => toggleSelectAllVisible(checked)}
-          />
-        );
-      },
+      header: () => <BulkSelectAllHeader />,
       size: 36,
       enableSorting: false,
       accessorFn: (row) => row.symbol,

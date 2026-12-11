@@ -26,7 +26,7 @@ import {
 /** Expanded tables use 12px headers, 13px values and a fixed min width so a
  *  narrow viewport scrolls instead of squeezing a number out of its cell. */
 const TABLE_CELL_PAD = `${REPORT_PAD.sm}px ${REPORT_PAD.md}px`;
-const EXPANDED_ROW_H = REPORT_ROW.comfortable;
+const EXPANDED_ROW_H = REPORT_ROW.dense;
 const TABLE_MIN_W = "min-w-[720px]";
 
 function ErosionBar(props: { value: number | null | undefined }) {

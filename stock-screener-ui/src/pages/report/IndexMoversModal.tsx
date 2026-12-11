@@ -110,6 +110,7 @@ function MoversTable(props: {
       initialState={{ sorting: [{ id: "change_pct", desc: true }] }}
       dense
       fillContainer
+      stickyHeader
       minTableWidth={560}
       getRowAttributes={(row) => ({
         dataMoverRank: row.rank,

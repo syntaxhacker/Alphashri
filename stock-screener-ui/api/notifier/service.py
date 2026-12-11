@@ -95,6 +95,9 @@ __all__ = [
     "WEEK52_REF_TTL_SEC",
     "NIFTY500_MEMBERS_TTL_SEC",
     "NIFTY500_MOVE_5M_PCT_ENV",
+    "NIFTY500_DIGEST_ENV",
+    "aggregate_candidates",
+    "bust_nifty500_digest_buffer",
     "WATCHLIST_SCOPE",
     "WATCHLIST_TTL_SEC",
     "WATCH_MAX_EVALUATED_PER_TICK",
@@ -822,6 +825,134 @@ def _nifty500_move_threshold_pct() -> float:
     if not math.isfinite(value):
         return float(NIFTY500_MOVE_5M_PCT)
     return min(2.0, max(0.05, value))
+
+
+NIFTY500_DIGEST_ENV = "NOTIFIER_NIFTY500_DIGEST"
+NIFTY500_DIGEST_TOP_N = 10
+_NIFTY500_DIGEST_BUCKET_SEC = 300
+_NIFTY500_DIGEST_BUFFER: dict[int, dict[str, dict[str, Any]]] = {}
+
+
+def _nifty500_digest_enabled() -> bool:
+    return str(os.getenv(NIFTY500_DIGEST_ENV) or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def bust_nifty500_digest_buffer() -> None:
+    _NIFTY500_DIGEST_BUFFER.clear()
+
+
+def _nifty500_mover_of(cand: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(cand, Mapping):
+        return None
+    payload = cand.get("payload") if isinstance(cand.get("payload"), Mapping) else {}
+    symbol = str(payload.get("symbol") or cand.get("symbol") or "").strip().upper()
+    change = _watch_finite(
+        payload.get("change_5m") if "change_5m" in payload else cand.get("change_5m")
+    )
+    if not symbol or change is None:
+        return None
+    direction = payload.get("direction") or cand.get("direction")
+    if direction not in ("bullish", "bearish"):
+        direction = "bullish" if change > 0 else "bearish"
+    return {"symbol": symbol, "change_5m": change, "direction": direction}
+
+
+def _digest_window_iso(value: Any) -> Optional[str]:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, datetime):
+        return _now_ist(value).isoformat()
+    epoch = _watch_finite(value)
+    return datetime.fromtimestamp(epoch, tz=_IST).isoformat() if epoch is not None else None
+
+
+def aggregate_candidates(
+    cands: Iterable[Any],
+    *,
+    window_start: Any = None,
+    window_end: Any = None,
+    limit: int = NIFTY500_DIGEST_TOP_N,
+) -> dict[str, Any]:
+    by_symbol: dict[str, dict[str, Any]] = {}
+    for cand in cands or []:
+        mover = _nifty500_mover_of(cand)
+        if mover is not None:
+            by_symbol[mover["symbol"]] = mover
+    ordered = sorted(
+        by_symbol.values(), key=lambda m: (-abs(m["change_5m"]), m["symbol"])
+    )
+    cap = _watch_finite(limit)
+    top = ordered[: int(cap)] if cap is not None and cap > 0 else ordered
+    return {
+        "digest": True,
+        "window_start": _digest_window_iso(window_start),
+        "window_end": _digest_window_iso(window_end),
+        "movers": top,
+        "count": len(ordered),
+    }
+
+
+def _buffer_nifty500_digest_candidate(cand: Mapping[str, Any], now: datetime) -> None:
+    mover = _nifty500_mover_of(cand)
+    if mover is None:
+        return
+    bucket = int(_now_ist(now).timestamp()) // _NIFTY500_DIGEST_BUCKET_SEC
+    _NIFTY500_DIGEST_BUFFER.setdefault(bucket, {})[mover["symbol"]] = mover
+
+
+def _nifty500_digest_candidate(
+    bucket: int, movers: Iterable[Any], now: datetime
+) -> dict[str, Any]:
+    start = datetime.fromtimestamp(bucket * _NIFTY500_DIGEST_BUCKET_SEC, tz=_IST)
+    end = datetime.fromtimestamp((bucket + 1) * _NIFTY500_DIGEST_BUCKET_SEC, tz=_IST)
+    payload = aggregate_candidates(movers, window_start=start, window_end=end)
+    listed = payload["movers"]
+    body = "NIFTY 500 movers: " + ", ".join(
+        f"{m['symbol']} {m['change_5m']:+.2f}%" for m in listed
+    )
+    extra = payload["count"] - len(listed)
+    if extra > 0:
+        body += f" (+{extra} more)"
+    return {
+        "event_type": "nifty500_move_5m",
+        "entity_kind": "index",
+        "entity_id": "NIFTY500",
+        "symbol": None,
+        "sector": None,
+        "direction": None,
+        "severity": "info",
+        "title": "NIFTY 500 movers",
+        "body": body[:500],
+        "payload": payload,
+        "dedupe_key": f"digest:{bucket}",
+        "occurred_at": now,
+    }
+
+
+def _pending_nifty500_digests(
+    now: datetime,
+) -> tuple[list[dict[str, Any]], list[int]]:
+    now_epoch = _now_ist(now).timestamp()
+    ready = sorted(
+        bucket
+        for bucket, movers in _NIFTY500_DIGEST_BUFFER.items()
+        if movers and (bucket + 1) * _NIFTY500_DIGEST_BUCKET_SEC <= now_epoch
+    )
+    candidates = [
+        _nifty500_digest_candidate(bucket, _NIFTY500_DIGEST_BUFFER[bucket].values(), now)
+        for bucket in ready
+    ]
+    return candidates, ready
+
+
+def _drop_nifty500_digest_buckets(buckets: Iterable[int]) -> None:
+    for bucket in buckets:
+        _NIFTY500_DIGEST_BUFFER.pop(int(bucket), None)
 
 
 # --- Watchlist rules (BACKEND §2.1 loader, §2.3 clone layer, §2.5 dedupe) ----
@@ -2363,6 +2494,8 @@ def tick_snapshot_detectors(
     nifty500_india = run_globals and params.key == "india"
     nifty500_members = _cached_nifty500_members() if nifty500_india else set()
     nifty500_thr = _nifty500_move_threshold_pct() if nifty500_india else None
+    nifty500_digest = nifty500_india and _nifty500_digest_enabled()
+    nifty500_flushed_buckets: list[int] = []
 
     # S/R universe (R5): India-only via the resolved universe params (no US
     # LevelBook source, V503), allowlist-first then F&O by value_traded desc,
@@ -2414,6 +2547,9 @@ def tick_snapshot_detectors(
 
     _release_read_txn(db)
     candidates: list[dict] = []
+    if nifty500_digest:
+        digest_candidates, nifty500_flushed_buckets = _pending_nifty500_digests(now_ist)
+        candidates.extend(digest_candidates)
     for sector_row in (sector_flow if run_globals else ()):
         if not isinstance(sector_row, Mapping):
             continue
@@ -2481,7 +2617,11 @@ def tick_snapshot_detectors(
                 nifty_found, nifty_state = [], None
             if nifty_state is not None and (nifty_prev is not None or nifty_found):
                 store.put(nifty_key, nifty_state, expires_at=expires)
-            candidates.extend(nifty_found)
+            if nifty500_digest:
+                for cand in nifty_found:
+                    _buffer_nifty500_digest_candidate(cand, now_ist)
+            else:
+                candidates.extend(nifty_found)
         if vol_india:
             vol_key = f"symbol:{symbol}:vol_spike"
             vol_prev = store.get(vol_key, now=now_ist)
@@ -2684,6 +2824,8 @@ def tick_snapshot_detectors(
     except Exception:
         db.rollback()
         raise
+    if nifty500_flushed_buckets:
+        _drop_nifty500_digest_buckets(nifty500_flushed_buckets)
     _fanout_telegram_after_commit(db, created_events)
     _publish_sse_after_commit(created_events)
     by_type: dict[str, int] = {}

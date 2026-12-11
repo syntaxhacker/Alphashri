@@ -24,6 +24,7 @@ import { formatPercentage } from "@/utils/ui-helpers";
 import type { CsvColumn } from "@/utils/copyCsv";
 import { isMarketOpenNow } from "@/state/holidays";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { IconTrash } from "@/ui/icons";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { IconCheck, IconCopy } from "@/components/common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
@@ -46,6 +47,35 @@ export const WATCH_DEFAULT_MIN_REL_VOLUME = 0.7;
  * the stream is never aborted because of it.
  */
 export const WATCH_SLOW_HINT_MS = 8000;
+/** Watch rows are derived from the scan, so removal is a persisted exclusion. */
+export const WATCH_DISMISSED_STORAGE_KEY = "alphashri.patternWatchDismissed";
+
+export function watchDismissKey(row: WatchRow, setup: string): string {
+  return `${row.setup_id || setup}:${row.symbol}`;
+}
+
+function readDismissedWatch(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed: unknown = JSON.parse(
+      window.localStorage.getItem(WATCH_DISMISSED_STORAGE_KEY) ?? "[]",
+    );
+    return Array.isArray(parsed)
+      ? parsed.filter((key): key is string => typeof key === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDismissedWatch(keys: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WATCH_DISMISSED_STORAGE_KEY, JSON.stringify(keys));
+  } catch {
+    // Keep the in-memory exclusion when storage is unavailable.
+  }
+}
 
 const WATCH_UNIVERSE_LABELS: Record<string, string> = {
   nifty50: "NIFTY 50",
@@ -202,7 +232,7 @@ function finiteCellValue(raw: unknown): number | null {
 
 function missingCell(testId: string) {
   return (
-    <Text size="sm" c="dimmed">
+    <Text size="xs" c="dimmed">
       <span data-testid={testId}>—</span>
     </Text>
   );
@@ -255,7 +285,7 @@ const priceCell = (ctx: WatchCellContext) => {
   const value = finiteCellValue(ctxGet(ctx));
   return (
     <span data-testid={`watch-cell-${ctxKey(ctx)}-${row.symbol}`}>
-      {value == null ? <Text size="sm" c="dimmed">—</Text> : formatChartPrice(value)}
+      {value == null ? <Text size="xs" c="dimmed">—</Text> : formatChartPrice(value)}
     </span>
   );
 };
@@ -270,7 +300,7 @@ const high52wCell = (ctx: WatchCellContext) => {
       data-testid={`watch-cell-high_52w-${row.symbol}`}
       title={triggerDate ? `52W high ${price} · ${triggerDate}` : undefined}
     >
-      {value == null ? <Text size="sm" c="dimmed">—</Text> : price}
+      {value == null ? <Text size="xs" c="dimmed">—</Text> : price}
     </span>
   );
   if (!triggerDate) return priceNode;
@@ -305,7 +335,7 @@ const volAdjCell = (ctx: WatchCellContext) => {
   const value = finiteCellValue(ctxGet(ctx));
   if (value == null) return missingCell(`watch-vol-adj-${row.symbol}`);
   return (
-    <Text size="sm" c={value >= 1 ? "success" : undefined}>
+    <Text size="xs" c={value >= 1 ? "success" : undefined}>
       <span data-testid={`watch-vol-adj-${row.symbol}`}>{`${value.toFixed(2)}x`}</span>
     </Text>
   );
@@ -355,7 +385,7 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
       const testId = `watch-cell-pct_to_trigger-${row.symbol}`;
       if (value == null) return missingCell(testId);
       return (
-        <Text size="sm" c={value >= 0 ? "success" : "error"}>
+        <Text size="xs" c={value >= 0 ? "success" : "error"}>
           <span data-testid={testId}>{formatPercentage(value)}</span>
         </Text>
       );
@@ -432,7 +462,7 @@ const NEAR_52W_COLUMNS: TableColumnDef<WatchRow>[] = [
       const testId = `watch-cell-high_gap-${row.symbol}`;
       if (value == null) return missingCell(testId);
       return (
-        <Text size="sm" c={value <= 0 ? "success" : undefined}>
+        <Text size="xs" c={value <= 0 ? "success" : undefined}>
           <span data-testid={testId}>{formatPercentage(value)}</span>
         </Text>
       );
@@ -568,6 +598,30 @@ export function WatchView(props: WatchViewProps) {
   const [withinPct, setWithinPct] = createSignal<number | string>(WATCH_DEFAULT_WITHIN_PCT);
   const [hideInvalidated, setHideInvalidated] = createSignal(true);
   const [hideEtfs, setHideEtfs] = createSignal(true);
+  const [dismissed, setDismissed] = createSignal<string[]>(readDismissedWatch());
+  const removeFromWatch = (row: WatchRow) => {
+    const key = watchDismissKey(row, setup());
+    const next = untrack(dismissed);
+    if (next.includes(key)) return;
+    const updated = [...next, key];
+    setDismissed(updated);
+    writeDismissedWatch(updated);
+  };
+  const renderRemoveButton = (row: WatchRow) => (
+    <ActionIcon
+      variant="subtle"
+      size="xs"
+      aria-label={`Remove ${row.symbol} from watch`}
+      data-testid={`watch-remove-${row.symbol}`}
+      className="shrink-0 text-fin-text-muted hover:text-fin-negative"
+      onClick={(event: MouseEvent) => {
+        event.stopPropagation();
+        removeFromWatch(row);
+      }}
+    >
+      <IconTrash size={12} />
+    </ActionIcon>
+  );
   let requestRef = 0;
   let streamControllerRef: AbortController | null = null;
 
@@ -790,7 +844,9 @@ export function WatchView(props: WatchViewProps) {
     const maxAbs = typeof withinPct() === "number" ? (withinPct() as number) : null;
     const distanceOf = (row: WatchRow): number | null | undefined =>
       setup() === "near_52w" ? row.close_gap : row.pct_to_trigger;
+    const dismissedKeys = dismissed();
     return items().filter((row) => {
+      if (dismissedKeys.includes(watchDismissKey(row, setup()))) return false;
       if (hideEtfs() && hasTag(row, "ETF")) return false;
       if (
         q &&
@@ -811,30 +867,34 @@ export function WatchView(props: WatchViewProps) {
 
   const columns = createMemo(() => {
     const base = columnsFor(setup());
-    if (!props.onOpenSymbol) return base;
     return base.map((col) =>
       col.id === "symbol"
         ? {
             ...col,
             cell: (ctx: { column?: { accessorKey?: unknown }; row: { original: WatchRow } }) => {
               const symbol = String(ctxGet(ctx) ?? "");
+              const row = ctx.row.original;
+              if (!props.onOpenSymbol) {
+                return (
+                  <Box className="inline-flex min-w-0 items-center gap-1">
+                    {symbolCell(ctx)}
+                    {renderRemoveButton(row)}
+                  </Box>
+                );
+              }
               return (
                 <Box className="inline-flex min-w-0 items-center gap-1">
                   <SymbolLink
                     symbol={symbol}
                     testId={`watch-tv-${symbol}`}
                     chartTestId={`watch-chart-${symbol}`}
-                    showOptions={hasTag(ctx.row.original, "F&O")}
+                    showOptions={hasTag(row, "F&O")}
                     onOpen={props.onOpenSymbol}
                     onChartPrefetch={props.onChartPrefetch}
                     showCopy
                   />
-                  <PatternTags
-                    tags={rowTags(ctx.row.original)}
-                    symbol={ctx.row.original.symbol}
-                    testIdPrefix="watch"
-                    compact
-                  />
+                  <PatternTags tags={rowTags(row)} symbol={row.symbol} testIdPrefix="watch" compact />
+                  {renderRemoveButton(row)}
                 </Box>
               );
             },
@@ -1175,6 +1235,7 @@ export function WatchView(props: WatchViewProps) {
                         }
                         initialState={{ sorting: initialSorting() }}
                         fillContainer
+                        stickyHeader
                         onRowClick={
                           props.onOpenSymbol
                             ? (row) => props.onOpenSymbol?.(row.symbol)

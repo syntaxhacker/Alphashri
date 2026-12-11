@@ -452,30 +452,31 @@ describe("PaperPositionsTable", () => {
     test("closeAllPositions loading state shows loading indicator", async () => {
       const { closeAllPositions } = await import("../../api/paperTrading");
       vi.mocked(closeAllPositions).mockReturnValueOnce(new Promise(() => {}));
-      const confirmMock = vi.fn(() => true);
-      window.confirm = confirmMock as unknown as typeof window.confirm;
 
       rWithCloseAllEnabled();
 
       expect(screen.queryByText("Closing...")).not.toBeInTheDocument();
       await fireEvent.click(screen.getByTestId("close-all-positions"));
+      expect(await screen.findByTestId("paper-close-confirm")).toBeInTheDocument();
+      expect(screen.queryByText("Closing...")).not.toBeInTheDocument();
+      await fireEvent.click(screen.getByTestId("paper-close-confirm-submit"));
       expect(screen.getByText("Closing...")).toBeInTheDocument();
     });
 
     test("error alert renders when closeAllPositions fails", async () => {
       const { closeAllPositions } = await import("../../api/paperTrading");
       vi.mocked(closeAllPositions).mockRejectedValueOnce(new Error("Network error"));
-      const confirmMock = vi.fn(() => true);
-      window.confirm = confirmMock as unknown as typeof window.confirm;
       const alertMock = vi.fn();
       window.alert = alertMock as unknown as typeof window.alert;
 
       rWithCloseAllEnabled();
 
       await fireEvent.click(screen.getByTestId("close-all-positions"));
+      await fireEvent.click(await screen.findByTestId("paper-close-confirm-submit"));
       await waitFor(() => {
         expect(alertMock).toHaveBeenCalledWith("Network error");
       });
+      expect(screen.getByTestId("paper-close-confirm")).toBeInTheDocument();
     });
   });
 
@@ -497,12 +498,11 @@ describe("PaperPositionsTable", () => {
 
     test("Infinity current_price excluded from closeAll payload", async () => {
       const { closeAllPositions } = await import("../../api/paperTrading");
-      const confirmMock = vi.fn(() => true);
-      window.confirm = confirmMock as any;
       rWithTwoPositions({ current_price: Infinity, symbol: "RELIANCE" }, { current_price: 2550, symbol: "TCS" }, {
         availableBots: [{ id: "bot-1", name: "Bot 1", strategies: [], is_active: true, live_trading: false }],
       });
       await fireEvent.click(screen.getByTestId("close-all-positions"));
+      await fireEvent.click(await screen.findByTestId("paper-close-confirm-submit"));
       await waitFor(() => expect(closeAllPositions).toHaveBeenCalled());
       const prices = (closeAllPositions as any).mock.calls[0][1];
       expect(prices["RELIANCE"]).toBeUndefined();
@@ -515,24 +515,63 @@ describe("PaperPositionsTable", () => {
       expect(row.textContent).toContain("0×");
     });
 
-    test("window.confirm false path does not call closePaperPosition", async () => {
+    test("cancelling the Modal confirm does not call closePaperPosition", async () => {
       const { closePaperPosition } = await import("../../api/paperTrading");
-      const confirmMock = vi.fn(() => false);
-      window.confirm = confirmMock as any;
       rWithPosition({ current_price: 2550 });
       const closeBtn = screen.queryByTestId("close-position-1-RELIANCE") || screen.getByTestId("close-position-RELIANCE");
       await fireEvent.click(closeBtn);
-      expect(confirmMock).toHaveBeenCalled();
+      expect(await screen.findByTestId("paper-close-confirm-message")).toHaveTextContent(
+        "Close position for RELIANCE at ₹2550.00?",
+      );
+      expect(closePaperPosition).not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByTestId("paper-close-confirm-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("paper-close-confirm")).not.toBeInTheDocument());
       expect(closePaperPosition).not.toHaveBeenCalled();
     });
 
-    test("window.confirm false path for Close All does not call closeAllPositions", async () => {
+    test("confirming the Modal close calls closePaperPosition once and dismisses", async () => {
+      const { closePaperPosition } = await import("../../api/paperTrading");
+      rWithPosition({ current_price: 2550 });
+      const closeBtn = screen.queryByTestId("close-position-1-RELIANCE") || screen.getByTestId("close-position-RELIANCE");
+      await fireEvent.click(closeBtn);
+      await fireEvent.click(await screen.findByTestId("paper-close-confirm-submit"));
+
+      await waitFor(() => expect(closePaperPosition).toHaveBeenCalledTimes(1));
+      expect(closePaperPosition).toHaveBeenCalledWith("RELIANCE", 2550, "MANUAL");
+      await waitFor(() => expect(screen.queryByTestId("paper-close-confirm")).not.toBeInTheDocument());
+    });
+
+    test("cancelling the Modal confirm for Close All does not call closeAllPositions", async () => {
       const { closeAllPositions } = await import("../../api/paperTrading");
-      const confirmMock = vi.fn(() => false);
-      window.confirm = confirmMock as any;
       rWithCloseAllEnabled();
       await fireEvent.click(screen.getByTestId("close-all-positions"));
+      expect(await screen.findByTestId("paper-close-confirm-message")).toHaveTextContent(
+        "Close all 1 positions at current prices?",
+      );
+      await fireEvent.click(screen.getByTestId("paper-close-confirm-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("paper-close-confirm")).not.toBeInTheDocument());
       expect(closeAllPositions).not.toHaveBeenCalled();
+    });
+
+    test("strategy-group close asks in the Modal and posts only on confirm", async () => {
+      const { closeAllPositions } = await import("../../api/paperTrading");
+      rWithCloseAllEnabled({ current_price: 2550 });
+
+      await fireEvent.click(screen.getByTestId("close-strategy-ORB Strategy"));
+      expect(await screen.findByTestId("paper-close-confirm-message")).toHaveTextContent(
+        "Close all 1 positions at current prices?",
+      );
+      expect(closeAllPositions).not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByTestId("paper-close-confirm-cancel"));
+      await waitFor(() => expect(screen.queryByTestId("paper-close-confirm")).not.toBeInTheDocument());
+      expect(closeAllPositions).not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByTestId("close-strategy-ORB Strategy"));
+      await fireEvent.click(await screen.findByTestId("paper-close-confirm-submit"));
+      await waitFor(() => expect(closeAllPositions).toHaveBeenCalledTimes(1));
+      expect(closeAllPositions).toHaveBeenCalledWith("bot-1", { RELIANCE: 2550 });
     });
 
     test("concurrent handleCloseAll double-click calls closeAllPositions only once", async () => {
@@ -540,13 +579,12 @@ describe("PaperPositionsTable", () => {
       // pending promise to keep closing=true
       let resolve: any;
       vi.mocked(closeAllPositions).mockReturnValueOnce(new Promise((res) => { resolve = res; }) as any);
-      const confirmMock = vi.fn(() => true);
-      window.confirm = confirmMock as any;
       rWithCloseAllEnabled();
-      const btn = screen.getByTestId("close-all-positions");
-      await fireEvent.click(btn);
+      await fireEvent.click(screen.getByTestId("close-all-positions"));
+      const submit = await screen.findByTestId("paper-close-confirm-submit");
+      await fireEvent.click(submit);
       // second click while still closing should be ignored (button is disabled when loading, so click throws pointer-events error)
-      try { await fireEvent.click(btn); } catch {}
+      try { await fireEvent.click(submit); } catch {}
       expect(closeAllPositions).toHaveBeenCalledTimes(1);
       resolve(undefined);
       await waitFor(() => expect(screen.queryByText("Closing...")).not.toBeInTheDocument());

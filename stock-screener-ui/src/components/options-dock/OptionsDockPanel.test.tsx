@@ -7,6 +7,12 @@ import { UIProvider } from "@/ui";
 
 const fetchUnderlying = vi.fn();
 const fetchChain = vi.fn();
+const fetchUnderlyings = vi.fn();
+const searchSymbols = vi.fn();
+
+vi.mock("@/api/symbols", () => ({
+  searchSymbols: (...args: unknown[]) => searchSymbols(...args),
+}));
 const fetchAnalytics = vi.fn();
 const fetchDashboard = vi.fn();
 const refreshAnalyticsSpy = vi.fn();
@@ -66,6 +72,7 @@ vi.mock("../../api/optionsDock", async () => {
     ...actual,
     fetchUnderlying: (...args: unknown[]) => fetchUnderlying(...args),
     fetchChain: (...args: unknown[]) => fetchChain(...args),
+    fetchUnderlyings: (...args: unknown[]) => fetchUnderlyings(...args),
   };
 });
 
@@ -191,6 +198,12 @@ beforeEach(() => {
   __resetAnalytics();
   __resetDashboard();
   fetchUnderlying.mockResolvedValue(listing());
+  fetchUnderlyings.mockResolvedValue([
+    { symbol: "NIFTY", name: "Nifty 50", instrumentKey: "NSE_INDEX|Nifty 50", lotSize: 65, tickSize: 0.05 },
+    { symbol: "BANKNIFTY", name: "Nifty Bank", instrumentKey: "NSE_INDEX|Nifty Bank", lotSize: 35, tickSize: 0.05 },
+    { symbol: "RELIANCE", name: "Reliance Industries", instrumentKey: "NSE|RELIANCE-EQ", lotSize: 250, tickSize: 0.05 },
+  ]);
+  searchSymbols.mockResolvedValue([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
   fetchChain.mockImplementation(async (_symbol: string, expiry: string) => chain(expiry));
   fetchDashboard.mockImplementation(async (symbol: string) => ({
     ...fullFixture(),
@@ -1757,5 +1770,64 @@ describe("OptionsDockPanel — local state survives a 10s chain poll", () => {
     await waitFor(() => expect(screen.getByTestId("analytics-smile")).toBeInTheDocument());
 
     expect(screen.getByTestId("analytics-help-popover")).toBeInTheDocument();
+  });
+});
+
+describe("OptionsDockPanel — underlying switcher", () => {
+  const bankNiftyListing = () =>
+    listing({
+      symbol: "BANKNIFTY",
+      defaultExpiry: "2026-04-02",
+      expiries: [
+        { date: "2026-04-02", weekly: true, dteDays: 9, lotSize: 35, tickSize: 0.05 },
+        { date: "2026-04-09", weekly: true, dteDays: 16, lotSize: 35, tickSize: 0.05 },
+      ],
+    });
+
+  test("picking an index from the header search resets symbol, expiry and legs", async () => {
+    fetchUnderlying.mockImplementation(async (sym: string) =>
+      sym === "BANKNIFTY" ? bankNiftyListing() : listing({ symbol: String(sym) }),
+    );
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+
+    await fireEvent.click(screen.getByTestId("options-ce-24000"));
+    expect(optionsDockState.legs).toHaveLength(1);
+    expect(optionsDockState.expiry).toBe("2026-03-26");
+
+    const search = screen.getByTestId("options-dock-underlying-search");
+    expect(search).toHaveValue("NIFTY");
+    await fireEvent.focus(search);
+    const option = await screen.findByRole("option", { name: /BANKNIFTY/ });
+    await fireEvent.click(option);
+
+    await waitFor(() => expect(optionsDockState.symbol).toBe("BANKNIFTY"));
+    expect(optionsDockState.legs).toEqual([]);
+    await waitFor(() => expect(optionsDockState.expiry).toBe("2026-04-02"));
+    await waitFor(() =>
+      expect(fetchChain).toHaveBeenCalledWith("BANKNIFTY", "2026-04-02", expect.anything()),
+    );
+    await waitFor(() => expect(search).toHaveValue("BANKNIFTY"));
+    expect(screen.getByTestId("options-expiry-select")).toHaveValue("2026-04-02");
+  });
+
+  test("typing searches F&O symbols and switching resets legs", async () => {
+    open("NIFTY");
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("options-chain-table")).toBeInTheDocument());
+    await fireEvent.click(screen.getByTestId("options-ce-24000"));
+    expect(optionsDockState.legs).toHaveLength(1);
+
+    const search = screen.getByTestId("options-dock-underlying-search");
+    await fireEvent.input(search, { target: { value: "RELI" } });
+    await waitFor(() => expect(searchSymbols).toHaveBeenCalledWith("RELI", 10, true));
+
+    const option = await screen.findByRole("option", { name: /RELIANCE/ });
+    await fireEvent.click(option);
+
+    await waitFor(() => expect(optionsDockState.symbol).toBe("RELIANCE"));
+    expect(optionsDockState.legs).toEqual([]);
+    await waitFor(() => expect(fetchUnderlying).toHaveBeenCalledWith("RELIANCE", expect.anything()));
   });
 });

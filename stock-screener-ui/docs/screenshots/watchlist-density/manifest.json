@@ -1,0 +1,38 @@
+{
+  "feature": "watchlist-density",
+  "route": "/screener/watchlist; /screener (52W High screener tab)",
+  "head": "77b7994c704798c1ed9ea2daf029f0cc88a9fd30",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "watchlist-dense-1600.png": "47f611ed1fecd48bdab8d8bd2bb4c128099f3fbb7ddc2ea6a08e422381570082",
+    "watchlist-bulkbar-1600.png": "1953b0c8d4047766079644fd46721e26ff0474cfc08f1d3da51d436edd1a5f86",
+    "screener-52w-bulkadd-1600.png": "7ebccf17e3670c9f7310fd36f38fe85d6bfaf1d236aaa9cfaf2c2de58fd29aa7"
+  },
+  "states": [
+    {
+      "id": "dense",
+      "files": {
+        "1600": "watchlist-dense-1600.png"
+      },
+      "covers": "Watchlist tab at the default Added sort over the real QA account (41 of 100 symbols, captured as-is with no seeding): dense rows measured at a 27px median height in the capture script, symbol cell with logo/avatar + company name + market + copy/chart/TV affordances on every row (41 chart and 41 copy affordances counted in-DOM), live \u20b9 prices with signed change and VS SMA20, 52W bars, and single-line alerts (e.g. '1 \u2014 2.7% away', 'past', or a dash); the DELAYED badge reflects the delayed snapshot hub frame."
+    },
+    {
+      "id": "bulkbar",
+      "files": {
+        "1600": "watchlist-bulkbar-1600.png"
+      },
+      "covers": "Same real QA watchlist with the RRKABEL and KAPSTON row checkboxes ticked (UI selection only; nothing deleted or copied): the bulk bar reads '2 selected' with Delete and Copy CSV actions and a clear-selection button above the unchanged grid, and the header select-all shows its indeterminate state."
+    },
+    {
+      "id": "screener-52w-bulkadd",
+      "files": {
+        "1600": "screener-52w-bulkadd-1600.png"
+      },
+      "covers": "Screener tab on the 52W High profile, Approaching 52W High bucket over the real API: the first approaching row (ZYDUSLIFE, checkbox ticked, 52W gap +1.39%) raises the '1 selected / Add to watchlist (1)' bulk bar, and the open 'Add 1 to watchlist' dialog shows the checked 'Alert me above 52W high' checkbox with its hint 'Adds a price-above alert at each stock's 52W high' (the bulk-add maps that to a price_above alert at the row's 52W-high reference). The dialog was captured open and deliberately not confirmed, so the QA watchlist was not mutated (verified unchanged at 41 items, same revision, after capture)."
+    }
+  ],
+  "source": "real-app (real QA login via addInitScript token+user from POST /api/auth/login; QA watchlist captured as-is with no seeding or writes \u2014 bulk-bar selection is UI-only and the 52W dialog was left unconfirmed; live market snapshot hub rows; night theme pinned, 1600x1000, own headless Playwright pages, servers untouched)",
+  "withheld_states": []
+}

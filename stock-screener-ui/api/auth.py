@@ -18,7 +18,8 @@ import weakref
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
-from sqlalchemy.orm import Session
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session, sessionmaker
 import bcrypt
 import jwt
 import config
@@ -273,6 +274,28 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
+def _lookup_session(db: Session) -> Optional[Session]:
+    """Short-lived session on the same bind as the request session.
+
+    The bind is derived from the Depends(get_db) session so dependency
+    overrides (test fixtures bound to in-memory engines) keep working,
+    while the request session itself is never queried, closed, or
+    committed here — closing/expunging it breaks handlers and fixtures
+    that share it. Returns None for stub sessions without a real bind;
+    callers then fall back to the passed session without touching it.
+    """
+    try:
+        bind = db.get_bind()
+    except Exception:
+        return None
+    if not isinstance(bind, (Engine, Connection)):
+        return None
+    try:
+        return sessionmaker(autocommit=False, autoflush=False, bind=bind)()
+    except Exception:
+        return None
+
+
 # Dependency for protected routes.
 # Sync on purpose: FastAPI runs it on the anyio worker pool, so the user lookup
 # never touches the event loop. On a cache hit it performs no I/O at all.
@@ -304,11 +327,22 @@ def get_current_user(
     token_id = payload.get("jti")
     user = _cached_user(db, user_id, token_id)
     if user is None:
-        row = db.query(User).filter(User.id == user_id, User.is_active == True).first()
-        if row is None:
-            raise _unauthorized("User not found or inactive")
-        user = _user_snapshot(row)
-        _store_user(db, user, token_id)
+        # Own short-lived session: the request session is neither queried
+        # (no pool connection pinned for the handler's duration) nor closed
+        # or expunged (handlers/fixtures sharing it stay intact).
+        lookup = _lookup_session(db)
+        session = lookup if lookup is not None else db
+        try:
+            row = session.query(User).filter(User.id == user_id, User.is_active == True).first()
+            if row is None:
+                raise _unauthorized("User not found or inactive")
+            user = _user_snapshot(row)
+            if lookup is not None:
+                session.expunge(row)
+            _store_user(session, user, token_id)
+        finally:
+            if lookup is not None:
+                session.close()
 
     return user
 

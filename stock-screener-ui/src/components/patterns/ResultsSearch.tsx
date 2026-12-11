@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import { TextInput } from "@/ui";
 import { IconSearch } from "@/ui/icons";
 import type { PatternFilters } from "@/types/chartPatterns";
@@ -30,6 +30,7 @@ export function ResultsSearch(props: ResultsSearchProps) {
   const external = () => readResultsQuery(props.filters);
   const [value, setValue] = createSignal(external());
   const [debounced, setDebounced] = createSignal(external());
+  const [focused, setFocused] = createSignal(false);
   let debounceTimer: number | undefined;
 
   createEffect(() => {
@@ -40,9 +41,30 @@ export function ResultsSearch(props: ResultsSearchProps) {
   });
 
   let lastCommitted: string | null = null;
+  // Streaming/store churn re-emits the pre-commit q while typing; only a
+  // *changed* external value is news, and it must not clobber in-progress text.
+  let lastSeenExternal = external();
+  let pendingExternal: string | null = null;
   createEffect(() => {
     const ext = external();
-    if (ext === lastCommitted) return;
+    const isFocused = focused();
+    if (ext === lastSeenExternal) {
+      if (!isFocused && pendingExternal === ext && untrack(value) === untrack(debounced)) {
+        pendingExternal = null;
+        setValue(ext);
+      }
+      return;
+    }
+    lastSeenExternal = ext;
+    if (ext === lastCommitted) {
+      pendingExternal = null;
+      return;
+    }
+    if (isFocused || untrack(value) !== untrack(debounced)) {
+      pendingExternal = ext;
+      return;
+    }
+    pendingExternal = null;
     setValue(ext);
   });
 
@@ -56,6 +78,7 @@ export function ResultsSearch(props: ResultsSearchProps) {
     // No-op guard: never re-commit an unchanged query (avoids redundant reloads).
     if (dv === external()) return;
     lastCommitted = dv;
+    pendingExternal = null;
     props.setFilter("q", dv);
   });
 
@@ -69,6 +92,8 @@ export function ResultsSearch(props: ResultsSearchProps) {
       leftSection={<IconSearch size={14} />}
       value={value()}
       onChange={setValue}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       style={{ "flex-shrink": 0 }}
     />
   );

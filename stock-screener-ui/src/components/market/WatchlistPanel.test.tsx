@@ -19,6 +19,7 @@ import type {
 } from "../../api/notifier";
 import {
   WatchlistPanel,
+  WATCHLIST_UI_STORAGE_KEY,
   alertRuleDraftToStoreDraft,
   watchTriggeredSymbol,
   watchlistRuleToDialogDraft,
@@ -30,9 +31,10 @@ vi.mock("@/api/symbols", () => ({
 }));
 
 const hookCtl = vi.hoisted(() => ({ handle: null as unknown as WatchlistStoreHandle }));
-vi.mock("../../state/watchlistStore", () => ({
-  useWatchlistStore: () => hookCtl.handle,
-}));
+vi.mock("../../state/watchlistStore", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../state/watchlistStore")>();
+  return { ...actual, useWatchlistStore: () => hookCtl.handle };
+});
 
 const notifierCtl = vi.hoisted(() => ({ events: [] as NotifierEvent[] }));
 vi.mock("../../state/notifierStore", () => ({
@@ -357,6 +359,7 @@ function mount(ui: () => JSX.Element) {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   searchSymbols.mockReset();
   searchSymbols.mockResolvedValue([]);
   hubCtl.rows = { all_equity: [], us: [] };
@@ -417,7 +420,7 @@ describe("WatchlistPanel", () => {
     expect(screen.getByTestId("watchlist-52w-RELIANCE")).toBeInTheDocument();
     expect(screen.getByTestId("watchlist-count")).toHaveTextContent("2 of 100 symbols");
 
-    fireEvent.click(screen.getByRole("button", { name: "Open RELIANCE chart" }));
+    fireEvent.click(screen.getByTestId("watchlist-symbol-RELIANCE"));
     expect(onOpenSymbol).toHaveBeenCalledWith(reliance);
   });
 
@@ -627,10 +630,10 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open RELIANCE chart" }));
+    fireEvent.click(screen.getByTestId("watchlist-symbol-RELIANCE"));
     expect(dockCtl.open).toHaveBeenCalledWith("RELIANCE", "chart", "india");
 
-    fireEvent.click(screen.getByRole("button", { name: "Open AAPL chart" }));
+    fireEvent.click(screen.getByTestId("watchlist-symbol-AAPL"));
     expect(dockCtl.open).toHaveBeenCalledWith("AAPL", "chart", "usa");
   });
 
@@ -713,6 +716,7 @@ describe("WatchlistPanel", () => {
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
       /^2$/,
     );
+    fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
     fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2"));
     fireEvent.click(
       await screen.findByTestId("watchlist-alert-delete-cancel-RELIANCE-rule-2"),
@@ -769,6 +773,7 @@ describe("WatchlistPanel", () => {
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
       /^2$/,
     );
+    fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
     fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
     const confirm = await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE");
     expect(confirm).toHaveTextContent("Clear all?");
@@ -825,6 +830,7 @@ describe("WatchlistPanel", () => {
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
       /^3$/,
     );
+    fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
     fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
     fireEvent.click(
       await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE"),
@@ -859,6 +865,7 @@ describe("WatchlistPanel", () => {
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
       /^2$/,
     );
+    fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
     fireEvent.click(screen.getByTestId("watchlist-alert-clear-all-RELIANCE"));
     fireEvent.click(
       await screen.findByTestId("watchlist-alert-clear-all-confirm-RELIANCE"),
@@ -1101,6 +1108,10 @@ describe("WatchlistPanel alert proximity (V897)", () => {
       "1.3% away",
     );
     expect(proximity).toHaveTextContent("+1");
+    expect(screen.getByTestId("watchlist-alert-proximity-more-RELIANCE")).toHaveAttribute(
+      "title",
+      expect.stringContaining("Price crosses above"),
+    );
     expect(proximity).not.toHaveTextContent("23.4% away");
     const fill = screen.getByTestId("watchlist-alert-proximity-bar-RELIANCE")
       .firstElementChild as HTMLElement;
@@ -1163,12 +1174,11 @@ describe("WatchlistPanel alerts cell overflow guard (V897)", () => {
 
     const cell = await screen.findByTestId("watchlist-alerts-cell-LONGITEM");
     expect(cell.className).toContain("min-w-0");
-    expect(cell.className).toContain("flex-col");
+    expect(cell.className).toContain("flex-nowrap");
+    expect(cell.className).not.toContain("flex-col");
+    expect(cell.className).not.toContain("flex-wrap");
     expect(cell.querySelector('[class*="basis-full"]')).toBeNull();
-    const line1 = screen.getByTestId("watchlist-alerts-row-LONGITEM");
-    expect(line1.className).toContain("flex-nowrap");
-    expect(line1.className).toContain("min-w-0");
-    expect(line1.className).not.toContain("flex-wrap");
+    expect(screen.queryByTestId("watchlist-alerts-extra-LONGITEM")).not.toBeInTheDocument();
     expect(screen.getByTestId("watchlist-alerts-LONGITEM").className).toContain("shrink-0");
     expect(screen.getByTestId("watchlist-alert-edit-LONGITEM-rule-sma200").className).toContain(
       "shrink-0",
@@ -1185,7 +1195,7 @@ describe("WatchlistPanel alerts cell overflow guard (V897)", () => {
     expect(proximity).not.toHaveTextContent("cross");
     expect(proximity).toHaveAttribute("title", expect.stringContaining("SMA200 cross"));
     const bar = screen.getByTestId("watchlist-alert-proximity-bar-LONGITEM");
-    expect(bar.className).toContain("w-14");
+    expect(bar.className).toContain("w-10");
     expect(bar.className).toContain("shrink-0");
     expect(bar.className).not.toContain("w-16");
     const label = screen.getByTestId("watchlist-alert-proximity-label-LONGITEM");
@@ -1499,6 +1509,115 @@ describe("WatchlistPanel table scroll chain (V897)", () => {
   });
 });
 
+describe("WatchlistPanel canonical symbol cell + density (V897)", () => {
+  it("opens the chart from the row body and symbol text, but not from checkbox or copy", async () => {
+    const writeText = stubClipboard();
+    hubCtl.rows.all_equity = [makeRow({})];
+    const item = makeItem({});
+    const handle = makeHandle({ items: [item] });
+    const onOpenSymbol = vi.fn();
+    mount(() => <WatchlistPanel store={handle} onOpenSymbol={onOpenSymbol} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("watchlist-price-RELIANCE"));
+    expect(onOpenSymbol).toHaveBeenCalledTimes(1);
+    expect(onOpenSymbol).toHaveBeenCalledWith(item);
+
+    fireEvent.click(screen.getByTestId("watchlist-select-RELIANCE"));
+    expect(onOpenSymbol).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("watchlist-select-RELIANCE")).toBeChecked();
+
+    fireEvent.click(screen.getByTestId("symbol-copy-RELIANCE"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("RELIANCE"));
+    expect(onOpenSymbol).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("watchlist-symbol-RELIANCE"));
+    expect(onOpenSymbol).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders the screener symbol cell: avatar logo, copy without side effects, chart and options affordances", async () => {
+    const writeText = stubClipboard();
+    dockCtl.open.mockClear();
+    hubCtl.rows.all_equity = [makeRow({ logoid: "reliance" })];
+    const item = makeItem({});
+    const handle = makeHandle({ items: [item] });
+    const onOpenSymbol = vi.fn();
+    mount(() => <WatchlistPanel store={handle} onOpenSymbol={onOpenSymbol} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    const avatar = screen.getByTestId("symbol-avatar");
+    expect(avatar).toHaveAttribute("data-symbol", "RELIANCE");
+    expect(avatar.querySelector("img")).toHaveAttribute("src", "/api/logos/reliance.svg?v=2");
+    expect(screen.getByTestId("watchlist-symbol-RELIANCE")).toHaveTextContent("RELIANCE");
+    expect(screen.getByTestId("watchlist-fno-RELIANCE")).toHaveTextContent("F&O");
+
+    fireEvent.click(screen.getByTestId("symbol-copy-RELIANCE"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("RELIANCE"));
+    expect(screen.getByTestId("watchlist-select-RELIANCE")).not.toBeChecked();
+    expect(onOpenSymbol).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("watchlist-chart-RELIANCE"));
+    expect(onOpenSymbol).toHaveBeenCalledWith(item);
+
+    fireEvent.click(screen.getByTestId("symbol-options-RELIANCE"));
+    expect(dockCtl.open).toHaveBeenCalledWith("RELIANCE", "options");
+  });
+
+  it("aligns headers and numeric cells per the table checklist", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({ items: [makeItem({ alerts: [makeAlert({ id: "rule-1" })] })] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    const alignOf = (id: string) =>
+      document.getElementById(`paper-tanstack-header-${id}`)?.style.textAlign;
+    expect(alignOf("__bulk_select")).toBe("center");
+    expect(alignOf("symbol")).toBe("left");
+    expect(alignOf("price")).toBe("right");
+    expect(alignOf("change")).toBe("right");
+    expect(alignOf("vs_sma20")).toBe("right");
+    expect(alignOf("week52")).toBe("center");
+    expect(alignOf("alerts")).toBe("center");
+    expect(alignOf("actions")).toBe("center");
+    expect(screen.getByTestId("watchlist-price-RELIANCE").className).toContain("tabular-nums");
+    expect(screen.getByTestId("watchlist-change-RELIANCE").className).toContain("tabular-nums");
+    const label = screen.getByTestId("watchlist-alert-proximity-label-RELIANCE");
+    expect(label.className).toContain("tabular-nums");
+  });
+
+  it("keeps extra-rule edit/delete reachable in the alerts popover on the count pill", async () => {
+    const handle = makeReactiveHandle([
+      makeItem({
+        alerts: [
+          makeAlert({ id: "rule-1" }),
+          makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+        ],
+      }),
+    ]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^2$/);
+    expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-2")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-1")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
+
+    expect(await screen.findByTestId("watchlist-alerts-popover-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-1")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2"));
+    fireEvent.click(await screen.findByTestId("watchlist-alert-delete-confirm-RELIANCE-rule-2"));
+
+    await waitFor(() => expect(handle.removeRule).toHaveBeenCalledWith("item-reliance", "rule-2"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-2")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^1$/);
+  });
+});
+
 function stubClipboard() {
   const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, "clipboard", {
@@ -1729,5 +1848,185 @@ describe("WatchlistPanel bulk selection (V897)", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toContain("TCS,INDIA,4000,-0.5,1");
     expect(writeText.mock.calls[0][0]).toContain("RELIANCE,INDIA,2431.55,1.24,1");
+  });
+});
+
+describe("WatchlistPanel UI state persistence (V1008)", () => {
+  const rowTestIds = () =>
+    screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid"));
+
+  it("restores sort, triggered filter and selection after unmount/remount", async () => {
+    expect(WATCHLIST_UI_STORAGE_KEY).toBe("alphashri.watchlist_ui.v1");
+    hubCtl.rows.all_equity = [
+      makeRow({}),
+      makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
+    ];
+    notifierCtl.events = [
+      makeEvent({ id: 31 }),
+      makeEvent({
+        id: 32,
+        symbol: "TCS",
+        entity_id: "TCS",
+        payload: { watch: true, symbol: "TCS", market: "india" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance", params: { threshold: 3000 } })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-tcs", params: { threshold: 4020 } })],
+        }),
+        makeItem({ id: "item-infy", symbol: "INFY", alerts: [makeAlert({ id: "rule-infy" })] }),
+      ],
+    });
+    const first = mount(() => <WatchlistPanel store={handle} />);
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByText("Triggered (2)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Closest first"));
+    await waitFor(() => expect(rowTestIds()).toEqual([
+      "watchlist-row-TCS",
+      "watchlist-row-RELIANCE",
+      "watchlist-row-INFY",
+    ]));
+    fireEvent.click(screen.getByTestId("watchlist-select-TCS"));
+    fireEvent.click(screen.getByText("Triggered (2)"));
+    await waitFor(() => expect(rowTestIds()).toEqual([
+      "watchlist-row-TCS",
+      "watchlist-row-RELIANCE",
+    ]));
+    await waitFor(() =>
+      expect(JSON.parse(window.sessionStorage.getItem(WATCHLIST_UI_STORAGE_KEY) ?? "null")).toEqual({
+        sortMode: "closest",
+        triggeredOnly: true,
+        selectedItemIds: ["item-tcs"],
+      }),
+    );
+    first.unmount();
+
+    mount(() => <WatchlistPanel store={handle} />);
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(rowTestIds()).toEqual(["watchlist-row-TCS", "watchlist-row-RELIANCE"]);
+    expect(screen.queryByTestId("watchlist-row-INFY")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-select-TCS")).toBeChecked();
+    expect(screen.getByTestId("watchlist-bulk-bar")).toHaveTextContent("1 selected");
+  });
+
+  it("prunes restored selection when an item was removed while away", async () => {
+    const firstHandle = makeHandle({
+      items: [makeItem({}), makeItem({ id: "item-tcs", symbol: "TCS" })],
+    });
+    const first = mount(() => <WatchlistPanel store={firstHandle} />);
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("watchlist-select-RELIANCE"));
+    fireEvent.click(screen.getByTestId("watchlist-select-TCS"));
+    expect(screen.getByTestId("watchlist-bulk-bar")).toHaveTextContent("2 selected");
+    await waitFor(() =>
+      expect(
+        JSON.parse(window.sessionStorage.getItem(WATCHLIST_UI_STORAGE_KEY) ?? "null")
+          .selectedItemIds,
+      ).toEqual(["item-reliance", "item-tcs"]),
+    );
+    first.unmount();
+
+    const secondHandle = makeHandle({ items: [makeItem({ id: "item-tcs", symbol: "TCS" })] });
+    mount(() => <WatchlistPanel store={secondHandle} />);
+    expect(await screen.findByTestId("watchlist-row-TCS")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("watchlist-bulk-bar")).toHaveTextContent("1 selected"));
+    expect(screen.getByTestId("watchlist-select-TCS")).toBeChecked();
+    await waitFor(() =>
+      expect(
+        JSON.parse(window.sessionStorage.getItem(WATCHLIST_UI_STORAGE_KEY) ?? "null")
+          .selectedItemIds,
+      ).toEqual(["item-tcs"]),
+    );
+  });
+
+  it("discards malformed persisted UI state and mounts with defaults", async () => {
+    window.sessionStorage.setItem(WATCHLIST_UI_STORAGE_KEY, "{oops");
+    const handle = makeHandle({
+      items: [makeItem({}), makeItem({ id: "item-tcs", symbol: "TCS" })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(rowTestIds()).toEqual(["watchlist-row-RELIANCE", "watchlist-row-TCS"]);
+    expect(screen.queryByTestId("watchlist-bulk-bar")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(JSON.parse(window.sessionStorage.getItem(WATCHLIST_UI_STORAGE_KEY) ?? "null")).toEqual({
+        sortMode: "added",
+        triggeredOnly: false,
+        selectedItemIds: [],
+      }),
+    );
+  });
+});
+
+describe("WatchlistPanel closest-past proximity (V1008)", () => {
+  it("shows the near rule label and title, not 'past', when a past rule also exists", async () => {
+    hubCtl.rows.all_equity = [makeRow({})];
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          alerts: [
+            makeAlert({ id: "rule-past", params: { threshold: 2400 } }),
+            makeAlert({ id: "rule-near", params: { threshold: 2450 } }),
+          ],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    const label = await screen.findByTestId("watchlist-alert-proximity-label-RELIANCE");
+    expect(label).toHaveTextContent("0.8% away");
+    expect(label).not.toHaveTextContent("past");
+    const proximity = screen.getByTestId("watchlist-alert-proximity-RELIANCE");
+    expect(proximity).toHaveAttribute("title", expect.stringContaining("18.45"));
+    expect(proximity).not.toHaveAttribute("title", expect.stringContaining("past trigger"));
+    expect(proximity).toHaveTextContent("+1");
+  });
+
+  it("sorts past-only rows last in stable order under Closest first", async () => {
+    hubCtl.rows.all_equity = [
+      makeRow({}),
+      makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
+      makeRow({ symbol: "INFY", name: "Infosys", close: 900 }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-past-1", params: { threshold: 2400 } })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-near", params: { threshold: 4020 } })],
+        }),
+        makeItem({
+          id: "item-infy",
+          symbol: "INFY",
+          alerts: [makeAlert({ id: "rule-past-2", params: { threshold: 850 } })],
+        }),
+        makeItem({
+          id: "item-delisted",
+          symbol: "DELISTED",
+          alerts: [makeAlert({ id: "rule-delisted" })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Closest first"));
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual([
+        "watchlist-row-TCS",
+        "watchlist-row-RELIANCE",
+        "watchlist-row-INFY",
+        "watchlist-row-DELISTED",
+      ]),
+    );
   });
 });

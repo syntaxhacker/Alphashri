@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createMemo, createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
+import { RouterContext } from "@solidjs/router";
 import { lerpRgb } from "@/components/heatmap/heatmapUtils";
 import { contrastRatio } from "@/utils/contrast";
 import {
@@ -310,6 +311,33 @@ describe("SectorHeatmapView symbol clickability", () => {
     expect(screen.queryByTestId("sector-heatmap-symbol-rail")).not.toBeInTheDocument();
     await waitFor(() => expect(chartStub.on).toHaveBeenCalled());
     chartStub.handlers.click?.({ name: "IT" });
+    expect(onSymbolClick).not.toHaveBeenCalled();
+  });
+
+  test("sector canvas click navigates to the market screener seeded with that sector", async () => {
+    const navigate = vi.fn();
+    const onSymbolClick = vi.fn();
+    render(() => (
+      <RouterContext.Provider value={{ navigatorFactory: () => navigate } as never}>
+        <UIProvider>
+          <SectorHeatmapView
+            viewMode="sector"
+            stocks={[]}
+            sectors={[sectorRow("Consumer Non-Durables", 1, 20), sector]}
+            metric="change_pct"
+            onSymbolClick={onSymbolClick}
+          />
+        </UIProvider>
+      </RouterContext.Provider>
+    ));
+
+    await waitFor(() => expect(chartStub.on).toHaveBeenCalledWith("click", expect.any(Function)));
+    chartStub.handlers.click?.({ name: "Consumer Non-Durables" });
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(
+      "/screener/market?sector=Consumer%20Non-Durables&vis=sector",
+    );
     expect(onSymbolClick).not.toHaveBeenCalled();
   });
 

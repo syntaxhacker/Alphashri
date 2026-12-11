@@ -17,11 +17,31 @@ vi.mock("@/components/patterns/PatternNarrowResults", () => ({ PatternNarrowResu
 // Only the dock rail matters here: the real view's expand control is the focus
 // target, and the modal it swaps with is owned by the page overlay.
 vi.mock("@/components/patterns/PatternFullscreenView", () => ({
-  PatternFullscreenView: (props: { docked?: boolean; onMaximize?: () => void }) =>
+  PatternFullscreenView: (props: {
+    docked?: boolean;
+    onMaximize?: () => void;
+    onPin?: () => void;
+    pinned?: boolean;
+    positionLabel?: string;
+  }) =>
     props.docked ? (
-      <button type="button" data-testid="patterns-chart-expand" onClick={props.onMaximize}>
-        Expand
-      </button>
+      <>
+        <button type="button" data-testid="patterns-chart-expand" onClick={props.onMaximize}>
+          Expand
+        </button>
+        {props.positionLabel ? (
+          <span data-testid="patterns-chart-position">{props.positionLabel}</span>
+        ) : null}
+        <button
+          type="button"
+          data-testid="patterns-chart-pin"
+          aria-label={props.pinned ? "Chart pinned" : "Pin chart"}
+          aria-pressed={props.pinned ?? false}
+          onClick={props.onPin}
+        >
+          Pin
+        </button>
+      </>
     ) : null,
 }));
 
@@ -76,6 +96,65 @@ describe("ResultsView dock focus return", () => {
     setMaximized(false);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByTestId("patterns-chart-expand")),
+    );
+  });
+});
+
+function hitFixture(symbol: string) {
+  return {
+    id: symbol.charCodeAt(0),
+    symbol,
+    timeframe: "1D",
+    pattern_id: "falling_wedge",
+    start_date: "2026-09-01",
+    end_date: "2026-09-26",
+  } as never;
+}
+
+describe("ResultsView chart stepper and pin", () => {
+  afterEach(() => cleanup());
+
+  test("stepper denominator stays frozen while results stream in", async () => {
+    const hits = [hitFixture("AAA"), hitFixture("BBB"), hitFixture("CCC")];
+    const [seq, setSeq] = createSignal(hits);
+    const [active, setActive] = createSignal(hits[0]);
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          fullscreen: () => ({ hit: active(), pinned: false }),
+          dockSequence: seq,
+          activeIndex: () => seq().findIndex((hit) => hit === active()),
+        })}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-chart-position")).toHaveTextContent("1 / 3");
+
+    setSeq([...hits, hitFixture("DDD"), hitFixture("EEE")]);
+    expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("1 / 3");
+
+    setActive(hits[1]);
+    expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("2 / 3");
+  });
+
+  test("dock pin button calls pinFullscreen and reflects the pinned state", async () => {
+    const [pinned, setPinned] = createSignal(false);
+    const pinFullscreen = vi.fn(() => setPinned(true));
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          fullscreen: () => ({ hit: hitFixture("AAA"), pinned: pinned() }),
+          pinFullscreen,
+        })}
+      />
+    ));
+
+    const pin = await screen.findByTestId("patterns-chart-pin");
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(pin);
+    expect(pinFullscreen).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "true"),
     );
   });
 });

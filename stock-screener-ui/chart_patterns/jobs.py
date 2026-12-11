@@ -97,6 +97,15 @@ def _mirror(job: dict) -> None:
         pass
 
 
+def _notify(job: dict) -> None:
+    try:
+        from api.chart_patterns_job_stream import publish_status
+
+        publish_status(job)
+    except Exception:
+        pass
+
+
 def _persist(job: dict) -> None:
     try:
         store.save_job(job)
@@ -112,6 +121,7 @@ def _refresh_positions_locked() -> None:
         job["queue_position"] = idx
         _persist(job)
         _mirror(job)
+        _notify(job)
 
 
 # Extra job-state fields mirrored into ``params`` so they survive a restart.
@@ -240,6 +250,7 @@ def submit(universe: str, timeframe: str, requested_by=None, params: Optional[di
         _refresh_positions_locked()
         _persist(job)
         _mirror(job)
+        _notify(job)
         _maybe_start_locked()
         return dict(job)
 
@@ -257,6 +268,7 @@ def _maybe_start_locked() -> None:
         _refresh_positions_locked()
         _persist(job)
         _mirror(job)
+        _notify(job)
         thread = threading.Thread(target=_run_worker, args=(job_id,), daemon=True)
         thread.start()
 
@@ -273,6 +285,7 @@ def _run_worker(job_id: str) -> None:
                 job["finished_at"] = _now_iso()
                 _persist(job)
                 _mirror(job)
+                _notify(job)
     finally:
         with _lock:
             _running.discard(job_id)
@@ -304,6 +317,7 @@ def update_state(job_id: str, persist: bool = True, **fields: Any) -> Optional[d
         _mirror(job)
         if persist:
             _persist(job)
+        _notify(job)
         return dict(job)
 
 
@@ -374,6 +388,7 @@ def cancel(job_id: str) -> Optional[dict]:
             job["finished_at"] = _now_iso()
             _persist(job)
             _mirror(job)
+        _notify(job)
         return dict(job)
 
 

@@ -20,10 +20,10 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       id: "symbol",
       header: "Symbol",
       accessorKey: "symbol",
-      meta: { align: "center" },
+      meta: { align: "left" },
       cell: ({ row }) => (
-        <div class="flex items-center justify-center">
-          <Text fw={500} data-testid={`symbol-${row.original.symbol}`} ta="center">
+        <div class="flex items-center justify-start">
+          <Text fw={500} data-testid={`symbol-${row.original.symbol}`} ta="left">
             {row.original.symbol}
           </Text>
         </div>
@@ -33,12 +33,12 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       id: "net_pnl",
       header: "Net PnL",
       accessorKey: "net_pnl",
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.net_pnl;
         return (
-          <div class="flex items-center justify-center">
-            <Text c={getPnLTextColor(val)} fw={500} data-testid={`net-pnl-${row.original.symbol}`} ta="center" className="font-mono tabular-nums">
+          <div class="flex items-center justify-end">
+            <Text c={getPnLTextColor(val)} fw={500} data-testid={`net-pnl-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
               {formatPnl(val)}
             </Text>
           </div>
@@ -49,10 +49,10 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       id: "trades",
       header: "Trades",
       accessorKey: "trades",
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: ({ row }) => (
-        <div class="flex items-center justify-center">
-          <Text data-testid={`trades-${row.original.symbol}`} ta="center" className="font-mono tabular-nums">
+        <div class="flex items-center justify-end">
+          <Text data-testid={`trades-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
             {row.original.trades}
           </Text>
         </div>
@@ -62,12 +62,12 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       id: "win_rate",
       header: "WR%",
       accessorKey: "win_rate",
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.win_rate;
         return (
-          <div class="flex items-center justify-center">
-            <Text c={getWinRateColor(val)} data-testid={`wr-${row.original.symbol}`} ta="center" className="font-mono tabular-nums">
+          <div class="flex items-center justify-end">
+            <Text c={getWinRateColor(val)} data-testid={`wr-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
               {(val ?? 0).toFixed(0)}%
             </Text>
           </div>
@@ -78,10 +78,10 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       id: "pf",
       header: "PF",
       accessorKey: "pf",
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: ({ row }) => (
-        <div class="flex items-center justify-center">
-          <Text data-testid={`pf-${row.original.symbol}`} ta="center" className="font-mono tabular-nums">
+        <div class="flex items-center justify-end">
+          <Text data-testid={`pf-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
             {formatPf(row.original.pf)}
           </Text>
         </div>
@@ -91,13 +91,13 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       id: "tp_sl",
       header: "TP/SL",
       enableSorting: false,
-      meta: { align: "center" },
+      meta: { align: "right" },
       accessorFn: (row) => `${row.tp_exits}/${row.sl_exits}`,
       cell: ({ row }) => {
         const r = row.original;
         return (
-          <div class="flex items-center justify-center">
-            <Group gap={2} data-testid={`tpsl-${r.symbol}`} className="flex items-center justify-center gap-2">
+          <div class="flex items-center justify-end">
+            <Group gap={2} data-testid={`tpsl-${r.symbol}`} className="flex items-center justify-end gap-2">
               <Text c="success" size="sm" className="font-mono tabular-nums">
                 {r.tp_exits}
               </Text>
@@ -125,7 +125,8 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
     >
       <Box id="results-table" className="backtest-results-table" data-testid="results-table-wrapper">
         <TanStackTable<BacktestResult>
-          metricsPreset="paper"
+          dense
+          stickyHeader
           remountChangedRows
           data={props.results}
           columns={columns()}

@@ -136,7 +136,7 @@ function ByBotTab(props: { summary: StrategyRunnerSummary | null; trades: Strate
   return (
     <Show when={botEntries().length > 0} fallback={<Text c="dimmed" ta="center" py="lg">No bot data yet</Text>}>
       <ScrollArea className="min-h-0 flex-1">
-        <TanStackTable data={botEntries()} columns={columns()} enableSorting={false} />
+        <TanStackTable dense stickyHeader data={botEntries()} columns={columns()} enableSorting={false} />
       </ScrollArea>
     </Show>
   );
@@ -203,8 +203,8 @@ function BySymbolTab(props: TabsProps) {
     {
       id: "bots_traded",
       header: "Bots Hit",
-      meta: { align: "center" },
-      cell: ({ row }) => <Text size="xs" ta="center" class="font-mono tabular-nums">{row.original.bots_traded}/{row.original.total_bots}</Text>,
+      meta: { align: "right" },
+      cell: ({ row }) => <Text size="xs" ta="right" class="font-mono tabular-nums">{row.original.bots_traded}/{row.original.total_bots}</Text>,
     },
     { id: "total_trades", header: "Trades", accessorKey: "total_trades", meta: { align: "right" }, cell: ({ row }) => <Text size="xs" ta="right" class="font-mono tabular-nums">{row.original.total_trades}</Text> },
     {
@@ -254,7 +254,7 @@ function BySymbolTab(props: TabsProps) {
   return (
     <Show when={symbolEntries().length > 0} fallback={<Text c="dimmed" ta="center" py="lg">No symbol data yet</Text>}>
       <ScrollArea className="min-h-0 flex-1">
-        <TanStackTable data={symbolEntries()} columns={columns()} enableSorting={false} />
+        <TanStackTable dense stickyHeader data={symbolEntries()} columns={columns()} enableSorting={false} />
       </ScrollArea>
     </Show>
   );
@@ -387,6 +387,8 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
         </Group>
         <ScrollArea className="min-h-0 flex-1" style={{ flex: 1 }} h="100%">
           <TanStackTable<StrategyRunnerTrade>
+            dense
+            stickyHeader
             data={props.trades}
             columns={columns()}
             enableSorting
@@ -452,19 +454,19 @@ function CorrelationTab(props: TabsProps) {
         id: botName,
         header: () => <Text size="xs" fw={500}>{botName}</Text>,
         enableSorting: false,
-        meta: { align: "center" },
+        meta: { align: "right" },
         cell: ({ row }) => {
           const symbol = row.original.symbol;
           const botTrades = props.trades.filter((t) => t.symbol === symbol && t.bot_name === botName);
           if (botTrades.length === 0) {
             return (
-              <Text size="xs" c="dimmed" ta="center">{"\u2014"}</Text>
+              <Text size="xs" c="dimmed" ta="right">{"\u2014"}</Text>
             );
           }
           const netPnl = botTrades.reduce((s, t) => s + t.net_pnl, 0);
           const wins = botTrades.filter((t) => t.pnl > 0).length;
           return (
-            <Box ta="center" className="px-1 py-[2px]" style={{ "background-color": netPnl > 0 ? palette.TINT_POSITIVE : palette.TINT_NEGATIVE }}>
+            <Box ta="right" className="px-1 py-[2px]" style={{ "background-color": netPnl > 0 ? palette.TINT_POSITIVE : palette.TINT_NEGATIVE }}>
               <Text size="xs" fw={500} c={netPnl > 0 ? "success" : "error"} class="font-mono tabular-nums">
                 {netPnl >= 0 ? "+" : ""}{netPnl.toFixed(0)}
               </Text>
@@ -489,7 +491,7 @@ function CorrelationTab(props: TabsProps) {
       }
     >
       <ScrollArea className="min-h-0 flex-1">
-        <TanStackTable data={symbolRows()} columns={columns()} enableSorting={false} />
+        <TanStackTable dense stickyHeader data={symbolRows()} columns={columns()} enableSorting={false} />
       </ScrollArea>
     </Show>
   );
