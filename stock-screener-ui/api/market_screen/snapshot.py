@@ -334,15 +334,28 @@ def _fetch_frame(universe: str, limit: int) -> pd.DataFrame:
     return _apply_frame_filters(df, spec)
 
 
-def _first_update_mode(df: pd.DataFrame) -> str | None:
-    """``update_mode`` of the first row, or ``None`` for an empty frame."""
+def _frame_update_mode(df: pd.DataFrame) -> str | None:
+    """``update_mode`` derived from the surfaced (post-filter) frame.
+
+    Unique non-null modes in ``df``: none -> ``None``; one -> that value
+    (all-streaming therefore reports ``"streaming"``); genuinely mixed ->
+    ``",".join(sorted(modes))``. Deriving post-filter keeps rows dropped by
+    local hygiene (e.g. OTC ``delayed_streaming_900`` on the US universe)
+    from poisoning the reported mode or triggering a heal retry.
+    """
     try:
-        if len(df) and "update_mode" in df.columns:
-            value = df["update_mode"].iloc[0]
-            return str(value) if pd.notna(value) else None
+        if not len(df) or "update_mode" not in df.columns:
+            return None
+        modes = sorted(
+            {str(value) for value in df["update_mode"].dropna().unique().tolist()}
+        )
     except Exception:
         return None
-    return None
+    if not modes:
+        return None
+    if len(modes) == 1:
+        return modes[0]
+    return ",".join(modes)
 
 
 def _is_delayed(mode: str | None) -> bool:
@@ -364,11 +377,13 @@ def _fetch_frame_with_heal(universe: str, limit: int):
             df = _fetch_frame(universe, limit)  # retry once
         else:
             raise
-    update_mode = tv_feed_status().get("mode") or _first_update_mode(df)
+    # Surfaced (post-filter) frame wins; the global feed status is only a
+    # fallback when the frame carries no mode (e.g. empty/no column).
+    update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     if _is_delayed(update_mode):
         refresh_tv_cookies()  # self-heal: try to regain streaming mode
         df = _fetch_frame(universe, limit)  # retry once
-        update_mode = tv_feed_status().get("mode") or _first_update_mode(df)
+        update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     return df, update_mode
 
 
