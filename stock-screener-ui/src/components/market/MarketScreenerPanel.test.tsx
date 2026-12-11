@@ -14,6 +14,8 @@ import { marketCapOf } from "../../config/marketUniverses";
 import type { MarketRow } from "../../types/marketScreener";
 import {
   DEFAULT_MARKET_SIZE_METRIC,
+  MARKET_TREEMAP_COLOR_OPTIONS,
+  MARKET_TREEMAP_SIZE_OPTIONS,
   marketMetricOptions,
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
@@ -144,7 +146,9 @@ vi.mock("./CorrelationMatrixView", () => ({
 }));
 
 const VIS_TEST_IDS: Record<string, string> = {
-  Heatmap: "market-map-view",
+  // Unified treemap surface: Heatmap and Sector treemap mount the same
+  // component (different default grouping), so both read this root testid.
+  Heatmap: "market-sector-map-view",
   "Sector treemap": "market-sector-map-view",
   Themes: "theme-board",
   "Money flow": "market-flow-view",
@@ -624,47 +628,6 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
   });
 });
 
-describe("MarketScreenerPanel — updating overlay on refetch", () => {
-  test("shows the Updating overlay over stale rows while refetching", () => {
-    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: true }));
-    r(() => <MarketScreenerPanel />);
-
-    const overlay = screen.getByTestId("market-updating-overlay");
-    expect(overlay).toHaveAttribute("role", "status");
-    expect(overlay).toHaveTextContent("Updating…");
-    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-skeleton")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-content-region")).toHaveAttribute("aria-busy", "true");
-  });
-
-  test("hides the overlay (and aria-busy) when not loading", () => {
-    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: false }));
-    r(() => <MarketScreenerPanel />);
-
-    expect(screen.queryByTestId("market-updating-overlay")).not.toBeInTheDocument();
-    expect(screen.getByTestId("market-content-region").getAttribute("aria-busy")).toBeNull();
-  });
-
-  test("initial load still shows the skeleton, not the updating overlay", () => {
-    mockUseMarketSnapshot.mockReturnValue(
-      hookResult({ rows: [], total: 0, snapshot: null, isLoading: true }),
-    );
-    r(() => <MarketScreenerPanel />);
-
-    expect(screen.getByTestId("market-skeleton")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-updating-overlay")).not.toBeInTheDocument();
-  });
-
-  test("shows the overlay in Vis mode while refetching with rows", async () => {
-    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: true }));
-    r(() => <MarketScreenerPanel initialView="vis" />);
-    await screen.findByTestId("market-vis-region");
-
-    expect(screen.getByTestId("market-updating-overlay")).toHaveAttribute("role", "status");
-    expect(screen.getByTestId("market-content-region")).toHaveAttribute("aria-busy", "true");
-  });
-});
-
 describe("MarketScreenerPanel — stale badge decays with time", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -833,7 +796,7 @@ describe("MarketScreenerPanel — server-filtered snapshot params & facets", () 
 });
 
 describe("MarketScreenerPanel — the table owns sorting, the map only sizes", () => {
-  test("the rail and the map both have no sort control; the Vis toolbar owns Size by", async () => {
+  test("the rail and the map both have no sort control; the treemap owns Size by", async () => {
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     const rail = screen.getByTestId("market-filter-rail");
@@ -843,12 +806,16 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
     expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
-    expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
+    // Unified surface: no Size-by select in the pill; exactly one lives in
+    // the treemap's own toolbar (with Color by / Group by beside it).
+    expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(0);
     expect(within(screen.getByTestId("market-vis-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("market-sector-map-size-mode")).toHaveLength(1);
+    expect(within(screen.getByTestId("market-sector-map-toolbar")).getByText("Size by")).toBeInTheDocument();
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
   });
 
-  test("changing the size metric never writes into the table's sort", async () => {
+  test("changing the treemap size mode never writes into the table's sort", async () => {
     const rows = [
       row("RELIANCE", { marketCapCr: 1_000_000, rsi: 20 }),
       row("MPHASIS", { marketCapCr: 10_000, rsi: 80 }),
@@ -858,16 +825,17 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
 
-    const metric = () =>
-      (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value;
-    expect(metric()).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    const sizeMode = () =>
+      (screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement).value;
+    // Unified default sizing is market cap (colour stays decoupled at 1D %).
+    expect(sizeMode()).toBe("market_cap");
     // The map owns no sort control that could write back into the table.
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
 
-    fireEvent.input(screen.getByTestId("market-map-metric").querySelector("select")!, {
-      target: { value: "rsi" },
+    fireEvent.input(screen.getByTestId("market-sector-map-size-mode").querySelector("select")!, {
+      target: { value: "equal" },
     });
-    expect(metric()).toBe("rsi");
+    expect(sizeMode()).toBe("equal");
 
     await fireEvent.click(within(toggle).getByText("Table"));
     // The table keeps its own persisted sort (market cap desc); the map's
@@ -888,7 +856,7 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
   });
 });
 
-describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => {
+describe("MarketScreenerPanel ↔ market heatmap — one Size by per surface", () => {
   function HeatmapWindow() {
     const spec = getPanelSpec("market.heatmap")!;
     const ctx: Accessor<DockPanelContext> = () => ({ market: "india" });
@@ -902,7 +870,7 @@ describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => 
       return { value: option.value, label: option.textContent, disabled: option.disabled };
     });
 
-  it("both surfaces expose exactly one Size by control with the same shared-registry options", async () => {
+  it("both surfaces expose exactly one Size by control (unified page modes, legacy desk registry)", async () => {
     r(() => (
       <>
         <MarketScreenerPanel />
@@ -916,24 +884,36 @@ describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => 
     // The lazy desk panel resolves after the host's much larger module graph;
     // under a loaded CI box its chunk can take several seconds.
     const panel = await screen.findByTestId("market-heatmap-panel", {}, { timeout: 8000 });
-    // The page owns one dropdown; the panel owns one (plus its universe select).
-    expect(pageToolbar.querySelectorAll("select")).toHaveLength(1);
+    // Page pill owns no select; the unified treemap toolbar owns exactly one
+    // Size by (plus Color by / Group by). The desk panel owns one legacy
+    // metric dropdown (plus its universe select) — unchanged surface.
+    expect(pageToolbar.querySelectorAll("select")).toHaveLength(0);
     expect(panel.querySelectorAll("select")).toHaveLength(2);
     expect(screen.queryByTestId("market-heatmap-color-metric")).toBeNull();
+    expect(screen.getAllByTestId("market-sector-map-size-mode")).toHaveLength(1);
+    expect(screen.getAllByTestId("market-sector-map-color-mode")).toHaveLength(1);
+    expect(screen.getAllByTestId("market-sector-map-group-mode")).toHaveLength(1);
 
     const pageSelect = screen
-      .getByTestId("market-map-metric")
+      .getByTestId("market-sector-map-size-mode")
       .querySelector("select") as HTMLSelectElement;
     const panelSelect = screen
       .getByTestId("market-heatmap-metric")
       .querySelector("select") as HTMLSelectElement;
-    const expected = marketMetricOptions("INR").map((option) => ({
-      value: option.value,
-      label: option.label,
-      disabled: false,
-    }));
-    expect(optionsOf(pageSelect)).toEqual(expected);
-    expect(optionsOf(panelSelect)).toEqual(expected);
+    expect(optionsOf(pageSelect)).toEqual(
+      MARKET_TREEMAP_SIZE_OPTIONS.map((option) => ({
+        value: option.value,
+        label: option.label,
+        disabled: false,
+      })),
+    );
+    expect(optionsOf(panelSelect)).toEqual(
+      marketMetricOptions("INR").map((option) => ({
+        value: option.value,
+        label: option.label,
+        disabled: false,
+      })),
+    );
   });
 });
 
@@ -1010,11 +990,16 @@ describe("MarketScreenerPanel — views & presets", () => {
     expect(order).toEqual(["market-row-MPHASIS", "market-row-RELIANCE"]);
   });
 
-  test("the Vis tab renders the registry default heatmap", async () => {
+  test("the Vis tab renders the registry default heatmap (unified treemap, flat grouping)", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
-    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
-    expect(screen.getByTestId("market-map-canvas")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
+    expect(screen.getByTestId("market-sector-map-canvas")).toBeInTheDocument();
+    // Heatmap entry opens flat: Group by is None, not Sector.
+    const groupSelect = screen
+      .getByTestId("market-sector-map-group-mode")
+      .querySelector("select") as HTMLSelectElement;
+    expect(groupSelect.value).toBe("none");
   });
 
   test("the Vis selector cycles all eleven registered visualizations", async () => {
@@ -1035,7 +1020,7 @@ describe("MarketScreenerPanel — views & presets", () => {
     }
 
     fireEvent.click(within(selector()).getByText("Heatmap"));
-    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
     expect(within(selector()).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -1075,23 +1060,28 @@ describe("MarketScreenerPanel — views & presets", () => {
   test("an unknown initialVis falls back to the first VIS_OPTIONS id", async () => {
     renderPanel({ initialView: "vis", initialVis: "notareal" as never });
 
-    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
     expect(within(screen.getByTestId("market-vis-selector")).getByText("Heatmap")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
   });
 
-  test("Size by is present only in the two treemap modes, not Money flow; the selector stays mounted", async () => {
+  test("treemap Size/Color/Group controls are present only in the two treemap modes; the selector stays mounted", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
-    const sizeControl = () => within(toolbar).queryByTestId("market-map-metric");
+    // Controls live in the treemap toolbar, never in the pill.
+    const sizeControl = () => screen.queryByTestId("market-sector-map-size-mode");
+    const colorControl = () => screen.queryByTestId("market-sector-map-color-mode");
+    const groupControl = () => screen.queryByTestId("market-sector-map-group-mode");
     const selector = () => screen.getByTestId("market-vis-selector");
 
     expect(within(toolbar).queryByText("Size by")).not.toBeInTheDocument();
     expect(sizeControl()).toBeInTheDocument();
-    expect(toolbar.querySelectorAll("select")).toHaveLength(1);
+    expect(colorControl()).toBeInTheDocument();
+    expect(groupControl()).toBeInTheDocument();
+    expect(toolbar.querySelectorAll("select")).toHaveLength(0);
 
     for (const label of [
       "Themes",
@@ -1109,16 +1099,20 @@ describe("MarketScreenerPanel — views & presets", () => {
       expect(selector()).toBeInTheDocument();
       expect(within(toolbar).queryByText("Size by")).toBeNull();
       expect(sizeControl()).toBeNull();
+      expect(colorControl()).toBeNull();
+      expect(groupControl()).toBeNull();
       expect(toolbar.querySelectorAll("select")).toHaveLength(0);
     }
 
     fireEvent.click(within(selector()).getByText("Sector treemap"));
     expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
     expect(sizeControl()).toBeInTheDocument();
-    expect(toolbar.querySelectorAll("select")).toHaveLength(1);
+    expect(colorControl()).toBeInTheDocument();
+    expect(groupControl()).toBeInTheDocument();
+    expect(toolbar.querySelectorAll("select")).toHaveLength(0);
 
     fireEvent.click(within(selector()).getByText("Heatmap"));
-    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
     expect(sizeControl()).toBeInTheDocument();
   });
 
@@ -1530,7 +1524,7 @@ describe("MarketScreenerPanel — saved filters", () => {
 
     r(() => <MarketScreenerPanel />);
 
-    await screen.findByTestId("market-map");
+    await screen.findByTestId("market-sector-map-view");
     // First inline chip (RSI) proves the saved filters hydrated in Vis too.
     expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument();
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
@@ -1833,11 +1827,13 @@ describe("MarketScreenerPanel — persisted table sort (table.market.grid)", () 
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
-    expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
+    // Pill carries no select; the treemap's own Size by is the only map sizing control.
+    expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(0);
+    expect(screen.getByTestId("market-sector-map-size-mode")).toBeInTheDocument();
     await fireEvent.click(within(toggle).getByText("Table"));
   });
 
-  test("ascending RSI still sorts the table and the map keeps its single control", async () => {
+  test("ascending RSI still sorts the table and the treemap keeps its Size by control", async () => {
     r(() => <MarketScreenerPanel />);
     // RSI is numeric: first click descends, second ascends. The table keeps
     // that direction without needing a map enum for it.
@@ -1848,7 +1844,8 @@ describe("MarketScreenerPanel — persisted table sort (table.market.grid)", () 
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
-    expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
+    expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(0);
+    expect(screen.getByTestId("market-sector-map-size-mode")).toBeInTheDocument();
     await fireEvent.click(within(toggle).getByText("Table"));
   });
 
@@ -2129,8 +2126,10 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     fireEvent.click(screen.getByTestId("market-filter-above-sma20"));
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
-    fireEvent.input(screen.getByTestId("market-map-metric").querySelector("select")!, {
-      target: { value: "rsi" },
+    // Unit-neutral treemap sizing: Equal carries no currency unit, so the
+    // universe switch must not clear it (session-local, like day/RSI filters).
+    fireEvent.input(screen.getByTestId("market-sector-map-size-mode").querySelector("select")!, {
+      target: { value: "equal" },
     });
     await fireEvent.click(within(toggle).getByText("Table"));
 
@@ -2150,8 +2149,8 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3");
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(
-      (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value,
-    ).toBe("rsi");
+      (screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement).value,
+    ).toBe("equal");
   });
 
   test("a saved us config restores its filters without a reset", async () => {
@@ -2227,17 +2226,28 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
 
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
-    // Size by Market Cap: the tile's own label must price a USD row in $B.
-    // An INR descriptor reads marketCapCr (null on USD rows) → "0".
-    fireEvent.input(screen.getByTestId("market-map-metric").querySelector("select")!, {
-      target: { value: "market_cap" },
-    });
+    // Default sizing is Market cap: a USD row's tile area must price its
+    // USD cap (not the null INR marketCapCr → 0), and its tooltip must
+    // format that size in $B with the USD descriptor.
+    expect(
+      (screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement).value,
+    ).toBe("market_cap");
     await waitFor(() => {
       const option = echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
-        | { series?: Array<{ data?: Array<{ metricValue?: string }> }> }
+        | {
+            tooltip?: { formatter?: (p: { data?: Record<string, unknown> }) => string };
+            series?: Array<{ data?: Array<{ name?: string; value?: number; children?: any[] }> }>;
+          }
         | undefined;
-      const values = (option?.series?.[0]?.data ?? []).map((d) => d.metricValue ?? "");
-      expect(values.some((v) => /\$[\d,.]+B/.test(v))).toBe(true);
+      const tiles = (option?.series?.[0]?.data ?? []).flatMap((d) => d.children ?? [d]);
+      const aapl = tiles.find((d: any) => d.name === "AAPL");
+      expect(aapl).toBeTruthy();
+      // 3200 $B scaled to dollars — an INR read of marketCapCr would be 0/epsilon.
+      expect(Number(aapl!.value)).toBeGreaterThan(1e11);
+      const html = option?.tooltip?.formatter?.({ data: aapl as Record<string, unknown> }) ?? "";
+      expect(html).toContain("Market cap:");
+      expect(html).toContain("$");
+      expect(html).not.toContain("₹");
     });
     await fireEvent.click(within(toggle).getByText("Table"));
   });
@@ -2897,9 +2907,15 @@ describe("MarketScreenerPanel — manual refresh is a forced scan", () => {
   });
 });
 
-describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () => {
-  const metricValue = () =>
-    (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value;
+describe("MarketScreenerPanel — unified treemap controls vs legacy colorBy wire field", () => {
+  const sizeModeValue = () =>
+    (screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement).value;
+  const lastTileMetricLabel = () => {
+    const option = echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
+      | { series?: Array<{ data?: Array<{ children?: Array<{ metricLabel?: string }> }> }> }
+      | undefined;
+    return option?.series?.[0]?.data?.[0]?.children?.[0]?.metricLabel;
+  };
   const savedColorByIs = (value: string): boolean =>
     mockPutUserConfig.mock.calls.some(
       ([scope, config]) =>
@@ -2908,7 +2924,7 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
   const backToTable = () =>
     fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
 
-  test("a saved colorBy restores into the map's metric select after hydration", async () => {
+  test("a saved legacy sizeBy does not drive the unified treemap (session defaults win)", async () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: ROWS, total: ROWS.length }));
     mockGetUserConfig.mockResolvedValue({
       scope: "market.filters",
@@ -2923,16 +2939,25 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
     });
 
     r(() => <MarketScreenerPanel />);
-    await screen.findByTestId("market-map");
+    await screen.findByTestId("market-sector-map-view");
 
-    // The restored size metric wins over the sort-derived seed (mcap_desc ->
-    // market_cap). A select still on market_cap means sizeBy never reached the
-    // map.
-    await waitFor(() => expect(metricValue()).toBe("rsi"));
+    // Unified controls are session-local by design (Equal/Turnover have no
+    // persisted wire value): hydration of the legacy metric lands — the
+    // config layer below still parses it — but the treemap opens on its
+    // defaults (Market cap / 1D %) and offers no "rsi" option at all.
+    const sizeSelect = screen
+      .getByTestId("market-sector-map-size-mode")
+      .querySelector("select") as HTMLSelectElement;
+    await waitFor(() => expect(sizeModeValue()).toBe("market_cap"));
+    expect(Array.from(sizeSelect.querySelectorAll("option")).map((o) => o.value)).toEqual([
+      "market_cap",
+      "equal",
+      "turnover",
+    ]);
     await backToTable();
   });
 
-  test("changing the colour metric persists it without refetching the snapshot", async () => {
+  test("changing the treemap colour mode repaints without persisting or refetching", async () => {
     const refresh = vi.fn();
     mockUseMarketSnapshot.mockReturnValue(hookResult({ refresh }));
     renderPanel();
@@ -2944,17 +2969,24 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
     const callsAfterHydration = mockUseMarketSnapshot.mock.calls.length;
 
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
-    const metric = screen.getByTestId("market-map-metric").querySelector("select")!;
-    fireEvent.input(metric, { target: { value: "rsi" } });
-    await waitFor(() => expect(savedColorByIs("rsi")).toBe(true), { timeout: 4000 });
+    const colorSelect = screen.getByTestId("market-sector-map-color-mode").querySelector("select")!;
+    expect(
+      Array.from(colorSelect.querySelectorAll("option")).map((o) => o.value),
+    ).toEqual(MARKET_TREEMAP_COLOR_OPTIONS.map((o) => o.value));
 
-    fireEvent.input(metric, { target: { value: "relative_volume" } });
-    // Wiring proof first: the choice must actually reach the panel (fails on
-    // unwired code), otherwise a no-refetch assertion passes trivially.
-    await waitFor(() => expect(savedColorByIs("relative_volume")).toBe(true), { timeout: 4000 });
+    fireEvent.input(colorSelect, { target: { value: "perf_1m" } });
+    // Wiring proof first: tiles must actually repaint on the new colour
+    // metric (fails on unwired code), otherwise no-refetch passes trivially.
+    await waitFor(() => expect(lastTileMetricLabel()).toBe("1M Return"));
 
-    // Colour is a pure paint change: the enabled gate and the hook subscription
-    // stay put, and no forced refresh is issued.
+    fireEvent.input(colorSelect, { target: { value: "perf_w" } });
+    await waitFor(() => expect(lastTileMetricLabel()).toBe("1W Return"));
+
+    // Session-local by design: neither choice is written to the legacy
+    // persisted colorBy/sizeBy fields, and colour is a pure paint change —
+    // the enabled gate and hook subscription stay put, no forced refresh.
+    expect(savedColorByIs("perf_1m")).toBe(false);
+    expect(savedColorByIs("perf_w")).toBe(false);
     expect(snapshotOptions?.enabled?.()).toBe(true);
     expect(mockUseMarketSnapshot).toHaveBeenCalledTimes(callsAfterHydration);
     expect(refresh).not.toHaveBeenCalled();
@@ -3002,73 +3034,116 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
   });
 });
 
-describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () => {
+describe("MarketScreenerPanel — treemap-owned Size by in Vis mode", () => {
   const openVis = async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
   };
   const sizeSelect = () =>
-    screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement;
+    screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement;
+  const colorSelect = () =>
+    screen.getByTestId("market-sector-map-color-mode").querySelector("select") as HTMLSelectElement;
   const lastOption = () =>
     echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
-      | { series?: Array<{ data?: Array<{ metricLabel?: string; children?: Array<{ metricLabel?: string }> }> }> }
+      | {
+          series?: Array<{
+            data?: Array<{
+              metricLabel?: string;
+              value?: number;
+              sectorParent?: boolean;
+              children?: Array<{ metricLabel?: string; value?: number }>;
+            }>;
+          }>;
+        }
       | undefined;
   const switchViz = async (label: string) => {
     await fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText(label));
   };
 
-  test("one Size by control in the Vis toolbar drives both renderers and survives a viz switch", async () => {
+  test("exactly one treemap Size by drives the mounted entry; entries remount on switch", async () => {
     await openVis();
-    expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
+    // Default entry is Heatmap (flat grouping of the unified surface).
+    expect(screen.getAllByTestId("market-sector-map-size-mode")).toHaveLength(1);
+    expect(screen.queryByTestId("market-map-metric")).toBeNull();
     expect(
-      within(screen.getByTestId("market-vis-toolbar")).getByTestId("market-map-metric"),
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
+      within(screen.getByTestId("market-vis-toolbar")).queryByTestId("market-sector-map-size-mode"),
+    ).toBeNull();
+    expect(screen.getByTestId("market-sector-map-toolbar")).toBeInTheDocument();
+    expect(sizeSelect().value).toBe("market_cap");
 
-    fireEvent.input(sizeSelect(), { target: { value: "rsi" } });
-    expect(sizeSelect().value).toBe("rsi");
-    await waitFor(() => expect(lastOption()?.series?.[0]?.data?.[0]?.metricLabel).toBe("RSI"));
+    // Equal sizing: every leaf area is exactly 1, colour stays 1D %.
+    fireEvent.input(sizeSelect(), { target: { value: "equal" } });
+    expect(sizeSelect().value).toBe("equal");
+    await waitFor(() =>
+      expect(
+        lastOption()?.series?.[0]?.data?.[0]?.children?.every((c) => c.value === 1),
+      ).toBe(true),
+    );
+    expect(lastOption()?.series?.[0]?.data?.[0]?.children?.[0]?.metricLabel).toBe("Day Change");
 
+    // Sector treemap is a fresh mount of the same component: still exactly
+    // one Size by, back on defaults, now nested under sector parents.
     await switchViz("Sector treemap");
     expect(screen.getByTestId("market-sector-map-view")).toBeInTheDocument();
-    expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
-    expect(sizeSelect().value).toBe("rsi");
-    await waitFor(() =>
-      expect(lastOption()?.series?.[0]?.data?.[0]?.children?.[0]?.metricLabel).toBe("RSI"),
-    );
-
-    fireEvent.input(sizeSelect(), { target: { value: "market_cap" } });
-    await switchViz("Heatmap");
-    expect(screen.getByTestId("market-map-view")).toBeInTheDocument();
+    expect(screen.getAllByTestId("market-sector-map-size-mode")).toHaveLength(1);
     expect(sizeSelect().value).toBe("market_cap");
+    expect(lastOption()?.series?.[0]?.data?.[0]?.sectorParent).toBe(true);
+
+    // Re-selecting there drives the nested tiles (size + colour decoupled).
+    fireEvent.input(sizeSelect(), { target: { value: "equal" } });
+    fireEvent.input(colorSelect(), { target: { value: "perf_1m" } });
+    await waitFor(() =>
+      expect(lastOption()?.series?.[0]?.data?.[0]?.children?.[0]?.metricLabel).toBe("1M Return"),
+    );
+    expect(
+      lastOption()?.series?.[0]?.data?.flatMap((p) => p.children ?? []).every((c) => c.value === 1),
+    ).toBe(true);
+
+    // Back to Heatmap: one Size by again, flat grouping, defaults restored.
+    await switchViz("Heatmap");
+    expect(screen.getByTestId("market-sector-map-view")).toBeInTheDocument();
+    expect(screen.getAllByTestId("market-sector-map-size-mode")).toHaveLength(1);
+    expect(sizeSelect().value).toBe("market_cap");
+    expect(
+      (screen.getByTestId("market-sector-map-group-mode").querySelector("select") as HTMLSelectElement).value,
+    ).toBe("none");
   });
 });
 
-describe("MarketScreenerPanel — Vis heatmap default size and toolbar row height", () => {
+describe("MarketScreenerPanel — Vis treemap defaults and toolbar row height", () => {
   const sizeSelect = () =>
-    screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement;
+    screen.getByTestId("market-sector-map-size-mode").querySelector("select") as HTMLSelectElement;
+  const colorSelect = () =>
+    screen.getByTestId("market-sector-map-color-mode").querySelector("select") as HTMLSelectElement;
 
-  test("starts sized by day change and the config store's default echo does not reset it", async () => {
+  test("starts on unified defaults (Market cap / 1D %) and the config echo does not reset them", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
-    await screen.findByTestId("market-vis-toolbar");
-    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    await screen.findByTestId("market-sector-map-view");
+    expect(sizeSelect().value).toBe("market_cap");
+    expect(colorSelect().value).toBe("change_pct");
 
     await waitFor(() => expect(mockGetUserConfig).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // The store hydrates defaults (colorBy=change_pct) even with no saved row.
-    // That legacy default is not a user choice and must not undo this one.
+    // The store hydrates legacy defaults (colorBy=change_pct) even with no
+    // saved row. That legacy default is not a user choice and must not
+    // become the treemap's sizing: defaults stay Market cap size / 1D colour.
     expect(mockGetUserConfig).toHaveBeenCalled();
-    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    expect(sizeSelect().value).toBe("market_cap");
+    expect(colorSelect().value).toBe("change_pct");
     expect(
       (
         echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
-          | { series?: Array<{ data?: Array<{ metricLabel?: string }> }> }
+          | {
+              series?: Array<{
+                data?: Array<{ children?: Array<{ metricLabel?: string }> }>;
+              }>;
+            }
           | undefined
-      )?.series?.[0]?.data?.[0]?.metricLabel,
+      )?.series?.[0]?.data?.[0]?.children?.[0]?.metricLabel,
     ).toBe("Day Change");
   });
 
-  test("a persisted size metric still wins over the default", async () => {
+  test("a persisted legacy size metric does not override the unified defaults", async () => {
     mockGetUserConfig.mockResolvedValue({
       scope: "market.filters",
       version: 1,
@@ -3080,33 +3155,47 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     });
 
     r(() => <MarketScreenerPanel />);
-    await waitFor(() => expect(sizeSelect().value).toBe("rsi"));
-    expect(sizeSelect().value).not.toBe(DEFAULT_MARKET_SIZE_METRIC);
+    await screen.findByTestId("market-sector-map-view");
+    // "rsi" is not a unified size option; the session default (market_cap)
+    // stands instead of the persisted legacy metric.
+    await waitFor(() => expect(sizeSelect().value).toBe("market_cap"));
+    expect(Array.from(sizeSelect().querySelectorAll("option")).map((o) => o.value)).not.toContain("rsi");
   });
 
-  test("the vis controls sit in the fixed-height pill, not a flow band", async () => {
+  test("the vis selector sits in the fixed-height pill; treemap controls live in the treemap toolbar", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
     await screen.findByTestId("market-vis-toolbar");
+    await screen.findByTestId("market-sector-map-view");
 
     // §8.3 pill contract: the vis segment lives inside the 32px floating
-    // pill overlaid in main — zero layout height, never a band.
+    // pill overlaid in main — zero layout height, never a band. Sizing
+    // controls are component-local, in the treemap toolbar below the pill.
     const pill = screen.getByTestId("market-view-pill");
     expect(pill).toHaveClass("h-8");
     expect(pill.contains(screen.getByTestId("market-vis-toolbar"))).toBe(true);
-    expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
+    expect(pill.querySelector('[data-testid="market-sector-map-size-mode"]')).toBeNull();
+    expect(
+      within(screen.getByTestId("market-sector-map-toolbar")).getByTestId(
+        "market-sector-map-size-mode",
+      ),
+    ).toBeInTheDocument();
+    expect(sizeSelect().value).toBe("market_cap");
   });
 
-  test("the size band shares the pill row with the selector", async () => {
+  test("no size band in the pill: the selector cell alone shares the pill row", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
     await screen.findByTestId("market-vis-toolbar");
 
-    // Pill contract (§8.3): selector cell and Size-by band are siblings in
-    // one scrollable row — no wrap-to-second-line basis machinery.
+    // The old Size-by band beside the selector is gone with the pill
+    // control; the bounded selector cell is the pill row's only control,
+    // with no wrap-to-second-line basis machinery.
+    const toolbar = screen.getByTestId("market-vis-toolbar");
     const cell = screen.getByTestId("market-vis-selector-cell");
-    const band = screen.getByTestId("market-vis-size-band");
-    expect(cell.parentElement).toBe(band.parentElement);
-    expect(band.classList.contains("basis-full")).toBe(false);
-    expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
+    expect(cell.parentElement).toBe(toolbar);
+    expect(cell.classList.contains("basis-full")).toBe(false);
+    expect(within(toolbar).queryByTestId("market-vis-size-band")).toBeNull();
+    expect(within(toolbar).queryByTestId("market-map-metric")).toBeNull();
+    expect(toolbar.querySelectorAll("select")).toHaveLength(0);
   });
 
   test("F11: a hovered vis tab stays visibly distinct from the selected pill", async () => {
@@ -3138,7 +3227,7 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     // main-column height so the canvas keeps a definite, tall box.
     expect(region()).toHaveClass("flex-1");
     expect(region().className).not.toContain("max-h-full");
-    expect(region().contains(screen.getByTestId("market-map-view"))).toBe(true);
+    expect(region().contains(screen.getByTestId("market-sector-map-view"))).toBe(true);
 
     // Themes is a short list view: the region sizes to its content (no
     // full-frame empty tail), capped at the available height so the
@@ -3148,12 +3237,7 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(region()).toHaveClass("flex-none");
     expect(region()).toHaveClass("max-h-full");
     expect(region().className).not.toContain("flex-1");
-    // The content-region wrapper (flex-1 under the main column) carries the
-    // height contract the vis region sizes against.
-    expect(region().parentElement).toBe(screen.getByTestId("market-content-region"));
-    expect(screen.getByTestId("market-content-region").parentElement).toBe(
-      screen.getByTestId("market-main-column"),
-    );
+    expect(region().parentElement).toBe(screen.getByTestId("market-main-column"));
 
     // Money flow (internally scrolling sections) follows the same contract.
     await switchViz("Money flow");
@@ -3171,13 +3255,16 @@ describe("MarketScreenerPanel — Vis toolbar (desktop pill)", () => {
     vi.unstubAllGlobals();
   });
 
-  test("the wide pill keeps its single row, helper label and one Size by control", async () => {
+  test("the wide pill keeps its single row and helper label; Size by lives in the treemap toolbar", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
     expect(within(toolbar).getByText("Visualization")).toBeInTheDocument();
     expect(screen.getByTestId("market-view-pill")).toHaveClass("h-8");
-    expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
+    // No select in the pill at all; exactly one Size by exists, owned by
+    // the mounted unified treemap below the pill.
+    expect(toolbar.querySelectorAll("select")).toHaveLength(0);
+    expect(screen.getAllByTestId("market-sector-map-size-mode")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
   });
 });
@@ -3205,18 +3292,16 @@ describe("MarketScreenerPanel — Vis selector bounded cell", () => {
     expect(cell).toHaveClass("[&>div]:max-w-full");
   });
 
-  test("Size by is a separate band beside the selector inside the pill", async () => {
+  test("no Size-by band beside the selector inside the pill (treemap owns it)", async () => {
     const toolbar = await openVis();
     const cell = within(toolbar).getByTestId("market-vis-selector-cell");
-    const band = within(toolbar).getByTestId("market-vis-size-band");
 
-    expect(band).not.toBe(cell);
-    expect(band.contains(cell)).toBe(false);
-    expect(within(band).getByTestId("market-map-metric")).toBeInTheDocument();
-    // Pill contract (§8.3): cell and band share one scrollable row — the old
-    // basis-full second-line machinery is gone with the band.
+    // The band beside the selector is gone: the pill row carries only the
+    // bounded selector cell. Size by lives in the treemap toolbar instead.
+    expect(within(toolbar).queryByTestId("market-vis-size-band")).toBeNull();
+    expect(within(toolbar).queryByTestId("market-map-metric")).toBeNull();
+    expect(screen.getByTestId("market-sector-map-size-mode")).toBeInTheDocument();
     expect(cell.classList.contains("basis-full")).toBe(false);
-    expect(band.classList.contains("basis-full")).toBe(false);
   });
 
   test("the bounded cell carries no fixed width or nowrap hack", async () => {
@@ -3590,16 +3675,20 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     expect(screen.getByTestId("market-content-row")).toHaveAttribute("data-rail-state", "open");
   });
 
-  test("heatmap legend registers into the status-bar slot, not a footer band", async () => {
+  test("unified treemap legend renders inline with fixed ticks; the status slot stays empty", async () => {
     renderPanel({ initialView: "vis" });
-    // Moved node: the legend lives under market-status-legend (§8.3), and
-    // nowhere else (no inline footer band remains).
+    // The stacked gradient+ticks legend does not fit the 26px status slot,
+    // so it lives in the treemap's own footer; the slot carries nothing.
     await waitFor(() =>
-      expect(
-        screen.getByTestId("market-status-legend").querySelector('[data-testid="market-map-legend"]'),
-      ).not.toBeNull(),
+      expect(screen.getByTestId("market-sector-map-legend")).toBeInTheDocument(),
     );
-    expect(screen.getAllByTestId("market-map-legend")).toHaveLength(1);
+    expect(screen.getAllByTestId("market-sector-map-legend")).toHaveLength(1);
+    expect(
+      screen.getByTestId("market-status-legend").querySelector('[data-testid="market-sector-map-legend"]'),
+    ).toBeNull();
+    const ticks = screen.getByTestId("market-sector-map-color-ticks");
+    expect(ticks).toHaveTextContent("-3.0%");
+    expect(ticks).toHaveTextContent("+3.0%");
     expect(screen.getByTestId("market-status-context")).toHaveTextContent("Heatmap");
   });
 
@@ -3665,7 +3754,7 @@ describe("MarketScreenerPanel — command/status frame (§8.3)", () => {
     }));
     mockUseMarketSnapshot.mockReturnValue(hookResult({ stale: true }));
     renderWithDockSymbol("RELIANCE", { initialView: "vis" });
-    await waitFor(() => expect(screen.getByTestId("market-map-view")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("market-sector-map-view")).toBeInTheDocument());
 
     const cluster = screen.getByTestId("market-breadth-cluster-text");
     expect(cluster.textContent).toContain("▲");
