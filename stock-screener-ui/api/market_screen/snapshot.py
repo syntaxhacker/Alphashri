@@ -2,7 +2,7 @@
 
 One TradingView scan (``api.tv.scan_frame``) per universe. Shaped rows are
 cached per ``(universe, scan_window)`` -- the *scan* window, not the requested
-response cap -- with a read-time TTL: 30s while the universe's cash session is
+response cap -- with a read-time TTL: 5s while the universe's cash session is
 live, 60s while it is closed. An expired memory frame serves stale while a
 background refresh runs; a live cold miss (no memory frame) blocks on a scan. Hygiene
 universes (US) scan one full frame so
@@ -70,8 +70,8 @@ except Exception:  # snapshot must stay importable without the logo store
 
 log = logging.getLogger("market_screen.snapshot")
 
-#: Live TTL 30s aligns with the 30s tick cadence (frames are <=30s old by construction) so filter clicks serve the cached frame instead of blocking on a scan; clamped at 3s.
-LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "30")))
+#: Live TTL 5s (was 30s): at 30s, rebuilds ran ~35s apart and TV price moves took 2-24s to appear; 5s bounds displayed age to ~TTL+scan (~7s) while singleflight keeps load to ~1 scan per window per universe; clamped at 3s.
+LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "5")))
 #: Closed-market TTL. Prices do not move between sessions, so reuse is free.
 OFF_TTL_SECONDS = 60.0
 #: India and USA TV scans both cap at 4000 rows, so the request cap and the
@@ -208,7 +208,7 @@ def _is_fresh(entry: dict[str, Any], universe: str, now: float) -> bool:
 
     The stored ``expires_at`` is diagnostic only. An entry cached shortly
     before the open carries a ~60s ``expires_at``; once the session is live it
-    must expire on the 30s window instead of staying fresh for that whole
+    must expire on the 5s window instead of staying fresh for that whole
     minute.
     """
     return now < entry["stored_at"] + _ttl_seconds(universe)
@@ -1911,7 +1911,7 @@ def build_snapshot(
         return _envelope(entry, universe, limit=limit, cached=True, stale=False, filters=filters)
 
     # 2. Expired memory entry: serve stale immediately and refresh in the
-    #    background (live included -- frames are <=30s tick-old by construction).
+    #    background (live included -- frames are <=5s tick-old by construction).
     if entry is not None and not force:
         _maybe_start_background_refresh(key, universe, fetch_limit)
         _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=True)

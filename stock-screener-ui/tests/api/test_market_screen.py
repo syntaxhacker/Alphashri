@@ -225,7 +225,7 @@ def _closed_market_session(monkeypatch):
 
     The live-TTL tests flip these predicates (or ``_universe_is_live``)
     themselves; without this default, running the suite during market hours
-    would silently switch every existing test onto the 30s window.
+    would silently switch every existing test onto the 5s window.
     """
     import market_data.providers.sessions as sessions_mod
     import trading.utils as trading_utils
@@ -774,7 +774,7 @@ def _wait_for(predicate, timeout: float = 5.0) -> bool:
 
 def test_ttl_constants_and_predicate_mapping(monkeypatch):
     assert OFF_TTL_SECONDS == 60.0
-    assert LIVE_TTL_SECONDS == 30.0
+    assert LIVE_TTL_SECONDS == 5.0
 
     import market_data.providers.sessions as sessions_mod
     import trading.utils as trading_utils
@@ -817,18 +817,19 @@ def test_live_age_4s_is_warm_hit(client, mock_tv, monkeypatch):
     assert body["age_sec"] >= 4.0
 
 
-def test_live_age_6s_is_warm_hit_under_tick_aligned_ttl(client, mock_tv, monkeypatch):
-    """A 6s-old live frame is fresh under the 30s TTL: hit, no scan."""
+def test_live_age_just_under_ttl_is_warm_hit(client, mock_tv, monkeypatch):
+    """A live frame just under the 5s TTL is fresh: hit, no scan."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
-    _seed_entry(key, 6.0)
+    age = LIVE_TTL_SECONDS - 1.0
+    _seed_entry(key, age)
 
     body = build_snapshot("all_equity", MAX_LIMIT)
 
     assert mock_tv.call_count == 0
     assert body["cached"] is True and body["stale"] is False
     assert body["rows"][0]["symbol"] == "SEEDED"
-    assert body["age_sec"] >= 6.0
+    assert body["age_sec"] >= age
     assert key not in _inflight
 
 
@@ -852,7 +853,7 @@ def test_live_age_past_ttl_serves_stale_and_refreshes_in_background(client, mock
 
 
 def test_live_transition_ignores_pre_open_expires_at(client, mock_tv, monkeypatch):
-    """An entry cached pre-open (60s ``expires_at``) is stale on the live 30s TTL."""
+    """An entry cached pre-open (60s ``expires_at``) is stale on the live 5s TTL."""
     key = ("all_equity", MAX_LIMIT)
     entry = _seed_entry(key, LIVE_TTL_SECONDS + 1.0)
     assert entry["expires_at"] > time()  # the stored diagnostic still says fresh
@@ -876,7 +877,7 @@ def test_force_with_expired_live_frame_still_scans(client, mock_tv, monkeypatch)
     """force=1 never takes the live stale path, even inside the window."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
-    _seed_entry(key, 6.0)
+    _seed_entry(key, 2.0)  # inside the 5s live TTL
     mock_tv.return_value = _frame([dict(RELIANCE_ROW, name="NSE:FORCED")])
 
     body = build_snapshot("all_equity", MAX_LIMIT, force=True)
