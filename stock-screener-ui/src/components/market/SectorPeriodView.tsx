@@ -14,7 +14,8 @@ import { alpha, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT 
 import { compositeOver } from "@/utils/contrast";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { formatSignedPct, vizPnlIndex } from "./vis/visScale";
+import { formatSignedPct, medianFinite, vizPnlIndex } from "./vis/visScale";
+import type { MarketRow } from "@/types/marketScreener";
 
 const NEUTRAL_STOP = 4;
 const EXTENT_FLOOR = 0.5;
@@ -78,13 +79,26 @@ export interface SectorPeriodAggregateCell {
   n?: number | null;
 }
 
+/** 1D median desc, nulls last, then name — backend `_sector_period` day_key order, shared by both paths. */
+function sortSectorPeriodRows(rows: SectorPeriodRow[]): SectorPeriodRow[] {
+  const day = (row: SectorPeriodRow) => row.cells[0]?.median ?? null;
+  return rows.sort((a, b) => {
+    const av = day(a);
+    const bv = day(b);
+    if (av === null) return bv === null ? a.sector.localeCompare(b.sector) : 1;
+    if (bv === null) return -1;
+    return bv - av || a.sector.localeCompare(b.sector);
+  });
+}
+
 /**
  * Presentation mapping of the backend's `sector_period` aggregates (bare
  * rows array, a `{ rows, extent }` block, or the whole aggregates object
  * carrying `sector_period` — all shipped shapes). No median is computed
  * from rows here: cells render exactly as shipped, in the fixed 1D/1W/1M
  * column order, with a missing period as an honest null cell. Absent
- * aggregates yield no rows (the view's empty state), never a recompute.
+ * aggregates yield no rows on this unfiltered path; the filtered path
+ * re-aggregates rows via `sectorPeriodRowsFromRows` below instead.
  */
 export function sectorPeriodRowsFromAggregates(input: unknown): SectorPeriodRow[] {
   let rawRows: unknown[] = [];
@@ -127,15 +141,51 @@ export function sectorPeriodRowsFromAggregates(input: unknown): SectorPeriodRow[
     });
   }
 
-  // 1D median desc, then name so the order is stable across refreshes.
-  const day = (row: SectorPeriodRow) => row.cells[0]?.median ?? null;
-  return result.sort((a, b) => {
-    const av = day(a);
-    const bv = day(b);
-    if (av === null) return bv === null ? a.sector.localeCompare(b.sector) : 1;
-    if (bv === null) return -1;
-    return bv - av || a.sector.localeCompare(b.sector);
-  });
+  return sortSectorPeriodRows(result);
+}
+
+/**
+ * Filtered-path mirror of backend `_sector_period`
+ * (`api/market_screen/snapshot.py`): rows group by trimmed sector
+ * (`_rows_by_sector` — blank/non-string sectors are dropped entirely,
+ * never bucketed "Unclassified" as `_sector_flow` does). Per period the
+ * median runs over finite readings only — 1D: `change`, 1W: `perfW`
+ * (backend `perf_w`, from TV `Perf.W`), 1M: `perf1m` (backend `perf_1m`,
+ * from TV `Perf.1M`) — via `medianFinite`, whose semantics match backend
+ * `_median_of`: sorted ascending, empty → null, even counts average the
+ * two middles. Cell `n` is the finite count used in that median; row `n`
+ * is full sector membership including non-finite readings.
+ */
+export function sectorPeriodRowsFromRows(
+  rows: readonly MarketRow[] | null | undefined,
+): SectorPeriodRow[] {
+  const bySector = new Map<string, MarketRow[]>();
+  for (const row of rows ?? []) {
+    if (!row || typeof row !== "object") continue;
+    const sector = typeof row.sector === "string" ? row.sector.trim() : "";
+    if (!sector) continue;
+    const members = bySector.get(sector);
+    if (members) members.push(row);
+    else bySector.set(sector, [row]);
+  }
+  const periodValue = (period: SectorPeriodId, row: MarketRow): number | null | undefined =>
+    period === "1D" ? row.change : period === "1W" ? row.perfW : row.perf1m;
+  const result: SectorPeriodRow[] = [];
+  for (const [sector, members] of bySector) {
+    result.push({
+      sector,
+      n: members.length,
+      cells: SECTOR_PERIODS.map((period) => {
+        const values = members.map((row) => periodValue(period.id, row));
+        return {
+          period: period.id,
+          median: medianFinite(values),
+          n: values.filter((value): value is number => finite(value)).length,
+        };
+      }),
+    });
+  }
+  return sortSectorPeriodRows(result);
 }
 
 /**
@@ -227,10 +277,19 @@ export function sectorLabelLines(name: string, maxCharsPerLine: number): string[
 }
 
 export function SectorPeriodView(props: VisRenderProps) {
-  // Universe-level aggregates only — the filtered rows are never re-aggregated.
-  const sectors = createMemo(() => sectorPeriodRowsFromAggregates(props.aggregates));
-  const extent = createMemo(
-    () => sectorPeriodAggregateExtent(props.aggregates) ?? sectorPeriodExtent(sectors()),
+  // Unfiltered: universe-level aggregates. Filtered (left rail active):
+  // re-aggregate the filtered rows, mirroring backend `_sector_period`,
+  // with the extent recomputed over the filtered medians (the shipped
+  // extent is whole-market).
+  const sectors = createMemo(() =>
+    props.hasActiveFilters
+      ? sectorPeriodRowsFromRows(props.rows ?? [])
+      : sectorPeriodRowsFromAggregates(props.aggregates),
+  );
+  const extent = createMemo(() =>
+    props.hasActiveFilters
+      ? sectorPeriodExtent(sectors())
+      : (sectorPeriodAggregateExtent(props.aggregates) ?? sectorPeriodExtent(sectors())),
   );
   const stockCount = createMemo(() => sectors().reduce((sum, row) => sum + row.n, 0));
   const wide = useMediaQuery("(min-width: 640px)", true);
@@ -255,6 +314,17 @@ export function SectorPeriodView(props: VisRenderProps) {
         <Text span size="xs" fw={600} c={VIZ_TEXT} className="whitespace-nowrap">
           Sector × period
         </Text>
+        <Show when={props.hasActiveFilters && sectors().length > 0}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap shrink-0"
+            data-testid="sector-period-filtered-note"
+          >
+            Filtered subset · {props.rows?.length ?? 0} stocks
+          </Text>
+        </Show>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="sector-period-count">
           {sectors().length} sectors · {stockCount()} stocks

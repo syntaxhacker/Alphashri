@@ -19,7 +19,8 @@ import { CURRENCIES, type CurrencyCode } from "@/config/currency";
 import type { SectorFlowAggregateRow } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { formatSignedPct, isFiniteNumber as finite } from "./vis/visScale";
+import type { MarketRow } from "@/types/marketScreener";
+import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
 
 export const UNCLASSIFIED_SECTOR = "Unclassified";
 
@@ -40,9 +41,10 @@ const numOr = (value: number | null | undefined, fallback: number | null): numbe
 
 /**
  * Presentation mapping of the backend's universe-level `sector_flow`
- * aggregates (pre-gate: a filtered view still shows the whole-market flow).
- * No row is ever re-aggregated on the client; absent aggregates yield no
- * groups, which the view renders as its empty state.
+ * aggregates. This is the unfiltered path: no row is re-aggregated here;
+ * absent aggregates yield no groups, which the view renders as its empty
+ * state. When left-rail filters are active the view instead re-aggregates
+ * the filtered rows via `sectorFlowFromRows` below.
  */
 export function sectorFlowFromAggregates(
   rows: readonly SectorFlowAggregateRow[] | null | undefined,
@@ -60,6 +62,67 @@ export function sectorFlowFromAggregates(
       advances: numOr(row.advances, 0) ?? 0,
       declines: numOr(row.declines, 0) ?? 0,
       missingTurnover: numOr(row.missing ?? row.missing_turnover, 0) ?? 0,
+    });
+  }
+  return result.sort((a, b) => b.turnover - a.turnover || a.sector.localeCompare(b.sector));
+}
+
+/**
+ * Filtered-path mirror of backend `_sector_flow`
+ * (`api/market_screen/snapshot.py`): rows with a non-finite `change` are
+ * skipped entirely; the rest group by trimmed sector or "Unclassified".
+ * Per row, traded value is finite `valueTraded`, else finite
+ * `volume * close`, else counted missing; a missing traded value adds
+ * nothing to turnover. Signed turnover follows the change sign
+ * (+1 / −1 / 0), advances/declines count that same sign (0 is neither),
+ * and `members` is the post-skip group size. Median change reuses
+ * `medianFinite`, whose semantics match backend `_median_field` /
+ * `_median_of`: finite values only, sorted ascending, empty → null,
+ * even counts average the two middles. Sorted turnover desc, sector asc.
+ */
+export function sectorFlowFromRows(
+  rows: readonly MarketRow[] | null | undefined,
+): SectorFlowGroup[] {
+  const bySector = new Map<string, MarketRow[]>();
+  for (const row of rows ?? []) {
+    if (!row || typeof row !== "object") continue;
+    if (!finite(row.change)) continue;
+    const sector = (typeof row.sector === "string" ? row.sector.trim() : "") || UNCLASSIFIED_SECTOR;
+    const members = bySector.get(sector);
+    if (members) members.push(row);
+    else bySector.set(sector, [row]);
+  }
+  const result: SectorFlowGroup[] = [];
+  for (const [sector, members] of bySector) {
+    let turnover = 0;
+    let signedTurnover = 0;
+    let missingTurnover = 0;
+    let advances = 0;
+    let declines = 0;
+    for (const row of members) {
+      const change = finite(row.change) ? row.change : 0;
+      let traded: number | null = finite(row.valueTraded) ? row.valueTraded : null;
+      if (traded === null && finite(row.volume) && finite(row.close)) {
+        traded = row.volume * row.close;
+      }
+      if (traded !== null && finite(traded)) {
+        turnover += traded;
+        signedTurnover += traded * (change > 0 ? 1 : change < 0 ? -1 : 0);
+      } else {
+        missingTurnover += 1;
+      }
+      if (change > 0) advances += 1;
+      else if (change < 0) declines += 1;
+    }
+    result.push({
+      sector,
+      members: members.length,
+      turnover,
+      signedTurnover,
+      change: medianFinite(members.map((m) => m.change)),
+      advances,
+      declines,
+      missingTurnover,
     });
   }
   return result.sort((a, b) => b.turnover - a.turnover || a.sector.localeCompare(b.sector));
@@ -279,8 +342,13 @@ const CSS = `
 
 export function MarketFlowView(props: VisRenderProps) {
   const currency = (): CurrencyCode => props.currency ?? "INR";
-  // Universe-level aggregates only — the filtered rows are never re-aggregated.
-  const groups = createMemo(() => sectorFlowFromAggregates(props.aggregates?.sector_flow));
+  // Unfiltered: universe-level aggregates. Filtered (left rail active):
+  // re-aggregate the filtered rows, mirroring the backend `_sector_flow`.
+  const groups = createMemo(() =>
+    props.hasActiveFilters
+      ? sectorFlowFromRows(props.rows ?? [])
+      : sectorFlowFromAggregates(props.aggregates?.sector_flow),
+  );
 
   const totalSigned = createMemo(() => groups().reduce((s, g) => s + g.signedTurnover, 0));
   const inflowCount = createMemo(() => groups().filter((g) => g.signedTurnover > 0).length);
@@ -340,6 +408,17 @@ export function MarketFlowView(props: VisRenderProps) {
         <Text span size="xs" fw={600} c={VIZ_TEXT} className="whitespace-nowrap shrink-0">
           Money flow
         </Text>
+        <Show when={props.hasActiveFilters && groups().length > 0}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap shrink-0"
+            data-testid="market-flow-filtered-note"
+          >
+            Filtered subset · {props.rows?.length ?? 0} stocks
+          </Text>
+        </Show>
         <Box className="flex-1 min-w-0" />
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap shrink-0 font-mono tabular-nums" data-testid="market-flow-count">
           {groups().length} sectors{stockCount() !== null ? ` · ${stockCount()} stocks` : ""}
