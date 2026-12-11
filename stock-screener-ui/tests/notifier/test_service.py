@@ -4051,3 +4051,43 @@ def test_snapshot_pattern_trigger_persisted_exact_level_seeds_without_prev_side(
     assert db_count(session) == 0
 
 
+def test_snapshot_tick_buffers_state_puts_until_write_phase(session, monkeypatch):
+    # V965: the sector-turn put (flushed pre-V965 before the velocity
+    # detector ran) must stay in memory during computation; only the
+    # closing replay may flush it.
+    model = notifier_service.NotifierDetectorState
+    seen_mid_tick = []
+    real_velocity = notifier_service.detect_sector_velocity_spike
+
+    def probing_velocity(*args, **kwargs):
+        seen_mid_tick.append(
+            session.query(model).filter_by(state_key="sector:BANKING").count()
+        )
+        return real_velocity(*args, **kwargs)
+
+    monkeypatch.setattr(notifier_service, "detect_sector_velocity_spike", probing_velocity)
+    envelope = snapshot_envelope(
+        [],
+        sector_flow=[
+            {
+                "sector": "BANKING",
+                "signed_turnover": -60 * CR,
+                "turnover": 6000 * CR,
+                "median_change": -0.3,
+            }
+        ],
+    )
+    summary = tick_snapshot_detectors(
+        session,
+        store=None,  # DbDetectorStateStore path (the prod limb)
+        now=at(9, 10, 0),
+        snapshot_fn=lambda _u, _l: envelope,
+        week52_refs={},
+        session_open=True,
+    )
+    assert summary["skipped"] is False
+    assert seen_mid_tick == [0]  # no flushed state row mid-computation
+    assert session.query(model).filter_by(state_key="sector:BANKING").count() == 1
+    assert DbDetectorStateStore(session).get("sector:BANKING", now=at(9, 10, 0)) is not None
+
+
