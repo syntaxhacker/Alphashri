@@ -14757,6 +14757,12 @@ paths:
           title: Max 52W Gap
           type: number
       - in: query
+        name: max_52w_low_gap
+        required: false
+        schema:
+          title: Max 52W Low Gap
+          type: number
+      - in: query
         name: max_rsi
         required: false
         schema:
