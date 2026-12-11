@@ -15,6 +15,8 @@ import types
 import pandas as pd
 import pytest
 
+from api.tv import TvCookiesUnavailable
+
 if importlib.util.find_spec("api.sections.fields") is None:
     # The fields lane is a separate work stream; keep this module importable
     # until it lands. Real tests below replace all three names explicitly.
@@ -278,3 +280,53 @@ def test_symbol_and_signal_survive_a_missing_ticker_column(adapter):
 
     assert result["rows"][0]["symbol"] == "RELIANCE"
     assert result["rows"][0]["signals"] == {"m1": True}
+
+
+def test_default_fetcher_executes_via_api_tv(adapter, monkeypatch):
+    # The default path must not call query.get_scanner_data() directly
+    # (anonymous/delayed); it must hand the built Query to api.tv.
+    captured = []
+    frame = _frame(
+        {"ticker": "A", "name": "Alpha", "relative_volume_10d_calc": 2.0,
+         "update_mode": "streaming"}
+    )
+
+    def fake_get_scanner_data(query):
+        captured.append(query)
+        return (1, frame)
+
+    monkeypatch.setattr(service, "get_scanner_data", fake_get_scanner_data)
+
+    # Direct default fetcher: same return shape as before (frame unpacked
+    # from the (total, frame) tuple api.tv returns).
+    direct = service._default_fetcher("india", ["relative_volume_10d_calc", "update_mode"])
+    assert direct is frame
+    assert len(captured) == 1
+    assert captured[0].query["markets"] == ["india"]
+    assert "relative_volume_10d_calc" in captured[0].query["columns"]
+    assert "update_mode" in captured[0].query["columns"]
+    assert captured[0].query["range"] == [0, service._FRAME_LIMIT]
+
+    # scan_sections with no fetcher injected uses the same default path.
+    service.clear_cache()
+    result = adapter.scan_sections("india", [_momentum()])
+    assert len(captured) == 2
+    assert captured[1].query["markets"] == ["india"]
+    assert [row["symbol"] for row in result["rows"]] == ["A"]
+    assert result["rows"][0]["signals"] == {"m1": True}
+    assert result["row_count"] == 1
+
+
+def test_default_fetcher_propagates_tv_cookies_unavailable(adapter, monkeypatch):
+    def fake_get_scanner_data(query):
+        raise TvCookiesUnavailable("TradingView cookies unavailable")
+
+    monkeypatch.setattr(service, "get_scanner_data", fake_get_scanner_data)
+
+    with pytest.raises(TvCookiesUnavailable):
+        service._default_fetcher("india", ["relative_volume_10d_calc", "update_mode"])
+
+    # Not swallowed / not converted to an empty result by scan_sections either.
+    service.clear_cache()
+    with pytest.raises(TvCookiesUnavailable):
+        adapter.scan_sections("india", [_momentum()])

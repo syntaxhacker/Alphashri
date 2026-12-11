@@ -88,16 +88,19 @@ def test_tv_scanner_data_passes_cookies(monkeypatch):
 
 def test_tv_scanner_data_without_cookies(monkeypatch):
     monkeypatch.setattr(tv_client, "get_tv_cookies", lambda **kw: None)
+    monkeypatch.setattr(tv_client, "refresh_tv_cookies", lambda **kw: None)
 
     class Query:
-        kwargs = None
+        called = False
 
         def get_scanner_data(self, **kwargs):
-            Query.kwargs = kwargs
+            Query.called = True
             return 0, "frame"
 
-    assert tv_client.get_scanner_data(Query()) == (0, "frame")
-    assert Query.kwargs == {}
+    with pytest.raises(RuntimeError):
+        tv_client.get_scanner_data(Query())
+
+    assert Query.called is False
 
 
 def test_tv_auth_status_unauthenticated():
