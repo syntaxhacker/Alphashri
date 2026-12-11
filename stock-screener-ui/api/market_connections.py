@@ -25,6 +25,12 @@ router = APIRouter(prefix="/api/market", tags=["market"])
 _ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_TTL_SEC = 300.0
 _MIN_TTL_SEC = 30.0
+_DISK_CACHE_SCHEMA = 1
+_DEFAULT_DISK_MAX_AGE_SEC = 86400.0
+# Same gitignored dir as snapshot.py's disk-stale files.
+_DEFAULT_DISK_CACHE_PATH = (
+    _ROOT / "experiments" / "data" / "market_screen" / "market_connections_cache.json"
+)
 _NO_MEMBERS_NOTES = {"INDIAVIX": "Volatility index has no constituent stocks."}
 _SNAPSHOT_UNAVAILABLE_DETAIL = {
     "code": "snapshot_unavailable",
@@ -60,6 +66,100 @@ def _cache_ttl_seconds() -> float:
     if not math.isfinite(value):
         return _DEFAULT_TTL_SEC
     return max(_MIN_TTL_SEC, value)
+
+
+def _disk_cache_path() -> Path | None:
+    raw = os.environ.get("MARKET_CONNECTIONS_DISK_CACHE")
+    if raw is None or not str(raw).strip():
+        return _DEFAULT_DISK_CACHE_PATH
+    if str(raw).strip().lower() in ("0", "off"):
+        return None
+    return Path(str(raw).strip()).expanduser()
+
+
+def _disk_max_age_sec() -> float:
+    raw = os.environ.get("MARKET_CONNECTIONS_DISK_MAX_AGE_SEC")
+    if raw is None or not str(raw).strip():
+        return _DEFAULT_DISK_MAX_AGE_SEC
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _DEFAULT_DISK_MAX_AGE_SEC
+    if not math.isfinite(value):
+        return _DEFAULT_DISK_MAX_AGE_SEC
+    return max(0.0, value)
+
+
+def _load_disk_payload() -> dict[str, Any] | None:
+    path = _disk_cache_path()
+    if path is None:
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except Exception as exc:
+        logger.warning("market connections disk cache load failed: %s", type(exc).__name__)
+        return None
+    if not isinstance(data, dict):
+        return None
+    schema = data.get("cache_schema")
+    if isinstance(schema, bool) or schema != _DISK_CACHE_SCHEMA:
+        return None
+    saved_at = data.get("saved_at")
+    saved_ts: float | None = None
+    if isinstance(saved_at, bool):
+        return None
+    if isinstance(saved_at, (int, float)) and math.isfinite(float(saved_at)):
+        saved_ts = float(saved_at)
+    elif isinstance(saved_at, str):
+        try:
+            saved_ts = datetime.fromisoformat(saved_at.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    if saved_ts is None or time.time() - saved_ts > _disk_max_age_sec():
+        return None
+    payload = data.get("payload")
+    if not isinstance(payload, dict):
+        payload = data
+    if not isinstance(payload.get("nodes"), list) or not isinstance(payload.get("edges"), list):
+        return None
+    if not isinstance(payload.get("meta"), dict):
+        payload = {**payload, "meta": {}}
+    return payload
+
+
+def _seed_from_disk_if_cold() -> None:
+    with _cache_lock:
+        if _cache.get("payload") is not None:
+            return
+    payload = _load_disk_payload()
+    if payload is None:
+        return
+    with _cache_lock:
+        if _cache.get("payload") is None:
+            _cache["payload"] = payload
+            _cache["built_at_monotonic"] = float("-inf")
+            _cache_lock.notify_all()
+
+
+def _persist_disk_cache(payload: dict[str, Any]) -> None:
+    path = _disk_cache_path()
+    if path is None:
+        return
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = {"cache_schema": _DISK_CACHE_SCHEMA, "saved_at": time.time(), "payload": payload}
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, allow_nan=False)
+        os.replace(tmp, path)
+    except Exception as exc:
+        logger.warning("market connections disk cache write failed: %s", type(exc).__name__)
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def _norm(symbol: object) -> str:
@@ -377,6 +477,7 @@ def _store_built_payload(payload: dict[str, Any]) -> None:
         _cache["built_at_monotonic"] = time.monotonic()
         _cache["building"] = False
         _cache_lock.notify_all()
+    _persist_disk_cache(payload)
 
 
 def _clear_building() -> None:
@@ -397,6 +498,7 @@ def _rebuild_background() -> None:
 
 def _get_payload(min_shared: int) -> dict[str, Any]:
     while True:
+        _seed_from_disk_if_cold()
         spawn_rebuild = False
         stale_payload: dict[str, Any] | None = None
         is_builder = False
