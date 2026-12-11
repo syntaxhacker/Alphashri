@@ -18,6 +18,7 @@ import {
   sectorPeriodExtent,
   sectorPeriodLegendStops,
   sectorPeriodRowsFromAggregates,
+  sectorPeriodRowsFromRows,
   type SectorPeriodRow,
 } from "./SectorPeriodView";
 
@@ -88,8 +89,9 @@ const row = (symbol: string, overrides: Partial<MarketRow>): MarketRow => ({
 
 /**
  * Deliberately contradictory rows: recomputing medians from these yields
- * Alpha 1D = 2 (see history), NOT the aggregates below. Every rendered
- * number must come from `aggregates.sector_period`, proving no recompute.
+ * Alpha 1D = 2 (see history), NOT the aggregates below. Every unfiltered
+ * rendered number must come from `aggregates.sector_period`; the filtered
+ * path instead recomputes exactly these 2/+3/+4 medians from the rows.
  */
 const ROWS: MarketRow[] = [
   row("A1", { sector: "Alpha", change: 1, perfW: 2, perf1m: 3 }),
@@ -125,9 +127,15 @@ const renderView = (
   aggregates: MarketSnapshotAggregates | null | undefined = AGGREGATES,
   rows: MarketRow[] = ROWS,
   onSymbolClick = vi.fn(),
+  hasActiveFilters?: boolean,
 ) => {
   renderWithProviders(() => (
-    <SectorPeriodView rows={rows} aggregates={aggregates} onSymbolClick={onSymbolClick} />
+    <SectorPeriodView
+      rows={rows}
+      aggregates={aggregates}
+      onSymbolClick={onSymbolClick}
+      hasActiveFilters={hasActiveFilters}
+    />
   ));
   return onSymbolClick;
 };
@@ -297,7 +305,7 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(onSymbolClick).not.toHaveBeenCalled();
   });
 
-  test("absent aggregates show the explicit empty state even when rows carry data (no recompute fallback)", () => {
+  test("absent aggregates show the explicit empty state even when rows carry data (unfiltered: no recompute fallback)", () => {
     renderView(null);
     const empty = screen.getByTestId("sector-period-empty");
     expect(empty).toHaveTextContent("No sector period data.");
@@ -505,5 +513,132 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(document.querySelector('img[src*="/api/logos/"]')).toBeNull();
     expect(screen.getByTestId("sector-period-row-alpha").querySelector('[data-testid="symbol-avatar"]')).toBeNull();
     expect(screen.getByTestId("sector-period-label-alpha")).toHaveTextContent("Alpha");
+  });
+});
+
+describe("SectorPeriodView — filtered recompute parity with backend _sector_period", () => {
+  // Backend field mapping (api/market_screen/snapshot.py): 1D ← `change`,
+  // 1W ← `perf_w` (TV `Perf.W` → frontend `perfW`), 1M ← `perf_1m`
+  // (TV `Perf.1M` → frontend `perf1m`). Blank/missing sectors are dropped
+  // by `_rows_by_sector` entirely (no "Unclassified" bucket here).
+  const FILTERED_ROWS: MarketRow[] = [
+    row("A1", { sector: "Alpha", change: 1, perfW: 2, perf1m: 3 }),
+    row("A2", { sector: "Alpha", change: 99, perfW: 4, perf1m: 5 }),
+    row("A3", { sector: "Alpha", change: 2, perfW: null, perf1m: null }),
+    row("A4", { sector: "Alpha", change: null, perfW: 1, perf1m: null }),
+    row("B1", { sector: "Beta", change: -1, perfW: -2, perf1m: -3 }),
+    row("D1", { sector: "Delta", change: -5, perfW: 10, perf1m: -10 }),
+    row("D2", { sector: "Delta", change: 5, perfW: -10, perf1m: 10 }),
+    row("G1", { sector: "Gamma", change: Number.NaN, perfW: null, perf1m: Number.POSITIVE_INFINITY }),
+    row("G2", { sector: "Gamma", change: null, perfW: null, perf1m: null }),
+    row("X1", { sector: "   ", change: 1000, perfW: 1000, perf1m: 1000 }),
+    row("X2", { sector: null, change: 1000, perfW: 1000, perf1m: 1000 }),
+    null as unknown as MarketRow,
+  ];
+
+  test("parity: finite-only medians (odd + even), cell n vs membership n, blank sectors dropped, 1D-desc/null-last order, extent over recomputed medians", () => {
+    const sectors = sectorPeriodRowsFromRows(FILTERED_ROWS);
+    expect(sectors).toEqual([
+      {
+        sector: "Alpha",
+        n: 4,
+        cells: [
+          { period: "1D", median: 2, n: 3 },
+          { period: "1W", median: 2, n: 3 },
+          { period: "1M", median: 4, n: 2 },
+        ],
+      },
+      {
+        sector: "Delta",
+        n: 2,
+        cells: [
+          { period: "1D", median: 0, n: 2 },
+          { period: "1W", median: 0, n: 2 },
+          { period: "1M", median: 0, n: 2 },
+        ],
+      },
+      {
+        sector: "Beta",
+        n: 1,
+        cells: [
+          { period: "1D", median: -1, n: 1 },
+          { period: "1W", median: -2, n: 1 },
+          { period: "1M", median: -3, n: 1 },
+        ],
+      },
+      {
+        sector: "Gamma",
+        n: 2,
+        cells: [
+          { period: "1D", median: null, n: 0 },
+          { period: "1W", median: null, n: 0 },
+          { period: "1M", median: null, n: 0 },
+        ],
+      },
+    ]);
+    // Extent is over medians (Delta's ±10 raw values cancel to 0 medians), floor 0.5 from below.
+    expect(sectorPeriodExtent(sectors)).toBe(4);
+    expect(sectorPeriodRowsFromRows(ROWS)).toEqual([
+      {
+        sector: "Alpha",
+        n: 3,
+        cells: [
+          { period: "1D", median: 2, n: 3 },
+          { period: "1W", median: 3, n: 2 },
+          { period: "1M", median: 4, n: 2 },
+        ],
+      },
+      {
+        sector: "Beta",
+        n: 1,
+        cells: [
+          { period: "1D", median: -1, n: 1 },
+          { period: "1W", median: -2, n: 1 },
+          { period: "1M", median: -3, n: 1 },
+        ],
+      },
+    ]);
+    expect(sectorPeriodRowsFromRows(null)).toEqual([]);
+    expect(sectorPeriodRowsFromRows(undefined)).toEqual([]);
+    expect(sectorPeriodRowsFromRows([])).toEqual([]);
+  });
+
+  test("filtered: groups come from rows even when aggregates (and their shipped extent) differ, with disclosure note", () => {
+    renderView({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } }, ROWS, vi.fn(), true);
+    expect(screen.getByTestId("sector-period-filtered-note")).toHaveTextContent("Filtered subset · 4 stocks");
+    const alpha1d = screen.getByTestId("sector-period-cell-alpha-1D");
+    expect(alpha1d).toHaveAttribute("data-median", "2.0000");
+    expect(screen.getByTestId("sector-period-value-alpha-1D")).toHaveTextContent("+2.00%");
+    expect(screen.getByTestId("sector-period-cell-beta-1D")).toHaveAttribute("data-median", "-1.0000");
+    // Membership counts come from the filtered rows (3 + 1), not the shipped aggregates (120 + 80).
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("2 sectors · 4 stocks");
+    expect(screen.getByTestId("sector-period-row-alpha")).toHaveAttribute(
+      "title",
+      "Alpha · n 3 · 1D median +2.00% (n 3) · 1W median +3.00% (n 2) · 1M median +4.00% (n 2)",
+    );
+    // Extent recomputes over the filtered medians (max |4|), ignoring the shipped whole-market extent 20.
+    expect(alpha1d).toHaveAttribute("data-fill", sectorPeriodColor(2, 4));
+    expect(screen.getByTestId("sector-period-legend-text")).toHaveTextContent("-4.00% ← loss · 0 · gain → +4.00%");
+  });
+
+  test("unfiltered (explicit false): aggregates win and no disclosure note", () => {
+    renderView(AGGREGATES, ROWS, vi.fn(), false);
+    expect(screen.queryByTestId("sector-period-filtered-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-cell-alpha-1D")).toHaveAttribute("data-median", "7.5000");
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("2 sectors · 200 stocks");
+  });
+
+  test("filtered with no rows: honest empty state, no aggregates fallback and no disclosure note", () => {
+    renderView(AGGREGATES, [], vi.fn(), true);
+    expect(screen.getByTestId("sector-period-empty")).toHaveTextContent("No sector period data.");
+    expect(screen.queryAllByTestId(/^sector-period-cell-/)).toHaveLength(0);
+    expect(screen.queryByTestId("sector-period-filtered-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sector-period-count")).toHaveTextContent("0 sectors · 0 stocks");
+    cleanup();
+
+    // Blank-sector rows are dropped by the recompute, so they cannot resurrect aggregates either.
+    renderView(AGGREGATES, [row("BLANK", { sector: "   ", change: 9, perfW: 9, perf1m: 9 })], vi.fn(), true);
+    expect(screen.getByTestId("sector-period-empty")).toBeInTheDocument();
+    expect(screen.queryAllByTestId(/^sector-period-cell-/)).toHaveLength(0);
   });
 });

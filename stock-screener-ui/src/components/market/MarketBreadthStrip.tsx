@@ -78,7 +78,11 @@ export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | unde
 }
 
 /** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */
-export function breadthTitleSentence(b: MarketBreadth, asOf: string | null | undefined): string {
+export function breadthTitleSentence(
+  b: MarketBreadth,
+  asOf: string | null | undefined,
+  filtered?: boolean,
+): string {
   const note = breadthCoverageNote(b);
   return [
     `Advances ${countText(b.advances)}`,
@@ -92,6 +96,7 @@ export function breadthTitleSentence(b: MarketBreadth, asOf: string | null | und
     `Down volume ${countText(b.downVolumeCount)}`,
     `Rows ${countText(b.loadedRows)}${b.etfsExcluded > 0 ? ` (${b.etfsExcluded} ETFs excluded)` : ""}`,
     `as of ${timeText(asOf)}`,
+    ...(filtered ? ["Whole market"] : []),
     ...(note ? [note] : []),
   ].join(" · ");
 }
@@ -140,6 +145,13 @@ export interface MarketBreadthStripProps {
   variant?: "strip" | "cluster";
   /** Cluster short form; ignored by the strip variant. */
   form?: BreadthClusterForm;
+  /**
+   * Whole-market disclosure: the breadth payload is always computed over
+   * the pre-filter snapshot, so when left-rail filters are active this
+   * renders a muted "Whole market" suffix (and title segment). Absent or
+   * false keeps rendering identical.
+   */
+  filtered?: boolean;
 }
 
 /**
@@ -233,7 +245,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
         data-testid="market-breadth"
         role="region"
         aria-label="Market breadth from snapshot aggregates"
-        title={breadthTitleSentence(breadth(), props.asOf)}
+        title={breadthTitleSentence(breadth(), props.asOf, props.filtered)}
         className="flex items-center min-w-0 whitespace-nowrap"
       >
         <Show
@@ -264,6 +276,16 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
             </Text>
           </Box>
         </Show>
+        <Show when={props.filtered && !loading()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            className="ml-2 flex-shrink-0 whitespace-nowrap leading-none"
+            data-testid="market-breadth-whole-market"
+          >
+            Whole market
+          </Text>
+        </Show>
       </Box>
     );
   }
@@ -280,6 +302,11 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
         <Show when={!empty()} fallback={
           <Box data-testid="market-breadth-empty" className="flex items-center gap-2 min-w-0">
             <Text size="xs" c="dimmed">Breadth</Text>
+            <Show when={props.filtered}>
+              <Text size="xs" c="dimmed" className="flex-shrink-0 whitespace-nowrap" data-testid="market-breadth-whole-market">
+                Whole market
+              </Text>
+            </Show>
             <Text size="xs" c="dimmed" data-testid="market-breadth-empty-text">
               No rows loaded — breadth unavailable
             </Text>
@@ -303,6 +330,11 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
             <Text size="xs" fw={700} tt="uppercase" c="dimmed" className="flex-shrink-0 leading-none">
               Breadth
             </Text>
+            <Show when={props.filtered}>
+              <Text size="xs" c="dimmed" className="flex-shrink-0 whitespace-nowrap leading-none" data-testid="market-breadth-whole-market">
+                Whole market
+              </Text>
+            </Show>
             <BreadthStat
               label="Adv"
               testId="market-breadth-advances"

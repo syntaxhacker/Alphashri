@@ -19,7 +19,12 @@ vi.mock("@/components/charts/EChartsHost", () => ({
 }));
 import type { MarketRow } from "@/types/marketScreener";
 import type { MarketSnapshotAggregates } from "./marketTreemap";
-import { formatAmount, MarketFlowView, sectorFlowFromAggregates } from "./MarketFlowView";
+import {
+  formatAmount,
+  MarketFlowView,
+  sectorFlowFromAggregates,
+  sectorFlowFromRows,
+} from "./MarketFlowView";
 
 const blank: MarketRow = {
   symbol: "",
@@ -123,9 +128,18 @@ const AGGREGATES: MarketSnapshotAggregates = {
   ],
 };
 
-const renderView = (rows: MarketRow[], aggregates: MarketSnapshotAggregates | null = AGGREGATES) => {
+const renderView = (
+  rows: MarketRow[],
+  aggregates: MarketSnapshotAggregates | null = AGGREGATES,
+  hasActiveFilters?: boolean,
+) => {
   renderWithProviders(() => (
-    <MarketFlowView rows={rows} currency="INR" aggregates={aggregates} />
+    <MarketFlowView
+      rows={rows}
+      currency="INR"
+      aggregates={aggregates}
+      hasActiveFilters={hasActiveFilters}
+    />
   ));
 };
 
@@ -153,6 +167,81 @@ describe("MarketFlowView — aggregate consumption", () => {
     expect(sectorFlowFromAggregates(null)).toHaveLength(0);
     expect(sectorFlowFromAggregates(undefined)).toHaveLength(0);
     expect(sectorFlowFromAggregates([])).toHaveLength(0);
+  });
+});
+
+describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow", () => {
+  // Hand-computed against snapshot.py `_sector_flow` / `_median_field`:
+  // valueTraded wins, volume*close is the fallback, both missing counts
+  // missing, change 0 is neither advance nor decline, non-finite change
+  // rows are skipped entirely, blank sector is Unclassified.
+  const FLOW_ROWS: MarketRow[] = [
+    row("A1", { sector: " Alpha ", change: 2, valueTraded: 1000, volume: 999, close: 999 }),
+    row("A2", { sector: "Alpha", change: -1, valueTraded: null, volume: 10, close: 50 }),
+    row("A3", { sector: "Alpha", change: 0, valueTraded: null, volume: null, close: 100 }),
+    row("A4", { sector: "Alpha", change: 4, valueTraded: null, volume: 10, close: null }),
+    row("B1", { sector: "Beta", change: -2, valueTraded: 2000, close: 100 }),
+    row("B2", { sector: "Beta", change: -6, valueTraded: 1000, close: 100 }),
+    row("C1", { sector: "   ", change: 3, valueTraded: 500, close: 100 }),
+    row("C2", { sector: null, change: -3, valueTraded: null, volume: 5, close: 20 }),
+    row("D1", { sector: "Delta", change: 1, valueTraded: 600, close: 100 }),
+    row("X1", { sector: "Alpha", change: Number.NaN, valueTraded: 99999, close: 100 }),
+    row("X2", { sector: "Beta", change: null, valueTraded: 88888, close: 100 }),
+  ];
+
+  test("groups mirror the backend formula exactly, incl. even-count median and tie ordering", () => {
+    expect(sectorFlowFromRows(FLOW_ROWS)).toEqual([
+      // Beta: 2000+1000 traded, both declines, median (-6 + -2)/2 = -4.
+      {
+        sector: "Beta",
+        members: 2,
+        turnover: 3000,
+        signedTurnover: -3000,
+        change: -4,
+        advances: 0,
+        declines: 2,
+        missingTurnover: 0,
+      },
+      // Alpha: 1000 + 10*50 traded; A3/A4 missing; median of [2,-1,0,4] = (0+2)/2 = 1.
+      {
+        sector: "Alpha",
+        members: 4,
+        turnover: 1500,
+        signedTurnover: 500,
+        change: 1,
+        advances: 2,
+        declines: 1,
+        missingTurnover: 2,
+      },
+      // Delta ties Unclassified on turnover 600 and wins the sector-asc tie-break.
+      {
+        sector: "Delta",
+        members: 1,
+        turnover: 600,
+        signedTurnover: 600,
+        change: 1,
+        advances: 1,
+        declines: 0,
+        missingTurnover: 0,
+      },
+      // Blank/null sectors fold into Unclassified: 500 + 5*20, median (-3+3)/2 = 0.
+      {
+        sector: "Unclassified",
+        members: 2,
+        turnover: 600,
+        signedTurnover: 400,
+        change: 0,
+        advances: 1,
+        declines: 1,
+        missingTurnover: 0,
+      },
+    ]);
+  });
+
+  test("absent or empty rows yield no groups", () => {
+    expect(sectorFlowFromRows(null)).toEqual([]);
+    expect(sectorFlowFromRows(undefined)).toEqual([]);
+    expect(sectorFlowFromRows([])).toEqual([]);
   });
 });
 
@@ -188,6 +277,36 @@ describe("MarketFlowView — render", () => {
   test("empty state with no rows and no aggregates", () => {
     renderView([], null);
     expect(screen.getByTestId("market-flow-empty")).toBeInTheDocument();
+  });
+
+  test("filtered: groups come from rows even when aggregates differ, with disclosure note", () => {
+    renderView(ROWS, AGGREGATES, true);
+    // Rows aggregate to Alpha +3000 / Beta −1000 / Unclassified −100 = +1900;
+    // the aggregates would give −6643 with Gamma leading turnover.
+    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(
+      formatAmount(1900, "INR", true),
+    );
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
+    expect(screen.getByTestId("market-flow-bar-2")).toHaveAttribute("data-sector", "Beta");
+    expect(document.body.textContent ?? "").not.toContain("Gamma");
+    expect(screen.getByTestId("market-flow-filtered-note")).toHaveTextContent(
+      "Filtered subset · 6 stocks",
+    );
+  });
+
+  test("unfiltered (explicit false): aggregates win and no disclosure note", () => {
+    renderView(ROWS, AGGREGATES, false);
+    expect(screen.getByTestId("market-flow-total-signed")).toHaveTextContent(
+      formatAmount(-6643, "INR", true),
+    );
+    expect(screen.queryByTestId("market-flow-filtered-note")).not.toBeInTheDocument();
+  });
+
+  test("filtered with no rows: honest empty state and no disclosure note", () => {
+    renderView([], AGGREGATES, true);
+    expect(screen.getByTestId("market-flow-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-filtered-note")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("market-flow-bars")).not.toBeInTheDocument();
   });
 
   test("keyboard/aria fallback: focusable canvas image plus sr-only bar list", () => {
