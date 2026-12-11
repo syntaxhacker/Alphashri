@@ -124,7 +124,11 @@ export function useMarketSnapshotSolid(
 
   // Re-arm after every tick so a session flip is picked up at the next boundary.
   // `universe()` is tracked so a switch re-arms against the new market at once.
+  // Tracking `nonce` re-arms on every refresh (SSE notify, manual, visibility
+  // catch-up) so the next tick lands a full cadence after the fetch just made
+  // instead of duplicating it moments later.
   createEffect(() => {
+    void nonce();
     if (!enabled()) return;
     const u = universe();
     let disposed = false;
