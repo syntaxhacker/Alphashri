@@ -1,0 +1,46 @@
+{
+  "feature": "rotation-mvp",
+  "route": "/sector (real tab) + storybook App/Sector/Rotation",
+  "head": "ce2a4f89f8b1388b71b1fd8d47f1e1b40d3ec681",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "rrg-loaded-1600.png": "71766062f7748e1c679b23b1a25360add9cf22ca97c1c08510a7c1256c81ddad",
+    "rrg-dense-centre-1600.png": "1b77c70af8c6481757f46dc9415d5cc14820b6d8af15d1318e7509f045db959e",
+    "board-default-1600.png": "834218fa5cdf4d7e0247049d1fd48c2df8606a9feab1d17d14822deeb2206a77",
+    "real-rotation-tab-1600.png": "4e8e09b388b7157f74de3e17d398e1b4bd492c5aa761788cb18574b2616ad9e4"
+  },
+  "states": [
+    {
+      "id": "rrg-loaded",
+      "files": {
+        "1600": "rrg-loaded-1600.png"
+      },
+      "covers": "Storybook App/Sector/Rotation RrgLoaded (fixture rows, night): RS percentile vs momentum percentile with per-sector fading trail polylines ending at head dots, Finance selected (cream ring) with its gold trail crossing from Leading/Improving down into Weakening, quadrant captions and dashed 50 crosshair, expanded legend and the clockwise Leading → Weakening → Lagging → Improving footer; eight sector labels shown. Recaptured after the verifier spike: arrowhead series disabled (ARROWHEAD_SERIES_ENABLED=false — midpoint triangles were occluded by head dots) and axis ticks rounded to integers."
+    },
+    {
+      "id": "rrg-dense-centre",
+      "files": {
+        "1600": "rrg-dense-centre-1600.png"
+      },
+      "covers": "Storybook App/Sector/Rotation RrgDenseCentre (fixture rows, night): sixteen short trails clustered at the centre lines plus four extreme anchors (Health Tech, Technology, Finance, Utilities) stretching the percentile domains; Electronic Technology is selected with its bold label and cream-ring head at the cluster edge, all centre heads remain visible as coloured dots. Recaptured after the verifier spike: arrowheads disabled and axis extremes now render as rounded integers (1/99, 9/91) with no float-string collisions against the quadrant captions."
+    },
+    {
+      "id": "board-default",
+      "files": {
+        "1600": "board-default-1600.png"
+      },
+      "covers": "Storybook App/Sector/Rotation BoardDefault (fixture rows, night): the six-column RotationBoard at default 1M-return-descending sort — Group with covered-stock counts, Δ (Δ rank, full name in aria-label/title), Return 1M with signed bars and sort glyph, RS % and Mom % percentile tracks with centre ticks, and State chips (filled quadrant, outline status) — with Industrial Services selected mid-list and the flat/missing returns at the foot. Recaptured after widening the grid tracks and shortening the visible headers so Δ / RS % / Mom % render un-truncated."
+    },
+    {
+      "id": "real-rotation-tab",
+      "files": {
+        "1600": "real-rotation-tab-1600.png"
+      },
+      "covers": "Real app /sector rotation section after a real QA login (night, live API data, no mocks): regime strip (NIFTY 50, VIX, breadth, mixed counts), heads-only RRG (no trails until rotation history is served — the production degraded mode) with quadrant captions, 50 crosshair and eight labels, the multi-period matrix, the redesigned RotationBoard with real ranked rows (Health Services selected; Δ / RS % / Mom % headers un-truncated at panel width) and the detail panel for the selected group."
+    }
+  ],
+  "source": "own headless Playwright pages, night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots; storybook static build served at 127.0.0.1:6006 with exact story ids resolved from its index.json (stories use fixtures by design) + real app at localhost:5173 with a real QA login through the UI form and live API data, no API mocks; servers untouched",
+  "withheld_states": []
+}

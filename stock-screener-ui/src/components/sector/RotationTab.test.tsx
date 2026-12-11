@@ -165,7 +165,8 @@ function boardRowTestIds(): (string | null)[] {
   const board = screen.getByTestId("rotation-board");
   return within(board)
     .getAllByRole("button")
-    .map((element) => element.getAttribute("data-testid"));
+    .map((element) => element.getAttribute("data-testid"))
+    .filter((testId) => testId?.startsWith("rotation-row-"));
 }
 
 describe("RotationTab", () => {
@@ -222,7 +223,7 @@ describe("RotationTab", () => {
     const toolbar = screen.getByTestId("rotation-toolbar");
     fireEvent.click(within(toolbar).getByText("3M"));
 
-    expect(screen.getByText("sorted by 3M")).toBeInTheDocument();
+    expect(screen.getByText("return · 3M — RRG always RS 1M")).toBeInTheDocument();
     expect(screen.getByTestId("rotation-board")).toHaveAttribute("data-period", "3M");
     expect(boardRowTestIds()).toEqual([
       "rotation-row-sector:technology",
@@ -230,6 +231,46 @@ describe("RotationTab", () => {
       "rotation-row-sector:energy",
     ]);
     expect(mockFetchRotationOverview).toHaveBeenCalledTimes(1);
+  });
+
+  test("board-row click updates the detail panel", async () => {
+    renderTab();
+    await screen.findByTestId("rotation-board");
+
+    fireEvent.click(screen.getByTestId("rotation-row-sector:financials"));
+    expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Financials");
+    expect(mockFetchRotationOverview).toHaveBeenCalledTimes(1);
+  });
+
+  test("min-members filter hides board rows and selection falls back to the first visible row", async () => {
+    mockFetchRotationOverview.mockResolvedValue(
+      response({
+        rows: [
+          row,
+          { ...financialsRow, members: 5, covered: 5 },
+          energyRow,
+        ],
+      }),
+    );
+    renderTab();
+    await screen.findByTestId("rotation-board");
+
+    fireEvent.click(screen.getByTestId("rotation-row-sector:financials"));
+    expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Financials");
+
+    const minSelect = screen
+      .getByTestId("rotation-min-members")
+      .querySelector("select")!;
+    fireEvent.input(minSelect, { target: { value: "10" } });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("rotation-row-sector:financials")).toBeNull(),
+    );
+    expect(boardRowTestIds()).toEqual([
+      "rotation-row-sector:energy",
+      "rotation-row-sector:technology",
+    ]);
+    expect(screen.getByTestId("rotation-detail")).toHaveTextContent("Technology");
   });
 
   test("matrix rows sort by 1M and select the matching group", async () => {

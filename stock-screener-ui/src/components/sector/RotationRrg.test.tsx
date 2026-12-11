@@ -20,8 +20,13 @@ import {
 import { contrastRatio } from "@/utils/contrast";
 import type { RotationRow } from "../../types/rotation";
 import {
+  ROTATION_RRG_DENSE_ROWS,
+  ROTATION_RRG_ROWS,
+} from "../../stories/components/sector/fixtures";
+import {
   RotationRrg,
   buildRotationRrgOption,
+  normalizeRotationTrail,
   rrgDomainOf,
   rrgLabelBox,
   rrgLabelPlacements,
@@ -162,10 +167,19 @@ type Datum = {
   id: string;
   name: string;
   value: [number, number];
+  rs_pct?: number;
+  mom_pct?: number;
+  period?: string;
+  age?: number;
+  symbolSize?: number;
+  symbolRotate?: number;
+  trailDelta?: { dRs: number; dMom: number; from: string; to: string } | null;
   members: number;
   label: {
     show: boolean;
     position: string;
+    offset?: [number, number];
+    distance?: number;
     formatter: string;
     color: string;
     fontWeight: number;
@@ -187,7 +201,7 @@ type RrgOption = {
     nameLocation: string;
     min: number;
     max: number;
-    axisLabel: { color: string };
+    axisLabel: { color: string; formatter?: (value: number) => string };
   };
   yAxis: {
     name: string;
@@ -195,10 +209,24 @@ type RrgOption = {
     nameRotate: number;
     min: number;
     max: number;
-    axisLabel: { color: string };
+    axisLabel: { color: string; formatter?: (value: number) => string };
   };
+  animation?: boolean;
+  dataZoom?: unknown;
   graphic: Caption[];
   series: Array<{
+    id?: string;
+    name?: string;
+    type?: string;
+    z?: number;
+    silent?: boolean;
+    symbol?: string;
+    connectNulls?: boolean;
+    tooltip?: { show: boolean };
+    lineStyle?: { color?: string; width?: number; opacity?: number };
+    symbolRotate?:
+      | number
+      | ((value: unknown, params?: { data?: { symbolRotate?: number } }) => number);
     data: Datum[];
     clip: boolean;
     symbolSize: (
@@ -216,6 +244,9 @@ type RrgOption = {
 
 const optionOf = (rows: RotationRow[], selectedId: string | null = null, compact = false) =>
   buildRotationRrgOption(rows, selectedId, compact) as unknown as RrgOption;
+
+/** Heads are the last series (z5) after lines (z2) and dots (z3); arrows (z4) are spike-disabled. */
+const headOf = (option: RrgOption) => option.series[option.series.length - 1];
 
 afterEach(() => cleanup());
 
@@ -235,7 +266,7 @@ describe("RotationRrg quadrant labels and benchmark", () => {
       bottom: option.grid.bottom + 2,
     });
 
-    const series = option.series[0];
+    const series = headOf(option);
     expect(series.markLine.data).toEqual([{ xAxis: 50 }, { yAxis: 50 }]);
     // ECharts markArea wants opposite-corner pairs; the single-object
     // {coord: [from, to]} form throws when the series renders. The graphic
@@ -331,22 +362,22 @@ describe("RotationRrg legends and compact summary", () => {
       renderRrg(REAL_SHAPED_ROWS, "technology");
 
       const option = captured.option as unknown as RrgOption;
-      const labels = option.series[0].data.filter((datum) => datum.label.show);
+      const labels = headOf(option).data.filter((datum) => datum.label.show);
       expect(labels.length).toBeGreaterThan(1);
       expect(labels.length).toBeLessThanOrEqual(5);
       expect(labels.map((datum) => datum.id)).toContain("technology");
 
-      const selected = option.series[0].data.find((datum) => datum.id === "technology")!;
+      const selected = headOf(option).data.find((datum) => datum.id === "technology")!;
       expect(selected.label).toMatchObject({
         show: true,
         color: TEXT,
         fontWeight: 700,
         backgroundColor: SURFACE_ALT,
       });
-      expect(option.series[0].labelLayout.hideOverlap).toBe(true);
+      expect(headOf(option).labelLayout.hideOverlap).toBe(true);
       // No shiftY: runtime shifting moved labels into fresh collisions
       // ("Utilities"/"Communications" ghost at 1600); placement is authoritative.
-      expect(option.series[0].labelLayout.moveOverlap).toBeUndefined();
+      expect(headOf(option).labelLayout.moveOverlap).toBeUndefined();
 
       const summary = screen.getByTestId("rotation-rrg-compact-summary");
       expect(summary).toHaveTextContent("Technology");
@@ -367,7 +398,7 @@ describe("RotationRrg legends and compact summary", () => {
 
   test("labels at most ten groups on the desktop plot", () => {
     const option = optionOf(REAL_SHAPED_ROWS, "technology", false);
-    const labels = option.series[0].data.filter((datum) => datum.label.show);
+    const labels = headOf(option).data.filter((datum) => datum.label.show);
     expect(labels.length).toBeGreaterThan(5);
     expect(labels.length).toBeLessThanOrEqual(10);
   });
@@ -426,7 +457,7 @@ describe("RotationRrg domains and edge clamping", () => {
     expect(option.xAxis.max).toBe(100);
     expect(option.yAxis.min).toBe(0);
     expect(option.yAxis.max).toBe(100);
-    expect(option.series[0].clip).toBe(false);
+    expect(headOf(option).clip).toBe(false);
   });
 
   test("keeps edge dots fully inside the chart with edge-aware label positions", () => {
@@ -434,7 +465,7 @@ describe("RotationRrg domains and edge clamping", () => {
       row({ id: "edge", name: "Edge", rs_pct: 100, mom_pct: 100, members: 100 }),
       row({ id: "low", name: "Low", rs_pct: 0, mom_pct: 0, members: 1 }),
     ]);
-    const radius = option.series[0].symbolSize(null, { data: { members: 100 } }) / 2;
+    const radius = headOf(option).symbolSize(null, { data: { members: 100 } }) / 2;
     expect(radius).toBe(9);
     // The gutter must be wider than the largest dot plus its selected ring.
     expect(option.grid.right).toBeGreaterThanOrEqual(radius + 4);
@@ -442,7 +473,7 @@ describe("RotationRrg domains and edge clamping", () => {
     expect(option.grid.top).toBeGreaterThanOrEqual(radius + 4);
     expect(option.grid.bottom).toBeGreaterThanOrEqual(radius + 4);
 
-    const data = Object.fromEntries(option.series[0].data.map((datum) => [datum.id, datum]));
+    const data = Object.fromEntries(headOf(option).data.map((datum) => [datum.id, datum]));
     expect(data.edge.label.position).toBe("left");
     expect(data.low.label.position).toBe("right");
   });
@@ -453,7 +484,7 @@ describe("RotationRrg domains and edge clamping", () => {
       row({ id: "extra-1", name: "Finance", rs_pct: 50, mom_pct: 50 }),
       row({ id: "extra-2", name: "Energy", rs_pct: 50, mom_pct: 50 }),
     ], "selected");
-    const series = option.series[0];
+    const series = headOf(option);
     expect(series.labelLayout).toEqual({ hideOverlap: true });
     // All three share a dot; the selected label stays and ECharts hides the
     // overlapping extras at paint time.
@@ -482,7 +513,7 @@ describe("RotationRrg tooltip and selection", () => {
         status: "booming",
       }),
     ]);
-    const html = option.tooltip.formatter({ data: option.series[0].data[0] });
+    const html = option.tooltip.formatter({ data: headOf(option).data[0] });
 
     expect(html).toContain("Technology");
     expect(html).toContain("Technology · 42 members");
@@ -499,7 +530,7 @@ describe("RotationRrg tooltip and selection", () => {
       row({ id: "tech", name: "Technology" }),
       row({ id: "energy", name: "Energy" }),
     ], "tech");
-    const data = Object.fromEntries(option.series[0].data.map((datum) => [datum.id, datum]));
+    const data = Object.fromEntries(headOf(option).data.map((datum) => [datum.id, datum]));
     expect(data.tech.itemStyle).toMatchObject({ borderColor: "#F0F6FC", borderWidth: 2 });
     expect(data.energy.itemStyle).toMatchObject({ borderColor: "transparent", borderWidth: 0 });
   });
@@ -508,7 +539,7 @@ describe("RotationRrg tooltip and selection", () => {
     const onSelect = vi.fn();
     renderRrg([row({ id: "sector:technology", name: "Technology" })], "sector:technology", onSelect);
     const option = captured.option as unknown as RrgOption;
-    captured.onEvents?.click({ data: option.series[0].data[0] });
+    captured.onEvents?.click({ data: headOf(option).data[0] });
     expect(onSelect).toHaveBeenCalledWith("sector:technology");
     expect(onSelect).not.toHaveBeenCalledWith("Technology");
   });
@@ -543,7 +574,7 @@ describe("RotationRrg edge cases", () => {
 
     expect(() => renderRrg([broken])).not.toThrow();
     const option = captured.option as unknown as RrgOption;
-    expect(option.series[0].data[0].itemStyle.color).toBe(TEXT_MUTED);
+    expect(headOf(option).data[0].itemStyle.color).toBe(TEXT_MUTED);
   });
 
   test("renders an empty state and no chart when there are no rows", () => {
@@ -880,10 +911,10 @@ describe("RotationRrg label placement de-collision", () => {
 
   test("placements never move the points: series values stay the input rs/mom", () => {
     const option = optionOf(TOP_RIGHT_CLUSTER, "technology-services", true);
-    expect(option.series[0].data.map((datum) => datum.value)).toEqual(
+    expect(headOf(option).data.map((datum) => datum.value)).toEqual(
       TOP_RIGHT_CLUSTER.map((r) => [r.rs_pct, r.mom_pct]),
     );
-    const shown = option.series[0].data.filter((datum) => datum.label.show);
+    const shown = headOf(option).data.filter((datum) => datum.label.show);
     expect(shown.map((datum) => datum.id)).toContain("technology-services");
     expect(shown.length).toBeLessThanOrEqual(5);
   });
@@ -966,7 +997,510 @@ describe("RotationRrg label placement de-collision", () => {
 
     // Runtime must not shift labels back together after placement.
     const option = optionOf(rows, "health-technology", false);
-    expect(option.series[0].labelLayout.moveOverlap).toBeUndefined();
-    expect(option.series[0].labelLayout.hideOverlap).toBe(true);
+    expect(headOf(option).labelLayout.moveOverlap).toBeUndefined();
+    expect(headOf(option).labelLayout.hideOverlap).toBe(true);
+  });
+});
+
+describe("RotationRrg trail normalization", () => {
+  const tp = (period: string, rs: number, momentum: number) => ({ period, rs, momentum });
+
+  test("sorts ascending, dedupes keeping last, drops invalid points and pins the head", () => {
+    const messy = row({
+      id: "sector:x",
+      rs_pct: 66,
+      mom_pct: 57,
+      quadrant: "leading",
+      trail: [
+        tp("2026-11-13", 70, 60),
+        tp("2026-09-04", 40, 40),
+        tp("2026-11-20", 10, 10),
+        tp("2026-10-02", Number.NaN, 50),
+        tp("2026-10-09", 120, 50),
+        tp("2026-10-16", 50, -1),
+        tp("2026-11-13", 71, 61),
+        tp("2026-09-11", Number.POSITIVE_INFINITY, 50),
+      ],
+    });
+    const out = normalizeRotationTrail(messy);
+    expect(out.map((point) => point.period)).toEqual([
+      "2026-09-04",
+      "2026-11-13",
+      "2026-11-20",
+    ]);
+    expect(out[1]).toEqual({ period: "2026-11-13", rs: 71, momentum: 61 });
+    // Last point keeps its period but takes the exact head coordinates.
+    expect(out[2]).toEqual({ period: "2026-11-20", rs: 66, momentum: 57 });
+  });
+
+  test("slices to the last 12 points after sorting", () => {
+    const periods = [
+      "2026-08-14", "2026-08-21", "2026-08-28", "2026-09-04", "2026-09-11",
+      "2026-09-18", "2026-09-25", "2026-10-02", "2026-10-09", "2026-10-16",
+      "2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20",
+    ];
+    const reversed = periods
+      .map((period, i) => tp(period, 10 + i * 4, 12 + i * 4))
+      .reverse();
+    const out = normalizeRotationTrail(
+      row({ id: "sector:x", rs_pct: 80, mom_pct: 70, quadrant: "leading", trail: reversed }),
+    );
+    expect(out).toHaveLength(12);
+    expect(out[0].period).toBe(periods[3]);
+    expect(out[11]).toEqual({ period: periods[14], rs: 80, momentum: 70 });
+  });
+
+  test("absent, empty or single-valid trails normalize to heads-only (<2 points)", () => {
+    expect(normalizeRotationTrail(row({ id: "a" }))).toEqual([]);
+    expect(normalizeRotationTrail(row({ id: "a", trail: [] }))).toEqual([]);
+    const single = normalizeRotationTrail(
+      row({
+        id: "a",
+        rs_pct: 55,
+        mom_pct: 55,
+        quadrant: "leading",
+        trail: [tp("2026-11-20", 1, 1), tp("2026-11-13", Number.NaN, 40)],
+      }),
+    );
+    expect(single).toHaveLength(1);
+    expect(single[0]).toEqual({ period: "2026-11-20", rs: 55, momentum: 55 });
+  });
+});
+
+describe("RotationRrg trail domains and series structure", () => {
+  const tp = (period: string, rs: number, momentum: number) => ({ period, rs, momentum });
+  const W5 = ["2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20"];
+  const alphaOf = (color: string | undefined): number => {
+    const match = /rgba\([^)]*,\s*([0-9.]+)\)$/.exec(color ?? "");
+    return match ? Number(match[1]) : Number.NaN;
+  };
+  const trailRow = () =>
+    row({
+      id: "sector:a",
+      name: "Alpha",
+      rs_pct: 62,
+      mom_pct: 44,
+      quadrant: "weakening",
+      trail: [
+        tp(W5[0], 38, 56),
+        tp(W5[1], 42, 60),
+        tp(W5[2], 52, 66),
+        tp(W5[3], 63, 47),
+        tp(W5[4], 0, 0),
+      ],
+    });
+  const plainRow = () =>
+    row({ id: "sector:b", name: "Beta", rs_pct: 30, mom_pct: 30, quadrant: "lagging" });
+
+  test("a trail outlier extends the domain beyond the heads-only domain", () => {
+    const headed = [
+      row({ id: "a", rs_pct: 55, mom_pct: 55, quadrant: "leading" }),
+      row({ id: "b", rs_pct: 45, mom_pct: 45, quadrant: "lagging" }),
+    ];
+    const trailed = [
+      row({
+        id: "a",
+        rs_pct: 55,
+        mom_pct: 55,
+        quadrant: "leading",
+        trail: [tp("2026-11-13", 5, 55), tp("2026-11-20", 55, 55)],
+      }),
+      headed[1],
+    ];
+    expect(optionOf(trailed).xAxis.min).toBeLessThan(optionOf(headed).xAxis.min);
+    // Domain contracts themselves are unchanged (covered above); axes are honest.
+    const option = optionOf(trailed);
+    expect(option.xAxis.name).toBe("RS percentile");
+    expect(option.yAxis.name).toBe("Momentum percentile");
+  });
+
+  test("axis tick labels round float domain ticks to integers while tick values stay float", () => {
+    // Dense-like spread: domains land on raw floats (e.g. min ~1.92, max ~94.08),
+    // which ECharts rendered verbatim ("90.96999999999999") before the formatter.
+    const option = optionOf([
+      row({ id: "lo", rs_pct: 12, mom_pct: 14, quadrant: "lagging" }),
+      row({ id: "hi", rs_pct: 84, mom_pct: 82, quadrant: "leading" }),
+    ]);
+    expect(Number.isInteger(option.xAxis.min)).toBe(false);
+    expect(Number.isInteger(option.xAxis.max)).toBe(false);
+    expect(Number.isInteger(option.yAxis.min)).toBe(false);
+    expect(Number.isInteger(option.yAxis.max)).toBe(false);
+    for (const axis of [option.xAxis, option.yAxis]) {
+      expect(axis.axisLabel.formatter).toBeDefined();
+      expect(axis.axisLabel.formatter!(90.97)).toBe("91");
+      expect(axis.axisLabel.formatter!(1.36)).toBe("1");
+      expect(axis.axisLabel.formatter!(axis.min)).toBe(String(Math.round(axis.min)));
+      expect(axis.axisLabel.formatter!(axis.max)).toBe(String(Math.round(axis.max)));
+      expect(axis.axisLabel.color).toBe(TEXT_MUTED);
+    }
+  });
+
+  test("builder emits bucketed lines, dots, then heads last — animation off, no zoom", () => {
+    const option = optionOf([trailRow(), plainRow()]);
+    expect(option.animation).toBe(false);
+    expect(option.dataZoom).toBeUndefined();
+
+    const head = headOf(option);
+    expect(head.z).toBe(5);
+    expect(head.markArea.data).toHaveLength(4);
+    for (const pair of head.markArea.data) expect(pair).toHaveLength(2);
+    expect(head.markLine.data).toEqual([{ xAxis: 50 }, { yAxis: 50 }]);
+    expect(option.series.length).toBeLessThanOrEqual(2 * 4 + 3);
+
+    const lines = option.series.filter((series) => series.type === "line");
+    expect(lines.map((series) => series.id)).toEqual([
+      "sector:a:trail:age4-6",
+      "sector:a:trail:age2-3",
+      "sector:a:trail:age1",
+    ]);
+    for (const line of lines) {
+      expect(line.z).toBeLessThan(head.z);
+      expect(line.symbol).toBe("none");
+      expect(line.connectNulls).toBe(false);
+      expect(line.tooltip).toEqual({ show: false });
+      expect(line.data[0].id).toBe("sector:a");
+    }
+    // Buckets share boundary vertices: age2-3 spans points 2→3→4 continuously.
+    const age23 = lines.find((series) => series.id === "sector:a:trail:age2-3")!;
+    expect(age23.data.map((datum) => datum.value)).toEqual([
+      [42, 60],
+      [52, 66],
+      [63, 47],
+    ]);
+    // Opacities strictly increase towards the head (series order is oldest bucket first).
+    const opacities = lines.map((series) => alphaOf(series.lineStyle?.color));
+    expect(opacities).toEqual([0.35, 0.55, 0.85]);
+    expect(opacities[0]).toBeLessThan(opacities[1]);
+    expect(opacities[1]).toBeLessThan(opacities[2]);
+
+    const dots = option.series.find((series) => series.z === 3)!;
+    expect(dots.type).toBe("scatter");
+    expect(dots.data.map((datum) => datum.period)).toEqual(W5.slice(0, 4));
+    expect(dots.data.map((datum) => datum.age)).toEqual([4, 3, 2, 1]);
+    // Head point excluded from trail dots.
+    expect(dots.data.map((datum) => datum.value)).not.toContainEqual([62, 44]);
+    const recent = dots.data.find((datum) => datum.age === 1)!;
+    const oldest = dots.data.find((datum) => datum.age === 4)!;
+    expect(recent).toMatchObject({ id: "sector:a", name: "Alpha", period: W5[3], value: [63, 47] });
+    expect(recent.symbolSize).toBe(6);
+    expect(oldest.symbolSize).toBeLessThan(recent.symbolSize!);
+    expect(alphaOf(recent.itemStyle.color)).toBeGreaterThan(alphaOf(oldest.itemStyle.color));
+    expect(
+      (dots.symbolSize as unknown as (value: unknown, params?: { data?: Datum }) => number)(
+        null,
+        { data: recent },
+      ),
+    ).toBe(6);
+  });
+
+  test("selected rows raise bucket opacities to at least 0.5 and widen lines by 0.5", () => {
+    const periods12 = [
+      "2026-09-04", "2026-09-11", "2026-09-18", "2026-09-25", "2026-10-02", "2026-10-09",
+      "2026-10-16", "2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13", "2026-11-20",
+    ];
+    const longTrail = row({
+      id: "sector:a",
+      name: "Alpha",
+      rs_pct: 62,
+      mom_pct: 44,
+      quadrant: "weakening",
+      trail: periods12.map((period, i) => tp(period, 30 + i * 3, 60 - i * 2)),
+    });
+    const styleOf = (option: RrgOption, bucket: string) =>
+      option.series.find((series) => series.id === `sector:a:trail:${bucket}`)!.lineStyle;
+    const plain = optionOf([longTrail]);
+    const strong = optionOf([longTrail], "sector:a");
+    expect([alphaOf(styleOf(plain, "age7plus")?.color), alphaOf(styleOf(plain, "age1")?.color)]).toEqual([
+      0.18, 0.85,
+    ]);
+    expect(alphaOf(styleOf(strong, "age7plus")?.color)).toBe(0.5);
+    expect(alphaOf(styleOf(strong, "age4-6")?.color)).toBe(0.5);
+    expect(alphaOf(styleOf(strong, "age1")?.color)).toBe(0.85);
+    expect(styleOf(strong, "age7plus")?.width).toBe(1.5);
+    expect(styleOf(strong, "age1")?.width).toBe(2.5);
+  });
+
+  // Arrowhead spike DISABLED for MVP (ARROWHEAD_SERIES_ENABLED=false): the
+  // verifier's crops showed midpoint triangles occluded by z5 heads. The
+  // rotation/midpoint maths was verified correct pre-disable; coverage now
+  // asserts the shipped absence even for rows that would have qualified.
+  test("arrowhead series is absent from builder output even for large last-step deltas", () => {
+    const upRight = row({
+      id: "sector:up",
+      name: "Up Right",
+      rs_pct: 64,
+      mom_pct: 62,
+      quadrant: "leading",
+      trail: [tp(W5[0], 50, 50), tp(W5[1], 58, 55), tp(W5[2], 0, 0)],
+    });
+    const downLeft = row({
+      id: "sector:down",
+      name: "Down Left",
+      rs_pct: 44,
+      mom_pct: 34,
+      quadrant: "lagging",
+      trail: [tp(W5[0], 52, 46), tp(W5[1], 50, 40), tp(W5[2], 0, 0)],
+    });
+    const option = optionOf([upRight, downLeft]);
+    expect(option.series.some((series) => series.z === 4)).toBe(false);
+    expect(option.series.some((series) => series.name === "Trail direction")).toBe(false);
+    expect(option.series.map((series) => series.z)).not.toContain(4);
+    // Remaining z ladder intact: lines (2) → dots (3) → heads (5, last).
+    expect(headOf(option).z).toBe(5);
+    expect(option.series.find((series) => series.z === 3)).toBeDefined();
+  });
+
+  test("rows with <2 valid points get no tail or dot series data (and no arrowhead series exists)", () => {
+    const single = row({
+      id: "sector:single",
+      name: "Single",
+      rs_pct: 55,
+      mom_pct: 55,
+      quadrant: "leading",
+      trail: [tp("2026-11-20", 20, 20)],
+    });
+    const option = optionOf([single, plainRow()]);
+    expect(option.series.filter((series) => series.type === "line")).toEqual([]);
+    expect(option.series.find((series) => series.z === 3)?.data).toEqual([]);
+    expect(option.series.find((series) => series.z === 4)).toBeUndefined();
+    expect(headOf(option).data).toHaveLength(2);
+  });
+
+  test("heads-only rows mount the chart with no line series", () => {
+    renderRrg([row({ id: "sector:a", name: "Alpha", trail: [] })], "sector:a");
+    expect(screen.getByTestId("rotation-rrg-chart")).toBeInTheDocument();
+    const option = captured.option as unknown as RrgOption;
+    expect(option.series.filter((series) => series.type === "line")).toEqual([]);
+    expect(headOf(option).data).toHaveLength(1);
+  });
+
+  test("trail line clicks select by row id", () => {
+    const onSelect = vi.fn();
+    renderRrg([trailRow(), plainRow()], "sector:b", onSelect);
+    const option = captured.option as unknown as RrgOption;
+    const line = option.series.find((series) => series.type === "line")!;
+    captured.onEvents?.click({ data: line.data[0] });
+    expect(onSelect).toHaveBeenCalledWith("sector:a");
+  });
+
+  test("a row's previous trail point blocks its own label's first-choice box", () => {
+    const withTrail = [
+      row({
+        id: "a",
+        name: "Alpha",
+        rs_pct: 50,
+        mom_pct: 50,
+        quadrant: "lagging",
+        trail: [tp("2026-11-13", 50, 58), tp("2026-11-20", 50, 50)],
+      }),
+      row({ id: "b", name: "Beta", rs_pct: 15, mom_pct: 15, quadrant: "lagging" }),
+      row({ id: "c", name: "Gamma", rs_pct: 85, mom_pct: 85, quadrant: "leading" }),
+    ];
+    const flatDomain = (axis: "rs_pct" | "mom_pct") =>
+      rrgDomainOf(
+        withTrail.flatMap((r) => [
+          r[axis],
+          ...(r.trail ?? []).map((point) => (axis === "rs_pct" ? point.rs : point.momentum)),
+        ]),
+      );
+    const xDomain = flatDomain("rs_pct");
+    const yDomain = flatDomain("mom_pct");
+    const placement = rrgLabelPlacements(withTrail, "a", false, xDomain, yDomain).get("a")!;
+    // Control: without the trail the first-choice top box at [0,0] is free.
+    const bare = withTrail.map((r) => ({ ...r, trail: undefined }));
+    const bareX = rrgDomainOf(bare.map((r) => r.rs_pct));
+    const bareY = rrgDomainOf(bare.map((r) => r.mom_pct));
+    expect(rrgLabelPlacements(bare, "a", false, bareX, bareY).get("a")).toMatchObject({
+      show: true,
+      position: "top",
+      offset: [0, 0],
+    });
+    // With the prev point directly above the head, the label is pushed down
+    // the ladder so its box clears that obstacle.
+    expect(placement).toMatchObject({ show: true, position: "top", offset: [0, 14] });
+    const box = rrgLabelBox(withTrail[0], placement, xDomain, yDomain, false);
+    const prevNx = (50 - xDomain.lo) / (xDomain.hi - xDomain.lo);
+    const prevNy = (58 - yDomain.lo) / (yDomain.hi - yDomain.lo);
+    const prevBox = { x0: prevNx - 0.016, y0: prevNy - 0.021, x1: prevNx + 0.016, y1: prevNy + 0.021 };
+    const overlapsPrev = box.x0 < prevBox.x1 && box.x1 > prevBox.x0 && box.y0 < prevBox.y1 && box.y1 > prevBox.y0;
+    expect(overlapsPrev).toBe(false);
+    // The builder (flattened domains) reaches the same placement.
+    const datum = headOf(optionOf(withTrail, "a", false)).data.find((d) => d.id === "a")!;
+    expect(datum.label.offset).toEqual([0, 14]);
+  });
+});
+
+describe("RotationRrg trail tooltips", () => {
+  const tp = (period: string, rs: number, momentum: number) => ({ period, rs, momentum });
+
+  test("head tooltip shows quadrant, 1dp percentiles and the trail delta before returns", () => {
+    const finance = row({
+      id: "sector:finance",
+      name: "Finance",
+      category: "Finance",
+      members: 42,
+      rs_pct: 62,
+      mom_pct: 44,
+      quadrant: "weakening",
+      trail: [
+        tp("2026-09-04", 38, 56),
+        tp("2026-10-16", 52, 66),
+        tp("2026-11-20", 0, 0),
+      ],
+    });
+    const option = optionOf([finance]);
+    const html = option.tooltip.formatter({ data: headOf(option).data[0] });
+    expect(html).toContain("WEAKENING");
+    expect(html).toContain("RS pct");
+    expect(html).toContain("62.0");
+    expect(html).toContain("Momentum pct");
+    expect(html).toContain("44.0");
+    expect(html).toContain("RS +24.0 · Mom -12.0 over 2026-09-04→2026-11-20");
+    expect(html.indexOf("WEAKENING")).toBeLessThan(html.indexOf("RS +24.0"));
+    expect(html.indexOf("RS +24.0")).toBeLessThan(html.indexOf(">1D<"));
+    expect(html).toContain("Finance · 42 members");
+  });
+
+  test("trail delta is omitted entirely with fewer than 2 normalized points", () => {
+    const single = row({
+      id: "sector:single",
+      name: "Single",
+      rs_pct: 55,
+      mom_pct: 55,
+      quadrant: "leading",
+      trail: [tp("2026-11-20", 10, 10)],
+    });
+    const none = row({ id: "sector:none", name: "None", rs_pct: 40, mom_pct: 40, quadrant: "lagging" });
+    const option = optionOf([single, none]);
+    for (const datum of headOf(option).data) {
+      const html = option.tooltip.formatter({ data: datum });
+      expect(html).not.toContain("over 2026");
+      expect(html).not.toMatch(/RS \+.*over/);
+    }
+  });
+
+  test("trail dot tooltip shows period, values and head-relative age", () => {
+    const trailed = row({
+      id: "sector:a",
+      name: "Alpha",
+      rs_pct: 62,
+      mom_pct: 44,
+      quadrant: "weakening",
+      trail: [
+        tp("2026-10-23", 38, 56),
+        tp("2026-10-30", 42, 60),
+        tp("2026-11-06", 52, 66),
+        tp("2026-11-20", 0, 0),
+      ],
+    });
+    const option = optionOf([trailed]);
+    const dots = option.series.find((series) => series.z === 3)!;
+    const age2 = dots.data.find((datum) => datum.age === 2)!;
+    const html = option.tooltip.formatter({ data: age2 });
+    expect(html).toContain("Sector trail · 2026-10-30");
+    expect(html).toContain("RS 42.0 · Momentum 60.0");
+    expect(html).toContain("head-2");
+  });
+
+  test("head and trail tooltips escape markup in names, categories and periods", () => {
+    const evil = row({
+      id: "sector:evil",
+      name: "<script>alert(1)</script>",
+      category: "<b>Cat</b>",
+      rs_pct: 50,
+      mom_pct: 50,
+      quadrant: "lagging",
+      trail: [
+        tp("2026-01-01<script>alert(1)</script>", 40, 40),
+        tp("2026-11-20", 50, 50),
+      ],
+    });
+    const option = optionOf([evil]);
+    const headHtml = option.tooltip.formatter({ data: headOf(option).data[0] });
+    expect(headHtml).not.toContain("<script>");
+    expect(headHtml).toContain("&lt;script&gt;");
+    expect(headHtml).not.toContain("<b>Cat</b>");
+    const dots = option.series.find((series) => series.z === 3)!;
+    const dotHtml = option.tooltip.formatter({ data: dots.data[0] });
+    expect(dotHtml).not.toContain("<script>");
+    expect(dotHtml).toContain("&lt;script&gt;");
+  });
+});
+
+describe("RotationRrg story fixtures", () => {
+  const ruleQuadrant = (rs: number, mom: number) =>
+    rs > 50 && mom > 50 ? "leading" : rs > 50 ? "weakening" : mom > 50 ? "improving" : "lagging";
+
+  test("every RRG fixture row is quadrant-correct with a head-pinned ascending trail", () => {
+    expect(ROTATION_RRG_ROWS).toHaveLength(20);
+    for (const fixtureRow of ROTATION_RRG_ROWS) {
+      expect(fixtureRow.id).toMatch(/^sector:/);
+      expect(fixtureRow.members).toBeGreaterThanOrEqual(8);
+      expect(fixtureRow.members).toBeLessThanOrEqual(60);
+      expect(fixtureRow.quadrant).toBe(ruleQuadrant(fixtureRow.rs_pct, fixtureRow.mom_pct));
+      expect(fixtureRow.trail).toHaveLength(12);
+      const trail = fixtureRow.trail!;
+      for (let i = 1; i < trail.length; i += 1) {
+        expect(trail[i].period > trail[i - 1].period).toBe(true);
+      }
+      expect(trail[trail.length - 1].rs).toBe(fixtureRow.rs_pct);
+      expect(trail[trail.length - 1].momentum).toBe(fixtureRow.mom_pct);
+      expect(trail[11].period).toBe("2026-11-20");
+      expect(trail[0].period).toBe("2026-09-04");
+    }
+  });
+
+  test("dense fixtures hold 16 centre heads (rs 43-58, mom 42-59) plus 4 anchors, all correct", () => {
+    expect(ROTATION_RRG_DENSE_ROWS).toHaveLength(20);
+    const centre = ROTATION_RRG_DENSE_ROWS.filter(
+      (r) => r.rs_pct >= 43 && r.rs_pct <= 58 && r.mom_pct >= 42 && r.mom_pct <= 59,
+    );
+    expect(centre).toHaveLength(16);
+    expect(ROTATION_RRG_DENSE_ROWS.length - centre.length).toBe(4);
+    for (const fixtureRow of ROTATION_RRG_DENSE_ROWS) {
+      expect(fixtureRow.quadrant).toBe(ruleQuadrant(fixtureRow.rs_pct, fixtureRow.mom_pct));
+      expect(fixtureRow.trail!.length).toBeGreaterThanOrEqual(5);
+      expect(fixtureRow.trail!.length).toBeLessThanOrEqual(6);
+      const trail = fixtureRow.trail!;
+      expect(trail[trail.length - 1].rs).toBe(fixtureRow.rs_pct);
+      expect(trail[trail.length - 1].momentum).toBe(fixtureRow.mom_pct);
+      expect(trail[trail.length - 1].period).toBe("2026-11-20");
+    }
+  });
+
+  test("hand-authored rotation paths traverse the required quadrant sequences", () => {
+    const sequenceOf = (id: string) =>
+      ROTATION_RRG_ROWS.find((r) => r.id === id)!.trail!.map((point) =>
+        ruleQuadrant(point.rs, point.momentum),
+      );
+    const finance = sequenceOf("sector:finance");
+    expect(finance[0]).toBe("improving");
+    const leadAt = finance.indexOf("leading");
+    expect(leadAt).toBeGreaterThan(0);
+    expect(finance.lastIndexOf("weakening")).toBeGreaterThan(leadAt);
+    expect(finance[finance.length - 1]).toBe("weakening");
+
+    const energy = sequenceOf("sector:energy-minerals");
+    expect(energy.indexOf("leading")).toBeLessThan(energy.indexOf("weakening"));
+    expect(energy.indexOf("weakening")).toBeLessThan(energy.indexOf("lagging"));
+
+    const health = sequenceOf("sector:health-services");
+    expect(health[0]).toBe("lagging");
+    expect(health[health.length - 1]).toBe("improving");
+
+    const communications = sequenceOf("sector:communications");
+    expect(communications.indexOf("leading")).toBeLessThan(communications.indexOf("improving"));
+    expect(communications.indexOf("improving")).toBeLessThan(communications.indexOf("lagging"));
+    expect(communications.indexOf("lagging")).toBeLessThan(communications.indexOf("weakening"));
+
+    const utilities = ROTATION_RRG_ROWS.find((r) => r.id === "sector:utilities")!;
+    expect(utilities.rs_pct).toBe(50);
+    expect(utilities.mom_pct).toBe(51);
+    for (const point of utilities.trail!) {
+      expect(point.rs).toBeGreaterThanOrEqual(48);
+      expect(point.rs).toBeLessThanOrEqual(52);
+      expect(point.momentum).toBeGreaterThanOrEqual(48);
+      expect(point.momentum).toBeLessThanOrEqual(52);
+    }
   });
 });
