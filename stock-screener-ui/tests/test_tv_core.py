@@ -46,7 +46,7 @@ class _Session:
 def _use_session(monkeypatch, responses):
     session = _Session(responses)
     monkeypatch.setattr(client, "_get_session", lambda: session)
-    monkeypatch.setattr(client, "get_tv_cookies", lambda: None)
+    monkeypatch.setattr(client, "get_tv_cookies", lambda: {"sessionid": "test-session"})
     return session
 
 
@@ -100,19 +100,48 @@ def test_scan_raw_passes_cookies(monkeypatch):
     assert seen["kwargs"]["json"] == {"markets": ["india"]}
 
 
-def test_scan_raw_without_cookies(monkeypatch):
-    seen = {}
+def test_tv_cookies_unavailable_is_runtime_error():
+    assert issubclass(tv.TvCookiesUnavailable, RuntimeError)
+
+
+def test_scan_raw_without_cookies_raises_and_never_posts(monkeypatch):
+    calls = []
 
     def fake_post(url, **kwargs):
-        seen.update(kwargs=kwargs)
+        calls.append((url, kwargs))
         return object()
 
     monkeypatch.setattr(client.requests, "post", fake_post)
     monkeypatch.setattr(client, "get_tv_cookies", lambda: None)
+    monkeypatch.setattr(client, "refresh_tv_cookies", lambda: None)
+
+    with pytest.raises(tv.TvCookiesUnavailable):
+        client.scan_raw("india", {})
+
+    assert calls == []
+
+
+def test_scan_raw_refreshes_once_when_no_initial_cookies(monkeypatch):
+    calls = []
+    refreshes = []
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        return object()
+
+    def refresh():
+        refreshes.append(True)
+        return {"sessionid": "fresh"}
+
+    monkeypatch.setattr(client.requests, "post", fake_post)
+    monkeypatch.setattr(client, "get_tv_cookies", lambda: None)
+    monkeypatch.setattr(client, "refresh_tv_cookies", refresh)
 
     client.scan_raw("india", {})
 
-    assert "cookies" not in seen["kwargs"]
+    assert refreshes == [True]
+    assert len(calls) == 1
+    assert calls[0][1]["cookies"] == {"sessionid": "fresh"}
 
 
 def test_scan_frame_builds_body_and_notes_mode(monkeypatch):
@@ -283,11 +312,17 @@ def test_scan_raw_does_not_retry_validation_errors(monkeypatch):
 
 def test_scan_raw_never_logs_cookies(monkeypatch, caplog):
     session = _use_session(monkeypatch, [_Response(401), _Response()])
-    monkeypatch.setattr(client, "get_tv_cookies", lambda: {"sessionid": "SECRET_VALUE"})
+    cookie_calls = []
+
+    def cookies():
+        cookie_calls.append(True)
+        return {"sessionid": "SECRET_VALUE"} if len(cookie_calls) == 1 else None
+
+    monkeypatch.setattr(client, "get_tv_cookies", cookies)
     monkeypatch.setattr(client, "refresh_tv_cookies", lambda: None)
 
-    with caplog.at_level(logging.DEBUG):
+    with caplog.at_level(logging.DEBUG), pytest.raises(tv.TvCookiesUnavailable):
         client.scan_raw("india", {})
 
-    assert len(session.calls) == 2
+    assert len(session.calls) == 1
     assert "SECRET_VALUE" not in caplog.text

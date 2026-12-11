@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from api.tv import get_scanner_data
 from tradingview_screener import Query
 
 from .fields import SECTION_FIELDS, fields_for_sections
@@ -66,11 +67,10 @@ def _union_fields(defs: list[dict]) -> tuple[str, ...]:
 
 def _default_fetcher(market: str, fields: list[str]):
     """The one library call shape; ``fetcher`` replaces it in tests."""
-    result = (
-        Query().set_markets(market).select(*fields).limit(_FRAME_LIMIT).get_scanner_data()
-    )
-    # get_scanner_data() returns (total_count, dataframe); a custom fetcher may
-    # return the frame directly.
+    query = Query().set_markets(market).select(*fields).limit(_FRAME_LIMIT)
+    # api.tv.get_scanner_data() returns (total_count, dataframe) and requires
+    # cookies (never anonymous); TvCookiesUnavailable propagates to callers.
+    result = get_scanner_data(query)
     return result[1] if isinstance(result, tuple) and len(result) == 2 else result
 
 

@@ -291,13 +291,31 @@ class TestScreenerPrewarm:
 class TestScreenerDataRetrieval:
     """Test GET /api/screener endpoint with various profiles."""
 
+    @patch('api.screener_api.screener_52w.get_scanner_data')
     @patch.object(trending_upside, 'fetch_trending_stocks')
     @patch('api.screener_api.screener_52w.load_all_52w_ranges')
-    def test_fetch_52w_high_screener(self, mock_load_ranges, mock_fetch_trending):
+    def test_fetch_52w_high_screener(self, mock_load_ranges, mock_fetch_trending, mock_get_scanner_data):
         """52w_high uses Upstox ranges, not TradingView trending fetch."""
+        import pandas as pd
+
         mock_load_ranges.return_value = {
             'RELIANCE': {'high': 1611.8, 'low': 1290, 'close': 1320},
         }
+        # Enrichment reads iloc[0]/iloc[1] as ticker/name, then volume/close/
+        # change/sector/market_cap_basic/relative_volume_10d_calc/RSI/ADX.
+        mock_get_scanner_data.return_value = (1, pd.DataFrame([{
+            'ticker': 'NSE:RELIANCE',
+            'name': 'RELIANCE',
+            'close': 1320.0,
+            'volume': 5_000_000,
+            'change': 1.0,
+            'sector': 'Energy',
+            'market_cap_basic': 1_600_000_000_000,
+            'relative_volume_10d_calc': 1.5,
+            'RSI': 60.0,
+            'ADX': 30.0,
+            'Perf.W': 3.0,
+        }]))
 
         result = fetch_screener_data(
             provider='upstox',
@@ -307,6 +325,7 @@ class TestScreenerDataRetrieval:
         )
 
         mock_fetch_trending.assert_not_called()
+        mock_get_scanner_data.assert_called_once()
         assert result['screener'] == '52w_high'
         all_stocks = result['approaching'] + result['touched']
         reliance = next(s for s in all_stocks if s['symbol'] == 'RELIANCE')
@@ -334,13 +353,45 @@ class TestScreenerDataRetrieval:
         assert laurus['days_ago'] == 2
         assert laurus['touched_52w'] is True
 
+    @patch('api.screener_api.screener_52w.get_scanner_data')
     @patch.object(trending_upside, 'fetch_trending_stocks')
     @patch('api.screener_api.screener_52w.load_all_52w_ranges')
-    def test_get_screener_api_52w_high(self, mock_load_ranges, mock_fetch_trending, auth_client):
+    def test_get_screener_api_52w_high(
+        self, mock_load_ranges, mock_fetch_trending, mock_get_scanner_data, auth_client, monkeypatch
+    ):
         """GET /api/screener?screener=52w_high returns Upstox 52W high levels."""
+        import pandas as pd
+
+        import api_server_fastapi as api_mod
+
+        # Cold route serves a DB skeleton and warms in the background, and a
+        # cached payload short-circuits compute entirely; force the synchronous
+        # full compute so TV enrichment runs (mocked) inside this test.
+        monkeypatch.setattr(api_mod, "_screener_probe", lambda _key: (None, False))
+        monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
+        monkeypatch.setattr(
+            "api.screener_api.screener_52w.build_52w_skeleton_data",
+            lambda *args, **kwargs: None,
+        )
+
         mock_load_ranges.return_value = {
             'RELIANCE': {'high': 1611.8, 'low': 1290, 'close': 1320},
         }
+        # Enrichment reads iloc[0]/iloc[1] as ticker/name, then volume/close/
+        # change/sector/market_cap_basic/relative_volume_10d_calc/RSI/ADX.
+        mock_get_scanner_data.return_value = (1, pd.DataFrame([{
+            'ticker': 'NSE:RELIANCE',
+            'name': 'RELIANCE',
+            'close': 1320.0,
+            'volume': 5_000_000,
+            'change': 1.0,
+            'sector': 'Energy',
+            'market_cap_basic': 1_600_000_000_000,
+            'relative_volume_10d_calc': 1.5,
+            'RSI': 60.0,
+            'ADX': 30.0,
+            'Perf.W': 3.0,
+        }]))
 
         response = auth_client.get(
             "/api/screener",
@@ -350,6 +401,7 @@ class TestScreenerDataRetrieval:
         data = response.json()
 
         mock_fetch_trending.assert_not_called()
+        mock_get_scanner_data.assert_called_once()
         all_stocks = data['approaching'] + data['touched']
         reliance = next(s for s in all_stocks if s['symbol'] == 'RELIANCE')
         assert reliance['high_52w'] == 1611.8
