@@ -58,6 +58,22 @@ describe("useLevelBook", () => {
     );
   });
 
+  test("a missing book (fetch layer resolves null on 404) stays empty without console.error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mockFetchLevelBook.mockResolvedValue(null);
+
+      const { result } = renderSolidHook(() => useLevelBook(() => "ROCKPPE1", () => true));
+
+      await vi.waitFor(() => expect(mockFetchLevelBook).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current()).toBeNull();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   test("refreshLive fetches source=live once; a later symbol fetch is auto again", async () => {
     const auto = book("IRCON");
     const live = book("IRCON", "2026-12-07");
