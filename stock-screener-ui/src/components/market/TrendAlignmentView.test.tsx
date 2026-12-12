@@ -149,20 +149,55 @@ describe("TrendAlignmentView", () => {
 
     fireEvent.click(screen.getByTestId("trend-filter-3/3"));
     expect(domRows().map((item) => item.getAttribute("data-symbol"))).toEqual(["AAA"]);
-    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 1 of 5");
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 1 of 1");
+    expect(screen.getByTestId("trend-showing").getAttribute("title") ?? "").toContain(
+      "Showing 1 of 1",
+    );
     expect(screen.getByTestId("trend-filter-3/3")).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(screen.getByTestId("trend-filter-2+"));
     expect(domRows().map((item) => item.getAttribute("data-symbol"))).toEqual(["AAA", "BBB", "FFF"]);
-    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 3 of 5");
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 3 of 3");
 
     fireEvent.click(screen.getByTestId("trend-filter-below200"));
     expect(domRows().map((item) => item.getAttribute("data-symbol"))).toEqual(["FFF", "DDD", "CCC"]);
-    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 3 of 5");
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 3 of 3");
 
     fireEvent.click(screen.getByTestId("trend-filter-all"));
     expect(domRows()).toHaveLength(5);
     expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 5 of 5");
+  });
+
+  test("under a chip filter the footer total is the filtered count, cap still 150", () => {
+    const many = [
+      ...Array.from({ length: 160 }, (_, index) =>
+        row(`T${String(index).padStart(3, "0")}`, {
+          close: 100,
+          sma20: 90,
+          sma50: 80,
+          sma200: 70,
+          change: index,
+        }),
+      ),
+      ...Array.from({ length: 40 }, (_, index) =>
+        row(`Z${String(index).padStart(3, "0")}`, {
+          close: 60,
+          sma20: 70,
+          sma50: 80,
+          sma200: 90,
+          change: index,
+        }),
+      ),
+    ];
+    renderView(many);
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 150 of 200");
+
+    fireEvent.click(screen.getByTestId("trend-filter-3/3"));
+    expect(domRows()).toHaveLength(150);
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 150 of 160");
+    expect(screen.getByTestId("trend-showing").getAttribute("title") ?? "").toContain(
+      "Showing 150 of 160",
+    );
   });
 
   test("breadth rail, filter counts and tier groups summarise the alignment distribution", () => {

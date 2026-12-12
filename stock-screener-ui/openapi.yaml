@@ -14513,9 +14513,15 @@ paths:
 
         the formulas (``call_doi``/``put_doi``/``net``/``call_tick``/``pcr_doi``/
 
-        ``spot_flip``) are identical. A missing/empty tape is a 404 envelope — the
+        ``spot_flip``) are identical. A missing/empty tape is an expected
 
-        recorder only writes rows for minutes it was alive.
+        absence, not an error: it yields a 200 empty ``{rows: [], available:
+
+        False, is_trading_day: False}`` envelope in the success shape (tape
+
+        #725 precedent) — the recorder only writes rows for minutes it was alive,
+
+        so a non-trading day or unrecorded symbol must not 404 in the console.
 
 
         Per-row chains are trimmed by :func:`api.reports_api.nifty._trim_tape_chains`

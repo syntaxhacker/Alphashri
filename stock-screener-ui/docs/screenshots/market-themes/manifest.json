@@ -1,7 +1,7 @@
 {
   "feature": "market-themes",
   "route": "/screener?view=vis",
-  "head": "47d0ba603cf37a1eb4036a3c41cfc0e9010fcca5",
+  "head": "7ecb8530f2aad1767d6c6135d8d2d398b9ce1d9b",
   "captured": "2026-11-28T02:13:00+05:30..2026-11-28T02:14:00+05:30",
   "viewports": [1600, 390],
   "note": "Round-5 FINAL independent-verifier set; all 16 PNGs opened and read back. A+ APPROVED, zero P0/P1. Every frame settles the Themes pill (450 ms after aria-pressed); the 1600 1W frame waits for the skeleton to detach; member labels carry a scrim so all fills clear 4.5:1. See VERDICT.md. The only open P2 (stale marketTreemap.ts note string) is not rendered by the Themes board and is out of this review's scope.",
