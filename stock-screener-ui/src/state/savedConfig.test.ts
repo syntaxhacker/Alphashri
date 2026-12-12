@@ -321,27 +321,112 @@ describe("failure handling", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
-  test("409 adopts the other tab's envelope and stops the pending write", async () => {
+  test("409 refetches the latest revision and re-applies the pending local value once", async () => {
+    const { store, get, put } = build();
+    get.mockResolvedValue(envelope(DEFAULTS, { saved: false, updated_at: "rev-1" }));
+    const applied: TestValue[] = [];
+    store.hydrate({ apply: (v) => applied.push(v) });
+    await vi.runAllTimersAsync();
+
+    const other = { universe: "nifty50", rsiMin: 30, view: "map" };
+    const local: TestValue = { universe: "nifty500", rsiMin: 50, view: "table" };
+    put.mockRejectedValueOnce(
+      httpError(409, "conflict", {
+        detail: "conflict",
+        current: envelope(other, { updated_at: "rev-9" }),
+      }),
+    );
+    // The refetch after the 409 sees the other tab's write at rev-9.
+    get.mockResolvedValue(envelope(other, { updated_at: "rev-9" }));
+    const getsBefore = get.mock.calls.length;
+
+    store.scheduleSave(local);
+    await flushDebounce();
+
+    // One retry, against the refetched revision, carrying the local value.
+    expect(get.mock.calls.length).toBeGreaterThan(getsBefore);
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[0][2]).toMatchObject({ ifMatch: "rev-1" });
+    expect(put.mock.calls[1][1]).toEqual(local);
+    expect(put.mock.calls[1][2]).toMatchObject({ ifMatch: "rev-9" });
+    // The local value stays on screen and on the server; the other tab's
+    // payload is never applied over it.
+    expect(store.getState().value).toEqual(local);
+    expect(store.getState().error).toBeNull();
+    expect(applied).not.toContainEqual(other);
+  });
+
+  test("double 409 keeps the local value, surfaces `conflict`, and stops retrying", async () => {
     const { store, get, put } = build();
     get.mockResolvedValue(envelope(DEFAULTS, { saved: false, updated_at: "rev-1" }));
     store.hydrate();
     await vi.runAllTimersAsync();
 
-    const applied: TestValue[] = [];
     const other = { universe: "nifty50", rsiMin: 30, view: "map" };
-    put.mockRejectedValueOnce(
-      httpError(409, "conflict", { detail: "conflict", current: envelope(other) }),
-    );
-    // A second hydrate re-registers the apply callback for this assertion.
-    store.hydrate({ apply: (v) => applied.push(v) });
-    await vi.runAllTimersAsync();
+    const local: TestValue = { universe: "nifty500", rsiMin: 50, view: "table" };
+    const conflict = () =>
+      httpError(409, "conflict", {
+        detail: "conflict",
+        current: envelope(other, { updated_at: "rev-9" }),
+      });
+    put.mockRejectedValueOnce(conflict()).mockRejectedValueOnce(conflict());
+    get.mockResolvedValue(envelope(other, { updated_at: "rev-9" }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    store.scheduleSave({ universe: "nifty500", rsiMin: 50, view: "table" });
+    store.scheduleSave(local);
     await flushDebounce();
 
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(store.getState().value).toEqual(local);
     expect(store.getState().error).toBe("conflict");
-    expect(store.getState().value).toEqual(other);
-    expect(applied.at(-1)).toEqual(other);
+    expect(warn).toHaveBeenCalled();
+
+    // Blocked: no further automatic attempt loops against the conflict.
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS * 4);
+    expect(put).toHaveBeenCalledTimes(2);
+
+    // An explicit retry sends the kept local value against the latest revision.
+    await store.retry();
+    expect(put).toHaveBeenCalledTimes(3);
+    expect(put.mock.calls[2][1]).toEqual(local);
+    expect(put.mock.calls[2][2]).toMatchObject({ ifMatch: "rev-9" });
+    expect(store.getState().value).toEqual(local);
+    expect(store.getState().error).toBeNull();
+  });
+
+  test("rapid changes during a 409 retry coalesce to the last-clicked state", async () => {
+    const { store, get, put } = build();
+    get.mockResolvedValue(envelope(DEFAULTS, { saved: false, updated_at: "rev-1" }));
+    store.hydrate();
+    await vi.runAllTimersAsync();
+
+    const other = { universe: "nifty50", rsiMin: 30, view: "map" };
+    const first = deferred<UserConfig<Record<string, unknown>>>();
+    put.mockReturnValueOnce(first.promise);
+    get.mockResolvedValue(envelope(other, { updated_at: "rev-9" }));
+
+    store.scheduleSave({ universe: "nifty500", rsiMin: 40, view: "table" });
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS);
+    expect(put).toHaveBeenCalledTimes(1);
+
+    // Spam while the first PUT is in flight: only the last value may be retried.
+    store.scheduleSave({ universe: "nifty500", rsiMin: 45, view: "table" });
+    const last: TestValue = { universe: "nifty50", rsiMin: 60, view: "map" };
+    store.scheduleSave(last);
+    first.reject(
+      httpError(409, "conflict", {
+        detail: "conflict",
+        current: envelope(other, { updated_at: "rev-9" }),
+      }),
+    );
+    await vi.runAllTimersAsync();
+    await flushDebounce();
+
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[1][1]).toEqual(last);
+    expect(put.mock.calls[1][2]).toMatchObject({ ifMatch: "rev-9" });
+    expect(store.getState().value).toEqual(last);
+    expect(store.getState().error).toBeNull();
   });
 
   test("an unparseable payload falls back to defaults with a warning and never DELETEs", async () => {

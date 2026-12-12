@@ -6,12 +6,14 @@ import {
   DEFAULT_MIN_SIZE,
   MIN_VISIBLE_X,
   STACKED_WINDOW_HEIGHT,
+  TITLE_BAR_H,
   cascadeRect,
   clampToCanvas,
   fitAllToScreen,
   geometryOf,
   maximize,
   parseLayout,
+  placementForNewWindow,
   raiseToFront,
   resizeRect,
   restore,
@@ -209,5 +211,61 @@ describe("window layout — saved state degrades", () => {
     expect(b.x - a.x).toBe(CASCADE_STEP);
     expect(b.y - a.y).toBe(CASCADE_STEP);
     expect(cascadeRect(6, CANVAS).x).toBe(a.x);
+  });
+});
+
+describe("window layout — placementForNewWindow", () => {
+  const overlapsRect = (a: Rect, b: Rect): boolean =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const headerOf = (r: Rect): Rect => ({ ...r, h: Math.min(r.h, TITLE_BAR_H) });
+
+  it("an empty desk keeps the historic cascade slot", () => {
+    expect(placementForNewWindow([], CANVAS, 2)).toEqual(cascadeRect(2, CANVAS));
+  });
+
+  it("(cascade) growing steps from the last window win before the grid scan", () => {
+    // Preferred slot (8,8) sits on the existing window; five 24px diagonal
+    // steps clear its bottom edge (128) exactly, before any grid position.
+    const placed = placementForNewWindow([{ x: 8, y: 8, w: 240, h: 120 }], CANVAS, 0);
+    expect(placed).toMatchObject({ x: 128, y: 128 });
+    expect(overlapsRect(placed, { x: 8, y: 8, w: 240, h: 120 })).toBe(false);
+  });
+
+  it("(grid) a full-canvas scan finds the first zero-overlap rect in bounds", () => {
+    const existing = { x: 8, y: 8, w: 300, h: 200 };
+    const placed = placementForNewWindow([existing], CANVAS, 0);
+    expect(overlapsRect(placed, existing)).toBe(false);
+    expect(placed.x).toBeGreaterThanOrEqual(0);
+    expect(placed.y).toBeGreaterThanOrEqual(0);
+    expect(placed.x + placed.w).toBeLessThanOrEqual(CANVAS.w);
+    expect(placed.y + placed.h).toBeLessThanOrEqual(CANVAS.h);
+    expect(placed.w).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.w);
+    expect(placed.h).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.h);
+  });
+
+  it("(header) when no full fit exists the pick still never covers a title bar", () => {
+    // Desk-spanning neighbour: every in-canvas rect overlaps its body, but a
+    // rect starting below its 28px header keeps the header controls clickable.
+    const existing = { x: 8, y: 8, w: 1200, h: 700 };
+    const placed = placementForNewWindow([existing], CANVAS, 0);
+    expect(overlapsRect(placed, headerOf(existing))).toBe(false);
+    expect(placed.y).toBeGreaterThanOrEqual(8 + TITLE_BAR_H);
+  });
+
+  it("(fallback) a desk with no header-safe slot clamps beyond the right edge", () => {
+    const blockers = [8, 70, 132].map((y) => ({ x: 0, y, w: CANVAS.w, h: TITLE_BAR_H }));
+    const placed = placementForNewWindow(blockers, CANVAS, 0);
+    expect(placed.x).toBe(CANVAS.w - MIN_VISIBLE_X);
+    expect(placed.w).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.w);
+    expect(placed.h).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.h);
+  });
+
+  it("a tiny canvas still honours the minimum size and the grab strip", () => {
+    const tiny = { w: 300, h: 200 };
+    const placed = placementForNewWindow([{ x: 0, y: 0, w: 300, h: 28 }], tiny, 0);
+    expect(placed.w).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.w);
+    expect(placed.h).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.h);
+    expect(placed.x).toBeLessThanOrEqual(tiny.w - MIN_VISIBLE_X);
+    expect(placed.y).toBeGreaterThanOrEqual(0);
   });
 });
