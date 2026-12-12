@@ -1380,18 +1380,24 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // the hub SSE only runs inside acquireMarketSnapshot entries — without an
   // entry for a non-pill universe (e.g. nifty50) its streamState.healthy
   // stays forever false and the safety poll never demotes. Acquire purely
-  // to own stream lifetime (entry data unused here; its own hook polls at
-  // the demoted cadence once healthy, sharing the ETag payload cache).
+  // to own stream lifetime (`streamOnly`: entry data unused here, and its
+  // hook must not duplicate the direct hook's fetch for the same universe).
   // onCleanup inside the effect releases on gate/universe change and on
   // unmount; the hub refcounts, so a pill-held all_equity entry is shared.
   createEffect(() => {
     if (!primarySnapshotEnabled()) return;
-    const entry = acquireMarketSnapshot(universe(), { deferCacheUntilEnabled: true });
+    const entry = acquireMarketSnapshot(universe(), {
+      deferCacheUntilEnabled: true,
+      streamOnly: true,
+    });
     onCleanup(() => releaseMarketSnapshot(entry));
   });
   createEffect(() => {
     if (!overallSnapshotEnabled()) return;
-    const entry = acquireMarketSnapshot("all_equity", { deferCacheUntilEnabled: true });
+    const entry = acquireMarketSnapshot("all_equity", {
+      deferCacheUntilEnabled: true,
+      streamOnly: true,
+    });
     onCleanup(() => releaseMarketSnapshot(entry));
   });
 
