@@ -78,6 +78,8 @@ def _load_instruments():
     if _instruments_loaded:
         return _instruments_cache
 
+    db_error = None
+    rows: List[Dict] = []
     try:
         # Only search_symbols consumes this cache; it reads these four keys.
         # Projecting them keeps the cold-start load off the wide instrument row.
@@ -92,7 +94,7 @@ def _load_instruments():
                 .filter(Instrument.segment == 'NSE_EQ')
                 .all()
             )
-        _instruments_cache = [
+        rows = [
             {
                 "trading_symbol": symbol,
                 "name": name,
@@ -101,16 +103,43 @@ def _load_instruments():
             }
             for symbol, name, isin, segment in instruments
         ]
-        _instruments_loaded = True
-        if _instruments_cache:
-            print(f"✅ Loaded {len(_instruments_cache)} instruments from database")
-        else:
-            print("⚠️ Database has 0 NSE_EQ instruments — symbol search will be empty")
-        return _instruments_cache
     except Exception as e:
-        print(f"⚠️ Failed to load instruments from database: {e}")
+        db_error = e
+
+    if rows:
+        _instruments_cache = rows
         _instruments_loaded = True
+        print(f"✅ Loaded {len(rows)} instruments from database")
         return _instruments_cache
+
+    # Live envs can have an empty instruments table (seed_instruments.py is
+    # manual and never runs at startup), which used to cache [] forever and
+    # silently break every local-only caller. Fall back to the shared
+    # instruments JSON file — the same source the options endpoints use.
+    if db_error is not None:
+        print(
+            f"⚠️ Failed to load instruments from database: {db_error} "
+            f"— falling back to instruments file {_instruments_json_path()}"
+        )
+    else:
+        print(
+            "⚠️ Database has 0 NSE_EQ instruments — falling back to "
+            f"instruments file {_instruments_json_path()}"
+        )
+    rows = _load_instruments_from_file()
+    if rows:
+        _instruments_cache = rows
+        _instruments_loaded = True
+        print(
+            f"✅ Loaded {len(rows)} instruments from {_instruments_json_path()} "
+            "(database instruments empty/unavailable)"
+        )
+        return _instruments_cache
+
+    # Leave _instruments_loaded False so a later DB seed or instruments file
+    # is picked up without a restart instead of an empty cache for life.
+    _instruments_cache = []
+    return _instruments_cache
 
 
 def _instruments_json_path() -> Path:
@@ -120,6 +149,43 @@ def _instruments_json_path() -> Path:
         / "config_and_utils"
         / "nse_instruments.json"
     )
+
+
+def _load_instruments_from_file() -> List[Dict]:
+    """Project NSE_EQ rows from the shared instruments JSON file.
+
+    Same four-key projection as the DB load. An unreadable file or one with
+    no NSE_EQ rows logs loudly (with the path) and returns [] — callers must
+    not cache that outcome (see _load_instruments).
+    """
+    path = _instruments_json_path()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            records = json.load(fh)
+    except Exception as exc:
+        print(
+            f"🚨 Symbol search unavailable: database instruments empty and "
+            f"instruments file unreadable ({path}): {exc}"
+        )
+        return []
+    rows = [
+        {
+            "trading_symbol": rec.get("trading_symbol") or "",
+            "name": rec.get("name") or "",
+            "isin": rec.get("isin") or "",
+            "segment": rec.get("segment") or "",
+        }
+        for rec in records or []
+        if isinstance(rec, dict)
+        and rec.get("segment") == "NSE_EQ"
+        and rec.get("trading_symbol")
+    ]
+    if not rows:
+        print(
+            f"🚨 Symbol search unavailable: instruments file {path} "
+            "contains 0 NSE_EQ rows"
+        )
+    return rows
 
 
 def _fno_symbols_from_records(records) -> set:
