@@ -24,9 +24,10 @@ Design rules:
 - **NIFTY directories are never touched.** Only *pure* NIFTY logic is reused
   (``derive_tape_rows``, ``summarise_snapshots``, the burst detectors); every
   file read goes through :data:`DATA_ROOT` + a generic directory name.
-- **Never 500 on a missing file.** Missing days are the 404
-  ``{is_trading_day: False}`` envelope where NIFTY uses one (tape / replay /
-  snapshot), and an empty ``count: 0`` 200 where NIFTY degrades (bursts).
+- **Never 500 on a missing file.** Missing days are a 200 empty envelope
+  in the success shape (tape / replay; NIFTY snapshot-by-date since #777:
+  flat ``{available: False, is_trading_day: False, message}``); the generic
+  snapshot keeps its 404 envelope, and bursts degrade to ``count: 0`` 200.
 - **Symbol is validated**, not interpolated: upper-cased, then checked against
   ``[A-Z0-9&_-]`` so a path can never escape the data directory.
 """
