@@ -8,7 +8,8 @@
  * `indexId` dimension whose membership input is `null`/`undefined` passes
  * NO rows. Membership that is merely unknown must not read as "everything
  * matches" — the same fail-closed stance as the snapshot pct gates
- * (`src/types/marketScreener.ts`, `pctAvail`). A theme name absent from the
+ * (`src/types/marketScreener.ts`, `pctAvail`), and the same stance the
+ * `breadthKind` predicate below takes on missing row fields. A theme name absent from the
  * map contributes an empty set. Inactive dimensions never consult their map.
  *
  * `symbolQuery` replicates the panel's free-text search path exactly:
@@ -26,11 +27,66 @@
  * symbol+sector only.
  */
 
+/** Session-local breadth predicates (see `matchesBreadthKind`). */
+export type SurfacedBreadthKind = "newHighs" | "newLows" | "upVolume" | "downVolume";
+
 export interface SurfacedRowsFilters {
   sectors?: string[];
   themes?: string[];
   indexId?: string | null;
   symbolQuery?: string;
+  /**
+   * At most one session-local breadth predicate. Row fields are read
+   * opportunistically (they are on `MarketRow`; minimal rows simply fail
+   * closed while a kind is active).
+   */
+  breadthKind?: SurfacedBreadthKind | null;
+}
+
+const finiteNum = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+/**
+ * Per-row breadth membership mirroring the backend aggregates definition
+ * (`api/market_screen/snapshot.py` `_breadth`, snapshot.py:1303-1321) so the
+ * filtered set matches the count the strip shows:
+ * - newHighs: close ≥ 52W high (non-inverted range, high52 > 0), or the
+ *   server-derived `to52wHighPct` ≥ 0. NOT the session high — the backend
+ *   counts the close touching the level.
+ * - newLows: mirror (close ≤ 52W low, or `from52wLowPct` ≤ 0).
+ * - up/downVolume: signed day change with volume ≥ average volume.
+ * Missing/non-finite inputs never match (fail-closed, like every other
+ * active dimension here).
+ */
+function matchesBreadthKind(row: Record<string, unknown>, kind: SurfacedBreadthKind): boolean {
+  const close = finiteNum(row.close);
+  const high52 = finiteNum(row.high52w);
+  const low52 = finiteNum(row.low52w);
+  const inverted = high52 != null && low52 != null && high52 <= low52;
+  switch (kind) {
+    case "newHighs": {
+      const toHigh = finiteNum(row.to52wHighPct);
+      return (
+        (!inverted && close != null && high52 != null && high52 > 0 && close >= high52) ||
+        (toHigh != null && toHigh >= 0)
+      );
+    }
+    case "newLows": {
+      const fromLow = finiteNum(row.from52wLowPct);
+      return (
+        (!inverted && close != null && low52 != null && low52 > 0 && close <= low52) ||
+        (fromLow != null && fromLow <= 0)
+      );
+    }
+    case "upVolume":
+    case "downVolume": {
+      const change = finiteNum(row.change);
+      const volume = finiteNum(row.volume);
+      const avgVolume = finiteNum(row.avgVolume);
+      if (change == null || volume == null || avgVolume == null || volume < avgVolume) return false;
+      return kind === "upVolume" ? change > 0 : change < 0;
+    }
+  }
 }
 
 export function surfacedRows<T extends { symbol: string; sector?: string | null }>(
@@ -68,6 +124,9 @@ export function surfacedRows<T extends { symbol: string; sector?: string | null 
       const haystack =
         `${row.symbol ?? ""} ${typeof name === "string" ? name : ""} ${row.sector ?? ""}`.toLowerCase();
       if (!haystack.includes(needle)) return false;
+    }
+    if (filters.breadthKind != null) {
+      if (!matchesBreadthKind(row as unknown as Record<string, unknown>, filters.breadthKind)) return false;
     }
     return true;
   });

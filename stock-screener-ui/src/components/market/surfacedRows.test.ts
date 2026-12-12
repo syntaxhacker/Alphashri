@@ -12,6 +12,16 @@ interface Row {
   symbol: string;
   sector?: string | null;
   name?: string;
+  close?: number | null;
+  high52w?: number | null;
+  low52w?: number | null;
+  to52wHighPct?: number | null;
+  from52wLowPct?: number | null;
+  change?: number | null;
+  volume?: number | null;
+  avgVolume?: number | null;
+  high?: number | null;
+  low?: number | null;
 }
 
 const ROWS: Row[] = [
@@ -142,6 +152,63 @@ describe("surfacedRows — symbolQuery (panel free-text `q` semantics)", () => {
     ];
     expect(syms(surfacedRows(minimal, { symbolQuery: "abc" }))).toEqual(["ABC"]);
     expect(syms(surfacedRows(minimal, { symbolQuery: "energy" }))).toEqual(["XYZ"]);
+  });
+});
+
+describe("surfacedRows — breadthKind (backend _breadth semantics)", () => {
+  // Mirrors api/market_screen/snapshot.py _breadth: newHighs counts
+  // close >= high_52w (or to_52w_high_pct >= 0) — NOT the session high —
+  // and up/down volume counts signed change with volume >= avg_volume.
+  const BREADTH_ROWS: Row[] = [
+    { symbol: "ATHIGH", close: 120, high52w: 120, low52w: 60 },
+    { symbol: "BELOW", close: 119, high52w: 120, low52w: 60 },
+    { symbol: "TOUCHEDONLY", close: 100, high: 130, high52w: 120, low52w: 60 },
+    { symbol: "PCTHIGH", close: null, high52w: null, low52w: null, to52wHighPct: 0 },
+    { symbol: "ATLOW", close: 60, high52w: 120, low52w: 60 },
+    { symbol: "PCTLOW", close: null, high52w: null, low52w: null, from52wLowPct: -1 },
+    { symbol: "INVERTED", close: 100, high52w: 50, low52w: 60 },
+    { symbol: "UPVOL", close: 100, change: 2, volume: 2000, avgVolume: 1000 },
+    { symbol: "UPQUIET", close: 100, change: 2, volume: 500, avgVolume: 1000 },
+    { symbol: "DOWNVOL", close: 100, change: -2, volume: 1000, avgVolume: 1000 },
+    { symbol: "FLATVOL", close: 100, change: 0, volume: 5000, avgVolume: 1000 },
+    { symbol: "NOVOL", close: 100, change: 3, volume: null, avgVolume: null },
+  ];
+
+  test("inactive breadthKind (absent/null) passes every row", () => {
+    expect(syms(surfacedRows(BREADTH_ROWS, {}))).toHaveLength(BREADTH_ROWS.length);
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: null }))).toHaveLength(BREADTH_ROWS.length);
+  });
+
+  test("newHighs: close at/above the 52W high, or to52wHighPct >= 0 — session high alone does not count", () => {
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: "newHighs" }))).toEqual([
+      "ATHIGH",
+      "PCTHIGH",
+    ]);
+  });
+
+  test("newLows: close at/below the 52W low, or from52wLowPct <= 0", () => {
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: "newLows" }))).toEqual([
+      "ATLOW",
+      "PCTLOW",
+    ]);
+  });
+
+  test("an inverted 52W range never matches via the close path", () => {
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: "newHighs" }))).not.toContain("INVERTED");
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: "newLows" }))).not.toContain("INVERTED");
+  });
+
+  test("upVolume/downVolume: signed change with volume at/above average, fail-closed on missing volume", () => {
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: "upVolume" }))).toEqual(["UPVOL"]);
+    expect(syms(surfacedRows(BREADTH_ROWS, { breadthKind: "downVolume" }))).toEqual(["DOWNVOL"]);
+  });
+
+  test("breadthKind ANDs with the other dimensions", () => {
+    const rows: Row[] = [
+      { symbol: "AAA", sector: "IT", close: 120, high52w: 120, low52w: 60 },
+      { symbol: "BBB", sector: "Energy", close: 120, high52w: 120, low52w: 60 },
+    ];
+    expect(syms(surfacedRows(rows, { sectors: ["IT"], breadthKind: "newHighs" }))).toEqual(["AAA"]);
   });
 });
 
