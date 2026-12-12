@@ -618,6 +618,35 @@ describe("ConnectionsView", () => {
     expect(screen.queryByTestId("connections-matrix")).not.toBeInTheDocument();
   });
 
+  test("source picker is sankey-only and preserves the chosen source across matrix", async () => {
+    mockedFetch.mockResolvedValue(GRAPH);
+    renderView();
+
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    expect(screen.getByTestId("connections-source")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("connections-source-trigger"));
+    fireEvent.click(screen.getByTestId("connections-source-leaf-Energy"));
+    await waitFor(() =>
+      expect(screen.getByTestId("connections-source-chip-Energy")).toHaveTextContent("Energy"),
+    );
+
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Matrix"));
+    await waitFor(() => expect(screen.getByTestId("connections-matrix")).toBeInTheDocument());
+    expect(screen.queryByTestId("connections-source")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("connections-source-chip-Energy")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("connections-min-flow")).not.toBeInTheDocument();
+    expect(screen.getByTestId("connections-kind-legend")).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByTestId("connections-mode")).getByText("Sankey"));
+    await waitFor(() => expect(screen.getByTestId("connections-sankey")).toBeInTheDocument());
+    expect(screen.getByTestId("connections-source")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("connections-source-chip-Energy")).toHaveTextContent("Energy"),
+    );
+    expect(sankeySeries().links.every((link: any) => link.source === "src:Energy")).toBe(true);
+  });
+
   test("source picker lists index and sector groups with leaf counts", async () => {
     mockedFetch.mockResolvedValue(GRAPH);
     renderView();

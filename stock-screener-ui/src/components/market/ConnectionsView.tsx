@@ -1123,7 +1123,7 @@ export function ConnectionsView(props: VisRenderProps) {
             data-testid="connections-mode"
             aria-label="Connections chart type"
           />
-          <Show when={graph()}>
+          <Show when={mode() === "sankey" && graph()}>
             <Box className="w-52 shrink-0">
               <TreeSelect
                 tree={sourceTree()}
