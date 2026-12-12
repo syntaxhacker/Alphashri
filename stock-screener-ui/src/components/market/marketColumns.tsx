@@ -3,7 +3,7 @@ import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import { Badge, Box, Text, Tooltip } from "@/ui";
 import { SymbolLink } from "../common/SymbolLink";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
-import { hasIndianOptionsChain } from "../common/symbolDockContext";
+import { hasIndianOptionsChain, isUsMarket, useSymbolDock } from "../common/symbolDockContext";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
 import {
   descriptorForCurrency,
@@ -250,6 +250,71 @@ function extraColumn(spec: MarketExtraColumn): ColumnDef<MarketRow> {
   };
 }
 
+/**
+ * A component so the cell can take the dock context: `SymbolLink` previews
+ * only when a host passes `onPreview` (ScreenerTable parity), and the dock
+ * provider owns the debounce. US rows forward their market so the provider
+ * skips the NSE preview; India rows keep the single-arg shape.
+ */
+function MarketSymbolCell(props: { row: MarketRow; handlers: MarketColumnHandlers }) {
+  const dock = useSymbolDock();
+  const r = props.row;
+  const handlers = props.handlers;
+  return (
+    <Box className={SYMBOL_CELL_CLASS}>
+      <SymbolAvatar symbol={r.symbol} name={r.name} logoid={r.logoid} size={16} />
+      <SymbolLink
+        symbol={r.symbol}
+        market={r.exchange ?? "NSE"}
+        testId={`market-symbol-${r.symbol}`}
+        chartTestId={`market-chart-${r.symbol}`}
+        size="xs"
+        weight={600}
+        className={SYMBOL_LINK_CLASS}
+        inAppText
+        tvLink={!handlers.narrow}
+        tvIcon={!handlers.narrow}
+        showChart={!handlers.narrow}
+        showCopy
+        showOptions={!handlers.narrow && Boolean(r.fno) && !r.etf && hasIndianOptionsChain(r.exchange)}
+        onTextClick={(sym) => handlers.onSymbolOpen?.(sym, r.exchange ?? undefined)}
+        // Only override the chart icon when the host supplied a destination;
+        // otherwise SymbolLink falls back to the app-wide dock.
+        onOpen={
+          handlers.onChartOpen
+            ? (sym) => handlers.onChartOpen!(sym, r.exchange ?? undefined)
+            : undefined
+        }
+        onPreview={(sym) => {
+          const market = r.exchange ?? undefined;
+          if (isUsMarket(market)) dock.preview(sym, market);
+          else dock.preview(sym);
+        }}
+        onPreviewEnd={() => dock.endPreview()}
+      />
+      {!handlers.narrow && r.fno && !r.etf && hasIndianOptionsChain(r.exchange) ? (
+        <Box className={BADGE_WRAP_CLASS}>
+          <Badge size="xs" variant="light" color="info" data-testid={`market-fno-${r.symbol}`}>
+            F&O
+          </Badge>
+        </Box>
+      ) : null}
+      {!handlers.narrow && r.etf ? (
+        <Box className={BADGE_WRAP_CLASS}>
+          <Badge
+            size="xs"
+            variant="light"
+            color="default"
+            data-testid={`market-etf-${r.symbol}`}
+          >
+            ETF
+          </Badge>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnDef<MarketRow>[] {
   const headerDescriptor = marketUniverseDescriptor(handlers.universe);
   const columns: ColumnDef<MarketRow>[] = [
@@ -259,56 +324,7 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
       size: 195,
       accessorFn: (r) => r.symbol,
       meta: { align: "left" },
-      cell: ({ row }) => {
-        const r = row.original;
-        return (
-          <Box className={SYMBOL_CELL_CLASS}>
-            <SymbolAvatar symbol={r.symbol} name={r.name} logoid={r.logoid} size={16} />
-            <SymbolLink
-              symbol={r.symbol}
-              market={r.exchange ?? "NSE"}
-              testId={`market-symbol-${r.symbol}`}
-              chartTestId={`market-chart-${r.symbol}`}
-              size="xs"
-              weight={600}
-              className={SYMBOL_LINK_CLASS}
-              inAppText
-              tvLink={!handlers.narrow}
-              tvIcon={!handlers.narrow}
-              showChart={!handlers.narrow}
-              showCopy
-              showOptions={!handlers.narrow && Boolean(r.fno) && !r.etf && hasIndianOptionsChain(r.exchange)}
-              onTextClick={(sym) => handlers.onSymbolOpen?.(sym, r.exchange ?? undefined)}
-              // Only override the chart icon when the host supplied a destination;
-              // otherwise SymbolLink falls back to the app-wide dock.
-              onOpen={
-                handlers.onChartOpen
-                  ? (sym) => handlers.onChartOpen!(sym, r.exchange ?? undefined)
-                  : undefined
-              }
-            />
-            {!handlers.narrow && r.fno && !r.etf && hasIndianOptionsChain(r.exchange) ? (
-              <Box className={BADGE_WRAP_CLASS}>
-                <Badge size="xs" variant="light" color="info" data-testid={`market-fno-${r.symbol}`}>
-                  F&O
-                </Badge>
-              </Box>
-            ) : null}
-            {!handlers.narrow && r.etf ? (
-              <Box className={BADGE_WRAP_CLASS}>
-                <Badge
-                  size="xs"
-                  variant="light"
-                  color="default"
-                  data-testid={`market-etf-${r.symbol}`}
-                >
-                  ETF
-                </Badge>
-              </Box>
-            ) : null}
-          </Box>
-        );
-      },
+      cell: ({ row }) => <MarketSymbolCell row={row.original} handlers={handlers} />,
     },
     {
       id: "name",
