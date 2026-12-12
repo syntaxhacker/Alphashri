@@ -222,10 +222,13 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
       data-testid="catalyst-radar-panel"
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
     >
+      {/* Fixed height = settled two-line toolbar height: on data arrival the
+          sector summary and LIVE badges widen the row and it rewraps shorter,
+          which used to shift the table below up by ~8px (CLS). */}
       <ToolbarRow
         gap={8}
         justify="flex-start"
-        className="shrink-0 border-b border-fin-border bg-fin-surface px-2 py-1"
+        className="h-[54px] shrink-0 border-b border-fin-border bg-fin-surface px-2 py-1"
       >
         <Text
           component="span"
