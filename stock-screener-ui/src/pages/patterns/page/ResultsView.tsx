@@ -1,10 +1,10 @@
-import { For, Show, Suspense, createEffect, createMemo, createSignal, lazy, onCleanup, onMount } from "solid-js";
-import { Box, Button, Loader, Text } from "@/ui";
+import { Show, Suspense, createEffect, createMemo, lazy } from "solid-js";
+import { Box, Loader, Text } from "@/ui";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
 import { PatternListView } from "@/components/patterns/PatternListView";
 import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults";
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
-import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
+import { PatternTfColumnsMatrix } from "@/components/patterns/PatternTfColumnsMatrix";
 import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { PatternChartSkeleton } from "@/components/patterns/PatternSkeleton";
 import type { PatternsPageModel } from "./usePatternsPage";
@@ -56,85 +56,7 @@ export type ResultsViewModel = Pick<
   retryMatrixSection?: PatternsPageModel["retryMatrixSection"];
 };
 
-type MatrixAllSection = ReturnType<NonNullable<ResultsViewModel["matrixAllSections"]>>[number];
-
-// Mount the section a little before it scrolls into view so the matrix is
-// ready on paint without rendering all eleven sections up front.
-const MATRIX_ALL_LAZY_ROOT_MARGIN = "400px";
-// Measured on the live page: the matrix box of a 46-row section is ~987px and
-// of a 48-row section ~1029px (section totals 1015/1057px include the ~28px
-// header line, which renders outside the placeholder), i.e. ~21px per mounted
-// row plus the ~24px table header. The placeholder reserves that height so
-// mounting offscreen sections does not shift the sections already on screen.
-const MATRIX_ALL_ROW_ESTIMATE_PX = 21;
-const MATRIX_ALL_CHROME_PX = 24;
-// PatternSymbolMatrix mounts at most this many rows before its load-more.
-const MATRIX_ALL_MOUNTED_ROW_CAP = 80;
-
-function LazyMatrixSection(props: {
-  section: MatrixAllSection;
-  onSelect: ResultsViewModel["openChartHit"];
-  onShowMembers: ResultsViewModel["changeMembers"];
-  activeSymbol: string | null;
-  onSymbolOpen: ResultsViewModel["openSymbolPinned"];
-  onChartPrefetch: ResultsViewModel["prefetchSymbolChart"];
-}) {
-  const [mounted, setMounted] = createSignal(false);
-  let rootEl: HTMLDivElement | undefined;
-  let observer: IntersectionObserver | undefined;
-  onMount(() => {
-    const el = rootEl;
-    // No IntersectionObserver, or no layout box to intersect against
-    // (jsdom/happy-dom report zero rects and their observer never fires):
-    // mount now, as PatternMiniChart does for jsdom. A laid-out placeholder
-    // always has its reserved min-height, so this never fires in a browser.
-    const rect = el?.getBoundingClientRect();
-    if (!el || typeof IntersectionObserver === "undefined" || !rect || (rect.width === 0 && rect.height === 0)) {
-      setMounted(true);
-      return;
-    }
-    observer = new IntersectionObserver(
-      (entries) => {
-        if (mounted() || !entries.some((entry) => entry.isIntersecting)) return;
-        setMounted(true);
-        observer?.disconnect();
-        observer = undefined;
-      },
-      { rootMargin: MATRIX_ALL_LAZY_ROOT_MARGIN },
-    );
-    observer.observe(el);
-  });
-  onCleanup(() => {
-    observer?.disconnect();
-    observer = undefined;
-  });
-  const reservedHeight = () =>
-    `${MATRIX_ALL_CHROME_PX + Math.min(props.section.rows.length, MATRIX_ALL_MOUNTED_ROW_CAP) * MATRIX_ALL_ROW_ESTIMATE_PX}px`;
-  return (
-    <div
-      ref={(el) => (rootEl = el)}
-      data-testid={mounted() ? undefined : `patterns-matrix-all-lazy-${props.section.timeframe}`}
-      className="flex min-w-0 flex-col"
-      style={mounted() ? undefined : { "min-height": reservedHeight() }}
-    >
-      <Show when={mounted()}>
-        {(_mountedNow) => (
-          <PatternSymbolMatrix
-            rows={props.section.rows}
-            timeframes={[props.section.timeframe]}
-            onSelect={props.onSelect}
-            onShowMembers={props.onShowMembers}
-            activeSymbol={props.activeSymbol}
-            onSymbolOpen={props.onSymbolOpen}
-            onChartPrefetch={props.onChartPrefetch}
-          />
-        )}
-      </Show>
-    </div>
-  );
-}
-
-/** Result grid (matrix/list/grid) plus the docked chart rail. */
+{}/** Result grid (matrix/list/grid) plus the docked chart rail. */
 export function ResultsView(props: { model: ResultsViewModel }) {
   const m = props.model;
   // `showRefresh` already means "a reload is pending after the debounce". The
@@ -228,83 +150,16 @@ export function ResultsView(props: { model: ResultsViewModel }) {
           <Box
             data-testid="patterns-matrix-all"
             role="region"
-            aria-label="All timeframes pattern matrix, scroll for more sections"
+            aria-label="All timeframes pattern matrix"
             tabIndex={0}
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
           >
-            <For each={m.matrixAllSections?.() ?? []}>
-              {(section) => (
-                <Box
-                  data-testid={`patterns-matrix-all-section-${section.timeframe}`}
-                  className="flex shrink-0 flex-col gap-1"
-                >
-                  <Text
-                    size="xs"
-                    fw={600}
-                    data-testid={`patterns-matrix-all-header-${section.timeframe}`}
-                    className="shrink-0 px-1 py-1"
-                  >
-                    {`${section.label} — ${section.count} ${section.count === 1 ? "pattern" : "patterns"}`}
-                  </Text>
-                  <Show
-                    when={section.error}
-                    fallback={
-                      section.loading ? (
-                        // Reserve a skeleton block, not just the label line:
-                        // sections settle independently, and a one-line
-                        // placeholder collapsing into a full matrix shoves
-                        // every section below it down the scroll viewport.
-                        <Box
-                          data-testid={`patterns-matrix-all-loading-${section.timeframe}`}
-                          className="flex min-h-60 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-3"
-                        >
-                          <Text size="xs" c="dimmed">
-                            Loading patterns…
-                          </Text>
-                          <div className="min-h-0 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />
-                        </Box>
-                      ) : section.rows.length > 0 ? (
-                        <LazyMatrixSection
-                          section={section}
-                          onSelect={m.openChartHit}
-                          onShowMembers={m.changeMembers}
-                          activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
-                          onSymbolOpen={(symbol) => m.openSymbolPinned(symbol, section.timeframe)}
-                          onChartPrefetch={(symbol) =>
-                            m.prefetchSymbolChart(symbol, undefined, section.timeframe)
-                          }
-                        />
-                      ) : (
-                        <Text
-                          size="xs"
-                          c="dimmed"
-                          data-testid={`patterns-matrix-all-empty-${section.timeframe}`}
-                          className="rounded-fin border border-dashed border-fin-border px-2 py-3"
-                        >
-                          No patterns match the current filters.
-                        </Text>
-                      )
-                    }
-                  >
-                    <Box className="flex items-center gap-2">
-                      <PatternsErrorCopy
-                        detail={section.error}
-                        data-testid={`patterns-matrix-all-error-${section.timeframe}`}
-                      />
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => m.retryMatrixSection?.(section.timeframe)}
-                        disabled={section.loading}
-                        data-testid={`patterns-matrix-all-retry-${section.timeframe}`}
-                      >
-                        Retry
-                      </Button>
-                    </Box>
-                  </Show>
-                </Box>
-              )}
-            </For>
+            <PatternTfColumnsMatrix
+              sections={m.matrixAllSections?.() ?? []}
+              onSelect={m.openChartHit}
+              onRetrySection={m.retryMatrixSection}
+              activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
+            />
           </Box>
         ) : m.view() === "matrix" ? (
           <PatternSymbolMatrix
@@ -331,6 +186,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
         ) : (
           <div
             data-testid="patterns-grid-scroll-region"
+            data-dock-open={dockOpen() ? "true" : "false"}
             data-scroll="vertical"
             role="region"
             aria-label="Pattern cards, scroll for more results"

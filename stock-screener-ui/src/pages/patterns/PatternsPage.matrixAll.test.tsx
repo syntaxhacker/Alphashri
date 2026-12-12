@@ -71,7 +71,7 @@ describe("PatternsPage matrix All timeframes", () => {
   beforeEach(resetHarness);
   afterEach(() => cleanup());
 
-  test("selecting All fetches each registry timeframe and renders a headed section per timeframe", async () => {
+  test("selecting All fetches each registry timeframe and renders one TF-columns matrix", async () => {
     mockPerTf();
     r(() => (
       <PatternsPage
@@ -86,38 +86,36 @@ describe("PatternsPage matrix All timeframes", () => {
       />
     ));
 
-    expect(await screen.findByTestId("patterns-matrix-all-section-5m")).toBeInTheDocument();
-    expect(await screen.findByTestId("patterns-matrix-all-section-1D")).toBeInTheDocument();
-    expect(await screen.findByTestId("patterns-matrix-all-section-15m")).toBeInTheDocument();
-    // Sections mount in their loading state first; wait for rows to settle.
+    expect(await screen.findByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    expect(await screen.findByTestId("patterns-tfcol-1D")).toBeInTheDocument();
+    expect(await screen.findByTestId("patterns-tfcol-15m")).toBeInTheDocument();
+    // Single matrix: no stacked per-timeframe sections.
+    expect(screen.queryAllByTestId(/^patterns-matrix-all-section-/)).toHaveLength(0);
+    // Columns settle from their loading state; wait for IRCON's 5m chip.
     await waitFor(() =>
       expect(
-        within(screen.getByTestId("patterns-matrix-all-section-5m")).getByTestId("matrix-row-IRCON"),
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
       ).toBeInTheDocument(),
     );
 
-    expect(screen.getByTestId("patterns-matrix-all-header-5m")).toHaveTextContent("5m");
-    expect(screen.getByTestId("patterns-matrix-all-header-5m")).toHaveTextContent("1 pattern");
-    expect(screen.getByTestId("patterns-matrix-all-header-1D")).toHaveTextContent("1D");
-    expect(screen.getByTestId("patterns-matrix-all-header-15m")).toHaveTextContent("0 patterns");
+    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveTextContent("5m");
+    expect(screen.getByTestId("patterns-tfcol-1D")).toHaveTextContent("1D");
+    expect(screen.getByTestId("patterns-tfcol-15m")).toHaveTextContent("15m");
 
     // One matrix fetch per registry timeframe, each scoped to a single TF.
     await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(3));
     expect(calledTfs().map((t) => t[0]).sort()).toEqual(["15m", "1D", "5m"]);
     expect(calledTfs().every((t) => t.length === 1)).toBe(true);
 
-    const section5m = screen.getByTestId("patterns-matrix-all-section-5m");
-    expect(within(section5m).getByTestId("matrix-timeframes")).toHaveTextContent("5m");
-    expect(within(section5m).getByTestId("matrix-row-IRCON")).toBeInTheDocument();
-
-    // Empty timeframe keeps its section with the existing empty copy.
-    const section15m = screen.getByTestId("patterns-matrix-all-section-15m");
-    expect(within(section15m).getByTestId("patterns-matrix-all-empty-15m")).toHaveTextContent(
-      "No patterns match the current filters.",
-    );
+    // IRCON is one union row; its 5m and 1D cells carry chips, 15m is dashed.
+    expect(screen.getByTestId("patterns-tfcol-row-IRCON")).toHaveTextContent("IRCON");
+    expect(within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button")).toBeInTheDocument();
+    const cell15m = screen.getByTestId("patterns-tfcell-IRCON-15m");
+    expect(cell15m).toHaveTextContent("·");
+    expect(within(cell15m).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  test("one timeframe rejecting renders its section error while the other sections render", async () => {
+  test("one timeframe rejecting renders its column error while the other columns render", async () => {
     mockPerTf({ "5m": () => Promise.reject(new Error("5m boom")) });
     r(() => (
       <PatternsPage
@@ -135,10 +133,13 @@ describe("PatternsPage matrix All timeframes", () => {
     const error = await screen.findByTestId("patterns-matrix-all-error-5m");
     // Existing Patterns failure copy (raw detail stays in the hook state).
     expect(error).toHaveTextContent("Patterns could not be loaded. Try again.");
-    expect(screen.getByTestId("patterns-matrix-all-section-5m")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveAttribute("title", expect.stringContaining("failed"));
+    expect(screen.getByTestId("patterns-tfcell-IRCON-5m")).toHaveTextContent("—");
 
-    const section1D = await screen.findByTestId("patterns-matrix-all-section-1D");
-    expect(within(section1D).getByTestId("matrix-row-IRCON")).toBeInTheDocument();
+    await screen.findByTestId("patterns-tfcol-1D");
+    expect(
+      within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId("patterns-matrix-error")).not.toBeInTheDocument();
   });
 
@@ -160,15 +161,13 @@ describe("PatternsPage matrix All timeframes", () => {
       />
     ));
 
-    // ...so the per-timeframe matrix payloads (unfiltered) must not leak in.
-    expect(await screen.findByTestId("patterns-matrix-all-section-5m")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByTestId("patterns-matrix-all-empty-5m")).toHaveTextContent(
-        "No patterns match the current filters.",
-      ),
+    // ...so the per-timeframe matrix payloads (unfiltered) must not leak in:
+    // option-b gate — existing empty copy, never a blank matrix.
+    expect(await screen.findByTestId("patterns-matrix-all-empty")).toHaveTextContent(
+      "No patterns match the current filters.",
     );
-    expect(screen.getByTestId("patterns-matrix-all-header-5m")).toHaveTextContent("0 patterns");
-    expect(screen.getByTestId("patterns-matrix-all-header-1D")).toHaveTextContent("0 patterns");
+    expect(screen.queryByTestId("patterns-tfcol-5m")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcell-IRCON-5m")).not.toBeInTheDocument();
     expect(screen.queryByTestId("matrix-row-IRCON")).not.toBeInTheDocument();
   });
 
@@ -191,10 +190,10 @@ describe("PatternsPage matrix All timeframes", () => {
       />
     ));
 
-    expect(await screen.findByTestId("patterns-matrix-all-section-5m")).toBeInTheDocument();
+    expect(await screen.findByTestId("patterns-tfcol-5m")).toBeInTheDocument();
     await waitFor(() =>
       expect(
-        within(screen.getByTestId("patterns-matrix-all-section-5m")).getByTestId("matrix-row-IRCON"),
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
       ).toBeInTheDocument(),
     );
   });
@@ -216,7 +215,7 @@ describe("PatternsPage matrix All timeframes", () => {
       />
     ));
 
-    expect(await screen.findByTestId("patterns-matrix-all-section-1D")).toBeInTheDocument();
+    expect(await screen.findByTestId("patterns-tfcol-1D")).toBeInTheDocument();
     await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(3));
 
     setAll(false);
@@ -225,7 +224,7 @@ describe("PatternsPage matrix All timeframes", () => {
     await waitFor(() =>
       expect(screen.getByTestId("matrix-timeframes")).toHaveTextContent("1D"),
     );
-    expect(screen.queryByTestId("patterns-matrix-all-section-1D")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcol-1D")).not.toBeInTheDocument();
     // The 1D payload is already cached from the All fetch: no new request.
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(3);
   });

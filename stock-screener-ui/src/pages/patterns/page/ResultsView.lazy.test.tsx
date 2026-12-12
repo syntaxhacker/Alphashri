@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { cleanup, render, screen, within } from "@solidjs/testing-library";
 import { ResultsView, type ResultsViewModel } from "./ResultsView";
 
 vi.mock("@/components/patterns/narrowLayout", () => ({
@@ -22,56 +22,22 @@ vi.mock("@/components/patterns/PatternSymbolMatrix", () => ({
   ),
 }));
 
-// Controllable IO: never auto-intersects unless a test opts in, so the
-// deferred state is observable before any emit.
-class MockIntersectionObserver implements IntersectionObserver {
-  static instances: MockIntersectionObserver[] = [];
-  static autoIntersect = false;
-
-  readonly root = null;
-  readonly rootMargin = "";
-  readonly thresholds: ReadonlyArray<number> = [];
-  readonly targets: Element[] = [];
-  readonly callback: IntersectionObserverCallback;
-
-  readonly observe = vi.fn((target: Element) => {
-    this.targets.push(target);
-    if (MockIntersectionObserver.autoIntersect) this.emit(true);
-  });
-  readonly unobserve = vi.fn((target: Element) => {
-    const i = this.targets.indexOf(target);
-    if (i >= 0) this.targets.splice(i, 1);
-  });
-  readonly disconnect = vi.fn(() => {
-    this.targets.length = 0;
-  });
-  readonly takeRecords = vi.fn((): IntersectionObserverEntry[] => []);
-
-  constructor(callback: IntersectionObserverCallback, _options?: IntersectionObserverInit) {
-    this.callback = callback;
-    MockIntersectionObserver.instances.push(this);
-  }
-
-  emit(isIntersecting: boolean) {
-    const rect = {} as DOMRect;
-    const entries = this.targets.map(
-      (target) =>
-        ({
-          isIntersecting,
-          target,
-          intersectionRatio: isIntersecting ? 1 : 0,
-          boundingClientRect: rect,
-          intersectionRect: rect,
-          rootBounds: null,
-          time: 0,
-        }) as unknown as IntersectionObserverEntry,
-    );
-    if (entries.length) this.callback(entries, this);
-  }
+function makeHit(symbol: string, timeframe: string) {
+  return {
+    id: timeframe.length,
+    symbol,
+    name: `${symbol} Corp`,
+    timeframe,
+    pattern_id: "falling_wedge",
+    pattern_name: "Falling Wedge",
+    direction: "bullish",
+    status: "confirmed",
+  } as never;
 }
 
-function row(symbol: string) {
-  return { symbol, best: { symbol, timeframe: "5m" } } as never;
+function makeRow(symbol: string, timeframe: string) {
+  const hit = makeHit(symbol, timeframe);
+  return { symbol, name: `${symbol} Corp`, hits: [hit], best: hit, hit_count: 1 } as never;
 }
 
 function section(timeframe: string, rows: unknown[], extra: Record<string, unknown> = {}) {
@@ -118,72 +84,49 @@ function makeModel(sections: unknown[]): ResultsViewModel {
   } as unknown as ResultsViewModel;
 }
 
-describe("ResultsView matrix-All lazy section mount", () => {
-  beforeEach(() => {
-    MockIntersectionObserver.instances = [];
-    MockIntersectionObserver.autoIntersect = false;
-    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
-    // Simulate a laid-out browser: happy-dom rects are zero-size, which the
-    // lazy mount treats as "no layout to intersect" and mounts immediately.
-    const rect = {
-      x: 0, y: 0, width: 800, height: 200, top: 0, right: 800, bottom: 200, left: 0,
-      toJSON: () => ({}),
-    } as DOMRect;
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(rect);
-  });
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
+describe("ResultsView matrix-All TF columns", () => {
+  afterEach(() => cleanup());
 
-  test("headers render immediately while offscreen section matrices stay unmounted with reserved height", () => {
+  test("renders one TF-columns matrix immediately (no stacked sections, no lazy placeholders)", () => {
     render(() => (
-      <ResultsView model={makeModel([section("5m", [row("AAA")]), section("1D", [row("BBB"), row("CCC")])])} />
+      <ResultsView
+        model={makeModel([
+          section("5m", [makeRow("AAA", "5m")]),
+          section("1D", [makeRow("AAA", "1D"), makeRow("BBB", "1D")]),
+        ])}
+      />
     ));
 
-    expect(screen.getByTestId("patterns-matrix-all-header-5m")).toHaveTextContent("5m — 1 pattern");
-    expect(screen.getByTestId("patterns-matrix-all-header-1D")).toHaveTextContent("1D — 2 patterns");
+    expect(screen.getByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcol-1D")).toBeInTheDocument();
+    expect(screen.queryAllByTestId(/^patterns-matrix-all-section-/)).toHaveLength(0);
+    expect(screen.queryAllByTestId(/^patterns-matrix-all-lazy-/)).toHaveLength(0);
     expect(screen.queryAllByTestId("mock-matrix")).toHaveLength(0);
-
-    for (const tf of ["5m", "1D"]) {
-      const placeholder = screen.getByTestId(`patterns-matrix-all-lazy-${tf}`);
-      expect(placeholder.style.minHeight).toBeTruthy();
-      expect(Number.parseInt(placeholder.style.minHeight, 10)).toBeGreaterThan(0);
-    }
-    // One observer per deferred section, watching its placeholder.
-    expect(MockIntersectionObserver.instances).toHaveLength(2);
+    // Union rows: AAA first (5m), then BBB (only on 1D).
+    expect(screen.getByTestId("patterns-tfcol-row-AAA")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcol-row-BBB")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("patterns-tfcell-AAA-5m")).getByRole("button"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcell-BBB-5m")).toHaveTextContent("·");
+    expect(
+      within(screen.getByTestId("patterns-tfcell-BBB-1D")).getByRole("button"),
+    ).toBeInTheDocument();
   });
 
-  test("a section mounts its matrix when its placeholder intersects", () => {
-    render(() => (
-      <ResultsView model={makeModel([section("5m", [row("AAA")]), section("1D", [row("BBB"), row("CCC")])])} />
-    ));
-
-    MockIntersectionObserver.instances[1]!.emit(true);
-
-    const mounted = screen.queryAllByTestId("mock-matrix");
-    expect(mounted).toHaveLength(1);
-    expect(mounted[0]).toHaveAttribute("data-tfs", "1D");
-    expect(mounted[0]).toHaveAttribute("data-rows", "2");
-    expect(screen.queryByTestId("patterns-matrix-all-lazy-1D")).toBeNull();
-    expect(screen.getByTestId("patterns-matrix-all-lazy-5m")).toBeInTheDocument();
-  });
-
-  test("empty sections are not gated: their copy renders without any intersection", () => {
+  test("empty sections render the existing empty copy without a matrix", () => {
     render(() => <ResultsView model={makeModel([section("15m", [])])} />);
 
-    expect(screen.getByTestId("patterns-matrix-all-empty-15m")).toHaveTextContent(
+    expect(screen.getByTestId("patterns-matrix-all-empty")).toHaveTextContent(
       "No patterns match the current filters.",
     );
-    expect(screen.queryByTestId("patterns-matrix-all-lazy-15m")).toBeNull();
-    expect(MockIntersectionObserver.instances).toHaveLength(0);
+    expect(screen.queryByTestId("patterns-tfcol-15m")).not.toBeInTheDocument();
   });
 
-  test("without IntersectionObserver the section matrix mounts immediately", () => {
-    vi.stubGlobal("IntersectionObserver", undefined);
-    render(() => <ResultsView model={makeModel([section("5m", [row("AAA")])])} />);
+  test("loading sections render the skeleton, not a blank matrix", () => {
+    render(() => <ResultsView model={makeModel([section("5m", [], { loading: true })])} />);
 
-    expect(screen.getByTestId("mock-matrix")).toHaveAttribute("data-tfs", "5m");
+    expect(screen.getByTestId("patterns-matrix-all-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcol-5m")).not.toBeInTheDocument();
   });
 });

@@ -1128,7 +1128,7 @@ describe("stale async responses", () => {
       .mockImplementationOnce(() => Promise.resolve({ ...SUMMARY, scanned: 999 }));
 
     const slow = loadSummary();
-    const fast = loadSummary();
+    const fast = loadSummary({ q: "newer" }); // different query: not joined, supersedes the slow one
     await fast;
     await flush();
     expect(getChartPatternsState().summary?.scanned).toBe(999);
@@ -1259,6 +1259,51 @@ describe("selectTimeframe / selectUniverse detail preservation", () => {
 });
 
 describe("pollJob", () => {
+  it("concurrent pollJob calls for the same job share one job stream", async () => {
+    setUniverse("nifty500");
+    setScanning(true);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.streamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+      await gate;
+      handlers.onStatus?.({ job_id: "cpj_1", status: "completed", done: 1, total: 1 });
+    });
+
+    const first = pollJob("cpj_1");
+    const second = pollJob("cpj_1");
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.streamJobStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reused completion (stream) skips the reload — hits are unchanged", async () => {
+    setUniverse("nifty500");
+    setScanning(true);
+    mocked.streamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+      handlers.onStatus?.({
+        job_id: "cpj_1", status: "completed", done: 1, total: 1,
+        reused: true, reused_from: "cpj_0",
+      });
+    });
+
+    await pollJob("cpj_1");
+    expect(getChartPatternsState().scanning).toBe(false);
+    expect(getChartPatternsState().job?.reused).toBe(true);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(mocked.fetchSummary).not.toHaveBeenCalled();
+  });
+
+  it("a reused completion (poll) skips the reload — hits are unchanged", async () => {
+    mocked.fetchJob.mockResolvedValue(makeJob({ status: "completed", reused: true }));
+    setUniverse("nifty500");
+    setScanning(true);
+
+    await pollJob("cpj_1");
+    expect(getChartPatternsState().scanning).toBe(false);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(mocked.fetchSummary).not.toHaveBeenCalled();
+  });
+
   it("transitions through running → completed and stops, then refreshes results", async () => {
     mocked.fetchJob.mockResolvedValueOnce(makeJob({ status: "running", queue_position: 1 })).mockResolvedValueOnce(makeJob({ status: "completed", queue_position: null }));
     setUniverse("nifty500");
@@ -1312,6 +1357,22 @@ describe("pollJob", () => {
 });
 
 describe("triggerScan", () => {
+  it("concurrent scans for the same combo share one POST /scan", async () => {
+    setUniverse("nifty500");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.startScan.mockImplementation(async () => {
+      await gate;
+      return { job_id: "cpj_join", status: "queued", queue_position: null, queue_size: 1 };
+    });
+
+    const first = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    const second = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+  });
+
   it("starts a job and begins scanning", async () => {
     mocked.startScan.mockResolvedValue({ job_id: "cpj_9", status: "queued", queue_position: 2, queue_size: 8 });
     // Keep polling pending so no interval work runs during the assertion.
@@ -1653,7 +1714,7 @@ describe("loading + error generations", () => {
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSlow = reject; }))
       .mockImplementationOnce(() => Promise.resolve({ ...SUMMARY, scanned: 5 }));
     const slow = loadSummary();
-    const fast = loadSummary();
+    const fast = loadSummary({ q: "newer" }); // different query: not joined, supersedes the slow one
     await fast;
     await flush();
     expect(getChartPatternsState().error).toBeNull();
@@ -1742,6 +1803,54 @@ describe("query coalescing and same-query reload", () => {
     expect(getChartPatternsState().streaming).toBe(false);
     expect(mocked.streamResults).toHaveBeenCalledTimes(1);
     expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("a duplicate loadResults call joins the in-flight stream instead of resolving early", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      await gate;
+      handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
+      handlers.onItem?.({ id: 1, symbol: "IRCON", pattern_id: "flag" } as never);
+      handlers.onDone?.();
+    });
+
+    const first = loadResults();
+    let secondSettled = false;
+    const second = loadResults().then(() => { secondSettled = true; });
+    await flush();
+    expect(secondSettled).toBe(false); // joined call waits for the shared load
+
+    release();
+    await first;
+    await second;
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent loadSummary calls for the same query share one fetch; a later call refetches", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.fetchSummary.mockImplementation(async () => {
+      await gate;
+      return SUMMARY;
+    });
+
+    const first = loadSummary();
+    const second = loadSummary();
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+
+    // The join is in-flight only (no TTL): after settle the same query refetches.
+    await loadSummary();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("concurrent loadSummary calls for different queries are not joined", async () => {
+    const first = loadSummary();
+    const second = loadSummary({ q: "newer" });
+    await Promise.all([first, second]);
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
   });
 
   it("a same-query reload keeps existing results until new items arrive", async () => {

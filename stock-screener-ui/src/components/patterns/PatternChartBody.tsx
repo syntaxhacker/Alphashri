@@ -1061,7 +1061,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           data-testid="patterns-chart-column"
           className={`flex min-h-0 min-w-0 flex-col ${
             docked()
-              ? "flex-[1_1_auto]"
+              ? "flex-1"
               : showPanel()
                 ? "flex-[1_1_auto] lg:flex-[0_0_80%]"
                 : "flex-1"
@@ -1099,11 +1099,14 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           />
         </Box>
 
+        {/* Docked: the panel keeps its 38% share so the IM/OI stat lines stay
+            fully visible; the chart column's flex-1 (basis 0) stops the
+            chart's auto basis from shrinking the panel below them. */}
         <Show when={showPanel()}>
           <Box
             data-testid="patterns-chart-panel-column"
             className={`min-h-0 min-w-0 ${
-              docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+              docked() ? "flex-[0_1_38%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
             <Show when={props.hit} fallback={props.emptyState}>
@@ -1132,7 +1135,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           <Box
             data-testid="dock-panel-identity"
             className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-4 py-4 ${
-              docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+              docked() ? "flex-[0_1_38%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
             <Show when={identitySymbol()}>

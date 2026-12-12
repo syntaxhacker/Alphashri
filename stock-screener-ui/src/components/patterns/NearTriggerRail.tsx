@@ -98,7 +98,10 @@ export function NearTriggerRail(props: NearTriggerRailProps) {
                   className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-fin border border-fin-border bg-fin-surface px-2 text-fin-text hover:border-fin-primary focus-visible:outline-2 focus-visible:outline-fin-primary"
                 >
                   <span className="text-xs font-bold">{hit.symbol}</span>
-                  <span className="max-w-24 truncate text-xs text-fin-text-muted">
+                  {/* No max-w/truncate: the chip is shrink-0 in the rail's
+                      own overflow-x-auto region, so it sizes to its content
+                      and the full pattern name shows at desktop widths. */}
+                  <span className="whitespace-nowrap text-xs text-fin-text-muted">
                     {hit.pattern_name}
                   </span>
                   <span className="text-xs text-fin-text-muted">{hit.timeframe}</span>

@@ -1735,8 +1735,8 @@ describe("PatternChartBody", () => {
     expect(screen.queryByText("Loading chart…")).toBeNull();
 
     const identity = screen.getByTestId("dock-panel-identity");
-    // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
-    expect(identity.className).toContain("flex-[0_1_34%]");
+    // Same 38% basis as the loaded docked panel column, so the swap is rect-identical.
+    expect(identity.className).toContain("flex-[0_1_38%]");
     expect(within(identity).getByText("IRCON")).toBeInTheDocument();
     expect(within(identity).getByText("1D")).toBeInTheDocument();
     expect(within(identity).queryByTestId("dock-panel-identity-status")).toBeNull();
@@ -1817,8 +1817,8 @@ describe("PatternChartBody", () => {
     ).toHaveLength(0);
     expect(screen.queryByText("Loading chart…")).toBeNull();
     const identity = screen.getByTestId("dock-panel-identity");
-    // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
-    expect(identity.className).toContain("flex-[0_1_34%]");
+    // Same 38% basis as the loaded docked panel column, so the swap is rect-identical.
+    expect(identity.className).toContain("flex-[0_1_38%]");
     expect(within(identity).getByText("IRCON")).toBeInTheDocument();
     expect(within(identity).getByText("1D")).toBeInTheDocument();
     // Silent placeholder: the reserved slot carries no loader or status text.

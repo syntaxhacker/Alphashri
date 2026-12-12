@@ -101,7 +101,7 @@ export function PatternCard(props: PatternCardProps) {
         // Offscreen containment: the browser skips layout/paint for cards
         // outside the visible area while the user scrolls a long results grid.
         "content-visibility": "auto",
-        "contain-intrinsic-size": "194px 196px",
+        "contain-intrinsic-size": "194px 206px",
       }}
     >
       <Box
@@ -274,7 +274,11 @@ export function PatternCard(props: PatternCardProps) {
         </Box>
 
         <Show when={bounds()}>
-          <Box className="flex h-5 min-w-0 items-center gap-2 px-1.5">
+          {/* Range and breakout levels stack on separate lines: on one row
+              they competed for the card width and the range values clipped
+              mid-number. Numbers are shrink-0/nowrap and never truncate;
+              only the "Range" label may ellipsize. */}
+          <Box className="flex min-w-0 flex-col justify-center gap-[2px] px-1.5 py-[3px]">
             <Box
               data-testid={`patterns-card-range-${hit().symbol}`}
               className="flex min-w-0 items-center gap-1"
@@ -291,8 +295,12 @@ export function PatternCard(props: PatternCardProps) {
               <Text
                 size="xs"
                 fw={600}
-                truncate
-                className="font-mono tabular-nums"
+                title={
+                  bounds()?.lo != null && bounds()?.hi != null
+                    ? `${formatChartPrice(bounds()!.lo!)} – ${formatChartPrice(bounds()!.hi!)}`
+                    : undefined
+                }
+                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
               >
                 {bounds()?.lo != null && bounds()?.hi != null
@@ -302,14 +310,13 @@ export function PatternCard(props: PatternCardProps) {
             </Box>
             <Box
               data-testid={`patterns-card-breakout-both-${hit().symbol}`}
-              className="ml-auto flex shrink-0 items-center gap-1.5"
+              className="flex shrink-0 items-center gap-1.5"
             >
               <Text
                 size="xs"
                 fw={600}
-                truncate
                 c="success"
-                className="font-mono tabular-nums"
+                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 style={{ "font-size": `${typeSize("micro")}px` }}
               >
                 ↑ {bounds()?.hi != null ? formatChartPrice(bounds()!.hi!) : "—"}
@@ -317,9 +324,8 @@ export function PatternCard(props: PatternCardProps) {
               <Text
                 size="xs"
                 fw={600}
-                truncate
                 c="error"
-                className="font-mono tabular-nums"
+                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 style={{ "font-size": `${typeSize("micro")}px` }}
               >
                 ↓ {bounds()?.lo != null ? formatChartPrice(bounds()!.lo!) : "—"}

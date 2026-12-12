@@ -217,6 +217,25 @@ describe("PatternCard", () => {
     expect(screen.getByText("Base 120d · 13%")).toBeInTheDocument();
   });
 
+  test("bounds values stack on separate lines and never truncate mid-number", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, trigger_upper: 1337, trigger_lower: 1294.71 }} />);
+    const range = screen.getByTestId("patterns-card-range-CONS");
+    const breakout = screen.getByTestId("patterns-card-breakout-both-CONS");
+    // Stacked footer: range and breakout are siblings in a column, not one row.
+    expect(range.parentElement).toBe(breakout.parentElement);
+    expect(range.parentElement?.className).toContain("flex-col");
+    const rangeValue = within(range).getByText("₹1294.71 – ₹1337.00");
+    expect(rangeValue.className).toContain("whitespace-nowrap");
+    expect(rangeValue.className).toContain("shrink-0");
+    expect(rangeValue.className).not.toContain("truncate");
+    for (const level of ["↑ ₹1337.00", "↓ ₹1294.71"]) {
+      const value = within(breakout).getByText(level);
+      expect(value.className).toContain("whitespace-nowrap");
+      expect(value.className).toContain("shrink-0");
+      expect(value.className).not.toContain("truncate");
+    }
+  });
+
   test("backend trigger levels render the range layout (no trendline derivation)", () => {
     render(() => (
       <PatternCard hit={{ ...HIT, base_days: 60, trigger_upper: 112.6, trigger_lower: 102.5 }} />

@@ -160,6 +160,21 @@ describe("TimeframeSelect", () => {
     expect(onChange).toHaveBeenCalledWith(["1D"]);
   });
 
+  test("dropdown list is tall enough for the full ladder without scrolling", async () => {
+    render(() => (
+      <TimeframeSelect timeframes={[]} value={["1D"]} onChange={vi.fn()} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    const list = screen.getByTestId("patterns-timeframe-dropdown-list");
+    expect(list.className).toContain("max-h-[min(400px,calc(100dvh-120px))]");
+    expect(list.className).toContain("overflow-y-auto");
+    // All + every fallback timeframe (incl. the last row, 1M) is in the list.
+    expect(screen.getAllByTestId(/patterns-timeframe-option-/)).toHaveLength(
+      FALLBACK_TIMEFRAMES.length + 1,
+    );
+    expect(screen.getByTestId("patterns-timeframe-option-1M")).toHaveTextContent("1M");
+  });
+
   test("falls back to the frozen ladder when the catalog is empty", async () => {
     render(() => <TimeframeSelect timeframes={[]} value={["1D"]} onChange={vi.fn()} />);
     fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
