@@ -10,6 +10,8 @@ import type { VisRenderProps } from "./MarketMapView";
 import {
   CorrelationMatrixView,
   correlationColor,
+  correlationDetailText,
+  correlationInterpretation,
   formatAsOfShort,
   formatCorrelation,
   normalizeCorrelationPayload,
@@ -110,6 +112,55 @@ describe("CorrelationMatrixView", () => {
     expect(screen.getByTestId("correlation-count")).toHaveTextContent("3 × 3 sectors");
     expect(cells[0].style.backgroundColor).toBe(VIZ_SCALE[8]);
     expect(cells[0].style.color).toBe(TEXT);
+  });
+
+  test("cells are toggle buttons: click selects a pair with a readout, click again deselects (no navigation)", async () => {
+    mockedFetch.mockResolvedValue(okResponse(PAYLOAD_A));
+    renderView();
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+
+    const cells = screen.getAllByTestId("correlation-cell");
+    expect(cells[1].tagName).toBe("BUTTON");
+    expect(cells[1]).toHaveAttribute("aria-pressed", "false");
+    expect(cells[1]).toHaveAttribute("aria-label", "IT × Banks = 0.42");
+    expect(screen.queryByTestId("correlation-selected")).not.toBeInTheDocument();
+
+    fireEvent.click(cells[1]);
+    expect(cells[1]).toHaveAttribute("aria-pressed", "true");
+    expect(cells[1]).toHaveAttribute("data-selected", "true");
+    expect(screen.getByTestId("correlation-selected")).toHaveTextContent(
+      "IT × Banks = 0.42 · moderate positive co-movement",
+    );
+
+    // Selection moves to the newly clicked pair.
+    fireEvent.click(cells[2]);
+    expect(cells[1]).toHaveAttribute("aria-pressed", "false");
+    expect(cells[2]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("correlation-selected")).toHaveTextContent(
+      "IT × Pharma = -0.37 · weak negative co-movement",
+    );
+
+    // Clicking the selected cell again deselects it and clears the readout.
+    fireEvent.click(cells[2]);
+    expect(cells[2]).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("correlation-selected")).not.toBeInTheDocument();
+  });
+
+  test("cell selection works from the keyboard (Enter selects, Space deselects) and names the diagonal", async () => {
+    mockedFetch.mockResolvedValue(okResponse(PAYLOAD_A));
+    renderView();
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+
+    const diagonal = screen.getAllByTestId("correlation-cell")[0];
+    fireEvent.keyDown(diagonal, { key: "Enter" });
+    expect(diagonal).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("correlation-selected")).toHaveTextContent(
+      "IT × IT = 1.00 · self-correlation (always 1.00)",
+    );
+
+    fireEvent.keyDown(diagonal, { key: " " });
+    expect(diagonal).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("correlation-selected")).not.toBeInTheDocument();
   });
 
   test("column headers use distinct short codes while row labels keep full names", async () => {
@@ -409,6 +460,20 @@ describe("CorrelationMatrixView", () => {
     expect(cues).toHaveLength(1);
     expect(cues[0]).toBeVisible();
     expect(cues[0]).toHaveTextContent("horizontal");
+  });
+});
+
+describe("correlation readout helpers", () => {
+  test("interpretation bands by strength and direction, with a neutral middle", () => {
+    expect(correlationInterpretation(0.85)).toBe("strong positive co-movement");
+    expect(correlationInterpretation(0.5)).toBe("moderate positive co-movement");
+    expect(correlationInterpretation(-0.2)).toBe("weak negative co-movement");
+    expect(correlationInterpretation(0.05)).toBe("near-uncorrelated");
+    expect(correlationInterpretation(Number.NaN)).toBe("unknown correlation");
+    expect(correlationDetailText("IT", "Banks", 0.42)).toBe(
+      "IT × Banks = 0.42 · moderate positive co-movement",
+    );
+    expect(correlationDetailText("IT", "IT", 1)).toBe("IT × IT = 1.00 · self-correlation (always 1.00)");
   });
 });
 

@@ -62,6 +62,243 @@ describe("PatternsPage views", () => {
     expect(screen.queryByTestId("patterns-list")).not.toBeInTheDocument();
   });
 
+  test("merged matrix keeps a column for a selected timeframe with zero cells", async () => {
+    const hit5m = makeHit({ id: 11, timeframe: "5m" });
+    const hit1d = makeHit({ id: 12, timeframe: "1D" });
+    fetchPatternMatrix.mockResolvedValue({
+      universe: "nifty500",
+      timeframes: ["5m", "15m", "1D"],
+      rows: [
+        {
+          symbol: "IRCON",
+          name: "IRCON International",
+          ltp: 110,
+          day_change_pct: 1.25,
+          timeframes: {
+            "5m": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 80,
+              patterns: ["Falling Wedge"],
+              best_id: 11,
+            },
+            "1D": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 78,
+              patterns: ["Falling Wedge"],
+              best_id: 12,
+            },
+          },
+          hits: [hit5m, hit1d],
+          best: hit1d,
+          hit_count: 2,
+        },
+      ],
+      data_through: "2026-09-30",
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframe: "1D",
+          selectedTimeframes: ["5m", "15m", "1D"],
+          results: [hit5m, hit1d],
+          total: 2,
+        })}
+      />
+    ));
+    expect(await screen.findByTestId("matrix-row-IRCON")).toBeInTheDocument();
+    // 15m is selected but has no cells in any row: its column must still show.
+    expect(screen.getByTestId("matrix-timeframes").textContent).toBe("5m,15m,1D");
+  });
+
+  test("single-timeframe matrix keeps its column when the payload has no cells for it", async () => {
+    const hit15m = makeHit({ id: 15, timeframe: "15m" });
+    fetchPatternMatrix.mockResolvedValue({
+      universe: "nifty500",
+      timeframes: ["15m"],
+      rows: [
+        {
+          symbol: "IRCON",
+          name: "IRCON International",
+          ltp: 110,
+          day_change_pct: 1.25,
+          timeframes: {},
+          hits: [hit15m],
+          best: hit15m,
+          hit_count: 1,
+        },
+      ],
+      data_through: "2026-09-30",
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframe: "15m",
+          selectedTimeframes: ["15m"],
+          results: [hit15m],
+          total: 1,
+        })}
+      />
+    ));
+    expect(await screen.findByTestId("matrix-row-IRCON")).toBeInTheDocument();
+    expect(screen.getByTestId("matrix-timeframes").textContent).toBe("15m");
+  });
+
+  test("merged matrix drops columns for unselected timeframes present in stale data", async () => {
+    const hit1d = makeHit({ id: 12, timeframe: "1D" });
+    const hit1w = makeHit({ id: 13, timeframe: "1W" });
+    fetchPatternMatrix.mockResolvedValue({
+      universe: "nifty500",
+      timeframes: ["1D", "1W"],
+      rows: [
+        {
+          symbol: "IRCON",
+          name: "IRCON International",
+          ltp: 110,
+          day_change_pct: 1.25,
+          timeframes: {
+            "1D": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 78,
+              patterns: ["Falling Wedge"],
+              best_id: 12,
+            },
+            "1W": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 70,
+              patterns: ["Falling Wedge"],
+              best_id: 13,
+            },
+          },
+          hits: [hit1d, hit1w],
+          best: hit1d,
+          hit_count: 2,
+        },
+      ],
+      data_through: "2026-09-30",
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [hit1d],
+          total: 1,
+        })}
+      />
+    ));
+    expect(await screen.findByTestId("matrix-row-IRCON")).toBeInTheDocument();
+    // Pinned current behaviour: data cells alone never add an unselected TF.
+    expect(screen.getByTestId("matrix-timeframes").textContent).toBe("1D");
+  });
+
+  test("merged matrix ignores a selected timeframe outside the registry", async () => {
+    const hit5m = makeHit({ id: 11, timeframe: "5m" });
+    const hit1d = makeHit({ id: 12, timeframe: "1D" });
+    fetchPatternMatrix.mockResolvedValue({
+      universe: "nifty500",
+      timeframes: ["5m", "1D"],
+      rows: [
+        {
+          symbol: "IRCON",
+          name: "IRCON International",
+          ltp: 110,
+          day_change_pct: 1.25,
+          timeframes: {
+            "5m": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 80,
+              patterns: ["Falling Wedge"],
+              best_id: 11,
+            },
+            "1D": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 78,
+              patterns: ["Falling Wedge"],
+              best_id: 12,
+            },
+          },
+          hits: [hit5m, hit1d],
+          best: hit1d,
+          hit_count: 2,
+        },
+      ],
+      data_through: "2026-09-30",
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframe: "1D",
+          selectedTimeframes: ["5m", "bogus", "1D"],
+          results: [hit5m, hit1d],
+          total: 2,
+        })}
+      />
+    ));
+    expect(await screen.findByTestId("matrix-row-IRCON")).toBeInTheDocument();
+    expect(screen.getByTestId("matrix-timeframes").textContent).toBe("5m,1D");
+  });
+
+  test("merged matrix keeps a column for a selected ladder timeframe absent from the fallback registry", async () => {
+    const hit5m = makeHit({ id: 11, timeframe: "5m" });
+    fetchPatternMatrix.mockResolvedValue({
+      universe: "nifty500",
+      timeframes: ["5m"],
+      rows: [
+        {
+          symbol: "IRCON",
+          name: "IRCON International",
+          ltp: 110,
+          day_change_pct: 1.25,
+          timeframes: {
+            "5m": {
+              direction: "bullish",
+              status: "confirmed",
+              count: 1,
+              confidence: 80,
+              patterns: ["Falling Wedge"],
+              best_id: 11,
+            },
+          },
+          hits: [hit5m],
+          best: hit5m,
+          hit_count: 1,
+        },
+      ],
+      data_through: "2026-09-30",
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframe: "5m",
+          selectedTimeframes: ["3m", "5m"],
+          results: [hit5m],
+          total: 1,
+        })}
+      />
+    ));
+    expect(await screen.findByTestId("matrix-row-IRCON")).toBeInTheDocument();
+    // 3m is on the canonical matrix ladder but not in the pre-catalog
+    // fallback registry: a zero-cell selection must still keep its column.
+    expect(screen.getByTestId("matrix-timeframes").textContent).toBe("3m,5m");
+  });
+
   test("matrix row click opens the fullscreen chart", async () => {
     fetchPatternMatrix.mockResolvedValue({
       universe: "nifty500",

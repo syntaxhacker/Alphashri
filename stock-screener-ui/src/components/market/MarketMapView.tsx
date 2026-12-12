@@ -206,6 +206,12 @@ export interface VisRenderProps {
    * values are universe-level — they intentionally do not move with filters.
    */
   aggregates?: MarketSnapshotAggregates | null;
+  /**
+   * Snapshot `as_of` stamp (ISO) — the same stamp the panel status bar
+   * renders. Renderers that show a data clock read it instead of the
+   * browser-local apply time (the bar race footer).
+   */
+  asOf?: string | null;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {

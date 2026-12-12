@@ -284,6 +284,28 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[7]).toHaveTextContent("—");
   });
 
+  test("keeps a glyph column for a selected timeframe with no cells in any row", () => {
+    const { rowA } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "15m", "1D"]} onSelect={vi.fn()} />);
+
+    const table = screen.getByTestId("patterns-symbol-matrix");
+    expect(within(table).getAllByText("15m").length).toBeGreaterThanOrEqual(1);
+    const cells = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell");
+    // Symbol, LTP, Chg %, then the glyph columns in ladder order.
+    expect(cells[3]).toHaveTextContent("▲");
+    expect(cells[4]).toHaveTextContent("—");
+    expect(cells[5]).toHaveTextContent("▼");
+  });
+
+  test("single timeframe with no matching hits still renders its column header", () => {
+    const { rowA } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["15m"]} onSelect={vi.fn()} />);
+
+    const table = screen.getByTestId("patterns-symbol-matrix");
+    expect(within(table).getAllByText("15m").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("No symbols match the current filters.")).toBeInTheDocument();
+  });
+
   test("Pos % shows the real value only when the best hit is a base", () => {
     const baseHit = makeHit({
       id: 31,

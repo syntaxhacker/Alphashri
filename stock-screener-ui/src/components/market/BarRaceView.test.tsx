@@ -370,6 +370,21 @@ describe("BarRaceView — composed render", () => {
     expect(captured.option.series[1].data[0].label.rich.logo.backgroundColor.image).toContain("/api/logos/");
   });
 
+  test("footer clock shows the snapshot as-of in IST, never the browser-local apply time", async () => {
+    // 08:41 UTC is 14:11 IST; a UTC headless box applying the frame at its
+    // own 08:41 local must not leak that clock into the footer.
+    await renderRace(fixture(), { asOf: "2026-12-11T08:41:00Z" });
+    expect(screen.getByTestId("race-asof")).toHaveTextContent("as of 14:11");
+
+    fireEvent.click(screen.getByTestId("race-pause-toggle"));
+    await waitFor(() => expect(screen.getByTestId("race-held")).toHaveTextContent("Held · as of 14:11"));
+  });
+
+  test("without a snapshot stamp the footer stays blank rather than inventing a clock", async () => {
+    await renderRace(fixture());
+    expect(screen.getByTestId("race-asof")).toHaveTextContent("");
+  });
+
   test("empty rows show the empty state, not a canvas", async () => {
     render(() => (
       <UIProvider>
