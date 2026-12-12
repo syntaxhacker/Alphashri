@@ -223,6 +223,34 @@ describe("buildSpotlightIndex themes and indices", () => {
     expect(usa.items.map((item) => item.id)).toEqual(["index:sp500"]);
   });
 
+  test("index def keywords join the search blob but never the title", () => {
+    const index = buildSpotlightIndex([], {
+      universe: "india",
+      indices: [
+        { id: "NIFTY", title: "NIFTY", universe: "india", keywords: ["50"] },
+        { id: "SENSEX", title: "SENSEX", universe: "india" },
+      ],
+    });
+    const nifty = byId(index, "index:NIFTY");
+    expect(nifty?.title).toBe("NIFTY");
+    expect(nifty?.keywords.split(" ")).toContain("50");
+    expect(nifty?.keywords.split(" ")).toContain("nifty");
+    expect(byId(index, "index:SENSEX")?.keywords).toBe("sensex sensex india");
+  });
+
+  test("tolerates non-array index def keywords without leaking junk text", () => {
+    const index = buildSpotlightIndex([], {
+      indices: asIndices([
+        { id: "NIFTY", title: "NIFTY", universe: "india", keywords: null },
+        { id: "SENSEX", title: "SENSEX", universe: "india", keywords: [null, "30", 42] },
+      ]),
+    });
+    expect(byId(index, "index:NIFTY")?.keywords).toBe("nifty nifty india");
+    expect(byId(index, "index:SENSEX")?.keywords.split(" ")).toContain("30");
+    expect(byId(index, "index:SENSEX")?.keywords).not.toContain("null");
+    expect(byId(index, "index:SENSEX")?.keywords).not.toContain("42");
+  });
+
   test("skips blank index ids and tolerates null entries", () => {
     const index = buildSpotlightIndex([], {
       indices: asIndices([null, { id: " ", title: "Blank", universe: "india" }]),

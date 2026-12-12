@@ -144,12 +144,15 @@ function assemble(
     seen.add(id);
     const title = text(def.title) || defId;
     const memberCount = memberCountOf(def.memberCount);
+    const extraKeywords = Array.isArray(def.keywords)
+      ? def.keywords.filter((keyword): keyword is string => typeof keyword === "string")
+      : [];
     emit({
       id,
       kind: "index",
       title,
       ...(memberCount !== undefined ? { memberCount } : {}),
-      keywords: joinKeywords([defId, title, defUniverse]),
+      keywords: joinKeywords([defId, title, defUniverse, ...extraKeywords]),
     });
   }
 
