@@ -1,6 +1,7 @@
 import { Show, createEffect, createSignal, createUniqueId, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
+import { IconChevronRight } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import {
   REPORT_FONT,
@@ -77,16 +78,22 @@ export function RailClaim(props: { view: DecisionView }): JSX.Element {
 }
 
 function ReasonsButton(props: { view: DecisionView }): JSX.Element {
+  // Icon button, not a text glyph: axe label-content-name-mismatch cannot
+  // verify a lone-symbol visible label against any accessible name (it stays
+  // "needs review"), so the disclosure triangle is an aria-hidden SVG and the
+  // descriptive name — mirrored at the start of the title, shortcut aside —
+  // is the single label, as on the home window controls.
+  const label = "Open the full two-sided desk plan";
   return (
     <Button
       data-testid="nifty-plan-reasons-button"
       size="xs"
       variant="subtle"
-      aria-label="Open the full two-sided desk plan"
-      title="Open the full two-sided desk plan (E)"
+      aria-label={label}
+      title={`${label} (E)`}
       onClick={props.view.store.ui.openPlanReasons}
     >
-      ▸
+      <IconChevronRight size={12} />
     </Button>
   );
 }
