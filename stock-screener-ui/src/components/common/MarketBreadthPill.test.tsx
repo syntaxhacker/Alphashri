@@ -101,6 +101,20 @@ describe("MarketBreadthPill", () => {
     expect(hubCtl.acquire).toHaveBeenCalledWith("all_equity");
   });
 
+  it("carries the summary as sr-only text, not aria-label on the generic span (axe aria-prohibited-attr)", () => {
+    hubCtl.setSnapshot?.(breadthSnapshot(62, 38));
+    renderPill();
+
+    const pill = screen.getByTestId("market-breadth-pill");
+    expect(pill.tagName).toBe("SPAN");
+    expect(pill).not.toHaveAttribute("aria-label");
+    expect(pill.querySelector(".sr-only")).toHaveTextContent(
+      "Market breadth: 62 advancing of 100 · updated 09:41:07",
+    );
+    // Visible text preserved verbatim, hidden from AT so it is not read twice.
+    expect(pill.querySelector('[aria-hidden="true"]')).toHaveTextContent("▲ 62% advancing");
+  });
+
   it("excludes unchanged from the denominator on the server path", () => {
     // 62/38 split plus 50 unchanged over 150 eligible: share is of adv+dec.
     hubCtl.setSnapshot?.(

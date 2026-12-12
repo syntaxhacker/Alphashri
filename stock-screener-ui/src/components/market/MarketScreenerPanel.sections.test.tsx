@@ -38,7 +38,8 @@ vi.mock("../common/symbolDockContext", async (importOriginal) => {
 });
 
 vi.mock("./useMarketSnapshotSolid", () => ({
-  MARKET_LIVE_POLL_MS: 5000,
+  // Literal mirrors MARKET_LIVE_POLL_MS in useMarketSnapshotSolid.ts (2_000); sync mock factory.
+  MARKET_LIVE_POLL_MS: 2_000,
   MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: () => ({
     snapshot: () => ({

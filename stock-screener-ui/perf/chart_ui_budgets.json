@@ -63,7 +63,7 @@
       "cause": "Pre-existing debt at untouched HEAD fa8c56f2, reproduced in a separate worktree: heap growth after cycles was 28.65 MB (1600x1000) / 28.52 MB (390x844). With the 66-file story-fix bundle applied it was 28.64 / 28.53 MB, a change of <0.02 MB — the fixes did not introduce or materially worsen the growth.",
       "owner": "chart-ui",
       "recorded": "2026-11-30",
-      "scope": "both viewports (1600x1000 and 390x844)"
+      "scope": "1600x1000 only"
     },
     {
       "target": "listener_count_growth_max",
@@ -71,7 +71,7 @@
       "cause": "Pre-existing debt at untouched HEAD fa8c56f2, reproduced in a separate worktree: listener count growth was 712 at both 1600x1000 and 390x844, identical to 712 / 712 with the 66-file story-fix bundle applied — the fixes added no listeners.",
       "owner": "chart-ui",
       "recorded": "2026-11-30",
-      "scope": "both viewports (1600x1000 and 390x844)"
+      "scope": "1600x1000 only"
     }
   ]
 }

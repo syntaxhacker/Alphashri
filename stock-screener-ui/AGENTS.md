@@ -674,8 +674,8 @@ If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; 
 
 ## Performance budgets and checks
 
-- **Last checked: 2026-11-28**
-- **Next check: 2026-12-05**
+- **Last checked: 2026-12-12**
+- **Next check: 2026-12-19**
 - Short index + measurement methodology: [docs/PERFORMANCE.md](./docs/PERFORMANCE.md). Machine-readable budgets: [`perf/budgets.json`](./perf/budgets.json) (test/wall budgets), [`perf/api_budgets.json`](./perf/api_budgets.json) (API latency budgets) and [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json) (interactive chart/UI, initial targets). Detail docs: [docs/TESTING_SPEED.md](./docs/TESTING_SPEED.md), [docs/API_LATENCY.md](./docs/API_LATENCY.md), [docs/CHART_PERFORMANCE.md](./docs/CHART_PERFORMANCE.md), [`scripts/test/run_changed.py`](./scripts/test/run_changed.py).
 
   **Denominators (do not mix):** **~11,546** node ids collected with no marker filter → **11,233** after the full exclusion marker (`-m "not (slow or … or postgres)"`, push/nightly sweep) → **1,153** in the PR fast tier (`-m "unit and not slow"`). The 1,153-test tier is the PR gate; the 11,233 sweep is a push/nightly debt alarm. (Counts measured locally on 2026-12-08; CI can differ by a few module-level skips.)
