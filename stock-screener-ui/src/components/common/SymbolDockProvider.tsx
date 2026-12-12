@@ -262,6 +262,32 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     }
   });
 
+  // Resize handoff at the dock breakpoint: below 1200px `showDock` hides the
+  // chart rail, so a pinned chart continues on its route instead of vanishing
+  // (the route-cleanup effect above closes the dock there). The route reads
+  // `tf` (and replay `asof`/`from`) from the URL, so non-default dock state
+  // travels with the handoff. An unpinned preview just stays hidden — its
+  // state is retained, so crossing back re-renders it as before. Options mode
+  // has no route and keeps its bottom sheet at every width.
+  let wasDesktop = isDesktop();
+  createEffect(() => {
+    const desktop = isDesktop();
+    const crossedBelow = wasDesktop && !desktop;
+    wasDesktop = desktop;
+    if (!crossedBelow) return;
+    clearTimers();
+    if (mode() === "options") return;
+    const snap = fullscreen();
+    if (!snap?.pinned || !snap.symbol) return;
+    const href = chartHrefForSymbol(snap.symbol, snap.market);
+    const extra = new URLSearchParams();
+    if (snap.timeframe && snap.timeframe !== "1D") extra.set("tf", snap.timeframe);
+    if (snap.asOf) extra.set("asof", snap.asOf);
+    if (snap.fromDate) extra.set("from", snap.fromDate);
+    const qs = extra.toString();
+    navigate(qs ? `${href}${href.includes("?") ? "&" : "?"}${qs}` : href);
+  });
+
   const [outlet, setOutlet] = createSignal<HTMLElement | null>(null);
 
   // Idle warm-up: download the chart chunk once per session after mount so
