@@ -149,6 +149,22 @@ describe("SimulatorPanel", () => {
     expect(screen.queryAllByTestId(/^simulator-leg-\d+$/)).toHaveLength(0);
   });
 
+  it("leg duplicate/remove buttons render SVG icons, not glyphs", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByTestId("simulator-template-long-call"));
+    const cases = [
+      [screen.getByRole("button", { name: "Duplicate leg" }), "⧉"],
+      [screen.getByRole("button", { name: "Remove leg" }), "×"],
+    ] as const;
+    for (const [btn, glyph] of cases) {
+      const svg = btn.querySelector("svg");
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+      expect(btn.textContent?.trim()).toBe("");
+      expect(btn.textContent).not.toContain(glyph);
+    }
+  });
+
   it("duplicate creates a copy of a leg", async () => {
     renderPanel();
     fireEvent.click(screen.getByTestId("simulator-template-long-call"));
