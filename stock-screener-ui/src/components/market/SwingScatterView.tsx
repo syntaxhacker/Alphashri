@@ -13,6 +13,7 @@ import {
 import { contrastRatio, pickTextColor } from "@/utils/contrast";
 import { loadEcharts } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
+import { hasLogo, logoUrl } from "@/config/logos";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
@@ -33,6 +34,8 @@ export const SWING_LABEL_EXT_THRESHOLD = 10;
 export const SWING_LABEL_PCT_HIGH = 90;
 export const SWING_LABEL_PCT_LOW = 10;
 export const SWING_FIXED_SIZE = 9;
+/** Labelled points with a company logo draw it at this size (vs 9px circles). */
+export const SWING_LOGO_SIZE = 18;
 /** |x| at/inside this (plot %) counts as the edge band for label placement. */
 export const SWING_LABEL_EDGE_X = 12;
 export const SWING_LABEL_EDGE_Y_HIGH = 95;
@@ -191,7 +194,12 @@ export function formatSwingRelVol(value: number | null | undefined): string {
 export interface SwingScatterPoint {
   name: string;
   sym: string;
-  symbol: "circle";
+  /** "circle", or "image://<logoUrl>" for labelled points with a valid logoid. */
+  symbol: string;
+  /** Per-datum size override (logo points); absent falls back to the series size. */
+  symbolSize?: number;
+  /** Trimmed valid logo slug, or null when the row has no usable logoid. */
+  logoid: string | null;
   company: string;
   /**
    * Display position fed to ECharts: true clamped coords plus deterministic
@@ -256,6 +264,7 @@ export function buildSwingPoints(rows: MarketRow[]): {
       name: row.symbol,
       sym: row.symbol,
       symbol: "circle",
+      logoid: hasLogo(row.logoid) ? row.logoid.trim() : null,
       company:
         typeof row.name === "string" && row.name ? row.name : displaySymbol(row.symbol),
       value: [clampSwingExtension(extension), pcts[i]!],
@@ -354,6 +363,14 @@ export function buildSwingPoints(rows: MarketRow[]): {
   for (const [index, point] of points.entries()) {
     if (!labelledIdx.has(index)) continue;
     point.labelled = true;
+    // Labelled extremes with a company logo draw the logo at the point
+    // (per-datum image symbol, sized above the circle series size); the
+    // round-3 label chip rides beside it unchanged. Labelled points without
+    // a usable logoid keep the coloured circle — never a broken image.
+    if (point.logoid) {
+      point.symbol = `image://${logoUrl(point.logoid)}`;
+      point.symbolSize = SWING_LOGO_SIZE;
+    }
     const placement = swingLabelPlacement(trueX[index]!, point.percentile);
     point.label = {
       show: true,
