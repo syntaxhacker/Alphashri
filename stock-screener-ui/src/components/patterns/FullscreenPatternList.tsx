@@ -3,7 +3,7 @@ import { Box, Text, ToolbarRow, UnstyledButton } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { formatScore, patternAgeLabel } from "./patternFormat";
+import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
 
 /** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
 export function fullscreenHitKey(hit: PatternHitDTO): string {
@@ -92,7 +92,7 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
                   <StatusBadge status={hit.status} display={displayStatusForHit(hit)} />
                 </ToolbarRow>
                 <ToolbarRow justify="space-between" gap={8}>
-                  <Text size="xs" c="dimmed" truncate lh={1.15} className="text-ui-micro">
+                  <Text size="xs" c="dimmed" truncate lh={1.15} className="text-ui-micro" title={patternAgeTooltip(hit)}>
                     {patternAgeLabel(hit)}
                   </Text>
                   <Text

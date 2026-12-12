@@ -392,7 +392,11 @@ describe("PatternChartBody", () => {
     const panel = screen.getByTestId("patterns-fullscreen-panel");
     expect(panel).toBeInTheDocument();
     expect(screen.getAllByText("IRCON").length).toBeGreaterThan(0);
-    expect(screen.getByText(/26 Sep · 2d ago/)).toBeInTheDocument();
+    expect(screen.getByText(/1D · just formed · 2d/)).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-panel-age")).toHaveAttribute(
+      "title",
+      "Pattern completed 26 Sep 2026 — 2 1D bars before the latest scanned bar",
+    );
     
     expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("Confirmed");
     expect(screen.getByTestId("patterns-quality-strong")).toBeInTheDocument();
@@ -432,7 +436,7 @@ describe("PatternChartBody", () => {
     expect(within(identity).getByText("IRCON")).toBeInTheDocument();
     expect(within(identity).queryByTestId("patterns-panel-age")).toBeNull();
     expect(within(identity).queryByTestId("patterns-status-confirmed")).toBeNull();
-    expect(screen.getByTestId("patterns-panel-age")).toHaveTextContent("26 Sep · 2d ago");
+    expect(screen.getByTestId("patterns-panel-age")).toHaveTextContent("1D · just formed · 2d");
     expect(meta).toContainElement(badges);
     expect(meta).toHaveTextContent("Falling Wedge");
     expect(within(badges).getByTestId("patterns-status-confirmed")).toBeInTheDocument();

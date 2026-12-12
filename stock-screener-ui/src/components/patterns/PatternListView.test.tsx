@@ -395,7 +395,7 @@ describe("PatternListView", () => {
       ["Score", "78.4"],
       ["52W gap %", "13.4%"],
       ["Pos %", "88%"],
-      ["Age", "26 Sep · 2d ago"],
+      ["Age", "just formed · 2d"],
       ["Price", "₹115.20"],
       ["Chg %", "+2.50%"],
     ];
@@ -592,14 +592,21 @@ describe("PatternListView", () => {
     expect(within(row).getByText("91.2")).toBeInTheDocument();
     expect(row.textContent).toContain("▼");
     expect(row.textContent).toContain("bearish");
-    expect(within(row).getByText("Armed")).toBeInTheDocument();
+    expect(within(row).getByText("Formed · waiting")).toBeInTheDocument();
+    // Freshness dot (3 bars = recent/amber) before the pattern name, with
+    // the bucket sentence as sr-only text; the dot itself is aria-hidden.
+    const dot = screen.getByTestId("patterns-list-freshness-ZZPRO");
+    expect(dot).toHaveAttribute("data-freshness", "recent");
+    expect(dot).toHaveTextContent("formed 3 bars ago");
+    expect(dot.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(dot.querySelector(".sr-only")).toHaveTextContent("formed 3 bars ago");
     const quality = screen.getByTestId("patterns-quality-textbook");
     expect(quality.textContent).toContain("T");
     expect(quality.getAttribute("title")).toContain("Textbook");
     expect(within(row).getByText("-4.3%")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-list-pos-ZZPRO")).toHaveTextContent("68%");
-    // 04:05Z is 09:35 IST; the full IST date stays in the age tooltip.
-    const age = within(row).getByText("09:35 · 3 bars ago");
+    // Bucket text is primary; 04:05Z (09:35 IST) stays in the age tooltip.
+    const age = within(row).getByText("3 bars ago");
     expect(age.getAttribute("title")).toBe(
       "Pattern completed 26 Sep, 09:35 — 3 15m bars before the latest scanned bar",
     );
@@ -609,5 +616,34 @@ describe("PatternListView", () => {
     expect(row.textContent).not.toContain("2026-09-26T04:05");
     expect(row.textContent).not.toContain("2345.6789");
     expect(row.textContent).not.toContain("87.346");
+  });
+
+  test("fresh armed, still-forming and stale rows are glanceably distinct", () => {
+    const hits = [
+      // Formed base awaiting trigger on the latest bar: FORMED pill + fresh dot.
+      makeHit({ id: 1, symbol: "ARMEDFRESH", timeframe: "15m", status: "forming", display_status: "armed", bars_ago: 0, confidence: 90 }),
+      // Still developing on the latest bar: FORMING pill + "forming now" age.
+      makeHit({ id: 2, symbol: "STILLFORM", timeframe: "15m", status: "forming", bars_ago: 0, confidence: 80 }),
+      // Old confirmed pattern: stale dot + plain age bucket.
+      makeHit({ id: 3, symbol: "STALEONE", timeframe: "15m", status: "confirmed", bars_ago: 129, confidence: 70 }),
+    ];
+    render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
+
+    const armedRow = screen.getByTestId("patterns-list-row-ARMEDFRESH-falling_wedge-1");
+    expect(within(armedRow).getByText("Formed · waiting")).toBeInTheDocument();
+    // Age cell + dot sr-only text both carry the bucket sentence.
+    expect(within(armedRow).getAllByText("just formed").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("patterns-list-freshness-ARMEDFRESH")).toHaveAttribute("data-freshness", "fresh");
+
+    const formingRow = screen.getByTestId("patterns-list-row-STILLFORM-falling_wedge-2");
+    expect(within(formingRow).getByText("Forming")).toBeInTheDocument();
+    expect(within(formingRow).getAllByText("forming now").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("patterns-list-freshness-STILLFORM")).toHaveAttribute("data-freshness", "fresh");
+    expect(screen.getByTestId("patterns-list-freshness-STILLFORM")).toHaveTextContent("forming now");
+
+    const staleRow = screen.getByTestId("patterns-list-row-STALEONE-falling_wedge-3");
+    expect(within(staleRow).getByText("129 bars ago")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-list-freshness-STALEONE")).toHaveAttribute("data-freshness", "stale");
+    expect(screen.getByTestId("patterns-list-freshness-STALEONE")).toHaveTextContent("formed 129 bars ago");
   });
 });

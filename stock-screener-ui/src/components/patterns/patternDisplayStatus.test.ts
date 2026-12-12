@@ -11,11 +11,16 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
   const setup = (displayStatus: string | null, rawStatus = "forming") =>
     patternDisplayStatus({ displayStatus, rawStatus });
 
-  test("armed → ARMED (info) with the base tooltip", () => {
+  test("armed → FORMED · WAITING (info) with the base tooltip", () => {
     const s = setup("armed");
-    expect(s.label).toBe("ARMED");
+    expect(s.label).toBe("FORMED · WAITING");
     expect(s.tone).toBe("info");
     expect(s.tooltip).toBe("Inside the base, below the trigger");
+  });
+
+  test("raw forming stays FORMING, distinct from a formed-but-waiting base", () => {
+    expect(patternDisplayStatus({ displayStatus: null, rawStatus: "forming" }).label).toBe("FORMING");
+    expect(setup("armed").label).not.toBe("FORMING");
   });
 
   test("breakout → BREAKOUT (success)", () => {
@@ -41,9 +46,9 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     expect(s.tooltip).toBe("Below the base — the setup is broken");
   });
 
-  test("uppercase backend values pass through unchanged", () => {
-    expect(setup("ARMED").label).toBe("ARMED");
-    expect(setup(" Armed ").label).toBe("ARMED");
+  test("uppercase backend values map to the same plain-English pill", () => {
+    expect(setup("ARMED").label).toBe("FORMED · WAITING");
+    expect(setup(" Armed ").label).toBe("FORMED · WAITING");
   });
 
   test("unknown backend values render verbatim, uppercased for the pill", () => {
@@ -108,7 +113,7 @@ describe("displayStatusForHit", () => {
 
   test("renders the backend display_status verbatim, never a price-derived label", () => {
     // last_close 90 is below the 100 box bottom: derivation would say INVALID.
-    expect(displayStatusForHit(hit()).label).toBe("ARMED");
+    expect(displayStatusForHit(hit()).label).toBe("FORMED · WAITING");
     expect(displayStatusForHit(hit({ display_status: "breakout", last_close: 90 })).label).toBe(
       "BREAKOUT",
     );

@@ -93,18 +93,66 @@ export function formatMatrixPct(v: number | null | undefined): string {
   return formatPercentage(v, 2);
 }
 
-type PatternAgeInput = Pick<PatternHitDTO, "bars_ago" | "timeframe" | "end_date">;
+type PatternAgeInput = Pick<PatternHitDTO, "bars_ago" | "timeframe" | "end_date"> & {
+  // Optional so bare age probes (no status) keep working; full hits carry both.
+  status?: PatternHitDTO["status"] | string | null;
+  display_status?: string | null;
+};
 
 function isUsableBars(bars: number | null | undefined): bars is number {
   return isFiniteNumber(bars) && Number.isInteger(bars) && bars >= 0;
 }
 
-function relativeAgeLabel(bars: number, timeframe: string | null | undefined): string {
-  if (bars === 0) return "latest";
+/**
+ * Still-forming = raw `forming` with no backend setup state. A consolidated
+ * base awaiting its trigger carries raw status `forming` *and*
+ * `display_status: "armed"` — that base has formed, so it must never read
+ * "forming now" beside its FORMED pill.
+ */
+export function isStillFormingHit(hit: {
+  status?: PatternHitDTO["status"] | string | null;
+  display_status?: string | null;
+}): boolean {
+  if (String(hit.status ?? "").trim().toLowerCase() !== "forming") return false;
+  const display = String(hit.display_status ?? "").trim().toLowerCase();
+  return display === "" || display === "forming";
+}
+
+/** Compact visible age unit (no "ago"): `2d` / `2w` / `2 bars`. */
+function ageUnit(bars: number, timeframe: string | null | undefined): string {
   const tf = String(timeframe ?? "").trim().toUpperCase();
-  if (tf === "1D") return `${bars}d ago`;
-  if (tf === "1W") return `${bars}w ago`;
-  return `${bars} bar${bars === 1 ? "" : "s"} ago`;
+  if (tf === "1D") return `${bars}d`;
+  if (tf === "1W") return `${bars}w`;
+  return `${bars} bar${bars === 1 ? "" : "s"}`;
+}
+
+/** Spelled-out age unit for screen-reader freshness text. */
+function ageUnitWords(bars: number, timeframe: string | null | undefined): string {
+  const tf = String(timeframe ?? "").trim().toUpperCase();
+  if (tf === "1D") return `${bars} day${bars === 1 ? "" : "s"}`;
+  if (tf === "1W") return `${bars} week${bars === 1 ? "" : "s"}`;
+  return `${bars} bar${bars === 1 ? "" : "s"}`;
+}
+
+export type PatternFreshnessBucket = "fresh" | "recent" | "stale" | "unknown";
+
+/** Freshness buckets: ≤2 bars fresh, 3–15 recent, >15 stale, unusable unknown. */
+export function patternFreshnessBucket(hit: Pick<PatternAgeInput, "bars_ago">): PatternFreshnessBucket {
+  const bars = hit.bars_ago;
+  if (!isUsableBars(bars)) return "unknown";
+  if (bars <= 2) return "fresh";
+  if (bars <= 15) return "recent";
+  return "stale";
+}
+
+/** Screen-reader freshness sentence paired with the decorative freshness dot. */
+export function patternFreshnessText(hit: PatternAgeInput): string {
+  const bars = hit.bars_ago;
+  if (!isUsableBars(bars)) return "formation time unknown";
+  if (isStillFormingHit(hit)) {
+    return bars === 0 ? "forming now" : `forming, last bar ${ageUnitWords(bars, hit.timeframe)} ago`;
+  }
+  return bars === 0 ? "just formed" : `formed ${ageUnitWords(bars, hit.timeframe)} ago`;
 }
 
 /**
@@ -130,22 +178,36 @@ function ageAnchor(hit: PatternAgeInput): { anchor: string | null; formatted: st
   return { anchor: compact, formatted };
 }
 
-/** Human age of a pattern relative to the latest scanned bar, with a date anchor. */
+/**
+ * Freshness-first age of a pattern relative to the latest scanned bar. The
+ * bucket text is the whole label; the clock/date anchor lives in
+ * `patternAgeTooltip` so fresh rows ("just formed") never carry the same
+ * visual weight as a 129-bar-old row.
+ */
 export function patternAgeLabel(hit: PatternAgeInput): string {
   const bars = hit.bars_ago;
   if (!isUsableBars(bars)) return "—";
-  const relative = relativeAgeLabel(bars, hit.timeframe);
-  const { anchor } = ageAnchor(hit);
-  return anchor ? `${anchor} · ${relative}` : relative;
+  if (bars === 0) return isStillFormingHit(hit) ? "forming now" : "just formed";
+  const unit = ageUnit(bars, hit.timeframe);
+  if (bars <= 2) {
+    return isStillFormingHit(hit) ? `forming · ${unit}` : `just formed · ${unit}`;
+  }
+  return `${unit} ago`;
 }
 
-/** Full explanation for the age label's tooltip. */
+/** Full explanation for the age label's tooltip (carries the date/clock anchor). */
 export function patternAgeTooltip(hit: PatternAgeInput): string {
   const bars = hit.bars_ago;
   if (!isUsableBars(bars)) return "Pattern age unavailable";
   const { formatted } = ageAnchor(hit);
   if (!formatted) return "Pattern age unavailable";
-  if (bars === 0) return `Pattern completed ${formatted} — on the latest scanned bar`;
   const timeframe = String(hit.timeframe ?? "").trim();
-  return `Pattern completed ${formatted} — ${bars} ${timeframe} bar${bars === 1 ? "" : "s"} before the latest scanned bar`;
+  const gap = `${bars} ${timeframe} bar${bars === 1 ? "" : "s"} before the latest scanned bar`;
+  if (isStillFormingHit(hit)) {
+    return bars === 0
+      ? `Still forming — last bar ${formatted}, the latest scanned bar`
+      : `Still forming — last bar ${formatted} — ${gap}`;
+  }
+  if (bars === 0) return `Pattern completed ${formatted} — on the latest scanned bar`;
+  return `Pattern completed ${formatted} — ${gap}`;
 }

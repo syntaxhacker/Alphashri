@@ -28,6 +28,7 @@ import { StatusBadge } from "./StatusBadge";
 import { hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
@@ -142,6 +143,7 @@ export function PatternCard(props: PatternCardProps) {
                   <span aria-hidden="true">{direction().glyph}</span>
                   <span class="sr-only">{direction().label}</span>
                 </Text>
+                <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
                 <Text
                   size="xs"
                   c="dimmed"
