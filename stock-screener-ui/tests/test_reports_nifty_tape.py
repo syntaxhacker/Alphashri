@@ -26,6 +26,8 @@ from api.reports_api.nifty import (
     record_nifty_tape_tick,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture()
 def _tmp_tape(tmp_path, monkeypatch):
