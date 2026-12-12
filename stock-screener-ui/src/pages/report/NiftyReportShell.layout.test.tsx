@@ -18,6 +18,9 @@ const [view, setView] = createSignal<"monitor" | "desk">("monitor");
 const [updatedAtMs, setUpdatedAtMs] = createSignal<number | null>(null);
 const [loadError, setLoadError] = createSignal<string | null>(null);
 const [streamError, setStreamError] = createSignal<string | null>(null);
+const [selMode, setSelMode] = createSignal<string>("live");
+const [selDate, setSelDate] = createSignal<string>("");
+const [selHistoryDates, setSelHistoryDates] = createSignal<string[]>([]);
 
 // The windowed desk mounts the real report panel adapters, so the mock must
 // answer every accessor they read — not just the ones the monitor shell uses.
@@ -76,7 +79,13 @@ const mockStore = {
     openDrawer: () => {},
   },
   replay: { frameT: () => undefined },
-  selection: { mode: () => "live", symbol: () => "NIFTY", index: () => "nifty" },
+  selection: {
+    mode: selMode,
+    date: selDate,
+    historyDates: selHistoryDates,
+    symbol: () => "NIFTY",
+    index: () => "nifty",
+  },
 };
 
 vi.mock("./ReportContext", () => ({
@@ -203,6 +212,9 @@ afterEach(() => {
   setDesk(false);
   setView("monitor");
   setUpdatedAtMs(null);
+  setSelMode("live");
+  setSelDate("");
+  setSelHistoryDates([]);
 });
 
 describe("NiftyReportShell section order", () => {
@@ -647,6 +659,30 @@ describe("NiftyReportShell no-payload reason", () => {
 
     const { empty } = reasonBand("The report request failed. Retry or pick another selection.");
     expect(empty.className).toContain("px-3");
+  });
+
+  test("EOD for today with no report yet names today plus the last available date, not a failure", () => {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    setSelMode("eod");
+    setSelDate(today);
+    setSelHistoryDates(["2026-12-11"]);
+    setUpdatedAtMs(null);
+    mount();
+
+    const { empty } = reasonBand("No EOD report for today yet. Last available: 2026-12-11.");
+    expect(empty.className).toContain("px-3");
+    expect(screen.queryByTestId("nifty-report-error")).toBeNull();
+  });
+
+  test("EOD for a past missing date names that date, not a failure", () => {
+    setSelMode("eod");
+    setSelDate("2026-10-11");
+    setSelHistoryDates(["2026-10-09"]);
+    setUpdatedAtMs(null);
+    mount();
+
+    reasonBand("No EOD report for 2026-10-11. Last available: 2026-10-09.");
+    expect(screen.queryByTestId("nifty-report-error")).toBeNull();
   });
 
 });

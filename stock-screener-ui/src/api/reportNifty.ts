@@ -87,6 +87,37 @@ function isMissingResource(status: number): boolean {
   return status === 404;
 }
 
+/**
+ * The backend's "nothing recorded for that date" answer — a 404 envelope
+ * (`{is_trading_day:false, date, message}`) for a day, typically today on a
+ * non-trading day, with no EOD report yet. Callers must render that as its
+ * own copy, never as a failed request. Duck-typed downstream (`code` +
+ * `status`) so mocked modules without this class still classify correctly.
+ */
+export class ReportNoSnapshotError extends Error {
+  readonly status = 404;
+  readonly code = "no_snapshot";
+  readonly date: string | null;
+
+  constructor(message: string, date: string | null = null) {
+    super(message);
+    this.name = "ReportNoSnapshotError";
+    this.date = date;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/** Build a {@link ReportNoSnapshotError} when a body is that 404 envelope. */
+function noSnapshotError(payload: unknown, status: number, fallback: string): ReportNoSnapshotError | null {
+  if (status !== 404) return null;
+  const detail = (payload as { detail?: unknown } | null)?.detail;
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const d = detail as { is_trading_day?: unknown; date?: unknown };
+  if (d.is_trading_day !== false) return null;
+  const date = typeof d.date === "string" && d.date ? d.date : null;
+  return new ReportNoSnapshotError(detailMessage(payload, fallback), date);
+}
+
 /** Generic option-report namespace: one recorded history per underlying. */
 function optionsApiBase(symbol: string): string {
   return `${API_BASE}/api/reports/options/${encodeURIComponent(symbol)}`;
@@ -852,6 +883,8 @@ function detailMessage(payload: unknown, fallback: string): string {
 async function parseNiftyResponse(response: Response): Promise<NiftyReport> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
+    const noSnapshot = noSnapshotError(error, response.status, "Failed to fetch Nifty report");
+    if (noSnapshot) throw noSnapshot;
     throw new Error(detailMessage(error, "Failed to fetch Nifty report"));
   }
   return normalizeReport((await response.json()) as Record<string, unknown>);
@@ -2151,9 +2184,10 @@ export async function fetchOptionsReplayFrame(
 /**
  * `GET …/snapshot?date=` — the recorded end-of-day report for that symbol.
  *
- * A 404 is a real answer ("no snapshot recorded for that date") and the caller
- * turns it into a visible banner. Anything else is a failed fetch and must not
- * masquerade as that empty day.
+ * The 404 no-trading-day envelope throws {@link ReportNoSnapshotError} so the
+ * caller can show "no EOD report yet" copy; a plain 404 still resolves null.
+ * Anything else is a genuine failed fetch and must not masquerade as that
+ * empty day.
  */
 export async function fetchOptionsSnapshot(
   symbol: string,
@@ -2169,8 +2203,13 @@ export async function fetchOptionsSnapshot(
       { signal },
     );
     if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const noSnapshot = noSnapshotError(payload, response.status, `Failed to fetch ${symbol} snapshot`);
+      if (noSnapshot) throw noSnapshot;
       if (!isMissingResource(response.status)) {
-        reportFetchFailure(`options snapshot (${symbol})`, null, response.status);
+        // Not a missing day and not the envelope above: a genuine failure
+        // must not masquerade as "no snapshot recorded" (the outer catch logs it).
+        throw new Error(detailMessage(payload, `Failed to fetch ${symbol} snapshot`));
       }
       return null;
     }
@@ -2178,8 +2217,10 @@ export async function fetchOptionsSnapshot(
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     return normalizeReport(raw as Record<string, unknown>);
   } catch (error) {
+    if (error instanceof ReportNoSnapshotError) throw error;
     if (!isAbortError(error)) reportFetchFailure(`options snapshot (${symbol})`, error);
-    return null;
+    if (isAbortError(error)) return null;
+    throw error instanceof Error ? error : new Error(`Failed to fetch ${symbol} snapshot`);
   }
 }
 
