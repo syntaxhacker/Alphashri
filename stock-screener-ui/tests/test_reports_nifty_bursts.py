@@ -18,6 +18,8 @@ import api.reports_api.nifty as nifty
 from api.reports_api.nifty import get_nifty_bursts
 from api.reports_api.nifty_bursts import NIFTY_LOT_SIZE, coalesce_bursts
 
+pytestmark = pytest.mark.unit
+
 DATE = "2026-10-13"
 
 
