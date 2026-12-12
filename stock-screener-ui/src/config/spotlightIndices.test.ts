@@ -9,6 +9,8 @@ import {
 import { isIndianIndex } from "./tvSymbols";
 import { fetchIndexMembers } from "@/api/chartPatterns";
 import { fetchMarketConnections } from "@/api/marketConnections";
+import { buildSpotlightIndex } from "@/components/search/spotlightIndex";
+import { querySpotlightIndex } from "@/components/search/spotlightRanking";
 
 vi.mock("@/api/chartPatterns", () => ({ fetchIndexMembers: vi.fn() }));
 vi.mock("@/api/marketConnections", () => ({ fetchMarketConnections: vi.fn() }));
@@ -66,7 +68,7 @@ describe("SPOTLIGHT_INDICES registry", () => {
 
   test("usa defs wrap the audited us_index_members keys, labels and counts", () => {
     expect(usaDefs()).toEqual([
-      { id: "sp500", title: "S&P 500", universe: "usa", memberCount: 503 },
+      { id: "sp500", title: "S&P 500", universe: "usa", memberCount: 503, keywords: ["s and p"] },
       { id: "nasdaq100", title: "Nasdaq-100", universe: "usa", memberCount: 101 },
       {
         id: "dow30",
@@ -75,6 +77,34 @@ describe("SPOTLIGHT_INDICES registry", () => {
         memberCount: 30,
       },
     ]);
+  });
+});
+
+describe("SPOTLIGHT_INDICES numeric search keywords", () => {
+  // Canonical spoken counts that appear in neither id nor title ("Nifty 50",
+  // "Sensex 30"); keywords are additive search tokens only — titles stay.
+  test("NIFTY and SENSEX carry their spoken counts without retitling", () => {
+    expect(spotlightIndexById("NIFTY")).toMatchObject({ title: "NIFTY", keywords: ["50"] });
+    expect(spotlightIndexById("SENSEX")).toMatchObject({ title: "SENSEX", keywords: ["30"] });
+    expect(spotlightIndexById("sp500")).toMatchObject({
+      title: "S&P 500",
+      keywords: ["s and p"],
+    });
+  });
+
+  test.each([
+    ["india", "nifty 50", "index:NIFTY", "NIFTY"],
+    ["india", "sensex 30", "index:SENSEX", "SENSEX"],
+    ["usa", "s and p 500", "index:sp500", "S&P 500"],
+  ] as const)("real %s registry: query %j finds %s in the index group", (universe, query, id, title) => {
+    const index = buildSpotlightIndex([], { universe, indices: SPOTLIGHT_INDICES });
+    const groups = querySpotlightIndex(index, query);
+    expect(groups[0]?.kind).toBe("index");
+    const group = groups.find((candidate) =>
+      candidate.items.some((item) => item.id === id),
+    );
+    expect(group?.kind).toBe("index");
+    expect(group?.items.find((item) => item.id === id)?.title).toBe(title);
   });
 });
 
@@ -125,12 +155,58 @@ describe("loadSpotlightIndexMembers with a custom fetcher", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  test("a rejected fetch resolves [] and is retried, not memoised", async () => {
+  test("a rejected fetch rejects with context and is retried, not memoised", async () => {
     const fetcher = vi
       .fn<SpotlightIndexMembersFetcher>()
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce(["RELIANCE"]);
+    await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).rejects.toThrow(/boom/);
+    await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).resolves.toEqual([
+      "RELIANCE",
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  test("a rejected fetch error names the def and its endpoint", async () => {
+    const fetcher = vi
+      .fn<SpotlightIndexMembersFetcher>()
+      .mockRejectedValueOnce(new Error("boom"));
+    await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).rejects.toThrow(
+      /Failed to load spotlight index members for NIFTY \(GET \/api\/chart-patterns\/index\/NIFTY\/members\): boom/,
+    );
+  });
+
+  test("concurrent calls sharing one rejected fetch both reject, then the next call refetches", async () => {
+    const fetcher = vi
+      .fn<SpotlightIndexMembersFetcher>()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(["RELIANCE"]);
+    const settled = await Promise.allSettled([
+      loadSpotlightIndexMembers("NIFTY", fetcher),
+      loadSpotlightIndexMembers("NIFTY", fetcher),
+    ]);
+    expect(settled.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).resolves.toEqual([
+      "RELIANCE",
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  test("a valid empty fetch resolves [] (and memoises) instead of rejecting", async () => {
+    const fetcher = vi.fn<SpotlightIndexMembersFetcher>(async () => []);
     await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).resolves.toEqual([]);
+    await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  test("a non-array fetcher result is malformed: rejects and is not memoised", async () => {
+    const fetcher = vi
+      .fn<SpotlightIndexMembersFetcher>()
+      .mockResolvedValueOnce("RELIANCE" as unknown as string[])
+      .mockResolvedValueOnce(["RELIANCE"]);
+    await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).rejects.toThrow(
+      /payload shape/,
+    );
     await expect(loadSpotlightIndexMembers("NIFTY", fetcher)).resolves.toEqual([
       "RELIANCE",
     ]);
@@ -201,10 +277,56 @@ describe("loadSpotlightIndexMembers default fetchers (mocked api clients)", () =
     await expect(loadSpotlightIndexMembers("dow30")).resolves.toEqual([]);
   });
 
-  test("a rejected default fetch resolves [] for both universes", async () => {
+  test("a rejected default fetch rejects for both universes, with def + endpoint context", async () => {
     mockFetchIndexMembers.mockRejectedValue(new Error("503"));
     mockFetchMarketConnections.mockRejectedValue(new Error("503"));
+    await expect(loadSpotlightIndexMembers("NIFTY")).rejects.toThrow(
+      /Failed to load spotlight index members for NIFTY \(GET \/api\/chart-patterns\/index\/NIFTY\/members\): 503/,
+    );
+    await expect(loadSpotlightIndexMembers("sp500")).rejects.toThrow(
+      /Failed to load spotlight index members for sp500 \(GET \/api\/market\/connections\?universe=us\): 503/,
+    );
+  });
+
+  test("an HTTP 500 from the india client rejects (not an empty index) and is not memoised", async () => {
+    mockFetchIndexMembers
+      .mockRejectedValueOnce(Object.assign(new Error("HTTP 500"), { status: 500 }))
+      .mockResolvedValueOnce({
+        index: "NIFTY",
+        label: "NIFTY 50",
+        count: 1,
+        symbols: ["RELIANCE"],
+      });
+    await expect(loadSpotlightIndexMembers("NIFTY")).rejects.toThrow(/HTTP 500/);
+    await expect(loadSpotlightIndexMembers("NIFTY")).resolves.toEqual(["RELIANCE"]);
+    expect(mockFetchIndexMembers).toHaveBeenCalledTimes(2);
+  });
+
+  test("a valid empty india payload resolves [] instead of rejecting", async () => {
+    mockFetchIndexMembers.mockResolvedValue({
+      index: "NIFTY",
+      label: "NIFTY 50",
+      count: 0,
+      symbols: [],
+    });
     await expect(loadSpotlightIndexMembers("NIFTY")).resolves.toEqual([]);
-    await expect(loadSpotlightIndexMembers("sp500")).resolves.toEqual([]);
+    expect(mockFetchIndexMembers).toHaveBeenCalledTimes(1);
+  });
+
+  test("a malformed india payload (no symbols array) rejects", async () => {
+    mockFetchIndexMembers.mockResolvedValue({
+      index: "NIFTY",
+      label: "NIFTY 50",
+      count: 2,
+    } as never);
+    await expect(loadSpotlightIndexMembers("NIFTY")).rejects.toThrow(/payload shape/);
+  });
+
+  test("a malformed usa payload (no nodes array) rejects", async () => {
+    mockFetchMarketConnections.mockResolvedValue({
+      meta: {},
+      edges: [],
+    } as never);
+    await expect(loadSpotlightIndexMembers("sp500")).rejects.toThrow(/payload shape/);
   });
 });

@@ -178,6 +178,21 @@ export const SPOTLIGHT_THEME_MEMBERS_CACHE_TTL_MS = SPOTLIGHT_THEMES_CACHE_TTL_M
 
 const MEMBERS_FETCH_FAILED_MESSAGE = "Failed to fetch spotlight theme members";
 
+function themeMembersLoadError(error: unknown, context: string): Error {
+  const detail =
+    error instanceof Error && error.message ? error.message : String(error);
+  return new Error(`${MEMBERS_FETCH_FAILED_MESSAGE} (${context}): ${detail}`, {
+    cause: error,
+  });
+}
+
+function isThemeMembersLoadError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.startsWith(`${MEMBERS_FETCH_FAILED_MESSAGE} (`)
+  );
+}
+
 function cloneThemeMembers(
   value: Map<string, ReadonlySet<string>>,
 ): Map<string, ReadonlySet<string>> {
@@ -299,9 +314,10 @@ export async function fetchSpotlightThemeMembers(
   if (membersInflight) return cloneThemeMembers(await membersInflight);
 
   const fetchFn = typeof fetcher === "function" ? fetcher : defaultFetcher;
+  const listUrl = `${API_ENDPOINTS.SECTOR}/themes`;
   membersInflight = (async () => {
     try {
-      const rawList = await fetchFn(`${API_ENDPOINTS.SECTOR}/themes`);
+      const rawList = await fetchFn(listUrl);
       const listPayload = isResponseLike(rawList)
         ? await jsonOrThrow(rawList, MEMBERS_FETCH_FAILED_MESSAGE)
         : rawList;
@@ -311,16 +327,14 @@ export async function fetchSpotlightThemeMembers(
           async (
             entry,
           ): Promise<{ name: string; symbols: Set<string> }> => {
-            if (!entry.slug) {
-              console.warn(
-                `[spotlightThemes] Theme "${entry.name}" has no slug; its members will be omitted`,
-              );
-              return { name: entry.name, symbols: new Set<string>() };
-            }
+            const detailUrl = `${API_ENDPOINTS.SECTOR}/themes/${encodeURIComponent(entry.slug ?? "")}`;
             try {
-              const raw = await fetchFn(
-                `${API_ENDPOINTS.SECTOR}/themes/${encodeURIComponent(entry.slug)}`,
-              );
+              if (!entry.slug) {
+                throw new Error(
+                  `Theme "${entry.name}" has no slug in the themes list; its members cannot be loaded`,
+                );
+              }
+              const raw = await fetchFn(detailUrl);
               const payload = isResponseLike(raw)
                 ? await jsonOrThrow(raw, MEMBERS_FETCH_FAILED_MESSAGE)
                 : raw;
@@ -329,11 +343,12 @@ export async function fetchSpotlightThemeMembers(
               // Key by the list display name, matching SpotlightThemeInput.name.
               return { name: entry.name, symbols: parsed.symbols };
             } catch (error) {
-              console.warn(
-                `[spotlightThemes] Failed to fetch constituents for theme "${entry.name}"; its members will be omitted`,
+              throw themeMembersLoadError(
                 error,
+                entry.slug
+                  ? `GET ${detailUrl} for theme "${entry.name}"`
+                  : `GET ${listUrl} entry for theme "${entry.name}"`,
               );
-              return { name: entry.name, symbols: new Set<string>() };
             }
           },
         ),
@@ -345,13 +360,12 @@ export async function fetchSpotlightThemeMembers(
       membersCached = { fetchedAt: now(), value };
       return value;
     } catch (error) {
-      // Fail-soft for the palette: an empty map, never a thrown error, and
-      // deliberately not cached so the next open retries the fetch.
-      console.warn(
-        "[spotlightThemes] Failed to fetch theme members; theme membership will be omitted",
-        error,
-      );
-      return new Map<string, ReadonlySet<string>>();
+      // Failures reject (never a cached empty map) so the panel can latch
+      // its error state and Retry refetches. Detail errors are already
+      // wrapped with their theme/endpoint context; keep them as-is.
+      throw isThemeMembersLoadError(error)
+        ? error
+        : themeMembersLoadError(error, `GET ${listUrl}`);
     } finally {
       membersInflight = null;
     }
