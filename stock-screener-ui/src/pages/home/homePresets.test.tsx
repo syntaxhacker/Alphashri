@@ -91,12 +91,14 @@ describe("HOME layout presets — data", () => {
       "usa-monitor": ["catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table"],
       minimal: ["market.heatmap"],
       swing: ["patterns.results", "sector.rotation", "screener.setupboard"],
+      intraday: ["screener.intradayboard", "sector.intradaytailwind", "patterns.intraday", "alerts.intraday"],
     };
     expect(PRESETS.map((preset) => preset.id)).toEqual(Object.keys(expected));
     for (const preset of PRESETS) {
       expect(presetWindows(preset, CANVAS).map((w) => w.type), preset.id).toEqual(expected[preset.id]);
     }
-    // Market gating: monitor is India-only (its news.feed is not USA-capable),
+    // Market gating: monitor and intraday are India-only (monitor's news.feed
+    // is not USA-capable; intraday panels have no USA pattern universe),
     // usa-monitor is USA-only, and every other preset serves both markets.
     const marketsById = Object.fromEntries(PRESETS.map((preset) => [preset.id, preset.markets]));
     expect(marketsById).toEqual({
@@ -107,6 +109,7 @@ describe("HOME layout presets — data", () => {
       "usa-monitor": ["usa"],
       minimal: undefined,
       swing: undefined,
+      intraday: ["india"],
     });
   });
 
@@ -172,6 +175,22 @@ describe("HOME layout presets — data", () => {
       "catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table",
     ]);
     expect(next.layouts[3].windows.some((w) => w.type === "news.feed")).toBe(false);
+    expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
+  });
+
+  it("(d3) applying Intraday creates one new tab — every existing tab stays byte-identical", async () => {
+    const { PRESETS, applyPreset, defaultHomeConfig, normalizeHomeConfig, serializeHomeConfig } = await api();
+    const original = defaultHomeConfig(CANVAS);
+    const before = JSON.parse(JSON.stringify(original.layouts));
+    const intraday = PRESETS.find((preset) => preset.id === "intraday")!;
+    const next = applyPreset(original, intraday, CANVAS);
+
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Blank", "Macro", "Intraday"]);
+    expect(next.layouts.slice(0, 3)).toEqual(before);
+    expect(next.active).toBe("Intraday");
+    expect(next.layouts[3].windows.map((w) => w.type)).toEqual([
+      "screener.intradayboard", "sector.intradaytailwind", "patterns.intraday", "alerts.intraday",
+    ]);
     expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
   });
 
@@ -243,7 +262,7 @@ describe("HOME layout presets — chrome", () => {
 
     expect(await screen.findByTestId("home-preset-monitor")).toBeInTheDocument();
     expect(screen.queryByTestId("home-preset-usa-monitor")).toBeNull();
-    for (const id of ["trading", "research", "macro", "minimal", "swing"]) {
+    for (const id of ["trading", "research", "macro", "minimal", "swing", "intraday"]) {
       expect(screen.getByTestId(`home-preset-${id}`), id).toBeInTheDocument();
     }
   });
@@ -263,6 +282,8 @@ describe("HOME layout presets — chrome", () => {
     fireEvent.click(await screen.findByTestId("home-preset-menu-trigger"));
     const usaMonitor = await screen.findByTestId("home-preset-usa-monitor");
     expect(screen.queryByTestId("home-preset-monitor")).toBeNull();
+    // Intraday is India-only: its panels have no USA pattern universe.
+    expect(screen.queryByTestId("home-preset-intraday")).toBeNull();
     for (const id of ["trading", "research", "macro", "minimal", "swing"]) {
       expect(screen.getByTestId(`home-preset-${id}`), id).toBeInTheDocument();
     }
