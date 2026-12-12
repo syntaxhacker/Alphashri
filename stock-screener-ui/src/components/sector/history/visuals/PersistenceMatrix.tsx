@@ -343,10 +343,10 @@ export function PersistenceMatrix(props: PersistenceMatrixProps) {
                   {`dashed box = rows #1–#${model().topRows} → cols #1–#${model().topCols}`}
                 </text>
                 <text x={4} y={model().footerTop + 46} font-size={SVG_TEXT} fill={TEXT_MUTED}>
-                  cell value = share of transitions
+                  cell = share of transitions
                 </text>
                 <text x={4} y={model().footerTop + 60} font-size={SVG_TEXT} fill={TEXT_MUTED}>
-                  diagonal = stayed · labels ≥10%
+                  diagonal stayed · label ≥10%
                 </text>
                 <Show when={model().count !== null}>
                   <text
