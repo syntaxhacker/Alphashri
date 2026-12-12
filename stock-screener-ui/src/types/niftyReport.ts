@@ -804,6 +804,11 @@ export interface NiftyTape {
   date: string;
   interval_sec: number;
   rows: NiftyTapeRow[];
+  /** False only on the backend's 200-empty absence envelope (no tape recorded
+   *  for the date); absent on recorded payloads. */
+  available?: boolean;
+  /** False on that same absence envelope (e.g. a non-trading day). */
+  is_trading_day?: boolean;
   /** First recorded row's `t` — ΔOI deltas are measured vs this timestamp,
    * which may be after the open when the recorder booted late. */
   baseline_t?: string;
