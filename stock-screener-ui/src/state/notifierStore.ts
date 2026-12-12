@@ -100,6 +100,8 @@ let prefsInFlight: Promise<NotifierPrefs | null> | null = null;
 let loadMoreInFlight: Promise<boolean> | null = null;
 let hasSeededEvents = false;
 const toastedEventIds = new Set<number>();
+/** Prefs are bootstrapped once per store lifetime (see `pollNotifierOnce`). */
+let prefsBootstrapped = false;
 
 let pollingStarted = false;
 let consumers = 0;
@@ -186,6 +188,27 @@ function mergePollPage(page: NotifierEvent[]): void {
 }
 
 /**
+ * Cursor for the next page after a poll merge. A poll always fetches the
+ * newest slice, so adopting its `next_cursor` unconditionally would rewind a
+ * deeper cursor the drawer already paged to — the next "Show more" then
+ * re-fetches rows that are already loaded (and, with a poll every 15 s,
+ * can never get past them). Keep the deeper cursor; adopt the page's only
+ * when the page reaches as deep as the retained feed, or when the server
+ * declares the end of history. Runs after the merge, so `events` holds the
+ * retained older rows too.
+ */
+function pollPageCursor(page: readonly NotifierEvent[], pageCursor: string | null): string | null {
+  if (page.length === 0) return notifierStore.cursor;
+  if (pageCursor === null) return null;
+  const pageOldest = page.reduce((oldest, event) => Math.min(oldest, event.id), Number.MAX_SAFE_INTEGER);
+  const storeOldest = notifierStore.events.reduce(
+    (oldest, event) => Math.min(oldest, event.id),
+    Number.MAX_SAFE_INTEGER,
+  );
+  return storeOldest >= pageOldest ? pageCursor : notifierStore.cursor;
+}
+
+/**
  * One bell poll: newest events page + authoritative unread count.
  * Returns the in-flight promise when a poll is already running (the
  * still-running tick is skipped, useMarketSnapshotSolid.ts:158-163) and
@@ -199,6 +222,15 @@ export function pollNotifierOnce(): Promise<void> {
   // can only 401: checked per attempt so the next tick after a token
   // appears polls normally, no re-arm needed.
   if (!getAccessToken()) return Promise.resolve();
+
+  // Toast gating reads `prefs`, but prefs are otherwise lazy (first
+  // gear-open): a saved `toast: false` would be ignored for the whole
+  // session. Bootstrap them with the first authenticated poll instead —
+  // one attempt, no retry loop; the gear-open path still covers failures.
+  if (!prefsBootstrapped) {
+    prefsBootstrapped = true;
+    void loadNotifierPrefs();
+  }
 
   const request = new AbortController();
   pollController = request;
@@ -219,8 +251,9 @@ export function pollNotifierOnce(): Promise<void> {
 
       let firstError: unknown = null;
       if (eventsResult.status === "fulfilled") {
-        mergePollPage(eventsResult.value.events);
-        setNotifierStore("cursor", eventsResult.value.next_cursor);
+        const page = eventsResult.value.events;
+        mergePollPage(page);
+        setNotifierStore("cursor", pollPageCursor(page, eventsResult.value.next_cursor));
       } else {
         firstError = eventsResult.reason;
       }
@@ -635,6 +668,7 @@ export function __resetNotifierStore(): void {
   loadMoreInFlight = null;
   lastPollStartedAt = 0;
   hasSeededEvents = false;
+  prefsBootstrapped = false;
   toastedEventIds.clear();
   resetNotifierApiCache();
   setNotifierStore(createInitialState());

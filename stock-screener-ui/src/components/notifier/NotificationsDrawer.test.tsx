@@ -1018,6 +1018,25 @@ describe("NotificationsDrawer store wiring (V503)", () => {
     expect(notifierMock.ackAll).toHaveBeenCalledWith(3);
   });
 
+  it("finishes the ack-on-view before the catch-up poll (a late stale poll must not resurrect rows)", async () => {
+    notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
+    notifierMock.store.unreadCount = 1;
+    let releaseAck!: (value: number) => void;
+    notifierMock.ackAll.mockReturnValue(
+      new Promise<number>((resolve) => {
+        releaseAck = resolve;
+      }),
+    );
+
+    renderStoreDrawer();
+    await screen.findByTestId("notifier-row-3");
+    await waitFor(() => expect(notifierMock.ackAll).toHaveBeenCalled());
+    expect(notifierMock.pollOnce).not.toHaveBeenCalled();
+
+    releaseAck(1);
+    await waitFor(() => expect(notifierMock.pollOnce).toHaveBeenCalled());
+  });
+
   it("Mark all read calls ackAll with no bound", async () => {
     notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
     notifierMock.store.unreadCount = 1;
