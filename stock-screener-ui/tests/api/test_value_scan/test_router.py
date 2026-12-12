@@ -10,6 +10,8 @@ router_module = importlib.import_module("api.value_scan.router")
 from api.value_scan import cache as cache_module
 from api.value_scan.tv_source import TvSourceError
 
+pytestmark = pytest.mark.unit
+
 
 def _row(symbol, **overrides):
     base = {
@@ -134,6 +136,9 @@ class TestPresetPrecedence:
             router_module, "_load_filter_engine",
             lambda: (fake_apply, lambda spec: dict(spec),
                      {"cheap": {"max_pe": 15.0, "min_roe": 10.0}}))
+        frame = [_row("RELIANCE", price_earnings_ttm=10.0)]
+        monkeypatch.setattr(router_module, "get_scored_frame",
+                            lambda market: (frame, _meta(scanned=len(frame))))
         app = FastAPI()
         app.include_router(router_module.router)
         test_client = TestClient(app)

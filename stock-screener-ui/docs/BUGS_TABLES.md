@@ -1,5 +1,7 @@
 # Table sorting & column-wiring defects
 
+> **Superseded in part (2026-12-12):** the claim below (line 18) that `rowWindowSize` is only a prefix truncation with no virtualization/scroll handling is superseded by opt-in `virtualize` (#710) — see [docs/market-screener.md](market-screener.md) (table windowing). Historical snapshot; do not use for current guidance.
+
 Read-only audit of every `TableColumnDef` / `initialState={{ sorting }}` surface in `src/`.
 Each row below was traced in the source (column ids cross-checked against the `columns` arrays,
 seeds against those ids, and sort behaviour against the shared table's comparator).
