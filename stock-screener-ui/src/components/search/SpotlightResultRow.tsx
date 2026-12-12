@@ -11,8 +11,17 @@ export interface SpotlightResultRowProps {
   onPick: (item: SpotlightItem) => void;
 }
 
+// Page/action stay out of LOGO_KINDS so they always render the kind-initial
+// glyph below, never the logo/avatar path, even if a symbol/logoid rides along.
+// Sector/index likewise stay out: they render their mapped icons instead.
 const LOGO_KINDS = new Set<SpotlightItem["kind"]>(["stock", "etf"]);
-const CHIP_KINDS = new Set<SpotlightItem["kind"]>(["sector", "theme", "index"]);
+const CHIP_KINDS = new Set<SpotlightItem["kind"]>([
+  "sector",
+  "theme",
+  "index",
+  "page",
+  "action",
+]);
 
 const KIND_LABELS: Record<SpotlightItem["kind"], string> = {
   stock: "Stock",
@@ -20,19 +29,51 @@ const KIND_LABELS: Record<SpotlightItem["kind"], string> = {
   sector: "Sector",
   theme: "Theme",
   index: "Index",
+  page: "Page",
+  action: "Action",
 };
 
 /**
- * One accessible name for every row shape: without it the symbol is only
- * announced when a logo alt carries it, so avatar rows silently lose it. The
- * count is spelled out even when the subtitle already states it — one rule
- * for every kind beats per-kind de-duplication.
+ * One accessible name for every row shape, and the single format rule for
+ * all of them: the visible label first, in the order it is rendered
+ * (title, subtitle, kind chip, member count), then any non-visible
+ * qualifiers. WCAG 2.5.3 / axe `label-content-name-mismatch` require the
+ * accessible name to contain the visible text as a contiguous run, so the
+ * name must start with the title and keep the rendered order uninterrupted
+ * — a symbol prefix ("RELIANCE: …") or a kind inserted before the subtitle
+ * both break that run, and voice-control users must be able to say the
+ * visible title to activate the row. Symbol/exchange/path qualifiers are
+ * appended after the visible run only when they add information: omitted
+ * when they merely restate the title or are already in the subtitle (the
+ * usual stock subtitle carries exchange/sector). The count is spelled out
+ * even when the subtitle states it — one rule beats per-kind de-duplication.
  */
 function optionLabelFor(item: SpotlightItem): string {
-  const symbolPrefix = item.symbol ? `${item.symbol}: ` : "";
-  const subtitleSuffix = item.subtitle ? `, ${item.subtitle}` : "";
-  const memberSuffix = item.memberCount != null ? `, ${item.memberCount} members` : "";
-  return `${symbolPrefix}${item.title}${subtitleSuffix}, ${KIND_LABELS[item.kind]}${memberSuffix}`;
+  const parts: string[] = [item.title];
+  if (item.subtitle) parts.push(item.subtitle);
+  parts.push(KIND_LABELS[item.kind]);
+  if (item.memberCount != null) parts.push(`${item.memberCount} members`);
+
+  const normalized = (value: string) => value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const subtitleLower = item.subtitle?.toLowerCase() ?? "";
+  const inSubtitle = (value: string) => subtitleLower.includes(value.toLowerCase());
+  // Symbol/exchange restating the title (even as "NIFTY50" vs "Nifty 50")
+  // adds nothing; a page path is kept unless it is the title verbatim or
+  // already the subtitle, since "/settings" still names the destination.
+  const restatesTitle = (value: string) => normalized(value) === normalized(item.title);
+
+  const symbol = item.symbol?.trim();
+  if (symbol && !restatesTitle(symbol) && !inSubtitle(symbol)) parts.push(symbol);
+  const exchange = item.exchange?.trim();
+  if (exchange && exchange !== symbol && !restatesTitle(exchange) && !inSubtitle(exchange)) {
+    parts.push(exchange);
+  }
+  const path = item.path?.trim();
+  if (path && path.toLowerCase() !== item.title.trim().toLowerCase() && !inSubtitle(path)) {
+    parts.push(path);
+  }
+
+  return parts.join(", ");
 }
 
 /** Symbol letters first; a symbol-less title falls back to its word initials. */
@@ -62,9 +103,8 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
   });
 
   const isLogoKind = () => LOGO_KINDS.has(props.item.kind);
-  // Theme keeps the kind-initial glyph; sector/index render their mapped
-  // icons instead, so they never take this path.
-  const isGlyphKind = () => props.item.kind === "theme";
+  const isGlyphKind = () =>
+    props.item.kind === "theme" || props.item.kind === "page" || props.item.kind === "action";
   const showKindChip = () => CHIP_KINDS.has(props.item.kind);
   const logoSrc = () => {
     const logoid = props.item.logoid;
@@ -92,20 +132,22 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
         <Show
           when={showLogo()}
           fallback={
+            // Initials render via ::before content, not a DOM text node:
+            // axe's visible-text pass counts aria-hidden text, so a text
+            // node here would glue onto the title and break 2.5.3.
             <span
               data-testid="spotlight-row-avatar"
               data-fallback="initials"
+              data-initials={initialsFor(props.item)}
               aria-hidden="true"
-              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-fin-surface-alt text-ui-micro font-semibold text-fin-text"
-            >
-              {initialsFor(props.item)}
-            </span>
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-fin-surface-alt text-ui-micro font-semibold text-fin-text before:content-[attr(data-initials)]"
+            />
           }
         >
           <img
             data-testid="spotlight-row-logo"
             src={logoSrc() ?? undefined}
-            alt={props.item.symbol ?? props.item.title}
+            alt=""
             width={24}
             height={24}
             loading="lazy"
@@ -145,13 +187,12 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
         <span
           data-testid="spotlight-row-kind-glyph"
           data-fallback="kind-initial"
+          data-glyph={props.item.kind.charAt(0).toUpperCase()}
           aria-hidden="true"
-          class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-fin border border-fin-border bg-fin-surface-alt text-ui-micro font-semibold text-fin-text-muted"
-        >
-          {props.item.kind.charAt(0).toUpperCase()}
-        </span>
+          class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-fin border border-fin-border bg-fin-surface-alt text-ui-micro font-semibold text-fin-text-muted before:content-[attr(data-glyph)]"
+        />
       </Show>
-
+      {" "}
       <div class="min-w-0 flex-1">
         <div
           data-testid="spotlight-row-title"
@@ -160,6 +201,7 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
         >
           {props.item.title}
         </div>
+        {" "}
         <Show when={props.item.subtitle?.trim()}>
           <div
             data-testid="spotlight-row-subtitle"
@@ -170,7 +212,7 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
           </div>
         </Show>
       </div>
-
+      {" "}
       <div class="flex shrink-0 items-center gap-1.5">
         <Show when={showKindChip()}>
           <span
@@ -180,6 +222,7 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
             {KIND_LABELS[props.item.kind]}
           </span>
         </Show>
+        {" "}
         <Show when={props.item.memberCount != null}>
           <span
             data-testid="spotlight-member-count"

@@ -44,9 +44,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isValidSpotlightItem(value: unknown): value is SpotlightItem {
   if (!isRecord(value)) return false;
-  if (typeof value.id !== "string" || value.id.length === 0) return false;
+  if (typeof value.id !== "string" || value.id.trim().length === 0) return false;
   if (typeof value.kind !== "string" || !VALID_KINDS.has(value.kind)) return false;
-  if (typeof value.title !== "string" || value.title.length === 0) return false;
+  if (typeof value.title !== "string" || value.title.trim().length === 0) return false;
   if (typeof value.keywords !== "string") return false;
   for (const field of OPTIONAL_STRING_FIELDS) {
     if (value[field] !== undefined && typeof value[field] !== "string") return false;
@@ -106,6 +106,8 @@ export function loadSpotlightCache(
     if (!store) return null;
     const raw = store.getItem(spotlightCacheKey(normalized));
     if (typeof raw !== "string" || raw.length === 0) return null;
+    // Mirror the save-side cap: anything larger was never written by us.
+    if (raw.length > SPOTLIGHT_CACHE_MAX_CHARS) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return null;
     if (parsed.v !== SPOTLIGHT_CACHE_VERSION) return null;
@@ -120,7 +122,13 @@ export function loadSpotlightCache(
     const age = resolveNow(now) - parsed.savedAt;
     // A future savedAt (clock skew) is not trustworthy; age >= TTL is expired.
     if (age < 0 || age >= ttl) return null;
-    const items = parsed.items.filter(isValidSpotlightItem);
+    const seenIds = new Set<string>();
+    const items: SpotlightItem[] = [];
+    for (const item of parsed.items.filter(isValidSpotlightItem)) {
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      items.push(item);
+    }
     if (items.length === 0) return null;
     const builtAt =
       typeof parsed.builtAt === "number" && Number.isFinite(parsed.builtAt)

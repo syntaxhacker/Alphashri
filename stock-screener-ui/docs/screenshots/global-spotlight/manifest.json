@@ -1,0 +1,62 @@
+{
+  "feature": "global-spotlight",
+  "route": "/home",
+  "head": "12e87cbb5739b7e0ae0583143553b4de5d41944f",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "global-home-open-1600.png": "924dbd0383c6f568d99140af17694267360eac56440f23b36fd0bc5e051d9081",
+    "global-symbol-dock-1600.png": "887d2744cc941fc3ca07ca63d8e4d86748f958ef1ba4ca9954ba321ed20e2365",
+    "global-market-delegation-1600.png": "f5d916e46b3fd1601330f290bbc09952902b4f854851308a66bac471af1aed13",
+    "global-story-open-1600.png": "89a39579248df4894832b9127beaf9f137ad85690957ba00cdd13a00305813df",
+    "global-story-usa-1600.png": "6b17992a2d4d7bf5bf24d3716b347334db48caecbdab7ab54018d3db27965a90",
+    "global-story-indexing-1600.png": "a6f9b72e614eb429bb3e4921a59fb77bdc9eb967fef10cf605741a5877a2dde0"
+  },
+  "states": [
+    {
+      "id": "global-home-open",
+      "files": {
+        "1600": "global-home-open-1600.png"
+      },
+      "covers": "Real app Home page (/home, India, Monitor view, night): global SpotlightPalette opened once with Meta+K (no trigger button in the shell) at empty query — PAGES group (Home selected, /home subtitle, PAGE chips, P glyph squares) filling the fold, ACTIONS group header at the palette's bottom fold edge, India footer, orange input focus ring, single active row. Probe: paletteCount/backdropCount 1, groups Pages 8 / Actions 2 / Stocks 8 / ETFs 8 / Sectors 8 / Themes 8 / Indices 8 in the DOM (lower groups below the listbox fold), no horizontal overflow, min font 12px, no broken images. Sector/index rows are below the fold in this frame (their leading icons are rendered by the shared row component but not visible here)."
+    },
+    {
+      "id": "global-symbol-dock",
+      "files": {
+        "1600": "global-symbol-dock-1600.png"
+      },
+      "covers": "Real app Home page after typing RELIANCE in the global palette and pressing Enter: palette closed, chart dock rail open on the right (RELIANCE · 1D, painted candles with SMA20, Triple Bottom label, 52W Low/High lines, volume bars, pattern card ₹1284.70 +0.46%, 87.1% confidence, CONFIRMED/TEXTBOOK chips), orange focus outline back on the Monitor invoker. After the ticker fix (#689 SessionPulseBar container queries) the Home top ticker strip wraps clean when the dock narrows the main column (bar 1392px wide -> 816px, segments wrap onto a second row): SESSION/NIFTY/SENSEX/BREADTH/INDIA VIX on row one, MARKET/RS/CATALYSTS/ALERTS/FEED on row two, all legible with no superimposed text. Probe at capture: 9 pulse segments, 0 pairwise rect overlaps, no truncated segment text; crop-verified at native resolution (763c531ebfd5ed7fe704f81ae53e98779da2bef0e5123c4f6c3582f7af6675e8, .artifacts-pr658/global-dockfix-ticker-crop.png)."
+    },
+    {
+      "id": "global-market-delegation",
+      "files": {
+        "1600": "global-market-delegation-1600.png"
+      },
+      "covers": "Real app Market screener (/screener/market?view=vis, Nifty 50, night): Meta+K opens the MARKET (filter-applying) palette, not the global pages palette — Recent (RELIANCE, from the earlier global pick) then STOCKS with painted logos, no Pages/Actions groups or page rows anywhere in the palette (probe: pageRowCount/actionRowCount 0, groups Recent/Stocks/Sectors/Themes/Indices, window.__alphashriMarketSpotlightOpener registered as a function before the chord, exactly one palette and one backdrop). The Search ⌘K trigger is visible in the toolbar behind the palette; Esc afterwards returned focus to that trigger (probe, not shown in frame)."
+    },
+    {
+      "id": "global-story-open",
+      "files": {
+        "1600": "global-story-open-1600.png"
+      },
+      "covers": "Storybook App/Search/GlobalSpotlight GlobalOpen (iframe?id=app-search-globalspotlight--global-open, night, fixture index): open palette at empty query over the fake desk — Recent group (RELIANCE initials avatar, NIFTY 50 with its small index-trend icon and INDEX chip + 50 members visible), then PAGES (Home/Screener/Market/Sector/Patterns/Backtest with PAGE chips); India footer. Actions/Sectors/Themes/Indices groups exist in the DOM below the fold (probe-verified sector/index leading icons, no glyph fallback for those kinds). Story stage is 600px tall in the 1000px viewport (black below the stage frame)."
+    },
+    {
+      "id": "global-story-usa",
+      "files": {
+        "1600": "global-story-usa-1600.png"
+      },
+      "covers": "Storybook App/Search/GlobalSpotlight GlobalUsa (iframe?id=app-search-globalspotlight--global-usa, night, USA fixture, no recents): PAGES group first (Home selected), ACTIONS header at the fold edge, USA footer; probe groups Pages 8 / Actions 2 / Stocks 8 / ETFs 3 / Sectors 7 / Themes 4 / Indices 2 with AAPL/MSFT-era USA rows below the fold. No Recent group, as designed for a first USA visit."
+    },
+    {
+      "id": "global-story-indexing",
+      "files": {
+        "1600": "global-story-indexing-1600.png"
+      },
+      "covers": "Storybook App/Search/GlobalSpotlight GlobalIndexing (iframe?id=app-search-globalspotlight--global-indexing, night): index=null while the global index builds — palette shows the honest 'Indexing market…' waiting state with search input and India footer, no result rows and no empty-result flash."
+    }
+  ],
+  "source": "global-spotlight independent auditor lane: /workspaces/codespaces-blank/.artifacts-pr658/capture-global-spotlight.mjs (own headless Playwright, night theme pinned via localStorage color-scheme=dark + colorScheme dark, 1600x1000 viewport) against the real app at 127.0.0.1:5173 (HTTP 200 checked first; nothing started) with a real QA login through the UI form and live API data, no mocks. Preceded by the shared gate: :6006/index.json fetch loop containing app-search-globalspotlight--global-open/global-usa/global-indexing story ids, no storybook-build process running, and CPU idle >=30% on 3 consecutive polls. Probes in the same session after the PNGs: Cmd/Ctrl+K toggle-once on Home (close count 0, reopen count 1, focus returned to home-view-monitor), Esc close on Home and on Market (focus returned to spotlight-trigger), RELIANCE filtered probe (stock Reliance Industries Limited selected) before Enter, dock probe (symbol-dock visible, RELIANCE text, canvas/svg painted, paletteCount 0) so no global-filtered fallback frame was needed, and market delegation evidence (opener function registered, zero page/action rows). Story frames are secondary captures from the same gated static build after the integrated frames. The dock frame was later recaptured after the #689 ticker fix (sha 887d2744cc941fc3ca07ca63d8e4d86748f958ef1ba4ca9954ba321ed20e2365) and verified clean — ticker strip wraps with no overlap, per its covers entry; the earlier NOT-A+ note applied to the superseded pre-fix dock frame only.",
+  "withheld_states": []
+}
