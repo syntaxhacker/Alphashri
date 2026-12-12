@@ -187,6 +187,29 @@ describe("CorrelationMatrixView", () => {
     expect(screen.getAllByTestId("correlation-cell")[0]).toHaveTextContent("0.42");
   });
 
+  test("USA column headers show the ETF tickers verbatim, not hashed codes", async () => {
+    mockedFetch.mockResolvedValue(okResponse({
+      ...PAYLOAD_A,
+      sector_names: ["SPY", "XLK", "XLF"],
+      correlation_matrix: [
+        [1, 0.9, 0.8],
+        [0.9, 1, 0.7],
+        [0.8, 0.7, 1],
+      ],
+    }));
+    renderView({ currency: "USD" });
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+
+    expect(screen.getAllByTestId("correlation-col-label").map((column) => column.textContent)).toEqual(
+      ["SPY", "XLK", "XLF"],
+    );
+    expect(screen.getAllByTestId("correlation-row-label").map((row) => row.textContent)).toEqual([
+      "SPY",
+      "XLK",
+      "XLF",
+    ]);
+  });
+
   test("uses the non-P&L diverging ramp and names it as correlation, not gain/loss", async () => {
     mockedFetch.mockResolvedValue(okResponse(PAYLOAD_A));
     renderView();
@@ -496,6 +519,13 @@ describe("shortSectorLabel", () => {
     expect(new Set(tokens).size).toBe(10);
     expect(tokens.some((token) => token.includes("…"))).toBe(false);
     expect(tokens.every((token) => token.length <= 5)).toBe(true);
+  });
+
+  test("passes USA ETF tickers through verbatim instead of hashing them", () => {
+    expect(shortSectorLabel("SPY")).toBe("SPY");
+    expect(shortSectorLabel("XLK")).toBe("XLK");
+    expect(shortSectorLabel("XLF")).toBe("XLF");
+    expect(shortSectorLabel("IT")).toBe("IT");
   });
 
   test("falls back to a deterministic, distinct acronym for unlisted sectors", () => {

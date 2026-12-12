@@ -13,6 +13,7 @@ import {
   breadthBarColor,
   Sector52BreadthView,
   sectorBreadthFromAggregates,
+  sortSectorBreadth,
 } from "./Sector52BreadthView";
 
 const EMPTY_ROW: MarketRow = {
@@ -176,6 +177,49 @@ describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", ()
     expect(nearLow.r).toBeGreaterThan(nearLow.g);
     expect(breadthBarColor("high", 1)).toBe(VIZ_SCALE_PNL[8]);
     expect(breadthBarColor("low", 1)).toBe(VIZ_SCALE_PNL[0]);
+  });
+
+  test("sortSectorBreadth ranks by the active share with sector-name tie-break, without mutating input", () => {
+    const rows = [
+      { sector: "Beta", n: 1, nearHighPct: 50, nearLowPct: 10, medianChange: null },
+      { sector: "Alpha", n: 1, nearHighPct: 50, nearLowPct: 30, medianChange: null },
+      { sector: "Gamma", n: 1, nearHighPct: 10, nearLowPct: 30, medianChange: null },
+    ];
+    expect(sortSectorBreadth(rows, "high").map((entry) => entry.sector)).toEqual([
+      "Alpha",
+      "Beta",
+      "Gamma",
+    ]);
+    expect(sortSectorBreadth(rows, "low").map((entry) => entry.sector)).toEqual([
+      "Alpha",
+      "Gamma",
+      "Beta",
+    ]);
+    expect(rows.map((entry) => entry.sector)).toEqual(["Beta", "Alpha", "Gamma"]);
+  });
+
+  test("near-low mode re-ranks rows by near-low desc (monotonic) and toggling back restores high order", () => {
+    renderView();
+    const rowOrder = () =>
+      screen
+        .getAllByTestId(/^sector-52w-row-/)
+        .map((element) => element.getAttribute("data-testid"));
+    const pctOrder = () =>
+      screen
+        .getAllByTestId(/^sector-52w-pct-/)
+        .map((element) => Number.parseFloat(element.textContent ?? ""));
+
+    expect(rowOrder()).toEqual(["sector-52w-row-beta", "sector-52w-row-alpha"]);
+    expect(pctOrder()).toEqual([55, 12.5]);
+
+    const toggle = screen.getByTestId("sector-52w-breadth-toggle");
+    fireEvent.click(toggle.querySelector('[data-value="low"]') as HTMLButtonElement);
+    expect(rowOrder()).toEqual(["sector-52w-row-alpha", "sector-52w-row-beta"]);
+    expect(pctOrder()).toEqual([40, 5]);
+
+    fireEvent.click(toggle.querySelector('[data-value="high"]') as HTMLButtonElement);
+    expect(rowOrder()).toEqual(["sector-52w-row-beta", "sector-52w-row-alpha"]);
+    expect(pctOrder()).toEqual([55, 12.5]);
   });
 
   test("a -0.001 median renders 0.00% in the row title, never -0.00%", () => {

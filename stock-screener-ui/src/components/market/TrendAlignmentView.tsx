@@ -178,7 +178,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
   const hasMore = () => limit() < Math.min(filtered().length, TREND_ROW_MAX);
   const atCeiling = () => limit() >= TREND_ROW_MAX;
   const countTitle = () =>
-    `Showing ${shown().length} of ${aligned().length} · visible cap ${limit()} (max ${TREND_ROW_MAX}). ` +
+    `Showing ${shown().length} of ${filtered().length} · visible cap ${limit()} (max ${TREND_ROW_MAX}). ` +
     (hasMore()
       ? `Use Load more to reveal the next ${TREND_ROW_LIMIT} matches.`
       : atCeiling()
@@ -441,7 +441,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
               title={countTitle()}
               data-testid="trend-showing"
             >
-              showing {shown().length} of {aligned().length}
+              showing {shown().length} of {filtered().length}
             </Text>
             <Box className="flex-1 min-w-0" />
             <Show when={hasMore()}>
