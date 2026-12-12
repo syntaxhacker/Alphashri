@@ -90,9 +90,12 @@ function isMissingResource(status: number): boolean {
 /**
  * The backend's "nothing recorded for that date" answer — a 404 envelope
  * (`{is_trading_day:false, date, message}`) for a day, typically today on a
- * non-trading day, with no EOD report yet. Callers must render that as its
- * own copy, never as a failed request. Duck-typed downstream (`code` +
- * `status`) so mocked modules without this class still classify correctly.
+ * non-trading day, with no EOD report yet. The NIFTY by-date endpoint now
+ * resolves that state as a 200-empty envelope (see `fetchNiftyByDate`), so
+ * this class remains for the generic snapshot endpoint and the legacy
+ * envelope. Callers must render it as its own copy, never as a failed
+ * request. Duck-typed downstream (`code` + `status`) so mocked modules
+ * without this class still classify correctly.
  */
 export class ReportNoSnapshotError extends Error {
   readonly status = 404;
@@ -1038,14 +1041,23 @@ export async function fetchNiftyByDate(
   date: string,
   signal?: AbortSignal,
   tf?: string,
-): Promise<NiftyReport> {
+): Promise<NiftyReport | null> {
   const params = new URLSearchParams({ date });
   if (tf && tf !== "1m") params.set("tf", tf);
   const response = await fetchWithAuth(
     `${NIFTY_API_BASE}?${params.toString()}`,
     { signal },
   );
-  return parseNiftyResponse(response);
+  if (!response.ok) return parseNiftyResponse(response);
+  const raw = (await response.json()) as Record<string, unknown>;
+  // 200-empty absence envelope (`available: false` — no snapshot recorded
+  // for the date): resolve null exactly like the tape/walls mapping, so
+  // Report EOD settles quiet with no HTTP error logged. The legacy 404
+  // envelope keeps throwing ReportNoSnapshotError via parseNiftyResponse.
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.available === false) {
+    return null;
+  }
+  return normalizeReport(raw);
 }
 
 export async function snapshotNifty(

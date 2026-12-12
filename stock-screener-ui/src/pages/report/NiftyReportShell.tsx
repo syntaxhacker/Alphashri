@@ -434,7 +434,7 @@ function ReportBody(props: ReportBodyProps) {
   // the title ("No report for this selection") reads as duplicated copy.
   const NO_SNAPSHOT_REASON = "The report request failed. Retry or pick another selection.";
   const noReportReason = createMemo(() => {
-    // No EOD report recorded for the selected date (404 no-trading-day
+    // No EOD report recorded for the selected date (200-empty no-trading-day
     // envelope, settled quiet by the store) is a state, not a failure:
     // name it, plus the last recorded date when the store learned one.
     // Partial store mocks may omit the selection accessors — read guarded.

@@ -13110,7 +13110,18 @@ paths:
       - reports
   /api/reports/nifty:
     get:
-      description: 'Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+      description: 'Serve the saved Nifty snapshot for ``date``.
+
+
+        A missing snapshot (non-trading day / nothing recorded yet) is an
+
+        expected absence, not an error: it yields a 200-empty flat envelope
+
+        ``{date, available: False, is_trading_day: False, message}`` — never
+
+        404, which logged a browser network error on Report EOD for the quiet
+
+        no-report state (tape/replay precedent).
 
 
         ``tf=5m|15m`` resamples the stored canonical-1m snapshot on read
