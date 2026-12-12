@@ -685,23 +685,22 @@ async function applyOption(page: Page, option: OptionSpec): Promise<void> {
  */
 /** A scrolled rail may not start mid-label; min-w-max chips give real seams. */
 async function assertRailSeam(page: Page, testId: string, captureId: string, width: number): Promise<void> {
-  const rail = await page.getByTestId(testId).evaluate((track: HTMLElement) => ({
-    scrollLeft: track.scrollLeft,
-    maxScroll: track.scrollWidth - track.clientWidth,
-    seams: [...track.querySelectorAll<HTMLElement>("button")].map((chip) => chip.offsetLeft),
-  }));
+  const rail = await page.getByTestId(testId).evaluate((track: HTMLElement) => {
+    // Mandatory snap aligns chips to the padding-box snapport, inset by the
+    // track border — resting scrollLeft is offsetLeft − borderLeftWidth
+    // (first chip: 3 − 1 = 2), not the raw offsetLeft.
+    const border = Number.parseFloat(getComputedStyle(track).borderLeftWidth) || 0;
+    return {
+      scrollLeft: track.scrollLeft,
+      maxScroll: track.scrollWidth - track.clientWidth,
+      seams: [...track.querySelectorAll<HTMLElement>("button")].map((chip) => chip.offsetLeft - border),
+    };
+  });
   if (rail.scrollLeft <= 0 || rail.scrollLeft >= rail.maxScroll - 1) return;
-  // Reveal-active rests the track a few px in (border+padding offset): the
-  // segmented control itself treats <=8px as at-start
-  // (SEGMENTED_LEFT_CUE_TOLERANCE_PX), and snap rests can land 1px off a
-  // chip's offsetLeft seam by the same border offset. Mid-label starts are
-  // tens of px from any seam and still fail.
-  const atStart = rail.scrollLeft <= 8;
-  const onSeam = rail.seams.some((seam) => Math.abs(seam - rail.scrollLeft) <= 1);
   expect(
-    atStart || onSeam,
+    rail.seams,
     `${captureId} @${width}: ${testId} starts mid-chip at ${rail.scrollLeft}px`,
-  ).toBe(true);
+  ).toContain(rail.scrollLeft);
 }
 
 /** Overflow cues are DOM-visible affordances, not decoration: gate them at capture. */
@@ -717,20 +716,22 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
     const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
     expect(touchCues, `${capture.id} @${width}: touch timeline scroll cues`).toBeGreaterThanOrEqual(0);
   }
-  // The vis selector paints its cue iff the rail actually overflows at this
-  // viewport and is not scrolled to the end — the same contract as
-  // `shouldShowSegmentedScrollCue` (SegmentedControl.tsx). The 13-option rail
-  // overflows at 1600, so the cue legitimately shows there instead of the old
-  // fits-at-desktop expectation of zero.
-  const overflow = await page.getByTestId("market-vis-selector").evaluate((track) => ({
-    overflows: track.clientWidth > 0 && track.scrollWidth > track.clientWidth + 1,
-    atEnd: track.scrollLeft + track.clientWidth >= track.scrollWidth - 1,
+  // The vis selector overflows its pill track at desktop width (13 modes
+  // since the swing chip, 2026-12-11: scrollWidth 1075 vs clientWidth 1044
+  // at 1600), so the right scroll cue legitimately paints until the rail
+  // rests at its end. Gate cue ⇔ live overflow geometry (SegmentedControl
+  // shouldShowSegmentedScrollCue), not a fixed count.
+  const visTrack = await page.getByTestId("market-vis-selector").evaluate((track: HTMLElement) => ({
+    scrollWidth: track.scrollWidth,
+    clientWidth: track.clientWidth,
+    scrollLeft: track.scrollLeft,
   }));
-  const expectedVisCues = overflow.overflows && !overflow.atEnd ? 1 : 0;
+  const visOverflows = visTrack.scrollWidth > visTrack.clientWidth + 1;
+  const visAtEnd = visTrack.scrollLeft + visTrack.clientWidth >= visTrack.scrollWidth - 1;
   expect(
     visCues,
-    `${capture.id} @${width}: vis selector scroll cues (overflows=${overflow.overflows}, atEnd=${overflow.atEnd})`,
-  ).toBe(expectedVisCues);
+    `${capture.id} @${width}: vis selector scroll cues (scrollWidth=${visTrack.scrollWidth} clientWidth=${visTrack.clientWidth} scrollLeft=${visTrack.scrollLeft})`,
+  ).toBe(visOverflows && !visAtEnd ? 1 : 0);
   await assertRailSeam(page, "market-vis-selector", capture.id, width);
   // Selected treatment is the shared selection vocabulary (src/ui/selection.ts,
   // #559): tone wash + ink + a 1px tone edge — not a shadow ring (the pre-#559
