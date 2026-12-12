@@ -9,6 +9,7 @@ import {
 } from "solid-js";
 import { Box, Loader, Select, Text, ToolbarRow } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
+import { SectorIcon } from "@/components/search/SectorIcon";
 import { numColumn, symbolColumn } from "@/components/table/columns";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
@@ -69,6 +70,18 @@ function SectorDetailPanel(props: { ctx: Accessor<DockPanelContext> }) {
     <Box data-testid="sector-detail-panel" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <ToolbarRow className="shrink-0 gap-2 border-b border-fin-border px-2">
         <Text size="xs" fw={600}>SECTOR DETAIL</Text>
+        <Show when={activeName()}>
+          {(name) => (
+            <span
+              data-testid="sector-detail-icon"
+              data-sector={name()}
+              class="inline-flex shrink-0 items-center"
+              aria-hidden="true"
+            >
+              <SectorIcon sector={name()} size={14} class="shrink-0" />
+            </span>
+          )}
+        </Show>
         <Select
           size="xs"
           w={140}

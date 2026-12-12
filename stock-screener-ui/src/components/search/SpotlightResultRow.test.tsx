@@ -37,6 +37,15 @@ const indexItem: SpotlightItem = {
   keywords: "nifty 50 nse index",
 };
 
+const themeItem: SpotlightItem = {
+  id: "theme:Artificial Intelligence",
+  kind: "theme",
+  title: "Artificial Intelligence",
+  subtitle: "Theme",
+  memberCount: 18,
+  keywords: "artificial intelligence ai theme",
+};
+
 const renderRow = (item: SpotlightItem, active = false) => {
   const onHover = vi.fn();
   const onPick = vi.fn();
@@ -74,6 +83,9 @@ describe("SpotlightResultRow", () => {
     expect(img.getAttribute("src")).toBe(logoUrl("reliance-industries"));
     expect(img.alt).toBe("RELIANCE");
     expect(screen.queryByTestId("spotlight-row-avatar")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sector-icon")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("index-icon")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-row-kind-glyph")).not.toBeInTheDocument();
   });
 
   test("falls back to symbol initials (and no img) without a logoid", () => {
@@ -91,13 +103,74 @@ describe("SpotlightResultRow", () => {
     expect(screen.getByTestId("spotlight-row-avatar")).toHaveTextContent("RE");
   });
 
-  test("uses a kind-initial glyph (no img) on the left for sector rows", () => {
-    renderRow(sectorItem);
+  test("renders the mapped sector icon (no glyph/img) on the left for sector rows", () => {
+    renderRow({ ...sectorItem, id: "sector:Finance", title: "Finance", sector: "Finance" });
+    expect(screen.queryByTestId("spotlight-row-logo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-row-avatar")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-row-kind-glyph")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("index-icon")).not.toBeInTheDocument();
+    const icon = screen.getByTestId("sector-icon");
+    expect(icon.textContent).toBe("");
+    expect(icon).toHaveAttribute("data-icon-key", "landmark");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon.getAttribute("width")).toBe("18");
+    expect(icon.getAttribute("height")).toBe("18");
+    expect(icon.getAttribute("class")).toContain("shrink-0");
+    expect(icon.getAttribute("class")).toContain("text-fin-text-muted");
+    const slot = icon.parentElement;
+    expect(slot?.tagName).toBe("SPAN");
+    expect(slot).toHaveAttribute("aria-hidden", "true");
+    expect(slot?.className).toContain("inline-flex");
+    expect(slot?.className).toContain("h-6");
+    expect(slot?.className).toContain("w-6");
+    expect(slot?.className).toContain("shrink-0");
+    expect(slot?.className).toContain("items-center");
+    expect(slot?.className).toContain("justify-center");
+    expect(screen.getByTestId("spotlight-kind-chip")).toHaveTextContent("Sector");
+  });
+
+  test("renders the mapped index icon (no glyph/img) on the left for index rows", () => {
+    renderRow({
+      ...indexItem,
+      id: "index:nifty500",
+      title: "Nifty 500",
+      symbol: undefined,
+    });
+    expect(screen.queryByTestId("spotlight-row-logo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-row-avatar")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-row-kind-glyph")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sector-icon")).not.toBeInTheDocument();
+    const icon = screen.getByTestId("index-icon");
+    expect(icon.textContent).toBe("");
+    expect(icon).toHaveAttribute("data-icon-key", "bar-chart");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon.getAttribute("width")).toBe("18");
+    expect(icon.getAttribute("height")).toBe("18");
+    expect(icon.getAttribute("class")).toContain("shrink-0");
+    expect(icon.getAttribute("class")).toContain("text-fin-text-muted");
+    const slot = icon.parentElement;
+    expect(slot?.tagName).toBe("SPAN");
+    expect(slot).toHaveAttribute("aria-hidden", "true");
+    expect(slot?.className).toContain("inline-flex");
+    expect(slot?.className).toContain("h-6");
+    expect(slot?.className).toContain("w-6");
+    expect(slot?.className).toContain("shrink-0");
+    expect(slot?.className).toContain("items-center");
+    expect(slot?.className).toContain("justify-center");
+    expect(screen.getByTestId("spotlight-kind-chip")).toHaveTextContent("Index");
+  });
+
+  test("theme rows still show the kind-initial glyph on the left", () => {
+    renderRow(themeItem);
+    expect(screen.queryByTestId("sector-icon")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("index-icon")).not.toBeInTheDocument();
     expect(screen.queryByTestId("spotlight-row-logo")).not.toBeInTheDocument();
     expect(screen.queryByTestId("spotlight-row-avatar")).not.toBeInTheDocument();
     const glyph = screen.getByTestId("spotlight-row-kind-glyph");
-    expect(glyph).toHaveTextContent("S");
+    expect(glyph).toHaveTextContent("T");
     expect(glyph).toHaveAttribute("data-fallback", "kind-initial");
+    expect(glyph).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByTestId("spotlight-kind-chip")).toHaveTextContent("Theme");
   });
 
   test("does not render the kind chip for stock rows", () => {

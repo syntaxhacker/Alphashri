@@ -1,5 +1,7 @@
 import { Show, createEffect, createSignal } from "solid-js";
 import { hasLogo, logoUrl } from "@/config/logos";
+import { IndexIcon } from "./IndexIcon";
+import { SectorIcon } from "./SectorIcon";
 import type { SpotlightItem } from "./spotlightTypes";
 
 export interface SpotlightResultRowProps {
@@ -60,6 +62,9 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
   });
 
   const isLogoKind = () => LOGO_KINDS.has(props.item.kind);
+  // Theme keeps the kind-initial glyph; sector/index render their mapped
+  // icons instead, so they never take this path.
+  const isGlyphKind = () => props.item.kind === "theme";
   const showKindChip = () => CHIP_KINDS.has(props.item.kind);
   const logoSrc = () => {
     const logoid = props.item.logoid;
@@ -83,19 +88,7 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
       onMouseEnter={() => props.onHover(props.item.id)}
       onClick={() => props.onPick(props.item)}
     >
-      <Show
-        when={isLogoKind()}
-        fallback={
-          <span
-            data-testid="spotlight-row-kind-glyph"
-            data-fallback="kind-initial"
-            aria-hidden="true"
-            class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-fin border border-fin-border bg-fin-surface-alt text-ui-micro font-semibold text-fin-text-muted"
-          >
-            {props.item.kind.charAt(0).toUpperCase()}
-          </span>
-        }
-      >
+      <Show when={isLogoKind()}>
         <Show
           when={showLogo()}
           fallback={
@@ -122,6 +115,41 @@ export function SpotlightResultRow(props: SpotlightResultRowProps) {
             class="h-6 w-6 shrink-0 rounded-full bg-fin-surface-alt object-contain"
           />
         </Show>
+      </Show>
+      <Show when={props.item.kind === "sector"}>
+        <span
+          aria-hidden="true"
+          class="inline-flex h-6 w-6 shrink-0 items-center justify-center text-fin-text-muted"
+        >
+          <SectorIcon
+            sector={props.item.sector ?? props.item.title}
+            size={18}
+            class="shrink-0 text-fin-text-muted"
+          />
+        </span>
+      </Show>
+      <Show when={props.item.kind === "index"}>
+        <span
+          aria-hidden="true"
+          class="inline-flex h-6 w-6 shrink-0 items-center justify-center text-fin-text-muted"
+        >
+          <IndexIcon
+            indexId={props.item.symbol ?? props.item.id}
+            title={props.item.title}
+            size={18}
+            class="shrink-0 text-fin-text-muted"
+          />
+        </span>
+      </Show>
+      <Show when={isGlyphKind()}>
+        <span
+          data-testid="spotlight-row-kind-glyph"
+          data-fallback="kind-initial"
+          aria-hidden="true"
+          class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-fin border border-fin-border bg-fin-surface-alt text-ui-micro font-semibold text-fin-text-muted"
+        >
+          {props.item.kind.charAt(0).toUpperCase()}
+        </span>
       </Show>
 
       <div class="min-w-0 flex-1">
