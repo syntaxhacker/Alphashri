@@ -18,7 +18,9 @@ export interface SpotlightPaletteProps {
   onApply: (item: SpotlightItem) => void;
 }
 
-// Same tabbable set the Modal focus trap cycles (Modal.tsx FOCUSABLE_SELECTOR).
+// Same tabbable set the Modal focus trap cycles (Modal.tsx FOCUSABLE_SELECTOR
+// + getFocusable): `tabindex="-1"` programmatic-only stops, disabled,
+// hidden/inert and visually hidden controls never enter the Tab cycle.
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not([disabled])",
@@ -27,6 +29,18 @@ const FOCUSABLE_SELECTOR = [
   "textarea:not([disabled])",
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
+
+function getFocusable(root: HTMLElement | undefined): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.getAttribute("tabindex") === "-1" || el.hasAttribute("disabled")) return false;
+    if ("disabled" in el && (el as HTMLButtonElement).disabled) return false;
+    if (el.hasAttribute("hidden") || el.closest('[aria-hidden="true"]')) return false;
+    if (el.closest("[inert]")) return false;
+    const computed = window.getComputedStyle(el);
+    return computed.display !== "none" && computed.visibility !== "hidden";
+  });
+}
 
 export function SpotlightPalette(props: SpotlightPaletteProps) {
   const search = useSpotlightSearch(() => props.index, {
@@ -99,7 +113,34 @@ export function SpotlightPalette(props: SpotlightPaletteProps) {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const release = overlayEl ? containBackground(overlayEl) : undefined;
+    // Tab containment lives on document capture (like Modal), not only on
+    // the panel's bubble handler: focus dropped to <body> by a pointer
+    // press on non-focusable chrome would otherwise send Tab around the
+    // panel entirely. Plain Tab/Shift+Tab always cycles explicitly;
+    // Ctrl/Meta/Alt+Tab stay with the browser.
+    const onDocumentKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const focusables = getFocusable(panelEl);
+      e.preventDefault();
+      if (focusables.length === 0) {
+        panelEl?.focus();
+        return;
+      }
+      const active = document.activeElement as HTMLElement | null;
+      const index = active ? focusables.indexOf(active) : -1;
+      const next =
+        index === -1
+          ? e.shiftKey
+            ? focusables[focusables.length - 1]
+            : focusables[0]
+          : focusables[
+              (index + (e.shiftKey ? -1 : 1) + focusables.length) % focusables.length
+            ];
+      next?.focus();
+    };
+    document.addEventListener("keydown", onDocumentKeyDown, true);
     onCleanup(() => {
+      document.removeEventListener("keydown", onDocumentKeyDown, true);
       release?.();
       document.body.style.overflow = previousOverflow;
       const target = returnTarget;
@@ -107,30 +148,6 @@ export function SpotlightPalette(props: SpotlightPaletteProps) {
       if (target?.isConnected) target.focus();
     });
   });
-
-  const trapTab = (e: KeyboardEvent) => {
-    const focusables = Array.from(
-      panelEl?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR) ?? [],
-    ).filter((el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true");
-    if (focusables.length === 0) {
-      e.preventDefault();
-      panelEl?.focus();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement as HTMLElement | null;
-    if (active === last && !e.shiftKey) {
-      e.preventDefault();
-      first.focus();
-    } else if (active === first && e.shiftKey) {
-      e.preventDefault();
-      last.focus();
-    } else if (active == null || !focusables.includes(active)) {
-      e.preventDefault();
-      (e.shiftKey ? last : first).focus();
-    }
-  };
 
   const handleKeyDown = (e: KeyboardEvent) => {
     // The window hotkey toggles on bubble: swallow the chord here so it
@@ -158,6 +175,14 @@ export function SpotlightPalette(props: SpotlightPaletteProps) {
         e.preventDefault();
         search.move(-10);
         return;
+      case "Home":
+        e.preventDefault();
+        search.moveToFirst();
+        return;
+      case "End":
+        e.preventDefault();
+        search.moveToLast();
+        return;
       case "Enter": {
         e.preventDefault();
         const item = search.pick();
@@ -169,16 +194,43 @@ export function SpotlightPalette(props: SpotlightPaletteProps) {
         e.stopPropagation();
         props.onClose();
         return;
-      case "Tab":
-        trapTab(e);
-        return;
+      // Tab is owned by the document-capture trap in the open lifecycle
+      // above, so it is handled (and prevented) exactly once per press.
       default:
         return;
     }
   };
 
+  // While the server long-tail search is pending, a local miss is not yet
+  // a proven empty state — render neither the no-matches line nor an empty
+  // listbox, so the groups area just settles once when the tail lands.
+  // Local hits are unaffected: they are non-empty groups, shown as usual.
   const showNoMatches = () =>
-    props.index !== null && search.query().trim() !== "" && search.groups().length === 0;
+    props.index !== null &&
+    search.query().trim() !== "" &&
+    search.groups().length === 0 &&
+    !search.serverPending();
+
+  const showResultList = () =>
+    props.index !== null &&
+    !showNoMatches() &&
+    !(search.serverPending() && search.groups().length === 0);
+
+  // The listbox only exists in the DOM when the list renders populated:
+  // the list itself hides on an empty query with no groups. The combobox
+  // must not reference (or claim to expand) a listbox that is not mounted,
+  // and aria-activedescendant must name a rendered option only.
+  const listboxVisible = () =>
+    showResultList() &&
+    !(search.query().trim() === "" && !search.groups().some((group) => group.items.length > 0));
+
+  const validActiveId = (): string | null => {
+    const id = search.activeId();
+    if (!id || !listboxVisible()) return null;
+    return search.groups().some((group) => group.items.some((item) => item.id === id))
+      ? `spotlight-option-${id}`
+      : null;
+  };
 
   // The portal wrapper is always mounted and is the containment root, so
   // the live region inside it is announced while open instead of being
@@ -212,8 +264,9 @@ export function SpotlightPalette(props: SpotlightPaletteProps) {
                   value={search.query()}
                   onInput={(v) => search.setQuery(v)}
                   inputRef={handleInputRef}
-                  expanded={props.open}
-                  activeId={search.activeId() ? `spotlight-option-${search.activeId()}` : null}
+                  expanded={listboxVisible()}
+                  controlsId={listboxVisible() ? "spotlight-listbox" : null}
+                  activeId={validActiveId()}
                 />
               </div>
               <div className="min-h-0">
@@ -227,7 +280,7 @@ export function SpotlightPalette(props: SpotlightPaletteProps) {
                     {`No matches for \u201C${search.query()}\u201D`}
                   </div>
                 </Show>
-                <Show when={props.index !== null && !showNoMatches()}>
+                <Show when={showResultList()}>
                   <SpotlightResultList
                     groups={search.groups()}
                     activeId={search.activeId()}

@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   listGroupsSeen: [] as SpotlightGroup[][],
   // undefined = hook exposes no resultCount (palette falls back to groups).
   resultCountValue: undefined as number | undefined,
+  serverPendingValue: false,
+  setServerPendingSignal: null as ((value: boolean) => void) | null,
 }));
 
 vi.mock("./useSpotlightSearch", async () => {
@@ -42,8 +44,11 @@ vi.mock("./useSpotlightSearch", async () => {
       mocks.recentsFn = opts?.recents;
       const [query, setQuerySignal] = createSignal(mocks.queryValue);
       const [activeId, setActiveIdSignal] = createSignal<string | null>(mocks.activeValue);
+      const [serverPending, setServerPendingSignal] = createSignal(mocks.serverPendingValue);
+      mocks.setServerPendingSignal = setServerPendingSignal;
       return {
         query,
+        serverPending,
         setQuery: (q: string) => {
           mocks.setQuery(q);
           setQuerySignal(q);
@@ -229,6 +234,8 @@ beforeEach(() => {
   mocks.listRenders = 0;
   mocks.listGroupsSeen = [];
   mocks.resultCountValue = undefined;
+  mocks.serverPendingValue = false;
+  mocks.setServerPendingSignal = null;
 });
 
 afterEach(() => {
@@ -358,6 +365,47 @@ describe("SpotlightPalette shell", () => {
     expect(mocks.setQuery.mock.calls.at(-1)?.[0]).toBe("zzz");
     expect(screen.getByText("No matches for \u201Czzz\u201D")).toBeInTheDocument();
     expect(screen.queryByTestId("spotlight-result-list")).not.toBeInTheDocument();
+  });
+
+  test("server pending with empty groups suppresses the no-matches line until the search settles empty", () => {
+    mocks.groupsValue = [];
+    mocks.serverPendingValue = true;
+    renderPalette();
+    fireEvent.input(screen.getByTestId("spotlight-input"), { target: { value: "zzz" } });
+    // Silent while the long-tail search is in flight: no flash of the
+    // (possibly wrong) empty state, and no empty listbox either.
+    expect(screen.queryByText(/No matches for/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-result-list")).not.toBeInTheDocument();
+
+    mocks.setServerPendingSignal?.(false);
+    expect(screen.getByText("No matches for \u201Czzz\u201D")).toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-result-list")).not.toBeInTheDocument();
+  });
+
+  test("server tail landing while pending renders the tail and never shows no-matches", () => {
+    mocks.groupsValue = [];
+    mocks.serverPendingValue = true;
+    renderPalette();
+    fireEvent.input(screen.getByTestId("spotlight-input"), { target: { value: "zzz" } });
+    expect(screen.queryByText(/No matches for/)).not.toBeInTheDocument();
+
+    mocks.groupsValue = [group];
+    mocks.setServerPendingSignal?.(false);
+    expect(screen.getByTestId("spotlight-result-list")).toBeInTheDocument();
+    expect(screen.getAllByTestId("spotlight-result-item")[0]).toHaveTextContent(
+      "Reliance Industries",
+    );
+    expect(screen.queryByText(/No matches for/)).not.toBeInTheDocument();
+  });
+
+  test("local hits stay visible while server pending (pending never hides real results)", () => {
+    mocks.groupsValue = [group];
+    mocks.serverPendingValue = true;
+    renderPalette();
+    fireEvent.input(screen.getByTestId("spotlight-input"), { target: { value: "rel" } });
+    expect(screen.getByTestId("spotlight-result-list")).toBeInTheDocument();
+    expect(screen.getAllByTestId("spotlight-result-item")).toHaveLength(2);
+    expect(screen.queryByText(/No matches for/)).not.toBeInTheDocument();
   });
 
   test("keystroke path patches bindings in place without remounting panel, input or list", () => {
