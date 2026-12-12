@@ -1,0 +1,22 @@
+{
+  "feature": "spotlight-icons",
+  "route": "/screener/market?view=vis",
+  "head": "7c62b606fa3d359ba3e6a64628e14dca5e773e14",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "palette-sector-index-icons-1600.png": "e017b1d74b7472bbf43847e65248633f908a32cf06f11304ccdffffe1f1dea4f"
+  },
+  "states": [
+    {
+      "id": "palette-sector-index-icons",
+      "files": {
+        "1600": "palette-sector-index-icons-1600.png"
+      },
+      "covers": "Real Market Screener (India, Nifty 50 universe, Vis/Heatmap, night): SpotlightPalette opened with Cmd+K and query 'fin' typed, listbox scroll-adjusted so the sector and index rows share one fold (first stock row partially clipped at the top). The Finance SECTORS row (12 stocks) renders the landmark sector-icon SVG in its leading slot and the FINNIFTY INDICES row renders the wallet index-icon SVG — neither shows the old kind-initial letter glyph (probe: sectorGlyphOnly/indexGlyphOnly empty; icons 18x18 bounding boxes, legible at row size on read-back). The THEMES row still shows its letter glyph, which is out of scope for this integration. Transplanted onto develop: SpotlightResultRow was adapted on the develop row (stock/etf logo + initials avatar untouched, develop aria-label format kept) with sector/index slots identical to this capture and theme-only kind glyph — visuals are the identical slots."
+    }
+  ],
+  "source": "spotlight-icons capture lane: /workspaces/codespaces-blank/.artifacts-pr658/capture-spotlight-icons.mjs (own headless Playwright, night theme pinned via localStorage color-scheme=dark + colorScheme dark, 1600x1000 viewport) against the real app at 127.0.0.1:5173 with a real QA login through the UI form and live API data, no mocks; preceded by the SectorIcon integration gate on SpotlightResultRow.tsx and the CPU-idle>=30%x3 gate. The script tries 'fin', empty query, 'bank' and 'tech' and writes this PNG only from a frame where a sector icon row and an index icon row are both visible at once.",
+  "withheld_states": []
+}
