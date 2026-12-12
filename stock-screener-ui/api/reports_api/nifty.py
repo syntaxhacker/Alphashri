@@ -4321,7 +4321,10 @@ def get_nifty_replay(
 
     Without ``t``: ``{"date", "count", "interval_sec", "snapshots"}`` — every
     recorded snapshot line in ascending-order as appended. A missing/empty log
-    yields a 404 ``{is_trading_day: False}`` envelope.
+    is an expected absence (non-trading day): a 200-empty payload in whichever
+    variant shape was asked for (``available: False``), never a 404 — the EOD
+    loader probes meta then full, and each 404 logged a browser network error
+    for a state the UI renders quietly (tape #725 precedent).
     With ``t``: ``{"date", "snapshot"}`` — the single snapshot whose minute is
     the closest at or before ``t`` (``snapshot: null`` when none qualify —
     e.g. before the day's first recording).
@@ -4329,11 +4332,20 @@ def get_nifty_replay(
     date_str = validate_date(date)
     snaps = _slimmed_snapshots(date_str)
     if not snaps:
-        raise HTTPException(status_code=404, detail={
+        empty_flags = {
+            "available": False,
             "is_trading_day": False,
-            "date": date_str,
             "message": f"no Nifty snapshots for {date_str}",
-        })
+        }
+        if meta is True:
+            return {"date": date_str, "count": 0,
+                    "interval_sec": TAPE_INTERVAL_SEC, "frames": [],
+                    "gap_reasons": {}, **empty_flags}
+        if t and isinstance(t, str):
+            return {"date": date_str, "snapshot": None, **empty_flags}
+        return {"date": date_str, "count": 0,
+                "interval_sec": TAPE_INTERVAL_SEC, "snapshots": [],
+                "gap_reasons": {}, **empty_flags}
     if meta is True:
         # ~40 bytes per frame instead of ~103 KB: the client keeps the playhead
         # list and fetches the selected frame via ?t=. This is the difference

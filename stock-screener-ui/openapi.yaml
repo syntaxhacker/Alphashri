@@ -13597,7 +13597,13 @@ paths:
 
         recorded snapshot line in ascending-order as appended. A missing/empty log
 
-        yields a 404 ``{is_trading_day: False}`` envelope.
+        is an expected absence (non-trading day): a 200-empty payload in whichever
+
+        variant shape was asked for (``available: False``), never a 404 — the EOD
+
+        loader probes meta then full, and each 404 logged a browser network error
+
+        for a state the UI renders quietly (tape #725 precedent).
 
         With ``t``: ``{"date", "snapshot"}`` — the single snapshot whose minute is
 
@@ -14330,7 +14336,11 @@ paths:
 
         otherwise → ``{date, count, interval_sec, snapshots}``.
 
-        A missing/empty log yields the 404 ``{is_trading_day: False}`` envelope.
+        A missing/empty log is an expected absence (non-trading day): a 200-empty
+
+        payload in whichever variant shape was asked for (``available: False``),
+
+        never a 404 — mirrors ``/nifty/replay`` (tape #725 precedent).
 
 
         The ``t`` single frame is enriched on read when it predates the
@@ -14595,7 +14605,14 @@ paths:
       - options-history
   /api/reports/options/{underlying}/walls:
     get:
-      description: Backend-computed wall erosion / pin state for one underlying.
+      description: 'Backend-computed wall erosion / pin state for one underlying.
+
+
+        No tape rows for the date (or none up to ``at``) is an expected absence:
+
+        a 200-empty payload (``available: False``) mirroring the success shape,
+
+        never a 404 — see the empty branch below.'
       operationId: get_options_walls_api_reports_options__underlying__walls_get
       parameters:
       - in: path

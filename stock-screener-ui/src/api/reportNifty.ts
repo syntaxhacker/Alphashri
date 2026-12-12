@@ -2477,9 +2477,15 @@ export interface WallsPayload {
   };
   window_min: number;
   top: number;
+  /** False only on the backend's 200-empty absence envelope (no tape recorded
+   *  for the date / cutoff); `fetchOptionsWalls` maps that to null. */
+  available?: boolean;
 }
 
-/** `GET /api/reports/options/{symbol}/walls` — null on any failure. */
+/** `GET /api/reports/options/{symbol}/walls` — null on any failure, and null
+ *  on the backend's 200-empty absence envelope (`available: false` — no tape
+ *  recorded for the date / cutoff), so the walls card keeps its quiet
+ *  no-walls fallback instead of painting a zeroed payload. */
 export async function fetchOptionsWalls(
   symbol: string,
   date?: string,
@@ -2506,6 +2512,7 @@ export async function fetchOptionsWalls(
     }
     const data = await response.json().catch(() => null);
     if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    if ((data as { available?: unknown }).available === false) return null;
     return data as WallsPayload;
   } catch (error) {
     if (!isAbortError(error)) reportFetchFailure(`options walls (${symbol})`, error);
