@@ -1583,7 +1583,7 @@ describe("TanStackTable — sort cycle and controlled sorting", () => {
     expect(namesOf("cycle-noremove")[0]).toBe("Zulu");
   });
 
-  it("clicking a different column makes it primary without disturbing the other direction", () => {
+  it("clicking a different column makes it primary; only the primary header is marked sorted", () => {
     render(() => (
       <TanStackTable<TestItem> data={cycleData} columns={columns} dataTestId="cycle-multi" />
     ));
@@ -1593,9 +1593,52 @@ describe("TanStackTable — sort cycle and controlled sorting", () => {
     fireEvent.click(nameTh);
     fireEvent.click(valueTh);
 
-    expect(nameTh).toHaveAttribute("aria-sort", "ascending");
+    // The second click demotes name to a tie-breaker; it must not keep
+    // claiming the sort alongside the new primary.
+    expect(nameTh).toHaveAttribute("aria-sort", "none");
+    expect(nameTh.textContent).not.toContain("▲");
     expect(valueTh).toHaveAttribute("aria-sort", "descending");
     expect(namesOf("cycle-multi")[0]).toBe("Zulu");
+  });
+
+  it("marks exactly one header after a programmatic sorting change, even from a multi-entry prop", () => {
+    const [sorting, setSorting] = createSignal<SortEntry[]>([
+      { id: "value", desc: true },
+      { id: "name", desc: false },
+    ]);
+    render(() => (
+      <TanStackTable<TestItem>
+        data={cycleData}
+        columns={columns}
+        dataTestId="prop-multi-sorting"
+        sorting={sorting()}
+      />
+    ));
+    const marked = () =>
+      screen
+        .getByTestId("prop-multi-sorting")
+        .querySelectorAll('th[aria-sort="ascending"], th[aria-sort="descending"]');
+    const nameTh = headerOf("prop-multi-sorting", 0);
+    const valueTh = headerOf("prop-multi-sorting", 1);
+
+    // A stale restored prop may carry secondaries; only the primary announces.
+    expect(valueTh).toHaveAttribute("aria-sort", "descending");
+    expect(nameTh).toHaveAttribute("aria-sort", "none");
+    expect(nameTh.textContent).not.toContain("▲");
+    expect(marked()).toHaveLength(1);
+    expect(namesOf("prop-multi-sorting")).toEqual(["Zulu", "Mike", "Alpha"]);
+
+    setSorting([{ id: "name", desc: false }]);
+    expect(nameTh).toHaveAttribute("aria-sort", "ascending");
+    expect(valueTh).toHaveAttribute("aria-sort", "none");
+    expect(valueTh.textContent).not.toContain("▼");
+    expect(marked()).toHaveLength(1);
+    expect(namesOf("prop-multi-sorting")).toEqual(["Alpha", "Mike", "Zulu"]);
+
+    setSorting([]);
+    expect(nameTh).toHaveAttribute("aria-sort", "none");
+    expect(valueTh).toHaveAttribute("aria-sort", "none");
+    expect(marked()).toHaveLength(0);
   });
 
   it("initialSorting seeds the first render and aria-sort reflects it", () => {
