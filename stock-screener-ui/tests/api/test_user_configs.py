@@ -1911,6 +1911,273 @@ class TestWindowReportScope:
         assert db.query(UserSavedConfig).count() == 0
 
 
+WINDOW_HOME_USA_URL = "/api/user-configs/window.home.usa"
+# Identical wire shape to `window.home` — the USA desk is the same layout
+# document under its own scope so India rows load byte-identical.
+WINDOW_HOME_USA_SAMPLE = {
+    "v": 1,
+    "active": "Main",
+    "layouts": [
+        {
+            "name": "Main",
+            "windows": [
+                {
+                    "id": "market.heatmap-1",
+                    "type": "market.heatmap",
+                    "title": "MARKET HEATMAP",
+                    "x": 8,
+                    "y": 8,
+                    "w": 600,
+                    "h": 400,
+                    "z": 1,
+                    "settings": {"universe": "usa", "sizeBy": "rsi"},
+                }
+            ],
+        }
+    ],
+}
+
+
+class TestWindowHomeUsaScope:
+    """The USA desk must persist, exactly like the India desk.
+
+    `window.home.usa` was never added to `SCOPE_REGISTRY`, so every save 404'd
+    as `unknown_scope`. The client treats 404 as "config API absent — stay
+    quiet", so the USA desk looked like it saved and silently persisted
+    nothing: geometry, panel settings, named tabs, all lost on reload.
+    """
+
+    def test_scope_is_registered_with_home_window_shape(self):
+        from api.user_configs import (
+            SCOPE_REGISTRY,
+            HomeWindowV1,
+            _unknown_window_keys,
+            default_home_window_payload,
+        )
+
+        spec = SCOPE_REGISTRY["window.home.usa"]
+        assert spec.version == 1
+        assert spec.schema is HomeWindowV1
+        assert spec.default is default_home_window_payload
+        assert spec.unknown_keys is _unknown_window_keys
+        assert SCOPE_REGISTRY["window.home"].schema is HomeWindowV1
+
+    def test_a_default_read_is_not_a_404(self, user_client):
+        from api.user_configs import default_home_window_payload
+
+        get = user_client.get(WINDOW_HOME_USA_URL)
+        assert get.status_code == 200, get.text
+        assert get.json()["saved"] is False
+        assert get.json()["config"] == default_home_window_payload()
+        assert get.json()["config"] == {"v": 1, "active": "Main", "layouts": []}
+
+    def test_a_desk_layout_round_trips(self, user_client):
+        put = user_client.put(WINDOW_HOME_USA_URL, json={"config": WINDOW_HOME_USA_SAMPLE, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["saved"] is True
+        assert put.json()["config"] == WINDOW_HOME_USA_SAMPLE
+
+        get = user_client.get(WINDOW_HOME_USA_URL)
+        assert get.status_code == 200, get.text
+        assert get.json()["saved"] is True
+        assert get.json()["config"] == WINDOW_HOME_USA_SAMPLE
+
+    def test_an_existing_india_row_is_unaffected(self, user_client, db):
+        # Registry additivity: a pre-existing `window.home` row still reads,
+        # and writing the USA scope must not touch it.
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope="window.home",
+                name="",
+                config={**WINDOW_HOME_USA_SAMPLE, "active": "IndiaMain"},
+                version=1,
+            )
+        )
+        db.commit()
+
+        assert user_client.get(WINDOW_HOME_USA_URL).json()["saved"] is False
+        assert (
+            user_client.put(WINDOW_HOME_USA_URL, json={"config": WINDOW_HOME_USA_SAMPLE, "version": 1}).status_code
+            == 200
+        )
+
+        india = user_client.get(WINDOW_HOME_URL).json()
+        assert india["saved"] is True
+        assert india["config"]["active"] == "IndiaMain"
+
+    def test_unknown_key_is_422(self, user_client, db):
+        response = user_client.put(
+            WINDOW_HOME_USA_URL, json={"config": {**WINDOW_HOME_USA_SAMPLE, "bogus": 1}}
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "unknown_key"
+        assert response.json()["keys"] == ["bogus"]
+        assert db.query(UserSavedConfig).count() == 0
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            {"v": 1, "active": "Main", "layouts": "not-a-list"},
+            {"v": 1, "active": "Main", "layouts": [{"name": "Main", "windows": [{} for _ in range(65)]}]},
+            {"v": 1, "active": "Main", "layouts": [{"name": "Main"} for _ in range(33)]},
+            {"v": 0, "active": "Main", "layouts": []},
+            {"v": "one", "active": "Main", "layouts": []},
+            {"v": 1, "active": "x" * 65, "layouts": []},
+            {**WINDOW_HOME_USA_SAMPLE, "bogus": 1},
+        ],
+    )
+    def test_invalid_payload_is_422(self, user_client, db, config):
+        response = user_client.put(WINDOW_HOME_USA_URL, json={"config": config})
+        assert response.status_code == 422
+        assert response.json()["detail"] in {"invalid_config", "unknown_key"}
+        assert db.query(UserSavedConfig).count() == 0
+
+
+USER_SECTIONS_URL = "/api/user-configs/user.sections"
+# Mirrors `serializeSectionsConfig`: the `v` marker plus full section
+# definitions (`SectionDefinition` in src/state/sections/types.ts).
+USER_SECTIONS_SAMPLE = {
+    "v": 1,
+    "sections": [
+        {
+            "id": "vwap-reclaim",
+            "name": "VWAP Reclaim",
+            "description": "Price reclaiming or holding above VWAP.",
+            "concept": "vwap_above",
+            "side": "long",
+            "conditions": [{"metric": "close", "op": "gt", "value": None}],
+            "render": {
+                "type": "table",
+                "columns": ["symbol", "close", "VWAP", "change|1", "relative_volume_10d_calc"],
+            },
+            "refreshSec": 30,
+            "enabled": True,
+            "pinned": False,
+        },
+        {
+            "id": "my-momentum",
+            "name": "My Momentum",
+            "description": "Custom section.",
+            "concept": "momentum_5m",
+            "side": "both",
+            "conditions": [{"metric": "change|5", "op": "gte", "value": 2.5}],
+            "render": {"type": "table", "columns": ["symbol", "close"]},
+            "refreshSec": 60,
+            "enabled": False,
+            "pinned": True,
+        },
+    ],
+}
+
+
+class TestUserSectionsScope:
+    """Section edits must persist, not silently vanish behind a 404.
+
+    `user.sections` was never added to `SCOPE_REGISTRY`, so every save 404'd
+    as `unknown_scope`. The client treats 404 as "config API absent —
+    disabled", so the sections store looked like it saved and did not.
+    """
+
+    def test_scope_is_registered(self):
+        from api.user_configs import SCOPE_REGISTRY, UserSectionsV1
+
+        spec = SCOPE_REGISTRY["user.sections"]
+        assert spec.version == 1
+        assert spec.schema is UserSectionsV1
+
+    def test_default_payload_mirrors_frontend_starter_sections(self):
+        from api.user_configs import DEFAULT_USER_SECTIONS, default_user_sections_payload
+
+        payload = default_user_sections_payload()
+        assert payload == {"v": 1, "sections": DEFAULT_USER_SECTIONS}
+        assert [section["id"] for section in payload["sections"]] == [
+            "vwap-reclaim",
+            "vwap-reject",
+            "momentum-5m-rvol",
+            "volume-surge-5m",
+            "rvol-spike-2x",
+            "52w-touch",
+            "ema-cross",
+        ]
+        # Mutating one returned payload must not leak into the next default.
+        payload["sections"][0]["name"] = "mutated"
+        assert default_user_sections_payload()["sections"][0]["name"] == "VWAP Reclaim"
+
+    def test_a_default_read_is_not_a_404(self, user_client):
+        from api.user_configs import default_user_sections_payload
+
+        get = user_client.get(USER_SECTIONS_URL)
+        assert get.status_code == 200, get.text
+        assert get.json()["saved"] is False
+        assert get.json()["config"] == default_user_sections_payload()
+
+    def test_sections_round_trip(self, user_client):
+        put = user_client.put(USER_SECTIONS_URL, json={"config": USER_SECTIONS_SAMPLE, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["saved"] is True
+        assert put.json()["config"] == USER_SECTIONS_SAMPLE
+
+        got = user_client.get(USER_SECTIONS_URL)
+        assert got.status_code == 200, got.text
+        assert got.json()["saved"] is True
+        assert got.json()["config"] == USER_SECTIONS_SAMPLE
+
+    def test_empty_sections_round_trip(self, user_client):
+        # The frontend legitimately saves an emptied list (all sections removed).
+        put = user_client.put(USER_SECTIONS_URL, json={"config": {"v": 1, "sections": []}, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["config"] == {"v": 1, "sections": []}
+        assert user_client.get(USER_SECTIONS_URL).json()["config"] == {"v": 1, "sections": []}
+
+    def test_an_existing_row_of_another_scope_is_unaffected(self, user_client, db):
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope="window.home",
+                name="",
+                config={"v": 1, "active": "Main", "layouts": []},
+                version=1,
+            )
+        )
+        db.commit()
+
+        assert user_client.get(USER_SECTIONS_URL).json()["saved"] is False
+        assert (
+            user_client.put(USER_SECTIONS_URL, json={"config": USER_SECTIONS_SAMPLE, "version": 1}).status_code
+            == 200
+        )
+        india = user_client.get(WINDOW_HOME_URL).json()
+        assert india["saved"] is True
+        assert india["config"] == {"v": 1, "active": "Main", "layouts": []}
+
+    def test_unknown_key_is_422(self, user_client, db):
+        response = user_client.put(
+            USER_SECTIONS_URL, json={"config": {**USER_SECTIONS_SAMPLE, "bogus": 1}}
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"] == "unknown_key"
+        assert response.json()["keys"] == ["bogus"]
+        assert db.query(UserSavedConfig).count() == 0
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            {"v": 1, "sections": "not-a-list"},
+            {"v": 1, "sections": ["not-a-dict"]},
+            {"v": 1, "sections": [None]},
+            {"v": 1, "sections": [{"id": f"s{i}"} for i in range(101)]},
+            {"v": 0, "sections": []},
+            {"v": "one", "sections": []},
+        ],
+    )
+    def test_invalid_payload_is_422(self, user_client, db, config):
+        response = user_client.put(USER_SECTIONS_URL, json={"config": config})
+        assert response.status_code == 422
+        assert response.json()["detail"] in {"invalid_config", "unknown_key"}
+        assert db.query(UserSavedConfig).count() == 0
+
+
 NOTIFIER_PREFS_URL = "/api/user-configs/notifier.prefs"
 # Fully specified nested prefs so a round-trip compares equal to the sample
 # itself (partial nested dicts would be normalised with schema defaults).
