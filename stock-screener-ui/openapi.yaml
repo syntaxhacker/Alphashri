@@ -15328,7 +15328,17 @@ paths:
 
         members are covered, and each theme aggregates over the members
 
-        present in the frame.
+        present in the frame. Curated themes are India-only (seeded NSE
+
+        constituents), so classify=theme with market=america returns an
+
+        empty `groups` list without fetching: joining India membership to
+
+        the US frame by bare symbol would collide on tickers like RBA
+
+        (RB Global) and fabricate 1-stock themes. The frontend keys its
+
+        India-only guidance off that empty payload.
 
 
         Fail-soft: returns an empty `groups` list on any error (never 500),
