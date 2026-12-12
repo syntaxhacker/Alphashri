@@ -65,6 +65,20 @@ describe("GroupPerformancePanel", () => {
     ]);
   });
 
+  it("settles to error when the groups fetch hangs instead of skeleton forever", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetchSectorGroups.mockReturnValue(new Promise(() => {}));
+      renderWithProvider(<GroupPerformancePanel />);
+      expect(screen.getByTestId("group-performance-loading")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(screen.queryByTestId("group-performance-loading")).not.toBeInTheDocument();
+      expect(screen.getByTestId("group-performance-error")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("scales bar width to the largest |change|", async () => {
     renderWithProvider(<GroupPerformancePanel />);
     await waitFor(() => {

@@ -25,7 +25,7 @@ export type RaceMetricId = "relvol" | "change" | "turnover";
 
 export const RACE_METRICS: ReadonlyArray<{ value: RaceMetricId; label: string }> = [
   { value: "relvol", label: "Rel vol" },
-  { value: "change", label: "Day change" },
+  { value: "change", label: "Day change (magnitude)" },
   { value: "turnover", label: "Turnover" },
 ];
 
