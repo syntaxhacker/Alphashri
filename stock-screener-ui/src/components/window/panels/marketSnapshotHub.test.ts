@@ -211,6 +211,42 @@ describe("marketSnapshotHub — SSE version notify", () => {
     releaseMarketSnapshot(entry);
   });
 
+  test("streamOnly acquire owns the stream without fetching; a later data acquire wakes the shared entry", async () => {
+    const streamState = (
+      hubModule as unknown as {
+        marketSnapshotStreamState?: (
+          universe: string,
+        ) => { healthy: () => boolean; version: () => string | null };
+      }
+    ).marketSnapshotStreamState;
+    const streamOnly = acquireMarketSnapshot("all_equity", { streamOnly: true });
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1); // stream still owned
+    expect(api.fetchMarketSnapshot).not.toHaveBeenCalled();
+
+    // Dormant: the poll cadence and the connected seed fetch nothing, but
+    // stream health/version still publish for the consumer's own hook.
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS * 2);
+    channels[0].enqueue(connected(V1));
+    await flush();
+    expect(api.fetchMarketSnapshot).not.toHaveBeenCalled();
+    expect(streamState?.("all_equity").healthy()).toBe(true);
+    expect(streamState?.("all_equity").version()).toBe(V1);
+
+    // The first data consumer wakes the same entry: one fetch, one stream.
+    const data = acquireMarketSnapshot("all_equity");
+    expect(data).toBe(streamOnly);
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+
+    channels[0].enqueue(snapshotFrame(V2));
+    await flush();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(2); // version notify fetches again
+    releaseMarketSnapshot(streamOnly);
+    releaseMarketSnapshot(data);
+  });
+
   test("two acquires share one stream; the last release aborts it", async () => {
     const first = acquireMarketSnapshot("all_equity");
     const second = acquireMarketSnapshot("all_equity");
