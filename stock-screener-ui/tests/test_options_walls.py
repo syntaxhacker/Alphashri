@@ -29,9 +29,12 @@ NIFTY_TAPE = ROOT / "experiments" / "data" / "nifty_tape" / "2026-10-29.jsonl"
 RELIANCE_TAPE = ROOT / "experiments" / "data" / "options_tape" / "RELIANCE" / "2026-10-29.jsonl"
 DATE = "2026-10-29"
 
-pytestmark = pytest.mark.skipif(
-    not SENSEX_TAPE.exists(), reason="2026-10-29 SENSEX tape fixture is not present"
-)
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        not SENSEX_TAPE.exists(), reason="2026-10-29 SENSEX tape fixture is not present"
+    ),
+]
 
 
 def _load(path: Path) -> list[dict]:
