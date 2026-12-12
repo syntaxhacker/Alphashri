@@ -5,11 +5,16 @@
  * used to push the trade log past the route's hidden overflow on short screens.
  */
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { StrategyRunnerTabs } from "./StrategyRunnerTabs";
 import type { StrategyRunnerTrade } from "../../types/strategyRunner";
+
+// Guard only: expanding a trade row would mount the ECharts chart in happy-dom.
+vi.mock("./TradeChart", () => ({
+  TradeChart: () => <div data-testid="mock-trade-chart" />,
+}));
 
 function makeTrade(over: Partial<StrategyRunnerTrade> = {}): StrategyRunnerTrade {
   return {
@@ -29,6 +34,33 @@ function makeTrade(over: Partial<StrategyRunnerTrade> = {}): StrategyRunnerTrade
 }
 
 afterEach(cleanup);
+
+describe("StrategyRunnerTabs trade chart toggle glyph", () => {
+  it("renders an SVG icon, not a glyph, with a Show/Hide accessible name", async () => {
+    render(() => (
+      <UIProvider>
+        <StrategyRunnerTabs trades={[makeTrade()]} summary={null} bots={[]} />
+      </UIProvider>
+    ));
+    await fireEvent.click(screen.getByTestId("sr-tab-trades"));
+
+    const toggle = screen.getByRole("button", { name: "Show trade chart" });
+    const collapsedSvg = toggle.querySelector("svg");
+    expect(collapsedSvg).not.toBeNull();
+    expect(collapsedSvg).toHaveAttribute("aria-hidden", "true");
+    expect(toggle.textContent?.trim()).toBe("");
+    expect(toggle.textContent).not.toContain("+");
+
+    fireEvent.click(toggle);
+
+    const hideToggle = screen.getByRole("button", { name: "Hide trade chart" });
+    const expandedSvg = hideToggle.querySelector("svg");
+    expect(expandedSvg).not.toBeNull();
+    expect(expandedSvg).toHaveAttribute("aria-hidden", "true");
+    expect(hideToggle.textContent?.trim()).toBe("");
+    expect(hideToggle.textContent).not.toContain("−");
+  });
+});
 
 describe("StrategyRunnerTabs scroll contract", () => {
   it("fills the remaining height and marks the active panel as the content region", () => {
