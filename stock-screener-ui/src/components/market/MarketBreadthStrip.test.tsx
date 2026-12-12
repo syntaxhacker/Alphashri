@@ -414,6 +414,75 @@ describe("MarketBreadthStrip — clickable breadth filters", () => {
     );
     expect(text.querySelectorAll("button")).toHaveLength(0);
   });
+
+  test("null stats render disabled strip buttons that emit nothing", () => {
+    const onBreadthFilter = vi.fn();
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        breadth={THIN_BREADTH}
+        asOf={AS_OF}
+        isLoading={false}
+        onBreadthFilter={onBreadthFilter}
+      />
+    ));
+    expect(screen.getByTestId("market-breadth-new-highs")).toHaveTextContent("—");
+    for (const kind of KINDS) {
+      const button = screen.getByTestId(`market-breadth-filter-${kind}`);
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(button);
+    }
+    expect(onBreadthFilter).not.toHaveBeenCalled();
+  });
+
+  test("null stats render disabled cluster segment buttons in every form", () => {
+    const onBreadthFilter = vi.fn();
+    const forms = [
+      ["counts", 2],
+      ["compact", 4],
+      ["full", 5],
+    ] as const;
+    for (const [form, count] of forms) {
+      renderWithProviders(() => (
+        <MarketBreadthStrip
+          variant="cluster"
+          form={form}
+          breadth={THIN_BREADTH}
+          asOf={AS_OF}
+          onBreadthFilter={onBreadthFilter}
+        />
+      ));
+      const text = screen.getByTestId("market-breadth-cluster-text");
+      const buttons = text.querySelectorAll("button");
+      expect(buttons).toHaveLength(count);
+      for (const button of buttons) {
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute("aria-pressed", "false");
+      }
+      fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+      cleanup();
+    }
+    expect(onBreadthFilter).not.toHaveBeenCalled();
+  });
+
+  test("an active stat whose count is null stays enabled so it can be toggled off", () => {
+    const onBreadthFilter = vi.fn();
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        breadth={THIN_BREADTH}
+        asOf={AS_OF}
+        isLoading={false}
+        onBreadthFilter={onBreadthFilter}
+        activeBreadthFilter="newHighs"
+      />
+    ));
+    const active = screen.getByTestId("market-breadth-filter-newHighs");
+    expect(active).not.toBeDisabled();
+    expect(active).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toBeDisabled();
+    fireEvent.click(active);
+    expect(onBreadthFilter.mock.calls).toEqual([["newHighs"]]);
+  });
 });
 
 describe("breadth cluster short forms (§8.3)", () => {

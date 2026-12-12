@@ -3668,6 +3668,183 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     await waitFor(() => expect(dayHeader()?.getAttribute("aria-sort")).not.toBe("descending"));
     await waitFor(() => expect(dayHeader()?.getAttribute("aria-sort")).not.toBe("ascending"));
   });
+
+  test("Adv -> Dec direct switch replaces the day bounds cleanly (no min>max stuck)", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-decliners"));
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBe("-0.01");
+    expect(screen.getByTestId("market-breadth-filter-decliners")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-UP")).toBeNull();
+    expect(screen.queryByTestId("market-row-FLAT")).toBeNull();
+  });
+
+  test("NewH -> NewL switch replaces the session touch (old predicate does not linger)", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-newHighs")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W high");
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newLows"));
+    expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W low");
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-UP")).toBeNull();
+  });
+
+  test("Adv + NewH combine with AND semantics (only rows satisfying both survive)", async () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: [
+          row("BOTH", { change: 2, close: 130, high52w: 120 }),
+          row("ADVONLY", { change: 3, close: 100, high52w: 120 }),
+          row("HIGHDECLINER", { change: -2, close: 130, high52w: 120 }),
+          row("NEITHER", { change: -1, close: 90, high52w: 120 }),
+        ],
+        total: 4,
+        asOf: "2026-11-22T09:41:00+05:30",
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(screen.getByTestId("market-row-BOTH")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-ADVONLY")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+    expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W high");
+    expect(screen.getByTestId("market-row-BOTH")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-ADVONLY")).toBeNull();
+    expect(screen.queryByTestId("market-row-HIGHDECLINER")).toBeNull();
+    expect(screen.queryByTestId("market-row-NEITHER")).toBeNull();
+  });
+
+  test("Med sort cycle then Adv click: sort persists while rows filter", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width: 1700px") || query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-medianSort"));
+    const dayHeader = () => document.getElementById("paper-tanstack-header-day_change");
+    await waitFor(() => expect(dayHeader()).toHaveAttribute("aria-sort", "descending"));
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(dayHeader()).toHaveAttribute("aria-sort", "descending");
+    const firstRow = document.querySelector('[data-testid^="market-row-"]');
+    expect(firstRow?.getAttribute("data-testid")).toBe("market-row-ETF1");
+  });
+
+  test("Reset clears both the day bounds and the session breadth touch", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth-chip")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.queryByTestId("market-filter-chip-day")).toBeNull();
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-FLAT")).toBeInTheDocument();
+  });
+
+  test("null breadth stats render disabled cluster buttons; clicking them filters nothing", async () => {
+    const thinBreadth = {
+      total: 3,
+      loadedRows: 4,
+      etfsExcluded: 1,
+      advances: null,
+      declines: null,
+      unchanged: null,
+      newHighs: null,
+      newLows: null,
+      avgChange: null,
+      medianChange: null,
+      upVolumeCount: null,
+      downVolumeCount: null,
+      coverages: {
+        change: { covered: 0, total: 3 },
+        high52: { covered: 0, total: 3 },
+        low52: { covered: 0, total: 3 },
+        volume: { covered: 0, total: 3 },
+      },
+    };
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: BREADTH_ROWS,
+        total: BREADTH_ROWS.length,
+        asOf: "2026-11-22T09:41:00+05:30",
+        snapshot: {
+          asOf: "2026-11-22T09:41:00+05:30",
+          universe: "all_equity",
+          total: BREADTH_ROWS.length,
+          rows: BREADTH_ROWS,
+          sectors: ["IT"],
+          aggregates: { breadth: thinBreadth },
+        } as unknown,
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-newHighs")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("NH —");
+    for (const kind of ["advancers", "decliners", "newHighs", "newLows"]) {
+      const button = screen.getByTestId(`market-breadth-filter-${kind}`);
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(button);
+    }
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+    expect(screen.queryByTestId("market-filter-chip-day")).toBeNull();
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+  });
 });
 
 describe("MarketScreenerPanel — rail collapse persistence & collapsed-by-default", () => {
