@@ -1103,11 +1103,24 @@ async def get_group_performance(
     classify=theme ranks DB-backed curated themes (see /themes): the
     TradingView frame is fetched with a wide limit so small-cap theme
     members are covered, and each theme aggregates over the members
-    present in the frame.
+    present in the frame. Curated themes are India-only (seeded NSE
+    constituents), so classify=theme with market=america returns an
+    empty `groups` list without fetching: joining India membership to
+    the US frame by bare symbol would collide on tickers like RBA
+    (RB Global) and fabricate 1-stock themes. The frontend keys its
+    India-only guidance off that empty payload.
 
     Fail-soft: returns an empty `groups` list on any error (never 500),
     so the frontend Themes/Industry bar list degrades gracefully.
     """
+    if classify == "theme" and market == "america":
+        return GroupPerformanceResponse(
+            classify=classify,
+            period=period,
+            market=market,
+            last_updated=datetime.now(config.IST),
+            groups=[],
+        )
     try:
         cache_key = _make_group_cache_key(market, classify, period, limit)
         cached = _group_cache.get(cache_key)
