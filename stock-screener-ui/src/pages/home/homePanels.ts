@@ -538,3 +538,25 @@ export function applyPreset(
   };
   return normalizeHomeConfig(serializeHomeConfig(draft), canvas) ?? draft;
 }
+
+/**
+ * Remove one layout tab (preset/QA residue tabs otherwise persist forever).
+ * Pure and non-mutating: surviving layouts pass through untouched, settings
+ * bags included. Removing the active tab falls back to the previous layout
+ * (the first layout when the first tab was active). The last remaining tab
+ * and unknown names are a no-op — a desk always keeps at least one layout,
+ * enforced here rather than only in the chrome.
+ */
+export function removeLayoutTab(
+  config: HomeWindowConfig,
+  name: string,
+): HomeWindowConfig {
+  const index = config.layouts.findIndex((layout) => layout.name === name);
+  if (index === -1 || config.layouts.length <= 1) return config;
+  const layouts = config.layouts.filter((_, layoutIndex) => layoutIndex !== index);
+  const fallback = layouts[index - 1]?.name ?? layouts[0]?.name ?? config.active;
+  return {
+    layouts,
+    active: config.active === name ? fallback : config.active,
+  };
+}

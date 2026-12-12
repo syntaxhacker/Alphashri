@@ -18,6 +18,7 @@ import {
   isDefaultHomeSeed,
   normalizeHomeConfig,
   PRESETS,
+  removeLayoutTab,
   presetWindows,
   serializeHomeConfig,
 } from "./homePanels";
@@ -421,5 +422,62 @@ describe("home usa default desk seed", () => {
     expect(isDefaultHomeSeed(defaultHomeConfig(undefined, "usa"), "usa")).toBe(true);
     expect(isDefaultHomeSeed(defaultHomeConfig(undefined, "usa"))).toBe(false);
     expect(isDefaultHomeSeed(defaultHomeConfig())).toBe(true);
+  });
+});
+
+describe("home layout tab removal", () => {
+  const CANVAS: CanvasSize = { w: 1280, h: 800 };
+
+  it("(a) removes an inactive middle tab, keeping active and the other layouts (settings included) untouched", () => {
+    const original = defaultHomeConfig(CANVAS);
+    original.layouts[0].windows[0] = {
+      ...original.layouts[0].windows[0],
+      settings: { sizeBy: "rsi" },
+    } as WindowState;
+    const beforeMain = JSON.parse(JSON.stringify(original.layouts[0]));
+    const beforeMacro = JSON.parse(JSON.stringify(original.layouts[2]));
+
+    const next = removeLayoutTab(original, "Blank");
+
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Macro"]);
+    expect(next.active).toBe("Main");
+    expect(next.layouts[0]).toEqual(beforeMain);
+    expect(next.layouts[1]).toEqual(beforeMacro);
+    expect(next.layouts[0].windows[0].settings).toEqual({ sizeBy: "rsi" });
+    // Pure: the input config is not mutated.
+    expect(original.layouts.map((layout) => layout.name)).toEqual(["Main", "Blank", "Macro"]);
+    expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
+  });
+
+  it("(b) removing the active middle tab falls back to the previous layout", () => {
+    const original = { ...defaultHomeConfig(CANVAS), active: "Blank" };
+    const next = removeLayoutTab(original, "Blank");
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Macro"]);
+    expect(next.active).toBe("Main");
+    expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
+  });
+
+  it("(c) removing the active first tab falls back to the first remaining layout", () => {
+    const original = defaultHomeConfig(CANVAS);
+    const next = removeLayoutTab(original, "Main");
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Blank", "Macro"]);
+    expect(next.active).toBe("Blank");
+  });
+
+  it("(d) removing the active last tab falls back to the previous layout", () => {
+    const original = { ...defaultHomeConfig(CANVAS), active: "Macro" };
+    const next = removeLayoutTab(original, "Macro");
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Blank"]);
+    expect(next.active).toBe("Blank");
+  });
+
+  it("(e) removing the last remaining tab is a no-op — a desk never drops below one layout", () => {
+    const single = { layouts: [{ name: "Main", windows: [] }], active: "Main" };
+    expect(removeLayoutTab(single, "Main")).toBe(single);
+  });
+
+  it("(f) an unknown name returns the config unchanged", () => {
+    const original = defaultHomeConfig(CANVAS);
+    expect(removeLayoutTab(original, "No such layout")).toBe(original);
   });
 });
