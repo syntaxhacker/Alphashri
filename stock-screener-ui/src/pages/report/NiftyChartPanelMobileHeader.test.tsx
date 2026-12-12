@@ -125,6 +125,10 @@ describe("NiftyChartPanel — expand button accessible name", () => {
     const icon = button.querySelector("svg");
     expect(icon).not.toBeNull();
     expect(icon).toHaveAttribute("aria-hidden", "true");
+    // Four diagonal arrowheads merge into a speck at 14px; corner brackets
+    // at 16px (inside the 20px button's 24px hit floor) stay readable.
+    expect(icon).toHaveAttribute("width", "16");
+    expect(icon!.querySelector("path")?.getAttribute("d")).toBe("M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5");
   });
 });
 
