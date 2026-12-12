@@ -89,15 +89,26 @@ export function IntradayPatternsView(props: {
     INTRADAY_PATTERN_FILTERS.find((f) => f.id === props.filter)?.label ?? "All";
   const activeCount = () => props.counts[props.filter];
   const failedTfs = () => INTRADAY_TFS.filter((tf) => props.sectionErrors[tf] !== null);
-  const subtitle = () => {
+  const baseSubtitle = () =>
+    `${props.universeLabel} · latest hit per symbol per TF${props.truncated ? " · top-1000 truncated" : ""}`;
+  // Same single-note composition as the setup board: the partial copy lives
+  // only here, never repeated as its own line below the subtitle.
+  const partialNote = () => {
+    if (props.error !== null) return null;
     const failed = failedTfs();
-    const partial =
-      failed.length === 1
-        ? ` · ${failed[0]} unavailable — showing ${failed[0] === "5m" ? "15m" : "5m"}`
-        : "";
-    const truncated = props.truncated ? " · top-1000 truncated" : "";
-    return `${props.universeLabel} · latest hit per symbol per TF · data through ${props.dataThrough ?? "—"}${partial}${truncated}`;
+    if (failed.length !== 1) return null;
+    const tf = failed[0]!;
+    const showing = tf === "5m" ? "15m" : "5m";
+    const detail = props.sectionErrors[tf]?.trim();
+    return {
+      tf,
+      text: `${tf} unavailable — showing ${showing} only${detail ? ` · ${detail}` : ""}`,
+    };
   };
+  const pendingNote = () =>
+    props.error === null && props.pendingTfs.length > 0
+      ? `Loading ${props.pendingTfs.join(" · ")}…`
+      : null;
 
   return (
     <Box data-testid="intraday-patterns-panel" className="flex h-full min-h-0 min-w-0 flex-col">
@@ -132,43 +143,42 @@ export function IntradayPatternsView(props: {
             </ActionIcon>
           </Box>
         </ToolbarRow>
-        <Box className="px-2 pb-1">
-          <Text size="xs" c="dimmed" className="truncate" data-testid="intraday-patterns-subtitle">
-            {subtitle()}
+        {/* Two-line metadata, wrap-safe (no truncate): base line, then
+            data-through + the single partial/loading notes on one row. */}
+        <Box className="px-2 pb-1" data-testid="intraday-patterns-subtitle">
+          <Text size="xs" c="dimmed">
+            {baseSubtitle()}
           </Text>
-        </Box>
-        <Show
-          when={
-            props.error === null && (failedTfs().length > 0 || props.pendingTfs.length > 0)
-          }
-        >
-          <Box className="px-2 pb-1">
-            <For each={failedTfs()}>
-              {(tf) => (
+          <Box className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <Text size="xs" c="dimmed" data-testid="intraday-patterns-data-through">
+              data through {props.dataThrough ?? "—"}
+            </Text>
+            <Show when={partialNote()}>
+              {(note) => (
                 <Text
                   size="xs"
                   c="warning"
-                  className="truncate"
-                  data-testid={`intraday-patterns-section-error-${tf}`}
+                  className="min-w-0 break-words"
+                  data-testid={`intraday-patterns-section-error-${note().tf}`}
                 >
-                  {tf} unavailable — {props.sectionErrors[tf]}
+                  {note().text}
                 </Text>
               )}
-            </For>
-            <For each={props.pendingTfs}>
-              {(tf) => (
+            </Show>
+            <Show when={pendingNote()}>
+              {(note) => (
                 <Text
                   size="xs"
                   c="dimmed"
-                  className="truncate"
-                  data-testid={`intraday-patterns-section-loading-${tf}`}
+                  className="min-w-0 break-words"
+                  data-testid="intraday-patterns-section-loading"
                 >
-                  {tf} loading…
+                  {note()}
                 </Text>
               )}
-            </For>
+            </Show>
           </Box>
-        </Show>
+        </Box>
       </Box>
 
       <Box className="flex min-h-0 flex-1 flex-col">

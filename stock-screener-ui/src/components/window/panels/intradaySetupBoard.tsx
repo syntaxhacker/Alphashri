@@ -92,14 +92,21 @@ export function IntradaySetupBoardView(props: {
     INTRADAY_BOARD_FILTERS.find((f) => f.id === props.filter)?.label ?? "All";
   const activeCount = () => props.counts[props.filter];
   const failedTfs = () => INTRADAY_TFS.filter((tf) => props.sectionErrors[tf] !== null);
-  const subtitle = () => {
+  const baseSubtitle = () =>
+    `${props.universeLabel} · 5m+15m matrix · ≥${INTRADAY_MIN_PASSED_CRITERIA} of 6 criteria pass · ${props.poolSize} symbols with hits${props.truncated ? " · top-1000 truncated" : ""}`;
+  // Single partial note (never also repeated as its own line below): which TF
+  // is down, what is still showing, and that TF's error — composed once here.
+  const partialNote = () => {
+    if (props.error !== null) return null;
     const failed = failedTfs();
-    const partial =
-      failed.length === 1
-        ? ` · ${failed[0]} unavailable — showing ${failed[0] === "5m" ? "15m" : "5m"}`
-        : "";
-    const truncated = props.truncated ? " · top-1000 truncated" : "";
-    return `${props.universeLabel} · 5m+15m matrix · ≥${INTRADAY_MIN_PASSED_CRITERIA} of 6 criteria pass · ${props.poolSize} symbols with hits · data through ${props.dataThrough ?? "—"}${partial}${truncated}`;
+    if (failed.length !== 1) return null;
+    const tf = failed[0]!;
+    const showing = tf === "5m" ? "15m" : "5m";
+    const detail = props.sectionErrors[tf]?.trim();
+    return {
+      tf,
+      text: `${tf} unavailable — showing ${showing} only${detail ? ` · ${detail}` : ""}`,
+    };
   };
 
   return (
@@ -139,27 +146,30 @@ export function IntradaySetupBoardView(props: {
             </ActionIcon>
           </Box>
         </ToolbarRow>
-        <Box className="px-2 pb-1">
-          <Text size="xs" c="dimmed" className="truncate" data-testid="intraday-setup-subtitle">
-            {subtitle()}
+        {/* Two-line metadata, wrap-safe (no truncate): base line, then
+            data-through + the single partial note side by side, wrapping. */}
+        <Box className="px-2 pb-1" data-testid="intraday-setup-subtitle">
+          <Text size="xs" c="dimmed">
+            {baseSubtitle()}
           </Text>
-        </Box>
-        <Show when={props.error === null && failedTfs().length > 0}>
-          <Box className="px-2 pb-1">
-            <For each={failedTfs()}>
-              {(tf) => (
+          <Box className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <Text size="xs" c="dimmed" data-testid="intraday-setup-data-through">
+              data through {props.dataThrough ?? "—"}
+            </Text>
+            <Show when={partialNote()}>
+              {(note) => (
                 <Text
                   size="xs"
                   c="warning"
-                  className="truncate"
-                  data-testid={`intraday-setup-section-error-${tf}`}
+                  className="min-w-0 break-words"
+                  data-testid={`intraday-setup-section-error-${note().tf}`}
                 >
-                  {tf} unavailable — {props.sectionErrors[tf]}
+                  {note().text}
                 </Text>
               )}
-            </For>
+            </Show>
           </Box>
-        </Show>
+        </Box>
       </Box>
 
       <Box className="flex min-h-0 flex-1 flex-col">
