@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 
 // The bars are canvas now: stub the shared host (role/label/tabIndex mirror
@@ -100,6 +100,8 @@ const AGGREGATES: MarketSnapshotAggregates = {
       sector: "Gamma",
       turnover: 9000,
       signed_turnover: -7777,
+      positive_turnover: 611.5,
+      negative_turnover: 8388.5,
       median_change: -4.25,
       advances: 2,
       declines: 9,
@@ -110,6 +112,8 @@ const AGGREGATES: MarketSnapshotAggregates = {
       sector: "Alpha",
       turnover: 4000,
       signed_turnover: 1234,
+      positive_turnover: 2617,
+      negative_turnover: 1383,
       median_change: 0.75,
       advances: 5,
       declines: 1,
@@ -119,6 +123,8 @@ const AGGREGATES: MarketSnapshotAggregates = {
       sector: "Beta",
       turnover: 1000,
       signed_turnover: -100,
+      positive_turnover: 450,
+      negative_turnover: 550,
       median_change: -0.5,
       advances: 0,
       declines: 2,
@@ -154,6 +160,8 @@ describe("MarketFlowView — aggregate consumption", () => {
       members: 11,
       turnover: 9000,
       signedTurnover: -7777,
+      positiveTurnover: 611.5,
+      negativeTurnover: 8388.5,
       change: -4.25,
       advances: 2,
       declines: 9,
@@ -161,6 +169,25 @@ describe("MarketFlowView — aggregate consumption", () => {
     });
     // No member count shipped -> null, never a recomputed count.
     expect(groups[1]!.members).toBeNull();
+  });
+
+  test("absent legs fall back to (turnover ± signed) / 2 (cache-window derivation)", () => {
+    const groups = sectorFlowFromAggregates([
+      { sector: "Gamma", turnover: 9000, signed_turnover: -7777 },
+      { sector: "Alpha", turnover: 4000, signed_turnover: 1234 },
+    ]);
+    const gamma = groups.find((g) => g.sector === "Gamma")!;
+    expect(gamma.positiveTurnover).toBeCloseTo(611.5);
+    expect(gamma.negativeTurnover).toBeCloseTo(8388.5);
+    const alpha = groups.find((g) => g.sector === "Alpha")!;
+    expect(alpha.positiveTurnover).toBe(2617);
+    expect(alpha.negativeTurnover).toBe(1383);
+    // Shipped legs win over the derivation when present.
+    const shipped = sectorFlowFromAggregates([
+      { sector: "Zero", turnover: 1000, signed_turnover: 0, positive_turnover: 300, negative_turnover: 300 },
+    ]);
+    expect(shipped[0]!.positiveTurnover).toBe(300);
+    expect(shipped[0]!.negativeTurnover).toBe(300);
   });
 
   test("absent aggregates yield no groups — rows are never re-aggregated", () => {
@@ -197,6 +224,8 @@ describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow
         members: 2,
         turnover: 3000,
         signedTurnover: -3000,
+        positiveTurnover: 0,
+        negativeTurnover: 3000,
         change: -4,
         advances: 0,
         declines: 2,
@@ -208,6 +237,8 @@ describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow
         members: 4,
         turnover: 1500,
         signedTurnover: 500,
+        positiveTurnover: 1000,
+        negativeTurnover: 500,
         change: 1,
         advances: 2,
         declines: 1,
@@ -219,6 +250,8 @@ describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow
         members: 1,
         turnover: 600,
         signedTurnover: 600,
+        positiveTurnover: 600,
+        negativeTurnover: 0,
         change: 1,
         advances: 1,
         declines: 0,
@@ -230,6 +263,8 @@ describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow
         members: 2,
         turnover: 600,
         signedTurnover: 400,
+        positiveTurnover: 500,
+        negativeTurnover: 100,
         change: 0,
         advances: 1,
         declines: 1,
@@ -243,13 +278,36 @@ describe("MarketFlowView — sectorFlowFromRows parity with backend _sector_flow
     expect(sectorFlowFromRows(undefined)).toEqual([]);
     expect(sectorFlowFromRows([])).toEqual([]);
   });
+
+  test("legs: zero-change traded value is in turnover but neither leg; missing traded adds no leg", () => {
+    const groups = sectorFlowFromRows([
+      row("A1", { sector: "Alpha", change: 1, valueTraded: 100, close: 100 }),
+      row("A2", { sector: "Alpha", change: -1, valueTraded: 40, close: 100 }),
+      row("A3", { sector: "Alpha", change: 0, valueTraded: 70, close: 100 }),
+      row("A4", { sector: "Alpha", change: 2, valueTraded: null, volume: null, close: null }),
+      row("A5", { sector: "Alpha", change: Number.NaN, valueTraded: 999, close: 100 }),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({
+      sector: "Alpha",
+      members: 4,
+      turnover: 210,
+      signedTurnover: 60,
+      positiveTurnover: 100,
+      negativeTurnover: 40,
+      missingTurnover: 1,
+    });
+  });
 });
 
 describe("MarketFlowView — render", () => {
   test("renders header totals and bars, without stat cards, legend or top lists", () => {
     renderView(ROWS);
     expect(screen.getByTestId("market-flow-view")).toBeInTheDocument();
-    expect(screen.getByTestId("market-flow-title")).toHaveTextContent("Signed turnover by sector");
+    expect(screen.getByTestId("market-flow-title")).toHaveTextContent(
+      "Money flow — signed turnover by sector",
+    );
+    expect(screen.getByTestId("money-flow-mode")).toHaveAttribute("aria-label", "Money flow mode");
     expect(screen.getByTestId("market-flow-definition")).toHaveTextContent(
       "Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows",
     );
@@ -369,5 +427,84 @@ describe("MarketFlowView — render", () => {
     expect(title).toContain("advances");
     expect(title).toContain("missing turnover");
     expect(title).toContain("3 missing turnover");
+  });
+
+  test("mode switch: Inflow re-sorts by advancers' turnover with magnitude title and header total", () => {
+    renderView(ROWS);
+    fireEvent.click(within(screen.getByTestId("money-flow-mode")).getByText("Inflow"));
+    expect(screen.getByTestId("market-flow-title")).toHaveTextContent(
+      "Money flow — advancers' turnover (magnitude)",
+    );
+    expect(screen.getByTestId("market-flow-definition")).toHaveTextContent(
+      "Inflow = advancers' traded value",
+    );
+    expect(screen.getByTestId("market-flow-definition")).toHaveTextContent("proxy, not fund flows");
+    // Header total is the mode total (611.5 + 2617 + 450), not net −6643.
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
+      `Inflow ${formatAmount(3678.5, "INR")} · 1 in / 2 out · 3 sectors`,
+    );
+    // Positive-leg desc: Alpha 2617, Gamma 611.5, Beta 450.
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Alpha");
+    expect(screen.getByTestId("market-flow-bar-1")).toHaveAttribute("data-sector", "Gamma");
+    expect(screen.getByTestId("market-flow-bar-2")).toHaveAttribute("data-sector", "Beta");
+    expect(screen.getByTestId("market-flow-bar-meta-0").textContent?.trim()).toContain(
+      formatAmount(2617, "INR"),
+    );
+    expect(screen.getByTestId("market-flow-bar-0").getAttribute("title") ?? "").toContain(
+      "inflow",
+    );
+    expect(screen.getByTestId("market-flow-sr-list")).toHaveAttribute(
+      "aria-label",
+      "Sector inflow — advancers' turnover (magnitude)",
+    );
+    const aria = screen.getByTestId("market-flow-bars").getAttribute("aria-label") ?? "";
+    expect(aria).toContain("Advancers' turnover by sector (magnitude)");
+    expect(aria).toContain("Alpha");
+    expect(aria).toContain(formatAmount(2617, "INR"));
+  });
+
+  test("mode switch: Outflow shows unsigned decliners' magnitude, Gross sums both legs", () => {
+    renderView(ROWS);
+    fireEvent.click(within(screen.getByTestId("money-flow-mode")).getByText("Outflow"));
+    expect(screen.getByTestId("market-flow-title")).toHaveTextContent(
+      "Money flow — decliners' turnover (magnitude)",
+    );
+    expect(screen.getByTestId("market-flow-definition")).toHaveTextContent(
+      "Outflow = decliners' traded value",
+    );
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
+      `Outflow ${formatAmount(10321.5, "INR")} · 1 in / 2 out · 3 sectors`,
+    );
+    // Negative-leg desc: Gamma 8388.5, Alpha 1383, Beta 550.
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Gamma");
+    const meta0 = screen.getByTestId("market-flow-bar-meta-0").textContent ?? "";
+    expect(meta0.trim().startsWith(formatAmount(8388.5, "INR"))).toBe(true);
+    expect(meta0).not.toContain(`-${formatAmount(8388.5, "INR")}`);
+    const aria = screen.getByTestId("market-flow-bars").getAttribute("aria-label") ?? "";
+    expect(aria).toContain("Decliners' turnover by sector (magnitude)");
+    expect(aria).not.toContain("-");
+
+    fireEvent.click(within(screen.getByTestId("money-flow-mode")).getByText("Gross"));
+    expect(screen.getByTestId("market-flow-title")).toHaveTextContent(
+      "Money flow — gross turnover (magnitude)",
+    );
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent(
+      `Gross ${formatAmount(14000, "INR")} · 1 in / 2 out · 3 sectors`,
+    );
+    // Gross desc equals turnover order here: Gamma 9000, Alpha 4000, Beta 1000.
+    expect(screen.getByTestId("market-flow-bar-0")).toHaveAttribute("data-sector", "Gamma");
+    expect(screen.getByTestId("market-flow-bar-meta-0").textContent?.trim()).toContain(
+      formatAmount(9000, "INR"),
+    );
+  });
+
+  test("mode switch preserves the filtered-subset note and keeps every sector", () => {
+    renderView(ROWS, AGGREGATES, true);
+    fireEvent.click(within(screen.getByTestId("money-flow-mode")).getByText("Gross"));
+    expect(screen.getByTestId("market-flow-filtered-note")).toHaveTextContent(
+      "Filtered subset · 6 stocks",
+    );
+    expect(screen.getByTestId("market-flow-count")).toHaveTextContent("3 sectors");
+    expect(screen.getByTestId("market-flow-bar-2")).toBeInTheDocument();
   });
 });

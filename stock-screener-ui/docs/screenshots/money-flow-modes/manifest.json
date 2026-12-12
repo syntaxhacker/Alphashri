@@ -1,0 +1,49 @@
+{
+  "feature": "money-flow-modes",
+  "route": "/screener/market?view=vis&vis=flow",
+  "head": "d395950eefa4023f7202220a378f69b00e8c7339",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "money-flow-net-1600.png": "547e3f6418387d6d7934d68d200bceceba6bcceb53b7b1a3861f553af47bc46b",
+    "money-flow-inflow-1600.png": "114f8443aa6505c99375416ee06773aa330776f642e1897c7d076288273e6ff9",
+    "money-flow-outflow-1600.png": "84750662db16c760e7da6d6af426a8b40f47f5940a7bca44183afc04762374df",
+    "money-flow-gross-1600.png": "464ffb84b2b1879103b9ee19427649538b1c06e914c9ae94f2729ca40d64dd84"
+  },
+  "states": [
+    {
+      "id": "money-flow-net",
+      "files": {
+        "1600": "money-flow-net-1600.png"
+      },
+      "covers": "Market Vis Money flow, Net mode via segmented control (settled): title \"Money flow — signed turnover by sector\"; header \"Net +₹1.4KCr · 5 in / 3 out · 8 sectors\"; bars sorted desc by net value (top Health Technology +₹960Cr); definition \"Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows\" (fully readable). Route-mocked snapshot aggregates with positive/negative_turnover legs — live backend legs pending restart.",
+      "mock": true
+    },
+    {
+      "id": "money-flow-inflow",
+      "files": {
+        "1600": "money-flow-inflow-1600.png"
+      },
+      "covers": "Market Vis Money flow, Inflow mode via segmented control (settled): title \"Money flow — advancers' turnover (magnitude)\"; header \"Inflow ₹9.2KCr · 5 in / 3 out · 8 sectors\"; bars sorted desc by inflow value (top Finance ₹2.7KCr); definition \"Inflow = advancers' traded value (Σ traded value where day change > 0) — magnitude, proxy, not fund flows\" (fully readable). Route-mocked snapshot aggregates with positive/negative_turnover legs — live backend legs pending restart.",
+      "mock": true
+    },
+    {
+      "id": "money-flow-outflow",
+      "files": {
+        "1600": "money-flow-outflow-1600.png"
+      },
+      "covers": "Market Vis Money flow, Outflow mode via segmented control (settled): title \"Money flow — decliners' turnover (magnitude)\"; header \"Outflow ₹7.8KCr · 5 in / 3 out · 8 sectors\"; bars sorted desc by outflow value (top Finance ₹2.1KCr); definition \"Outflow = decliners' traded value (Σ traded value where day change < 0) — magnitude, proxy, not fund flows\" (fully readable). Route-mocked snapshot aggregates with positive/negative_turnover legs — live backend legs pending restart.",
+      "mock": true
+    },
+    {
+      "id": "money-flow-gross",
+      "files": {
+        "1600": "money-flow-gross-1600.png"
+      },
+      "covers": "Market Vis Money flow, Gross mode via segmented control (settled): title \"Money flow — gross turnover (magnitude)\"; header \"Gross ₹17KCr · 5 in / 3 out · 8 sectors\"; bars sorted desc by gross value (top Finance ₹4.8KCr); definition \"Gross = advancers' + decliners' traded value (zero-change excluded) — magnitude, proxy, not fund flows\" (fully readable). Route-mocked snapshot aggregates with positive/negative_turnover legs — live backend legs pending restart.",
+      "mock": true
+    }
+  ],
+  "source": "route-mocked aggregates with legs; live backend legs pending restart. Playwright page.route intercepted GET /api/market/snapshot (hand-built payload mirroring tests/mocks/marketSnapshotMock.ts mockSnapshotAggSectorFlow + MarketFlowView.test.tsx legs + market.fixtures.ts MARKET_AGGREGATES magnitudes; 8 sectors, Health outflow leg 0, Consumer Durables inflow leg 0) and 404'd /api/market/snapshot/stream (poll-only); /api/user-configs mocked to all_equity/no-filter defaults. Real QA login through the UI form on an own headless page, 1600x1000 night viewport screenshots. NOT live backend data."
+}

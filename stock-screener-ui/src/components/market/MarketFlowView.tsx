@@ -1,8 +1,9 @@
 /**
- * Market → Vis "Signed turnover by sector" (chart-only surface).
+ * Market → Vis "Money flow" (chart-only surface): 4-mode toggle over the
+ * sector legs Net / Inflow / Outflow / Gross. Non-net modes are magnitudes.
  */
-import { For, Show, createMemo } from "solid-js";
-import { Box, Text, ToolbarRow, typeSize } from "@/ui";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import { Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
 import { EChartsHost } from "@/components/charts/EChartsHost";
 import {
   VIZ_BG,
@@ -28,10 +29,96 @@ export interface SectorFlowGroup {
   members: number | null;
   turnover: number;
   signedTurnover: number;
+  /** Advancers' traded value (change > 0); magnitude, ≥ 0. Excludes zero-change. */
+  positiveTurnover: number;
+  /** Decliners' traded value (change < 0); magnitude, ≥ 0. Excludes zero-change. */
+  negativeTurnover: number;
   change: number | null;
   advances: number;
   declines: number;
   missingTurnover: number;
+}
+
+export type MoneyFlowMode = "net" | "inflow" | "outflow" | "gross";
+
+export const MONEY_FLOW_MODES: readonly { value: MoneyFlowMode; label: string }[] = [
+  { value: "net", label: "Net" },
+  { value: "inflow", label: "Inflow" },
+  { value: "outflow", label: "Outflow" },
+  { value: "gross", label: "Gross" },
+];
+
+export interface MoneyFlowModeMeta {
+  title: string;
+  definition: string;
+  countLabel: string;
+  seriesName: string;
+  chartLabel: string;
+  srLabel: string;
+}
+
+export const MONEY_FLOW_MODE_META: Record<MoneyFlowMode, MoneyFlowModeMeta> = {
+  net: {
+    title: "Money flow — signed turnover by sector",
+    definition: "Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows",
+    countLabel: "Net",
+    seriesName: "Signed turnover (proxy)",
+    chartLabel: "Signed turnover by sector",
+    srLabel: "Sector diverging flow",
+  },
+  inflow: {
+    title: "Money flow — advancers' turnover (magnitude)",
+    definition:
+      "Inflow = advancers' traded value (Σ traded value where day change > 0) — magnitude, proxy, not fund flows",
+    countLabel: "Inflow",
+    seriesName: "Inflow — advancers' turnover (magnitude)",
+    chartLabel: "Advancers' turnover by sector (magnitude)",
+    srLabel: "Sector inflow — advancers' turnover (magnitude)",
+  },
+  outflow: {
+    title: "Money flow — decliners' turnover (magnitude)",
+    definition:
+      "Outflow = decliners' traded value (Σ traded value where day change < 0) — magnitude, proxy, not fund flows",
+    countLabel: "Outflow",
+    seriesName: "Outflow — decliners' turnover (magnitude)",
+    chartLabel: "Decliners' turnover by sector (magnitude)",
+    srLabel: "Sector outflow — decliners' turnover (magnitude)",
+  },
+  gross: {
+    title: "Money flow — gross turnover (magnitude)",
+    definition:
+      "Gross = advancers' + decliners' traded value (zero-change excluded) — magnitude, proxy, not fund flows",
+    countLabel: "Gross",
+    seriesName: "Gross turnover (magnitude)",
+    chartLabel: "Gross turnover by sector (magnitude)",
+    srLabel: "Sector gross turnover (magnitude)",
+  },
+};
+
+function legsOf(group: SectorFlowGroup): { positive: number; negative: number } {
+  const signed = finite(group.signedTurnover) ? group.signedTurnover : 0;
+  const turnover = finite(group.turnover) ? group.turnover : 0;
+  // Cache-window fallback: pre-leg groups derive legs as (turnover ± signed)/2,
+  // which assumes turnover = positive + negative (no zero-change traded value).
+  const positive = finite(group.positiveTurnover)
+    ? Math.max(0, group.positiveTurnover)
+    : Math.max(0, (turnover + signed) / 2);
+  const negative = finite(group.negativeTurnover)
+    ? Math.max(0, group.negativeTurnover)
+    : Math.max(0, (turnover - signed) / 2);
+  return { positive, negative };
+}
+
+export function flowModeValue(group: SectorFlowGroup, mode: MoneyFlowMode): number {
+  if (mode === "net") return finite(group.signedTurnover) ? group.signedTurnover : 0;
+  const { positive, negative } = legsOf(group);
+  if (mode === "inflow") return positive;
+  if (mode === "outflow") return negative;
+  return positive + negative;
+}
+
+export function flowModeTotal(groups: readonly SectorFlowGroup[], mode: MoneyFlowMode): number {
+  return groups.reduce((sum, group) => sum + flowModeValue(group, mode), 0);
 }
 
 const numOr = (value: number | null | undefined, fallback: number | null): number | null =>
@@ -51,11 +138,22 @@ export function sectorFlowFromAggregates(
   for (const row of rows ?? []) {
     if (!row || typeof row !== "object") continue;
     const rawSector = typeof row.sector === "string" ? row.sector.trim() : "";
+    const turnover = numOr(row.turnover, 0) ?? 0;
+    const signedTurnover = numOr(row.signed_turnover, 0) ?? 0;
+    // Cache-window fallback: pre-leg aggregates derive legs as (T ± S)/2, which
+    // assumes turnover = positive + negative (no zero-change traded value);
+    // refreshed payloads ship exact positive_turnover / negative_turnover.
+    const positiveTurnover =
+      numOr(row.positive_turnover, null) ?? Math.max(0, (turnover + signedTurnover) / 2);
+    const negativeTurnover =
+      numOr(row.negative_turnover, null) ?? Math.max(0, (turnover - signedTurnover) / 2);
     result.push({
       sector: rawSector || UNCLASSIFIED_SECTOR,
       members: numOr(row.members ?? row.stock_count, null),
-      turnover: numOr(row.turnover, 0) ?? 0,
-      signedTurnover: numOr(row.signed_turnover, 0) ?? 0,
+      turnover,
+      signedTurnover,
+      positiveTurnover: Math.max(0, positiveTurnover),
+      negativeTurnover: Math.max(0, negativeTurnover),
       change: numOr(row.median_change, null),
       advances: numOr(row.advances, 0) ?? 0,
       declines: numOr(row.declines, 0) ?? 0,
@@ -71,8 +169,10 @@ export function sectorFlowFromAggregates(
  * skipped entirely; the rest group by trimmed sector or "Unclassified".
  * Per row, traded value is finite `valueTraded`, else finite
  * `volume * close`, else counted missing; a missing traded value adds
- * nothing to turnover. Signed turnover follows the change sign
- * (+1 / −1 / 0), advances/declines count that same sign (0 is neither),
+ * nothing to turnover or either leg. Signed turnover follows the change sign
+ * (+1 / −1 / 0); positive/negative legs accumulate traded value for
+ * change > 0 / < 0 only (zero-change is in turnover but neither leg),
+ * advances/declines count that same sign (0 is neither),
  * and `members` is the post-skip group size. Median change reuses
  * `medianFinite`, whose semantics match backend `_median_field` /
  * `_median_of`: finite values only, sorted ascending, empty → null,
@@ -94,6 +194,8 @@ export function sectorFlowFromRows(
   for (const [sector, members] of bySector) {
     let turnover = 0;
     let signedTurnover = 0;
+    let positiveTurnover = 0;
+    let negativeTurnover = 0;
     let missingTurnover = 0;
     let advances = 0;
     let declines = 0;
@@ -106,6 +208,8 @@ export function sectorFlowFromRows(
       if (traded !== null && finite(traded)) {
         turnover += traded;
         signedTurnover += traded * (change > 0 ? 1 : change < 0 ? -1 : 0);
+        if (change > 0) positiveTurnover += traded;
+        else if (change < 0) negativeTurnover += traded;
       } else {
         missingTurnover += 1;
       }
@@ -117,6 +221,8 @@ export function sectorFlowFromRows(
       members: members.length,
       turnover,
       signedTurnover,
+      positiveTurnover,
+      negativeTurnover,
       change: medianFinite(members.map((m) => m.change)),
       advances,
       declines,
@@ -145,11 +251,23 @@ export function formatAmount(value: number, currency: CurrencyCode = "INR", sign
   return `${sign}${spec.symbol}${number}`;
 }
 
-export function flowSentence(group: SectorFlowGroup, currency: CurrencyCode): string {
+export function flowSentence(
+  group: SectorFlowGroup,
+  currency: CurrencyCode,
+  mode: MoneyFlowMode = "net",
+): string {
   const word = group.signedTurnover >= 0 ? "inflow" : "outflow";
+  const lead =
+    mode === "net"
+      ? `signed turnover (proxy) ${formatAmount(group.signedTurnover, currency, true)} (${word})`
+      : mode === "inflow"
+        ? `inflow (advancers' turnover, magnitude, proxy) ${formatAmount(flowModeValue(group, mode), currency)}`
+        : mode === "outflow"
+          ? `outflow (decliners' turnover, magnitude, proxy) ${formatAmount(flowModeValue(group, mode), currency)}`
+          : `gross (advancers' + decliners' turnover, magnitude, proxy) ${formatAmount(flowModeValue(group, mode), currency)}`;
   return (
     `${group.sector} · turnover ${formatAmount(group.turnover, currency)} · ` +
-    `signed turnover (proxy) ${formatAmount(group.signedTurnover, currency, true)} (${word}) · ` +
+    `${lead} · ` +
     `median change ${formatSignedPct(group.change)}` +
     (group.members !== null ? ` · ${group.members} members` : "") +
     ` · ${group.advances} advances / ${group.declines} declines` +
@@ -157,11 +275,44 @@ export function flowSentence(group: SectorFlowGroup, currency: CurrencyCode): st
   );
 }
 
+type FlowTooltipGroup = Pick<
+  SectorFlowGroup,
+  | "sector"
+  | "turnover"
+  | "signedTurnover"
+  | "positiveTurnover"
+  | "negativeTurnover"
+  | "change"
+  | "advances"
+  | "declines"
+  | "missingTurnover"
+>;
+
+export function flowTooltip(
+  group: FlowTooltipGroup,
+  currency: CurrencyCode,
+  mode: MoneyFlowMode = "net",
+): string {
+  const tail =
+    `turnover ${formatAmount(group.turnover, currency)}; ` +
+    `median change ${formatSignedPct(group.change)}; ${group.advances} advances / ${group.declines} declines; ` +
+    `${group.missingTurnover} missing turnover`;
+  if (mode === "net") {
+    return `${group.sector}: signed turnover ${formatAmount(group.signedTurnover, currency, true)} (proxy); ${tail}`;
+  }
+  const signedContext = `signed turnover ${formatAmount(group.signedTurnover, currency, true)} (proxy); `;
+  const value = formatAmount(flowModeValue(group as SectorFlowGroup, mode), currency);
+  if (mode === "inflow") return `${group.sector}: inflow ${value} (advancers' turnover, magnitude, proxy); ${signedContext}${tail}`;
+  if (mode === "outflow") return `${group.sector}: outflow ${value} (decliners' turnover, magnitude, proxy); ${signedContext}${tail}`;
+  return `${group.sector}: gross ${value} (advancers' + decliners' turnover, magnitude, proxy); ${signedContext}${tail}`;
+}
+
 /** Symmetric axis headroom so outside-end labels clear the longest bar (zero stays centred). */
 const FLOW_AXIS_PAD = 1.25;
 
 export interface MarketFlowOptionOpts {
   currency?: CurrencyCode;
+  mode?: MoneyFlowMode;
 }
 
 interface FlowDatum {
@@ -170,6 +321,8 @@ interface FlowDatum {
   sector: string;
   turnover: number;
   signedTurnover: number;
+  positiveTurnover: number;
+  negativeTurnover: number;
   change: number | null;
   advances: number;
   declines: number;
@@ -180,43 +333,61 @@ interface FlowDatum {
 }
 
 /**
- * Pure ECharts option builder (BarRace `buildBarRaceOption` precedent): horizontal
- * diverging bars over the signed-descending order the CSS rows used, negative
- * left, symmetric value extent so zero stays centred, colours by sign from the
- * viz palette, labels outside the bar ends. Animation stays off: poll
- * updates must land still, not tween on every snapshot tick.
+ * Pure ECharts option builder (BarRace `buildBarRaceOption` precedent). Net:
+ * horizontal diverging bars, negative left, symmetric extent so zero stays
+ * centred, colours by sign. Inflow/Outflow/Gross: single-sided magnitude
+ * bars from 0 (axis min 0, empty markLine so a merged Net zero line cannot
+ * survive the mode switch), one colour per mode, unsigned end labels.
+ * Animation stays off: poll updates must land still.
  */
 export function buildMarketFlowOption(
   sortedGroups: readonly SectorFlowGroup[],
   opts: MarketFlowOptionOpts = {},
 ): Record<string, unknown> {
   const currency: CurrencyCode = opts.currency ?? "INR";
-  const maxAbs = Math.max(1, ...sortedGroups.map((g) => Math.abs(g.signedTurnover)));
+  const mode: MoneyFlowMode = opts.mode ?? "net";
+  const isNet = mode === "net";
+  const maxAbs = Math.max(
+    1,
+    ...sortedGroups.map((g) => (isNet ? Math.abs(g.signedTurnover) : flowModeValue(g, mode))),
+  );
   const extent = maxAbs * FLOW_AXIS_PAD;
   const data: FlowDatum[] = sortedGroups.map((g) => {
     const inflow = g.signedTurnover >= 0;
+    const { positive, negative } = legsOf(g);
+    const color = isNet
+      ? inflow
+        ? VIZ_UP
+        : VIZ_DOWN
+      : mode === "inflow"
+        ? VIZ_UP
+        : mode === "outflow"
+          ? VIZ_DOWN
+          : VIZ_MUTED;
     return {
       name: g.sector,
-      value: g.signedTurnover,
+      value: flowModeValue(g, mode),
       sector: g.sector,
       turnover: g.turnover,
       signedTurnover: g.signedTurnover,
+      positiveTurnover: positive,
+      negativeTurnover: negative,
       change: g.change,
       advances: g.advances,
       declines: g.declines,
       missingTurnover: g.missingTurnover,
       members: g.members,
       itemStyle: {
-        color: inflow ? VIZ_UP : VIZ_DOWN,
-        borderRadius: inflow ? [0, 4, 4, 0] : [4, 0, 0, 4],
+        color,
+        borderRadius: isNet && !inflow ? [4, 0, 0, 4] : [0, 4, 4, 0],
       },
-      label: { position: inflow ? "right" : "left", distance: 6 },
+      label: { position: isNet && !inflow ? "left" : "right", distance: 6 },
     };
   });
   const labelFormatter = (params: { value?: unknown; data?: FlowDatum }): string => {
     const raw = params?.data?.value;
     const value = finite(params?.value as number | null) ? (params.value as number) : finite(raw) ? raw : 0;
-    return formatAmount(value as number, currency, true);
+    return formatAmount(value as number, currency, isNet);
   };
   return {
     backgroundColor: "transparent",
@@ -236,23 +407,18 @@ export function buildMarketFlowOption(
       formatter: (params: { data?: FlowDatum }) => {
         const d = params?.data;
         if (!d) return "";
-        return (
-          `${d.sector}: signed turnover ${formatAmount(d.signedTurnover, currency, true)} (proxy); ` +
-          `turnover ${formatAmount(d.turnover, currency)}; ` +
-          `median change ${formatSignedPct(d.change)}; ${d.advances} advances / ${d.declines} declines; ` +
-          `${d.missingTurnover} missing turnover`
-        );
+        return flowTooltip(d, currency, mode);
       },
     },
     xAxis: {
       type: "value",
-      min: -extent,
+      min: isNet ? -extent : 0,
       max: extent,
       splitNumber: 4,
       axisLabel: {
         color: VIZ_MUTED,
         fontSize: typeSize("micro"),
-        formatter: (value: number) => formatAmount(value, currency, true),
+        formatter: (value: number) => formatAmount(value, currency, isNet),
       },
       axisLine: { show: true, lineStyle: { color: VIZ_MUTED } },
       splitLine: { lineStyle: { color: VIZ_GRID, type: "dashed" } },
@@ -273,7 +439,7 @@ export function buildMarketFlowOption(
     series: [
       {
         id: "money-flow-bars",
-        name: "Signed turnover (proxy)",
+        name: MONEY_FLOW_MODE_META[mode].seriesName,
         type: "bar",
         data,
         barWidth: 14,
@@ -287,12 +453,14 @@ export function buildMarketFlowOption(
           valueAnimation: false,
           formatter: labelFormatter,
         },
+        // Host merges by series id (notMerge=false), so omitting markLine in
+        // magnitude modes would retain Net's stale zero line; empty data clears it.
         markLine: {
           silent: true,
           symbol: "none",
           label: { show: false },
           lineStyle: { color: VIZ_MUTED, width: 2 },
-          data: [{ xAxis: 0 }],
+          data: isNet ? [{ xAxis: 0 }] : [],
         },
         emphasis: { focus: "self" },
       },
@@ -305,8 +473,13 @@ const CSS = `
 .mf-chart { width: 100%; min-width: 0; min-height: 0; flex: 1; }
 `;
 
-export function MarketFlowView(props: VisRenderProps) {
+export function MarketFlowView(
+  props: VisRenderProps & { initialMode?: MoneyFlowMode },
+) {
   const currency = (): CurrencyCode => props.currency ?? "INR";
+  // Session-only mode (BarRace / Sector52W precedent): no store, no URL.
+  const [mode, setMode] = createSignal<MoneyFlowMode>(props.initialMode ?? "net");
+  const meta = createMemo(() => MONEY_FLOW_MODE_META[mode()]);
   // Unfiltered: universe-level aggregates. Filtered (left rail active):
   // re-aggregate the filtered rows, mirroring the backend `_sector_flow`.
   const groups = createMemo(() =>
@@ -316,25 +489,36 @@ export function MarketFlowView(props: VisRenderProps) {
   );
 
   const totalSigned = createMemo(() => groups().reduce((s, g) => s + g.signedTurnover, 0));
+  const totalMode = createMemo(() => flowModeTotal(groups(), mode()));
   const inflowCount = createMemo(() => groups().filter((g) => g.signedTurnover > 0).length);
   const outflowCount = createMemo(() => groups().filter((g) => g.signedTurnover < 0).length);
 
-  const sortedBars = createMemo(() =>
-    [...groups()].sort((a, b) => b.signedTurnover - a.signedTurnover || a.sector.localeCompare(b.sector)),
-  );
+  const sortedBars = createMemo(() => {
+    const current = mode();
+    return [...groups()].sort(
+      (a, b) => flowModeValue(b, current) - flowModeValue(a, current) || a.sector.localeCompare(b.sector),
+    );
+  });
 
-  const tooltip = (g: SectorFlowGroup) =>
-    `${g.sector}: signed turnover ${formatAmount(g.signedTurnover, currency(), true)} (proxy); turnover ${formatAmount(g.turnover, currency())}; median change ${formatSignedPct(g.change)}; ${g.advances} advances / ${g.declines} declines; ${g.missingTurnover} missing turnover`;
+  const tooltip = (g: SectorFlowGroup) => flowTooltip(g, currency(), mode());
 
   const chartOption = createMemo(() =>
     buildMarketFlowOption(sortedBars(), {
       currency: currency(),
+      mode: mode(),
     }),
   );
 
   // Mirrors the heatmap canvas pattern (role img + descriptive label): the
   // settled top inflow/outflow and sign counts name the chart for AT users.
   const canvasAriaLabel = createMemo(() => {
+    if (mode() !== "net") {
+      const top = sortedBars()[0];
+      const topText = top
+        ? `${top.sector} ${formatAmount(flowModeValue(top, mode()), currency())}`
+        : "none";
+      return `${meta().chartLabel}: top ${topText}; ${groups().length} sectors`;
+    }
     const topIn = sortedBars().find((g) => g.signedTurnover > 0);
     const topOut = [...sortedBars()].reverse().find((g) => g.signedTurnover < 0);
     const topInText = topIn
@@ -359,8 +543,20 @@ export function MarketFlowView(props: VisRenderProps) {
 
       <ToolbarRow gap={8} wrap={false} clip className="h-10 flex-shrink-0 border-b px-2" style={{ "border-color": VIZ_GRID }} data-testid="market-flow-toolbar">
         <Text span size="xs" fw={600} c={VIZ_TEXT} className="whitespace-nowrap shrink-0" data-testid="market-flow-title">
-          Signed turnover by sector
+          {meta().title}
         </Text>
+        <SegmentedControl
+          size="xs"
+          value={mode()}
+          data={MONEY_FLOW_MODES.map((option) => ({ value: option.value, label: option.label }))}
+          onChange={(value) => {
+            if (value === "net" || value === "inflow" || value === "outflow" || value === "gross") {
+              setMode(value);
+            }
+          }}
+          aria-label="Money flow mode"
+          data-testid="money-flow-mode"
+        />
         <Show when={props.hasActiveFilters && groups().length > 0}>
           <Text
             span
@@ -379,12 +575,16 @@ export function MarketFlowView(props: VisRenderProps) {
           truncate
           className="flex-1 min-w-0"
           data-testid="market-flow-definition"
-          title="Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows"
+          title={meta().definition}
         >
-          Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows
+          {meta().definition}
         </Text>
         <Text span size="xs" c={VIZ_MUTED} className="whitespace-nowrap shrink-0 font-mono tabular-nums" data-testid="market-flow-count">
-          Net {formatAmount(totalSigned(), currency(), true)} · {inflowCount()} in / {outflowCount()} out · {groups().length} sectors
+          {meta().countLabel}{" "}
+          {mode() === "net"
+            ? formatAmount(totalSigned(), currency(), true)
+            : formatAmount(totalMode(), currency())}{" "}
+          · {inflowCount()} in / {outflowCount()} out · {groups().length} sectors
         </Text>
       </ToolbarRow>
 
@@ -408,7 +608,7 @@ export function MarketFlowView(props: VisRenderProps) {
           />
 
           {/* Accessible counterpart of the canvas bars (BarRace sr-list precedent). */}
-          <ol className="sr-only" data-testid="market-flow-sr-list" aria-label="Sector diverging flow">
+          <ol className="sr-only" data-testid="market-flow-sr-list" aria-label={meta().srLabel}>
             <For each={sortedBars()}>
               {(group, index) => (
                 <li
@@ -419,7 +619,7 @@ export function MarketFlowView(props: VisRenderProps) {
                 >
                   <span data-testid={`market-flow-bar-name-${index()}`}>{group.sector}</span>{" "}
                   <span data-testid={`market-flow-bar-meta-${index()}`}>
-                    {formatAmount(group.signedTurnover, currency(), true)} · {formatSignedPct(group.change)}
+                    {formatAmount(flowModeValue(group, mode()), currency(), mode() === "net")} · {formatSignedPct(group.change)}
                     {group.members !== null ? ` · ${group.members}` : ""}
                   </span>
                 </li>
