@@ -1685,6 +1685,13 @@ function normalizeTapePayload(
   return {
     date: String(raw.date ?? fallbackDate ?? ""),
     interval_sec: safeNum(raw.interval_sec ?? raw.intervalSec, 60),
+    // 200-empty absence envelope: rows [] already reads as the quiet
+    // no-tape state downstream; carry the flags so callers can tell an
+    // expected absence from a recorded-but-empty payload.
+    ...(typeof raw.available === "boolean" ? { available: raw.available } : {}),
+    ...(typeof raw.is_trading_day === "boolean"
+      ? { is_trading_day: raw.is_trading_day }
+      : {}),
     rows: (Array.isArray(raw.rows) ? raw.rows : []).map((r) =>
       normalizeTapeRow((r ?? {}) as Record<string, unknown>),
     ),
@@ -1698,7 +1705,9 @@ function normalizeTapePayload(
   };
 }
 
-/** `GET /api/reports/nifty/tape` — plain passthrough, one row per minute. */
+/** `GET /api/reports/nifty/tape` — one row per minute. No tape recorded is a
+ *  200-empty payload (`available: false`, `rows: []`), not an error; only
+ *  genuine HTTP failures throw. */
 export async function fetchNiftyTape(
   date?: string,
   signal?: AbortSignal,
