@@ -1,24 +1,61 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { displaySymbol } from "@/config/tvSymbols";
-import { VIZ_DOWN, VIZ_MUTED, VIZ_UP } from "@/ui/palette";
+import { VIZ_DOWN, VIZ_MUTED, VIZ_SCALE_PNL, VIZ_UP } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import {
+  TREND_LABEL_LIMIT,
+  TREND_LOGO_LIMIT,
+  TREND_LOGO_SIZE_LARGE,
+  TREND_LOGO_SIZE_MIN,
+  TREND_LOGO_SIZE_SMALL,
   TREND_ROW_LIMIT,
   TREND_ROW_MAX,
+  TREND_VIEW_STORAGE_KEY,
   TrendAlignmentView,
+  buildTrendOption,
+  buildTrendScatterPoints,
   filterTrendRows,
   formatTrendChange,
   maState,
+  normalizeTrendView,
   sortTrendRows,
   toAlignmentRow,
+  trendCapOf,
+  trendCountColor,
+  trendDist200Pct,
+  trendPointSize,
   type TrendAlignmentRow,
 } from "./TrendAlignmentView";
+
+const captured = vi.hoisted(() => ({
+  option: null as any,
+  clickHandler: null as ((params: any) => void) | null,
+  actions: [] as any[],
+}));
+vi.mock("@/utils/loadEcharts", () => ({
+  loadEcharts: async () => ({
+    init: () => ({
+      setOption: (option: any) => {
+        captured.option = option;
+      },
+      dispatchAction: (action: any) => {
+        captured.actions.push(action);
+      },
+      on: (event: string, handler: (params: any) => void) => {
+        if (event === "click") captured.clickHandler = handler;
+      },
+      off: () => {},
+      resize: () => {},
+      dispose: () => {},
+    }),
+  }),
+}));
 
 function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
   return {
@@ -87,6 +124,26 @@ function renderView(rows: MarketRow[], onSymbolClick?: (symbol: string) => void)
   renderWithProviders(() => <TrendAlignmentView {...props} />);
 }
 
+const clickView = (label: "Chart" | "Table") =>
+  fireEvent.click(
+    within(screen.getByTestId("trend-view-toggle")).getByRole("button", { name: label }),
+  );
+
+/** The pre-chart default: switch the persisted toggle to the table form. */
+function renderTableView(rows: MarketRow[], onSymbolClick?: (symbol: string) => void) {
+  renderView(rows, onSymbolClick);
+  clickView("Table");
+}
+
+const chartPoints = () => captured.option.series[0].data as any[];
+
+beforeEach(() => {
+  captured.option = null;
+  captured.clickHandler = null;
+  captured.actions = [];
+  localStorage.removeItem(TREND_VIEW_STORAGE_KEY);
+});
+
 const domRows = () => screen.getAllByTestId("trend-row");
 const findRow = (symbol: string) =>
   domRows().find((item) => item.getAttribute("data-symbol") === symbol)!;
@@ -104,7 +161,7 @@ afterEach(cleanup);
 
 describe("TrendAlignmentView", () => {
   test("renders correct dot states, labels and 1D changes including a null MA", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
 
     expect(domRows()).toHaveLength(5);
     expect(screen.queryByText("EEE")).not.toBeInTheDocument();
@@ -133,7 +190,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("sorts by alignment count desc, then 1D change desc", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     expect(domRows().map((item) => item.getAttribute("data-symbol"))).toEqual([
       "AAA",
       "BBB",
@@ -144,7 +201,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("filter chips change the visible rows and the showing counter", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 5 of 5");
 
     fireEvent.click(screen.getByTestId("trend-filter-3/3"));
@@ -189,7 +246,7 @@ describe("TrendAlignmentView", () => {
         }),
       ),
     ];
-    renderView(many);
+    renderTableView(many);
     expect(screen.getByTestId("trend-showing")).toHaveTextContent("showing 150 of 200");
 
     fireEvent.click(screen.getByTestId("trend-filter-3/3"));
@@ -201,7 +258,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("breadth rail, filter counts and tier groups summarise the alignment distribution", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
 
     expect(screen.getByTestId("trend-rail")).toHaveTextContent("3/3");
     expect(screen.getByTestId("trend-rail")).toHaveTextContent("1 · 20%");
@@ -215,7 +272,7 @@ describe("TrendAlignmentView", () => {
 
   test("clicking a row calls onSymbolClick with its symbol", () => {
     const onClick = vi.fn();
-    renderView(ROWS, onClick);
+    renderTableView(ROWS, onClick);
     fireEvent.click(findRow("DDD"));
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledWith("DDD");
@@ -223,7 +280,7 @@ describe("TrendAlignmentView", () => {
 
   test("a prefixed raw symbol displays bare but reaches the click handler unchanged", () => {
     const onClick = vi.fn();
-    renderView([row("NSE:RELIANCE", { close: 120, sma20: 110, sma50: 100, sma200: 90 })], onClick);
+    renderTableView([row("NSE:RELIANCE", { close: 120, sma20: 110, sma50: 100, sma200: 90 })], onClick);
     const button = findRow("NSE:RELIANCE");
     expect(button).toHaveAttribute("data-symbol", "NSE:RELIANCE");
     const symbol = within(button).getByTestId("trend-symbol");
@@ -237,7 +294,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("a row with a valid logoid renders the stored-logo URL, not the symbol endpoint", () => {
-    renderView([
+    renderTableView([
       row("AAPL", { close: 130, sma20: 120, sma50: 110, sma200: 100, logoid: "apple" }),
       row("NSE:RELIANCE", {
         close: 120,
@@ -260,7 +317,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("a row without a logoid falls back to the symbol logo endpoint", () => {
-    renderView([
+    renderTableView([
       row("AAA", { close: 130, sma20: 120, sma50: 110, sma200: 100, logoid: null }),
       // logoid absent entirely (legacy payloads omit the optional field).
       row("NSE:TCS", { close: 120, sma20: 110, sma50: 100, sma200: 90 }),
@@ -275,7 +332,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("row buttons expose a keyboard focus ring like the other vis lists", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     expect(findRow("AAA")).toHaveClass("focus-visible:outline-none", "focus-visible:ring-1");
   });
 
@@ -311,7 +368,7 @@ describe("TrendAlignmentView", () => {
         change: index,
       }),
     );
-    renderView(many);
+    renderTableView(many);
     expect(TREND_ROW_LIMIT).toBe(150);
     expect(domRows()).toHaveLength(150);
     const count = screen.getByTestId("trend-showing");
@@ -323,7 +380,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("toolbar never clips the filters and the count sits in its own band", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     const toolbar = screen.getByTestId("trend-toolbar");
     expect(toolbar).not.toHaveClass("overflow-hidden");
     expect(toolbar).toHaveClass("flex-wrap");
@@ -335,7 +392,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("the scroll container is full width and never sets its own intrinsic width", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     const scroller = screen.getByTestId("trend-scroll");
     expect(scroller).toHaveClass("w-full");
     expect(scroller).toHaveClass("min-w-0");
@@ -355,7 +412,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("the symbol cell is bounded instead of a nowrap cell with unbounded width", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     const symbol = within(findRow("AAA")).getByTestId("trend-symbol");
     expect(symbol).toHaveClass("min-w-0");
     expect(symbol).toHaveClass("flex-1");
@@ -380,7 +437,7 @@ describe("TrendAlignmentView", () => {
         change: index,
       }),
     );
-    renderView(many);
+    renderTableView(many);
     const loadMore = screen.getByTestId("trend-load-more");
     expect(loadMore).toHaveTextContent("Load more");
     expect(loadMore.textContent).toBe("Load more");
@@ -407,7 +464,7 @@ describe("TrendAlignmentView", () => {
         change: index,
       }),
     );
-    renderView(many);
+    renderTableView(many);
 
     expect(TREND_ROW_MAX).toBe(600);
     expect(domRows()).toHaveLength(150);
@@ -439,7 +496,7 @@ describe("TrendAlignmentView", () => {
         change: index,
       }),
     );
-    renderView(many);
+    renderTableView(many);
     fireEvent.click(screen.getByTestId("trend-load-more"));
     expect(domRows()).toHaveLength(300);
 
@@ -449,7 +506,7 @@ describe("TrendAlignmentView", () => {
 
   test("rows with a missing symbol or a null entry are dropped instead of crashing the tie-break sort", () => {
     const onClick = vi.fn();
-    renderView(
+    renderTableView(
       [
         row(null as unknown as string, { close: 120, sma20: 110, sma50: 100, sma200: 90, change: 2 }),
         null as unknown as MarketRow,
@@ -465,7 +522,7 @@ describe("TrendAlignmentView", () => {
   });
 
   test("a NaN day change renders a dash while the MA dots still show, and a null close has no alignment", () => {
-    renderView([
+    renderTableView([
       row("NAN", { close: 120, sma20: 110, sma50: 100, sma200: 90, change: Number.NaN }),
       row("NOCLOSE", { close: null, sma20: 110, sma50: 100, sma200: 90, change: 5 }),
     ]);
@@ -476,14 +533,14 @@ describe("TrendAlignmentView", () => {
   });
 
   test("row buttons contain no <p> elements", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     const view = screen.getByTestId("trend-alignment-view");
     expect(domRows().length).toBeGreaterThan(0);
     expect(view.querySelectorAll("button p")).toHaveLength(0);
   });
 
   test("legend wraps and hides the sort hint below sm", () => {
-    renderView(ROWS);
+    renderTableView(ROWS);
     const legend = screen.getByTestId("trend-legend");
     expect(legend).toHaveClass("flex-wrap");
     expect(legend).toHaveClass("gap-2");
@@ -495,6 +552,237 @@ describe("TrendAlignmentView", () => {
   });
 });
 
+describe("TrendAlignmentView — chart form (default)", () => {
+  test("defaults to the chart scatter with dist-vs-SMA200 x and 1D-change y", async () => {
+    renderView(ROWS);
+
+    expect(screen.getByTestId("trend-chart-canvas")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("trend-row")).toHaveLength(0);
+    const toggle = screen.getByTestId("trend-view-toggle");
+    expect(toggle).toHaveAttribute("aria-label", "Trend alignment view");
+    expect(within(toggle).getByRole("button", { name: "Chart" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(toggle).getByRole("button", { name: "Table" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    const points = chartPoints();
+    expect(points.map((p) => p.sym)).toEqual(["AAA", "BBB", "FFF", "DDD", "CCC"]);
+    expect(points.map((p) => p.value[0])).toEqual([
+      30, // AAA: (130-100)/100
+      expect.closeTo(16.6667, 3),
+      expect.closeTo(-4.7619, 3),
+      expect.closeTo(-9.0909, 3),
+      expect.closeTo(-33.3333, 3),
+    ]);
+    expect(points.map((p) => p.value[1])).toEqual([2, 3, 0.5, -2, -1]);
+    expect(captured.option.xAxis).toMatchObject({ name: "Close vs SMA200 %", min: -35, max: 30 });
+    expect(captured.option.yAxis).toMatchObject({ name: "1D change %", min: -2, max: 3 });
+    expect(captured.option.series[0].clip).toBe(false);
+    expect(captured.option.series[1].clip).toBe(false);
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("plotted 5 of 5 filtered");
+    expect(screen.queryByTestId("trend-chart-excluded")).not.toBeInTheDocument();
+  });
+
+  test("point colour encodes the alignment count and size encodes √cap", async () => {
+    renderView(ROWS);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    const bySym = new Map(chartPoints().map((p) => [p.sym, p]));
+    expect(bySym.get("AAA").itemStyle.color).toBe(VIZ_UP);
+    expect(bySym.get("BBB").itemStyle.color).toBe(VIZ_SCALE_PNL[6]);
+    expect(bySym.get("DDD").itemStyle.color).toBe(VIZ_SCALE_PNL[2]);
+    expect(bySym.get("CCC").itemStyle.color).toBe(VIZ_DOWN);
+    // ROWS share marketCapCr 1000 in the fixture helper, so sizes are uniform.
+    expect(new Set(chartPoints().map((p) => p.symbolSize)).size).toBe(1);
+  });
+
+  test("clicking a plotted point and Reset view dispatch through the chart instance", async () => {
+    const onClick = vi.fn();
+    renderView(ROWS, onClick);
+    await vi.waitFor(() => expect(captured.clickHandler).toBeTruthy());
+    captured.clickHandler!({ data: chartPoints()[0] });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledWith("AAA");
+
+    fireEvent.click(screen.getByTestId("trend-chart-zoom-reset"));
+    expect(captured.actions).toContainEqual({ type: "restore" });
+  });
+
+  test("filter chips apply to the chart identically and the tooltip reads count + MA states", async () => {
+    renderView(ROWS);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+
+    const bbb = chartPoints().find((p) => p.sym === "BBB");
+    const tip = captured.option.tooltip.formatter({ data: bbb });
+    expect(tip).toContain("BBB");
+    expect(tip).toContain("2/3 above");
+    expect(tip).toContain("20D below");
+    expect(tip).toContain("50D above");
+    expect(tip).toContain("200D above");
+    expect(tip).toContain("vs SMA200 +16.67%");
+    expect(tip).toContain("1D +3.00%");
+
+    fireEvent.click(screen.getByTestId("trend-filter-3/3"));
+    await vi.waitFor(() => expect(chartPoints()).toHaveLength(1));
+    expect(chartPoints().map((p) => p.sym)).toEqual(["AAA"]);
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("plotted 1 of 1 filtered");
+  });
+
+  test("rows missing close/SMA200/change are excluded from the chart and counted in the footer", async () => {
+    renderView([
+      row("OK", { close: 110, sma20: 105, sma50: 100, sma200: 100, change: 1 }),
+      row("NAN", { close: 110, sma20: 105, sma50: 100, sma200: 100, change: Number.NaN }),
+      row("NO200", { close: 110, sma20: 105, sma50: 100, sma200: null, change: 1 }),
+    ]);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    expect(chartPoints().map((p) => p.sym)).toEqual(["OK"]);
+    expect(screen.getByTestId("trend-showing")).toHaveTextContent("plotted 1 of 3 filtered");
+    expect(screen.getByTestId("trend-chart-excluded")).toHaveTextContent(
+      "excluded 2 · missing close/SMA200/1D change",
+    );
+  });
+
+  test("chart shows its own empty state when every filtered row lacks a chart leg", async () => {
+    renderView([
+      row("ONLY20", { close: 110, sma20: 105, sma50: null, sma200: null, change: 1 }),
+    ]);
+    expect(screen.getByTestId("trend-chart-empty")).toHaveTextContent(
+      "No stocks with close, SMA200 and 1D change for this filter.",
+    );
+    expect(screen.getByTestId("trend-chart-empty")).toHaveClass("flex-1");
+    expect(screen.queryByTestId("trend-chart-canvas")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trend-chart-excluded")).toHaveTextContent("excluded 1");
+  });
+
+  test("toggling to Table renders the rows and persists; toggling back returns to the chart", async () => {
+    renderView(ROWS);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+
+    clickView("Table");
+    expect(domRows()).toHaveLength(5);
+    expect(localStorage.getItem(TREND_VIEW_STORAGE_KEY)).toBe("table");
+    expect(screen.queryByTestId("trend-chart-canvas")).not.toBeInTheDocument();
+
+    clickView("Chart");
+    expect(screen.getByTestId("trend-chart-canvas")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("trend-row")).toHaveLength(0);
+    expect(localStorage.getItem(TREND_VIEW_STORAGE_KEY)).toBe("chart");
+  });
+
+  test("a persisted Table preference is the initial form on the next mount", () => {
+    localStorage.setItem(TREND_VIEW_STORAGE_KEY, "table");
+    renderView(ROWS);
+    expect(domRows()).toHaveLength(5);
+    expect(
+      within(screen.getByTestId("trend-view-toggle")).getByRole("button", { name: "Table" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("an unrecognised persisted preference falls back to the chart", () => {
+    localStorage.setItem(TREND_VIEW_STORAGE_KEY, "bogus");
+    renderView(ROWS);
+    expect(screen.getByTestId("trend-chart-canvas")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("trend-row")).toHaveLength(0);
+  });
+});
+
+describe("trend chart builders", () => {
+  test("trendDist200Pct computes the signed distance and rejects unusable legs", () => {
+    expect(trendDist200Pct(110, 100)).toBe(10);
+    expect(trendDist200Pct(100, 100)).toBe(0);
+    expect(trendDist200Pct(90, 100)).toBe(-10);
+    expect(trendDist200Pct(null, 100)).toBeNull();
+    expect(trendDist200Pct(100, null)).toBeNull();
+    expect(trendDist200Pct(100, 0)).toBeNull();
+    expect(trendDist200Pct(100, -50)).toBeNull();
+    expect(trendDist200Pct(Number.NaN, 100)).toBeNull();
+  });
+
+  test("trendCapOf prefers marketCapCr and converts USD billions only as a fallback", () => {
+    expect(trendCapOf(row("X", { marketCapCr: 5000, marketCapUsdB: 2 }))).toBe(5000);
+    expect(trendCapOf(row("X", { marketCapCr: null, marketCapUsdB: 2 }))).toBe(16_600);
+    expect(trendCapOf(row("X", { marketCapCr: null, marketCapUsdB: null }))).toBeNull();
+    expect(trendCapOf(row("X", { marketCapCr: 0 }))).toBeNull();
+  });
+
+  test("count colour and √cap size follow the tier/palette contract", () => {
+    expect(trendCountColor(3)).toBe(VIZ_UP);
+    expect(trendCountColor(2)).toBe(VIZ_SCALE_PNL[6]);
+    expect(trendCountColor(1)).toBe(VIZ_SCALE_PNL[2]);
+    expect(trendCountColor(0)).toBe(VIZ_DOWN);
+    expect(trendPointSize(1000, 1000)).toBe(26);
+    expect(trendPointSize(250, 1000)).toBe(16.5);
+    expect(trendPointSize(null, 1000)).toBe(10);
+    expect(trendPointSize(0, 1000)).toBe(10);
+  });
+
+  test("buildTrendScatterPoints excludes null legs, counts them, and labels only the largest caps", () => {
+    const rows = [
+      ...Array.from({ length: 15 }, (_, i) =>
+        toAlignmentRow(
+          row(`C${i}`, {
+            close: 110,
+            sma20: 105,
+            sma50: 100,
+            sma200: 100,
+            change: 1,
+            marketCapCr: 1000 * (i + 1),
+          }),
+        ),
+      ),
+      toAlignmentRow(row("NO200", { close: 110, sma20: 105, sma50: 100, sma200: null, change: 1 })),
+      toAlignmentRow(
+        row("ZERO200", { close: 110, sma20: 105, sma50: 100, sma200: 0, change: 1 }),
+      ),
+    ];
+    const built = buildTrendScatterPoints(rows);
+    expect(built.points).toHaveLength(15);
+    expect(built.excludedCount).toBe(2);
+    expect(built.points.filter((p) => p.labelled)).toHaveLength(TREND_LABEL_LIMIT);
+    expect(built.points.find((p) => p.sym === "C14")?.labelled).toBe(true);
+    expect(built.points.find((p) => p.sym === "C0")?.labelled).toBe(false);
+    expect(built.points.find((p) => p.sym === "C14")?.symbolSize).toBe(26);
+  });
+
+  test("logo overlay caps at TREND_LOGO_LIMIT with RSI×ADX rank tiers", () => {
+    const rows = Array.from({ length: TREND_LOGO_LIMIT + 5 }, (_, i) =>
+      toAlignmentRow(
+        row(`L${String(i).padStart(3, "0")}`, {
+          close: 110,
+          sma20: 105,
+          sma50: 100,
+          sma200: 100,
+          change: 1,
+          marketCapCr: 1000 * (i + 1),
+          logoid: `logo-${i}`,
+        }),
+      ),
+    );
+    const { points } = buildTrendScatterPoints(rows);
+    const option = buildTrendOption(points);
+    const logos = option.series[1].data as any[];
+    expect(logos).toHaveLength(TREND_LOGO_LIMIT);
+    expect(logos[0].symbolSize).toBe(TREND_LOGO_SIZE_LARGE);
+    expect(logos[40].symbolSize).toBe(TREND_LOGO_SIZE_SMALL);
+    expect(logos[150].symbolSize).toBe(TREND_LOGO_SIZE_MIN);
+    expect(logos[0].symbol).toMatch(/^image:\/\//);
+    const narrow = buildTrendOption(points, true);
+    expect((narrow.series[1].data as any[])[0].symbolSize).toBe(14);
+  });
+
+  test("normalizeTrendView only honours the literal table choice", () => {
+    expect(normalizeTrendView("table")).toBe("table");
+    expect(normalizeTrendView("chart")).toBe("chart");
+    expect(normalizeTrendView("bogus")).toBe("chart");
+    expect(normalizeTrendView(null)).toBe("chart");
+    expect(normalizeTrendView(undefined)).toBe("chart");
+  });
+});
+
 describe("trend alignment helpers", () => {
   const aligned = (
     symbol: string,
@@ -503,12 +791,17 @@ describe("trend alignment helpers", () => {
     logoid: string | null = null,
   ): TrendAlignmentRow => ({
     symbol,
+    name: symbol,
     logoid,
     change,
     count,
     label: `${count}/3`,
     states: ["above", "below", "below"],
     hasData: true,
+    close: 100,
+    sma200: 100,
+    dist200: 0,
+    cap: null,
   });
 
   test("maState treats null/non-finite operands as no data and equality as below", () => {
