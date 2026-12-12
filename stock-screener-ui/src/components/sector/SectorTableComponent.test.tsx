@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { RouterContext } from "@solidjs/router";
@@ -150,6 +150,34 @@ describe("SectorTable rendering", () => {
     render(() => <SectorTable sectors={mockSectors} />);
     expect(screen.getByText("30 : 20")).toBeInTheDocument();
     expect(screen.getByText("15 : 25")).toBeInTheDocument();
+  });
+});
+
+describe("SectorTable sector icons", () => {
+  it("renders a 14px SectorIcon before a known sector name, name truncating", () => {
+    render(() => <SectorTable sectors={[{ ...mockSectors[0], sector: "Finance" }]} />);
+    const row = screen.getByTestId("sector-row-finance");
+    const icon = within(row).getByTestId("sector-icon");
+    expect(icon).toHaveAttribute("data-icon-key", "landmark");
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("height", "14");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("shrink-0");
+    const name = within(row).getByText("Finance");
+    expect(name).toHaveClass("min-w-0", "truncate");
+    // Icon leads the label in DOM order.
+    expect(icon.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("renders the fallback SectorIcon for an unknown sector, keeping its name", () => {
+    render(() => (
+      <SectorTable sectors={[{ ...mockSectors[0], sector: "Totally Unknown Sector XYZ" }]} />
+    ));
+    const row = screen.getByTestId("sector-row-totally unknown sector xyz");
+    const icon = within(row).getByTestId("sector-icon");
+    expect(icon).toHaveAttribute("data-icon-key", "fallback");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(within(row).getByText("Totally Unknown Sector XYZ")).toBeInTheDocument();
   });
 });
 
