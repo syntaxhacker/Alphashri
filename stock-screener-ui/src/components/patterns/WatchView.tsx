@@ -20,7 +20,7 @@ import { TanStackTable } from "@/components/common/TanStackTable";
 import { fetchMarketStatus, fetchWatch, fetchWatchSetups, streamWatch } from "@/api/chartPatterns";
 import type { MarketStatus, WatchRow, WatchSetup } from "@/types/chartPatterns";
 import type { WatchStreamMeta } from "@/api/chartPatterns";
-import { formatPercentage } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import type { CsvColumn } from "@/utils/copyCsv";
 import { isMarketOpenNow } from "@/state/holidays";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
@@ -28,7 +28,8 @@ import { IconTrash } from "@/ui/icons";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { IconCheck, IconCopy } from "@/components/common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
-import { PatternTags, hasTag, rowTags, shortIstDate } from "./rowBadges";
+import { PatternTags, fullDate, hasTag, rowTags, shortIstDate } from "./rowBadges";
+import { formatFixed2, formatGroupedFixed2 } from "./patternFormat";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { PATTERNS_NARROW_QUERY } from "./narrowLayout";
 import { formatChartPrice } from "./chartFormat";
@@ -92,9 +93,6 @@ export function universeLabel(universe: string): string {
 
 type WatchStreamMetaWithTotal = WatchStreamMeta & { total?: number | null };
 
-/** IST offset, used only for the hh:mm snapshot stamp (not the session clock). */
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-
 type WatchRowExt = WatchRow & {
   trigger_date?: string | null;
   last_touch_date?: string | null;
@@ -128,9 +126,7 @@ export function formatSnapshotAge(
   if (!updatedAt) return null;
   const ts = new Date(updatedAt).getTime();
   if (!Number.isFinite(ts)) return null;
-  const ist = new Date(ts + IST_OFFSET_MS);
-  const hh = String(ist.getUTCHours()).padStart(2, "0");
-  const mm = String(ist.getUTCMinutes()).padStart(2, "0");
+  const hhmm = formatTimeOnlyIst(updatedAt);
   const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
   const age =
     diffSec < 60
@@ -138,7 +134,7 @@ export function formatSnapshotAge(
       : diffSec < 3600
         ? `${Math.floor(diffSec / 60)}m ago`
         : `${Math.floor(diffSec / 3600)}h ago`;
-  return `snapshot ${hh}:${mm} · ${age}`;
+  return `snapshot ${hhmm} · ${age}`;
 }
 
 /**
@@ -151,10 +147,7 @@ export function formatUpdatedShort(
   if (!updatedAt) return null;
   const ts = new Date(updatedAt).getTime();
   if (!Number.isFinite(ts)) return null;
-  const ist = new Date(ts + IST_OFFSET_MS);
-  const hh = String(ist.getUTCHours()).padStart(2, "0");
-  const mm = String(ist.getUTCMinutes()).padStart(2, "0");
-  return `Updated ${hh}:${mm}`;
+  return `Updated ${formatTimeOnlyIst(updatedAt)}`;
 }
 
 export interface WatchViewProps {
@@ -194,7 +187,7 @@ function stateCell(ctx: { column?: { accessorKey?: unknown }; row: { original: W
           color="info"
           size="xs"
           data-testid={`watch-last-touch-${row.symbol}`}
-          title={`52W high touched ${lastTouch}`}
+          title={`52W high touched ${fullDate(lastTouch) ?? lastTouch}`}
         >
           touched {shortIstDate(lastTouch)}
         </Badge>
@@ -295,20 +288,21 @@ const high52wCell = (ctx: WatchCellContext) => {
   const value = finiteCellValue(ctxGet(ctx));
   const price = formatChartPrice(value);
   const triggerDate = triggerDateOf(row);
+  const triggerDateLabel = triggerDate ? (fullDate(triggerDate) ?? triggerDate) : null;
   const priceNode = (
     <span
       data-testid={`watch-cell-high_52w-${row.symbol}`}
-      title={triggerDate ? `52W high ${price} · ${triggerDate}` : undefined}
+      title={triggerDateLabel ? `52W high ${price} · ${triggerDateLabel}` : undefined}
     >
       {value == null ? <Text size="xs" c="dimmed">—</Text> : price}
     </span>
   );
-  if (!triggerDate) return priceNode;
+  if (!triggerDateLabel) return priceNode;
   return (
     <Box className="inline-flex items-baseline gap-1">
       {priceNode}
       <Text size="xs" c="dimmed" data-testid={`watch-trigger-date-${row.symbol}`}>
-        {triggerDate}
+        {triggerDateLabel}
       </Text>
     </Box>
   );
@@ -319,7 +313,7 @@ const plainNumberCell = (ctx: WatchCellContext) => {
   const value = finiteCellValue(ctxGet(ctx));
   const testId = `watch-cell-${ctxKey(ctx)}-${row.symbol}`;
   if (value == null) return missingCell(testId);
-  return <span data-testid={testId}>{value.toFixed(2)}</span>;
+  return <span data-testid={testId}>{formatGroupedFixed2(value)}</span>;
 };
 
 const ratioCell = (ctx: WatchCellContext) => {
@@ -327,7 +321,7 @@ const ratioCell = (ctx: WatchCellContext) => {
   const value = finiteCellValue(ctxGet(ctx));
   const testId = `watch-cell-${ctxKey(ctx)}-${row.symbol}`;
   if (value == null) return missingCell(testId);
-  return <span data-testid={testId}>{`${value.toFixed(2)}x`}</span>;
+  return <span data-testid={testId}>{`${formatFixed2(value)}x`}</span>;
 };
 
 const volAdjCell = (ctx: WatchCellContext) => {
@@ -336,7 +330,7 @@ const volAdjCell = (ctx: WatchCellContext) => {
   if (value == null) return missingCell(`watch-vol-adj-${row.symbol}`);
   return (
     <Text size="xs" c={value >= 1 ? "success" : undefined}>
-      <span data-testid={`watch-vol-adj-${row.symbol}`}>{`${value.toFixed(2)}x`}</span>
+      <span data-testid={`watch-vol-adj-${row.symbol}`}>{`${formatFixed2(value)}x`}</span>
     </Text>
   );
 };
@@ -415,7 +409,7 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
       const value = finiteCellValue(ctxGet(ctx));
       const testId = `watch-cell-base_days-${row.symbol}`;
       if (value == null) return missingCell(testId);
-      return <span data-testid={testId}>{String(value)}</span>;
+      return <span data-testid={testId}>{formatNumberIN(value)}</span>;
     },
   },
   {
@@ -916,8 +910,8 @@ export function WatchView(props: WatchViewProps) {
   };
   const countLabel = () =>
     streamTotal() != null
-      ? `${filtered().length} / ${streamTotal()}`
-      : `${filtered().length} / ${items().length}`;
+      ? `${formatNumberIN(filtered().length)} / ${formatNumberIN(streamTotal()!)}`
+      : `${formatNumberIN(filtered().length)} / ${formatNumberIN(items().length)}`;
 
   const { copyMsg, copyFailed, copyRows, copySymbols } = useCopyFeedback();
   const handleCopyCsv = () => {
@@ -1151,7 +1145,7 @@ export function WatchView(props: WatchViewProps) {
         </Text>
         <Show when={streaming() && items().length > 0}>
           <Text size="xs" c="dimmed" className="shrink-0" data-testid="watch-streaming">
-            {`loading more… ${items().length} rows`}
+            {`loading more… ${formatNumberIN(items().length)} ${items().length === 1 ? "row" : "rows"}`}
           </Text>
         </Show>
         <button
@@ -1256,7 +1250,7 @@ export function WatchView(props: WatchViewProps) {
                   No breakout candidates right now.
                 </Text>
                 <Text size="xs" c="dimmed">
-                  {`${universe()} · ${timeframe()} · ${setup()}`}
+                  {`${universeLabel(universe())} · ${timeframe()} · ${activeSetup()?.label ?? setup()}`}
                 </Text>
               </Box>
             </Show>
@@ -1270,7 +1264,7 @@ export function WatchView(props: WatchViewProps) {
           </Text>
           <Show when={showSlowHint() && streaming()}>
             <Text size="xs" c="dimmed" data-testid="watch-loading-hint">
-              {`Computing the ${universeLabel(universe())} screen — this can take a few seconds for All NSE Equity.`}
+              {`Computing the ${universeLabel(universe())} screen — this can take a few seconds.`}
             </Text>
           </Show>
         </Box>

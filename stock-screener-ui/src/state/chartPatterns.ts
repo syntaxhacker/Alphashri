@@ -39,6 +39,7 @@ import {
 } from "../api/chartPatterns";
 import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
+import { normalizeHomeMarket } from "../config/homeMarket";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
 
 /** Poll cadence while a scan job is queued/running. */
@@ -184,6 +185,34 @@ let resultsStreamController: AbortController | null = null;
 let inFlightQuerySig: string | null = null;
 type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 
+/**
+ * In-flight single-flight joins (no TTL): an identical concurrent
+ * `loadResults`/`loadSummary`/`triggerScan` call shares the pending promise
+ * instead of issuing a second request, and `pollJob` for a job already being
+ * tracked joins instead of reopening its stream. Entries clear on settle, so
+ * a later sequential call always refetches. Distinct keys never join.
+ */
+const inFlightResults = new Map<string, Promise<void>>();
+const inFlightSummaries = new Map<string, Promise<void>>();
+const inFlightScans = new Map<string, Promise<void>>();
+let inFlightPoll: { jobId: string; promise: Promise<void> } | null = null;
+
+function joinInFlight(
+  map: Map<string, Promise<void>>,
+  key: string,
+  start: () => Promise<void>,
+): Promise<void> {
+  const existing = map.get(key);
+  if (existing) return existing;
+  const promise = start();
+  map.set(key, promise);
+  const clear = (): void => {
+    if (map.get(key) === promise) map.delete(key);
+  };
+  void promise.then(clear, clear);
+  return promise;
+}
+
 // Distance to trigger is backend-computed (`pct_to_trigger`); hits without
 // the field have no meaningful distance and sort last.
 function distanceOf(hit: PatternHitDTO): number | null {
@@ -327,7 +356,10 @@ export function setTimeframes(timeframes: TFSpec[]): void {
 }
 
 export function setTimeframe(timeframe: string): void {
-  patch({ timeframe, selectedTimeframes: [timeframe] });
+  // Minimum-one invariant: a blank primary would empty `selectedTimeframes`
+  // and strip `timeframe` from every results/summary/matrix query.
+  const resolved = timeframe?.trim() ? timeframe : DEFAULT_TIMEFRAME;
+  patch({ timeframe: resolved, selectedTimeframes: [resolved] });
 }
 
 export function setUniverse(universe: string): void {
@@ -344,8 +376,17 @@ export function setLookbackBars(bars: number | null): void {
   void triggerScan(true, { universe, timeframe });
 }
 
+/**
+ * Search text is trimmed on commit: padding typed around a query (and a
+ * spaces-only search box) must never reach the wire, the restrictive-filter
+ * check, or the URL — whitespace-only means no query at all.
+ */
+export function normalizeSearchQuery(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export function setFilters(filters: PatternFilters): void {
-  patch({ filters });
+  patch({ filters: { ...filters, q: normalizeSearchQuery(filters.q) } });
 }
 
 /**
@@ -374,7 +415,8 @@ export function setFilter<K extends keyof PatternFilters>(
   key: K,
   value: PatternFilters[K],
 ): void {
-  patchFilterAction({ filters: { ...state.filters, [key]: value }, error: null });
+  const nextValue = key === "q" ? normalizeSearchQuery(value) : value;
+  patchFilterAction({ filters: { ...state.filters, [key]: nextValue }, error: null });
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -394,7 +436,9 @@ export function resetFilters(): void {
  */
 export function applyFilters(filters: Partial<PatternFilters>): void {
   if (filterActionNotifying) return;
-  patchFilterAction({ filters: { ...DEFAULT_PATTERN_FILTERS, ...filters }, error: null });
+  const merged = { ...DEFAULT_PATTERN_FILTERS, ...filters };
+  merged.q = normalizeSearchQuery(merged.q);
+  patchFilterAction({ filters: merged, error: null });
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -444,7 +488,7 @@ function baseQuery(): PatternsQuery {
     min_rr: state.filters.min_rr,
     symbol: state.filters.symbol,
     symbols: state.filters.symbols,
-    q: state.filters.q,
+    q: normalizeSearchQuery(state.filters.q),
     min_base_days: state.filters.min_base_days,
     max_range_pct: state.filters.max_range_pct,
     max_52w_gap: state.filters.max_52w_gap,
@@ -589,8 +633,25 @@ function hasClientResultFilter(
   );
 }
 
-/** Load the current result page for the active universe/timeframe/filters. */
-export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+function resolveResultsQuery(overrides: Partial<PatternsQuery> = {}): PatternsQuery {
+  // Setup filtering runs client-side after the page is fetched on every
+  // timeframe, so it needs the larger page before narrowing it.
+  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
+  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
+  return { ...baseQuery(), limit, offset: 0, ...overrides };
+}
+
+/**
+ * Load the current result page for the active universe/timeframe/filters.
+ * Identical concurrent calls join the in-flight load (see `joinInFlight`).
+ */
+export function loadResults(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+  return joinInFlight(inFlightResults, JSON.stringify(resolveResultsQuery(overrides)), () =>
+    loadResultsImpl(overrides),
+  );
+}
+
+async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<void> {
   // Custom scope with no symbols has nothing to show — and must never fall back
   // to an unscoped query, which would return every universe's hits.
   if (state.universe === CUSTOM_UNIVERSE && state.filters.symbols.length === 0) {
@@ -606,19 +667,10 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
   const timeframe = state.timeframe;
-  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
-  // Setup filtering runs client-side after the page is fetched on every
-  // timeframe, so it needs the larger page before narrowing it.
-  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
-  const query = {
-    ...baseQuery(),
-    limit,
-    offset: 0,
-    ...overrides,
-  };
+  const query = resolveResultsQuery(overrides);
   // Stable signature of the resolved query (key order is deterministic: it is
-  // always `baseQuery()` plus the same override spread). A duplicate call for
-  // the same query must not start a second stream or touch state.
+  // always `baseQuery()` plus the same override spread). The wrapper's join
+  // handles same-key duplicates; this guards a same-sig re-entry.
   const sig = JSON.stringify(query);
   if (sig === inFlightQuerySig) return;
 
@@ -759,8 +811,17 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   }
 }
 
-/** Load the aggregate summary for the active universe/timeframe/filters. */
-export async function loadSummary(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+/**
+ * Load the aggregate summary for the active universe/timeframe/filters.
+ * Identical concurrent calls join the in-flight load (see `joinInFlight`);
+ * distinct queries run independently and supersede via the generation guard.
+ */
+export function loadSummary(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+  const query = { ...baseQuery(), ...overrides };
+  return joinInFlight(inFlightSummaries, JSON.stringify(query), () => loadSummaryImpl(query));
+}
+
+async function loadSummaryImpl(query: PatternsQuery): Promise<void> {
   if (state.universe === CUSTOM_UNIVERSE && state.filters.symbols.length === 0) {
     patch({ summary: null, dataThrough: null });
     return;
@@ -768,7 +829,7 @@ export async function loadSummary(overrides: Partial<PatternsQuery> = {}): Promi
   const generation = ++summaryGeneration;
   startLoading();
   try {
-    const summary = await fetchSummary({ ...baseQuery(), ...overrides });
+    const summary = await fetchSummary(query);
     if (generation !== summaryGeneration) return;
     patch({ summary, dataThrough: summary.data_through ?? state.dataThrough });
   } catch (error) {
@@ -841,7 +902,7 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
     filters.min_rr != null ||
     (filters.symbol != null && filters.symbol !== "") ||
     filters.symbols.length > 0 ||
-    (filters.q != null && filters.q !== "") ||
+    normalizeSearchQuery(filters.q) !== "" ||
     filters.min_base_days != null ||
     filters.max_range_pct != null ||
     filters.max_52w_gap != null ||
@@ -860,6 +921,19 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
 }
 
 /**
+ * True for USA-alias pattern universes (`us`/`usa`/`america`, any case) —
+ * mirrors `isUsaPatternUniverse` in `pages/patterns/page/usePatternsPage.ts`
+ * exactly (same `normalizeHomeMarket` predicate). The backend `POST /scan`
+ * contract is a pinned 422 for unknown universes, so the store must never
+ * auto-scan these aliases; lenient 200-empty results/summary loads still run.
+ * Keyed on the store universe only — a USA home market with an Indian
+ * universe still auto-scans, so the USA guard's recovery path stays intact.
+ */
+export function isUsaPatternUniverse(value: unknown): boolean {
+  return normalizeHomeMarket(value) === "usa";
+}
+
+/**
  * Auto-submit a scan for the active universe+timeframe when its last completed
  * scan is missing/stale — including when hits are present but were produced by
  * an older detector (those payloads lack pivots). Skips while a scan is already
@@ -870,6 +944,10 @@ function maybeAutoScan(): void {
   if (state.scanning) return;
   const { universe, timeframe } = state;
   if (!universe || !timeframe) return;
+  // USA-alias universes have no backend scan universe (pinned 422): never
+  // auto-submit — this is the single guard for both the `loadCatalog` and
+  // `reloadSelection` auto-scan paths, which both funnel through here.
+  if (isUsaPatternUniverse(universe)) return;
   const custom = universe === CUSTOM_UNIVERSE;
   // A custom scope with no symbols has nothing to scan.
   if (custom && state.filters.symbols.length === 0) return;
@@ -951,25 +1029,77 @@ function jobFromScan(
  * Replay: explicit `asOfDate`/`fromDate` overrides win; otherwise the
  * `from_date`/`to_date` result filters double as the replay window and are
  * forwarded as `from_date`/`as_of_date` only when set. */
-export async function triggerScan(
-  force = false,
-  overrides: {
-    universe?: string;
-    timeframe?: string;
-    autoKey?: string;
-    refresh?: boolean;
-    /** Replay cutoff (ISO local datetime); falls back to `filters.to_date`. */
-    asOfDate?: string | null;
-    /** Replay window start (ISO local datetime); falls back to `filters.from_date`. */
-    fromDate?: string | null;
-    /** Snake-case aliases for the replay overrides (accepted for convenience). */
-    as_of_date?: string | null;
-    from_date?: string | null;
-  } = {},
-): Promise<void> {
+type TriggerScanOverrides = {
+  universe?: string;
+  timeframe?: string;
+  autoKey?: string;
+  refresh?: boolean;
+  /** Replay cutoff (ISO local datetime); falls back to `filters.to_date`. */
+  asOfDate?: string | null;
+  /** Replay window start (ISO local datetime); falls back to `filters.from_date`. */
+  fromDate?: string | null;
+  /** Snake-case aliases for the replay overrides (accepted for convenience). */
+  as_of_date?: string | null;
+  from_date?: string | null;
+};
+
+interface ScanScope {
+  universe: string;
+  timeframe: string;
+  symbols: string[] | undefined;
+  lookback: number | null;
+  refresh: boolean;
+  asOfValue: string | null;
+  fromValue: string | null;
+}
+
+function resolveScanScope(overrides: TriggerScanOverrides): ScanScope {
   const universe = overrides.universe ?? state.universe;
   const timeframe = overrides.timeframe ?? state.timeframe;
   const symbols = universe === CUSTOM_UNIVERSE ? state.filters.symbols : undefined;
+  const asOf = overrides.asOfDate ?? overrides.as_of_date ?? state.filters.to_date ?? null;
+  const from = overrides.fromDate ?? overrides.from_date ?? state.filters.from_date ?? null;
+  return {
+    universe,
+    timeframe,
+    symbols,
+    lookback: state.lookbackBars,
+    refresh: overrides.refresh ?? false,
+    asOfValue: typeof asOf === "string" && asOf !== "" ? asOf : null,
+    fromValue: typeof from === "string" && from !== "" ? from : null,
+  };
+}
+
+/**
+ * Identical concurrent scans (same universe/timeframe/force/refresh/scope)
+ * join the in-flight POST instead of submitting a second job — this closes
+ * the `maybeAutoScan` race where two post-load checks both pass before the
+ * first enqueue lands.
+ */
+export function triggerScan(force = false, overrides: TriggerScanOverrides = {}): Promise<void> {
+  const scope = resolveScanScope(overrides);
+  const key = JSON.stringify({
+    universe: scope.universe,
+    timeframe: scope.timeframe,
+    force,
+    refresh: scope.refresh,
+    symbols: scope.symbols ? [...scope.symbols].sort() : undefined,
+    lookback_bars: scope.lookback,
+    as_of_date: scope.asOfValue,
+    from_date: scope.fromValue,
+    min_rel_volume: state.filters.min_rel_volume,
+    min_volume_m: state.filters.min_volume_m,
+    min_avg_volume_10d: state.filters.min_avg_volume_10d,
+  });
+  return joinInFlight(inFlightScans, key, () => triggerScanImpl(force, overrides, scope));
+}
+
+async function triggerScanImpl(
+  force: boolean,
+  overrides: TriggerScanOverrides,
+  scope: ScanScope,
+): Promise<void> {
+  const { universe, timeframe, symbols, lookback, refresh, asOfValue, fromValue } = scope;
   // An empty custom scope would be sent as `universe:"custom", symbols:[]`,
   // which the API rejects with a 422 "unknown universe". Fail fast with a
   // friendly message instead of a network round-trip.
@@ -977,12 +1107,6 @@ export async function triggerScan(
     patch({ error: "Custom scope is empty — add at least one symbol (or pick a universe)." });
     return;
   }
-  const lookback = state.lookbackBars;
-  const refresh = overrides.refresh ?? false;
-  const asOf = overrides.asOfDate ?? overrides.as_of_date ?? state.filters.to_date ?? null;
-  const from = overrides.fromDate ?? overrides.from_date ?? state.filters.from_date ?? null;
-  const asOfValue = typeof asOf === "string" && asOf !== "" ? asOf : null;
-  const fromValue = typeof from === "string" && from !== "" ? from : null;
   patch({ error: null });
   try {
     const response = await startScan({
@@ -1093,6 +1217,14 @@ function jobFromStatusFrame(frame: JobStatusFrame, jobId: string): JobDTO | null
     queue_position:
       frame.queue_position !== undefined ? frame.queue_position : base.queue_position,
     error: frame.error ?? null,
+    ...(frame.reused != null
+      ? {
+          reused: frame.reused,
+          reused_from: frame.reused_from ?? null,
+          reused_age_sec: frame.reused_age_sec ?? null,
+          reused_finished_at: frame.reused_finished_at ?? null,
+        }
+      : {}),
   };
 }
 
@@ -1103,7 +1235,10 @@ async function finishTerminalJob(job: JobDTO): Promise<void> {
   if (job.status === "failed" && job.error) {
     patch({ error: job.error });
   }
-  if (job.status === "completed") {
+  // A reused completion wrote no new hits (backend short-circuit), so the
+  // results/summary already on screen are current — reloading would only
+  // duplicate the fetches that preceded the scan. Fresh scans still reload.
+  if (job.status === "completed" && !job.reused) {
     if (job.universe === state.universe && job.timeframe === state.timeframe) {
       await Promise.all([loadResults({ offset: 0 }), loadSummary()]);
     }
@@ -1128,7 +1263,12 @@ async function runPollLoop(jobId: string, token: number): Promise<void> {
           // Reload the combo the job actually scanned. If the user moved to a
           // different universe/timeframe while it ran, its payload belongs to
           // the old view — reloading it here would clobber the new combo.
-          if (job.universe === state.universe && job.timeframe === state.timeframe) {
+          // A reused job changed no hits, so the visible load is already current.
+          if (
+            !job.reused &&
+            job.universe === state.universe &&
+            job.timeframe === state.timeframe
+          ) {
             await Promise.all([loadResults({ offset: 0 }), loadSummary()]);
           }
         }
@@ -1158,7 +1298,18 @@ async function runPollLoop(jobId: string, token: number): Promise<void> {
  * back to polling every `POLL_INTERVAL_MS`. On completion (or failure) tracking
  * stops and the results/summary are refreshed. The poll loop is unchanged.
  */
-export async function pollJob(jobId: string): Promise<void> {
+export function pollJob(jobId: string): Promise<void> {
+  if (inFlightPoll?.jobId === jobId) return inFlightPoll.promise;
+  const promise = pollJobImpl(jobId);
+  inFlightPoll = { jobId, promise };
+  const clear = (): void => {
+    if (inFlightPoll?.promise === promise) inFlightPoll = null;
+  };
+  void promise.then(clear, clear);
+  return promise;
+}
+
+async function pollJobImpl(jobId: string): Promise<void> {
   stopPolling();
   const token = pollToken;
   if (typeof streamJobStatus !== "function") {
@@ -1319,6 +1470,10 @@ export function resetChartPatternsState(): void {
   resultsGeneration = 0;
   summaryGeneration = 0;
   inFlightQuerySig = null;
+  inFlightResults.clear();
+  inFlightSummaries.clear();
+  inFlightScans.clear();
+  inFlightPoll = null;
   autoScanRequested.clear();
   catalogBootstrap = null;
   state = createInitialState();

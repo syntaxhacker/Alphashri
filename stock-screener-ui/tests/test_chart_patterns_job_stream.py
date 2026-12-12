@@ -147,6 +147,18 @@ def test_status_payload_shape():
     }
 
 
+def test_status_payload_carries_reuse_markers():
+    payload = job_stream.status_payload({
+        "job_id": "cpj_3", "status": "completed", "done": 10, "total": 10,
+        "reused": True, "reused_from": "cpj_0", "reused_age_sec": 42,
+        "reused_finished_at": "2026-12-12T10:00:00+00:00",
+    })
+    assert payload["reused"] is True
+    assert payload["reused_from"] == "cpj_0"
+    assert payload["reused_age_sec"] == 42
+    assert payload["reused_finished_at"] == "2026-12-12T10:00:00+00:00"
+
+
 # --------------------------------------------------------------------------- #
 # Registry / publisher (unit)
 # --------------------------------------------------------------------------- #

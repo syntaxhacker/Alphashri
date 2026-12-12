@@ -3,6 +3,7 @@ import { Text } from "@/ui";
 import { fetchIndexMembers } from "@/api/chartPatterns";
 import { MembersDrawer } from "@/components/common/MembersDrawer";
 import type { IndexMembersResponse } from "@/types/chartPatterns";
+import { formatNumberIN } from "@/utils/ui-helpers";
 
 export interface IndexMembersDrawerProps {
   open: boolean;
@@ -55,7 +56,9 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
       open={props.open}
       onClose={props.onClose}
       title="Index members"
-      subtitle={data() ? `${data()!.label} · ${count()} stocks` : (props.indexId ?? "—")}
+      subtitle={
+        data() ? `${data()!.label} · ${formatNumberIN(count())} stocks` : (props.indexId ?? "—")
+      }
       symbols={symbols()}
       loading={loading()}
       error={error()}
@@ -91,7 +94,9 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
         // the request is still in flight or has failed.
         data() ? (
           <Text size="xs" c="dimmed" truncate>
-            {symbols().length === count() ? `${count()} listed` : `${symbols().length} of ${count()}`}
+            {symbols().length === count()
+              ? `${formatNumberIN(count())} listed`
+              : `${formatNumberIN(symbols().length)} of ${formatNumberIN(count())}`}
           </Text>
         ) : null
       }
@@ -108,7 +113,7 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
           data-testid="index-members-scan"
           className="inline-flex h-6 items-center rounded-fin bg-fin-primary px-2 text-xs font-semibold text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {`Scan members (${symbols().length})`}
+          {`Scan members (${formatNumberIN(symbols().length)})`}
         </button>
       }
     />

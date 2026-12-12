@@ -1,7 +1,8 @@
 import { createMemo, Show } from "solid-js";
 import { Badge, Box, Button, Progress, Text, Tooltip } from "@/ui";
 import type { JobDTO, ScanProvenance } from "@/types/chartPatterns";
-import { formatAgeLong, parseUtcTimestampMs } from "@/utils/ui-helpers";
+import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
+import { formatIstDateStamp } from "./datetime";
 
 export interface ScanProgressProps {
   job: JobDTO | null;
@@ -94,13 +95,19 @@ export function scanCacheDetails(job: JobDTO, cache: ScanCacheState): string[] {
   } else {
     lines.push("Scan reused: no — freshly computed");
   }
+  const dataThroughLabel = (value: string | null | undefined) =>
+    value ? formatIstDateStamp(value) : "n/a";
   if (prov) {
-    lines.push(`Candle cache: ${prov.candles_cached} cached / ${prov.candles_fetched} fetched`);
-    lines.push(`Prefilter dropped: ${prov.prefilter_dropped ?? "n/a"}`);
+    lines.push(
+      `Candle cache: ${formatNumberIN(prov.candles_cached)} cached / ${formatNumberIN(prov.candles_fetched)} fetched`,
+    );
+    lines.push(
+      `Prefilter dropped: ${prov.prefilter_dropped != null ? formatNumberIN(prov.prefilter_dropped) : "n/a"}`,
+    );
     lines.push(`Detector v${prov.detector_version}`);
-    lines.push(`Data as of ${prov.data_through ?? job.data_through ?? "n/a"}`);
+    lines.push(`Data as of ${dataThroughLabel(prov.data_through ?? job.data_through)}`);
   } else {
-    lines.push(`Data as of ${job.data_through ?? "n/a"}`);
+    lines.push(`Data as of ${dataThroughLabel(job.data_through)}`);
   }
   return lines;
 }
@@ -116,7 +123,7 @@ export interface ScanCacheChipProps {
  * green `Fresh` (fully computed), amber `Cached · {age}` (scan reused), or
  * grey `Cache {pct}%` (partially candle-cached). A tooltip lists the layers.
  * Keeps the `patterns-scan-reused` testid on the reused chip so the reuse
- * contract (and its Force re-run action) keeps working.
+ * contract (and its Force refresh action) keeps working.
  */
 export function ScanCacheChip(props: ScanCacheChipProps) {
   const cache = createMemo(() => (props.job ? getScanCacheState(props.job) : null));
@@ -157,7 +164,7 @@ export function ScanCacheChip(props: ScanCacheChipProps) {
               onClick={props.onForceRefresh}
               data-testid="patterns-scan-reused-force"
             >
-              Force re-run
+              Force refresh
             </Button>
           ) : null}
         </Box>
@@ -189,7 +196,9 @@ export function ScanProgress(props: ScanProgressProps) {
   const pct = createMemo(() => (total() > 0 ? Math.min(100, Math.round((done() / total()) * 100)) : 0));
   const combo = createMemo(() => comboLabel(props.universe, props.timeframe));
   const position = createMemo(() => props.job?.queue_position ?? null);
-  const countText = createMemo(() => (total() > 0 ? `${done()} / ${total()} stocks` : "starting…"));
+  const countText = createMemo(() =>
+    total() > 0 ? `${formatNumberIN(done())} / ${formatNumberIN(total())} stocks` : "starting…",
+  );
   const eta = createMemo(() => etaLabel(props.job));
   // One spoken summary for every variant. The progressbar keeps its label but
   // never becomes the live region itself (that would announce every tick of a
@@ -197,10 +206,13 @@ export function ScanProgress(props: ScanProgressProps) {
   const liveText = createMemo(() => {
     if (queued() && !running()) {
       return `Queued${combo() ? ` — ${combo()}` : ""}${
-        position() != null ? ` (position ${position()})` : ""
+        position() != null ? ` (position ${formatNumberIN(position()!)})` : ""
       }`;
     }
-    const progress = total() > 0 ? `${done()} of ${total()} stocks, ${pct()}%` : "starting";
+    const progress =
+      total() > 0
+        ? `${formatNumberIN(done())} of ${formatNumberIN(total())} stocks, ${pct()}%`
+        : "starting";
     return `Scanning${combo() ? ` ${combo()}` : ""} · ${progress}${eta() ? ` · ${eta()}` : ""}`;
   });
 
@@ -215,7 +227,7 @@ export function ScanProgress(props: ScanProgressProps) {
         <LiveScanSummary text={liveText()} />
         <Text size="sm" fw={600}>
           Queued{combo() ? ` — ${combo()}` : ""}
-          {position() != null ? ` (position ${position()})` : ""}
+          {position() != null ? ` (position ${formatNumberIN(position()!)})` : ""}
         </Text>
         <Text size="xs" c="dimmed">
           Waiting for a free scan slot…
@@ -238,7 +250,9 @@ export function ScanProgress(props: ScanProgressProps) {
           <Progress value={pct()} size="sm" color="primary" aria-label="pattern scan progress" />
         </Box>
         <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }} data-testid="patterns-scan-progress-count">
-          {total() > 0 ? `${done()}/${total()} stocks · ${pct()}%` : "starting…"}
+          {total() > 0
+            ? `${formatNumberIN(done())}/${formatNumberIN(total())} stocks · ${pct()}%`
+            : "starting…"}
           {eta() ? ` · ${eta()}` : ""}
         </Text>
       </Box>
@@ -278,7 +292,9 @@ export function ScanProgress(props: ScanProgressProps) {
       </Box>
       <Box className="flex w-full justify-between gap-4">
         <Text size="sm" fw={600} data-testid="patterns-scan-progress-count">
-          {total() > 0 ? `${done()} / ${total()} stocks` : "Starting…"}
+          {total() > 0
+            ? `${formatNumberIN(done())} / ${formatNumberIN(total())} stocks`
+            : "Starting…"}
         </Text>
         <Text size="xs" c="dimmed">
           {total() > 0 ? `${pct()}%` : ""}

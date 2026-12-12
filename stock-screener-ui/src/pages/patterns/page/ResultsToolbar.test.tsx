@@ -19,6 +19,7 @@ vi.mock("@/components/patterns/TimeframeSelect", () => ({
       type="button"
       data-testid="timeframe-select"
       data-allow-all={String(!!props.allowAll)}
+      data-fallback-timeframe={props.fallbackTimeframe ?? ""}
       data-value={((props.value ?? []) as string[]).join(",")}
       onClick={() =>
         props.onChange?.(((props.value ?? []) as string[]).includes("all") ? ["5m"] : ["all"])
@@ -159,6 +160,32 @@ describe("ResultsToolbar narrow layout", () => {
     }
   });
 
+  test("320px: the scan row wraps instead of clipping Replay, and the results search keeps a typeable floor", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <ResultsToolbar {...props()} />);
+
+      // TF (120) + Bars (108) + Replay (104) minimums exceed a 320px line:
+      // the row must wrap (Replay drops to its own line) rather than clip
+      // under the page's overflow-hidden shell.
+      const scanRow = screen.getByTestId("patterns-results-toolbar");
+      expect(scanRow.className).toContain("flex-wrap");
+      expect(scanRow.className).not.toContain("flex-nowrap");
+
+      // The results search cell must not collapse beside the view toggle +
+      // Filters: a 96px floor forces Filters onto the next line at 320px.
+      const resultsRow = screen.getByTestId("patterns-results-view-toolbar");
+      expect(resultsRow.className).toContain("flex-wrap");
+      expect((resultsRow.firstElementChild as HTMLElement).className).toContain("min-w-24");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("overflow menu target carries the accessible name for its fallback trigger button", () => {
     render(() => <ResultsToolbar {...props()} />);
     // In the real UI, MenuTarget wraps the icon in a fallback <button> when it
@@ -177,16 +204,93 @@ describe("ResultsToolbar narrow layout", () => {
   });
 });
 
-describe("ResultsToolbar matrix All timeframes scoping", () => {
+describe("ResultsToolbar count formatting", () => {
+  afterEach(() => cleanup());
+
+  test("groups the loading-more counts and the Filters button count (en-IN)", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => true}
+        rawResultCount={() => 1234}
+        total={() => 12345}
+        activeFilterCount={() => 1234}
+      />
+    ));
+    expect(screen.getByTestId("patterns-streaming")).toHaveTextContent(
+      "loading more… 1,234 of 12,345",
+    );
+    expect(screen.getByTestId("patterns-open-filters")).toHaveTextContent("Filters (1,234)");
+  });
+
+  test("formats the replay as-of stamp via the canonical IST stamp helper", () => {
+    render(() => <ResultsToolbar {...props()} replayAsOf={() => "2026-09-30T14:30"} />);
+    expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 30 Sep, 14:30");
+  });
+});
+
+describe("ResultsToolbar All timeframes from any view", () => {
   afterEach(() => cleanup());
 
   test("in matrix view the selector offers All and selecting it sets only the matrix flag", () => {
     const setMatrixAllTimeframes = vi.fn();
     const setSelected = vi.fn();
+    const changeView = vi.fn();
     render(() => (
       <ResultsToolbar
         {...props()}
         view={() => "matrix"}
+        changeView={changeView}
+        matrixAllTimeframes={() => false}
+        setMatrixAllTimeframes={setMatrixAllTimeframes}
+        setSelectedTimeframes={setSelected}
+      />
+    ));
+    const select = screen.getByTestId("timeframe-select");
+    expect(select).toHaveAttribute("data-allow-all", "true");
+    // Toggling All back off restores the primary timeframe, not the default.
+    expect(select).toHaveAttribute("data-fallback-timeframe", "1D");
+    expect(select).toHaveAttribute("data-value", "1D");
+    fireEvent.click(select);
+    expect(setMatrixAllTimeframes).toHaveBeenCalledWith(true);
+    expect(changeView).not.toHaveBeenCalled();
+    expect(setSelected).not.toHaveBeenCalled();
+  });
+
+  test("in List view All is offered and selecting it switches to Matrix with All active", () => {
+    const setMatrixAllTimeframes = vi.fn();
+    const setSelected = vi.fn();
+    const changeView = vi.fn();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "list"}
+        changeView={changeView}
+        // Matrix remembers All from an earlier visit / tf=all URL.
+        matrixAllTimeframes={() => true}
+        setMatrixAllTimeframes={setMatrixAllTimeframes}
+        setSelectedTimeframes={setSelected}
+      />
+    ));
+    const select = screen.getByTestId("timeframe-select");
+    expect(select).toHaveAttribute("data-allow-all", "true");
+    // List keeps the single primary selection even while matrix remembers All.
+    expect(select).toHaveAttribute("data-value", "1D");
+    fireEvent.click(select);
+    expect(setMatrixAllTimeframes).toHaveBeenCalledWith(true);
+    expect(changeView).toHaveBeenCalledWith("matrix");
+    expect(setSelected).not.toHaveBeenCalled();
+  });
+
+  test("in Grid view All is offered and selecting it switches to Matrix with All active", () => {
+    const setMatrixAllTimeframes = vi.fn();
+    const setSelected = vi.fn();
+    const changeView = vi.fn();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "grid"}
+        changeView={changeView}
         matrixAllTimeframes={() => false}
         setMatrixAllTimeframes={setMatrixAllTimeframes}
         setSelectedTimeframes={setSelected}
@@ -197,31 +301,19 @@ describe("ResultsToolbar matrix All timeframes scoping", () => {
     expect(select).toHaveAttribute("data-value", "1D");
     fireEvent.click(select);
     expect(setMatrixAllTimeframes).toHaveBeenCalledWith(true);
+    expect(changeView).toHaveBeenCalledWith("matrix");
     expect(setSelected).not.toHaveBeenCalled();
-  });
-
-  test("outside matrix view All is not offered and the concrete selection is passed through", () => {
-    render(() => (
-      <ResultsToolbar
-        {...props()}
-        view={() => "list"}
-        matrixAllTimeframes={() => true}
-        setMatrixAllTimeframes={vi.fn()}
-      />
-    ));
-    const select = screen.getByTestId("timeframe-select");
-    expect(select).toHaveAttribute("data-allow-all", "false");
-    // List/Grid keep the single primary selection even while matrix remembers All.
-    expect(select).toHaveAttribute("data-value", "1D");
   });
 
   test("leaving All in matrix view clears the flag and applies the concrete selection", () => {
     const setMatrixAllTimeframes = vi.fn();
     const setSelected = vi.fn();
+    const changeView = vi.fn();
     render(() => (
       <ResultsToolbar
         {...props()}
         view={() => "matrix"}
+        changeView={changeView}
         matrixAllTimeframes={() => true}
         setMatrixAllTimeframes={setMatrixAllTimeframes}
         setSelectedTimeframes={setSelected}
@@ -231,6 +323,7 @@ describe("ResultsToolbar matrix All timeframes scoping", () => {
     expect(select).toHaveAttribute("data-value", "all");
     fireEvent.click(select);
     expect(setMatrixAllTimeframes).toHaveBeenCalledWith(false);
+    expect(changeView).not.toHaveBeenCalled();
     expect(setSelected).toHaveBeenCalledWith(["5m"]);
   });
 });

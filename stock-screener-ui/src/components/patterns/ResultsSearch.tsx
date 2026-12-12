@@ -1,6 +1,6 @@
-import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { TextInput } from "@/ui";
-import { IconSearch } from "@/ui/icons";
+import { IconSearch, IconX } from "@/ui/icons";
 import type { PatternFilters } from "@/types/chartPatterns";
 import { usePatternsNarrow } from "./narrowLayout";
 
@@ -51,6 +51,7 @@ export function ResultsSearch(props: ResultsSearchProps) {
     if (ext === lastSeenExternal) {
       if (!isFocused && pendingExternal === ext && untrack(value) === untrack(debounced)) {
         pendingExternal = null;
+        lastCommitted = ext;
         setValue(ext);
       }
       return;
@@ -65,18 +66,27 @@ export function ResultsSearch(props: ResultsSearchProps) {
       return;
     }
     pendingExternal = null;
+    lastCommitted = ext;
     setValue(ext);
   });
 
   let committedOnce = false;
   createEffect(() => {
-    const dv = debounced();
+    // Trim on commit (state trims again as the guard for other callers):
+    // a spaces-only box commits "" (no query), never a whitespace query.
+    const dv = debounced().trim();
     if (!committedOnce) {
       committedOnce = true;
       return;
     }
     // No-op guard: never re-commit an unchanged query (avoids redundant reloads).
     if (dv === external()) return;
+    // This effect also re-runs when the external query changes. A debounced
+    // value that is unchanged since our last commit — or already stale
+    // against the box text — must not re-commit: that bounce is what made
+    // Clear-all/reset silently restore the old query instead of clearing it.
+    if (dv === lastCommitted) return;
+    if (dv !== untrack(value).trim()) return;
     lastCommitted = dv;
     pendingExternal = null;
     props.setFilter("q", dv);
@@ -85,11 +95,25 @@ export function ResultsSearch(props: ResultsSearchProps) {
   return (
     <TextInput
       data-testid="patterns-results-search"
-      aria-label="Search results…"
+      aria-label="Search results… (press / to focus)"
       placeholder="Search results…"
       size="xs"
       w={narrow() ? undefined : 190}
       leftSection={<IconSearch size={14} />}
+      rightSection={
+        <Show when={value().length > 0}>
+          <button
+            type="button"
+            aria-label="Clear search"
+            data-testid="patterns-results-search-clear"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setValue("")}
+          >
+            <IconX size={12} />
+          </button>
+        </Show>
+      }
       value={value()}
       onChange={setValue}
       onFocus={() => setFocused(true)}

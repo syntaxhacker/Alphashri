@@ -309,7 +309,7 @@ describe("WatchView", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
 
     await waitFor(() => expect(screen.getByTestId("watch-empty")).toBeInTheDocument());
-    expect(screen.getByTestId("watch-empty")).toHaveTextContent("nifty500");
+    expect(screen.getByTestId("watch-empty")).toHaveTextContent("NIFTY 500");
   });
 
   test("default-sorts by % to trigger (most advanced first)", async () => {
@@ -771,7 +771,7 @@ describe("WatchView last-touch badge", () => {
 
     const badge = screen.getByTestId("watch-last-touch-PDSL");
     expect(badge).toHaveTextContent("touched 5 Nov");
-    expect(screen.getByTitle("52W high touched 2026-11-05")).toBeInTheDocument();
+    expect(screen.getByTitle("52W high touched 05 Nov 2026")).toBeInTheDocument();
     expect(screen.queryByTestId("watch-touched-PDSL")).not.toBeInTheDocument();
   });
 
@@ -1450,8 +1450,8 @@ describe("WatchView near_52w trigger date", () => {
 
     const row = within(screen.getByTestId("watch-row-APLLTD"));
     expect(row.getByText("₹963.35")).toBeInTheDocument();
-    expect(screen.getByTestId("watch-trigger-date-APLLTD")).toHaveTextContent("2026-11-04");
-    expect(screen.getByTitle("52W high ₹963.35 · 2026-11-04")).toHaveTextContent("₹963.35");
+    expect(screen.getByTestId("watch-trigger-date-APLLTD")).toHaveTextContent("04 Nov 2026");
+    expect(screen.getByTitle("52W high ₹963.35 · 04 Nov 2026")).toHaveTextContent("₹963.35");
   });
 
   test("renders nothing extra when trigger_date is null or missing", async () => {

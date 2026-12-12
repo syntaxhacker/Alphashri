@@ -16,11 +16,15 @@ export interface PatternChartToolbarProps {
   asOf?: string | null;
   fromDate?: string | null;
   onAsOfChange?: (asOf: string | null, fromDate: string | null) => void;
+  /** Allow the row to wrap onto a second line (default true). Docked hosts pass false. */
+  wrap?: boolean;
 }
 
 /**
  * Control row shared by the fullscreen modal and the `/chart/:symbol` page:
  * title, timeframe selector, as-of replay inputs and a loading spinner.
+ * Hosts that must not offer replay editing (the docked rail) simply omit
+ * `onAsOfChange` and pass `wrap={false}` for a single title+timeframe row.
  *
  * Extracted verbatim from `PatternFullscreenView` so both surfaces stay
  * byte-identical; the `patterns-fullscreen-*` test ids are part of the frozen
@@ -101,7 +105,7 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
   return (
     <ToolbarRow
       gap={8}
-      wrap
+      wrap={props.wrap ?? true}
       data-testid="patterns-chart-toolbar"
       className="min-w-0"
     >
@@ -159,7 +163,7 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
               data-testid="patterns-fullscreen-asof-hint"
               className="text-ui-micro"
             >
-              From must be on or before As of
+              From must be on or before the As of date
             </Text>
           </Show>
         </ToolbarRow>

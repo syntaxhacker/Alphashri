@@ -815,3 +815,115 @@ def test_non_empty_result_is_not_negative_cached(
     out = candles_mod.fetch_for_timeframe("AAA", "15m")
     assert out is not None
     assert candles_mod._EMPTY_CACHE == {}
+
+
+def _hourly_df(n: int = 300) -> pd.DataFrame:
+    idx = pd.date_range("2026-09-01 04:00", periods=n, freq="h", tz="UTC")
+    base = [100.0 + (i % 50) for i in range(n)]
+    return pd.DataFrame(
+        {
+            "open": base,
+            "high": [b + 1.0 for b in base],
+            "low": [b - 1.0 for b in base],
+            "close": base,
+            "volume": [1000.0] * n,
+        },
+        index=idx,
+    )
+
+
+def test_derived_targets_share_one_source_fetch(cache_dir, monkeypatch):
+    """2h/3h/4h all resample the same 1h source: one upstream fetch total,
+    and a later native 1h read is served from the source cache it wrote."""
+    calls: list = []
+
+    def _feed(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        return _hourly_df()
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    for tf in ("2h", "3h", "4h", "1h"):
+        out = candles_mod.fetch_for_timeframe("AAA", tf)
+        assert out is not None and not out.empty, tf
+    assert calls == [("AAA", "1h")]
+
+
+def test_concurrent_derived_targets_share_one_source_fetch(
+    clean_singleflight, cache_dir, monkeypatch
+):
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list = []
+
+    def _feed(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        entered.set()
+        assert release.wait(5)
+        return _hourly_df()
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    results: dict = {}
+
+    def run(tf):
+        try:
+            results[tf] = candles_mod.fetch_for_timeframe("AAA", tf)
+        except Exception as exc:  # noqa: BLE001
+            results[tf] = exc
+
+    threads = [threading.Thread(target=run, args=(tf,)) for tf in ("2h", "3h", "4h")]
+    for t in threads:
+        t.start()
+    assert entered.wait(5)
+    time.sleep(0.2)  # let the other derived leaders join the source flight
+    release.set()
+    for t in threads:
+        t.join(5)
+    assert calls == [("AAA", "1h")]
+    assert all(isinstance(v, pd.DataFrame) and not v.empty for v in results.values())
+
+
+def test_lookback_variant_served_from_default_cache(cache_dir, monkeypatch):
+    """A lb150 read after a default read reuses the default entry (trimmed
+    to the lookback window) instead of fetching the same bars again."""
+    idx = pd.date_range(end=pd.Timestamp.now(tz="UTC"), periods=2000, freq="15min")
+    base = [100.0] * len(idx)
+    frame = pd.DataFrame(
+        {"open": base, "high": base, "low": base, "close": base,
+         "volume": [1000.0] * len(idx)},
+        index=idx,
+    )
+    calls: list = []
+
+    def _feed(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        return frame
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    default = candles_mod.fetch_for_timeframe("AAA", "15m")
+    assert default is not None and len(default) == len(frame)
+    out = candles_mod.fetch_for_timeframe("AAA", "15m", lookback_bars=150)
+    assert out is not None and not out.empty
+    assert len(out) < len(default)  # trimmed to the 9-day lookback window
+    assert calls == [("AAA", "15m")]
+
+
+def test_lookback_window_beyond_default_still_fetches(cache_dir, monkeypatch):
+    """lb500 on 1D needs ~1050 calendar days — beyond the 730-day default
+    window — so the default entry cannot cover it and the feed is used."""
+    idx = pd.date_range(end=pd.Timestamp.now(tz="UTC").normalize(), periods=800, freq="D")
+    base = [100.0] * len(idx)
+    frame = pd.DataFrame(
+        {"open": base, "high": base, "low": base, "close": base,
+         "volume": [1000.0] * len(idx)},
+        index=idx,
+    )
+    calls: list = []
+
+    def _feed(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        return frame
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    assert candles_mod.fetch_for_timeframe("AAA", "1D") is not None
+    assert candles_mod.fetch_for_timeframe("AAA", "1D", lookback_bars=500) is not None
+    assert calls == [("AAA", "1D"), ("AAA", "1D")]

@@ -15,10 +15,10 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph, directionTone } from "./symbolMatrix";
+import { directionGlyph, directionTone, formatTfLabel } from "./symbolMatrix";
 import { qualityBadgeTone, qualityInfo, qualityLabel, titleCase } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
-import { formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel } from "./patternFormat";
+import { formatOneDecimal, formatRangePos, formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
 import { PatternTags, hasTag, rowTags } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
 
@@ -79,7 +79,7 @@ const PATTERN_LIST_TIER_SIZES: Record<
 };
 
 function gapPct(value: number): string {
-  return `${Number.isInteger(value) ? String(value) : value.toFixed(1)}%`;
+  return `${formatOneDecimal(value)}%`;
 }
 
 function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
@@ -105,7 +105,7 @@ function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
   );
 }
 
-/** Compact direction glyph: ▲ bullish / ▼ bearish / ◆ otherwise (value kept in title/aria). */
+/** Compact direction glyph: ▲ bullish / ▼ bearish / ◆ otherwise (value kept in title + sr-only text). */
 function DirectionGlyph(props: { direction: string | null | undefined }) {
   const raw = () => String(props.direction ?? "—").toLowerCase();
   return (
@@ -115,10 +115,13 @@ function DirectionGlyph(props: { direction: string | null | undefined }) {
       // tint is 4.48:1, badge text clears it (contrast.test.ts).
       style={{ color: componentTokenVar(`ui-badge-${badgeTone(directionTone(props.direction))}-text`) }}
       title={raw()}
-      aria-label={raw()}
       truncate
+      className="block w-full min-w-0 text-center"
     >
-      {directionGlyph(props.direction)}
+      {/* aria-label is prohibited on a generic element (axe
+          aria-prohibited-attr); sr-only text carries the value instead. */}
+      <span aria-hidden="true">{directionGlyph(props.direction)}</span>
+      <span class="sr-only">{raw()}</span>
     </Text>
   );
 }
@@ -134,14 +137,16 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
       when={info()}
       fallback={
         // Missing/unknown quality is not a tier — never fabricate a "U".
+        // sr-only text, not aria-label: prohibited on a generic element.
         <Text
           c="dimmed"
           title="Quality not reported"
-          aria-label="Unknown"
           data-testid={`patterns-quality-${key() || "unknown"}`}
           truncate
+          className="block w-full min-w-0 text-center"
         >
-          —
+          <span aria-hidden="true">—</span>
+          <span class="sr-only">Quality not reported</span>
         </Text>
       }
     >
@@ -149,11 +154,12 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
         fw={700}
         c={tone()}
         title={`${info()!.label}: ${info()!.description}`}
-        aria-label={label()}
         data-testid={`patterns-quality-${key()}`}
         truncate
+        className="block w-full min-w-0 text-center"
       >
-        {letter()}
+        <span aria-hidden="true">{letter()}</span>
+        <span class="sr-only">{label()}</span>
       </Text>
     </Show>
   );
@@ -264,7 +270,20 @@ export function PatternListView(props: PatternListViewProps) {
       size: sizes.pattern,
       meta: { align: "left" },
       cell: (ctx) => (
-        <TextCell value={ctx.row.original.pattern_name} title={ctx.row.original.pattern_name ?? undefined} />
+        <Box className="flex min-w-0 items-center gap-1">
+          <TextCell value={ctx.row.original.pattern_name} title={ctx.row.original.pattern_name ?? undefined} />
+          <Text
+            size="xs"
+            c="dimmed"
+            span
+            truncate
+            data-testid={`patterns-list-tf-${ctx.row.original.symbol}`}
+            title={ctx.row.original.timeframe}
+            className="shrink-0"
+          >
+            {formatTfLabel(ctx.row.original.timeframe)}
+          </Text>
+        </Box>
       ),
     },
     {
@@ -297,7 +316,7 @@ export function PatternListView(props: PatternListViewProps) {
       size: sizes.breakout,
       meta: { align: "right" },
       cell: (ctx) => (
-        <NumCell value={ctx.row.original.breakout_score} signed format={(v) => v.toFixed(1)} />
+        <NumCell value={ctx.row.original.breakout_score} signed format={formatScore} />
       ),
     },
     {
@@ -318,7 +337,11 @@ export function PatternListView(props: PatternListViewProps) {
     },
     {
       id: "quality",
-      header: "Q",
+      header: () => (
+        <abbr title="Shape quality" className="cursor-help no-underline">
+          Q
+        </abbr>
+      ),
       accessorKey: "quality",
       size: 44,
       meta: { align: "center" },
@@ -352,7 +375,7 @@ export function PatternListView(props: PatternListViewProps) {
             // accessorKey stays numeric for header sorting; only the rendered
             // cell is gated because non-base rows have no meaningful range_pos.
             value={isBaseHit(hit) ? hit.range_pos : null}
-            format={(v) => `${Math.round(v)}%`}
+            format={formatRangePos}
             testId={`patterns-list-pos-${hit.symbol}`}
           />
         );
@@ -369,13 +392,18 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "bars_ago",
-      size: 120,
+      // 156 = dense padding (12) + worst realistic label at 12px mono
+      // ("09:35 · 123 bars ago" ≈ 144px). At 120 the final glyph of "ago"
+      // hard-clipped against Price with no ellipsis. `truncate` keeps any
+      // longer label a clean ellipsis, with the full text in the title.
+      size: 156,
       meta: { align: "right" },
       cell: (ctx) => (
         <Text
           size="xs"
           span
-          className="block w-full font-mono tabular-nums text-right whitespace-nowrap"
+          title={patternAgeTooltip(ctx.row.original)}
+          className="block w-full min-w-0 truncate font-mono tabular-nums text-right"
         >
           {patternAgeLabel(ctx.row.original)}
         </Text>
@@ -385,7 +413,9 @@ export function PatternListView(props: PatternListViewProps) {
       id: "price",
       header: "Price",
       accessorFn: hitLastPrice,
-      size: 100,
+      // 112 covers a grouped seven-digit price ("₹10,00,000.00" ≈ 94px +
+      // dense padding) that hard-clipped at 100.
+      size: 112,
       meta: { align: "right" },
       cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatChartPrice} fw={600} />,
     },

@@ -1388,9 +1388,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     supersedeLoad(null);
   });
 
-  const prefetchForHost = (symbol: string, market?: ChartMarket) =>
+  const prefetchForHost = (symbol: string, market?: ChartMarket, timeframeOverride?: string) =>
     prefetchSymbolChart(symbol, {
-      timeframe: readTimeframe(),
+      // A host section scoped to one timeframe (Matrix-All) warms that frame,
+      // not the page primary: the click that follows joins this exact fetch.
+      timeframe: timeframeOverride ?? readTimeframe(),
       lookbackBars: readLookbackBars(),
       detectPatterns: readDetectByDefault(),
       ...(market ? { market } : {}),

@@ -151,6 +151,9 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
 
   // Render functions, not stored JSX: Modal reads its `title` prop more than
   // once, and re-inserting the same pre-built node left the header empty.
+  // Docked, the compact rail keeps only title + timeframe on one row: the
+  // From/As-of editors belong to the modal/chart page, while an applied
+  // as-of frame still paints (and banners) via the body below.
   const renderToolbar = () => (
     <PatternChartToolbar
       title={title()}
@@ -161,7 +164,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       loading={props.loading ?? false}
       asOf={props.asOf ?? null}
       fromDate={props.fromDate ?? null}
-      onAsOfChange={props.onAsOfChange}
+      onAsOfChange={props.docked ? undefined : props.onAsOfChange}
+      wrap={props.docked ? false : undefined}
     />
   );
 
@@ -268,8 +272,14 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
     return tradingViewChartUrl(raw, props.market);
   };
 
-  const openChartPageHref = () =>
-    !props.docked && props.symbol ? chartHrefForSymbol(props.symbol, props.market) : null;
+  const openChartPageHref = () => {
+    if (props.docked || !props.symbol) return null;
+    const base = chartHrefForSymbol(props.symbol, props.market);
+    // The chart route reads `?tf=`; dropping it would silently land the user
+    // on the default timeframe after they switched frames in the dock/modal.
+    if (!props.timeframe) return base;
+    return `${base}${base.includes("?") ? "&" : "?"}tf=${encodeURIComponent(props.timeframe)}`;
+  };
 
   const renderOpenChartPageLink = () => (
     <Show when={openChartPageHref()}>
