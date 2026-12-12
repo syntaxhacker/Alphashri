@@ -2084,6 +2084,10 @@ describe("MarketScreenerPanel — persisted table sort (table.market.grid)", () 
     fireEvent.click(header("rsi")!);
     fireEvent.click(header("rsi")!);
     expect(header("rsi")).toHaveAttribute("aria-sort", "ascending");
+    // Ascending RSI has no MarketSortKey enum; the footer still names the
+    // grid's actual sort instead of the last mappable one.
+    expect(screen.getByTestId("market-status-bar")).toHaveTextContent("Sorted by RSI ↑");
+    expect(screen.getByTestId("market-status-bar")).not.toHaveTextContent("Sorted by Market Cap");
 
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
@@ -2120,6 +2124,109 @@ describe("MarketScreenerPanel — persisted table sort (table.market.grid)", () 
       desc: true,
     });
   }, 10000);
+
+  // Windowing QA: sorted Day asc via headers, pressed Reset, and the grid
+  // showed DAY % ascending PLUS stale descending 52W/MCAP marks while the
+  // footer claimed Market Cap. Rows, the one marked header and the footer
+  // must all derive from the same sorting state.
+  const QA_ROWS: MarketRow[] = [
+    row("AAA", { change: -15, marketCapCr: 500, pos52w: 10 }),
+    row("BBB", { change: -2, marketCapCr: 9000, pos52w: 90 }),
+    row("CCC", { change: 5, marketCapCr: 100, pos52w: 50 }),
+  ];
+  const markedHeaders = () =>
+    screen
+      .getByTestId("market-grid")
+      .querySelectorAll('th[aria-sort="ascending"], th[aria-sort="descending"]');
+  const footerSort = () => screen.getByTestId("market-status-bar").textContent ?? "";
+
+  test("Day asc via header clicks then Reset: rows, single marked header and footer return to mcap desc", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: QA_ROWS, total: QA_ROWS.length }));
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(rowOrder()[0]).toBe("market-row-BBB"));
+
+    // 52W first (as in the QA session), then Day % desc → asc. Neither click
+    // may leave the other column — or the synthesized mcap default — marked.
+    fireEvent.click(header("pos_52w")!);
+    fireEvent.click(header("day_change")!);
+    fireEvent.click(header("day_change")!);
+    expect(rowOrder()).toEqual(["market-row-AAA", "market-row-BBB", "market-row-CCC"]);
+    expect(header("day_change")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("pos_52w")).toHaveAttribute("aria-sort", "none");
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    expect(footerSort()).toContain("Sorted by Day % ↑");
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+
+    // Reset's contract is defaultMarketFilters(): sort back to mcap desc —
+    // in the rows, the one marked header and the footer alike.
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(["market-row-BBB", "market-row-AAA", "market-row-CCC"]),
+    );
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "descending");
+    expect(header("day_change")).toHaveAttribute("aria-sort", "none");
+    expect(header("pos_52w")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    expect(footerSort()).toContain("Sorted by Market Cap ↓");
+    expect(footerSort()).not.toContain("Sorted by Day");
+  });
+
+  test("restore from a saved multi-entry grid sort marks only the primary and the footer agrees", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: QA_ROWS, total: QA_ROWS.length }));
+    withSavedTableSorting([
+      { id: "day_change", desc: false },
+      { id: "market_cap_cr", desc: true },
+      { id: "pos_52w", desc: true },
+    ]);
+    r(() => <MarketScreenerPanel />);
+
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(["market-row-AAA", "market-row-BBB", "market-row-CCC"]),
+    );
+    expect(header("day_change")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "none");
+    expect(header("pos_52w")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    await waitFor(() => expect(footerSort()).toContain("Sorted by Day % ↑"));
+  });
+
+  test("restore from a saved mcap grid sort wins over a stale saved filters sort in the footer", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: QA_ROWS, total: QA_ROWS.length }));
+    const base = defaultMarketConfig();
+    mockGetUserConfig.mockImplementation(async (scope: string) => {
+      if (scope === "table.market.grid") {
+        return {
+          scope,
+          version: 1,
+          saved: true,
+          updated_at: "2026-11-15T09:41:22.192Z",
+          config: { sorting: [{ id: "market_cap_cr", desc: true }], order: [], hidden: [] },
+        } as never;
+      }
+      return {
+        scope: "market.filters",
+        version: 1,
+        saved: true,
+        updated_at: "2026-11-15T09:41:22.192Z",
+        config: serializeMarketConfig({
+          ...base,
+          railCollapsed: false,
+          filters: { ...base.filters, sort: "day_desc" as const },
+        }),
+      } as never;
+    });
+    r(() => <MarketScreenerPanel />);
+
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(["market-row-BBB", "market-row-AAA", "market-row-CCC"]),
+    );
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "descending");
+    expect(header("day_change")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    await waitFor(() => expect(footerSort()).toContain("Sorted by Market Cap ↓"));
+    expect(footerSort()).not.toContain("Sorted by Day");
+  });
 });
 
 describe("MarketScreenerPanel — persisted column prefs (table.market.grid)", () => {
