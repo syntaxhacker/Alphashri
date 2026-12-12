@@ -213,7 +213,7 @@ export function UniverseBar(props: UniverseBarProps) {
                     <span
                       className={cn(
                         "text-ui-micro font-medium tabular-nums",
-                        active() ? "text-fin-primary opacity-90" : "text-fin-text-muted",
+                        active() ? "text-fin-primary" : "text-fin-text-muted",
                       )}
                     >
                       {formatNumberIN(u.count)}

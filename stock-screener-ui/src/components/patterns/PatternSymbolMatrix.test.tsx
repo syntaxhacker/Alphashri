@@ -354,6 +354,47 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(hit1d);
   });
 
+  test("pattern chips use badge text-on-wash tokens instead of anchor ink on its own tint", () => {
+    // Axe flagged the raw POSITIVE ink on a 14% positive tint (CIPLA Ascending
+    // Channel) below AA at 12px; the badge ink/wash pairing is the AA-cleared
+    // precedent (contrast.test.ts) for every direction.
+    const { rowA } = fixtureRows();
+    const neutralHit = makeHit({
+      id: 61,
+      symbol: "CCC",
+      direction: "neutral",
+      pattern_name: "Ascending Channel",
+      timeframe: "1D",
+    });
+    const neutralRow = makeRow({
+      symbol: "CCC",
+      hits: [neutralHit],
+      best: neutralHit,
+      hit_count: 1,
+      timeframes: {
+        "1D": makeCell({ direction: "neutral", patterns: ["Ascending Channel"], best_id: 61 }),
+      },
+    });
+    render(() => <PatternSymbolMatrix rows={[rowA, neutralRow]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
+
+    const chipStyle = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("style") ?? "";
+    expect(chipStyle("Open Double Bottom 5m chart")).toContain("var(--ui-badge-positive-wash)");
+    expect(chipStyle("Open Double Bottom 5m chart")).toContain("var(--ui-badge-positive-text)");
+    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-negative-wash)");
+    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-negative-text)");
+    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-wash)");
+    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-text)");
+
+    // Timeframe glyphs sit directly on the row surface (no tint), so they keep
+    // the anchor direction ink that already clears AA there.
+    const glyphStyle = (rowTestId: string, glyph: string) =>
+      within(screen.getByTestId(rowTestId)).getByText(glyph).getAttribute("style") ?? "";
+    expect(glyphStyle("patterns-matrix-row-AAA", "▲")).toMatch(/2fa36b|47,\s*163,\s*107/i);
+    expect(glyphStyle("patterns-matrix-row-AAA", "▼")).toMatch(/e5606a|229,\s*96,\s*106/i);
+    expect(glyphStyle("patterns-matrix-row-CCC", "◆")).toMatch(/9b9b9b|155,\s*155,\s*155/i);
+  });
+
   test("matrix chips are keyboard-activatable", async () => {
     const onSelect = vi.fn();
     const { rowA, rowB, hit1d } = fixtureRows();
