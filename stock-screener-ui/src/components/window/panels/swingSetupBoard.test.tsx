@@ -500,6 +500,11 @@ describe("screener.setupboard — render", () => {
       "Ranked by 1M percentile desc",
     );
     expect(screen.getByTestId("swing-setup-count")).toHaveTextContent("2 setups");
+    const refreshBtn = screen.getByTestId("swing-setup-refresh");
+    expect(refreshBtn.querySelector("svg")).not.toBeNull();
+    expect(refreshBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refreshBtn).not.toHaveTextContent("⟳");
+    expect(refreshBtn.textContent?.trim()).toBe("");
     // Scroll-end padding keeps the last row fully visible at rest.
     expect(screen.getByTestId("swing-setup-list")).toHaveClass("pb-2");
   });

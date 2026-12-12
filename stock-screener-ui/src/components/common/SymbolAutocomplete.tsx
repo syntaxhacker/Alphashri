@@ -220,7 +220,9 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       return "listbox";
     },
     get "aria-controls"() {
-      return listboxId;
+      // The listbox mounts only while expanded; naming it while closed is a
+      // dangling IDREF (axe aria-valid-attr-value, e.g. #cl-8 on /options).
+      return expanded() ? listboxId : undefined;
     },
     get "aria-autocomplete"() {
       return "list";

@@ -380,20 +380,13 @@ CARDS = [
         ],
         ("session",),
     ),
-    card(
-        "nse-connections",
-        "eda",
-        "NSE connections — index / sector / theme graph",
-        "Interactive graph and adjacency matrix of NSE index, sector and theme membership "
-        "overlap: nodes are 52 indices, 20 sectors and 25 themes; cross-kind edges are shared "
-        "listed symbols, node size follows market cap and edge width follows shared market cap.",
-        "Generated 2026-12-11 · NSE cross-section",
-        "97 nodes · 890 edges from snapshot as_of 2026-12-11",
-        [link("NSE_CONNECTIONS/index.html", "Open graph")],
-        ("research",),
-        "Edges are shared listed symbols (membership overlap), not correlation or causation; "
-        "edge width follows shared market cap. INDIA VIX has no constituent stocks by design.",
-    ),
+    # Excluded: "nse-connections" (NSE_CONNECTIONS/index.html). That directory was
+    # never tracked (no git history; reports/ is gitignored and the force-added
+    # snapshot predates its 2026-12-11 generation), so the unconditional
+    # registration made --check fail on every checkout without a locally
+    # generated copy. scripts/market/nse_connections.py is unchanged: if it is
+    # re-run, tree-scan auto-discovery links the result (Raw / other) until the
+    # curated card is re-registered alongside a force-added artifact.
 
     card(
         "wall-replay",

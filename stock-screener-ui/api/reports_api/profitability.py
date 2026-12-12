@@ -19,17 +19,21 @@ Experiment files (``experiments/pattern_profit_week42.json``,
 and their signal-like entries supplement ``top_signals``; they never fail
 the response.
 
-Caching: per-(weeks, universe) 10-minute in-process dict. Fail-soft: any
-error yields zeroed strategy rows + empty signals, never a 500.
+Caching: per-(weeks, universe) 10-minute in-process dict, single-flighted
+per key; a zeroed (fail-soft) payload is cached for 60s only so a transient
+outage heals quickly. Fail-soft: any error yields zeroed strategy rows +
+empty signals, never a 500.
 """
 
 from __future__ import annotations
 
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from fastapi import APIRouter, Query
 
@@ -58,6 +62,12 @@ MAX_WORKERS = 8
 #: stale and must be refetched. Charts and replay keep the candles default (1).
 ANALYTICAL_MAX_LAG_SESSIONS = 5
 CACHE_TTL_SECONDS = 600
+#: A zeroed payload (every strategy at 0 trades, no signals) is what a
+#: transient feed outage looks like — the payload carries no error or
+#: success marker to tell it from a genuinely quiet window, so it is
+#: cached only briefly and recomputed soon after instead of freezing
+#: the outage for the full TTL.
+EMPTY_CACHE_TTL_SECONDS = 60
 WEEKS_DEFAULT = 4
 WEEKS_MAX = 12
 TOP_SIGNALS_LIMIT = 10
@@ -70,15 +80,62 @@ EXPERIMENT_FILES = [
     EXPERIMENTS_DIR / "new_patterns_week42.json",
 ]
 
-_cache: dict[str, tuple[float, dict]] = {}
+_cache: dict[str, tuple[float, dict, float]] = {}
+_cache_lock = threading.Lock()
+#: Per-key build locks (single-flight), refcounted under ``_flight_guard``
+#: so an idle key leaves no lock behind. Different keys still build in
+#: parallel — only same-key callers coalesce.
+_flight_locks: dict[str, threading.Lock] = {}
+_flight_refs: dict[str, int] = {}
+_flight_guard = threading.Lock()
 
 
 def clear_cache() -> None:
     """Drop the in-process cache (tests / admin). Never raises."""
     try:
-        _cache.clear()
+        with _cache_lock:
+            _cache.clear()
     except Exception:
         pass
+
+
+def _cache_get(key: str) -> Optional[dict]:
+    """Cached payload for ``key`` while its TTL (normal or empty) is fresh."""
+    now = time.time()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and now - hit[0] < hit[2]:
+            return hit[1]
+    return None
+
+
+def _cache_put(key: str, payload: dict, ttl: float) -> None:
+    with _cache_lock:
+        _cache[key] = (time.time(), payload, ttl)
+
+
+@contextmanager
+def _key_lock(key: str) -> Iterator[None]:
+    """Hold the build lock for ``key``; same-key callers queue, others don't."""
+    with _flight_guard:
+        lock = _flight_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _flight_locks[key] = lock
+        _flight_refs[key] = _flight_refs.get(key, 0) + 1
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+        with _flight_guard:
+            remaining = _flight_refs.get(key, 1) - 1
+            if remaining > 0:
+                _flight_refs[key] = remaining
+            else:
+                _flight_refs.pop(key, None)
+                if _flight_locks.get(key) is lock:
+                    _flight_locks.pop(key, None)
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -364,6 +421,27 @@ def _empty_payload(weeks: int, universe: str) -> dict:
     }
 
 
+def _is_empty_payload(payload: Any) -> bool:
+    """True for the fail-soft zeroed shape: no trades anywhere, no signals.
+
+    ``_empty_payload`` and an all-fetches-failed scan both land here; the
+    payload carries no error/success marker, so the zeroed shape is the
+    only available outage signal and gets the short TTL.
+    """
+    try:
+        if not isinstance(payload, dict):
+            return True
+        rows = payload.get("strategies") or []
+        total_trades = sum(
+            int(row.get("trades") or 0)
+            for row in rows
+            if isinstance(row, dict)
+        )
+        return total_trades == 0 and not payload.get("top_signals")
+    except Exception:
+        return True
+
+
 def _scan_symbol(symbol: str, window_bars: int) -> list[dict]:
     """Fetch one symbol's 1D frame and extract all-strategy trades."""
     try:
@@ -472,20 +550,25 @@ def get_profitability(
     except Exception:
         uid = "nifty500"
     key = f"{w}|{uid}"
-    try:
-        hit = _cache.get(key)
-        if hit and time.time() - hit[0] < CACHE_TTL_SECONDS:
-            out = dict(hit[1])
+    cached = _cache_get(key)
+    if cached is not None:
+        out = dict(cached)
+        out["cached"] = True
+        return out
+    # Single-flight: the per-key lock is HELD across compute_report, so
+    # concurrent cold callers for this key share one fan-out; the
+    # double-checked cache read lets the waiters return the leader's
+    # payload instead of recomputing.
+    with _key_lock(key):
+        cached = _cache_get(key)
+        if cached is not None:
+            out = dict(cached)
             out["cached"] = True
             return out
-    except Exception:
-        pass
-    try:
-        payload = compute_report(w, uid)
-    except Exception:
-        payload = _empty_payload(w, uid)
-    try:
-        _cache[key] = (time.time(), payload)
-    except Exception:
-        pass
-    return payload
+        try:
+            payload = compute_report(w, uid)
+        except Exception:
+            payload = _empty_payload(w, uid)
+        ttl = EMPTY_CACHE_TTL_SECONDS if _is_empty_payload(payload) else CACHE_TTL_SECONDS
+        _cache_put(key, payload, ttl)
+        return payload

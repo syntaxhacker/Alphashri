@@ -44,7 +44,8 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   ctl.setError = setError;
   ctl.setVersion = setVersion;
   return {
-    MARKET_LIVE_POLL_MS: 5000,
+    // Literal mirrors MARKET_LIVE_POLL_MS in useMarketSnapshotSolid.ts (2_000); stub factory.
+    MARKET_LIVE_POLL_MS: 2_000,
     MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: (universe: () => string, options: Record<string, unknown>) => {
       ctl.universe = universe;

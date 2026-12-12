@@ -258,6 +258,7 @@ describe("PatternListView", () => {
     const dir = within(row).getByText("▲");
     expect(dir.getAttribute("title")).toBe("bullish");
     expect(dir.getAttribute("aria-label")).toBe("bullish");
+    expect(dir.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-text)");
     const quality = within(row).getByTestId("patterns-quality-strong");
     expect(quality).toHaveTextContent("S");
     expect(quality.getAttribute("title")).toMatch(/Strong/);
@@ -273,9 +274,12 @@ describe("PatternListView", () => {
     const bear = within(screen.getByTestId("patterns-list-row-AAA-falling_wedge-1")).getByText("▼");
     expect(bear.getAttribute("title")).toBe("bearish");
     expect(bear.getAttribute("aria-label")).toBe("bearish");
+    // Badge-text ink, not the raw NEGATIVE anchor (4.48:1 on the active-row tint).
+    expect(bear.getAttribute("style") ?? "").toContain("var(--ui-badge-negative-text)");
     const neutral = within(screen.getByTestId("patterns-list-row-BBB-falling_wedge-2")).getByText("◆");
     expect(neutral.getAttribute("title")).toBe("neutral");
     expect(neutral.getAttribute("aria-label")).toBe("neutral");
+    expect(neutral.getAttribute("style") ?? "").toContain("var(--ui-badge-muted-text)");
   });
 
   test("renders quality letters for every tier with the tier in the title", () => {

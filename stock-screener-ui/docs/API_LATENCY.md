@@ -35,7 +35,7 @@ started by the harness):
 .venv/bin/python scripts/bench_api.py --base-url http://localhost:8765 --mode warm --enforce
 
 # Machine-readable results and the static contract test.
-.venv/bin/python scripts/bench_api.py --in-process --mode warm --json /tmp/opencode/api_latency/warm.json
+.venv/bin/python scripts/bench_api.py --in-process --mode warm --json /workspaces/codespaces-blank/.artifacts-pr658/api_latency/warm.json
 .venv/bin/python -m pytest tests/test_api_latency_contract.py -q
 ```
 
@@ -91,8 +91,10 @@ Two routes need a bearer token: `GET /api/market/snapshot` and
   `BENCH_QA_PASSWORD` or `--password`. With no password, `login` and both auth
   routes are `SKIP` with the reason "BENCH_QA_PASSWORD is not set and there is
   no password fallback" — the harness never embeds a fallback credential.
-- **In-process** always creates a throwaway SQLite file under `/tmp/opencode`
-  and seeds the QA account into it when a password is supplied. It sets `CI_MODE=1`, `SKIP_ALEMBIC=1` and
+- **In-process** always creates a throwaway SQLite file under the workspace
+  artifact dir in Codespaces (`/workspaces/codespaces-blank/.artifacts-pr658/`
+  style — never a temp dir there, per `AGENTS.md`) and seeds the QA account into
+  it when a password is supplied. It sets `CI_MODE=1`, `SKIP_ALEMBIC=1` and
   overrides `DATABASE_URL` *before* importing the app, so background jobs,
   Redis and the protected `db/alphashri.db` are never touched. The QA user is
   seeded only for the benchmark DB, not the real one.
