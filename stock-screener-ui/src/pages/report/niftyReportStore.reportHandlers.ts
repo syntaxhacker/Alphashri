@@ -317,12 +317,23 @@ export function createReportHandlers(s: StoreState) {
         firstReplayFrame && firstReplayFrame.report !== REPLAY_STUB_REPORT
           ? firstReplayFrame.report
           : data;
+      if (!nextNiftyReport) {
+        // EOD by-date resolved null on the backend's 200-empty envelope
+        // (no snapshot recorded for that date) and no replay frame covers
+        // it — the same quiet no-data settle the legacy 404 envelope took
+        // in the catch below. Live never resolves null (it throws).
+        if (activeMode === "eod") {
+          await settleNoSnapshot(activeSymbol, controller.signal, currentRequestId);
+          return;
+        }
+        throw new Error("No NIFTY option-chain report available.");
+      }
       mut.baseIntraday =
-        (data.intraday?.length ?? 0) > 0
+        data && (data.intraday?.length ?? 0) > 0
           ? (data.intraday as typeof mut.baseIntraday)
           : nextNiftyReport.intraday ?? [];
       mut.baseCandles =
-        (data.candles?.length ?? 0) > 0
+        data && (data.candles?.length ?? 0) > 0
           ? (data.candles as typeof mut.baseCandles)
           : nextNiftyReport.candles ?? [];
       if (activeMode === "live") mut.liveAuthToastShown = false;
@@ -380,8 +391,9 @@ export function createReportHandlers(s: StoreState) {
       s.setNowMs(Date.now());
       const message = messageOf(loadError, "Failed to load Nifty report");
       if (isNoSnapshotError(loadError)) {
-        // 404 no-trading-day envelope: nothing recorded for that date yet.
-        // Quiet no-data state (the shell names it), never the failure banner.
+        // Legacy 404 no-trading-day envelope (the 200-empty by-date path
+        // resolves null above): nothing recorded for that date yet. Quiet
+        // no-data state (the shell names it), never the failure banner.
         await settleNoSnapshot(activeSymbol, controller.signal, currentRequestId);
         return;
       }

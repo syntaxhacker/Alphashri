@@ -135,22 +135,21 @@ test.describe("Index Report - EOD mode", () => {
   });
 
   test("missing-date EOD shows no-report-yet state, not an error", async ({ page }) => {
-    // Override the EOD endpoint with a 404 non-trading-day AFTER the base mocks
-    // (later handlers take priority in Playwright). Mirror the real backend
-    // envelope; the fixed-copy banner never renders this detail (console only).
+    // Override the EOD endpoint with the 200-empty non-trading-day envelope
+    // AFTER the base mocks (later handlers take priority in Playwright).
+    // Mirror the real backend envelope; a 200 logs no console network error.
     await page.route(apiRoute("reports/nifty"), async (route) => {
       const url = route.request().url();
       const path = new URL(url).pathname;
       if (path === "/api/reports/nifty" && url.includes("date=")) {
         await route.fulfill({
-          status: 404,
+          status: 200,
           contentType: "application/json",
           body: JSON.stringify({
-            detail: {
-              is_trading_day: false,
-              date: "2026-10-11",
-              message: "no Nifty snapshot for 2026-10-11",
-            },
+            date: "2026-10-11",
+            available: false,
+            is_trading_day: false,
+            message: "no Nifty snapshot for 2026-10-11",
           }),
         });
       } else {
@@ -182,8 +181,9 @@ test.describe("Index Report - EOD mode", () => {
     // aborted by the mode-change context reset).
     await page.locator('[data-testid="nifty-refresh-button"]').dispatchEvent("click");
 
-    // No-report-yet contract: a non-trading-day EOD date (404 envelope) is
-    // a quiet no-data state naming the date — never the failure banner.
+    // No-report-yet contract: a non-trading-day EOD date (200-empty
+    // envelope) is a quiet no-data state naming the date — never the
+    // failure banner.
     // Genuine load failures keep the fixed-copy banner (#559).
     await expect(page.getByTestId("nifty-report-error")).toHaveCount(0);
     const emptyReason = page.getByTestId("nifty-report-empty-reason");

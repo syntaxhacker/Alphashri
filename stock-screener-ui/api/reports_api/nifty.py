@@ -6,8 +6,9 @@ Endpoints (all under the shared ``/api/reports`` prefix):
     ``tf`` picks the chart grid (backend-resampled candles + EMAs; default
     1m unchanged, wider grids add a ``timeframe`` echo).
   - ``GET  /api/reports/nifty?date=YYYY-MM-DD[&tf=1m|5m|15m]`` — serve a saved
-    snapshot from ``experiments/data/nifty_reports/{date}.json`` (404 envelope
-    when missing); ``tf`` resamples on read, the file stays canonical 1m.
+    snapshot from ``experiments/data/nifty_reports/{date}.json`` (200-empty
+    ``available: False`` envelope when missing); ``tf`` resamples on read, the
+    file stays canonical 1m.
   - ``POST /api/reports/nifty/snapshot`` — build a snapshot (same computation
     as live, plus timeline skeleton / snapshot_at / source) and persist it.
   - ``GET  /api/reports/nifty/replay?date=YYYY-MM-DD[&t=ISO]`` — per-minute
@@ -2375,7 +2376,13 @@ def _derived_snapshot(date_str: str, data: dict) -> dict:
 @router.get("/nifty")
 def get_nifty_report(date: Optional[str] = Query(default=None, description="Snapshot date YYYY-MM-DD (default: today)"),
                      tf: Optional[str] = Query(default=None, description="Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs")):
-    """Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+    """Serve the saved Nifty snapshot for ``date``.
+
+    A missing snapshot (non-trading day / nothing recorded yet) is an
+    expected absence, not an error: it yields a 200-empty flat envelope
+    ``{date, available: False, is_trading_day: False, message}`` — never
+    404, which logged a browser network error on Report EOD for the quiet
+    no-report state (tape/replay precedent).
 
     ``tf=5m|15m`` resamples the stored canonical-1m snapshot on read
     (the file itself is never rewritten on a wider grid); absent/``1m``
@@ -2387,11 +2394,12 @@ def get_nifty_report(date: Optional[str] = Query(default=None, description="Snap
     date_str = validate_date(date or _today_str())
     data = read_snapshot(date_str)
     if data is None:
-        raise HTTPException(status_code=404, detail={
-            "is_trading_day": False,
+        return {
             "date": date_str,
+            "available": False,
+            "is_trading_day": False,
             "message": f"no Nifty snapshot for {date_str}",
-        })
+        }
     data = _derived_snapshot(date_str, data)
     if date_str == _today_str():
         data = _overlay_live_today(data)
