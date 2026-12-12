@@ -120,10 +120,10 @@ describe("FullscreenPatternList", () => {
     expect(onSelect).toHaveBeenCalledWith(NEW);
   });
 
-  test("shows each row's formation date, bars-ago, status and confidence", () => {
+  test("shows each row's freshness bucket (date in tooltip), status and confidence", () => {
     render(() => <FullscreenPatternList hits={[NEW]} activeKey={null} onSelect={vi.fn()} />);
     const row = screen.getByTestId("patterns-fullscreen-list-item-0");
-    expect(row).toHaveTextContent("26 Sep · 2d ago");
+    expect(row).toHaveTextContent("just formed · 2d");
     expect(row).toHaveTextContent("70.0%");
     expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });

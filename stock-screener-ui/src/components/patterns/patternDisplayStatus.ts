@@ -33,20 +33,27 @@ const RAW_TONES: Record<string, DisplayTone> = {
   marginal: "neutral",
 };
 
-const SETUP_DISPLAY: Record<string, { tone: DisplayTone; tooltip: string }> = {
+const SETUP_DISPLAY: Record<string, { label: string; tone: DisplayTone; tooltip: string }> = {
+  // `armed` reads "FORMED · WAITING", not the backend word: the base is
+  // already formed and only the trigger is outstanding, unlike a raw
+  // `forming` hit whose shape is still developing (pill "FORMING").
   armed: {
+    label: "FORMED · WAITING",
     tone: "info",
     tooltip: "Inside the base, below the trigger",
   },
   breakout: {
+    label: "BREAKOUT",
     tone: "success",
     tooltip: "Closed above the trigger",
   },
   extended: {
+    label: "EXTENDED",
     tone: "warning",
     tooltip: "More than 5% above the breakout trigger — the move is already in progress",
   },
   invalid: {
+    label: "INVALID",
     tone: "error",
     tooltip: "Below the base — the setup is broken",
   },
@@ -73,7 +80,7 @@ export function patternDisplayStatus(args: {
   const setup = SETUP_DISPLAY[key];
   if (setup) {
     return {
-      label: key.toUpperCase(),
+      label: setup.label,
       tone: setup.tone,
       tooltip: setup.tooltip,
     };
