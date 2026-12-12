@@ -12,6 +12,7 @@ Test cases cover:
 - Data formatting for frontend consumption
 """
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -650,3 +651,124 @@ class TestTvSymbolNormalization:
 
         assert symbols_api.normalize_tv_symbol is tv.normalize_tv_symbol
         assert symbols_api.to_tv_ticker is tv.to_tv_ticker
+
+
+class _EmptyInstrumentsQuery:
+    def filter(self, *args, **kwargs):
+        return self
+
+    def all(self):
+        return []
+
+
+class _EmptyInstrumentsSession:
+    """DB session whose instruments table has 0 NSE_EQ rows (live env)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def close(self):
+        pass
+
+    def query(self, *args, **kwargs):
+        return _EmptyInstrumentsQuery()
+
+
+class TestInstrumentsLoadingFallback:
+    """QA P1 regression: live DB had 0 instruments, so local search was [].
+
+    The shared instruments JSON file (the options endpoints' source) holds
+    the NSE_EQ universe; an empty DB must fall back to it instead of
+    caching an empty result forever. The frontend's exact params
+    (`q=RELIANCE&limit=10`, source omitted -> local) must find RELIANCE.
+    """
+
+    FILE_ROWS = [
+        {
+            "trading_symbol": "RELIANCE",
+            "name": "Reliance Industries Ltd",
+            "isin": "INE002A01018",
+            "segment": "NSE_EQ",
+            "instrument_type": "EQ",
+            "exchange": "NSE",
+        },
+        {
+            "trading_symbol": "RELIANCEFUT",
+            "name": "Reliance Futures",
+            "isin": "",
+            "segment": "NSE_FO",
+            "instrument_type": "FUTSTK",
+            "exchange": "NSE",
+        },
+        {
+            "trading_symbol": "TCS",
+            "name": "Tata Consultancy Services",
+            "isin": "INE467B01029",
+            "segment": "NSE_EQ",
+            "instrument_type": "EQ",
+            "exchange": "NSE",
+        },
+    ]
+
+    @pytest.fixture
+    def empty_db(self, monkeypatch, tmp_path):
+        import api.symbols as symbols_api
+
+        path = tmp_path / "nse_instruments.json"
+        monkeypatch.setattr(symbols_api, "SessionLocal", lambda: _EmptyInstrumentsSession())
+        monkeypatch.setattr(symbols_api, "_instruments_json_path", lambda: path)
+        monkeypatch.setattr(symbols_api, "_instruments_cache", [])
+        monkeypatch.setattr(symbols_api, "_instruments_loaded", False)
+        return symbols_api, path
+
+    def test_empty_db_falls_back_to_instruments_file(self, empty_db, capsys):
+        symbols_api, path = empty_db
+        path.write_text(json.dumps(self.FILE_ROWS))
+
+        rows = symbols_api._load_instruments()
+
+        assert [r["trading_symbol"] for r in rows] == ["RELIANCE", "TCS"]
+        assert all(
+            set(r) == {"trading_symbol", "name", "isin", "segment"} for r in rows
+        )
+        assert symbols_api._instruments_loaded is True
+        out = capsys.readouterr().out
+        assert "0 NSE_EQ" in out
+        assert "nse_instruments.json" in out
+
+    def test_local_search_with_frontend_params_uses_file_when_db_empty(
+        self, client, empty_db
+    ):
+        symbols_api, path = empty_db
+        path.write_text(json.dumps(self.FILE_ROWS))
+
+        with patch("api_server_fastapi._instruments_cache", []):
+            with patch("api_server_fastapi._instruments_loaded", False):
+                response = client.get("/api/symbols/search?q=RELIANCE&limit=10")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["source"] == "local"
+        assert any(r["symbol"] == "RELIANCE" for r in data["results"])
+
+    def test_empty_db_and_missing_file_stays_unloaded_and_recovers(
+        self, empty_db, capsys
+    ):
+        symbols_api, path = empty_db
+
+        rows = symbols_api._load_instruments()
+
+        assert rows == []
+        # Not cached forever: a later seed/file must be picked up w/o restart.
+        assert symbols_api._instruments_loaded is False
+        out = capsys.readouterr().out
+        assert "unavailable" in out
+        assert str(path) in out
+
+        path.write_text(json.dumps(self.FILE_ROWS))
+        recovered = symbols_api._load_instruments()
+        assert [r["trading_symbol"] for r in recovered] == ["RELIANCE", "TCS"]
+        assert symbols_api._instruments_loaded is True
