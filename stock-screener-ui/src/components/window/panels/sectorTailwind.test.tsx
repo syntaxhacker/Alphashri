@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import type { Accessor } from "solid-js";
+import { RouterContext } from "@solidjs/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import type { MarketSnapshot } from "@/types/marketScreener";
@@ -158,6 +159,16 @@ function renderPanel(ctx: Accessor<DockPanelContext> = CTX) {
   ));
 }
 
+// RouterContext.Provider + navigatorFactory mock — the SectorTable drill
+// test pattern; satisfies the panel's Router guard without a real <Router>.
+function renderPanelWithNavigate(navigate: (to: string) => void) {
+  return render(() => (
+    <RouterContext.Provider value={{ navigatorFactory: () => navigate } as never}>
+      <UIProvider>{SECTOR_TAILWIND_PANEL.mount(CTX, { data: () => undefined, commands: {} })}</UIProvider>
+    </RouterContext.Provider>
+  ));
+}
+
 beforeEach(() => {
   ctl.setSnapshot(snapshotWith(AGGREGATES));
   ctl.setLoading(false);
@@ -264,6 +275,46 @@ describe("sectorTailwind panel", () => {
       screen.getByTestId("sector-tailwind-chip-beta"),
     );
     expect(screen.getByTestId("sector-tailwind-chip-alpha")).toHaveTextContent("LEADING");
+  });
+
+  it("row click (and Enter) navigates to the market screener seeded with the encoded sector", async () => {
+    const navigate = vi.fn();
+    ctl.setSnapshot(
+      snapshotWith({
+        sector_period: [
+          {
+            sector: "Oil & Gas",
+            n: 12,
+            cells: [
+              { period: "1D", median: 2.5, n: 10 },
+              { period: "1W", median: 1, n: 10 },
+              { period: "1M", median: -1, n: 10 },
+            ],
+          },
+        ],
+      }),
+    );
+    renderPanelWithNavigate(navigate);
+
+    // Slug testid is preserved even though the sector name rides as row id.
+    const row = await screen.findByTestId("sector-tailwind-row-oil-gas");
+    expect(row.tagName).toBe("BUTTON");
+
+    fireEvent.click(row);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/screener/market?sector=Oil%20%26%20Gas");
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenLastCalledWith("/screener/market?sector=Oil%20%26%20Gas");
+  });
+
+  it("rows stay inert divs outside a Router (bare renders keep the guard)", async () => {
+    renderPanel();
+    const row = await screen.findByTestId("sector-tailwind-row-alpha");
+    expect(row.tagName).toBe("DIV");
+    fireEvent.click(row);
+    expect(screen.getByTestId("sector-tailwind-row-alpha")).toBeInTheDocument();
   });
 
   it("projects chips when the snapshot arrives after the rotation flight", async () => {

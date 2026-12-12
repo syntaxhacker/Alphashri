@@ -7,8 +7,10 @@ import {
   onMount,
   Show,
   untrack,
+  useContext,
   type Accessor,
 } from "solid-js";
+import { RouterContext, useNavigate } from "@solidjs/router";
 import { ActionIcon, Box, Loader, Text } from "@/ui";
 import { CompactPanel } from "../../common/compact";
 import { fetchRotationOverview } from "@/api/rotation";
@@ -114,6 +116,14 @@ export function projectQuadrantChips(
 }
 
 function SectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> }) {
+  // `useNavigate` throws without a Router ancestor, so bare renders (unit
+  // tests) get no drill handler instead of crashing — the SectorTable guard.
+  const router = useContext(RouterContext);
+  const navigate = router ? useNavigate() : undefined;
+  const onSelectSector = navigate
+    ? (sector: string) => navigate(`/screener/market?sector=${encodeURIComponent(sector)}`)
+    : undefined;
+
   const descriptor = createMemo(() =>
     homeMarketDescriptor(normalizeHomeMarket(props.ctx().market)),
   );
@@ -152,6 +162,12 @@ function SectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> }) {
     sectorPeriodRowsFromAggregates(snapshot()?.aggregates, SECTOR_PERIODS),
   );
   const stockCount = createMemo(() => rows().reduce((sum, row) => sum + row.n, 0));
+  // The matrix's onSelect is id-based (Rotation rows carry `id`); tailwind
+  // rows are keyed by sector name, so the sector rides as the id and the
+  // matrix `rowKey` below keeps the slug testids the raw id would replace.
+  const matrixRows = createMemo(() =>
+    rows().map((row) => ({ ...row, id: row.id ?? row.sector })),
+  );
 
   // Rotation quadrants ride the same deduped flight as the sector.rotation
   // window, so a Swing desk mounting both panels issues one rotation request.
@@ -337,11 +353,13 @@ function SectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> }) {
               >
                 <div ref={setMatrixRoot} class="flex min-h-0 flex-1 flex-col">
                   <SectorPeriodMatrix
-                    rows={rows()}
+                    rows={matrixRows()}
                     periods={SECTOR_PERIODS}
                     defaultPeriod="1D"
                     extentMode="per-period"
                     testIdPrefix={MATRIX_TEST_ID_PREFIX}
+                    rowKey={(row) => slugKey(row.sector)}
+                    onSelect={onSelectSector}
                     firstColumnLabel="Sector"
                     className="flex-1 min-h-0"
                     showScrollCue
