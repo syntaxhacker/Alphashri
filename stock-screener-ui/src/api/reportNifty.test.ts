@@ -5,8 +5,10 @@ import {
   fetchNiftyArmingHistory,
   fetchNiftyBlasts,
   fetchNiftyBursts,
+  fetchNiftyByDate,
   fetchNiftyReplay,
   fetchNiftyTape,
+  ReportNoSnapshotError,
   fetchOptionsBlasts,
   fetchOptionsBursts,
   fetchOptionsChain10s,
@@ -1846,6 +1848,58 @@ describe("generic options history (per-symbol endpoints)", () => {
 
     vi.mocked(fetchWithAuth).mockResolvedValueOnce(errorResponse());
     await expect(fetchOptionsSnapshot("SENSEX", "2026-10-28")).resolves.toBeNull();
+  });
+
+  test("fetchOptionsSnapshot throws ReportNoSnapshotError on the no-trading-day 404 envelope", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      errorResponse(404, {
+        detail: {
+          is_trading_day: false,
+          date: "2026-12-12",
+          message: "no SENSEX snapshot for 2026-12-12",
+        },
+      }),
+    );
+
+    const err = await fetchOptionsSnapshot("SENSEX", "2026-12-12").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ReportNoSnapshotError);
+    expect(err).toMatchObject({
+      status: 404,
+      code: "no_snapshot",
+      date: "2026-12-12",
+      message: "2026-12-12 was not a trading day — no snapshot recorded.",
+    });
+  });
+
+  test("fetchOptionsSnapshot rejects on a genuine 500 instead of a quiet null", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      errorResponse(500, { detail: "boom" }),
+    );
+
+    await expect(fetchOptionsSnapshot("SENSEX", "2026-12-12")).rejects.toThrow("boom");
+  });
+
+  test("fetchNiftyByDate throws ReportNoSnapshotError on the Saturday 404 envelope", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({
+        detail: {
+          is_trading_day: false,
+          date: "2026-12-12",
+          message: "no Nifty snapshot for 2026-12-12",
+        },
+      }),
+    } as unknown as Response);
+
+    const err = await fetchNiftyByDate("2026-12-12").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ReportNoSnapshotError);
+    expect(err).toMatchObject({ status: 404, code: "no_snapshot", date: "2026-12-12" });
   });
 
   test("fetchOptionsSnapshot appends tf only for a wider grid (exact URLs)", async () => {

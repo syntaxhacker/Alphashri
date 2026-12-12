@@ -243,8 +243,37 @@ export async function getSpotPrice(underlying: string): Promise<SpotPriceRespons
   return res.json();
 }
 
+/** How long a known broker-auth failure short-circuits positions reads. */
+export const POSITIONS_AUTH_RETRY_MS = 5 * 60_000;
+
+let positionsAuthBlockedUntil = 0;
+
+/** Test-only teardown for the auth latch below (`__resetX` convention). */
+export function __resetPositionsAuthLatch(): void {
+  positionsAuthBlockedUntil = 0;
+}
+
+/**
+ * Broker-not-connected is a normal state for this analytics-only app: the
+ * portfolio read needs an OAuth token it does not have, so the endpoint 401s
+ * (`upstox_auth_required`) while chain reads succeed. Surface it as quiet
+ * empty positions and latch the failure — every retry would otherwise repeat
+ * the 401 (and its browser console noise) on each Options mount. The latch
+ * expires after {@link POSITIONS_AUTH_RETRY_MS} so a reconnected broker is
+ * picked up without a reload. The backend keeps its structured 401 contract.
+ */
 export async function getPositions(): Promise<PositionsResponse> {
+  if (Date.now() < positionsAuthBlockedUntil) {
+    return { status: "ok", positions: [] };
+  }
   const res = await fetchWithAuth(`${API_BASE}/api/options/positions`);
-  if (!res.ok) throw await apiErrorFromResponse(res, "Failed to fetch positions");
+  if (!res.ok) {
+    const err = await apiErrorFromResponse(res, "Failed to fetch positions");
+    if (err.code === "upstox_auth_required") {
+      positionsAuthBlockedUntil = Date.now() + POSITIONS_AUTH_RETRY_MS;
+      return { status: "ok", positions: [] };
+    }
+    throw err;
+  }
   return res.json();
 }

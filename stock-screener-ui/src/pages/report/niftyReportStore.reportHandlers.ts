@@ -18,6 +18,7 @@ import {
   fetchOptionsTape,
   snapshotNifty,
   fetchNiftyReplayDates,
+  fetchOptionsReplayDates,
 } from "@/api/reportNifty";
 import { fetchPositions } from "@/api/paperTrading";
 import type {
@@ -32,6 +33,7 @@ import { REPLAY_STUB_REPORT, replayFromMeta } from "./niftyReplay";
 import {
   fetchSensexWithinTimeout,
   isAuthFailure,
+  isNoSnapshotError,
   isTimeoutError,
   messageOf,
 } from "./niftyReportStore.helpers";
@@ -69,7 +71,28 @@ export function createReportHandlers(s: StoreState) {
     mut,
     markUpdated,
     withBaseCandles,
+    setHistoryDates,
+    setUpdatedAtMs,
   } = s;
+
+  // "No report for that date yet" is a state, not a load failure: clear the
+  // report/error clock and best-effort learn the last recorded dates so the
+  // shell can name them. A dates probe failure never resurrects an error.
+  const settleNoSnapshot = async (forSymbol: string, signal: AbortSignal, requestId?: number) => {
+    setReport(null);
+    setError(null);
+    setUpdatedAtMs(null);
+    try {
+      const dates =
+        forSymbol === "NIFTY"
+          ? await fetchNiftyReplayDates(signal)
+          : await fetchOptionsReplayDates(forSymbol, signal);
+      if (requestId !== undefined && requestId !== mut.requestId) return;
+      if (Array.isArray(dates) && dates.length > 0) setHistoryDates(dates);
+    } catch {
+      // Best-effort hint only.
+    }
+  };
 
   const refreshPaperPositions = async () => {
     try {
@@ -187,7 +210,15 @@ export function createReportHandlers(s: StoreState) {
                 controller.signal,
                 activeTf,
               )
-            : fetchOptionsSnapshot(activeSymbol, activeDate, controller.signal, activeTf),
+            : fetchOptionsSnapshot(activeSymbol, activeDate, controller.signal, activeTf).catch(
+                (snapshotError) => {
+                  // No recorded snapshot for that date: let the replay
+                  // fallback below have its say, then settle as no-data.
+                  // Genuine failures (5xx/network) propagate to the catch.
+                  if (isNoSnapshotError(snapshotError)) return null;
+                  throw snapshotError;
+                },
+              ),
           fetchOptionsTape(activeSymbol, tapeDate, controller.signal),
           fetchOptionsBursts(activeSymbol, tapeDate, controller.signal),
           genericReplay,
@@ -198,11 +229,14 @@ export function createReportHandlers(s: StoreState) {
           optionsReport ??
           (firstFrame && firstFrame.report !== REPLAY_STUB_REPORT ? firstFrame.report : null);
         if (!nextReport) {
-          throw new Error(
-            activeMode === "eod"
-              ? `No ${activeSymbol} snapshot recorded for ${activeDate}.`
-              : `No ${activeSymbol} option-chain report available.`,
-          );
+          if (activeMode === "eod") {
+            // Nothing recorded for that date (typically today on a
+            // non-trading day) — a quiet no-data state, not a failure. The
+            // shell renders "No EOD report … yet" (+ last available date).
+            await settleNoSnapshot(activeSymbol, controller.signal, currentRequestId);
+            return;
+          }
+          throw new Error(`No ${activeSymbol} option-chain report available.`);
         }
         mut.baseIntraday = nextReport.intraday ?? [];
         mut.baseCandles = nextReport.candles ?? [];
@@ -345,6 +379,12 @@ export function createReportHandlers(s: StoreState) {
       if (currentRequestId !== mut.requestId || controller.signal.aborted) return;
       s.setNowMs(Date.now());
       const message = messageOf(loadError, "Failed to load Nifty report");
+      if (isNoSnapshotError(loadError)) {
+        // 404 no-trading-day envelope: nothing recorded for that date yet.
+        // Quiet no-data state (the shell names it), never the failure banner.
+        await settleNoSnapshot(activeSymbol, controller.signal, currentRequestId);
+        return;
+      }
       if (activeMode === "live" && isAuthFailure(message)) {
         if (!mut.liveAuthToastShown) {
           mut.liveAuthToastShown = true;
