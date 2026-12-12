@@ -3557,6 +3557,84 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Med");
   });
 
+  // DEFECT B (click-all QA): the form is layout-derived from the live
+  // viewport via `useMediaQuery("(min-width: 1700px)")`, so crossing the
+  // cutoff by resizing must swap full <-> compact without a reload. The
+  // stub below is a faithful matchMedia: one MQL per query, `matches`
+  // recomputed from the simulated width, change listeners fired on resize.
+  test("breadth cluster form follows a live resize across the 1700px cutoff (full -> compact -> full)", async () => {
+    let width = 1750;
+    const matchesFor = (query: string): boolean => {
+      const min = /min-width:\s*(\d+)px/.exec(query);
+      if (min) return width >= Number(min[1]);
+      const max = /max-width:\s*(\d+)px/.exec(query);
+      if (max) return width <= Number(max[1]);
+      return false;
+    };
+    type MqlListener = (event: { matches: boolean; media: string }) => void;
+    const mqls = new Map<
+      string,
+      {
+        matches: boolean;
+        media: string;
+        onchange: null;
+        listeners: Set<MqlListener>;
+        addEventListener: (_type: string, handler: MqlListener) => void;
+        removeEventListener: (_type: string, handler: MqlListener) => void;
+        addListener: (handler: MqlListener) => void;
+        removeListener: (handler: MqlListener) => void;
+        dispatchEvent: () => boolean;
+      }
+    >();
+    vi.stubGlobal("matchMedia", (query: string) => {
+      let mql = mqls.get(query);
+      if (!mql) {
+        const listeners = new Set<MqlListener>();
+        mql = {
+          matches: matchesFor(query),
+          media: query,
+          onchange: null,
+          listeners,
+          addEventListener: (_type, handler) => listeners.add(handler),
+          removeEventListener: (_type, handler) => listeners.delete(handler),
+          addListener: (handler) => listeners.add(handler),
+          removeListener: (handler) => listeners.delete(handler),
+          dispatchEvent: () => true,
+        };
+        mqls.set(query, mql);
+      }
+      return mql;
+    });
+    const setWidth = (next: number) => {
+      width = next;
+      for (const mql of mqls.values()) {
+        const matches = matchesFor(mql.media);
+        if (matches !== mql.matches) {
+          mql.matches = matches;
+          for (const handler of mql.listeners) handler({ matches, media: mql.media });
+        }
+      }
+    };
+
+    r(() => <MarketScreenerPanel />);
+    const clusterText = () => screen.getByTestId("market-breadth-cluster-text");
+    await waitFor(() => expect(clusterText()).toHaveTextContent("Adv 1"));
+    expect(clusterText()).toHaveTextContent("Med");
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument();
+
+    // 1750 -> 1600 crosses below 1700: full form must shed to compact.
+    setWidth(1600);
+    await waitFor(() => expect(clusterText()).toHaveTextContent("NH 1"));
+    expect(clusterText().textContent).not.toContain("Adv 1");
+    expect(screen.queryByTestId("market-breadth-filter-medianSort")).toBeNull();
+
+    // ...and back up across the cutoff without a reload.
+    setWidth(1750);
+    await waitFor(() => expect(clusterText()).toHaveTextContent("Adv 1"));
+    expect(clusterText()).toHaveTextContent("Med");
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument();
+  });
+
   test("hidden in Deep Value like the chips row", async () => {
     r(() => <MarketScreenerPanel />);
     expect(screen.getByTestId("market-breadth")).toBeInTheDocument();
@@ -3637,6 +3715,15 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
       "aria-pressed",
       "true",
+    );
+    // Touch-only: every day-dimension button stays unpressed.
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-breadth-filter-decliners")).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
     // UP closes at 130 >= its 120 high52w; DOWN (75/60) and FLAT (100/120) do not.
     expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
@@ -3755,10 +3842,36 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
     expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
     expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W high");
+    // DEFECT A: combined day+touch must report both pressed — previously the
+    // single-valued active prop let the day bound win and NewH read "false".
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-decliners")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     expect(screen.getByTestId("market-row-BOTH")).toBeInTheDocument();
     expect(screen.queryByTestId("market-row-ADVONLY")).toBeNull();
     expect(screen.queryByTestId("market-row-HIGHDECLINER")).toBeNull();
     expect(screen.queryByTestId("market-row-NEITHER")).toBeNull();
+
+    // Toggling the touch dimension off leaves the day dimension pressed.
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
   });
 
   test("Med sort cycle then Adv click: sort persists while rows filter", async () => {
@@ -3784,6 +3897,16 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
     expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
     expect(dayHeader()).toHaveAttribute("aria-sort", "descending");
+    // DEFECT A: the median sort dimension and the day dimension are both
+    // active here, so both buttons must read pressed.
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     const firstRow = document.querySelector('[data-testid^="market-row-"]');
     expect(firstRow?.getAttribute("data-testid")).toBe("market-row-ETF1");
   });

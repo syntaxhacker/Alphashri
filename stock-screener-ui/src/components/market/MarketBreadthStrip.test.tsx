@@ -10,6 +10,7 @@ import {
   breadthTitleSentence,
   formatBreadthCluster,
   formatBreadthStatus,
+  type BreadthClusterForm,
 } from "./MarketBreadthStrip";
 
 const AS_OF = "2026-11-22T09:41:00+05:30";
@@ -279,7 +280,7 @@ describe("MarketBreadthStrip — clickable breadth filters", () => {
         asOf={AS_OF}
         isLoading={false}
         onBreadthFilter={onBreadthFilter}
-        activeBreadthFilter="newHighs"
+        activeTouchKind="newHighs"
       />
     ));
     for (const kind of KINDS) {
@@ -334,7 +335,7 @@ describe("MarketBreadthStrip — clickable breadth filters", () => {
         breadth={CLUSTER_BREADTH}
         asOf={AS_OF}
         onBreadthFilter={onBreadthFilter}
-        activeBreadthFilter="medianSort"
+        activeMedianSort
       />
     ));
     const text = screen.getByTestId("market-breadth-cluster-text");
@@ -369,7 +370,7 @@ describe("MarketBreadthStrip — clickable breadth filters", () => {
         breadth={CLUSTER_BREADTH}
         asOf={AS_OF}
         onBreadthFilter={onBreadthFilter}
-        activeBreadthFilter="advancers"
+        activeDayKind="advancers"
       />
     ));
     const text = screen.getByTestId("market-breadth-cluster-text");
@@ -473,7 +474,7 @@ describe("MarketBreadthStrip — clickable breadth filters", () => {
         asOf={AS_OF}
         isLoading={false}
         onBreadthFilter={onBreadthFilter}
-        activeBreadthFilter="newHighs"
+        activeTouchKind="newHighs"
       />
     ));
     const active = screen.getByTestId("market-breadth-filter-newHighs");
@@ -482,6 +483,124 @@ describe("MarketBreadthStrip — clickable breadth filters", () => {
     expect(screen.getByTestId("market-breadth-filter-advancers")).toBeDisabled();
     fireEvent.click(active);
     expect(onBreadthFilter.mock.calls).toEqual([["newHighs"]]);
+  });
+
+  // DEFECT A (click-all QA): day and touch filters combine, so the pressed
+  // state must be truthful per dimension — a single-valued active prop made
+  // the day-bound win and screen readers heard NewH as unpressed while the
+  // rows were narrowed by it.
+  test("combined Adv+NewH presses both buttons; Dec-alone and touch-only press only their dimension", () => {
+    const onBreadthFilter = vi.fn();
+    const pressed = (kind: string) =>
+      screen.getByTestId(`market-breadth-filter-${kind}`).getAttribute("aria-pressed");
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        breadth={BREADTH}
+        asOf={AS_OF}
+        isLoading={false}
+        onBreadthFilter={onBreadthFilter}
+        activeDayKind="advancers"
+        activeTouchKind="newHighs"
+      />
+    ));
+    expect(pressed("advancers")).toBe("true");
+    expect(pressed("newHighs")).toBe("true");
+    expect(pressed("decliners")).toBe("false");
+    expect(pressed("newLows")).toBe("false");
+    expect(pressed("medianSort")).toBe("false");
+    cleanup();
+
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        breadth={BREADTH}
+        asOf={AS_OF}
+        isLoading={false}
+        onBreadthFilter={onBreadthFilter}
+        activeDayKind="decliners"
+      />
+    ));
+    expect(pressed("decliners")).toBe("true");
+    expect(pressed("advancers")).toBe("false");
+    expect(pressed("newHighs")).toBe("false");
+    cleanup();
+
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        breadth={BREADTH}
+        asOf={AS_OF}
+        isLoading={false}
+        onBreadthFilter={onBreadthFilter}
+        activeTouchKind="newLows"
+      />
+    ));
+    expect(pressed("newLows")).toBe("true");
+    expect(pressed("advancers")).toBe("false");
+    expect(pressed("decliners")).toBe("false");
+    expect(pressed("unchanged")).toBe("false");
+    cleanup();
+
+    // Cluster: day + touch + median sort are three independent dimensions.
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        variant="cluster"
+        form="full"
+        breadth={CLUSTER_BREADTH}
+        asOf={AS_OF}
+        onBreadthFilter={onBreadthFilter}
+        activeDayKind="advancers"
+        activeTouchKind="newHighs"
+        activeMedianSort
+      />
+    ));
+    expect(pressed("advancers")).toBe("true");
+    expect(pressed("newHighs")).toBe("true");
+    expect(pressed("medianSort")).toBe("true");
+    expect(pressed("decliners")).toBe("false");
+    expect(pressed("newLows")).toBe("false");
+  });
+
+  // DEFECT B (click-all QA): the panel derives the cluster form from the
+  // live viewport (full ≥1700px, compact below), but the strip read `form`
+  // once at mount, so a resize across the cutoff never re-rendered the form.
+  test("cluster form follows a form prop change without remount (resize across the 1700px cutoff)", async () => {
+    const [form, setForm] = createSignal<BreadthClusterForm>("full");
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        variant="cluster"
+        form={form()}
+        breadth={CLUSTER_BREADTH}
+        asOf={AS_OF}
+        onBreadthFilter={vi.fn()}
+      />
+    ));
+    const text = () => screen.getByTestId("market-breadth-cluster-text");
+    expect(text().textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "full"),
+    );
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument();
+
+    setForm("compact");
+    await Promise.resolve();
+    expect(text().textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "compact"),
+    );
+    expect(screen.queryByTestId("market-breadth-filter-medianSort")).toBeNull();
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveTextContent("NH 1");
+
+    setForm("counts");
+    await Promise.resolve();
+    expect(text().textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "counts"),
+    );
+    expect(text().querySelectorAll("button")).toHaveLength(2);
+    expect(screen.queryByTestId("market-breadth-filter-newHighs")).toBeNull();
+
+    setForm("full");
+    await Promise.resolve();
+    expect(text().textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "full"),
+    );
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument();
   });
 });
 
