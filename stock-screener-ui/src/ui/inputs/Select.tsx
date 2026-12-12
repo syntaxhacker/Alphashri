@@ -283,21 +283,34 @@ export function Select(props: UISelectProps) {
    * before the ref is assigned, and returning on `!el` would then subscribe to
    * nothing — a later value change had no effect to re-run it.
    */
+  // The placeholder is a disabled <option value=""> rendered outside
+  // `options()`, so "" also has to count as available when one is shown —
+  // otherwise the guard below returns and the browser falls back to the first
+  // enabled option, mislabelling the no-value state as a real choice.
+  const syncControlledValue = (el: HTMLSelectElement, available: SelectOption[]) => {
+    const desired = String(known.value ?? "");
+    const placeholderMatches = desired === "" && Boolean(known.placeholder);
+    if (!placeholderMatches && !available.some((option) => option.value === desired)) return;
+    if (el.value !== desired) el.value = desired;
+  };
+
   createEffect(() => {
     const el = selectEl();
     if (!el) return;
     const available = options();
     if (!isControlled()) {
-      const initial = known.defaultValue == null ? undefined : String(known.defaultValue);
+      // No defaultValue still has a no-value display when a placeholder is
+      // rendered; apply it once, exactly like an explicit "" default.
+      let initial: string | undefined;
+      if (known.defaultValue != null) initial = String(known.defaultValue);
+      else if (known.placeholder) initial = "";
       if (initial != null && initial !== appliedDefault) {
         el.value = initial;
         appliedDefault = initial;
       }
       return;
     }
-    const desired = String(known.value ?? "");
-    if (!available.some((option) => option.value === desired)) return;
-    if (el.value !== desired) el.value = desired;
+    syncControlledValue(el, available);
   });
 
   /** A closed native <select> has no "open" event; focus is the closest stable signal. */
@@ -307,6 +320,13 @@ export function Select(props: UISelectProps) {
   const handleChange = (e: Event) => {
     const target = e.currentTarget as HTMLSelectElement;
     known.onChange?.(target.value === "" ? null : target.value);
+    if (!isControlled()) return;
+    // A controlled value the parent does not adopt (action selects keep
+    // value="") must not stick on the picked option: re-apply once the parent
+    // has had its synchronous chance to update the prop.
+    queueMicrotask(() => {
+      if (target.isConnected) syncControlledValue(target, options());
+    });
   };
 
   const handleClear = (e: MouseEvent) => {
