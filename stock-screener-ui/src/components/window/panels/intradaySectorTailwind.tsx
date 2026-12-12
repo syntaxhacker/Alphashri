@@ -165,9 +165,10 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
       data-testid="intraday-sector-tailwind-panel"
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
     >
+      {/* No CompactPanel title: the window chrome renders the spec title
+          once, so this header carries only the description + counter. */}
       <CompactPanel
         testId="intraday-sector-tailwind-compact"
-        title="Intraday sector tailwind"
         description={props.description}
         scrollable
         flush

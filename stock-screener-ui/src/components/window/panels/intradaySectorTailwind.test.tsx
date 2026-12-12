@@ -500,6 +500,26 @@ describe("sector.intradaytailwind — ready state", () => {
     );
   });
 
+  it("renders the panel title zero times in the body — the window chrome (spec title) is the single title", async () => {
+    mockReadySectors();
+    renderPanel();
+    await screen.findByTestId("intraday-sector-tailwind-row-energy");
+
+    // Bare panel renders have no window chrome, so the body must carry no
+    // title leaf at all; the chrome renders INTRADAY_TAILWIND_PANEL.title once.
+    const titleLeaves = screen.queryAllByText(
+      (_content, el) =>
+        !!el &&
+        el.childElementCount === 0 &&
+        (el.textContent ?? "").trim().toLowerCase() === "intraday sector tailwind",
+    );
+    expect(titleLeaves).toHaveLength(0);
+    expect(INTRADAY_TAILWIND_PANEL.title).toBe("INTRADAY SECTOR TAILWIND");
+    // Counter/footer survive the title removal (spec §4).
+    expect(screen.getByTestId("intraday-sector-tailwind-count")).toBeInTheDocument();
+    expect(screen.getByTestId("intraday-sector-tailwind-note-text")).toBeInTheDocument();
+  });
+
   it("header sort toggles desc -> asc -> desc with aria-sort flip (spec §13 T2)", async () => {
     mockReadySectors();
     renderPanel();
