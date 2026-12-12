@@ -17,7 +17,10 @@ reappears (`react` in `bun.lock` is only a transitive peer of `@storybook/icons`
 | --- | --- |
 | Add/change a route | `src/App.tsx` — routes registered inside `<Router>`; all 27 pages are `lazy()`-loaded from `./pages/` (none from `./components/`) |
 | Page entry | `src/pages/<feature>/` — seven are thin `index.tsx` re-exports whose implementations live in `src/components/<feature>/` |
+| Global search (⌘K Spotlight) | `src/App.tsx` Shell mounts `GlobalSpotlightHost` (`src/components/search/GlobalSpotlightHost.tsx`, ⌘K/Ctrl+K via `useSpotlightHotkey`); a mounted Market panel registers the opener that owns the chord/picks, otherwise market picks fall back to a pending patch read on Market mount (`SpotlightPalette.tsx` is the Market palette) |
+| Home desk presets (Intraday Desk) | `src/pages/home/homePanels.ts` — `PRESETS`; `intraday` (India-only) panels registered in `src/components/window/panelRegistry.ts` |
 | Render a table | `src/components/common/TanStackTable.tsx` (sticky header, dense rows, `TableColumnDef`) |
+| Large table — windowing (bounded DOM) | `src/components/common/TanStackTable.tsx` opt-in `virtualize` (`src/components/common/table/windowing.ts`); Market opts in (`MarketScreenerPanel.tsx`, `rowWindowSize={80}`); ignored for grouping/sub-rows |
 | Column definitions | `src/components/table/columns/index.tsx` (`symbolColumn` / `numColumn` / `textColumn` / `badgeColumn` / `sparkColumn`); screener variants in `src/components/screener/columns/`; otherwise inline `TableColumnDef[]` beside the consumer |
 | Cells (number/text/symbol/badge) | `src/components/common/tableCells.tsx` (`NumCell`, `TextCell`, `SymbolCell`, `BadgeCell`) |
 | Active-filter status band | `src/components/common/FilterStatusRow.tsx` — always-mounted 24px chip row with placeholder + Clear all (no mount jump) |
