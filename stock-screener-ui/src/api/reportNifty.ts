@@ -1730,8 +1730,9 @@ export async function fetchNiftyTape(
  * `GET /api/reports/options/{symbol}/tape?date=` — the same per-minute tape
  * shape as the NIFTY recorder, for any underlying with a recorded history.
  *
- * Never throws: a missing day, an unrecorded symbol (404), a malformed payload
- * or a network failure resolves `null` so the caller keeps its last-good tape.
+ * Never throws: a missing day, an unrecorded symbol (404, or the 200-empty
+ * `available: false` absence envelope), a malformed payload or a network
+ * failure resolves `null` so the caller keeps its last-good tape.
  */
 export async function fetchOptionsTape(
   symbol: string,
@@ -1752,6 +1753,10 @@ export async function fetchOptionsTape(
     }
     const raw = await response.json().catch(() => null);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    // 200-empty absence (available: false) must resolve exactly like the old
+    // 404→null quiet path above: callers only replace the tape when non-null,
+    // so returning the empty payload would blank the last-good tape.
+    if ((raw as Record<string, unknown>).available === false) return null;
     return normalizeTapePayload(raw as Record<string, unknown>, date);
   } catch (error) {
     if (!isAbortError(error)) reportFetchFailure(`options tape (${symbol})`, error);
@@ -2472,9 +2477,15 @@ export interface WallsPayload {
   };
   window_min: number;
   top: number;
+  /** False only on the backend's 200-empty absence envelope (no tape recorded
+   *  for the date / cutoff); `fetchOptionsWalls` maps that to null. */
+  available?: boolean;
 }
 
-/** `GET /api/reports/options/{symbol}/walls` — null on any failure. */
+/** `GET /api/reports/options/{symbol}/walls` — null on any failure, and null
+ *  on the backend's 200-empty absence envelope (`available: false` — no tape
+ *  recorded for the date / cutoff), so the walls card keeps its quiet
+ *  no-walls fallback instead of painting a zeroed payload. */
 export async function fetchOptionsWalls(
   symbol: string,
   date?: string,
@@ -2501,6 +2512,7 @@ export async function fetchOptionsWalls(
     }
     const data = await response.json().catch(() => null);
     if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    if ((data as { available?: unknown }).available === false) return null;
     return data as WallsPayload;
   } catch (error) {
     if (!isAbortError(error)) reportFetchFailure(`options walls (${symbol})`, error);

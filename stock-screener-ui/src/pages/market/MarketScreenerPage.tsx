@@ -27,6 +27,20 @@ export function MarketScreenerPage(props: MarketScreenerPanelProps = {}) {
   // The URL is authoritative; the shell's `initialView` covers direct renders
   // and callers that pass a view without touching the address bar.
   const initialView = urlView() ?? normalizeMarketView(props.initialView);
-  const initialSector = props.initialSector ?? urlSector();
-  return <MarketScreenerPanel {...props} initialView={initialView} initialSector={initialSector} />;
+  // Forwarded as a live getter, not a mount-time capture: the shell's
+  // `?sector=` changes while this page stays mounted on in-page drills, and
+  // the panel's seed effect subscribes through this getter to the new value.
+  // The `in` check (not `?? urlSector()`): the shell always passes the prop,
+  // including `undefined` after it clears `?sector=`, and a `??` fallback
+  // would re-read the pre-navigation URL during that flush and resurrect
+  // the cleared sector — the panel would never see `undefined`, its seed
+  // latch would never reset, and a same-sector re-drill would stay dead.
+  // Only a caller that never passed the prop gets the raw-URL fallback.
+  return (
+    <MarketScreenerPanel
+      {...props}
+      initialView={initialView}
+      initialSector={"initialSector" in props ? props.initialSector : urlSector()}
+    />
+  );
 }

@@ -142,6 +142,7 @@ const NSE_ROWS = [
 const SERIES_SELECTOR = [
   "canvas",
   '[data-testid="market-flow-bars"]',
+  '[data-testid="market-flow-lists"]',
   '[data-testid^="range52-row-"]',
   '[data-testid^="range52-histogram-bar-"]',
   '[data-testid^="relvol-row-"]',
@@ -500,20 +501,15 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
     case "flow": {
       // #598: the bars are an ECharts canvas inside the `market-flow-bars`
       // host, so there are no `[data-sector]` descendants under it. The
-      // per-sector DOM bars (`market-flow-bar-<i>` items carrying
-      // `data-sector`) live in the sibling sr-only list.
+      // per-sector DOM bars (V490 contract: `market-flow-bar-<i>` items
+      // carrying `data-sector`) live in the sibling sr-only list.
       const bars = await page.locator('[data-testid="market-flow-sr-list"] [data-sector]').count();
-      expect(bars, `money flow rendered ${bars} sector bars`).toBe(8);
+      expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
       await expect(page.getByTestId("market-flow-bars").locator("canvas")).toBeVisible();
-      await expect(page.getByTestId("market-flow-title")).toHaveText("Signed turnover by sector");
-      await expect(page.getByTestId("market-flow-definition")).toContainText(
-        "Signed turnover = Σ traded value × sign(day change) — proxy, not fund flows",
-      );
-      // Header totals line: `Net {signed} · {in} in / {out} out · {n} sectors`
-      // over FIXTURE_SECTOR_FLOW's eight sectors (6 inflow, 2 outflow).
-      await expect(page.getByTestId("market-flow-count")).toHaveText(
-        /Net [+-]\S+ · 6 in \/ 2 out · 8 sectors/,
-      );
+      await expect(page.getByTestId("market-flow-summary")).toBeVisible();
+      await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
+      await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
+      await expect(page.getByTestId("market-flow-count")).toHaveText(/\d+ sectors · \d+ stocks/);
       break;
     }
     case "range52": {

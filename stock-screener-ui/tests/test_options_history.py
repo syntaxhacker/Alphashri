@@ -175,15 +175,37 @@ class TestTape:
         assert rows[-1]["pcr_doi"] == 0.0
         assert rows[-1]["spot_flip"] == 5.0     # 2900 - 2895
 
-    def test_missing_tape_is_404_envelope(self, data_root):
-        with pytest.raises(HTTPException) as exc:
-            oh.get_options_tape(SYM, date=DATE)
-        assert exc.value.status_code == 404
-        assert exc.value.detail == {
-            "is_trading_day": False,
+    # Contract change: absence is not an error. No tape for a symbol/date
+    # (incl. a non-trading day) is a 200 empty envelope in the success shape,
+    # so the browser never logs a 404 network error for the quiet no-tape
+    # state — mirrors the NIFTY tape (#725).
+    def test_missing_tape_is_200_empty_envelope(self, data_root):
+        assert oh.get_options_tape(SYM, date=DATE) == {
             "date": DATE,
+            "interval_sec": 60,
+            "baseline_t": None,
+            "rows": [],
+            "available": False,
+            "is_trading_day": False,
             "message": f"no {SYM} tape for {DATE}",
         }
+
+    def test_testclient_missing_tape_is_200_empty(self, data_root):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(oh.router)
+        with TestClient(app) as client:
+            res = client.get(f"/api/reports/options/{SYM}/tape?date={DATE}")
+            bad = client.get(f"/api/reports/options/{SYM}/tape?date=13-10-2026")
+        assert res.status_code == 200
+        out = res.json()
+        assert out["rows"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        assert out["date"] == DATE
+        assert bad.status_code == 400
 
     def test_symbol_is_upper_cased(self, data_root):
         _write(data_root, oh.TAPE_DIR, DATE, _flat_tape())
@@ -543,12 +565,24 @@ class TestReplay:
         assert out["snapshots"][0]["report"]["spot"] == 2900.0
         assert out["snapshots"][0]["sensex"] is None
 
-    async def test_missing_log_is_404_envelope(self, data_root):
-        with pytest.raises(HTTPException) as exc:
-            await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
-        assert exc.value.status_code == 404
-        assert exc.value.detail["is_trading_day"] is False
-        assert exc.value.detail["date"] == DATE
+    # Contract change: absence is not an error — a missing/empty replay log
+    # is a 200-empty payload in the variant's success shape (mirrors
+    # /nifty/replay, tape #725 precedent), never a 404.
+    async def test_missing_log_is_200_empty(self, data_root):
+        out = await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
+        assert out["date"] == DATE
+        assert out["count"] == 0
+        assert out["snapshots"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        meta = await oh.get_options_replay(SYM, date=DATE, t=None, meta=True)
+        assert meta["count"] == 0
+        assert meta["frames"] == []
+        assert meta["available"] is False
+        single = await oh.get_options_replay(
+            SYM, date=DATE, t="2026-10-13T09:15:00+05:30", meta=False)
+        assert single["snapshot"] is None
+        assert single["available"] is False
 
 
 # ------------------------------------------------------------- 7. snapshot
@@ -796,12 +830,16 @@ class TestNoNiftyPaths:
         _write(data_root, "nifty_chain10s", DATE, [_chain10s_row("13:30:00")])
         _write(data_root, "nifty_reports", DATE, _report(), suffix=".json")
 
-        with pytest.raises(HTTPException) as exc:
-            oh.get_options_tape(SYM, date=DATE)
-        assert exc.value.status_code == 404
-        with pytest.raises(HTTPException) as exc:
-            await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
-        assert exc.value.status_code == 404
+        # Tape absence is a 200-empty payload (never NIFTY data).
+        tape = oh.get_options_tape(SYM, date=DATE)
+        assert tape["rows"] == []
+        assert tape["available"] is False
+        assert tape["is_trading_day"] is False
+        assert tape["date"] == DATE
+        # Replay absence is a 200-empty payload (never NIFTY data).
+        out = await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
+        assert out["count"] == 0
+        assert out["available"] is False
         with pytest.raises(HTTPException) as exc:
             await oh.get_options_snapshot(SYM, date=DATE)
         assert exc.value.status_code == 404

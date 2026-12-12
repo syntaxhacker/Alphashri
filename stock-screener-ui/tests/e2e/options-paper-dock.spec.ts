@@ -419,6 +419,9 @@ test.describe("Options dock — paper order band", () => {
   test("PLACE PAPER TRADE posts the structure and shows the position", async ({ page }) => {
     const paper = await enterDock(page);
     await page.locator('[data-testid="paper-order-place"]').click();
+    // PLACE now opens the confirm modal; nothing posts until it is submitted.
+    await expect(page.locator('[data-testid="paper-order-confirm"]')).toBeVisible();
+    await page.locator('[data-testid="paper-order-confirm-submit"]').click();
 
     await expect.poll(() => paper.orderBodies.length).toBe(1);
     expect(paper.orderBodies[0]).toMatchObject({
@@ -446,8 +449,10 @@ test.describe("Options dock — paper order band", () => {
     const paper = await enterDock(page);
     paper.setOrderStatus(422);
     await page.locator('[data-testid="paper-order-place"]').click();
+    await page.locator('[data-testid="paper-order-confirm-submit"]').click();
 
-    await expect(page.locator('[data-testid="paper-order-error"]')).toContainText("Strike is unpriced");
+    // While the confirm modal is open the failure renders inside it.
+    await expect(page.locator('[data-testid="paper-order-confirm-error"]')).toContainText("Strike is unpriced");
   });
 
   test("REPLAY THIS STRUCTURE previews and navigates with the identity params", async ({ page }) => {

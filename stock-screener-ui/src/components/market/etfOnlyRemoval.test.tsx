@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test } from "vitest";
 import { MarketFilterRail } from "./MarketFilterRail";
 import {
+  buildMarketFilterChips,
   buildSnapshotFilterParams,
   defaultMarketFilters,
   type MarketFilterState,
@@ -17,7 +18,13 @@ import {
 afterEach(cleanup);
 
 /** One visible rail control per narrowing key. `search` is a momentary lookup
- *  in the panel toolbar and `sort` is a view control, so neither lives here. */
+ *  in the panel toolbar and `sort` is a view control, so neither lives here.
+ *  `themes`/`indexId` likewise have no rail control by design: they are picked
+ *  in the Spotlight palette (MarketScreenerPanel `spotlight-trigger` →
+ *  `applySpotlightPatch`) and, once active, render as removable chips
+ *  (`market-filter-chip-theme:<name>` / `market-filter-chip-index:<id>`), so
+ *  they are visible controls rather than hidden filters. `symbolQuery` is the
+ *  persisted form of the panel toolbar search text, controlled there. */
 const RAIL_CONTROL_FOR: Record<string, string> = {
   capTiers: "market-cap-etf",
   priceMin: "market-filter-price",
@@ -97,12 +104,30 @@ describe("etfOnly removal — no hidden ETF filter", () => {
       expect(screen.getByTestId(id), `no rail control for filter key ${key}`).toBeInTheDocument();
     }
     // Any narrowing state key with no mapped control is a hidden filter.
+    // Exempted: search/sort (toolbar/view controls), and themes/indexId/
+    // symbolQuery, which are controlled outside the rail (see above) — for
+    // themes/indexId the chip assertions below pin that exemption to a real
+    // visible, removable control instead of a bare allowlist entry.
     for (const key of Object.keys(state)) {
-      if (key === "search" || key === "sort") continue;
+      if (
+        key === "search" ||
+        key === "sort" ||
+        key === "themes" ||
+        key === "indexId" ||
+        key === "symbolQuery"
+      )
+        continue;
       expect(RAIL_CONTROL_FOR, `filter key ${key} has no visible rail control`).toHaveProperty(
         key,
       );
     }
+    const chipKeys = buildMarketFilterChips({
+      ...state,
+      themes: ["Banks"],
+      indexId: "nifty50",
+    }).map((chip) => chip.key);
+    expect(chipKeys).toContain("theme:Banks");
+    expect(chipKeys).toContain("index:nifty50");
     expect(screen.queryByTestId("market-filter-etf")).toBeNull();
   });
 
