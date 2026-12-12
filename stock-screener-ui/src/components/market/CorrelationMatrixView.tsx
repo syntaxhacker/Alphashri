@@ -136,6 +136,8 @@ export function shortSectorLabel(name: string): string {
   const key = (typeof name === "string" ? name.trim() : "").toUpperCase();
   const known = SECTOR_SHORT_CODES[key];
   if (known) return known;
+  // USA sector_names are already short ETF tickers (SPY/XLK…); hashing them hides them.
+  if (/^[A-Z0-9]{2,5}$/.test(key)) return key;
 
   const words = key.split(/[^A-Z0-9]+/).filter(Boolean);
   const core = words.filter((word) => word !== "NIFTY" && word !== "INDEX" && word !== "NSE");
