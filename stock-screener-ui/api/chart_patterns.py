@@ -4920,6 +4920,11 @@ _LOOKUP_HIT_KEYS = (
     "bars_ago", "start_date", "end_date",
 )
 
+#: Market-table universes with no pattern-scan registry entry. Scans stay
+#: India-only, so a lookup scoped here reads empty today; rejecting it would
+#: 422 the PATTERNS column on every USA scroll. Unknown ids still reject.
+_LOOKUP_UNSCANNED_UNIVERSES = frozenset({"us"})
+
 
 def _lookup_pattern(hit: dict) -> dict:
     out = {key: hit.get(key) for key in _LOOKUP_HIT_KEYS}
@@ -4984,7 +4989,7 @@ def lookup_patterns(
     universe = (request.universe or "").strip() or None
     if universe is not None:
         universe = _normalize_universe(universe)
-        if universe not in _valid_universe_ids():
+        if universe not in _valid_universe_ids() and universe not in _LOOKUP_UNSCANNED_UNIVERSES:
             raise HTTPException(status_code=422, detail=f"unknown universe {universe!r}")
     # Canonical (sorted) scope: `items` is sorted by symbol too, so a request
     # for the same set in another order — or a table re-sort — hits this entry.
