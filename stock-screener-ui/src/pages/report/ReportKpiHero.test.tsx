@@ -269,14 +269,26 @@ describe("ReportKpiHero — fixed band, composed detail", () => {
 
 describe("ReportKpiHero — accessible name contains visible text", () => {
   const KEYS = ["spot", "regime", "gamma-flip", "walls"] as const;
+  const PLAIN_KEYS = ["spot", "regime"] as const;
+  const BUTTON_KEYS = ["gamma-flip", "walls"] as const;
 
   function assertNamesMatchVisibleText(): void {
     for (const key of KEYS) {
       const cell = screen.getByTestId(`nifty-kpi-${key}`);
-      const name = cell.getAttribute("aria-label");
-      expect(name, `${key} has an accessible name`).toBeTruthy();
       const visible = (cell.textContent ?? "").replace(/\s+/g, " ").trim();
-      expect(name!, `${key} aria-label contains its visible text`).toContain(visible);
+      expect(visible, `${key} visible text`).toBeTruthy();
+      if ((PLAIN_KEYS as readonly string[]).includes(key)) {
+        // axe aria-prohibited-attr: a generic span may not carry aria-label;
+        // the caption+value text is the readable content, no role/live region.
+        expect(cell.tagName, key).not.toBe("BUTTON");
+        expect(cell.hasAttribute("aria-label"), `${key} aria-label`).toBe(false);
+        expect(cell.hasAttribute("role"), `${key} role`).toBe(false);
+      } else if ((BUTTON_KEYS as readonly string[]).includes(key)) {
+        expect(cell.tagName, key).toBe("BUTTON");
+        const name = cell.getAttribute("aria-label");
+        expect(name, `${key} has an accessible name`).toBeTruthy();
+        expect(name!, `${key} aria-label contains its visible text`).toContain(visible);
+      }
     }
   }
 

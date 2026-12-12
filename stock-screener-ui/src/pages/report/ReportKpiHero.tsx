@@ -166,10 +166,14 @@ function KpiCell(props: { token: KpiToken; onToken?: (key: KpiTokenKey) => void 
       <Text span style={VALUE_STYLE}>{props.token.value()}</Text>
     </>
   );
-  // axe's label-content-name-mismatch compares the DOM's visible text with the
-  // accessible name: the space must exist in both, and stay in sync when a live
-  // report changes the value. A whitespace-only child of a flex column creates
-  // no flex item, so this adds no height or width to the 32px band.
+  // Interactive cells keep an aria-label matching their visible text (axe
+  // label-content-name-mismatch); the space between caption and value must
+  // exist in both and stay in sync as live values change. The whitespace-only
+  // child of a flex column creates no flex item, so it adds no height or width
+  // to the 32px band. Non-interactive cells carry NO aria-label: axe
+  // aria-prohibited-attr forbids it on a generic span (and role="status",
+  // which would allow a name, would announce every spot tick as a live
+  // region) — their caption+value text is read directly instead.
   const label = () => `${props.token.label} ${props.token.value()}`;
   const ink = { color: props.token.ink() };
   const title = () =>
@@ -184,7 +188,6 @@ function KpiCell(props: { token: KpiToken; onToken?: (key: KpiTokenKey) => void 
           data-spot-source={props.token.source?.()}
           data-spot-as-of={props.token.asOf?.() ?? undefined}
           title={title()}
-          aria-label={label()}
           className={`inline-flex flex-col items-start justify-center shrink-0 min-w-0 rounded-[2px] leading-none ${narrowClass()}`}
           style={ink}
         >

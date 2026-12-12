@@ -268,6 +268,53 @@ describe("contrast — Index Report strip controls", () => {
   });
 });
 
+describe("contrast — report route axe-incomplete glyphs and caption", () => {
+  // axe color-contrast lands in "incomplete" on the report route for nodes it
+  // cannot classify: lone-symbol disclosure glyphs (nonBmp) and the LAST DATA
+  // caption over the chart canvas (imgNode). The glyphs are meaningful
+  // graphics (WCAG >= 3:1), but every pair below also clears the 4.5:1 text
+  // floor, so no token change is needed — these cases pin the measured pass.
+  const REPORT_ROUTE_CASES: ContrastCase[] = [
+    // Desk-dock tab glyphs/index/summary (unselected): TEXT_MUTED subInk on
+    // the SURFACE_ALT tab fill; the plan-reasons subtle glyph inherits the
+    // same muted ink on the transparent button over the SURFACE_ALT hero.
+    {
+      label: "desk-dock unselected glyph + plan-reasons glyph: TEXT_MUTED on SURFACE_ALT",
+      fg: TEXT_MUTED,
+      bg: SURFACE_ALT,
+      min: AA_TEXT,
+    },
+    // Desk-dock tab glyphs/index/summary (selected): readable ink on PRIMARY.
+    {
+      label: "desk-dock selected glyph: pickTextColor(PRIMARY) on PRIMARY",
+      fg: pickTextColor(PRIMARY),
+      bg: PRIMARY,
+      min: AA_TEXT,
+    },
+    // ALL STATS tape toggle: PRIMARY ink (button text + ▸ glyph span) on the
+    // transparent subtle button over the SURFACE_ALT hero band.
+    { label: "tape toggle ink: PRIMARY on SURFACE_ALT", fg: PRIMARY, bg: SURFACE_ALT, min: AA_TEXT },
+    // LAST DATA chart caption: TEXT_MUTED on its own SURFACE@0.86 pill; the
+    // lightest surface the canvas overlay can sit on is SURFACE_ALT, so the
+    // composite over SURFACE_ALT is the worst-case envelope.
+    {
+      label: "LAST DATA caption: TEXT_MUTED on SURFACE@0.86 over SURFACE_ALT",
+      fg: TEXT_MUTED,
+      bg: compositeOver(SURFACE, SURFACE_ALT, 0.86),
+      min: AA_TEXT,
+    },
+  ];
+
+  it.each(REPORT_ROUTE_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+    // The glyph pairs are graphics, so the 3:1 floor is implied by the text
+    // assertion above; keep it explicit so a future ink swap to a
+    // graphic-only pass still reads as a deliberate, labelled choice.
+    expect(ratio).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+});
+
 describe("contrast — narrow-viewport scroll cues and focus rings", () => {
   // The "Scroll sideways →" affordance and the sector/options trailing-arrow
   // overflow cues paint text-fin-primary (amber) on bg-fin-surface. Both CSS
