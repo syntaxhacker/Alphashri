@@ -6,8 +6,12 @@ from unittest.mock import patch, MagicMock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import pytest
+
 import config
 from scripts.compute_52w_ranges_upstox import DEFAULT_WORKERS, DEFAULT_DELAY_SEC
+
+pytestmark = pytest.mark.unit
 
 
 class TestWeek52Defaults:
@@ -91,13 +95,14 @@ class TestWeek52RangeLookup:
         assert "BAD" not in clean
         assert "BAD2" not in clean
 
-    def test_load_all_uses_redis_first(self):
+    def test_load_all_retains_bulk_when_db_empty(self):
         from trading.week52.ranges import load_all_52w_ranges
         with patch("cache.redis_client.cache_get", return_value={"TCS": {"high": 100, "low": 50, "close": 80}}) as mock_get, \
              patch("trading.week52.ranges.SessionLocal") as mock_db_cls:
             result = load_all_52w_ranges()
-            assert "TCS" in result
-            mock_db_cls.assert_not_called()
+            assert result["TCS"] == {"high": 100.0, "low": 50.0, "close": 80.0}
+            # New overlay contract: DB is always consulted, bulk overlaid.
+            mock_db_cls.assert_called_once()
 
     def test_screener_52w_no_ranges_warning(self):
         from api.screener_api.screener_52w import fetch_52w_high_data
