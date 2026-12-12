@@ -68,3 +68,19 @@ export function messageOf(value: unknown, fallback: string): string {
 export function isAuthFailure(message: string): boolean {
   return /401|token|unauthor|expired/i.test(message);
 }
+
+/**
+ * The backend's "no snapshot recorded for that date" answer (404 envelope),
+ * as opposed to a genuine fetch failure. Duck-typed on the thrown error's
+ * `code`/`status` so mocked report modules that throw a plain Error with
+ * those fields classify the same as the real `ReportNoSnapshotError`; the
+ * `detailMessage` sentence is the legacy-compatible fallback.
+ */
+export function isNoSnapshotError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const fields = error as { code?: unknown; status?: unknown; name?: unknown };
+  if (fields.code === "no_snapshot" && fields.status === 404) return true;
+  if (fields.name === "ReportNoSnapshotError") return true;
+  const message = error instanceof Error ? error.message : "";
+  return /was not a trading day — no snapshot recorded/i.test(message);
+}

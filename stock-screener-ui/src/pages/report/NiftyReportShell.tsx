@@ -434,6 +434,29 @@ function ReportBody(props: ReportBodyProps) {
   // the title ("No report for this selection") reads as duplicated copy.
   const NO_SNAPSHOT_REASON = "The report request failed. Retry or pick another selection.";
   const noReportReason = createMemo(() => {
+    // No EOD report recorded for the selected date (404 no-trading-day
+    // envelope, settled quiet by the store) is a state, not a failure:
+    // name it, plus the last recorded date when the store learned one.
+    // Partial store mocks may omit the selection accessors — read guarded.
+    const selection = (store as unknown as { selection?: Record<string, unknown> }).selection;
+    const readList = (key: string): string[] | null => {
+      const read = selection?.[key];
+      if (typeof read !== "function") return null;
+      const value = (read as () => unknown)();
+      return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : null;
+    };
+    const mode = typeof selection?.mode === "function" ? (selection.mode as () => unknown)() : null;
+    if (mode === "eod") {
+      const dateValue = typeof selection?.date === "function" ? (selection.date as () => unknown)() : null;
+      const selectedDate = typeof dateValue === "string" ? dateValue : "";
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      const lastAvailable = readList("historyDates")?.find((d) => d && d !== selectedDate) ?? null;
+      const suffix = lastAvailable ? ` Last available: ${lastAvailable}.` : "";
+      if (!selectedDate || selectedDate === today) {
+        return `No EOD report for today yet.${suffix}`;
+      }
+      return `No EOD report for ${selectedDate}.${suffix}`;
+    }
     const updatedAtMs = store.data.freshness?.updatedAtMs?.();
     if (typeof updatedAtMs !== "number" || !Number.isFinite(updatedAtMs)) {
       return NO_SNAPSHOT_REASON;

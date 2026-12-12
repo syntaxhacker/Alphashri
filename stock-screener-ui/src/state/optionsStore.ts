@@ -199,6 +199,17 @@ export async function fetchPositions(): Promise<void> {
     };
     notify(["positions", "positionsError", "loading"]);
   } catch (error) {
+    // Broker-not-connected (`upstox_auth_required` / 401) is a normal state
+    // for this analytics-only app, not a failure: quiet empty positions, no
+    // error slot, no console noise. Duck-typed so a mocked typed ApiError
+    // from any layer lands here, while a plain Error keeps its stale-data
+    // handling below.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "upstox_auth_required") {
+      state = { ...state, positions: [], positionsError: null, loading: false };
+      notify(["positions", "positionsError", "loading"]);
+      return;
+    }
     // Keep the last good positions on screen (stale) behind the error flag;
     // clearing them would blank a working panel on a transient failure.
     // Lands in positionsError, not the shared chain `error`: the portfolio
