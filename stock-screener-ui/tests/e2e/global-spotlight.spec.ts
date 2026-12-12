@@ -131,6 +131,46 @@ async function mockSpotlightThemes(page: Page) {
   });
 }
 
+/**
+ * Server long-tail search (`useSpotlightSearch` debounces ≥2-char queries to
+ * GET /api/symbols/search). Unmocked, this leaks the real backend's full
+ * instrument cache into the hermetic 6-row universe above: q=Finance returns
+ * 10 real stocks that append ahead of the Sectors group and push the Finance
+ * row past any fixed keyboard-step budget (and a backend outage would log
+ * the searcher's console.warn into the strict console guard). Mirror the
+ * backend contract over the mocked universe instead — substring match on
+ * symbol/name/sector, exchange included so the merge dedupes by
+ * symbol+exchange exactly as shipped.
+ */
+async function mockSpotlightServerSearch(page: Page) {
+  await page.route(apiRoute("symbols/search"), async (route) => {
+    const url = new URL(route.request().url());
+    const rawQuery = url.searchParams.get("q") ?? "";
+    const q = rawQuery.trim().toLowerCase();
+    const limitRaw = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 10;
+    const results = (
+      q
+        ? INDIA_ROWS.filter((row) =>
+            `${row.symbol} ${row.name} ${row.sector}`.toLowerCase().includes(q),
+          )
+        : []
+    )
+      .slice(0, limit)
+      .map((row) => ({
+        symbol: row.symbol,
+        name: row.name,
+        exchange: row.exchange,
+        sector: row.sector,
+      }));
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ results, query: rawQuery, total: results.length, source: "local" }),
+    });
+  });
+}
+
 /** PATTERNS column lookup — without this the Market grid logs a 401 per page. */
 async function mockPatternLookup(page: Page) {
   await page.route(apiRoute("chart-patterns/patterns/lookup"), async (route) => {
@@ -244,6 +284,7 @@ async function setupMocks(page: Page) {
     recomputeAggregates: true,
   });
   await mockSpotlightThemes(page);
+  await mockSpotlightServerSearch(page);
   await mockPatternLookup(page);
   await mockIndexMembers(page);
   await mockDockChartData(page);
@@ -277,16 +318,39 @@ async function gotoMarket(page: Page) {
 }
 
 
-/** Step the flat selection forward until `row` carries aria-selected=true. */
+/**
+ * Step the flat selection forward until `row` carries aria-selected=true.
+ * Each press is confirmed by the selected row actually moving (not by a
+ * fixed wait for the target), and the step budget covers legitimate flat
+ * positions: the server long tail can append up to 10 stock/etf rows ahead
+ * of the sector/theme/index groups on top of the per-group local caps, so
+ * a small fixed step count under-counts by design.
+ */
 async function selectRowByKeyboard(input: Locator, row: Locator) {
-  for (let step = 0; step < 12; step += 1) {
+  const selectedRowId = () =>
+    input
+      .page()
+      .locator('[data-testid="spotlight-row"][aria-selected="true"]')
+      .first()
+      .getAttribute("id")
+      .catch(() => null);
+  for (let step = 0; step < 40; step += 1) {
     if ((await row.getAttribute("aria-selected")) === "true") return;
+    const before = await selectedRowId();
     await input.press("ArrowDown");
     try {
-      await expect.poll(() => row.getAttribute("aria-selected"), { timeout: 1200 }).toBe("true");
-      return;
+      await expect
+        .poll(
+          async () => {
+            if ((await row.getAttribute("aria-selected")) === "true") return true;
+            return (await selectedRowId()) !== before;
+          },
+          { timeout: 2000 },
+        )
+        .toBe(true);
     } catch {
-      // not on the target row yet — keep stepping
+      // Selection did not visibly move yet — loop top rechecks the target
+      // before pressing again, so a slow frame cannot skip past it unseen.
     }
   }
   await expect(row).toHaveAttribute("aria-selected", "true");
