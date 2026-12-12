@@ -1,0 +1,86 @@
+{
+  "feature": "chart-speed",
+  "route": "/screener/market",
+  "head": "66abeaae0f7a84a624fcdc44fa3d8d1efe54245d",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "chart-dock-seeded-1600.png": "67e32562e0671ba12687b2e1ffe6a9bc0505436eff24abe4e8e2e9e7da50e297",
+    "chart-route-seeded-1600.png": "898d42073cf17297e9984e06c6d269b3fa2c81d0b6e9d9b290029cf72980a181"
+  },
+  "states": [
+    {
+      "id": "chart-dock-seeded",
+      "files": {
+        "1600": "chart-dock-seeded-1600.png"
+      },
+      "covers": "Seeded dock repeat-open: RELIANCE chart dock on a repeat open within the 60s fresh cache window (same session, same page load), candles painted, no skeleton/loader visible. Timing from in-page rAF canvas-pixel monitor (see script log)."
+    },
+    {
+      "id": "chart-route-seeded",
+      "files": {
+        "1600": "chart-route-seeded-1600.png"
+      },
+      "covers": "Seeded route re-verification (route-fix): /chart/RELIANCE reached via market screener ?view=table -> RELIANCE dock seed -> seeded dock reopen -> maximize -> \"Open full chart page\" (patterns-open-chart-page), dock cache warm, candles painted, no skeleton/loader. Frame captured on the settled first route visit WITHOUT any Esc/dismissal on the route. Probes at capture: patterns-fullscreen-modal count 0, symbol-dock count 0 (rail width 0px), patterns-tv-chart bbox width 1112px (full-width, not the prior squeezed ~651px). Browser Back restored the market route with no dock resurrection and Forward returned to a clean /chart/RELIANCE (see capture-chart-route-fix log). Supersedes the v1 route frame, which needed Esc to dismiss a persisted modal/dock."
+    }
+  ],
+  "source": "Independent visual+timing verifier: /workspaces/codespaces-blank/.artifacts-pr658/capture-chart-speed.mjs (log: capture-chart-speed.log) against real app 127.0.0.1:5173 (HTTP 200) + API 127.0.0.1:8765/health (HTTP 200), nothing started by the script. CPU gate >=30% idle x3 polls before Chromium. Night theme, 1600x1000, real QA login, live data, no mocks. Timing: in-page performance.now() t0 set immediately before the Playwright click/navigation, rAF (+50ms safety interval) monitor sampling the largest chart canvases via getImageData (step-3 grid, colored pixel = alpha>=10, max>50, max-min>30; painted = >=200 sampled colored pixels on the best canvas; sensitivity at 60/100/200/400/800 logged). Repeat-open = close via Esc then reopen same symbol in the same page load (module cache intact; no document reload between seeded opens). Route seeded path uses the dock open-chart-page SPA link (a document reload would clear the in-memory cache); repeat route visit via history forward after Back.",
+  "withheld_states": [
+    {
+      "id": "chart-cold-loading",
+      "file": "chart-cold-loading-1600.png",
+      "reason": "not captured (unreachable or skeleton never observed during cold load); see capture log"
+    }
+  ],
+  "measurements_summary": {
+    "cold": {
+      "shellMs": 90,
+      "paintedMs": 189,
+      "skeletonAtFirstPaint": 0
+    },
+    "repeats": [
+      {
+        "shellMs": 61,
+        "paintedMs": 141
+      },
+      {
+        "shellMs": 44,
+        "paintedMs": 98
+      },
+      {
+        "shellMs": 38,
+        "paintedMs": 100
+      }
+    ],
+    "medianShellMs": 44,
+    "medianPaintedMs": 100,
+    "hover": {
+      "symbol": "DRREDDY",
+      "shellMs": 31,
+      "paintedMs": 321,
+      "error": null
+    },
+    "routeFirstPaintedMs": 550,
+    "routeSecondPaintedMs": 256,
+    "routeSecondVia": "history-forward",
+    "fatalError": null,
+    "routeFix": {
+      "script": "/workspaces/codespaces-blank/.artifacts-pr658/capture-chart-route-fix.mjs",
+      "routeFirstPaintedMs": 550,
+      "routeForwardPaintedMs": 206,
+      "routeForward2PaintedMs": 718,
+      "routeForward2ModalCount": 0,
+      "routeForward2DockCount": 0,
+      "routeForward2TvWidth": 1112,
+      "modalCountFirst": 0,
+      "dockCountFirst": 0,
+      "tvWidthFirst": 1112,
+      "tvWidthForward": 1112,
+      "dockReopenPaintedMs": 277,
+      "dockReopenSkeletonEver": false,
+      "allAssertsPass": true,
+      "capturedWithoutEscOnRoute": true
+    }
+  }
+}

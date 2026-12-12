@@ -1,7 +1,7 @@
 {
   "feature": "chart-pdh-history",
   "route": "/patterns?avgvol=150&universe=nifty50&view=list",
-  "head": "264c1330d084daca9850c384e8866caf42e813f7",
+  "head": "66abeaae0f7a84a624fcdc44fa3d8d1efe54245d",
   "viewports": [
     1600
   ],
