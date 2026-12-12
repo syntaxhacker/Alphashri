@@ -4180,13 +4180,31 @@ async def notifier_loop(
                 logger.warning("notifier watch SMA tick failed", exc_info=True)
             mono = time.monotonic()
             if mono >= next_pattern:
-                await asyncio.to_thread(
+                pattern_summary = await asyncio.to_thread(
                     _run_tick_in_session,
                     factory,
                     lambda db, _closes=last_close_by_symbol: tick_pattern_detectors(
                         db, last_close_by_symbol=_closes
                     ),
                 )
+                # Skip-only observability: the loop is otherwise silent on
+                # success, so a closed/reused tick needs one info line or the
+                # market_closed skip is invisible in logs (restart verify).
+                # 60s cadence caps this at <=1/min; open ticks log nothing.
+                if isinstance(pattern_summary, Mapping):
+                    skipped_reused = pattern_summary.get("skipped_reused") or 0
+                    if pattern_summary.get("skipped") or skipped_reused:
+                        skip_reason = pattern_summary.get("reason")
+                        if not skip_reason and skipped_reused:
+                            skip_reason = "skipped_reused"
+                        logger.info(
+                            "notifier pattern tick skipped reason=%s "
+                            "skipped_closed=%s skipped_reused=%s combos=%s",
+                            skip_reason,
+                            pattern_summary.get("skipped_closed", 0),
+                            skipped_reused,
+                            pattern_summary.get("combos", 0),
+                        )
                 next_pattern = mono + pattern_sec
             if mono >= next_eod:
                 await asyncio.to_thread(

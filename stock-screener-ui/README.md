@@ -259,6 +259,13 @@ stock-screener-ui/
 - Symbol performance analysis
 - Performance summary reports
 
+### Global Search (⌘K Spotlight)
+- Press ⌘K / Ctrl+K anywhere to search stocks, ETFs, sectors and indices (with sector/index icons), themes, pages, and actions, with recents
+- When the Market panel is mounted, market picks delegate to it in place; otherwise the palette routes to Market with the pick as a pending patch
+
+### Home Desk Presets
+- The Home **Presets** menu applies a layout to a new Desk tab — Trading, Research, Macro, Monitor (India), USA Monitor, Minimal, Swing, and Intraday (India: intraday setup board, sector tailwind, intraday patterns, and intraday alerts)
+
 ## Authentication
 
 ### Development Mode (Default)

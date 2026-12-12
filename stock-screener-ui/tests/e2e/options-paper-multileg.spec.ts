@@ -430,6 +430,9 @@ test.describe("Options paper — multi-leg structures", () => {
     await expect(page.locator('[data-testid="options-leg-count"]')).toHaveText("2/4");
 
     await page.locator('[data-testid="paper-order-place"]').click();
+    // PLACE now opens the confirm modal; nothing posts until it is submitted.
+    await expect(page.locator('[data-testid="paper-order-confirm"]')).toBeVisible();
+    await page.locator('[data-testid="paper-order-confirm-submit"]').click();
 
     await expect.poll(() => paper.orderBodies.length).toBe(1);
     const order = paper.orderBodies[0];
@@ -452,6 +455,8 @@ test.describe("Options paper — multi-leg structures", () => {
     await expect(page.locator('[data-testid="options-leg-count"]')).toHaveText("4/4");
 
     await page.locator('[data-testid="paper-order-place"]').click();
+    await expect(page.locator('[data-testid="paper-order-confirm"]')).toBeVisible();
+    await page.locator('[data-testid="paper-order-confirm-submit"]').click();
 
     await expect.poll(() => paper.orderBodies.length).toBe(1);
     const order = paper.orderBodies[0];
@@ -557,8 +562,11 @@ test.describe("Options paper — multi-leg structures", () => {
     paper.setOrderStatus(422);
 
     await page.locator('[data-testid="paper-order-place"]').click();
+    await page.locator('[data-testid="paper-order-confirm-submit"]').click();
 
-    await expect(page.locator('[data-testid="paper-order-error"]')).toContainText("Strike is unpriced");
+    // While the confirm modal is open the failure renders inside it.
+    await expect(page.locator('[data-testid="paper-order-confirm-error"]')).toContainText("Strike is unpriced");
+    await page.locator('[data-testid="paper-order-confirm-cancel"]').click();
     await expect.poll(() => paper.orderBodies.length).toBe(1);
     await expect(paper.persisted()).toHaveLength(0);
     await expect(page.locator('[data-testid="options-positions-chip"]')).toContainText("POSITIONS 0");

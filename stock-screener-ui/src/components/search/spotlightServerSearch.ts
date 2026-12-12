@@ -79,14 +79,34 @@ function isEtfRow(row: Record<string, unknown>): boolean {
   return false;
 }
 
+export interface SpotlightItemsFromServerResultsOptions {
+  universe?: string;
+}
+
+/**
+ * The endpoint's rows carry no exchange ({symbol, name, isin} only) and both
+ * of its sources are India-only (local NSE_EQ rows; TV india market with the
+ * exchange prefix stripped), so a missing exchange on an india (or default
+ * home-market) search is NSE — the same id the local index builds. A usa
+ * universe gets no invented exchange (it has several), and an explicit row
+ * exchange always wins.
+ */
+function defaultExchangeForUniverse(universe: string | undefined): string {
+  return normalizeHomeMarket(universe) === "india" ? "NSE" : "";
+}
+
 /**
  * Maps raw /api/symbols/search result rows to spotlight items. Junk rows and
  * rows without a usable symbol are skipped; first row per id wins. Ids follow
  * the index builder scheme (`stock:${exchange}:${symbol}`,
  * spotlightIndex.ts:82) for both stocks and ETFs.
  */
-export function spotlightItemsFromServerResults(results: unknown[]): SpotlightItem[] {
+export function spotlightItemsFromServerResults(
+  results: unknown[],
+  opts: SpotlightItemsFromServerResultsOptions = {},
+): SpotlightItem[] {
   if (!Array.isArray(results)) return [];
+  const defaultExchange = defaultExchangeForUniverse(opts?.universe);
   const seen = new Set<string>();
   const items: SpotlightItem[] = [];
   for (const entry of results as readonly unknown[]) {
@@ -95,7 +115,7 @@ export function spotlightItemsFromServerResults(results: unknown[]): SpotlightIt
     const symbol = firstText(row, ["symbol", "trading_symbol", "ticker"]);
     if (!symbol) continue;
     const name = firstText(row, ["name", "title"]);
-    const exchange = firstText(row, ["exchange", "market"]);
+    const exchange = firstText(row, ["exchange", "market"]) || defaultExchange;
     const sector = firstText(row, ["sector"]);
     const logoid = firstText(row, ["logoid", "logoId", "logo_id"]);
     const id = `stock:${exchange}:${symbol}`;
@@ -167,7 +187,9 @@ export async function fetchSpotlightServerSearch(
   try {
     const raw = await fetcher(url, options.signal ? { signal: options.signal } : undefined);
     const payload = isResponseLike(raw) ? await jsonOrThrow(raw, FETCH_FAILED_MESSAGE) : raw;
-    return spotlightItemsFromServerResults(resultsFromPayload(payload));
+    return spotlightItemsFromServerResults(resultsFromPayload(payload), {
+      universe: options.universe,
+    });
   } catch (error) {
     // An abort is a superseded search, not a failure worth warning about.
     if (!isAbortError(error) && !options.signal?.aborted) {
@@ -273,12 +295,14 @@ export function createSpotlightServerSearch(
   };
 }
 
-function symbolExchangeKey(item: SpotlightItem): string | null {
+function normalizedSymbol(item: SpotlightItem): string | null {
   if (!item || typeof item.symbol !== "string") return null;
   const symbol = item.symbol.trim().toUpperCase();
-  if (!symbol) return null;
-  const exchange = typeof item.exchange === "string" ? item.exchange.trim().toUpperCase() : "";
-  return `${exchange}:${symbol}`;
+  return symbol || null;
+}
+
+function normalizedExchange(item: SpotlightItem): string {
+  return typeof item.exchange === "string" ? item.exchange.trim().toUpperCase() : "";
 }
 
 /**
@@ -287,6 +311,13 @@ function symbolExchangeKey(item: SpotlightItem): string | null {
  * object untouched; duplicates by symbol+exchange under a different id also
  * keep the local item, but fill a missing logoid/subtitle from the remote row
  * (as a copy — inputs are never mutated).
+ *
+ * An empty exchange is a wildcard: same symbol with either side missing its
+ * exchange also dedupes. That is safe today because the exchange-less
+ * producers (the symbols endpoint rows, legacy local rows) are NSE-only, and
+ * an exact-exchange match is still preferred over a wildcard one. Two
+ * different real exchanges (both non-empty) never wildcard-match, so
+ * same-symbol listings on different exchanges are both kept.
  */
 export function mergeSpotlightItems(
   local: SpotlightItem[],
@@ -294,21 +325,39 @@ export function mergeSpotlightItems(
 ): SpotlightItem[] {
   const result: SpotlightItem[] = [];
   const indexById = new Map<string, number>();
-  const indexBySymbolExchange = new Map<string, number>();
+  const indicesBySymbol = new Map<string, number[]>();
 
   const remember = (item: SpotlightItem, index: number): void => {
     if (typeof item.id === "string" && item.id && !indexById.has(item.id)) {
       indexById.set(item.id, index);
     }
-    const key = symbolExchangeKey(item);
-    if (key && !indexBySymbolExchange.has(key)) indexBySymbolExchange.set(key, index);
+    const symbol = normalizedSymbol(item);
+    if (!symbol) return;
+    const indices = indicesBySymbol.get(symbol);
+    if (indices) indices.push(index);
+    else indicesBySymbol.set(symbol, [index]);
+  };
+
+  const findExistingIndex = (item: SpotlightItem): number | undefined => {
+    const symbol = normalizedSymbol(item);
+    if (!symbol) return undefined;
+    const candidates = indicesBySymbol.get(symbol) ?? [];
+    const exchange = normalizedExchange(item);
+    // Exact exchange first, so a row never wildcard-matches a different
+    // listing when its real counterpart is also present.
+    for (const index of candidates) {
+      if (normalizedExchange(result[index]!) === exchange) return index;
+    }
+    for (const index of candidates) {
+      if (!exchange || !normalizedExchange(result[index]!)) return index;
+    }
+    return undefined;
   };
 
   for (const item of Array.isArray(local) ? local : []) {
     if (!item || typeof item !== "object") continue;
     if (typeof item.id === "string" && item.id && indexById.has(item.id)) continue;
-    const key = symbolExchangeKey(item);
-    if (key && indexBySymbolExchange.has(key)) continue;
+    if (findExistingIndex(item) !== undefined) continue;
     remember(item, result.length);
     result.push(item);
   }
@@ -316,8 +365,7 @@ export function mergeSpotlightItems(
   for (const item of Array.isArray(remote) ? remote : []) {
     if (!item || typeof item !== "object") continue;
     if (typeof item.id === "string" && item.id && indexById.has(item.id)) continue;
-    const key = symbolExchangeKey(item);
-    const existingIndex = key ? indexBySymbolExchange.get(key) : undefined;
+    const existingIndex = findExistingIndex(item);
     if (existingIndex !== undefined) {
       const existing = result[existingIndex]!;
       const fills: Partial<SpotlightItem> = {};
