@@ -3026,6 +3026,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         aggregates={
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
                         }
+                        asOf={asOf()}
                       />
                     </Box>
                   </Show>
