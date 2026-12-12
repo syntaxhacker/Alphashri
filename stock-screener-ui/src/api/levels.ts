@@ -62,6 +62,34 @@ export async function fetchWeek52Bulk(options?: RequestInit): Promise<Week52Bulk
 
 export type LevelBookSource = "auto" | "live" | "snapshot";
 
+/**
+ * Short-lived negative cache for a 404 (no book for this symbol/timeframe).
+ * Long-tail symbols quoted by the snapshot screener have no LevelBook, and
+ * every chart mount re-fired the same 404; absence is stable short-term,
+ * while an explicit `source=live` recompute always bypasses the cache.
+ */
+const LEVEL_BOOK_MISS_TTL_MS = 60_000;
+const LEVEL_BOOK_MISS_MAX = 512;
+const levelBookMisses = new Map<string, number>();
+
+/** Test seam, following the `__clearImpliedMoveCache` precedent. */
+export const __clearLevelBookMissCache = () => levelBookMisses.clear();
+
+function levelBookMissFresh(key: string, now: number): boolean {
+  const expires = levelBookMisses.get(key);
+  if (expires === undefined) return false;
+  if (now < expires) return true;
+  levelBookMisses.delete(key);
+  return false;
+}
+
+function rememberLevelBookMiss(key: string, now: number): void {
+  while (levelBookMisses.size >= LEVEL_BOOK_MISS_MAX) {
+    levelBookMisses.delete(levelBookMisses.keys().next().value as string);
+  }
+  levelBookMisses.set(key, now + LEVEL_BOOK_MISS_TTL_MS);
+}
+
 export interface FetchLevelBookOptions extends RequestInit {
   /**
    * `auto` reads the precomputed book (falling back live); `live` forces a
@@ -76,6 +104,8 @@ export async function fetchLevelBook(
   options?: FetchLevelBookOptions,
 ): Promise<LevelBookPayload | null> {
   const { source = "auto", ...init } = options ?? {};
+  const missKey = `${symbol.trim().toUpperCase()}|${timeframe}`;
+  if (source !== "live" && levelBookMissFresh(missKey, Date.now())) return null;
   const params = new URLSearchParams({
     timeframe,
     source,
@@ -83,9 +113,13 @@ export async function fetchLevelBook(
   });
   const url = `${API_BASE}/api/levels/${encodeURIComponent(symbol)}?${params}`;
   const response = await fetchWithAuth(url, init);
-  if (response.status === 404) return null;
+  if (response.status === 404) {
+    if (source !== "live") rememberLevelBookMiss(missKey, Date.now());
+    return null;
+  }
   if (!response.ok) {
     throw await apiErrorFromResponse(response, "Failed to load the LevelBook");
   }
+  levelBookMisses.delete(missKey);
   return (await response.json()) as LevelBookPayload;
 }
