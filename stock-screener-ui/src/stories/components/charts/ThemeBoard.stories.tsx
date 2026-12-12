@@ -82,7 +82,7 @@ const meta: Meta<ThemeArgs> = {
           "zero-centred diverging bar board. The board fetches its groups and (on selection) theme " +
           "detail itself, so this story stubs only those two fetch paths with frozen payloads — no " +
           "network. Click a slugged row to open its member detail beside the chart; UNKNOWNCO has no " +
-          "quote in the fixture rows and lands on the muted no-quote line. The slug-less row never fetches.",
+          "quote in the fixture rows and renders as a muted dash tile. The slug-less row never fetches.",
       },
     },
   },
