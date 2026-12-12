@@ -4167,8 +4167,10 @@ def get_nifty_tape(date: Optional[str] = Query(default=None, description="Tape d
     ``backfilled: true`` and ``source: "chain10s"`` and omits what that feed
     cannot prove (walls, GEX, IV; ``max_pain`` is ``null`` with the computed
     value in ``max_pain_computed``). Nothing is ever fabricated as a recorded
-    minute. A missing/empty tape yields a 404 ``{is_trading_day: False}``
-    envelope. See :func:`derive_tape_rows` for the per-row formulas.
+    minute. A missing/empty tape is an expected absence, not an error: it
+    yields a 200 empty ``{rows: [], available: False, is_trading_day: False}``
+    envelope in the success shape. See :func:`derive_tape_rows` for the
+    per-row formulas.
 
     Per-row ``chain`` snapshots are trimmed to the strikes the report UI can
     read (:func:`_trim_tape_chains`) — the recorded file keeps every strike,
@@ -4178,17 +4180,20 @@ def get_nifty_tape(date: Optional[str] = Query(default=None, description="Tape d
     date_str = validate_date(date or _today_str())
     raw = read_tape(date_str)
     if not raw:
-        raise HTTPException(status_code=404, detail={
-            "is_trading_day": False,
-            "date": date_str,
-            "message": f"no Nifty tape for {date_str}",
-        })
-    rows = _trim_tape_chains(derive_tape_rows(raw))
-    # Honest baseline: deltas are measured vs the day's FIRST recorded row,
-    # which may be well after the open when the recorder booted late.
-    baseline_t = rows[0].get("t") if rows else None
-    payload = {"date": date_str, "interval_sec": TAPE_INTERVAL_SEC,
-               "baseline_t": baseline_t, "rows": rows}
+        # Expected absence (non-trading day / recorder not yet writing):
+        # 200 in the success shape, never 404 — a 404 here logs a browser
+        # network error for a state the UI renders quietly.
+        payload = {"date": date_str, "interval_sec": TAPE_INTERVAL_SEC,
+                   "baseline_t": None, "rows": [], "available": False,
+                   "is_trading_day": False,
+                   "message": f"no Nifty tape for {date_str}"}
+    else:
+        rows = _trim_tape_chains(derive_tape_rows(raw))
+        # Honest baseline: deltas are measured vs the day's FIRST recorded row,
+        # which may be well after the open when the recorder booted late.
+        baseline_t = rows[0].get("t") if rows else None
+        payload = {"date": date_str, "interval_sec": TAPE_INTERVAL_SEC,
+                   "baseline_t": baseline_t, "rows": rows}
     # Pre-encoded response: the tape payload is ~3MB of plain JSON primitives
     # parsed via json.loads, so FastAPI's jsonable_encoder pass is a pure
     # deep-copy (~500ms for a full day's 368 rows). The bytes below use the
@@ -4316,7 +4321,7 @@ def get_nifty_replay(
 
     Without ``t``: ``{"date", "count", "interval_sec", "snapshots"}`` — every
     recorded snapshot line in ascending-order as appended. A missing/empty log
-    yields the same 404 ``{is_trading_day: False}`` envelope as ``/nifty/tape``.
+    yields a 404 ``{is_trading_day: False}`` envelope.
     With ``t``: ``{"date", "snapshot"}`` — the single snapshot whose minute is
     the closest at or before ``t`` (``snapshot: null`` when none qualify —
     e.g. before the day's first recording).

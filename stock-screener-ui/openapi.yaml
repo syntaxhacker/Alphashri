@@ -13597,7 +13597,7 @@ paths:
 
         recorded snapshot line in ascending-order as appended. A missing/empty log
 
-        yields the same 404 ``{is_trading_day: False}`` envelope as ``/nifty/tape``.
+        yields a 404 ``{is_trading_day: False}`` envelope.
 
         With ``t``: ``{"date", "snapshot"}`` — the single snapshot whose minute is
 
@@ -13853,9 +13853,13 @@ paths:
 
         value in ``max_pain_computed``). Nothing is ever fabricated as a recorded
 
-        minute. A missing/empty tape yields a 404 ``{is_trading_day: False}``
+        minute. A missing/empty tape is an expected absence, not an error: it
 
-        envelope. See :func:`derive_tape_rows` for the per-row formulas.
+        yields a 200 empty ``{rows: [], available: False, is_trading_day: False}``
+
+        envelope in the success shape. See :func:`derive_tape_rows` for the
+
+        per-row formulas.
 
 
         Per-row ``chain`` snapshots are trimmed to the strikes the report UI can

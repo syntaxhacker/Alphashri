@@ -414,6 +414,50 @@ describe("createNiftyReportStore", () => {
     dispose();
   });
 
+  test("entering EOD with no chosen date defaults to today IST; a chosen date is preserved", async () => {
+    vi.mocked(api.fetchNiftyByDate).mockResolvedValue(liveReport());
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    const todayIst = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+
+    expect(store.selection.date()).toBe("");
+    store.selection.handleModeChange("eod");
+    expect(store.selection.mode()).toBe("eod");
+    expect(store.selection.date()).toBe(todayIst);
+
+    store.selection.setDate("2026-11-14");
+    store.selection.handleModeChange("live");
+    store.selection.handleModeChange("eod");
+    expect(store.selection.date()).toBe("2026-11-14");
+
+    dispose();
+  });
+
+  test("200-empty tape settles as the quiet no-tape state (no error, no rows)", async () => {
+    vi.mocked(api.fetchNiftyTape).mockResolvedValue({
+      date: "2026-11-20",
+      interval_sec: 60,
+      rows: [],
+      available: false,
+      is_trading_day: false,
+    } as unknown as Awaited<ReturnType<typeof api.fetchNiftyTape>>);
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    await vi.waitFor(() => {
+      expect(store.data.tape()?.available).toBe(false);
+    });
+    expect(store.data.tape()?.rows).toEqual([]);
+    expect(store.data.tapeRows()).toEqual([]);
+    expect(store.data.error()).toBeNull();
+    dispose();
+  });
+
   test("switching symbol starts and keeps one generic live load", async () => {
     const { store, dispose } = build();
 
