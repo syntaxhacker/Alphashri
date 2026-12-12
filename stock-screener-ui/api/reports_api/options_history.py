@@ -842,7 +842,9 @@ async def get_options_replay(
     ``meta=1`` → ``{date, count, interval_sec, frames: [{t, spot}]}``;
     ``t`` → ``{date, snapshot}`` (``null`` when every frame is later);
     otherwise → ``{date, count, interval_sec, snapshots}``.
-    A missing/empty log yields the 404 ``{is_trading_day: False}`` envelope.
+    A missing/empty log is an expected absence (non-trading day): a 200-empty
+    payload in whichever variant shape was asked for (``available: False``),
+    never a 404 — mirrors ``/nifty/replay`` (tape #725 precedent).
 
     The ``t`` single frame is enriched on read when it predates the
     analytics-carrying recorder (legacy frames lack
@@ -852,10 +854,23 @@ async def get_options_replay(
     symbol = _symbol(underlying)
     date_str = validate_date(date)
     snaps = _slimmed_snapshots(symbol, date_str)
-    if not snaps:
-        raise _missing(date_str, f"no {symbol} snapshots for {date_str}")
 
     want_meta = meta is True or (isinstance(meta, int) and not isinstance(meta, bool) and meta == 1)
+    if not snaps:
+        empty_flags = {
+            "available": False,
+            "is_trading_day": False,
+            "message": f"no {symbol} snapshots for {date_str}",
+        }
+        if want_meta:
+            return {"date": date_str, "count": 0,
+                    "interval_sec": TAPE_INTERVAL_SEC, "frames": [],
+                    **empty_flags}
+        if t and isinstance(t, str):
+            return {"date": date_str, "snapshot": None, **empty_flags}
+        return {"date": date_str, "count": 0,
+                "interval_sec": TAPE_INTERVAL_SEC, "snapshots": [],
+                **empty_flags}
     if want_meta:
         frames = [
             {"t": s.get("t"),

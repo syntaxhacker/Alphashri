@@ -2097,6 +2097,29 @@ describe("generic options history (per-symbol endpoints)", () => {
     expect(decodeURIComponent(url)).toContain("at=2026-10-29T09:16:00.291937+05:30");
   });
 
+  test("fetchOptionsWalls maps the 200-empty absence envelope to null", async () => {
+    // No tape recorded for the date/cutoff: the backend answers 200-empty
+    // (`available: false`) in the success shape so polling never logs a 404;
+    // the fetcher must still read it as the quiet no-walls state (null),
+    // never paint the zeroed payload over the report's own walls fallback.
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      okResponse({
+        symbol: "NIFTY",
+        date: "2026-12-12",
+        available: false,
+        is_trading_day: false,
+        message: "no NIFTY tape for 2026-12-12",
+        state: "QUIET",
+        spot: 0,
+        calls: [],
+        puts: [],
+        call_wall: { strike: null, oi: 0 },
+        put_wall: { strike: null, oi: 0 },
+      }),
+    );
+    await expect(fetchOptionsWalls("NIFTY", "2026-12-12")).resolves.toBeNull();
+  });
+
   test("fetchOptionsWalls requests the wall map only when asked", async () => {
     vi.mocked(fetchWithAuth).mockClear();
     vi.mocked(fetchWithAuth).mockResolvedValueOnce(okResponse({ symbol: "NIFTY", state: "WATCH" }));
