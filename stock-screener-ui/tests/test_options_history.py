@@ -565,12 +565,24 @@ class TestReplay:
         assert out["snapshots"][0]["report"]["spot"] == 2900.0
         assert out["snapshots"][0]["sensex"] is None
 
-    async def test_missing_log_is_404_envelope(self, data_root):
-        with pytest.raises(HTTPException) as exc:
-            await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
-        assert exc.value.status_code == 404
-        assert exc.value.detail["is_trading_day"] is False
-        assert exc.value.detail["date"] == DATE
+    # Contract change: absence is not an error — a missing/empty replay log
+    # is a 200-empty payload in the variant's success shape (mirrors
+    # /nifty/replay, tape #725 precedent), never a 404.
+    async def test_missing_log_is_200_empty(self, data_root):
+        out = await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
+        assert out["date"] == DATE
+        assert out["count"] == 0
+        assert out["snapshots"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        meta = await oh.get_options_replay(SYM, date=DATE, t=None, meta=True)
+        assert meta["count"] == 0
+        assert meta["frames"] == []
+        assert meta["available"] is False
+        single = await oh.get_options_replay(
+            SYM, date=DATE, t="2026-10-13T09:15:00+05:30", meta=False)
+        assert single["snapshot"] is None
+        assert single["available"] is False
 
 
 # ------------------------------------------------------------- 7. snapshot
@@ -824,9 +836,10 @@ class TestNoNiftyPaths:
         assert tape["available"] is False
         assert tape["is_trading_day"] is False
         assert tape["date"] == DATE
-        with pytest.raises(HTTPException) as exc:
-            await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
-        assert exc.value.status_code == 404
+        # Replay absence is a 200-empty payload (never NIFTY data).
+        out = await oh.get_options_replay(SYM, date=DATE, t=None, meta=False)
+        assert out["count"] == 0
+        assert out["available"] is False
         with pytest.raises(HTTPException) as exc:
             await oh.get_options_snapshot(SYM, date=DATE)
         assert exc.value.status_code == 404
