@@ -1,6 +1,7 @@
 import { createSignal, Show, type JSX } from "solid-js";
 import { Anchor, Badge, Box, Button, Card, Divider, Flex, Paper, Stack, Text, Title } from "@/ui";
 import * as palette from "@/ui/palette";
+import "./typography-fonts.css";
 
 // Links must leave the preview iframe and open the Storybook manager.
 export const docsHref = (id: string) => `../?path=/docs/${id}`;
@@ -25,17 +26,37 @@ const realStoriesPath = (pages: string): string => {
 
 export type FamilyComponentRef = { id: string; name: string; note: string };
 
+// Family landings are pixel-baselined, so their mono eyebrows/chips/footer
+// and the sans text inherited from <body> must not resolve to host fonts
+// (DejaVu vs Liberation/Noto shifted line boxes by 1px across runners). The
+// bundled faces in ./typography-fonts.css rasterise identically everywhere.
+// `--font-mono` drives the font-mono utility, `--default-mono-font-family`
+// Tailwind's code/kbd/pre preflight, and the bare font-family reaches text
+// that inherits from <body>, which a descendant custom property cannot reach.
+export const SPECIMEN_FONTS = {
+  "--font-sans": '"Alphashri Specimen Sans", sans-serif',
+  "--font-mono": '"Alphashri Specimen Mono", monospace',
+  "--default-mono-font-family": '"Alphashri Specimen Mono", monospace',
+  "font-family": "var(--font-sans)",
+} as JSX.CSSProperties;
+
+export const BundledFonts = (props: { children: JSX.Element }) => (
+  <div style={SPECIMEN_FONTS}>{props.children}</div>
+);
+
 export const FamilyPage = (props: { children: JSX.Element; width?: string; padding?: string }) => (
-  <Stack
-    gap="lg"
-    style={{
-      "max-width": props.width ?? "1120px",
-      margin: "0 auto",
-      padding: props.padding ?? "4px 0 24px",
-    }}
-  >
-    {props.children}
-  </Stack>
+  <BundledFonts>
+    <Stack
+      gap="lg"
+      style={{
+        "max-width": props.width ?? "1120px",
+        margin: "0 auto",
+        padding: props.padding ?? "4px 0 24px",
+      }}
+    >
+      {props.children}
+    </Stack>
+  </BundledFonts>
 );
 
 export const FamilyChip = (props: { name: string; value: string; swatch?: string }) => (
