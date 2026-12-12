@@ -50,6 +50,11 @@ export function detectAutoRefreshChanges(prev: ScreenerData | null, next: Screen
 
 export type FetchSource = "manual" | "auto";
 
+/** A hung upstream must lose the race too: aborting alone never settles a
+ *  fetch implementation that ignores the signal, which is how the screener
+ *  loading state used to spin forever (sector page had the same fix). */
+export const SCREENER_FETCH_TIMEOUT_MS = 15_000;
+
 export async function fetchData(
   provider = "upstox",
   mode = "intraday",
@@ -82,12 +87,24 @@ export async function fetchData(
   renderCallback();
 
   let wasAborted = false;
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+      reject(new Error("Screener fetch timed out"));
+    }, SCREENER_FETCH_TIMEOUT_MS);
+  });
   try {
     const baseUrl = `${API_URL}?provider=${provider}&mode=${mode}&screener=${screener}`;
     const url = filterString ? `${baseUrl}&${filterString}` : baseUrl;
-    const res = await fetchWithAuth(url, {
-      signal: abortController.signal,
-    });
+    const res = await Promise.race([
+      fetchWithAuth(url, {
+        signal: abortController.signal,
+      }),
+      timeout,
+    ]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     state.setData(data);
@@ -109,13 +126,17 @@ export async function fetchData(
 
     if (source === "auto") detectAutoRefreshChanges(prevData, data);
   } catch (e) {
-    // Don't set error if request was aborted (user switched screeners)
-    if (isAbortError(e)) {
+    // Don't set error if request was aborted (user switched screeners);
+    // a timeout abort is this request's own failure and must surface.
+    if (!timedOut && isAbortError(e)) {
       wasAborted = true;
       return;
     }
-    state.setError(e instanceof Error ? e.message : "Failed to fetch");
+    state.setError(
+      timedOut ? "Screener fetch timed out" : e instanceof Error ? e.message : "Failed to fetch",
+    );
   } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
     // Only update loading state if this request wasn't aborted
     // (another request is now in charge of the loading state)
     if (!wasAborted) {
