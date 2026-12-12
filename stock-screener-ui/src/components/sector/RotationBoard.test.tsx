@@ -127,7 +127,7 @@ describe("RotationBoard grouped default", () => {
     const returnHeader = screen.getByTestId("rotation-board-sort-return");
     expect(returnHeader).toHaveTextContent("Return 1M");
     expect(returnHeader).not.toHaveTextContent("↓");
-    expect(returnHeader).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(returnHeader).toHaveAttribute("aria-label", "Return 1M — sort by return, descending");
     expect(returnHeader.getAttribute("data-sort-direction")).toBeNull();
     expect(returnHeader.getAttribute("title") ?? "").toContain("largest |return|");
 
@@ -202,19 +202,19 @@ describe("RotationBoard grouped default", () => {
     }
 
     const deltaHeader = screen.getByTestId("rotation-board-sort-delta");
-    expect(deltaHeader).toHaveAttribute("aria-label", "Sort by Δ rank, descending");
+    expect(deltaHeader).toHaveAttribute("aria-label", "Δ — sort by Δ rank, descending");
     expect(deltaHeader).toHaveAttribute(
       "title",
       "Δ rank = RS 1M rank − RS 1W rank (backend). + means the 1-week rank is better than the 1-month rank.",
     );
     expect(screen.getByTestId("rotation-board-sort-rs")).toHaveAttribute(
       "aria-label",
-      "Sort by RS percentile, descending",
+      "RS — sort by RS percentile, descending",
     );
     expect(screen.getByTestId("rotation-board-sort-rs")).toHaveAttribute("title", "RS percentile");
     expect(screen.getByTestId("rotation-board-sort-mom")).toHaveAttribute(
       "aria-label",
-      "Sort by Momentum percentile, descending",
+      "Mom — sort by momentum percentile, descending",
     );
     expect(screen.getByTestId("rotation-board-sort-mom")).toHaveAttribute(
       "title",
@@ -255,10 +255,10 @@ describe("RotationBoard grouped default", () => {
     const returnHeader = screen.getByTestId("rotation-board-sort-return");
     expect(returnHeader).toHaveTextContent("Return 1M");
     expect(returnHeader).not.toHaveTextContent("↓");
-    expect(returnHeader).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(returnHeader).toHaveAttribute("aria-label", "Return 1M — sort by return, descending");
     expect(screen.getByTestId("rotation-board-sort-group")).toHaveAttribute(
       "aria-label",
-      "Sort by Group, ascending",
+      "Group — sort by group, ascending",
     );
     expect(screen.getByTestId("rotation-board-sort-group")).not.toHaveTextContent("↑");
     expect(screen.getByTestId("rotation-board-sort-group")).not.toHaveTextContent("↓");
@@ -288,7 +288,7 @@ describe("RotationBoard grouped default", () => {
       "rotation-row-a",
     ]);
     expect(header).toHaveTextContent("↓");
-    expect(header).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(header).toHaveAttribute("aria-label", "Return 1M — sort by return, descending");
     expect(screen.queryByTestId("rotation-board-group-leading")).not.toBeInTheDocument();
     expect(screen.queryByTestId("rotation-board-pos-b")).not.toBeInTheDocument();
 
@@ -299,7 +299,7 @@ describe("RotationBoard grouped default", () => {
       "rotation-row-b",
     ]);
     expect(header).toHaveTextContent("↑");
-    expect(header).toHaveAttribute("aria-label", "Sort by Return 1M, ascending");
+    expect(header).toHaveAttribute("aria-label", "Return 1M — sort by return, ascending");
 
     fireEvent.click(header);
     expect(boardRowTestIds()).toEqual([
@@ -309,7 +309,7 @@ describe("RotationBoard grouped default", () => {
     ]);
     expect(header).not.toHaveTextContent("↑");
     expect(header).not.toHaveTextContent("↓");
-    expect(header).toHaveAttribute("aria-label", "Sort by Return 1M, descending");
+    expect(header).toHaveAttribute("aria-label", "Return 1M — sort by return, descending");
     expect(screen.getByTestId("rotation-board-group-leading")).toBeInTheDocument();
   });
 
@@ -355,7 +355,7 @@ describe("RotationBoard grouped default", () => {
       "rotation-row-c",
     ]);
     expect(groupHeader).toHaveTextContent("↑");
-    expect(groupHeader).toHaveAttribute("aria-label", "Sort by Group, ascending");
+    expect(groupHeader).toHaveAttribute("aria-label", "Group — sort by group, ascending");
     expect(screen.queryByTestId("rotation-board-group-leading")).not.toBeInTheDocument();
 
     fireEvent.click(groupHeader);
@@ -394,7 +394,7 @@ describe("RotationBoard grouped default", () => {
       "rotation-row-a",
       "rotation-row-d",
     ]);
-    expect(rsHeader).toHaveAttribute("aria-label", "Sort by RS percentile, descending");
+    expect(rsHeader).toHaveAttribute("aria-label", "RS — sort by RS percentile, descending");
 
     fireEvent.click(rsHeader);
     expect(boardRowTestIds()).toEqual([
@@ -414,7 +414,7 @@ describe("RotationBoard grouped default", () => {
       "rotation-row-d",
     ]);
     expect(momHeader).toHaveTextContent("↓");
-    expect(momHeader).toHaveAttribute("aria-label", "Sort by Momentum percentile, descending");
+    expect(momHeader).toHaveAttribute("aria-label", "Mom — sort by momentum percentile, descending");
   });
 
   test("breaks return ties by name ascending once the Return column is sorted", () => {
@@ -517,7 +517,7 @@ describe("RotationBoard grouped default", () => {
     const techRow = screen.getByTestId("rotation-row-tech");
     expect(techRow).toHaveAttribute(
       "aria-label",
-      "Technology, LEADING quadrant, 1M return +8.8%, RS percentile 82, momentum percentile 74, rank change +4, 80 of 88 members covered, breadth 72%",
+      "Technology ▲+4 +8.8% 82 74 LEADING, LEADING quadrant, 1M return +8.8%, RS percentile 82, momentum percentile 74, rank change +4, 80 of 88 members covered, breadth 72%",
     );
     expect(screen.getByTestId("rotation-row-lag").getAttribute("aria-label") ?? "").not.toContain(
       "DUMPING",
@@ -666,9 +666,10 @@ describe("RotationBoard grouped default", () => {
     expect(header).toHaveClass("px-[4px]");
 
     const first = screen.getByTestId("rotation-row-r0");
-    expect(first).toHaveClass("min-h-[28px]");
-    expect(first).toHaveClass("py-[1px]");
-    expect(first).toHaveClass("px-[4px]");
+    // Row box (height/padding) lives on the outer container; focus ring on the select button.
+    expect(first.parentElement).toHaveClass("min-h-[28px]");
+    expect(first.parentElement).toHaveClass("py-[1px]");
+    expect(first.parentElement).toHaveClass("px-[4px]");
     expect(first).toHaveClass("focus-visible:outline-fin-primary");
     expect(first).toHaveClass("focus-visible:outline-offset-[-2px]");
   });
@@ -748,7 +749,8 @@ describe("RotationBoard grouped default", () => {
     const selected = screen.getByTestId("rotation-row-sector:tech");
     expect(selected).toHaveAttribute("aria-pressed", "true");
     expect(selected).toHaveAttribute("data-active", "true");
-    const style = selected.getAttribute("style") ?? "";
+    // Selection tint/rail paint the whole row container (button is a subgrid sibling of the checkbox).
+    const style = selected.parentElement?.getAttribute("style") ?? "";
     expect(style).toContain("inset 2px");
     expect(style).toContain("rgba(");
 
@@ -921,6 +923,63 @@ describe("RotationBoard conditional Heading/Travel columns", () => {
     expect(screen.getByTestId("rotation-board-travel-ne")).toHaveAttribute("data-pct", "100");
     expect(screen.getByTestId("rotation-board-travel-east")).toHaveAttribute("data-pct", "17.7");
     expect(screen.getByTestId("rotation-board-travel-plain")).toHaveAttribute("data-pct", "0");
+  });
+});
+
+describe("RotationBoard axe structure (no nested interactive, label-in-name)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  test("row select button has no interactive descendants; the visibility checkbox is its sibling in the row container", () => {
+    renderBoard(
+      [makeRow("a", "Alpha", { "1M": 2 }), makeRow("b", "Bravo", { "1M": 1 })],
+      "1M",
+    );
+
+    for (const id of ["a", "b"]) {
+      const rowButton = screen.getByTestId(`rotation-row-${id}`);
+      expect(rowButton.tagName).toBe("BUTTON");
+      expect(
+        rowButton.querySelectorAll('button, a, input, select, textarea, [tabindex]'),
+      ).toHaveLength(0);
+      const checkbox = screen.getByTestId(`rotation-board-visible-${id}`);
+      expect(rowButton.contains(checkbox)).toBe(false);
+      expect(rowButton.parentElement?.contains(checkbox)).toBe(true);
+    }
+  });
+
+  test("every sort button accessible name starts with its visible label text", () => {
+    renderBoard([makeRow("a", "Alpha", { "1M": 1 })], "1M");
+
+    for (const key of ["group", "delta", "return", "rs", "mom"] as const) {
+      const header = screen.getByTestId(`rotation-board-sort-${key}`);
+      const visible = screen.getByTestId(`rotation-board-sort-${key}-label`).textContent ?? "";
+      expect(visible.length).toBeGreaterThan(0);
+      expect((header.getAttribute("aria-label") ?? "").startsWith(visible)).toBe(true);
+    }
+  });
+
+  test("row accessible name starts with the visible name, delta, return, RS, Mom and quadrant chip sequence", () => {
+    renderBoard(
+      [
+        makeRow(
+          "tech",
+          "Technology",
+          { "1M": 8.8 },
+          { quadrant: "leading", rank_delta: 4, rs_pct: 82, mom_pct: 74 },
+        ),
+      ],
+      "1M",
+    );
+
+    const row = screen.getByTestId("rotation-row-tech");
+    expect(row.getAttribute("aria-label") ?? "").toMatch(
+      /^Technology ▲\+4 \+8\.8% 82 74 LEADING, /,
+    );
+    expect((row.getAttribute("aria-label") ?? "").startsWith("Technology")).toBe(true);
+    // Joined visible text must tokenise identically (no merged "8274" RS+Mom token).
+    expect(row.textContent).toContain("Technology ▲+4 +8.8% 82 74 LEADING");
   });
 });
 
