@@ -305,10 +305,13 @@ test.describe("notifier evidence", () => {
     await page.getByTestId("notif-bell").click();
     await expect(page.getByTestId("notifier-drawer")).toBeVisible();
     await expect(page.getByTestId("notifier-row-5")).toBeVisible();
-    await expect(page.getByTestId("notifier-row-4")).toContainText("[PATTERN]");
+    await expect(page.getByTestId("notifier-row-4")).toContainText("Pattern breakout");
     await expect(page.getByTestId("notifier-row-3")).toContainText("Banking");
-    await expect(page.getByTestId("notifier-row-6")).toContainText("[PATTERN]");
-    await expect(page.getByTestId("notifier-row-severity-6")).toHaveText("HIGH");
+    await expect(page.getByTestId("notifier-row-6")).toContainText("double_bottom failed");
+    // Severity is spoken by the row button label since the plain-reason
+    // redesign dropped the standalone severity cell (unit-pinned in
+    // NotificationsDrawer.test.tsx: `notifier-row-severity-*` must not exist).
+    await expect(page.getByTestId("notifier-row-action-6")).toHaveAttribute("aria-label", /HIGH/);
     await expect(page.getByTestId("notifier-row-dot-6")).toBeVisible();
     await expect(page.getByTestId("notifier-row-time-5")).toBeVisible();
     // Payload keys the row anatomy reads: real moves, not dashes.
@@ -317,7 +320,7 @@ test.describe("notifier evidence", () => {
     await expect(page.getByTestId("notifier-row-move-3")).toContainText("812");
     await expect(page.getByTestId("notifier-row-move-10")).toContainText("304");
     await expect(page.getByTestId("notifier-row-move-11")).toHaveText("1,500");
-    await expect(page.getByTestId("notifier-row-line2-5")).toContainText("5m move");
+    await expect(page.getByTestId("notifier-row-line2-5")).toContainText("in 5m");
     await expect(page.getByTestId("notifier-group-KALYANIFRG")).toBeVisible();
     await expect(page.getByTestId("notifier-group-count-KALYANIFRG")).toHaveText("3 alerts");
     await expect(page.getByTestId("notifier-group-move-KALYANIFRG")).toHaveText("+5.3%");
@@ -344,24 +347,20 @@ test.describe("notifier evidence", () => {
         panel: panel ? { w: panel.width, h: panel.height, x: panel.x } : null,
         row5: box('[data-testid="notifier-row-5"]'),
         time5: box('[data-testid="notifier-row-time-5"]'),
-        severity5: box('[data-testid="notifier-row-severity-5"]'),
         line2_5: box('[data-testid="notifier-row-line2-5"]'),
       };
     });
     // Drawer panel is the right slide-over (w-[min(420px,94vw)]).
     expect(metrics.panel?.w).toBeGreaterThanOrEqual(416);
     expect(metrics.panel?.w).toBeLessThanOrEqual(424);
-    // Clock sits on line 1 (above the severity text on line 2), inside the row.
+    // Clock sits on line 1 (above the reason line), inside the row.
     expect(metrics.time5).not.toBeNull();
     expect(metrics.row5).not.toBeNull();
-    if (metrics.row5 && metrics.time5 && metrics.severity5) {
+    if (metrics.row5 && metrics.time5 && metrics.line2_5) {
       expect(metrics.time5.right).toBeLessThanOrEqual(metrics.row5.right - 6);
-      expect(metrics.time5.y).toBeLessThan(metrics.severity5.y);
-      // Line 2 truncates alone: its span never crosses the pinned severity.
-      expect(metrics.severity5.right).toBeLessThanOrEqual(metrics.row5.right - 6);
-      if (metrics.line2_5) {
-        expect(metrics.line2_5.right).toBeLessThanOrEqual(metrics.severity5.x);
-      }
+      expect(metrics.time5.y).toBeLessThan(metrics.line2_5.y);
+      // Line 2 truncates alone: it never crosses the row's right edge.
+      expect(metrics.line2_5.right).toBeLessThanOrEqual(metrics.row5.right - 6);
     }
     if (EVIDENCE) {
       fs.mkdirSync(SHOT_DIR, { recursive: true });
