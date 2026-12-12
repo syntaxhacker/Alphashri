@@ -1921,7 +1921,23 @@ describe("generic options history (per-symbol endpoints)", () => {
     await expect(fetchOptionsSnapshot("SENSEX", "2026-12-12")).rejects.toThrow("boom");
   });
 
-  test("fetchNiftyByDate throws ReportNoSnapshotError on the Saturday 404 envelope", async () => {
+  test("fetchNiftyByDate resolves null on the 200-empty no-data envelope", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        date: "2026-12-12",
+        available: false,
+        is_trading_day: false,
+        message: "no Nifty snapshot for 2026-12-12",
+      }),
+    } as unknown as Response);
+
+    await expect(fetchNiftyByDate("2026-12-12")).resolves.toBeNull();
+  });
+
+  test("fetchNiftyByDate still throws ReportNoSnapshotError on the legacy Saturday 404 envelope", async () => {
     vi.mocked(fetchWithAuth).mockClear();
     vi.mocked(fetchWithAuth).mockResolvedValueOnce({
       ok: false,
