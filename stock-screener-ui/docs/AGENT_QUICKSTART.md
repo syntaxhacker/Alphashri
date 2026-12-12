@@ -114,7 +114,10 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 |---|---|
 | Add/fix an API endpoint | `openapi.yaml` → the tag’s router → its test |
 | Add a page/route | `docs/MAP.md` → nearest `src/pages/<feature>` |
+| Change global search (⌘K Spotlight) | `src/App.tsx` Shell → `src/components/search/GlobalSpotlightHost.tsx` (a mounted Market panel registers the opener that owns the chord/picks; `SpotlightPalette.tsx` is the Market palette) |
+| Change Home desk presets (incl. Intraday Desk) | `src/pages/home/homePanels.ts` (`PRESETS`; `intraday` is India-only) → `src/components/window/panelRegistry.ts` |
 | Change a table | `../TABLE_CHECKLIST.md` → `TanStackTable` / `tableCells` |
+| Change table windowing (`virtualize`) | `TanStackTable` (`src/components/common/TanStackTable.tsx`) → `src/components/common/table/windowing.ts`; Market opts in in `MarketScreenerPanel.tsx` (`rowWindowSize={80}`) |
 | Change colours | `docs/COLOR_SEMANTICS.md` → `src/utils/contrast.ts` |
 | Change layout height/spacing | `docs/LAYOUT_INVARIANTS.md` |
 | Add a chart | nearest `components/<feature>` + `loadEcharts` mock in unit tests |
