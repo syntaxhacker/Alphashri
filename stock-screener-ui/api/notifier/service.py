@@ -75,6 +75,11 @@ from .detectors import (
 )
 
 logger = logging.getLogger(__name__)
+# Root stays WARNING (alembic.ini fileConfig installs the handler, not an
+# INFO level), so INFO lines (e.g. the pattern-tick skip below) are dropped
+# at this logger live. Scope INFO to this logger only — mirrors
+# api/news/news_poller.py's poller_logger.setLevel(logging.INFO).
+logger.setLevel(logging.INFO)
 
 # V498 schema (db/models/notifier.py). Imported defensively so this module
 # stays importable while the schema lane is in flight; the Db store and
