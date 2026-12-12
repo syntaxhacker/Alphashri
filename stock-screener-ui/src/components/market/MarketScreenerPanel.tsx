@@ -51,6 +51,7 @@ import {
   countByCapTier,
   resetUniverseSpecificFilters,
   sortMarketRows,
+  DEFAULT_MARKET_SORT,
   MARKET_SORT_OPTIONS,
   universeHasFno,
   clearMarketFilterChip,
@@ -102,6 +103,7 @@ import {
   MarketBreadthStrip,
   breadthTitleSentence,
   formatBreadthStatus,
+  type BreadthFilterKind,
 } from "./MarketBreadthStrip";
 import { computeMarketBreadth } from "./marketBreadth";
 import { useSymbolDock } from "../common/symbolDockContext";
@@ -138,6 +140,31 @@ const SECTION_TABS: { value: string; label: string }[] = [
   { value: "sections", label: "Sections" },
 ];
 type ScreenerTab = MarketViewMode | "sections";
+
+/**
+ * Breadth-stat filter ticks. The backend range gate is inclusive on both
+ * bounds (`api/market_screen/snapshot.py` `_in_range`, snapshot.py:828-840:
+ * a value fails only when strictly below `change_min` / above `change_max`),
+ * so advancers (`change > 0`) cannot be expressed as `change_min=0` — that
+ * would include unchanged rows. The smallest positive tick at the rail's
+ * 2-decimal day-change display precision is 0.01 (the rail's typed entry
+ * accepts arbitrary decimals — `RangeInput` only clamps to its domain, the
+ * 0.5 step in `MarketFilterRail` is the slider's granularity — and the
+ * snapshot param is a plain float). Rows with 0 < change < 0.01 read as
+ * flat at display precision and are the only ones this bound drops.
+ */
+const BREADTH_ADVANCER_DAY_MIN = 0.01;
+const BREADTH_DECLINER_DAY_MAX = -0.01;
+
+/** Session-local breadth kinds (client-side predicates, never persisted). */
+type BreadthTouchKind = "newHighs" | "newLows" | "upVolume" | "downVolume";
+
+const BREADTH_TOUCH_LABELS: Record<BreadthTouchKind, string> = {
+  newHighs: "At 52W high",
+  newLows: "At 52W low",
+  upVolume: "Up volume ≥ avg",
+  downVolume: "Down volume ≥ avg",
+};
 
 // Only the heatmap sizes its tiles (flat or grouped by sector). Every other
 // Vis mode owns its own scale (ranks, periods, coefficients), so a Size by
@@ -807,6 +834,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     if (event.key === "Escape") clearSearchSuggestions();
   };
   const [filters, setFilters] = createSignal<MarketFilterState>(defaultMarketFilters());
+  // Session-local breadth touch filter (52W / up-down volume clicks on the
+  // breadth strip): deliberately NOT a `MarketFilterState` field — it is
+  // never persisted or sent to the snapshot endpoint, and runs through the
+  // client-side `surfacedRows` predicate (`breadthKind`) instead.
+  const [breadthTouch, setBreadthTouch] = createSignal<BreadthTouchKind | null>(null);
 
   // Spotlight palette (⌘K): the search modules own index/recents/themes data;
   // the panel owns only the open flag, the loaded membership sets the
@@ -1304,6 +1336,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       // `q` in the builder), so a residual text tail must not predicate over
       // the token rows the backend already returned.
       symbolQuery: searchTokens().length > 0 ? "" : search(),
+      breadthKind: breadthTouch(),
     };
     return sortMarketRows(
       surfacedRows(
@@ -1337,6 +1370,26 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const activeCount = createMemo(
     () => countActiveMarketFilters({ ...filters(), search: searchForChips() }, universe()),
   );
+  // Single active breadth kind for the strip/cluster `aria-pressed` states,
+  // derived from the persisted day bounds first, then the session-local
+  // touch signal, then the sort (medianSort only while day-desc is active).
+  // The prop is single-valued by design, so when several dimensions are
+  // active at once the first in this order wins the pressed styling; the
+  // session touch still surfaces as its own removable chip below.
+  const activeBreadthFilter = createMemo<BreadthFilterKind | null>(() => {
+    const f = filters();
+    if (f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null) {
+      return "advancers";
+    }
+    if (f.dayChangeMin === null && f.dayChangeMax === BREADTH_DECLINER_DAY_MAX) {
+      return "decliners";
+    }
+    if (f.dayChangeMin === 0 && f.dayChangeMax === 0) return "unchanged";
+    const touch = breadthTouch();
+    if (touch) return touch;
+    if (f.sort === "day_desc") return "medianSort";
+    return null;
+  });
   // Facets describe the universe before filtering, so sector options and
   // cap-tier counts stay complete under an active filter. The api mapper
   // yields `[]`/`{}` when a facet is absent (old cache), which is exactly
@@ -1564,6 +1617,58 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const patchFilters = (patch: Partial<MarketFilterState>) =>
     setFilters((f) => ({ ...f, ...patch }));
 
+  // Breadth-stat clicks: advancers/decliners/unchanged ride the persisted
+  // day-change bounds (surfacing as the existing Day chip), the 52W/volume
+  // kinds toggle the session-local `breadthTouch` signal, and medianSort
+  // cycles the day-change sort desc -> asc -> default. The sort cycle drives
+  // the table prefs as well as `filters.sort` (same pairing `applyPreset`
+  // uses) — `filters.sort` alone would be re-sorted away by the grid.
+  const handleBreadthFilter = (kind: BreadthFilterKind) => {
+    const f = filters();
+    switch (kind) {
+      case "advancers":
+        patchFilters(
+          f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null
+            ? { dayChangeMin: null, dayChangeMax: null }
+            : { dayChangeMin: BREADTH_ADVANCER_DAY_MIN, dayChangeMax: null },
+        );
+        break;
+      case "decliners":
+        patchFilters(
+          f.dayChangeMin === null && f.dayChangeMax === BREADTH_DECLINER_DAY_MAX
+            ? { dayChangeMin: null, dayChangeMax: null }
+            : { dayChangeMin: null, dayChangeMax: BREADTH_DECLINER_DAY_MAX },
+        );
+        break;
+      case "unchanged":
+        patchFilters(
+          f.dayChangeMin === 0 && f.dayChangeMax === 0
+            ? { dayChangeMin: null, dayChangeMax: null }
+            : { dayChangeMin: 0, dayChangeMax: 0 },
+        );
+        break;
+      case "newHighs":
+      case "newLows":
+      case "upVolume":
+      case "downVolume":
+        setBreadthTouch((current) => (current === kind ? null : kind));
+        break;
+      case "medianSort": {
+        const next: MarketSortKey =
+          f.sort === "day_desc"
+            ? "day_asc"
+            : f.sort === "day_asc"
+              ? DEFAULT_MARKET_SORT
+              : "day_desc";
+        const entry = marketSortToSortEntry(next);
+        setPresetOwnsOrder(entry == null);
+        if (entry) setTableSorting([entry]);
+        patchFilters({ sort: next });
+        break;
+      }
+    }
+  };
+
   // Spotlight apply: the palette closes itself (its applyAndClose calls
   // onApply then onClose); the panel translates the picked item into the
   // existing filter/search state. An index pick loads its members first and
@@ -1658,6 +1763,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const resetFilters = () => {
     setFilters(defaultMarketFilters());
+    // The session-local breadth touch is a filter too — Reset clears it.
+    setBreadthTouch(null);
     setSearch("");
     setSearchTokens([]);
     clearSearchSuggestions();
@@ -2081,6 +2188,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               asOf={asOf()}
               isLoading={isLoading() || waitingForConfig()}
               filtered={hasActiveFilters()}
+              onBreadthFilter={handleBreadthFilter}
+              activeBreadthFilter={activeBreadthFilter()}
             />
           </Show>
           </Box>
@@ -2121,6 +2230,24 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                 +{chips().length - 1} more
               </Box>
             </Show>
+          </Box>
+        </Show>
+        {/* Session-local breadth touch chip: the 52W/volume predicates are
+            not persisted filters, so they surface here instead of through
+            `buildMarketFilterChips` (adv/dec/unch ride the Day chip). */}
+        <Show when={!isNarrow() && viewMode() !== "value" && !sectionsActive() && breadthTouch() != null}>
+          <Box
+            component="button"
+            type="button"
+            onClick={() => setBreadthTouch(null)}
+            aria-label={`Remove filter ${BREADTH_TOUCH_LABELS[breadthTouch()!]}`}
+            data-testid="market-breadth-chip"
+            className="inline-flex h-[22px] flex-shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[11px] border border-fin-border bg-fin-surface px-1.5 text-fin-text text-ui-micro leading-none hover:border-fin-primary hover:text-fin-primary"
+          >
+            <Text size="xs" className="leading-none">
+              {BREADTH_TOUCH_LABELS[breadthTouch()!]}
+            </Text>
+            <IconX size={12} />
           </Box>
         </Show>
         <Show when={showMarketChrome()}>
@@ -2312,6 +2439,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             asOf={asOf()}
             isLoading={isLoading() || waitingForConfig()}
             filtered={hasActiveFilters()}
+            onBreadthFilter={handleBreadthFilter}
+            activeBreadthFilter={activeBreadthFilter()}
           />
         </Paper>
       </Show>
@@ -2365,9 +2494,24 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       <Show when={isNarrow() && viewMode() !== "value" && !sectionsActive()}>
         <FilterStatusRow
           testId="market-active-chips"
-          hasFilters={chips().length > 0}
+          hasFilters={chips().length > 0 || breadthTouch() != null}
           className="flex-shrink-0"
         >
+          <Show when={breadthTouch() != null}>
+            <Box
+              component="button"
+              type="button"
+              onClick={() => setBreadthTouch(null)}
+              aria-label={`Remove filter ${BREADTH_TOUCH_LABELS[breadthTouch()!]}`}
+              data-testid="market-breadth-chip"
+              className="inline-flex items-center gap-1 h-[22px] px-1.5 rounded-[11px] border border-fin-border bg-fin-surface text-fin-text text-ui-micro leading-none cursor-pointer hover:border-fin-primary hover:text-fin-primary"
+            >
+              <Text size="xs" className="leading-none">
+                {BREADTH_TOUCH_LABELS[breadthTouch()!]}
+              </Text>
+              <IconX size={12} />
+            </Box>
+          </Show>
           <For each={chips()}>{(chip) => (
             <Box
               component="button"
