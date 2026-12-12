@@ -390,15 +390,59 @@ def test_themes_list(theme_client):
 
 
 def test_theme_detail_and_404(theme_client):
-    resp = theme_client.get("/api/sector/themes/defence")
+    with patch.object(sector_module, "_fetch_group_data", return_value=pd.DataFrame()):
+        resp = theme_client.get("/api/sector/themes/defence")
     assert resp.status_code == 200
     data = resp.json()
     assert data["theme"]["slug"] == "defence"
     assert data["theme"]["name"] == "Defence"
     assert data["constituents"] == ["BEL", "HAL"]  # sorted
+    # Empty frame: members still listed (back-compat shape), quotes null.
+    assert [m["symbol"] for m in data["members"]] == ["BEL", "HAL"]
+    assert all(m["price"] is None and m["change"] is None for m in data["members"])
 
     resp = theme_client.get("/api/sector/themes/no-such-theme")
     assert resp.status_code == 404
+
+
+def test_theme_detail_members_enriched_from_group_frame(theme_client):
+    df = _theme_df()
+    df["close"] = [5400.0, 330.5, 650.0, 210.0, 4100.0]
+    df["relative_volume"] = [1.8, 0.7, 1.2, 2.4, 1.0]
+    df["description"] = [
+        "Hindustan Aeronautics Ltd", "Bharat Electronics Ltd", "Rail Vikas Nigam Ltd",
+        "Indian Railway Finance Corp Ltd", "Tata Consultancy Services Ltd",
+    ]
+    df["logoid"] = ["hal", "bel", "rvnl", "irfc", "tcs"]
+    df = df[df["name"] != "BEL"]  # BEL member absent from frame -> null quote, not dropped
+    seen = {}
+
+    def fake_fetch(market, limit):
+        seen["market"] = market
+        seen["limit"] = limit
+        return df
+
+    with patch.object(sector_module, "_fetch_group_data", side_effect=fake_fetch):
+        resp = theme_client.get("/api/sector/themes/defence")
+    assert resp.status_code == 200
+    assert seen == {"market": "india", "limit": sector_module.THEME_FETCH_LIMIT}
+    data = resp.json()
+    assert data["constituents"] == ["BEL", "HAL"]
+    by_symbol = {m["symbol"]: m for m in data["members"]}
+    assert set(by_symbol) == {"BEL", "HAL"}
+    assert by_symbol["HAL"]["price"] == 5400.0
+    assert by_symbol["HAL"]["change"] == 4.0
+    assert by_symbol["HAL"]["relative_volume"] == 1.8
+    assert by_symbol["HAL"]["name"] == "Hindustan Aeronautics Ltd"
+    assert by_symbol["HAL"]["logoid"] == "hal"
+    # The shared frame must carry the snapshot's name/logo fields, else
+    # enrichment above is structurally always null.
+    assert {"description", "logoid"} <= set(sector_module.GROUP_COLUMNS)
+    assert by_symbol["BEL"]["price"] is None
+    assert by_symbol["BEL"]["change"] is None
+    assert by_symbol["BEL"]["relative_volume"] is None
+    assert by_symbol["BEL"]["name"] is None
+    assert by_symbol["BEL"]["logoid"] is None
 
 
 @pytest.fixture
@@ -424,12 +468,14 @@ def test_psu_banks_theme_endpoints(psu_theme_client):
     by_slug = {t["slug"]: t for t in themes}
     assert by_slug["psu-banks"]["member_count"] == 12
 
-    detail = psu_theme_client.get("/api/sector/themes/psu-banks")
+    with patch.object(sector_module, "_fetch_group_data", return_value=pd.DataFrame()):
+        detail = psu_theme_client.get("/api/sector/themes/psu-banks")
     assert detail.status_code == 200
     data = detail.json()
     assert data["theme"]["name"] == "PSU Banks"
     assert len(data["constituents"]) == 12
     assert set(data["constituents"]) == EXPECTED_PSU_SYMBOLS
+    assert {m["symbol"] for m in data["members"]} == EXPECTED_PSU_SYMBOLS
 
 
 

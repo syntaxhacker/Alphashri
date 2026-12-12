@@ -80,6 +80,15 @@ export interface RotationOverviewResponse {
   rows: RotationRow[];
 }
 
+export interface ThemeMemberDetail {
+  symbol: string;
+  name?: string | null;
+  price?: number | null;
+  change?: number | null;
+  relative_volume?: number | null;
+  logoid?: string | null;
+}
+
 export interface ThemeDetailResponse {
   theme: {
     slug: string;
@@ -89,4 +98,5 @@ export interface ThemeDetailResponse {
     member_count: number;
   };
   constituents: string[];
+  members?: ThemeMemberDetail[];
 }
