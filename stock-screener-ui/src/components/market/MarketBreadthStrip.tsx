@@ -27,6 +27,14 @@ export function shouldShowBreadthScrollCue(
 const countText = (value: number | null | undefined): string =>
   value == null || !Number.isFinite(value) ? DASH : formatNumberIN(value);
 
+/**
+ * Stat counts read as dashes on the empty breadth: `computeMarketBreadth`
+ * reports advances/declines/unchanged as 0 there, and a fabricated zero
+ * must never render (the loaded-row count itself stays a truthful 0).
+ */
+const statText = (b: MarketBreadth, value: number | null | undefined): string =>
+  b.loadedRows <= 0 ? DASH : countText(value);
+
 /** Low-coverage sentence shared by the strip warning and the cluster title. */
 export function breadthCoverageNote(b: MarketBreadth): string | null {
   const thin: string[] = [];
@@ -56,12 +64,12 @@ export function formatBreadthCluster(
 ): string {
   const time = timeText(asOf);
   if (form === "counts") {
-    return `${countText(b.advances)}▲ ${countText(b.declines)}▼`;
+    return `${statText(b, b.advances)}▲ ${statText(b, b.declines)}▼`;
   }
   if (form === "compact") {
-    return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${time}`;
+    return `${statText(b, b.advances)}▲ ${statText(b, b.declines)}▼ · NH ${statText(b, b.newHighs)} · NL ${statText(b, b.newLows)} · ${time}`;
   }
-  return `Adv ${countText(b.advances)} · Dec ${countText(b.declines)} · NewH ${countText(b.newHighs)} · NewL ${countText(b.newLows)} · Med ${formatPercentage(b.medianChange)} · ${time}`;
+  return `Adv ${statText(b, b.advances)} · Dec ${statText(b, b.declines)} · NewH ${statText(b, b.newHighs)} · NewL ${statText(b, b.newLows)} · Med ${formatPercentage(b.medianChange)} · ${time}`;
 }
 
 /**
@@ -74,7 +82,7 @@ export function formatBreadthCluster(
 export function formatBreadthStatus(b: MarketBreadth, asOf: string | null | undefined): string {
   const rows =
     b.loadedRows === 1 ? "1 row" : `${countText(b.loadedRows)} rows`;
-  return `${countText(b.advances)}▲ ${countText(b.declines)}▼ · NH ${countText(b.newHighs)} · NL ${countText(b.newLows)} · ${rows} · ${timeText(asOf)}`;
+  return `${statText(b, b.advances)}▲ ${statText(b, b.declines)}▼ · NH ${statText(b, b.newHighs)} · NL ${statText(b, b.newLows)} · ${rows} · ${timeText(asOf)}`;
 }
 
 /** The full sentence carried by cluster/status `title` attributes (UX §8.3 M15). */
@@ -85,15 +93,15 @@ export function breadthTitleSentence(
 ): string {
   const note = breadthCoverageNote(b);
   return [
-    `Advances ${countText(b.advances)}`,
-    `Declines ${countText(b.declines)}`,
-    `Unchanged ${countText(b.unchanged)}`,
-    `New highs ${countText(b.newHighs)}`,
-    `New lows ${countText(b.newLows)}`,
+    `Advances ${statText(b, b.advances)}`,
+    `Declines ${statText(b, b.declines)}`,
+    `Unchanged ${statText(b, b.unchanged)}`,
+    `New highs ${statText(b, b.newHighs)}`,
+    `New lows ${statText(b, b.newLows)}`,
     `Avg ${formatPercentage(b.avgChange)}`,
     `Median ${formatPercentage(b.medianChange)}`,
-    `Up volume ${countText(b.upVolumeCount)}`,
-    `Down volume ${countText(b.downVolumeCount)}`,
+    `Up volume ${statText(b, b.upVolumeCount)}`,
+    `Down volume ${statText(b, b.downVolumeCount)}`,
     `Rows ${countText(b.loadedRows)}${b.etfsExcluded > 0 ? ` (${b.etfsExcluded} ETFs excluded)` : ""}`,
     `as of ${timeText(asOf)}`,
     ...(filtered ? ["Whole market"] : []),
@@ -117,6 +125,85 @@ export type BreadthFilterKind =
   | "downVolume"
   | "medianSort";
 
+/** The breadth value a filter kind toggles on, or `null` when it has none. */
+export function breadthFilterStatValue(b: MarketBreadth, kind: BreadthFilterKind): number | null {
+  switch (kind) {
+    case "advancers":
+      return b.advances;
+    case "decliners":
+      return b.declines;
+    case "unchanged":
+      return b.unchanged;
+    case "newHighs":
+      return b.newHighs;
+    case "newLows":
+      return b.newLows;
+    case "upVolume":
+      return b.upVolumeCount;
+    case "downVolume":
+      return b.downVolumeCount;
+    case "medianSort":
+      return b.medianChange;
+  }
+}
+
+/**
+ * A stat with no usable value (null/non-finite, or the empty breadth) must
+ * not be clickable into a filter the dash never explained. A genuine zero
+ * stays enabled. An already-active kind stays enabled so it can be toggled
+ * off even if its count later turns null.
+ */
+export function isBreadthFilterDisabled(
+  b: MarketBreadth,
+  kind: BreadthFilterKind,
+  active = false,
+): boolean {
+  if (active) return false;
+  const value = breadthFilterStatValue(b, kind);
+  return b.loadedRows <= 0 || value == null || !Number.isFinite(value);
+}
+
+/**
+ * Day-change bounds ride the advancers/decliners/unchanged kinds. Backend
+ * bounds are inclusive, so advancers (`change > 0`) use the smallest
+ * positive tick at the rail's 2-decimal display precision instead of 0
+ * (which would admit flats); mirror for decliners.
+ */
+export const BREADTH_ADVANCER_DAY_MIN = 0.01;
+export const BREADTH_DECLINER_DAY_MAX = -0.01;
+
+export interface BreadthDayBounds {
+  dayChangeMin: number | null;
+  dayChangeMax: number | null;
+}
+
+export type BreadthDayBoundKind = "advancers" | "decliners" | "unchanged";
+
+/**
+ * Toggle one day-bound kind. Switching kinds replaces BOTH bounds outright
+ * (never patches one side), so Adv -> Dec / Adv -> Unch can never strand a
+ * min > max pair; re-clicking the active kind clears both.
+ */
+export function nextBreadthDayBounds(
+  current: BreadthDayBounds,
+  kind: BreadthDayBoundKind,
+): BreadthDayBounds {
+  const active: Record<BreadthDayBoundKind, boolean> = {
+    advancers: current.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && current.dayChangeMax === null,
+    decliners: current.dayChangeMin === null && current.dayChangeMax === BREADTH_DECLINER_DAY_MAX,
+    unchanged: current.dayChangeMin === 0 && current.dayChangeMax === 0,
+  };
+  if (active[kind]) return { dayChangeMin: null, dayChangeMax: null };
+  switch (kind) {
+    case "advancers":
+      return { dayChangeMin: BREADTH_ADVANCER_DAY_MIN, dayChangeMax: null };
+    case "decliners":
+      return { dayChangeMin: null, dayChangeMax: BREADTH_DECLINER_DAY_MAX };
+    case "unchanged":
+      return { dayChangeMin: 0, dayChangeMax: 0 };
+  }
+}
+
 function BreadthStat(props: {
   label: string;
   value: string;
@@ -125,6 +212,7 @@ function BreadthStat(props: {
   hint?: string;
   filterKind?: BreadthFilterKind;
   filterActive?: boolean;
+  filterDisabled?: boolean;
   onFilter?: (kind: BreadthFilterKind) => void;
 }) {
   const content = () => (
@@ -153,15 +241,19 @@ function BreadthStat(props: {
         type="button"
         title={props.hint}
         data-testid={`market-breadth-filter-${kind}`}
+        disabled={props.filterDisabled ?? false}
         aria-pressed={props.filterActive ?? false}
-        onClick={() => onFilter(kind)}
+        onClick={() => {
+          if (props.filterDisabled) return;
+          onFilter(kind);
+        }}
         classList={{
           underline: props.filterActive ?? false,
           "font-semibold": props.filterActive ?? false,
           "decoration-2": props.filterActive ?? false,
           "underline-offset-2": props.filterActive ?? false,
         }}
-        className="flex flex-col flex-shrink-0 gap-0.5 cursor-pointer rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+        className="flex flex-col flex-shrink-0 gap-0.5 cursor-pointer rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary disabled:cursor-not-allowed disabled:opacity-60 disabled:no-underline"
       >
         {content()}
       </button>
@@ -179,6 +271,7 @@ function BreadthClusterSegment(props: {
   text: string;
   kind?: BreadthFilterKind;
   active?: boolean;
+  disabled?: boolean;
   onFilter?: (kind: BreadthFilterKind) => void;
 }) {
   if (props.kind && props.onFilter) {
@@ -188,8 +281,12 @@ function BreadthClusterSegment(props: {
       <button
         type="button"
         data-testid={`market-breadth-filter-${kind}`}
+        disabled={props.disabled ?? false}
         aria-pressed={props.active ?? false}
-        onClick={() => onFilter(kind)}
+        onClick={() => {
+          if (props.disabled) return;
+          onFilter(kind);
+        }}
         classList={{
           underline: props.active ?? false,
           "text-fin-primary": props.active ?? false,
@@ -197,7 +294,7 @@ function BreadthClusterSegment(props: {
           "decoration-2": props.active ?? false,
           "underline-offset-2": props.active ?? false,
         }}
-        className="cursor-pointer rounded-sm hover:underline hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+        className="cursor-pointer rounded-sm hover:underline hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary disabled:cursor-not-allowed disabled:opacity-60 disabled:no-underline"
       >
         {props.text}
       </button>
@@ -219,6 +316,8 @@ function BreadthClusterSegments(props: {
   onFilter?: (kind: BreadthFilterKind) => void;
   active?: BreadthFilterKind | null;
 }) {
+  const disabledFor = (kind: BreadthFilterKind) =>
+    isBreadthFilterDisabled(props.breadth, kind, props.active === kind);
   if (props.form === "counts") {
     return (
       <>
@@ -226,6 +325,7 @@ function BreadthClusterSegments(props: {
           kind="advancers"
           text={`${countText(props.breadth.advances)}▲`}
           active={props.active === "advancers"}
+          disabled={disabledFor("advancers")}
           onFilter={props.onFilter}
         />
         {" "}
@@ -233,6 +333,7 @@ function BreadthClusterSegments(props: {
           kind="decliners"
           text={`${countText(props.breadth.declines)}▼`}
           active={props.active === "decliners"}
+          disabled={disabledFor("decliners")}
           onFilter={props.onFilter}
         />
       </>
@@ -245,6 +346,7 @@ function BreadthClusterSegments(props: {
           kind="advancers"
           text={`${countText(props.breadth.advances)}▲`}
           active={props.active === "advancers"}
+          disabled={disabledFor("advancers")}
           onFilter={props.onFilter}
         />
         {" "}
@@ -252,6 +354,7 @@ function BreadthClusterSegments(props: {
           kind="decliners"
           text={`${countText(props.breadth.declines)}▼`}
           active={props.active === "decliners"}
+          disabled={disabledFor("decliners")}
           onFilter={props.onFilter}
         />
         {" · "}
@@ -259,6 +362,7 @@ function BreadthClusterSegments(props: {
           kind="newHighs"
           text={`NH ${countText(props.breadth.newHighs)}`}
           active={props.active === "newHighs"}
+          disabled={disabledFor("newHighs")}
           onFilter={props.onFilter}
         />
         {" · "}
@@ -266,6 +370,7 @@ function BreadthClusterSegments(props: {
           kind="newLows"
           text={`NL ${countText(props.breadth.newLows)}`}
           active={props.active === "newLows"}
+          disabled={disabledFor("newLows")}
           onFilter={props.onFilter}
         />
         {" · "}
@@ -279,6 +384,7 @@ function BreadthClusterSegments(props: {
         kind="advancers"
         text={`Adv ${countText(props.breadth.advances)}`}
         active={props.active === "advancers"}
+        disabled={disabledFor("advancers")}
         onFilter={props.onFilter}
       />
       {" · "}
@@ -286,6 +392,7 @@ function BreadthClusterSegments(props: {
         kind="decliners"
         text={`Dec ${countText(props.breadth.declines)}`}
         active={props.active === "decliners"}
+        disabled={disabledFor("decliners")}
         onFilter={props.onFilter}
       />
       {" · "}
@@ -293,6 +400,7 @@ function BreadthClusterSegments(props: {
         kind="newHighs"
         text={`NewH ${countText(props.breadth.newHighs)}`}
         active={props.active === "newHighs"}
+        disabled={disabledFor("newHighs")}
         onFilter={props.onFilter}
       />
       {" · "}
@@ -300,6 +408,7 @@ function BreadthClusterSegments(props: {
         kind="newLows"
         text={`NewL ${countText(props.breadth.newLows)}`}
         active={props.active === "newLows"}
+        disabled={disabledFor("newLows")}
         onFilter={props.onFilter}
       />
       {" · "}
@@ -307,6 +416,7 @@ function BreadthClusterSegments(props: {
         kind="medianSort"
         text={`Med ${formatPercentage(props.breadth.medianChange)}`}
         active={props.active === "medianSort"}
+        disabled={disabledFor("medianSort")}
         onFilter={props.onFilter}
       />
       {" · "}
@@ -544,6 +654,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Loaded rows with a positive day change"
               filterKind="advancers"
               filterActive={props.activeBreadthFilter === "advancers"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "advancers", props.activeBreadthFilter === "advancers")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -554,6 +665,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Loaded rows with a negative day change"
               filterKind="decliners"
               filterActive={props.activeBreadthFilter === "decliners"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "decliners", props.activeBreadthFilter === "decliners")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -564,6 +676,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Loaded rows with no signed move (including missing change)"
               filterKind="unchanged"
               filterActive={props.activeBreadthFilter === "unchanged"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "unchanged", props.activeBreadthFilter === "unchanged")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -574,6 +687,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Close at or above the 52W high (backend breadth definition)"
               filterKind="newHighs"
               filterActive={props.activeBreadthFilter === "newHighs"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "newHighs", props.activeBreadthFilter === "newHighs")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -584,6 +698,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Close at or below the 52W low (backend breadth definition)"
               filterKind="newLows"
               filterActive={props.activeBreadthFilter === "newLows"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "newLows", props.activeBreadthFilter === "newLows")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -598,6 +713,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Sort by day change (descending, then ascending, then default)"
               filterKind="medianSort"
               filterActive={props.activeBreadthFilter === "medianSort"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "medianSort", props.activeBreadthFilter === "medianSort")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -608,6 +724,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Count of advancing names with volume ≥ average (not summed volume)"
               filterKind="upVolume"
               filterActive={props.activeBreadthFilter === "upVolume"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "upVolume", props.activeBreadthFilter === "upVolume")}
               onFilter={props.onBreadthFilter}
             />
             <BreadthStat
@@ -618,6 +735,7 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               hint="Count of declining names with volume ≥ average (not summed volume)"
               filterKind="downVolume"
               filterActive={props.activeBreadthFilter === "downVolume"}
+              filterDisabled={isBreadthFilterDisabled(breadth(), "downVolume", props.activeBreadthFilter === "downVolume")}
               onFilter={props.onBreadthFilter}
             />
             <Box className="flex flex-col flex-shrink-0 gap-0.5">

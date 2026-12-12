@@ -100,9 +100,13 @@ import {
 } from "../window/panels/marketSnapshotHub";
 import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import {
+  BREADTH_ADVANCER_DAY_MIN,
+  BREADTH_DECLINER_DAY_MAX,
   MarketBreadthStrip,
   breadthTitleSentence,
   formatBreadthStatus,
+  isBreadthFilterDisabled,
+  nextBreadthDayBounds,
   type BreadthFilterKind,
 } from "./MarketBreadthStrip";
 import { computeMarketBreadth } from "./marketBreadth";
@@ -142,19 +146,14 @@ const SECTION_TABS: { value: string; label: string }[] = [
 type ScreenerTab = MarketViewMode | "sections";
 
 /**
- * Breadth-stat filter ticks. The backend range gate is inclusive on both
- * bounds (`api/market_screen/snapshot.py` `_in_range`, snapshot.py:828-840:
- * a value fails only when strictly below `change_min` / above `change_max`),
- * so advancers (`change > 0`) cannot be expressed as `change_min=0` — that
- * would include unchanged rows. The smallest positive tick at the rail's
- * 2-decimal day-change display precision is 0.01 (the rail's typed entry
- * accepts arbitrary decimals — `RangeInput` only clamps to its domain, the
- * 0.5 step in `MarketFilterRail` is the slider's granularity — and the
- * snapshot param is a plain float). Rows with 0 < change < 0.01 read as
- * flat at display precision and are the only ones this bound drops.
+ * Breadth-stat filter ticks live in `MarketBreadthStrip` beside the toggle
+ * helper that produces them (`nextBreadthDayBounds`): the backend range
+ * gate is inclusive on both bounds, so advancers (`change > 0`) cannot be
+ * expressed as `change_min=0` — the 0.01 tick is the smallest positive
+ * value at the rail's 2-decimal display precision (see the constants
+ * there). Rows with 0 < change < 0.01 read as flat and are the only ones
+ * this bound drops.
  */
-const BREADTH_ADVANCER_DAY_MIN = 0.01;
-const BREADTH_DECLINER_DAY_MAX = -0.01;
 
 /** Session-local breadth kinds (client-side predicates, never persisted). */
 type BreadthTouchKind = "newHighs" | "newLows" | "upVolume" | "downVolume";
@@ -1625,27 +1624,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // uses) — `filters.sort` alone would be re-sorted away by the grid.
   const handleBreadthFilter = (kind: BreadthFilterKind) => {
     const f = filters();
+    // A null stat (thin coverage / malformed aggregates) never starts a
+    // filter — the strip button is already disabled, this guards any other
+    // emitter. Toggling an active dimension off stays allowed so a count
+    // turning null cannot trap its own filter; medianSort counts either
+    // day-sort direction as active (aria-pressed only marks day-desc).
+    const kindActive =
+      kind === "advancers"
+        ? f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null
+        : kind === "decliners"
+          ? f.dayChangeMin === null && f.dayChangeMax === BREADTH_DECLINER_DAY_MAX
+          : kind === "unchanged"
+            ? f.dayChangeMin === 0 && f.dayChangeMax === 0
+            : kind === "medianSort"
+              ? f.sort === "day_desc" || f.sort === "day_asc"
+              : breadthTouch() === kind;
+    if (isBreadthFilterDisabled(breadthInfo(), kind, kindActive)) return;
     switch (kind) {
       case "advancers":
-        patchFilters(
-          f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null
-            ? { dayChangeMin: null, dayChangeMax: null }
-            : { dayChangeMin: BREADTH_ADVANCER_DAY_MIN, dayChangeMax: null },
-        );
-        break;
       case "decliners":
-        patchFilters(
-          f.dayChangeMin === null && f.dayChangeMax === BREADTH_DECLINER_DAY_MAX
-            ? { dayChangeMin: null, dayChangeMax: null }
-            : { dayChangeMin: null, dayChangeMax: BREADTH_DECLINER_DAY_MAX },
-        );
-        break;
       case "unchanged":
-        patchFilters(
-          f.dayChangeMin === 0 && f.dayChangeMax === 0
-            ? { dayChangeMin: null, dayChangeMax: null }
-            : { dayChangeMin: 0, dayChangeMax: 0 },
-        );
+        patchFilters(nextBreadthDayBounds(f, kind));
         break;
       case "newHighs":
       case "newLows":
