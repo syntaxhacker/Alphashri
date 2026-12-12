@@ -50,6 +50,7 @@ import {
   PAGE_LABEL,
   PAGE_ORDER,
   PRESETS,
+  removeLayoutTab,
   serializeHomeConfig,
   type HomeWindowConfig,
 } from "./homePanels";
@@ -393,6 +394,22 @@ export function HomePage(props: HomePageProps) {
     announce(`${name} layout selected`);
   };
 
+  let layoutTabList: HTMLDivElement | undefined;
+
+  const closeLayoutTab = (name: string) => {
+    const current = config();
+    const next = removeLayoutTab(current, name);
+    if (next === current) return;
+    setConfig(next);
+    announce(`${name} layout closed`);
+    // The × unmounts with its tab and setConfig remounts the tab buttons, so
+    // focus the freshly rendered active tab instead of dropping to <body>.
+    const tabs = layoutTabList?.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])');
+    Array.from(tabs ?? [])
+      .find((tab) => tab.getAttribute("data-value") === next.active)
+      ?.focus();
+  };
+
   // Same keyboard mechanism as the shared Tabs list (ui/data-display/Tabs.tsx):
   // roving tabindex (only the selected tab is a Tab stop), ArrowLeft/Right move
   // with wrap-around, Home/End jump to the ends, and moving focus also selects
@@ -516,25 +533,60 @@ export function HomePage(props: HomePageProps) {
       <Show when={isDesk()}>
         <ToolbarRow data-testid="home-layout-tabs">
           <div
-            role="tablist"
-            aria-label="Desk layouts"
+            ref={(el) => {
+              layoutTabList = el;
+            }}
             class="inline-flex flex-wrap items-center gap-2"
             onKeyDown={handleLayoutTabKeyDown}
           >
             <For each={config().layouts}>
               {(layout) => (
-                <button
-                  type="button"
-                  role="tab"
-                  data-testid={`home-layout-tab-${slug(layout.name ?? "")}`}
-                  data-value={layout.name ?? "Main"}
-                  tabIndex={layoutTabIndex(layout)}
-                  aria-selected={config().active === layout.name}
-                  class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt aria-selected:border-fin-primary"
-                  onClick={() => switchTab(layout.name ?? "Main")}
+                // The pill wrapper owns the border/hover paint so the × can be
+                // a sibling button — a <button> inside the tab <button> is invalid.
+                // Each pill hosts its own one-tab tablist with the × outside it:
+                // axe's aria-required-children requires a tablist to own only
+                // tabs, so a single shared tablist cannot contain the × buttons.
+                <span
+                  class={`group inline-flex items-center rounded-sm border text-ui-micro hover:bg-fin-surface-alt ${
+                    config().active === layout.name ? "border-fin-primary" : "border-fin-border"
+                  }`}
                 >
-                  {layout.name}
-                </button>
+                  <div role="tablist" aria-label="Desk layouts" class="contents">
+                    <button
+                      type="button"
+                      role="tab"
+                      data-testid={`home-layout-tab-${slug(layout.name ?? "")}`}
+                      data-value={layout.name ?? "Main"}
+                      tabIndex={layoutTabIndex(layout)}
+                      aria-selected={config().active === layout.name}
+                      class="min-h-6 rounded-sm px-2 text-ui-micro text-fin-text"
+                      onClick={() => switchTab(layout.name ?? "Main")}
+                    >
+                      {layout.name}
+                    </button>
+                  </div>
+                  {/* No × on the only tab: it cannot be deleted (the pure
+                      removeLayoutTab guard enforces the same floor). */}
+                  <Show when={config().layouts.length > 1}>
+                    <button
+                      type="button"
+                      data-testid={`home-layout-tab-${slug(layout.name ?? "")}-close`}
+                      aria-label={`Close ${layout.name ?? "Main"} layout`}
+                      title={`Close ${layout.name ?? "Main"} layout`}
+                      class={`mr-1 grid h-6 w-6 shrink-0 place-items-center rounded-sm leading-none text-fin-text-muted hover:bg-fin-border hover:text-fin-negative ${
+                        config().active === layout.name
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                      }`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        closeLayoutTab(layout.name ?? "Main");
+                      }}
+                    >
+                      <span aria-hidden="true" class="text-ui-micro">×</span>
+                    </button>
+                  </Show>
+                </span>
               )}
             </For>
           </div>
