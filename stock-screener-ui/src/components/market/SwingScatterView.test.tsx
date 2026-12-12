@@ -18,11 +18,23 @@ import {
   swingCornerKey,
   swingLabelPlacement,
   swingPointColor,
-  swingTextOnFill,
+  swingPointSize,
   SWING_CAPTION_COLOR,
+  SWING_CIRCLE_OPACITY,
   SWING_EXTENSION_LIMIT,
   SWING_FIXED_SIZE,
+  SWING_LOGO_LARGE_LIMIT,
+  SWING_LOGO_LIMIT,
+  SWING_LOGO_MID_LIMIT,
   SWING_LOGO_SIZE,
+  SWING_LOGO_SIZE_LARGE,
+  SWING_LOGO_SIZE_LARGE_NARROW,
+  SWING_LOGO_SIZE_MIN,
+  SWING_LOGO_SIZE_MIN_NARROW,
+  SWING_LOGO_SIZE_SMALL,
+  SWING_LOGO_SIZE_SMALL_NARROW,
+  SWING_POINT_MAX_SIZE,
+  SWING_POINT_MIN_SIZE,
   SWING_JITTER_PCT_WINDOW,
   SWING_JITTER_X_MAX,
   SWING_JITTER_Y_MAX,
@@ -30,15 +42,34 @@ import {
   SWING_LABEL_DISTANCE,
   SWING_LABEL_LIMIT,
   SWING_LABEL_SPREAD_STEP_PX,
+  SWING_LABEL_CHIP_HEIGHT_PX,
+  SWING_LABEL_MIN_GAP_PX,
+  SWING_GRID_EDGE_PAD_PX,
+  SWING_GRID_LEFT_PX,
+  SWING_GRID_RIGHT_PX,
   SWING_MARK_LABEL_COLOR,
   SWING_QUADRANT_CAPTIONS,
   SWING_QUADRANT_PLACEMENTS,
+  projectSwingLabels,
+  resolveSwingLabelOverlaps,
+  SWING_LABEL_OVERLAY_CHIP_HEIGHT_PX,
+  SWING_LABEL_OVERLAP_EXPAND_PX,
+  SWING_LABEL_OVERLAY_MARGIN_PX,
+  swingLabelRefGeometry,
+  swingLabelWidthPx,
+  swingQuadrantCaptionLayout,
   SwingScatterView,
 } from "./SwingScatterView";
 
 const captured = vi.hoisted(() => ({
   option: null as any,
   clickHandler: null as ((params: any) => void) | null,
+  finishedHandler: null as (() => void) | null,
+  resizeCallback: null as ((entries: any[]) => void) | null,
+  toPixel: ((value: [number, number]): [number, number] => [
+    ((value[0] + 15) / 30) * 800,
+    ((100 - value[1]) / 100) * 600,
+  ]) as (value: [number, number]) => readonly [number, number],
   actions: [] as any[],
   calls: [] as Array<{ option: any; opts: any }>,
 }));
@@ -52,9 +83,16 @@ vi.mock("@/utils/loadEcharts", () => ({
       dispatchAction: (action: any) => {
         captured.actions.push(action);
       },
-      on: (event: string, handler: (params: any) => void) => {
-        if (event === "click") captured.clickHandler = handler;
+      on: (event: string, handler: (...args: any[]) => void) => {
+        if (event === "click") captured.clickHandler = handler as (params: any) => void;
+        if (event === "finished") captured.finishedHandler = handler as () => void;
       },
+      off: (event: string, handler: (...args: any[]) => void) => {
+        if (event === "finished" && captured.finishedHandler === handler) {
+          captured.finishedHandler = null;
+        }
+      },
+      convertToPixel: (_finder: any, value: [number, number]) => captured.toPixel(value),
       resize: () => {},
       dispose: () => {},
     }),
@@ -131,9 +169,27 @@ async function renderSwing(rows: MarketRow[], onSymbolClick = vi.fn()) {
 
 const data = () => captured.option.series[0].data as any[];
 
+/** happy-dom reports 0 sizes; the DOM overlay only projects with a real host size. */
+function stubHostSize(width: number, height: number) {
+  Object.defineProperties(HTMLElement.prototype, {
+    clientWidth: { configurable: true, get: () => width },
+    clientHeight: { configurable: true, get: () => height },
+  });
+}
+function unstubHostSize() {
+  delete (HTMLElement.prototype as any).clientWidth;
+  delete (HTMLElement.prototype as any).clientHeight;
+}
+
 beforeEach(() => {
   captured.option = null;
   captured.clickHandler = null;
+  captured.finishedHandler = null;
+  captured.resizeCallback = null;
+  captured.toPixel = (value: [number, number]): [number, number] => [
+    ((value[0] + 15) / 30) * 800,
+    ((100 - value[1]) / 100) * 600,
+  ];
   captured.actions = [];
   captured.calls = [];
 });
@@ -250,14 +306,39 @@ describe("SwingScatterView — SMA50 colour split", () => {
     expect(bySym.CCC!.aboveSma50).toBeNull();
   });
 
-  test("text on a point fill comes from pickTextColor for that fill", () => {
-    for (const fill of [VIZ_UP, VIZ_DOWN, VIZ_MUTED]) {
-      expect(swingTextOnFill(fill)).toBe(pickTextColor(fill, VIZ_TEXT, VIZ_BG));
+  test("label chips use the RSI×ADX panel scheme: VIZ_PANEL fill (DOM style), contrast-checked ink on the datum", () => {
+    const { points } = buildSwingPoints(fixture());
+    for (const point of points.filter((p) => p.labelled)) {
+      expect(point.labelColor).toBe(SWING_MARK_LABEL_COLOR);
+      expect(point.labelText).toBe(point.sym);
     }
-    expect(contrastRatio(swingTextOnFill(VIZ_UP), VIZ_UP)).toBeGreaterThanOrEqual(4.5);
+    for (const point of points.filter((p) => !p.labelled)) {
+      expect(point.labelText).toBeNull();
+    }
+    expect(contrastRatio(SWING_MARK_LABEL_COLOR, VIZ_PANEL)).toBeGreaterThanOrEqual(4.5);
     expect(SWING_CAPTION_COLOR).toBe(pickTextColor(VIZ_PANEL, VIZ_TEXT, VIZ_BG));
     expect(contrastRatio(SWING_CAPTION_COLOR, VIZ_PANEL)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(SWING_MARK_LABEL_COLOR, VIZ_PANEL)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("circle size follows √cap like RSI×ADX, with the fixed fallback for missing caps", () => {
+    expect(swingPointSize(null, 5000)).toBe(SWING_FIXED_SIZE);
+    expect(swingPointSize(Number.NaN, 5000)).toBe(SWING_FIXED_SIZE);
+    expect(swingPointSize(0, 5000)).toBe(SWING_FIXED_SIZE);
+    expect(swingPointSize(5000, 5000)).toBe(SWING_POINT_MAX_SIZE);
+    expect(swingPointSize(1250, 5000)).toBeCloseTo(
+      SWING_POINT_MIN_SIZE + (SWING_POINT_MAX_SIZE - SWING_POINT_MIN_SIZE) * 0.5,
+    );
+    const { points } = buildSwingPoints([
+      row("BIG", { marketCapCr: 4000 }),
+      row("SMALL", { marketCapCr: 250 }),
+      row("NOCAP", { marketCapCr: null }),
+    ]);
+    const bySym = Object.fromEntries(points.map((p) => [p.sym, p]));
+    expect(bySym.BIG!.symbolSize).toBe(SWING_POINT_MAX_SIZE);
+    expect(bySym.NOCAP!.symbolSize).toBe(SWING_FIXED_SIZE);
+    expect(bySym.SMALL!.symbolSize).toBeGreaterThan(SWING_POINT_MIN_SIZE);
+    expect(bySym.SMALL!.symbolSize).toBeLessThan(bySym.BIG!.symbolSize);
+    for (const point of points) expect(Number.isFinite(point.symbolSize)).toBe(true);
   });
 });
 
@@ -268,20 +349,21 @@ describe("SwingScatterView — extreme labels", () => {
     expect(bySym.AAA!.labelled).toBe(true);
     expect(bySym.BBB!.labelled).toBe(true);
     expect(bySym.CCC!.labelled).toBe(false);
-    expect(bySym.CCC!.label).toBeUndefined();
-    expect(bySym.AAA!.label?.formatter).toBe("AAA");
-    expect(bySym.AAA!.label?.backgroundColor).toBe(VIZ_UP);
-    expect(bySym.AAA!.label?.color).toBe(swingTextOnFill(VIZ_UP));
-    // AAA sits on the top rail (pct 100, x +10 interior): label drops below it.
-    expect(bySym.AAA!.label?.position).toBe("bottom");
-    expect(bySym.AAA!.label?.align).toBe("center");
-    // BBB sits on the bottom rail (pct 0): label rises above it.
-    expect(bySym.BBB!.label?.position).toBe("top");
-    expect(bySym.BBB!.label?.align).toBe("center");
-    expect(bySym.AAA!.label?.distance).toBe(SWING_LABEL_DISTANCE);
+    expect(bySym.CCC!.labelText).toBeNull();
+    expect(bySym.AAA!.labelText).toBe("AAA");
+    // Panel chip, not the point fill — same scheme as the RSI×ADX mark labels.
+    expect(bySym.AAA!.labelColor).toBe(SWING_MARK_LABEL_COLOR);
+    // Centred DOM offsets: AAA on the top rail (pct 100, x +10 interior) sits
+    // BELOW its point by chip-half + distance; BBB on the bottom rail above.
+    const railDy = SWING_LABEL_CHIP_HEIGHT_PX / 2 + SWING_LABEL_DISTANCE;
+    expect(bySym.AAA!.labelDy).toBeCloseTo(railDy, 3);
+    expect(bySym.BBB!.labelDy).toBeCloseTo(-railDy, 3);
+    expect(bySym.AAA!.labelDx).toBe(0);
+    expect(bySym.AAA!.displayX).toBe(10);
+    expect(bySym.AAA!.displayY).toBe(100);
   });
 
-  test("labels are capped at 12, most extreme first, with hideOverlap on", () => {
+  test("labels are capped at 12, most extreme first; canvas labels stay off (DOM overlay carries them)", () => {
     expect(SWING_LABEL_LIMIT).toBe(12);
     // 20 rows, all extended +14%: every row is an extreme by extension, so the
     // cap keeps the two percentile tails (score 1.0) then symbol order.
@@ -300,26 +382,23 @@ describe("SwingScatterView — extreme labels", () => {
       "S06", "S07", "S08", "S09", "S10", "S19",
     ]);
     const option = buildSwingOption(rows) as any;
-    // labelLayout is a callback applying per-point spread dy (0 here: x=+14
-    // never chains on the ±15 wall) with shiftY/hideOverlap backstops.
-    expect(typeof option.series[0].labelLayout).toBe("function");
-    expect(option.series[0].labelLayout({ dataIndex: 0 })).toEqual({
-      dy: 0,
-      hideOverlap: true,
-      moveOverlap: "shiftY",
-    });
+    // No canvas labelLayout at all: both series keep labels off and the DOM
+    // overlay projects the labelled datums instead.
+    expect(option.series[0].labelLayout).toBeUndefined();
     expect(option.series[0].label).toEqual({ show: false });
-    // Every labelled point in this all-extended fixture grows inward.
+    expect(option.series[1].label).toEqual({ show: false });
+    // Every labelled point in this all-extended fixture (+14% wall side)
+    // grows inward: centred chip sits LEFT of its point by half chip + distance.
     for (const point of points.filter((p) => p.labelled)) {
-      expect(point.label?.position).toBe("left");
-      expect(point.label?.align).toBe("right");
+      expect(point.labelText).toBe(point.sym);
+      expect(point.labelDx).toBeLessThan(-SWING_LABEL_DISTANCE);
     }
   });
 });
 
 describe("SwingScatterView — label placement at clamped edges (verifier fix)", () => {
-  const placementOf = (rows: MarketRow[], symbol: string) =>
-    buildSwingPoints(rows).points.find((p) => p.sym === symbol)?.label;
+  const pointOf = (rows: MarketRow[], symbol: string) =>
+    buildSwingPoints(rows).points.find((p) => p.sym === symbol);
 
   test("swingLabelPlacement: right wall grows left, left wall grows right, corners go horizontal", () => {
     expect(swingLabelPlacement(15, 100)).toEqual({
@@ -358,13 +437,15 @@ describe("SwingScatterView — label placement at clamped edges (verifier fix)",
     const right = points.find((p) => p.sym === "RIGHTWALL")!;
     const left = points.find((p) => p.sym === "LEFTWALL")!;
     expect(right.value[0]).toBe(15);
-    expect(right.label).toMatchObject({ position: "left", align: "right", distance: 6 });
+    // Right wall: centred chip sits left of the point (half chip + distance).
+    expect(right.labelDx).toBeCloseTo(-(swingLabelWidthPx("RIGHTWALL") / 2 + SWING_LABEL_DISTANCE), 3);
     expect(left.value[0]).toBe(-15);
-    expect(left.label).toMatchObject({ position: "right", align: "left", distance: 6 });
-    expect(placementOf(rows, "TOPMID")).toBeUndefined();
+    expect(left.labelDx).toBeCloseTo(swingLabelWidthPx("LEFTWALL") / 2 + SWING_LABEL_DISTANCE, 3);
+    expect(pointOf(rows, "TOPMID")!.labelled).toBe(false);
+    expect(pointOf(rows, "TOPMID")!.labelText).toBeNull();
   });
 
-  test("a same-wall cluster (4 labels at x=+15, y 90–100) all grow inward and the option callback carries backstops", () => {
+  test("a same-wall cluster (4 labels at x=+15, y 90–100) all grow inward; the option carries no canvas labelLayout", () => {
     const rows = [
       row("C1", { close: 150, sma20: 100, perf1m: 40 }),
       row("C2", { close: 160, sma20: 100, perf1m: 35 }),
@@ -379,25 +460,22 @@ describe("SwingScatterView — label placement at clamped edges (verifier fix)",
     for (const point of cluster) {
       expect(point.value[0]).toBe(15);
       expect(point.labelled).toBe(true);
-      expect(point.label).toMatchObject({ position: "left", align: "right" });
+      // Wall-side placement: chip centre left of the point by half chip + 6.
+      expect(point.labelDx).toBeLessThan(-SWING_LABEL_DISTANCE);
+      expect(point.labelText).toBe(point.sym);
     }
     const option = buildSwingOption(rows) as any;
-    expect(typeof option.series[0].labelLayout).toBe("function");
-    // Percentiles here are 20 apart, so no wall chain forms and dy stays 0;
-    // the backstops ride along on every callback return regardless.
-    const c1Index = option.series[0].data.findIndex((p: any) => p.sym === "C1");
-    expect(option.series[0].labelLayout({ dataIndex: c1Index })).toEqual({
-      dy: 0,
-      hideOverlap: true,
-      moveOverlap: "shiftY",
-    });
-    // The dumped option data carries the same inward contract ECharts renders.
+    expect(option.series[0].labelLayout).toBeUndefined();
+    expect(option.series[0].label).toEqual({ show: false });
+    // The dumped option data carries the display/offset contract the DOM
+    // projection consumes (true percentile kept alongside jittered display).
     for (const datum of option.series[0].data.filter((p: any) =>
       ["C1", "C2", "C3", "C4"].includes(p.sym),
     )) {
-      expect(datum.label.position).toBe("left");
-      expect(datum.label.align).toBe("right");
-      expect(datum.label.distance).toBeGreaterThanOrEqual(4);
+      expect(datum.displayX).toBe(datum.value[0]);
+      expect(datum.displayY).toBe(datum.value[1]);
+      expect(datum.labelDx).toBeLessThanOrEqual(-SWING_LABEL_DISTANCE);
+      expect(Number.isFinite(datum.labelDy)).toBe(true);
     }
   });
 
@@ -537,35 +615,26 @@ describe("SwingScatterView — corner cap, jitter and label spread (round-3 veri
     expect(html).not.toContain("70.3");
   });
 
-  test("label spread: coincident labelled chips get distinct centred dy steps via the callback", () => {
+  test("label spread: coincident labelled chips get order-preserving centred slots (wall placement base is 0)", () => {
     const rows = coincidentFixture();
     const { points } = buildSwingPoints(rows);
     const pile = points.filter((p) => ["A", "B", "C", "D"].includes(p.sym));
-    expect(pile.map((p) => p.labelDy)).toEqual([
-      -1.5 * SWING_LABEL_SPREAD_STEP_PX,
-      -0.5 * SWING_LABEL_SPREAD_STEP_PX,
-      0.5 * SWING_LABEL_SPREAD_STEP_PX,
-      1.5 * SWING_LABEL_SPREAD_STEP_PX,
-    ]);
+    // Display ys after jitter are 69 / 69.67 / 70.33 / 71 (A bottom-most), so
+    // order-preserving slots centred on their centroid give A the largest
+    // downward dy — the old ascending-rank steps crossed the labels.
+    const expectedDy = [24.8, 8.267, -8.267, -24.8];
+    pile.forEach((point, i) => expect(point.labelDy).toBeCloseTo(expectedDy[i]!, 2));
     expect(new Set(pile.map((p) => p.labelDy)).size).toBe(4);
     expect(SWING_LABEL_SPREAD_STEP_PX).toBeGreaterThanOrEqual(18);
-    // Unlabelled / alone points keep dy 0.
-    expect(points.find((p) => p.sym === "LOWA")!.labelDy).toBe(0);
-
+    // LOWA sits alone on the bottom rail (pct 0, interior x): centred chip
+    // rises above its point by chip-half + distance (placement base), no slot.
+    expect(points.find((p) => p.sym === "LOWA")!.labelDy).toBeCloseTo(
+      -(SWING_LABEL_CHIP_HEIGHT_PX / 2 + SWING_LABEL_DISTANCE),
+      3,
+    );
     const option = buildSwingOption(rows) as any;
-    expect(typeof option.series[0].labelLayout).toBe("function");
-    const callback = option.series[0].labelLayout as (p: { dataIndex?: number }) => any;
-    // dataIndex follows points order (A=0, B=1, C=2, D=3, LOWA=4).
-    expect(callback({ dataIndex: 0 })).toEqual({
-      dy: -30,
-      hideOverlap: true,
-      moveOverlap: "shiftY",
-    });
-    expect(callback({ dataIndex: 1 }).dy).toBe(-10);
-    expect(callback({ dataIndex: 2 }).dy).toBe(10);
-    expect(callback({ dataIndex: 3 }).dy).toBe(30);
-    expect(callback({ dataIndex: 4 }).dy).toBe(0);
-    expect(callback({})).toEqual({ dy: 0, hideOverlap: true, moveOverlap: "shiftY" });
+    expect(option.series[0].labelLayout).toBeUndefined();
+    expect(option.series[0].label).toEqual({ show: false });
   });
 
   test("jitter constants stay inside the brief bounds", () => {
@@ -575,8 +644,9 @@ describe("SwingScatterView — corner cap, jitter and label spread (round-3 veri
   });
 });
 
-describe("SwingScatterView — company logos on labelled extremes", () => {
+describe("SwingScatterView — RSI×ADX-style logo overlay", () => {
   // AAA labelled+logo, BBB labelled+invalid slug, CCC unlabelled+logo, DDD labelled+no logoid.
+  // All rows default to equal caps, so cap rank falls back to symbol order.
   const logoFixture = () => [
     row("AAA", { close: 110, sma20: 100, sma50: 100, perf1m: 20, logoid: "aaa-logo" }),
     row("BBB", { close: 90, sma20: 100, sma50: 100, perf1m: -10, logoid: "bad slug!" }),
@@ -591,75 +661,130 @@ describe("SwingScatterView — company logos on labelled extremes", () => {
     row("DDD", { close: 115, sma20: 100, perf1m: 15, logoid: null }),
   ];
 
-  test("labelled point with a logoid draws the logo image at logo size, label and true values retained", () => {
-    const { points } = buildSwingPoints(logoFixture());
-    const bySym = Object.fromEntries(points.map((p) => [p.sym, p]));
-    const aaa = bySym.AAA!;
-    expect(aaa.labelled).toBe(true);
-    expect(aaa.symbol.startsWith("image://")).toBe(true);
-    expect(aaa.symbol).toBe(`image://${logoUrl("aaa-logo")}`);
-    expect(aaa.symbol).toContain("/api/logos/aaa-logo.svg");
-    expect(aaa.symbolSize).toBe(SWING_LOGO_SIZE);
+  test("overlay series carries logos for top-cap points with a logoid; series 1 stays circles with labels", () => {
+    const option = buildSwingOption(logoFixture()) as any;
+    const [circles, logos] = option.series as any[];
+    expect(circles.id).toBe("swing-scatter-points");
+    expect(logos.id).toBe("swing-scatter-logos");
+    expect(Number(logos.z ?? 0)).toBeGreaterThan(Number(circles.z ?? 0));
+    // Equal caps → symbol rank: AAA(1), CCC(3) have logos; BBB/DDD do not.
+    expect(logos.data.map((p: any) => p.sym)).toEqual(["AAA", "CCC"]);
+    const logoA = logos.data.find((p: any) => p.sym === "AAA");
+    expect(logoA.symbol.startsWith("image://")).toBe(true);
+    expect(logoA.symbol).toContain(logoUrl("aaa-logo"));
+    expect(logoA.symbol).toContain("/api/logos/aaa-logo.svg");
+    expect(logoA.symbolSize).toBe(SWING_LOGO_SIZE_LARGE);
+    // #686's per-datum logo size survives as the top overlay tier alias.
+    expect(SWING_LOGO_SIZE).toBe(SWING_LOGO_SIZE_LARGE);
     expect(SWING_LOGO_SIZE).toBe(18);
-    expect(aaa.logoid).toBe("aaa-logo");
-    // Round-3 label chip rides beside the logo; colour split and coords unchanged.
-    expect(aaa.label).toMatchObject({ show: true, formatter: "AAA", position: "bottom" });
-    expect(aaa.itemStyle.color).toBe(VIZ_UP);
-    expect(aaa.value).toEqual([10, 100]);
-    expect(aaa.extension).toBeCloseTo(10);
-    expect(aaa.percentile).toBe(100);
+    // Overlay datum is the circle datum (true fields + colour) with image symbol.
+    expect(logoA.value).toEqual([10, 100]);
+    expect(logoA.extension).toBeCloseTo(10);
+    expect(logoA.percentile).toBe(100);
+    expect(logoA.itemStyle.color).toBe(VIZ_UP);
+    // Overlay datum shares the circle datum fields; both series keep canvas
+    // labels off, so the DOM overlay is the only label surface.
+    expect(logoA.labelText).toBe("AAA");
+    expect(logos.label).toEqual({ show: false });
+    // Series 1: AAA is still a circle (colour under the logo) with its label datum.
+    const circleA = circles.data.find((p: any) => p.sym === "AAA");
+    expect(circleA.symbol).toBe("circle");
+    expect(circleA.labelText).toBe("AAA");
+    expect(circleA.labelled).toBe(true);
+    expect(circles.data.every((p: any) => p.symbol === "circle")).toBe(true);
   });
 
-  test("labelled without a usable logoid (null or invalid slug) keeps the circle — no broken image", () => {
-    const { points } = buildSwingPoints(logoFixture());
-    const bySym = Object.fromEntries(points.map((p) => [p.sym, p]));
-    expect(bySym.BBB!.labelled).toBe(true);
-    expect(bySym.BBB!.symbol).toBe("circle");
-    expect(bySym.BBB!.symbolSize).toBeUndefined();
-    expect(bySym.BBB!.logoid).toBeNull();
-    expect(bySym.BBB!.label?.formatter).toBe("BBB");
-    expect(bySym.DDD!.labelled).toBe(true);
-    expect(bySym.DDD!.symbol).toBe("circle");
-    expect(bySym.DDD!.symbolSize).toBeUndefined();
-    expect(bySym.DDD!.logoid).toBeNull();
+  test("invalid/missing logoid points get no overlay logo and keep circle + label", () => {
+    const option = buildSwingOption(logoFixture()) as any;
+    const [circles, logos] = option.series as any[];
+    expect(logos.data.map((p: any) => p.sym)).not.toContain("BBB");
+    expect(logos.data.map((p: any) => p.sym)).not.toContain("DDD");
+    const bySym = Object.fromEntries(circles.data.map((p: any) => [p.sym, p]));
+    expect(bySym.BBB.symbol).toBe("circle");
+    expect(bySym.BBB.logoid).toBeNull();
+    expect(bySym.BBB.labelText).toBe("BBB");
+    expect(bySym.DDD.symbol).toBe("circle");
+    expect(bySym.DDD.logoid).toBeNull();
+    expect(bySym.DDD.labelText).toBe("DDD");
   });
 
-  test("unlabelled point with a logoid stays a plain circle at series size", () => {
+  test("unlabelled point with a logoid still gets an overlay logo (broad, like RSI×ADX)", () => {
     const { points } = buildSwingPoints(logoFixture());
     const ccc = points.find((p) => p.sym === "CCC")!;
     expect(ccc.labelled).toBe(false);
     expect(ccc.symbol).toBe("circle");
-    expect(ccc.symbolSize).toBeUndefined();
-    expect(ccc.label).toBeUndefined();
-    // The slug is carried on the datum but only labelled points render it.
+    expect(ccc.labelText).toBeNull();
     expect(ccc.logoid).toBe("ccc-logo");
+    const option = buildSwingOption(logoFixture()) as any;
+    const logoC = option.series[1].data.find((p: any) => p.sym === "CCC");
+    expect(logoC.symbol.startsWith("image://")).toBe(true);
+    expect(logoC.symbol).toContain(logoUrl("ccc-logo"));
+    expect(logoC.symbol).toContain("/api/logos/ccc-logo.svg");
   });
 
-  test("option dump: series circle size untouched, logo datum overrides, tooltip unchanged", () => {
+  test("overlay is capped at the 300 largest caps with RSI×ADX size tiers; circles plot everyone", () => {
+    expect(SWING_LOGO_LIMIT).toBe(300);
+    expect(SWING_LOGO_LARGE_LIMIT).toBe(40);
+    expect(SWING_LOGO_MID_LIMIT).toBe(150);
+    const rows = Array.from({ length: 305 }, (_, i) =>
+      row(`T${String(i + 1).padStart(3, "0")}`, {
+        marketCapCr: 5000 - i,
+        logoid: `logo-${i + 1}`,
+      }),
+    );
+    const option = buildSwingOption(rows) as any;
+    const [circles, logos] = option.series as any[];
+    expect(circles.data).toHaveLength(305);
+    expect(circles.data.every((p: any) => p.symbol === "circle")).toBe(true);
+    expect(logos.data).toHaveLength(300);
+    expect(logos.data[0].sym).toBe("T001");
+    expect(logos.data[SWING_LOGO_LARGE_LIMIT - 1].symbolSize).toBe(SWING_LOGO_SIZE_LARGE);
+    expect(logos.data[SWING_LOGO_LARGE_LIMIT].symbolSize).toBe(SWING_LOGO_SIZE_SMALL);
+    expect(logos.data[SWING_LOGO_MID_LIMIT - 1].symbolSize).toBe(SWING_LOGO_SIZE_SMALL);
+    expect(logos.data[SWING_LOGO_MID_LIMIT].symbolSize).toBe(SWING_LOGO_SIZE_MIN);
+    expect(logos.data[logos.data.length - 1].sym).toBe("T300");
+    expect(logos.data.map((p: any) => p.sym)).not.toContain("T301");
+    // Narrow keeps every logo, shrinks only the tiers.
+    const narrowLogos = (buildSwingOption(rows, true) as any).series[1].data;
+    expect(narrowLogos).toHaveLength(300);
+    expect(narrowLogos[SWING_LOGO_LARGE_LIMIT - 1].symbolSize).toBe(SWING_LOGO_SIZE_LARGE_NARROW);
+    expect(narrowLogos[SWING_LOGO_LARGE_LIMIT].symbolSize).toBe(SWING_LOGO_SIZE_SMALL_NARROW);
+    expect(narrowLogos[SWING_LOGO_MID_LIMIT].symbolSize).toBe(SWING_LOGO_SIZE_MIN_NARROW);
+  });
+
+  test("circles sit at reduced opacity under the overlay; emphasis scales both series", () => {
     const option = buildSwingOption(logoFixture()) as any;
-    expect(option.series[0].symbolSize).toBe(SWING_FIXED_SIZE);
-    const datumA = option.series[0].data.find((p: any) => p.sym === "AAA");
-    expect(datumA.symbol).toBe(`image://${logoUrl("aaa-logo")}`);
-    expect(datumA.symbolSize).toBe(SWING_LOGO_SIZE);
-    const html = option.tooltip.formatter({ data: datumA });
-    expect(html).toContain("Ext +10.00%");
-    expect(html).toContain("1M +20.00%");
-    expect(html).toContain("(pct 100.0)");
-    expect(html).not.toContain("<img");
-    // Circle datums in the same dump keep the fallback symbol.
-    for (const sym of ["BBB", "CCC", "DDD"]) {
-      const datum = option.series[0].data.find((p: any) => p.sym === sym);
-      expect(datum.symbol).toBe("circle");
+    const [circles, logos] = option.series as any[];
+    expect(circles.itemStyle.opacity).toBe(SWING_CIRCLE_OPACITY);
+    expect(SWING_CIRCLE_OPACITY).toBe(0.85);
+    expect(Number(circles.emphasis.scale)).toBeGreaterThan(1);
+    expect(Number(logos.emphasis.scale)).toBeGreaterThan(1);
+    expect(circles.symbolSize).toBeUndefined();
+  });
+
+  test("tooltip is identical from circle and overlay datums (true fields)", () => {
+    const option = buildSwingOption(logoFixture()) as any;
+    const circleA = option.series[0].data.find((p: any) => p.sym === "AAA");
+    const logoA = option.series[1].data.find((p: any) => p.sym === "AAA");
+    for (const datum of [circleA, logoA]) {
+      const html = option.tooltip.formatter({ data: datum });
+      expect(html).toContain("Ext +10.00%");
+      expect(html).toContain("1M +20.00%");
+      expect(html).toContain("(pct 100.0)");
+      expect(html).not.toContain("<img");
     }
   });
 
-  test("clicking a logo datum still forwards the raw symbol", async () => {
+  test("clicking an overlay logo datum forwards the raw symbol", async () => {
     const onSymbolClick = await renderSwing(logoFixture());
-    const logoDatum = data().find((p) => p.sym === "AAA");
+    const logoDatum = captured.option.series[1].data.find((p: any) => p.sym === "AAA");
     expect(logoDatum.symbol.startsWith("image://")).toBe(true);
     captured.clickHandler?.({ data: logoDatum });
     expect(onSymbolClick).toHaveBeenCalledTimes(1);
     expect(onSymbolClick).toHaveBeenCalledWith("AAA");
+    // Stable ids let poll merges diff both series.
+    expect(captured.option.series[0].id).toBe("swing-scatter-points");
+    expect(captured.option.series[1].id).toBe("swing-scatter-logos");
   });
 });
 
@@ -675,6 +800,14 @@ describe("SwingScatterView — option shape", () => {
     expect(option.yAxis.axisLabel.fontSize).toBe(typeSize("micro"));
     expect(option.grid.containLabel).toBe(true);
     expect(option.series[0].id).toBe("swing-scatter-points");
+    // Grid edge pad (≥ largest tile half) + clip:false on both scatter
+    // series: ECharts clips symbols to the grid rect by default, which cut
+    // wall tiles centred on the ±15 edges in half.
+    expect(SWING_GRID_EDGE_PAD_PX).toBeGreaterThanOrEqual(SWING_POINT_MAX_SIZE / 2);
+    expect(option.grid.left).toBe(SWING_GRID_LEFT_PX);
+    expect(option.grid.right).toBe(SWING_GRID_RIGHT_PX);
+    expect(option.series[0].clip).toBe(false);
+    expect(option.series[1].clip).toBe(false);
   });
 
   test("guides sit at x=0 (labelled at SMA20) and y=50, with inside zoom and a restore tool", () => {
@@ -723,7 +856,7 @@ describe("SwingScatterView — option shape", () => {
     const onSymbolClick = await renderSwing([prefixed, row("CCC", { perf1m: 0 })]);
     const point = data().find((p: any) => p.sym === "NSE:RELIANCE");
     expect(point.sym).toBe("NSE:RELIANCE");
-    expect(point.label.formatter).toBe("RELIANCE");
+    expect(point.labelText).toBe("RELIANCE");
     const html = (buildSwingOption([prefixed]) as any).tooltip.formatter({ data: point });
     expect(html).toContain("<b>RELIANCE</b>");
     expect(html).not.toContain("NSE:RELIANCE");
@@ -909,5 +1042,483 @@ describe("SwingScatterView — render", () => {
     expect(
       captured.option.series[0].data.find((p: any) => p.sym === "AAA").value,
     ).toEqual([15, 100]);
+  });
+});
+
+describe("SwingScatterView — label slot enforcement in piles (round-4 verifier fix)", () => {
+  // Reference plot height used to convert display percentiles to label-centre px.
+  const REF_H_PX = swingLabelRefGeometry(false).plotHeightPx;
+  const labelCentreY = (p: any) => (100 - p.value[1]) * (REF_H_PX / 100) + (p.labelDy ?? 0);
+  const minPairwiseGap = (pts: any[]) => {
+    const ys = pts.map(labelCentreY);
+    let min = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < ys.length; i += 1) {
+      for (let j = i + 1; j < ys.length; j += 1) min = Math.min(min, Math.abs(ys[i]! - ys[j]!));
+    }
+    return min;
+  };
+
+  test("top-right wall pile at one percentile: label centres pairwise ≥20px apart, order preserved, centroid anchored", () => {
+    const rows = [
+      row("ORCHASPX", { close: 150, sma20: 100, perf1m: 30 }),
+      row("PHANTOMFX", { close: 160, sma20: 100, perf1m: 30 }),
+      row("SGLRES", { close: 170, sma20: 100, perf1m: 30 }),
+      ...[-30, -20, -10, 0, 10, 20].map((perf, i) =>
+        row(`FILL${i}`, { close: 100, sma20: 100, perf1m: perf }),
+      ),
+    ];
+    const { points } = buildSwingPoints(rows);
+    const pile = points.filter((p) => ["ORCHASPX", "PHANTOMFX", "SGLRES"].includes(p.sym));
+    expect(pile).toHaveLength(3);
+    for (const point of pile) expect(point.labelled).toBe(true);
+    expect(minPairwiseGap(pile)).toBeGreaterThanOrEqual(SWING_LABEL_MIN_GAP_PX - 0.01);
+    // No crossings: sorting by point centre must match sorting by label centre.
+    const byPointCentre = [...pile]
+      .sort((a, b) => (100 - a.value[1]) - (100 - b.value[1]))
+      .map((p) => p.sym);
+    const byLabelCentre = [...pile].sort((a, b) => labelCentreY(a) - labelCentreY(b)).map((p) => p.sym);
+    expect(byLabelCentre).toEqual(byPointCentre);
+    // Centroid anchored: mean label centre ≈ mean point centre (no clamp needed here).
+    const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+    expect(mean(pile.map(labelCentreY))).toBeCloseTo(
+      mean(pile.map((p) => (100 - p.value[1]) * (REF_H_PX / 100))),
+      1,
+    );
+    // True values untouched by slotting.
+    for (const point of pile) {
+      expect(point.percentile).toBeCloseTo(87.5);
+      expect(point.extension).toBeGreaterThan(15);
+    }
+  });
+
+  test("bottom-left rail pile (x −15/−14/−13, one percentile, NOT all on the ±15 wall): labels separated, none hidden", () => {
+    const rows = [
+      row("FWSTC", { close: 85, sma20: 100, perf1m: -30 }),
+      row("KAPSTON", { close: 86, sma20: 100, perf1m: -30 }),
+      row("PSRAJ", { close: 87, sma20: 100, perf1m: -30 }),
+      ...[-10, 0, 10, 20, 30].map((perf, i) =>
+        row(`FILL${i}`, { close: 100, sma20: 100, perf1m: perf }),
+      ),
+    ];
+    const { points } = buildSwingPoints(rows);
+    const pile = points.filter((p) => ["FWSTC", "KAPSTON", "PSRAJ"].includes(p.sym));
+    expect(pile).toHaveLength(3);
+    for (const point of pile) expect(point.labelled).toBe(true);
+    expect(minPairwiseGap(pile)).toBeGreaterThanOrEqual(SWING_LABEL_MIN_GAP_PX - 0.01);
+    const option = buildSwingOption(rows) as any;
+    expect(option.series[0].labelLayout).toBeUndefined();
+    // Projection at the wide reference geometry: chip centre = display pixel
+    // + builder centre offsets, separation preserved, all inside the host.
+    const ref = swingLabelRefGeometry(false);
+    const chips = projectSwingLabels(
+      option.series[0].data,
+      { width: ref.plotWidthPx, height: ref.plotHeightPx },
+      ([x, y]) => [
+      ((x + SWING_EXTENSION_LIMIT) / (2 * SWING_EXTENSION_LIMIT)) * ref.plotWidthPx,
+      ((100 - y) / 100) * ref.plotHeightPx,
+    ]).filter((c) => pile.some((p) => p.sym === c.symbol));
+    expect(chips).toHaveLength(3);
+    for (const point of pile) {
+      const chip = chips.find((c) => c.symbol === point.sym)!;
+      const centreX =
+        ((point.displayX + SWING_EXTENSION_LIMIT) / (2 * SWING_EXTENSION_LIMIT)) * ref.plotWidthPx;
+      expect(Number.isFinite(chip.x)).toBe(true);
+      expect(Number.isFinite(chip.y)).toBe(true);
+      expect(chip.x).toBeCloseTo(centreX + point.labelDx, 3);
+      // Round-5 resolver may widen a 20px slot vertically to the expanded
+      // separation; x and slot order are preserved (asserted below), so
+      // chip.y is no longer the raw builder centre + offset exactly.
+      expect(chip.x - chip.width / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+      expect(chip.y - chip.height / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+    }
+    const expectedYOf = (p: any) => (100 - p.displayY) * (ref.plotHeightPx / 100) + p.labelDy;
+    expect([...chips].sort((a, b) => a.y - b.y).map((c) => c.symbol)).toEqual(
+      [...pile].sort((a, b) => expectedYOf(a) - expectedYOf(b)).map((p) => p.sym),
+    );
+    for (let i = 0; i < chips.length; i += 1) {
+      for (let j = i + 1; j < chips.length; j += 1) {
+        const a = chips[i]!;
+        const b = chips[j]!;
+        const overlapW =
+          (a.width + b.width) / 2 + 2 * SWING_LABEL_OVERLAP_EXPAND_PX - Math.abs(a.x - b.x);
+        const overlapH =
+          (a.height + b.height) / 2 + 2 * SWING_LABEL_OVERLAP_EXPAND_PX - Math.abs(a.y - b.y);
+        expect(Math.max(0, overlapW) * Math.max(0, overlapH)).toBe(0);
+      }
+    }
+    const ys = chips.map((c) => c.y).sort((a, b) => a - b);
+    expect(Math.min(ys[1]! - ys[0]!, ys[2]! - ys[1]!)).toBeGreaterThanOrEqual(
+      SWING_LABEL_MIN_GAP_PX - 0.01,
+    );
+  });
+
+  test("narrow canvas (342px stub): quadrant captions are hidden entirely so corner labels stay uncovered", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get: () => 342,
+    });
+    try {
+      await renderSwing(fixture());
+      for (const testId of [
+        "swing-scatter-quadrant-top-right",
+        "swing-scatter-quadrant-top-left",
+        "swing-scatter-quadrant-bottom-right",
+        "swing-scatter-quadrant-bottom-left",
+        "swing-scatter-quadrants",
+      ]) {
+        expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+      }
+      // Axes + legend remain at narrow: axis names and the footer mapping
+      // carry the quadrant reading without the DOM gloss chips.
+      expect(screen.getByTestId("swing-scatter-canvas")).toBeInTheDocument();
+      expect(screen.getByTestId("swing-scatter-legend")).toHaveTextContent("above SMA50");
+      const option = captured.option as any;
+      expect(option.xAxis.name).toContain("Extension vs SMA20");
+      expect(option.yAxis.name).toContain("percentile");
+    } finally {
+      delete (HTMLElement.prototype as any).clientWidth;
+    }
+  });
+
+  test("caption layout helper: wide keeps mid-edge placements and texts, narrow hides every caption", () => {
+    const wide = swingQuadrantCaptionLayout(false);
+    expect(swingQuadrantCaptionLayout(true)).toBeNull();
+    for (const key of Object.keys(SWING_QUADRANT_CAPTIONS) as Array<keyof typeof SWING_QUADRANT_CAPTIONS>) {
+      expect(wide![key].text).toBe(SWING_QUADRANT_CAPTIONS[key]);
+      expect(wide![key].className).toBe(SWING_QUADRANT_PLACEMENTS[key]);
+    }
+    expect(SWING_LABEL_MIN_GAP_PX).toBeGreaterThanOrEqual(SWING_LABEL_CHIP_HEIGHT_PX + 2);
+  });
+
+  test("right-edge clamp: narrow centre-labelled long symbol shifts left inside the plot; wall labels carry the inward base", () => {
+    const rows = [
+      row("PHANTOMFX", { close: 111, sma20: 100, perf1m: 30 }),
+      row("FILL", { close: 100, sma20: 100, perf1m: -30 }),
+    ];
+    const narrowRef = swingLabelRefGeometry(true);
+    const option = buildSwingOption(rows, true) as any;
+    const datum = option.series[0].data.find((p: any) => p.sym === "PHANTOMFX");
+    // Top-rail interior point: placement base drops the centred chip below it.
+    expect(datum.labelDy).toBeCloseTo(SWING_LABEL_CHIP_HEIGHT_PX / 2 + SWING_LABEL_DISTANCE, 3);
+    expect(datum.labelDx).toBeLessThan(0);
+    const chipW = swingLabelWidthPx("PHANTOMFX");
+    const centreX = ((datum.value[0] + 15) / 30) * narrowRef.plotWidthPx;
+    expect(centreX + datum.labelDx + chipW / 2).toBeLessThanOrEqual(narrowRef.plotWidthPx - 2 + 0.01);
+    // Via the DOM projection at the narrow reference geometry (= host here):
+    // chip centre = display pixel + datum offsets, right edge inside the host.
+    const chips = projectSwingLabels(
+      option.series[0].data,
+      { width: narrowRef.plotWidthPx, height: narrowRef.plotHeightPx },
+      ([x, y]) => [((x + 15) / 30) * narrowRef.plotWidthPx, ((100 - y) / 100) * narrowRef.plotHeightPx],
+    );
+    const chip = chips.find((c) => c.symbol === "PHANTOMFX")!;
+    expect(chip.x).toBeCloseTo(centreX + datum.labelDx, 3);
+    expect(chip.x + chip.width / 2).toBeLessThanOrEqual(narrowRef.plotWidthPx - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+    expect(Number.isFinite(chip.y)).toBe(true);
+    expect(chip.y).toBeCloseTo(datum.labelDy, 3);
+
+    // Wide right-wall label grows left from the wall: centre offset is the
+    // inward base (half chip + distance), already inside, no extra clamp dx.
+    const wallRows = [
+      row("PHANTOMFX", { close: 170, sma20: 100, perf1m: 30 }),
+      row("FILL", { close: 100, sma20: 100, perf1m: -30 }),
+    ];
+    const wallDatum = buildSwingPoints(wallRows).points.find((p) => p.sym === "PHANTOMFX")!;
+    expect(wallDatum.labelDx).toBeCloseTo(-(chipW / 2 + SWING_LABEL_DISTANCE), 3);
+    const wideRef = swingLabelRefGeometry(false);
+    const wallCentreX = ((wallDatum.value[0] + 15) / 30) * wideRef.plotWidthPx;
+    // Chip grows left from the wall: its right edge is the point minus distance.
+    expect(wallCentreX + wallDatum.labelDx + chipW / 2).toBeCloseTo(wallCentreX - SWING_LABEL_DISTANCE, 3);
+    expect(wallCentreX + wallDatum.labelDx - chipW / 2).toBeGreaterThanOrEqual(0);
+  });
+
+  test("projectSwingLabels: wall-pile separation preserved, edges/narrow host clamped, display coords + failures honoured", () => {
+    // Coincident wall pile: builder slots ≥20px survive projection 1:1 at
+    // the reference geometry the slots were computed in.
+    const rows = [
+      row("ORCHASPX", { close: 150, sma20: 100, perf1m: 30 }),
+      row("PHANTOMFX", { close: 160, sma20: 100, perf1m: 30 }),
+      row("SGLRES", { close: 170, sma20: 100, perf1m: 30 }),
+      ...[-30, -20, -10, 0, 10, 20].map((perf, i) =>
+        row(`FILL${i}`, { close: 100, sma20: 100, perf1m: perf }),
+      ),
+    ];
+    const ref = swingLabelRefGeometry(false);
+    const refPixel = ([x, y]: [number, number]): [number, number] => [
+      ((x + SWING_EXTENSION_LIMIT) / (2 * SWING_EXTENSION_LIMIT)) * ref.plotWidthPx,
+      ((100 - y) / 100) * ref.plotHeightPx,
+    ];
+    const chips = projectSwingLabels(buildSwingPoints(rows).points, { width: ref.plotWidthPx, height: ref.plotHeightPx }, refPixel);
+    const pileChips = chips.filter((c) => ["ORCHASPX", "PHANTOMFX", "SGLRES"].includes(c.symbol));
+    expect(pileChips).toHaveLength(3);
+    const ys = pileChips.map((c) => c.y).sort((a, b) => a - b);
+    expect(Math.min(ys[1]! - ys[0]!, ys[2]! - ys[1]!)).toBeGreaterThanOrEqual(SWING_LABEL_MIN_GAP_PX - 0.01);
+    for (const chip of chips) {
+      expect(chip.x - chip.width / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+      expect(chip.x + chip.width / 2).toBeLessThanOrEqual(ref.plotWidthPx - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+      expect(chip.y - chip.height / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+      expect(chip.y + chip.height / 2).toBeLessThanOrEqual(ref.plotHeightPx - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+      expect(chip.colour).toBe(SWING_MARK_LABEL_COLOR);
+      expect(chip.height).toBe(SWING_LABEL_OVERLAY_CHIP_HEIGHT_PX);
+    }
+
+    // Narrow host (342px): a right-edge chip clamps inside the host bounds.
+    const narrowPixel = ([x, y]: [number, number]): [number, number] => [
+      ((x + 15) / 30) * 342,
+      ((100 - y) / 100) * 300,
+    ];
+    const fakeRight = {
+      sym: "PHANTOMFX",
+      labelled: true,
+      value: [0, 50] as [number, number],
+      displayX: 15,
+      displayY: 100,
+      labelDx: 0,
+      labelDy: 0,
+      labelText: "PHANTOMFX",
+      labelColor: SWING_MARK_LABEL_COLOR,
+    };
+    const edge = projectSwingLabels([fakeRight], { width: 342, height: 300 }, narrowPixel);
+    expect(edge).toHaveLength(1);
+    expect(edge[0]!.x + edge[0]!.width / 2).toBeLessThanOrEqual(342 - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+    expect(edge[0]!.y - edge[0]!.height / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+    // Display coords win over the true `value` pair ([0,50] would centre).
+    expect(edge[0]!.x).toBeLessThan(342);
+
+    // Unlabelled and non-finite-pixel datums are skipped; a throwing
+    // converter skips only its own datum.
+    const mixed = projectSwingLabels(
+      [
+        { ...fakeRight, sym: "SKIPME", labelled: false },
+        { ...fakeRight, sym: "BADPX", displayX: 15, displayY: 50 },
+        { ...fakeRight, sym: "KEEPME", displayX: 0, displayY: 50 },
+      ],
+      { width: 342, height: 300 },
+      (value) => (value[0] === 15 ? [Number.NaN, 0] : narrowPixel(value)),
+    );
+    expect(mixed.map((c) => c.symbol)).toEqual(["KEEPME"]);
+    expect(
+      projectSwingLabels([fakeRight], { width: 342, height: 300 }, () => {
+        throw new Error("converter boom");
+      }),
+    ).toEqual([]);
+    expect(projectSwingLabels([fakeRight], { width: 0, height: 300 }, narrowPixel)).toEqual([]);
+  });
+
+  test("DOM overlay: chips render from the fake instance, recompute on finished and on resize", async () => {
+    stubHostSize(800, 600);
+    const OriginalResizeObserver = (globalThis as any).ResizeObserver;
+    (globalThis as any).ResizeObserver = class {
+      constructor(callback: (entries: any[]) => void) {
+        captured.resizeCallback = callback;
+      }
+      observe() {}
+      disconnect() {}
+    };
+    try {
+      await renderSwing(fixture());
+      await vi.waitFor(() => expect(screen.getAllByTestId("swing-scatter-label")).toHaveLength(2));
+      const labels = screen.getByTestId("swing-scatter-labels");
+      expect(labels).toHaveAttribute("aria-hidden", "true");
+      expect(labels.className).toContain("pointer-events-none");
+      const bySymbol = Object.fromEntries(
+        screen.getAllByTestId("swing-scatter-label").map((el) => [el.getAttribute("data-symbol"), el]),
+      );
+      expect(Object.keys(bySymbol).sort()).toEqual(["AAA", "BBB"]);
+      expect(bySymbol.AAA).toHaveTextContent("AAA");
+      expect(bySymbol.AAA!.style.transform).toBe("translate(-50%,-50%)");
+      // AAA display (10,100): pixel (666.7, 0) + dy 14 → inside, unclamped.
+      expect(parseFloat(bySymbol.AAA!.style.left)).toBeCloseTo((25 / 30) * 800, 1);
+      expect(parseFloat(bySymbol.AAA!.style.top)).toBeCloseTo(14, 1);
+      // BBB display (-10,0): pixel (133.3, 600) + dy -14.
+      expect(parseFloat(bySymbol.BBB!.style.left)).toBeCloseTo((5 / 30) * 800, 1);
+      expect(parseFloat(bySymbol.BBB!.style.top)).toBeCloseTo(586, 1);
+      expect(captured.finishedHandler).toBeTypeOf("function");
+
+      // 'finished' after a (simulated) zoom: the converter now maps into a
+      // smaller window; firing finished must re-project every chip.
+      captured.toPixel = (value: [number, number]): [number, number] => [
+        100 + ((value[0] + 15) / 30) * 400,
+        50 + ((100 - value[1]) / 100) * 300,
+      ];
+      captured.finishedHandler?.();
+      // Re-query inside waitFor: <For> replaces chip nodes for new objects.
+      const chipBySymbol = (symbol: string) =>
+        screen
+          .getAllByTestId("swing-scatter-label")
+          .find((el) => el.getAttribute("data-symbol") === symbol)!;
+      await vi.waitFor(() =>
+        expect(parseFloat(chipBySymbol("AAA").style.left)).toBeCloseTo(100 + (25 / 30) * 400, 1),
+      );
+      expect(parseFloat(chipBySymbol("AAA").style.top)).toBeCloseTo(50 + 14, 1);
+
+      // Resize to a 342px host: chips clamp inside the narrow host.
+      expect(captured.resizeCallback).toBeTypeOf("function");
+      captured.resizeCallback?.([{ contentRect: { width: 342, height: 300 } }]);
+      await vi.waitFor(() => {
+        for (const el of screen.getAllByTestId("swing-scatter-label")) {
+          const text = el.getAttribute("data-symbol") ?? "";
+          const left = parseFloat(el.style.left);
+          expect(left + swingLabelWidthPx(text) / 2).toBeLessThanOrEqual(342 - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+          expect(left - swingLabelWidthPx(text) / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+        }
+      });
+    } finally {
+      (globalThis as any).ResizeObserver = OriginalResizeObserver;
+      unstubHostSize();
+    }
+  });
+});
+
+describe("resolveSwingLabelOverlaps — verifier fixtures (round-5 cross-lane overlaps)", () => {
+  type FixtureChip = {
+    symbol: string;
+    text: string;
+    x: number;
+    y: number;
+    colour: string;
+    width: number;
+    height: number;
+  };
+  // Centre-based chip from a verifier rect (top-left + size), host-relative.
+  const chipFromRect = (
+    symbol: string,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+  ): FixtureChip => ({
+    symbol,
+    text: symbol,
+    x: left + width / 2,
+    y: top + height / 2,
+    colour: SWING_MARK_LABEL_COLOR,
+    width,
+    height,
+  });
+  const overlapArea = (a: FixtureChip, b: FixtureChip, expand = 0): number => {
+    const overlapW = (a.width + b.width) / 2 + 2 * expand - Math.abs(a.x - b.x);
+    const overlapH = (a.height + b.height) / 2 + 2 * expand - Math.abs(a.y - b.y);
+    return Math.max(0, overlapW) * Math.max(0, overlapH);
+  };
+  const expectNoExpandedOverlaps = (chips: FixtureChip[]) => {
+    for (let i = 0; i < chips.length; i += 1) {
+      for (let j = i + 1; j < chips.length; j += 1) {
+        expect(overlapArea(chips[i]!, chips[j]!, 2), `${chips[i]!.symbol}/${chips[j]!.symbol}`).toBe(0);
+      }
+    }
+  };
+  const expectInsideHost = (chips: FixtureChip[], host: { width: number; height: number }) => {
+    for (const chip of chips) {
+      expect(chip.x - chip.width / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+      expect(chip.x + chip.width / 2).toBeLessThanOrEqual(host.width - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+      expect(chip.y - chip.height / 2).toBeGreaterThanOrEqual(SWING_LABEL_OVERLAY_MARGIN_PX - 0.01);
+      expect(chip.y + chip.height / 2).toBeLessThanOrEqual(host.height - SWING_LABEL_OVERLAY_MARGIN_PX + 0.01);
+    }
+  };
+
+  test("wide fixture: PHANTOMFX (corner selectee, before GOLDSTAR refill) anchored, GOLDSTAR moves clear", () => {
+    // Host canvas 1376x754 at page (200,156); rects below are host-relative
+    // (verifier rects minus the host origin). PHANTOMFX is one of the capped
+    // top-right corner trio and GOLDSTAR a later refill selectee in
+    // buildSwingPoints' candidates order, so PHANTOMFX is placed first.
+    const host = { width: 1376, height: 754 };
+    const phantom = chipFromRect("PHANTOMFX", 1444.7 - 200, 220.6 - 156, 84, 22);
+    const goldstar = chipFromRect("GOLDSTAR", 1422.8 - 200, 220 - 156, 69, 22);
+    // Verifier overlap before resolve: 47.1 x 21.4px.
+    expect(overlapArea(phantom, goldstar)).toBeCloseTo(47.1 * 21.4, 0);
+    const resolved = resolveSwingLabelOverlaps([phantom, goldstar], host);
+    expect(resolved.map((c) => c.symbol)).toEqual(["PHANTOMFX", "GOLDSTAR"]);
+    const [resolvedPhantom, resolvedGoldstar] = resolved as FixtureChip[];
+    expect(resolvedPhantom!.x).toBeCloseTo(phantom.x, 3);
+    expect(resolvedPhantom!.y).toBeCloseTo(phantom.y, 3);
+    expect(Math.abs(resolvedGoldstar!.y - goldstar.y)).toBeGreaterThan(10);
+    expect(resolvedGoldstar!.x).toBeCloseTo(goldstar.x, 3);
+    expectNoExpandedOverlaps(resolved);
+    expectInsideHost(resolved, host);
+    // Input chips are not mutated.
+    expect(phantom.y).toBeCloseTo(75.6, 3);
+    expect(goldstar.y).toBeCloseTo(75, 3);
+  });
+
+  test("narrow fixture: KAPSTON/ASCOM/PSRAJ/LASA/FWSTC pile resolves to zero expanded overlaps inside 342x307", () => {
+    // Host canvas 342x307 at page (24,390); rects are host-relative.
+    const host = { width: 342, height: 307 };
+    const chips = [
+      chipFromRect("KAPSTON", 114.9 - 24, 574.8 - 390, 64, 22),
+      chipFromRect("ASCOM", 112.9 - 24, 568.7 - 390, 52, 22),
+      chipFromRect("PSRAJ", 117.8 - 24, 594.8 - 390, 48, 22),
+      chipFromRect("LASA", 121.2 - 24, 601.3 - 390, 39, 22),
+      chipFromRect("FWSTC", 119.7 - 24, 614.8 - 390, 50, 22),
+    ];
+    // Verifier overlap before resolve: KAPSTON/ASCOM 50 x 15.9px.
+    expect(overlapArea(chips[0]!, chips[1]!)).toBeCloseTo(50 * 15.9, 0);
+    const resolved = resolveSwingLabelOverlaps(chips, host) as FixtureChip[];
+    expect(resolved.map((c) => c.symbol)).toEqual(chips.map((c) => c.symbol));
+    // First chip anchored; the rest resolve vertically (x centres preserved).
+    expect(resolved[0]!.x).toBeCloseTo(chips[0]!.x, 3);
+    expect(resolved[0]!.y).toBeCloseTo(chips[0]!.y, 3);
+    for (let i = 0; i < chips.length; i += 1) {
+      expect(resolved[i]!.x).toBeCloseTo(chips[i]!.x, 3);
+    }
+    expectNoExpandedOverlaps(resolved);
+    expectInsideHost(resolved, host);
+  });
+
+  test("regression: 20px-centre pile with 22px chips keeps >=20px centre separation and non-negative gaps", () => {
+    const host = { width: 342, height: 307 };
+    const chips = [100, 120, 140].map((y, i) =>
+      chipFromRect(`PILE${i}`, 100 - 25, y - 11, 50, 22),
+    );
+    const resolved = resolveSwingLabelOverlaps(chips, host) as FixtureChip[];
+    expect(resolved[0]!.y).toBeCloseTo(100, 3);
+    const ys = resolved.map((c) => c.y).sort((a, b) => a - b);
+    expect(ys[1]! - ys[0]!).toBeGreaterThanOrEqual(SWING_LABEL_MIN_GAP_PX - 0.01);
+    expect(ys[2]! - ys[1]!).toBeGreaterThanOrEqual(SWING_LABEL_MIN_GAP_PX - 0.01);
+    for (let i = 0; i < resolved.length; i += 1) {
+      for (let j = i + 1; j < resolved.length; j += 1) {
+        const verticalGap =
+          Math.abs(resolved[i]!.y - resolved[j]!.y) - (resolved[i]!.height + resolved[j]!.height) / 2;
+        // Same-x pile: the vertical gap is the rect gap, now non-negative.
+        expect(verticalGap).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expectNoExpandedOverlaps(resolved);
+    expectInsideHost(resolved, host);
+  });
+
+  test("non-overlapping chips are returned unchanged (copies, order preserved) and empty input is empty", () => {
+    const host = { width: 342, height: 307 };
+    const chips = [chipFromRect("AAA", 40, 40, 50, 22), chipFromRect("BBB", 200, 200, 50, 22)];
+    const resolved = resolveSwingLabelOverlaps(chips, host) as FixtureChip[];
+    expect(resolved.map((c) => [c.x, c.y])).toEqual(chips.map((c) => [c.x, c.y]));
+    expect(resolved[0]).not.toBe(chips[0]);
+    expect(resolveSwingLabelOverlaps([], host)).toEqual([]);
+  });
+
+  test("projectSwingLabels integration: cross-lane pair from datums is resolved in the live host", () => {
+    const host = { width: 1376, height: 754 };
+    const datum = (sym: string, displayX: number, displayY: number) => ({
+      sym,
+      labelled: true,
+      value: [0, 50] as [number, number],
+      displayX,
+      displayY,
+      labelDx: 0,
+      labelDy: 0,
+      labelText: sym,
+      labelColor: SWING_MARK_LABEL_COLOR,
+    });
+    const chips = projectSwingLabels(
+      [datum("PHANTOMFX", 1286.7, 75.6), datum("GOLDSTAR", 1257.3, 75)],
+      host,
+      ([x, y]) => [x, y],
+    ) as FixtureChip[];
+    expect(chips.map((c) => c.symbol)).toEqual(["PHANTOMFX", "GOLDSTAR"]);
+    expect(chips[0]!.x).toBeCloseTo(1286.7, 3);
+    expect(chips[0]!.y).toBeCloseTo(75.6, 3);
+    expect(Math.abs(chips[1]!.y - 75)).toBeGreaterThan(10);
+    expectNoExpandedOverlaps(chips);
+    expectInsideHost(chips, host);
   });
 });
