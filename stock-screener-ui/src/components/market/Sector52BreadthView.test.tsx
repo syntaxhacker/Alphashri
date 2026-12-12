@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { RouterContext } from "@solidjs/router";
+import { UIProvider } from "@/ui";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { parseColor } from "@/utils/contrast";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
@@ -195,13 +197,47 @@ describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", ()
     expect(screen.queryAllByTestId("symbol-avatar")).toHaveLength(0);
   });
 
-  test("sector rows are non-clickable and never forward a sector name to onSymbolClick", () => {
+  test("outside a Router the rows stay inert divs and never forward a sector name to onSymbolClick", () => {
     const onSymbolClick = renderView();
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     expect(alpha.tagName).toBe("DIV");
     fireEvent.click(alpha);
     fireEvent.click(screen.getByTestId("sector-52w-bar-beta"));
     expect(onSymbolClick).not.toHaveBeenCalled();
+  });
+
+  test("inside a Router a row click (and Enter) navigates to the market screener seeded with the encoded sector", () => {
+    const navigate = vi.fn();
+    const onSymbolClick = vi.fn();
+    render(() => (
+      <RouterContext.Provider value={{ navigatorFactory: () => navigate } as never}>
+        <UIProvider>
+          <Sector52BreadthView
+            rows={ROWS}
+            aggregates={{
+              sector_52w: [
+                { sector: "Oil & Gas", n: 42, near_high_pct: 30, near_low_pct: 5, median_change: 1 },
+              ],
+            }}
+            onSymbolClick={onSymbolClick}
+          />
+        </UIProvider>
+      </RouterContext.Provider>
+    ));
+
+    const row = screen.getByTestId("sector-52w-row-oil-gas");
+    expect(row.tagName).toBe("BUTTON");
+    expect(row).toHaveClass("cursor-pointer");
+
+    fireEvent.click(row);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/screener/market?sector=Oil%20%26%20Gas");
+    // The drill is a sector navigation, never a symbol click.
+    expect(onSymbolClick).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenLastCalledWith("/screener/market?sector=Oil%20%26%20Gas");
   });
 
   test("absent aggregates show the empty state even when rows carry data (no recompute fallback)", () => {
