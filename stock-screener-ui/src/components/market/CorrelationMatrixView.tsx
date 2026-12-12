@@ -95,6 +95,28 @@ export function formatCorrelation(value: number): string {
   return clean.toFixed(2);
 }
 
+/** Plain-language strength/direction of one coefficient, for the readout line. */
+export function correlationInterpretation(value: number): string {
+  if (!isFiniteNumber(value)) return "unknown correlation";
+  const strength =
+    Math.abs(value) >= 0.7
+      ? "strong"
+      : Math.abs(value) >= 0.4
+        ? "moderate"
+        : Math.abs(value) >= 0.1
+          ? "weak"
+          : null;
+  if (strength === null) return "near-uncorrelated";
+  return `${strength} ${value > 0 ? "positive" : "negative"} co-movement`;
+}
+
+/** Readout line for a selected cell: pair, coefficient and what it means. */
+export function correlationDetailText(rowName: string, colName: string, value: number): string {
+  const pair = `${rowName} × ${colName} = ${formatCorrelation(value)}`;
+  if (rowName === colName) return `${pair} · self-correlation (always 1.00)`;
+  return `${pair} · ${correlationInterpretation(value)}`;
+}
+
 /** Compact, mutually distinct header tokens; the full name stays in title/aria-label. */
 const SECTOR_SHORT_CODES: Readonly<Record<string, string>> = {
   "NIFTY 50": "N50",
@@ -144,6 +166,13 @@ export function CorrelationMatrixView(props: VisRenderProps) {
   const market = () => (props.currency === "USD" ? "america" : "india");
   const wide = useMediaQuery("(min-width: 640px)", true);
   const [phase, setPhase] = createSignal<LoadPhase>({ status: "loading" });
+  // A pair has no chart to open, so selecting a cell only inspects it: the
+  // readout line below the grid names the pair, its coefficient and meaning.
+  const [selectedCell, setSelectedCell] = createSignal<{ row: number; col: number } | null>(null);
+  const toggleCell = (row: number, col: number) =>
+    setSelectedCell((current) =>
+      current && current.row === row && current.col === col ? null : { row, col },
+    );
 
   let disposed = false;
   let requestSeq = 0;
@@ -204,6 +233,16 @@ export function CorrelationMatrixView(props: VisRenderProps) {
   const gridColumns = createMemo(
     () => `${LABEL_WIDTH}px repeat(${names().length}, ${CELL_SIZE}px)`,
   );
+  const selectedDetail = createMemo(() => {
+    const cell = selectedCell();
+    const matrix = data();
+    if (!cell || !matrix) return null;
+    const rowName = matrix.names[cell.row];
+    const colName = matrix.names[cell.col];
+    const value = matrix.matrix[cell.row]?.[cell.col];
+    if (rowName === undefined || colName === undefined || value === undefined) return null;
+    return correlationDetailText(rowName, colName, value);
+  });
 
   const refreshButton = () => (
     <button
@@ -363,17 +402,35 @@ export function CorrelationMatrixView(props: VisRenderProps) {
                             {(colName, colIndex) => {
                               const value = () => matrixData().matrix[rowIndex()][colIndex()];
                               const fill = () => correlationColor(value());
+                              const isSelected = () =>
+                                selectedCell()?.row === rowIndex() && selectedCell()?.col === colIndex();
+                              const toggle = () => toggleCell(rowIndex(), colIndex());
+                              // Native activation covers Enter/Space; keydown fires
+                              // the toggle exactly once (matrix precedent).
+                              const onCellKeyDown = (event: KeyboardEvent) => {
+                                if (event.key !== "Enter" && event.key !== " ") return;
+                                event.preventDefault();
+                                toggle();
+                              };
                               return (
                                 <Box
-                                  component="div"
-                                  role="cell"
+                                  component="button"
+                                  type="button"
                                   title={`${rowName} × ${colName} = ${formatCorrelation(value())}`}
-                                  className="flex items-center justify-center font-mono tabular-nums"
+                                  aria-label={`${rowName} × ${colName} = ${formatCorrelation(value())}`}
+                                  aria-pressed={isSelected()}
+                                  data-selected={isSelected() ? "true" : undefined}
+                                  onClick={toggle}
+                                  onKeyDown={onCellKeyDown}
+                                  className="flex cursor-pointer items-center justify-center font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fin-primary"
                                   style={{
                                     width: `${CELL_SIZE}px`,
                                     height: `${CELL_SIZE}px`,
                                     "background-color": fill(),
                                     color: pickTextColor(fill()),
+                                    "box-shadow": isSelected()
+                                      ? `inset 0 0 0 2px ${VIZ_TEXT}`
+                                      : undefined,
                                   }}
                                   data-testid="correlation-cell"
                                   data-row={rowIndex()}
@@ -442,6 +499,21 @@ export function CorrelationMatrixView(props: VisRenderProps) {
           </Box>
         </Match>
       </Switch>
+
+      <Show when={selectedDetail()}>
+        {(detail) => (
+          <Box
+            className="flex flex-shrink-0 items-center border-t px-2 py-1"
+            style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
+            data-testid="correlation-selected"
+            role="status"
+          >
+            <Text span size="xs" c={VIZ_TEXT} className="min-w-0 truncate">
+              {detail()}
+            </Text>
+          </Box>
+        )}
+      </Show>
 
       <Show
         when={wide()}
