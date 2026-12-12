@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 
 from scripts import bench_api  # noqa: E402
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.unit, pytest.mark.contract]
 
 EXPECTED_ROUTES = {
     "health": ("GET", "/api/health", 100, None, False),

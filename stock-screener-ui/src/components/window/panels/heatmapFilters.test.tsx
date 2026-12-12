@@ -25,7 +25,8 @@ vi.mock("../../market/useMarketSnapshotSolid", async () => {
   ctl.setRows = setRows;
   ctl.getRows = rows;
   return {
-    MARKET_LIVE_POLL_MS: 5000,
+    // Literal mirrors MARKET_LIVE_POLL_MS in useMarketSnapshotSolid.ts (2_000); stub factory.
+    MARKET_LIVE_POLL_MS: 2_000,
     MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
     useMarketSnapshotSolid: () => ({
       snapshot: () => null,
