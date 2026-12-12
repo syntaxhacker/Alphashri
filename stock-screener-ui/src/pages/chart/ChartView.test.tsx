@@ -19,6 +19,7 @@ import { fetchLevelBook } from "@/api/levels";
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: vi.fn(),
   fetchTimeframes: vi.fn(),
+  fetchPatternHit: vi.fn(),
 }));
 
 vi.mock("@/api/levels", () => ({
@@ -895,6 +896,80 @@ describe("ChartView freshness contract", () => {
     expect(screen.queryByTestId("chart-error")).toBeNull();
     expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-hits", "0");
+  });
+
+  it("paints phase-1 candles before phase-2 resolves, and keeps them when phase-2 fails", async () => {
+    const phase2 = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart)
+      .mockResolvedValueOnce(
+        chartPayload({ hits: [], indicators: INDICATORS, sr_zones: SR_ZONES }),
+      )
+      .mockImplementationOnce(() => phase2.promise);
+    renderPage();
+
+    // Phase 1 lands painted while detection is still in flight: no loader,
+    // candles + indicators on screen, hits still empty.
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+    expect(screen.queryByTestId("chart-loading")).toBeNull();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-candle-timeframe", "1D");
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-hits", "0");
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-indicators", "ready");
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-sr-zones", "1");
+
+    phase2.reject(new Error("detect down"));
+    await waitFor(() =>
+      expect(screen.getByTestId("chart-warning-text")).toHaveTextContent("detect down"),
+    );
+    expect(screen.queryByTestId("chart-error")).toBeNull();
+    expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-candle-timeframe", "1D");
+  });
+
+  it("seeds instantly from the dock chart cache, then revalidates", async () => {
+    const { prefetchSymbolChart, __resetFullscreenChartCacheForTests } = await import(
+      "@/pages/patterns/patternsFullscreen"
+    );
+    __resetFullscreenChartCacheForTests();
+    const seededHit = { ...HIT, id: 99, pattern_name: "Seeded Wedge" };
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) =>
+      chartPayload({
+        hits:
+          typeof opts === "object" && (opts as { detectPatterns?: boolean })?.detectPatterns
+            ? [seededHit]
+            : [],
+        stale: true,
+        data_source: "cache",
+        cache_through: "2026-09-26T10:00:00+05:30",
+      }),
+    );
+    await prefetchSymbolChart("TEST", { timeframe: "1D" });
+
+    const revalidation = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => revalidation.promise);
+
+    renderPage();
+    // Seeded frame paints (with its stale badge facts) before the fetch lands.
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-list-item-0")).toHaveTextContent(
+        "Seeded Wedge",
+      ),
+    );
+    expect(screen.queryByTestId("chart-loading")).toBeNull();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-data-source", "cache");
+    expect(screen.getByTestId("chart-view")).toHaveAttribute(
+      "data-cache-through",
+      "2026-09-26T10:00:00+05:30",
+    );
+    expect(fetchSymbolChart).toHaveBeenCalled();
+
+    revalidation.resolve(chartPayload({ hits: [HIT] }));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-list-item-0")).toHaveTextContent(
+        "Falling Wedge",
+      ),
+    );
+    __resetFullscreenChartCacheForTests();
   });
 
   it("a failed timeframe switch clears the old candles instead of showing them under the new frame", async () => {

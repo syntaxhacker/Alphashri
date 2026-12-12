@@ -122,6 +122,8 @@ import {
   isPriceTickInsideViewport,
   layoutIndicatorTags,
   layoutZoneLabel,
+  logicalRangesEqual,
+  patternChartDataSignature,
   priceRangeIncludingLevels,
   priceScaleTopMargin,
   suppressCrossMarkerText,
@@ -180,6 +182,26 @@ function makeHit(): PatternHitDTO {
       { t: "2026-04-03", price: 100, kind: "low" },
     ],
     notes: "",
+  };
+}
+
+function makeViewportImpliedMove(): ImpliedMove {
+  return {
+    symbol: "IRCON",
+    expiry: "2026-12-29",
+    dte: 10,
+    spot: 108,
+    atmStrike: 110,
+    ceLtp: 5,
+    peLtp: 5,
+    straddle: 10,
+    pct: 9.26,
+    pts: 10,
+    upper: 118,
+    lower: 98,
+    asOf: null,
+    stale: false,
+    oiLevels: { support: null, resistance: null, maxPain: null, flip: null },
   };
 }
 
@@ -616,6 +638,125 @@ describe("PatternTradingViewChart", () => {
 
     setCandles([...CANDLES, candle("2026-04-06", 108, 110)]);
     expect(mocks.fitContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips setData and line recreation when a rebuild produces identical content", () => {
+    const [payload, setPayload] = createSignal(
+      buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
+    );
+    render(() => (
+      <PatternTradingViewChart hit={makeHit()} candles={CANDLES} data={payload()} />
+    ));
+
+    const candleSeries = mocks.createdSeries[0]!;
+    const volumeSeries = mocks.createdSeries[1]!;
+    const candleSetData = candleSeries.setData.mock.calls.length;
+    const volumeSetData = volumeSeries.setData.mock.calls.length;
+    const createPriceLine = candleSeries.createPriceLine.mock.calls.length;
+    const removePriceLine = candleSeries.removePriceLine.mock.calls.length;
+    const addSeries = mocks.chartApi.addSeries.mock.calls.length;
+    const removeSeries = mocks.chartApi.removeSeries.mock.calls.length;
+    expect(candleSetData).toBeGreaterThan(0);
+
+    // Revalidation hands us a brand-new Build result with the same content.
+    setPayload(
+      buildPatternTVData({
+        candles: CANDLES.map((c) => ({ ...c })),
+        hit: makeHit(),
+      }),
+    );
+
+    expect(candleSeries.setData).toHaveBeenCalledTimes(candleSetData);
+    expect(volumeSeries.setData).toHaveBeenCalledTimes(volumeSetData);
+    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(createPriceLine);
+    expect(candleSeries.removePriceLine).toHaveBeenCalledTimes(removePriceLine);
+    expect(mocks.chartApi.addSeries).toHaveBeenCalledTimes(addSeries);
+    expect(mocks.chartApi.removeSeries).toHaveBeenCalledTimes(removeSeries);
+  });
+
+  it("repaints when only the last bar close changes", () => {
+    const [payload, setPayload] = createSignal(
+      buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
+    );
+    render(() => (
+      <PatternTradingViewChart hit={makeHit()} candles={CANDLES} data={payload()} />
+    ));
+
+    const candleSeries = mocks.createdSeries[0]!;
+    const before = candleSeries.setData.mock.calls.length;
+
+    const changed = [...CANDLES.slice(0, -1), { ...CANDLES[CANDLES.length - 1]!, c: 999 }];
+    setPayload(buildPatternTVData({ candles: changed, hit: makeHit() }));
+
+    expect(candleSeries.setData).toHaveBeenCalledTimes(before + 1);
+    const lastData = candleSeries.setData.mock.calls.at(-1)?.[0] as Array<{ close: number }>;
+    expect(lastData[lastData.length - 1]?.close).toBe(999);
+  });
+
+  it("extends the viewport for implied move when the user has not interacted", () => {
+    mocks.rangeState.current = { from: 0, to: 10 };
+    render(() => (
+      <PatternTradingViewChart
+        hit={null}
+        candles={CANDLES}
+        impliedMove={makeViewportImpliedMove()}
+      />
+    ));
+
+    const last = mocks.setVisibleLogicalRange.mock.calls.at(-1)?.[0] as {
+      from: number;
+      to: number;
+    };
+    expect(last.from).toBe(0);
+    // dte 10 -> futureBars = min(10, 40) + 2 = 12 past the 5 candles.
+    expect(last.to).toBe(CANDLES.length + 12);
+  });
+
+  it("does not extend the viewport for implied move after a simulated user range change", () => {
+    mocks.rangeState.current = { from: 0, to: 10 };
+    const [im, setIm] = createSignal<ImpliedMove | null>(null);
+    render(() => (
+      <PatternTradingViewChart hit={null} candles={CANDLES} impliedMove={im()} />
+    ));
+
+    const fitCalls = mocks.setVisibleLogicalRange.mock.calls.length;
+    expect(fitCalls).toBeGreaterThan(0);
+
+    // User pans/zooms: the visible range moves away from the fitted range
+    // and lightweight-charts notifies subscribers.
+    mocks.rangeState.current = { from: 1, to: 3 };
+    for (const handler of Array.from(mocks.visibleRangeHandlers)) handler();
+
+    setIm(makeViewportImpliedMove());
+
+    expect(mocks.setVisibleLogicalRange).toHaveBeenCalledTimes(fitCalls);
+  });
+
+  it("signatures identical content equally and any last-bar/level change unequally", () => {
+    const base = buildPatternTVData({ candles: CANDLES, hit: makeHit() });
+    const same = buildPatternTVData({
+      candles: CANDLES.map((c) => ({ ...c })),
+      hit: makeHit(),
+    });
+    expect(patternChartDataSignature(same)).toBe(patternChartDataSignature(base));
+
+    const lastChanged = buildPatternTVData({
+      candles: [...CANDLES.slice(0, -1), { ...CANDLES[CANDLES.length - 1]!, c: 999 }],
+      hit: makeHit(),
+    });
+    expect(patternChartDataSignature(lastChanged)).not.toBe(patternChartDataSignature(base));
+
+    const levelChanged: typeof base = {
+      ...base,
+      levels: [
+        ...base.levels,
+        { price: 123, color: "#fff", title: "Extra", lineStyle: "solid", width: 1 },
+      ],
+    };
+    expect(patternChartDataSignature(levelChanged)).not.toBe(patternChartDataSignature(base));
+    expect(logicalRangesEqual({ from: 1.2, to: 5 }, { from: 1, to: 5.4 })).toBe(true);
+    expect(logicalRangesEqual({ from: 1, to: 5 }, { from: 3, to: 5 })).toBe(false);
+    expect(logicalRangesEqual(null, { from: 1, to: 5 })).toBe(false);
   });
 
   it("pads the initial logical range so edge tick labels are not clipped", () => {

@@ -346,6 +346,79 @@ describe("SymbolLink inAppText — symbol body / ↗ inversion", () => {
   });
 });
 
+describe("SymbolLink dock intent prefetch (Lane C)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  test("chart-icon hover/focus calls dock prefetch on a surface with no host prop (non-Patterns)", async () => {
+    const prefetch = vi.fn();
+    const open = vi.fn();
+    r(
+      <SymbolDockContext.Provider
+        value={{ open, preview: vi.fn(), endPreview: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn(), prefetch }}
+      >
+        <SymbolLink symbol="SBIN" testId="sym-tv" chartTestId="sym-chart" />
+      </SymbolDockContext.Provider>,
+    );
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenLastCalledWith("SBIN");
+    fireEvent.focus(screen.getByTestId("sym-chart"));
+    expect(prefetch).toHaveBeenCalledTimes(2);
+    expect(prefetch).toHaveBeenLastCalledWith("SBIN");
+
+    // Click still opens exactly once and never prefetches.
+    await fireEvent.click(screen.getByTestId("sym-chart"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("a host onChartPrefetch prop and the dock prefetch both fire on intent", () => {
+    const prefetch = vi.fn();
+    const onChartPrefetch = vi.fn();
+    r(
+      <SymbolDockContext.Provider
+        value={{ open: vi.fn(), preview: vi.fn(), endPreview: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn(), prefetch }}
+      >
+        <SymbolLink
+          symbol="SBIN"
+          testId="sym-tv"
+          chartTestId="sym-chart"
+          onChartPrefetch={onChartPrefetch}
+        />
+      </SymbolDockContext.Provider>,
+    );
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledWith("SBIN");
+    expect(prefetch).toHaveBeenCalledWith("SBIN");
+  });
+
+  test("a US market is forwarded to dock prefetch like the dock open call", () => {
+    const prefetch = vi.fn();
+    r(
+      <SymbolDockContext.Provider
+        value={{ open: vi.fn(), preview: vi.fn(), endPreview: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn(), prefetch }}
+      >
+        <SymbolLink symbol="AAPL" market="NASDAQ" testId="sym-tv" chartTestId="sym-chart" />
+      </SymbolDockContext.Provider>,
+    );
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(prefetch).toHaveBeenCalledWith("AAPL", "NASDAQ");
+  });
+
+  test("without a provider prefetch the chart button intent stays a no-op", async () => {
+    const onOpen = vi.fn();
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" chartTestId="sym-chart" onOpen={onOpen} />);
+    const chart = screen.getByTestId("sym-chart");
+    fireEvent.mouseEnter(chart);
+    fireEvent.focus(chart);
+    await fireEvent.click(chart);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("SymbolLink width chain — TV and plain branches ellipsize inside clipped cells", () => {
   afterEach(() => cleanup());
 

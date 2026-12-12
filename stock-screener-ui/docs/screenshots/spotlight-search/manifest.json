@@ -1,7 +1,7 @@
 {
   "feature": "spotlight-search",
   "route": "/screener/market?view=vis",
-  "head": "265e1c64ae24ffbc29dc612a320cf069478304dc",
+  "head": "66abeaae0f7a84a624fcdc44fa3d8d1efe54245d",
   "viewports": [
     1600
   ],
