@@ -31,6 +31,8 @@ from upstox_trader.config_and_utils.upstox_api import (
     UpstoxAPI,
 )
 
+pytestmark = pytest.mark.unit
+
 # type -> (symbol, key) taken from the real NSE instrument master.
 REAL_LISTINGS = {
     "SM": ("PRIZOR", "NSE_EQ|INE0V9N01017"),
