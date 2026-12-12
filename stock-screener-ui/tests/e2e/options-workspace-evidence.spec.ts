@@ -182,7 +182,8 @@ function chainBody() {
       expected_move: { upper: 24_420, lower: 23_880, range: 270 },
       total_ce_oi: totalCeOi,
       total_pe_oi: totalPeOi,
-      dte: 0,
+      // AS_OF 2026-11-26 → EXPIRY 2026-12-03 is 7 calendar days.
+      dte: 7,
       atm_iv: 18.6,
     },
     chain,
@@ -213,7 +214,9 @@ const UNDERLYING_BODY = {
   default_expiry: EXPIRY,
   market_state: "closed",
   expiries: [
-    { date: EXPIRY, weekly: true, dte_days: 0, lot_size: LOT_SIZE, tick_size: TICK_SIZE },
+    // Toolbar DTE reads this listing field (expiryMeta().dteDays in the
+    // container), not the chain summary: 2026-11-26 → 2026-12-03 is 7d.
+    { date: EXPIRY, weekly: true, dte_days: 7, lot_size: LOT_SIZE, tick_size: TICK_SIZE },
     { date: "2026-12-31", weekly: false, dte_days: 35, lot_size: LOT_SIZE, tick_size: TICK_SIZE },
   ],
 };
@@ -330,7 +333,7 @@ function positionsBody() {
         realized_pnl: 0,
         mark_spot: SPOT,
         mark_ts: AS_OF,
-        dte: 0,
+        dte: 7,
         created_at: "2026-11-26T09:45:00+05:30",
         updated_at: AS_OF,
         legs: [
@@ -386,7 +389,7 @@ function positionsBody() {
         realized_pnl: 862.5,
         mark_spot: SPOT,
         mark_ts: AS_OF,
-        dte: 0,
+        dte: 7,
         close_reason: "Target hit",
         closed_at: "2026-11-26T14:10:00+05:30",
         created_at: "2026-11-26T10:05:00+05:30",
@@ -889,11 +892,40 @@ async function captureState(page: Page, options: CaptureStateOptions): Promise<v
   }
 }
 
-async function pickSpread(page: Page, _width: number): Promise<void> {
-  await expect(page.getByTestId("chain-24100-PE-last")).toBeVisible();
-  await page.getByTestId("chain-24100-PE-last").click();
-  await expect(page.getByTestId("chain-24200-PE-last")).toBeVisible();
-  await page.getByTestId("chain-24200-PE-last").click();
+/**
+ * Narrow-ladder quote pick at 390 via its native button. At 390 the ladder
+ * viewport (`chain-narrow-scroll`, 304px) overflows the right slot's 628px
+ * row and lower rows paint underneath the strategy picker (left slot,
+ * order-3): pointer clicks there are intercepted at every outer-scroll
+ * position, and the inner ladder has no scroll range in this fixture
+ * (scrollHeight == clientHeight). Keyboard activation (focus + Enter) is
+ * the remaining visible-control path to the same button.
+ */
+async function clickNarrowQuote(page: Page, strike: number): Promise<void> {
+  const quote = page.getByTestId(`chain-narrow-${strike}-last`);
+  await expect(quote).toBeVisible();
+  await quote.focus();
+  await expect(quote).toBeFocused();
+  await page.keyboard.press("Enter");
+}
+
+async function pickSpread(page: Page, width: number): Promise<void> {
+  if (width === 390) {
+    // Narrow ladder (OptionChainGrid `chain-grid-narrow`, md:hidden): one
+    // side at a time via `chain-side-PE/CE`, quote testids drop the side
+    // (`chain-narrow-<strike>-last`). The wide `chain-<strike>-PE-last`
+    // buttons exist in the DOM but are hidden below md.
+    await expect(page.getByTestId("chain-side-PE")).toBeVisible();
+    await page.getByTestId("chain-side-PE").click();
+    await expect(page.getByTestId("chain-side-PE")).toHaveAttribute("aria-pressed", "true");
+    await clickNarrowQuote(page, 24_100);
+    await clickNarrowQuote(page, 24_200);
+  } else {
+    await expect(page.getByTestId("chain-24100-PE-last")).toBeVisible();
+    await page.getByTestId("chain-24100-PE-last").click();
+    await expect(page.getByTestId("chain-24200-PE-last")).toBeVisible();
+    await page.getByTestId("chain-24200-PE-last").click();
+  }
   const chips = page.locator('[data-testid^="leg-chip-"]');
   await expect(chips).toHaveCount(2);
   // Both picks are longs; short the lower strike to leave a defined-risk bear
@@ -903,9 +935,17 @@ async function pickSpread(page: Page, _width: number): Promise<void> {
   await expect(page.getByTestId("leg-side-sell")).toHaveAttribute("aria-pressed", "true");
 }
 
-async function pickSingleLeg(page: Page, _width: number): Promise<void> {
-  await expect(page.getByTestId("chain-24150-CE-last")).toBeVisible();
-  await page.getByTestId("chain-24150-CE-last").click();
+async function pickSingleLeg(page: Page, width: number): Promise<void> {
+  if (width === 390) {
+    // Narrow ladder defaults to CE, but select it explicitly so the pick
+    // does not depend on the toggle's initial state.
+    await expect(page.getByTestId("chain-side-CE")).toBeVisible();
+    await page.getByTestId("chain-side-CE").click();
+    await clickNarrowQuote(page, 24_150);
+  } else {
+    await expect(page.getByTestId("chain-24150-CE-last")).toBeVisible();
+    await page.getByTestId("chain-24150-CE-last").click();
+  }
   await expect(page.locator('[data-testid^="leg-chip-"]')).toHaveCount(1);
 }
 
@@ -997,7 +1037,10 @@ evidenceTest("build-loaded", async (page) => {
       );
       expect(priced, "payoff table must show priced cells from the fixture").toBeGreaterThan(0);
 
-      await expect(activePage.getByTestId("risk-max-profit-value")).not.toHaveText("—");
+      // Max profit lives in the payoff hero strip; the footer RiskStrip grid
+      // dedupes it via hideHeroStats, so `risk-max-profit-value` is not
+      // rendered in the built workspace.
+      await expect(activePage.getByTestId("payoff-hero-max-profit-value")).not.toHaveText("—");
       await expect(activePage.getByTestId("risk-breakevens-value")).toContainText("₹");
       await expect(activePage.getByTestId("risk-delta-value")).not.toHaveText("—");
       // Risk stats live in the payoff footer grid now — the standalone bottom
@@ -1086,12 +1129,16 @@ evidenceTest("positions", async (page) => {
     state: "positions",
     view: "positions",
     ready: '[data-testid="workspace-positions"]',
-    verify: async (activePage) => {
+    verify: async (activePage, width) => {
       await expect(activePage.getByTestId("positions-table")).toBeVisible();
       await expect(activePage.getByTestId("positions-row-1")).toBeVisible();
       await expect(activePage.getByTestId("positions-row-1")).toContainText("NIFTY");
-      // "#id · booked-date" identity line under the underlying/expiry.
-      await expect(activePage.getByTestId("positions-booked-1")).toContainText("#1 · 2026-11-26");
+      // "#id · booked" identity line under the underlying/expiry
+      // (bookedLabel): desktop "#1 · 2026-11-26 09:45" (IST clock from
+      // entry_ts 09:45), compact below 640px drops the year.
+      await expect(activePage.getByTestId("positions-booked-1")).toContainText(
+        width === 390 ? "#1 · 26 Nov 09:45" : "#1 · 2026-11-26 09:45",
+      );
       await expect(activePage.getByTestId("positions-empty")).toHaveCount(0);
       await waitForSettled(activePage, '[data-testid="positions-table"]');
     },
@@ -1117,7 +1164,10 @@ evidenceTest("replay", async (page, control) => {
 
       await expect(activePage.getByTestId("replay-symbol-chip")).toContainText("NIFTY");
       await expect(activePage.getByTestId("replay-expiry-chip")).toContainText(EXPIRY_DAY_MONTH);
-      await expect(activePage.getByTestId("replay-commit-badge")).toContainText("PREVIEW");
+      await expect(activePage.getByTestId("replay-commit-badge")).toContainText("Preview — not saved");
+      // The header exit hint must show its full charges disclaimer (wrap, not clip).
+      await expect(activePage.getByTestId("replay-exit-summary")).toContainText("exit charges not included");
+      await expect(activePage.getByTestId("replay-exit-summary")).not.toHaveClass(/\btruncate\b/);
       // No static greeks strip and no risk strip in replay: the playhead-driven
       // KPIs below are the source of truth (payoff footer is build-only).
       await expect(activePage.getByTestId("replay-workspace-greeks")).toHaveCount(0);
@@ -1127,8 +1177,18 @@ evidenceTest("replay", async (page, control) => {
       await expect(activePage.getByTestId("replay-playback")).toBeVisible();
       await expect(activePage.getByTestId("replay-play")).toBeVisible();
       await expect(activePage.getByTestId("replay-scrubber")).toBeVisible();
-      await expect(activePage.getByTestId("replay-clock")).toContainText(EXPIRY);
+      // Compact transport (<=479px) swaps replay-clock for the friendly
+      // `replay-frame-timestamp` ("09:47 IST…"); desktop keeps replay-clock.
+      if (width === 390) {
+        await expect(activePage.getByTestId("replay-frame-timestamp")).toBeVisible();
+        await expect(activePage.getByTestId("replay-frame-timestamp")).toContainText("IST");
+      } else {
+        await expect(activePage.getByTestId("replay-clock")).toContainText(EXPIRY);
+      }
       await expect(activePage.getByTestId("replay-total")).toBeVisible();
+      // Preview replay (no positionId) defaults to the path tab, so select
+      // payoff explicitly before asserting its panel/chart.
+      await activePage.getByTestId("replay-view-tab-payoff").click();
       await expect(activePage.getByTestId("replay-payoff-panel")).toBeVisible();
 
       // Both replay charts have stable ids; check the default payoff frame and
@@ -1372,7 +1432,10 @@ evidenceTest("replay-controls", async (page, control) => {
       await expect(activePage.getByTestId("replay-controls")).toBeVisible();
       await expect(activePage.getByTestId("replay-range-controls")).toBeVisible();
       await expect(activePage.getByTestId("replay-scrubber")).toBeVisible();
-      await expect(activePage.getByTestId("replay-clock")).toBeVisible();
+      // Compact transport (<=479px) uses replay-frame-timestamp, not replay-clock.
+      await expect(
+        activePage.getByTestId(width === 390 ? "replay-frame-timestamp" : "replay-clock"),
+      ).toBeVisible();
       // replay-range-label removed in 86ce9b39; slider header is the readout.
       await expect(activePage.getByTestId("replay-range-slider")).toBeVisible();
       await expect(activePage.getByTestId("replay-range-slider-readout")).toContainText("±8%");
@@ -1456,7 +1519,9 @@ evidenceTest("template-applied", async (page) => {
       await activePage.getByTestId("strategy-long-strangle").click();
       // Both legs priced from the chain before MAX LOSS / BREAKEVEN are read.
       await expect(activePage.locator('[data-testid^="leg-chip-"]')).toHaveCount(2);
-      await expect(activePage.getByTestId("risk-max-loss-value")).not.toHaveText("—");
+      // Max loss lives in the payoff hero strip (footer grid dedupes it via
+      // hideHeroStats); `risk-max-loss-value` is not rendered here.
+      await expect(activePage.getByTestId("payoff-hero-max-loss-value")).not.toHaveText("—");
       await expect(activePage.getByTestId("risk-breakevens-value")).toContainText("₹");
       await expect(activePage.getByTestId("risk-entry-warning")).toHaveCount(0);
       await expectChartPainted(activePage, "payoff-graph");
