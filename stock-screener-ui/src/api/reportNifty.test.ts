@@ -1653,6 +1653,24 @@ describe("generic options history (per-symbol endpoints)", () => {
     await expect(fetchOptionsTape("SENSEX")).resolves.toBeNull();
   });
 
+  // Contract change: absence is a 200-empty envelope (available: false), not
+  // a 404. It must resolve to the same quiet null as the old 404 path so
+  // callers keep their last-good tape instead of blanking it with rows: [].
+  test("fetchOptionsTape maps the 200-empty absence envelope to null", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      okResponse({
+        date: "2026-12-12",
+        interval_sec: 60,
+        baseline_t: null,
+        rows: [],
+        available: false,
+        is_trading_day: false,
+        message: "no SENSEX tape for 2026-12-12",
+      }),
+    );
+    await expect(fetchOptionsTape("SENSEX", "2026-12-12")).resolves.toBeNull();
+  });
+
   test("fetchOptionsChain10s asks for the summary and parses the points", async () => {
     vi.mocked(fetchWithAuth).mockClear();
     vi.mocked(fetchWithAuth).mockResolvedValueOnce(
