@@ -263,6 +263,10 @@ export interface SectorFlowAggregateRow {
   sector?: string | null;
   turnover?: number | null;
   signed_turnover?: number | null;
+  /** Advancers' traded value (change > 0); magnitude, ≥ 0 when present. */
+  positive_turnover?: number | null;
+  /** Decliners' traded value (change < 0); magnitude, ≥ 0 when present. */
+  negative_turnover?: number | null;
   median_change?: number | null;
   advances?: number | null;
   declines?: number | null;

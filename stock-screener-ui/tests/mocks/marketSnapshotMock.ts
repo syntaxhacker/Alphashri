@@ -210,6 +210,8 @@ function mockSnapshotAggSectorFlow(rows: readonly MockSnapshotAggRow[]) {
   const result = [...groups.entries()].map(([sector, members]) => {
     let turnover = 0;
     let signedTurnover = 0;
+    let positiveTurnover = 0;
+    let negativeTurnover = 0;
     let missingTurnover = 0;
     let advances = 0;
     let declines = 0;
@@ -224,6 +226,8 @@ function mockSnapshotAggSectorFlow(rows: readonly MockSnapshotAggRow[]) {
       if (traded !== null && Number.isFinite(traded)) {
         turnover += traded;
         signedTurnover += traded * (change > 0 ? 1 : change < 0 ? -1 : 0);
+        if (change > 0) positiveTurnover += traded;
+        else if (change < 0) negativeTurnover += traded;
       } else {
         missingTurnover += 1;
       }
@@ -236,6 +240,8 @@ function mockSnapshotAggSectorFlow(rows: readonly MockSnapshotAggRow[]) {
       members: members.length,
       turnover,
       signed_turnover: signedTurnover,
+      positive_turnover: positiveTurnover,
+      negative_turnover: negativeTurnover,
       median_change: medianChange,
       // Fixture-shape alias; flow readers use either name for the median.
       change: medianChange,

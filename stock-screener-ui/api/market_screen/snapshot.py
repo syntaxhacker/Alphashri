@@ -1178,6 +1178,8 @@ def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for sector, members in groups.items():
         turnover = 0.0
         signed_turnover = 0.0
+        positive_turnover = 0.0
+        negative_turnover = 0.0
         missing_turnover = 0
         advances = 0
         declines = 0
@@ -1194,6 +1196,10 @@ def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 signed_turnover += traded * (
                     1.0 if change > 0 else -1.0 if change < 0 else 0.0
                 )
+                if change > 0:
+                    positive_turnover += traded
+                elif change < 0:
+                    negative_turnover += traded
             else:
                 missing_turnover += 1
             if change > 0:
@@ -1206,6 +1212,8 @@ def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "members": len(members),
                 "turnover": turnover,
                 "signed_turnover": signed_turnover,
+                "positive_turnover": positive_turnover,
+                "negative_turnover": negative_turnover,
                 # FE sectorFlowFromAggregates reads median_change only.
                 "median_change": _median_field(members, "change"),
                 "advances": advances,
