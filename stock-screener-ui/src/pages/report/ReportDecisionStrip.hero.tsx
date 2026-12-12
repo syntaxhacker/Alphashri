@@ -1,7 +1,7 @@
 import { Show, createEffect, createSignal, createUniqueId, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
-import { IconChevronRight } from "@/ui/icons";
+import { IconChevronRightWide } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import {
   REPORT_FONT,
@@ -93,7 +93,7 @@ function ReasonsButton(props: { view: DecisionView }): JSX.Element {
       title={`${label} (E)`}
       onClick={props.view.store.ui.openPlanReasons}
     >
-      <IconChevronRight size={12} />
+      <IconChevronRightWide size={14} stroke={2.5} />
     </Button>
   );
 }
