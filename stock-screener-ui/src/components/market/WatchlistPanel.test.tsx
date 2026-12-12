@@ -367,6 +367,22 @@ function makeReactiveHandle(
         return Promise.resolve(true);
       },
     );
+    handle.toggleRuleEnabled = vi.fn(
+      (
+        itemId: string,
+        rule: Parameters<WatchlistStoreHandle["toggleRuleEnabled"]>[1],
+        enabled?: boolean,
+      ) => {
+        const ruleId = typeof rule === "string" ? rule : rule.id;
+        const next = JSON.parse(JSON.stringify(state.items ?? [])) as WatchlistItem[];
+        const item = next.find((candidate) => candidate.id === itemId);
+        const target = item?.alerts.find((alert) => alert.id === ruleId);
+        if (!item || !target) return Promise.resolve(false);
+        target.enabled = enabled ?? !target.enabled;
+        setState("items", next);
+        return Promise.resolve(true);
+      },
+    );
     return handle;
   });
 }
@@ -749,7 +765,7 @@ describe("WatchlistPanel", () => {
     expect(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-2")).toBeInTheDocument();
   });
 
-  it("deletes an excluded-from-edit rule (delete is the escape hatch for lossy rules)", async () => {
+  it("deletes a disabled rule (edit opens the dialog seeded disabled; delete stays available)", async () => {
     const item = makeItem({
       alerts: [makeAlert({ id: "rule-disabled", enabled: false })],
     });
@@ -759,7 +775,17 @@ describe("WatchlistPanel", () => {
     expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(
       /^1$/,
     );
-    expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-disabled")).toBeDisabled();
+    const editButton = screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-disabled");
+    expect(editButton).not.toBeDisabled();
+
+    // Editing a disabled rule seeds the dialog with Enabled unchecked.
+    fireEvent.click(editButton);
+    expect(await screen.findByTestId("alert-rule-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("alert-rule-enabled")).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("alert-rule-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument(),
+    );
 
     fireEvent.click(screen.getByTestId("watchlist-alert-delete-RELIANCE-rule-disabled"));
     fireEvent.click(
@@ -1020,6 +1046,26 @@ describe("pct_move_1m dialog mapping", () => {
       kind: "pct_move_1m",
       params: { threshold_pct: 0.5 },
     });
+  });
+});
+
+describe("alert rule enabled mapping", () => {
+  it("seeds a disabled stored rule into the dialog with enabled:false (not excluded)", () => {
+    const seed = watchlistRuleToDialogDraft(makeAlert({ enabled: false }));
+    expect(seed.excludedFromEdit).toBe(false);
+    expect(seed.draft).toMatchObject({ enabled: false });
+  });
+
+  it("maps a disabled dialog draft onto the store draft with enabled:false", () => {
+    const draft = alertRuleDraftToStoreDraft({
+      kind: "price_above",
+      threshold: 2500,
+      enabled: false,
+      cooldown_sec: 300,
+      severity: "warning",
+      telegram: false,
+    });
+    expect(draft.enabled).toBe(false);
   });
 });
 
@@ -1853,6 +1899,66 @@ describe("WatchlistPanel canonical symbol cell + density (V897)", () => {
       expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-2")).not.toBeInTheDocument(),
     );
     expect(screen.getByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^1$/);
+  });
+
+  it("toggles an extra rule from the alerts popover without opening the row or dialog", async () => {
+    dockCtl.open.mockClear();
+    const handle = makeReactiveHandle([
+      makeItem({
+        alerts: [
+          makeAlert({ id: "rule-1" }),
+          makeAlert({ id: "rule-2", kind: "price_below", params: { threshold: 2000 } }),
+        ],
+      }),
+    ]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-alerts-count-RELIANCE")).toHaveTextContent(/^2$/);
+    fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
+    expect(await screen.findByTestId("watchlist-alerts-popover-RELIANCE")).toBeInTheDocument();
+
+    const toggle = screen.getByTestId("watchlist-rule-enabled-rule-2") as HTMLInputElement;
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAttribute("aria-label", "Disable price_below alert for RELIANCE");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(handle.toggleRuleEnabled).toHaveBeenCalledWith("item-reliance", "rule-2", false),
+    );
+    await waitFor(() => {
+      const rerendered = screen.getByTestId("watchlist-rule-enabled-rule-2") as HTMLInputElement;
+      expect(rerendered).not.toBeChecked();
+      expect(rerendered).toHaveAttribute("aria-label", "Enable price_below alert for RELIANCE");
+    });
+    // The toggle click must not activate the row or open the dialog.
+    expect(dockCtl.open).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("alert-rule-dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("watchlist-alerts-popover-RELIANCE")).toBeInTheDocument();
+  });
+
+  it("saves enabled:false via updateRuleOptimistic when Enabled is unchecked in the edit dialog", async () => {
+    const handle = makeReactiveHandle([makeItem({ alerts: [makeAlert({ id: "rule-1" })] })]);
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(
+      await screen.findByTestId("watchlist-alert-edit-RELIANCE-rule-1"),
+    );
+    expect(await screen.findByTestId("alert-rule-dialog")).toBeInTheDocument();
+    const enabled = screen.getByTestId("alert-rule-enabled") as HTMLInputElement;
+    expect(enabled).toBeChecked();
+
+    fireEvent.click(enabled);
+    await waitFor(() => expect(enabled).not.toBeChecked());
+    fireEvent.click(screen.getByTestId("alert-rule-save"));
+
+    await waitFor(() =>
+      expect(handle.updateRuleOptimistic).toHaveBeenCalledWith(
+        "item-reliance",
+        "rule-1",
+        expect.objectContaining({ enabled: false }),
+      ),
+    );
   });
 });
 
