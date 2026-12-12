@@ -1,6 +1,6 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { ActionIcon, Button, SegmentedControl, Text } from "@/ui";
-import { IconArrowsMaximize } from "@/ui/icons";
+import { IconExpandCorners } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import {
   REPORT_CONTROL_LABEL_CLASS,
@@ -194,7 +194,7 @@ export function ChartControls(props: ChartControlsProps) {
         onClick={props.onExpand}
         style={{ padding: "1px", color: palette.TEXT_MUTED }}
       >
-        <IconArrowsMaximize size={14} />
+        <IconExpandCorners size={16} />
       </ActionIcon>
     </Show>
   );

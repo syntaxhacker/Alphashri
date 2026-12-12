@@ -285,6 +285,11 @@ describe("plan reasons button — icon-only accessible name", () => {
     const icon = button.querySelector("svg");
     expect(icon).not.toBeNull();
     expect(icon).toHaveAttribute("aria-hidden", "true");
+    // The Tabler 12px chevron rendered ~3px wide and washed out next to the
+    // solid ALL STATS triangle; the wide path at 14px/2.5 keeps it legible.
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("stroke-width", "2.5");
+    expect(icon!.querySelector("path")?.getAttribute("d")).toBe("M7 4l10 8l-10 8");
   });
 });
 
