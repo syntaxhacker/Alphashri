@@ -1701,7 +1701,7 @@ describe("PatternChartBody", () => {
     expect(screen.queryByText("Levels")).toBeNull();
   });
 
-  test("docked loading reserves chart, indicator and panel identity slots", () => {
+  test("docked loading with empty candles shows exactly one skeleton region (chart) and a silent identity slot", () => {
     render(() => (
       <PatternChartBody
         hit={null}
@@ -1718,18 +1718,21 @@ describe("PatternChartBody", () => {
     expect(chartSkeleton).toBeInTheDocument();
     expect(chartSkeleton.className).toContain("absolute");
     expect(chartSkeleton.className).toContain("inset-0");
-    const indicatorsSkeleton = screen.getByTestId("dock-indicators-skeleton");
-    expect(indicatorsSkeleton).toBeInTheDocument();
-    expect(indicatorsSkeleton.className).toContain("h-[18px]");
+    // The chart skeleton is the sole loading affordance: no chip skeleton,
+    // no bare legend Skeleton stub (width 45%), no identity loader/text.
+    expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
+    expect(
+      screen.getByTestId("patterns-chart-legend-block").querySelectorAll('div[style*="45%"]'),
+    ).toHaveLength(0);
+    expect(screen.queryByText("Loading chart…")).toBeNull();
 
     const identity = screen.getByTestId("dock-panel-identity");
     // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
     expect(identity.className).toContain("flex-[0_1_34%]");
     expect(within(identity).getByText("IRCON")).toBeInTheDocument();
     expect(within(identity).getByText("1D")).toBeInTheDocument();
-    expect(within(identity).getByTestId("dock-panel-identity-status")).toHaveTextContent(
-      "Loading chart…",
-    );
+    expect(within(identity).queryByTestId("dock-panel-identity-status")).toBeNull();
+    expect(identity.querySelector('[aria-label="loading"]')).toBeNull();
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.queryByText("No chart data")).toBeNull();
   });
@@ -1785,14 +1788,14 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
-  test("patterns pending after candles paint keeps only the panel identity slot reserved", () => {
+  test("patterns pending after candles paint shows zero skeleton/loader affordances in the reserved identity slot", () => {
     render(() => (
       <PatternChartBody
         hit={null}
         candles={CANDLES}
-        loading={false}
+        loading
         patternsLoading
-        indicators={INDICATORS}
+        indicators={null}
         docked
         fill
         symbol="IRCON"
@@ -1800,14 +1803,19 @@ describe("PatternChartBody", () => {
       />
     ));
     expect(screen.queryByTestId("dock-chart-skeleton")).toBeNull();
+    expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
+    expect(
+      screen.getByTestId("patterns-chart-legend-block").querySelectorAll('div[style*="45%"]'),
+    ).toHaveLength(0);
+    expect(screen.queryByText("Loading chart…")).toBeNull();
     const identity = screen.getByTestId("dock-panel-identity");
     // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
     expect(identity.className).toContain("flex-[0_1_34%]");
     expect(within(identity).getByText("IRCON")).toBeInTheDocument();
     expect(within(identity).getByText("1D")).toBeInTheDocument();
-    expect(within(identity).getByTestId("dock-panel-identity-status")).toHaveTextContent(
-      "Loading chart…",
-    );
+    // Silent placeholder: the reserved slot carries no loader or status text.
+    expect(within(identity).queryByTestId("dock-panel-identity-status")).toBeNull();
+    expect(identity.querySelector('[aria-label="loading"]')).toBeNull();
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
@@ -1841,6 +1849,10 @@ describe("PatternChartBody", () => {
       />
     ));
     expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("dock-indicators-skeleton")).toBeNull();
+    expect(
+      screen.getByTestId("patterns-chart-legend-block").querySelectorAll('div[style*="45%"]'),
+    ).toHaveLength(0);
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
   });

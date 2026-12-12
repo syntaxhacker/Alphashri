@@ -85,6 +85,7 @@ describe("PatternsPage fullscreen chart", () => {
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("IRCON", "1h", {
         detectPatterns: true,
+        signal: expect.any(AbortSignal),
       }),
     );
     await waitFor(() =>
@@ -131,6 +132,7 @@ describe("PatternsPage fullscreen chart", () => {
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("IRCON", "1h", {
         detectPatterns: true,
+        signal: expect.any(AbortSignal),
       }),
     );
     await waitFor(() =>

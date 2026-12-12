@@ -49,7 +49,7 @@ export interface SymbolLinkProps {
   /**
    * Optional chart-icon prefetch. Fires on pointer enter and focus so the host
    * can warm its chart frame; never on click (click still opens exactly once).
-   * Omitted = no visual or behavioural change.
+   * Omitted = the app-wide dock prefetch still fires when a provider is mounted.
    */
   onChartPrefetch?: (symbol: string) => void;
   /** Copy the symbol to the clipboard (default false). Rendered after the symbol text. */
@@ -157,7 +157,14 @@ export function SymbolLink(props: SymbolLinkProps) {
 
   const handlePreview = (event: MouseEvent) => previewHandler()?.(label(), event);
   const handlePreviewEnd = () => previewEndHandler()?.(label());
-  const handleChartPrefetch = () => local.onChartPrefetch?.(label());
+  const handleChartPrefetch = () => {
+    local.onChartPrefetch?.(label());
+    // App-wide dock intent: surfaces without a host prop (screener tables
+    // etc.) still warm the chart chunk + data. The provider dedupes both,
+    // and host props keep their richer warming alongside, never instead.
+    if (isUsMarket(local.market)) dock.prefetch?.(label(), local.market);
+    else dock.prefetch?.(label());
+  };
 
   const handleTextClick = (event: MouseEvent) => {
     stop(event);

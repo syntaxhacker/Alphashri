@@ -383,12 +383,15 @@ export interface SymbolChartOptions {
   fromDate?: string;
   /** Bypass the candle cache and force a fresh read (`refresh=1`). */
   refresh?: boolean;
+  /** Abort the in-flight request when the caller supersedes it. */
+  signal?: AbortSignal;
 }
 
 export async function fetchSymbolChart(
   symbol: string,
   timeframe: string,
   opts?: number | SymbolChartOptions,
+  signal?: AbortSignal,
 ): Promise<ChartPayload> {
   const params = new URLSearchParams({ timeframe });
   const limit = typeof opts === "number" ? opts : opts?.limit;
@@ -398,6 +401,8 @@ export async function fetchSymbolChart(
   const fromDate = typeof opts === "number" ? undefined : opts?.fromDate;
   const refresh = typeof opts === "number" ? undefined : opts?.refresh;
   const market = typeof opts === "number" ? undefined : opts?.market;
+  const requestSignal =
+    signal ?? (typeof opts === "number" ? undefined : opts?.signal);
   appendParams(params, [
     ["limit", limit],
     ["lookback_bars", lookbackBars],
@@ -410,6 +415,7 @@ export async function fetchSymbolChart(
   return getJson<ChartPayload>(
     `${CHART_PATTERNS_BASE}/symbol/${encodeURIComponent(symbol)}/chart?${params.toString()}`,
     `Failed to load ${symbol} chart`,
+    requestSignal,
   );
 }
 

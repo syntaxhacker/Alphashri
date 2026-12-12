@@ -337,6 +337,7 @@ describe("PatternsPage fullscreen as-of replay", () => {
         detectPatterns: true,
         asOf: "2026-09-30T14:30",
         fromDate: undefined,
+        signal: expect.any(AbortSignal),
       }),
     );
     expect(screen.getByTestId("patterns-fullscreen-loading")).toBeInTheDocument();
@@ -391,6 +392,7 @@ describe("PatternsPage fullscreen as-of replay", () => {
         detectPatterns: true,
         asOf: "2026-06-30T14:30",
         fromDate: undefined,
+        signal: expect.any(AbortSignal),
       }),
     );
     await waitFor(() =>
