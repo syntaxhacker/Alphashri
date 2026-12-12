@@ -20,6 +20,9 @@ export interface PatternsPageProps {
   setTimeframe: (value: string) => void;
   selectedTimeframes?: string[];
   setSelectedTimeframes?: (value: string[]) => void;
+  /** Matrix-only "All timeframes" selection; concrete TF state is untouched. */
+  matrixAllTimeframes?: boolean;
+  setMatrixAllTimeframes?: (value: boolean) => void;
   lookbackBars: number | null;
   setLookbackBars: (value: number | null) => void;
   universe: string;

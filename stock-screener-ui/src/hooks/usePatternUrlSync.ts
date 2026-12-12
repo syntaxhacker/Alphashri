@@ -30,6 +30,8 @@ export interface ParsedPatternParams {
   universe: string | null;
   timeframe: string | null;
   timeframes: string[] | null;
+  /** Matrix-only `tf=all` sentinel; absent for ordinary URLs (legacy-safe). */
+  matrixAllTimeframes?: boolean;
   lookback: number | null;
   /** Active workspace tab (`scan`|`watch`); null when omitted (defaults to scan). */
   tab: "scan" | "watch" | null;
@@ -186,6 +188,11 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
       if (value && !timeframes.includes(value)) timeframes.push(value);
     }
   }
+  // `tf=all` is the matrix-only all-timeframes sentinel, never a concrete TF:
+  // strip it so it cannot become the scan/results primary timeframe, and keep
+  // any concrete ids alongside it as the fallback selection.
+  const matrixAllTimeframes = timeframes.includes("all");
+  const concreteTimeframes = timeframes.filter((tf) => tf !== "all");
 
   const rawView = params.get("view");
   const view: "matrix" | "list" | "grid" | null =
@@ -198,8 +205,9 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
 
   return {
     universe: universeParam,
-    timeframe: timeframes.length > 0 ? timeframes[0] : null,
-    timeframes: timeframes.length > 0 ? timeframes : null,
+    timeframe: concreteTimeframes.length > 0 ? concreteTimeframes[0] : null,
+    timeframes: concreteTimeframes.length > 0 ? concreteTimeframes : null,
+    ...(matrixAllTimeframes ? { matrixAllTimeframes: true } : {}),
     view,
     indexGroup,
     members,

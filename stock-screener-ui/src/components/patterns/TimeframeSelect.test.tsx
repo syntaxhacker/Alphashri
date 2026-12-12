@@ -8,7 +8,7 @@ vi.mock("@/ui", async () => {
   return { ...mockSolidUi(), typeSize };
 });
 import type { TFSpec } from "@/types/chartPatterns";
-import { FALLBACK_TIMEFRAMES, TimeframeSelect } from "./TimeframeSelect";
+import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TimeframeSelect } from "./TimeframeSelect";
 
 const TFS: TFSpec[] = [
   { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 },
@@ -51,6 +51,57 @@ describe("TimeframeSelect", () => {
     fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
     fireEvent.click(screen.getByTestId("patterns-timeframe-option-1D"));
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("offers All timeframes only when allowAll is set (matrix-only scoping)", async () => {
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    expect(screen.queryByTestId("patterns-timeframe-option-all")).toBeNull();
+
+    cleanup();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={vi.fn()} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    expect(screen.getByTestId("patterns-timeframe-option-all")).toHaveTextContent("All timeframes");
+  });
+
+  test("clicking All timeframes emits the all sentinel alone", async () => {
+    const onChange = vi.fn();
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} allowAll />);
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-all"));
+    expect(onChange).toHaveBeenCalledWith([ALL_TIMEFRAMES_VALUE]);
+    expect(ALL_TIMEFRAMES_VALUE).toBe("all");
+  });
+
+  test("summarises the all sentinel as All timeframes, not a bare count", () => {
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={[ALL_TIMEFRAMES_VALUE]} onChange={vi.fn()} allowAll />
+    ));
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent(
+      "Timeframe · All timeframes",
+    );
+  });
+
+  test("clicking a concrete timeframe while all is active exits all to that timeframe", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={[ALL_TIMEFRAMES_VALUE]} onChange={onChange} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-5m"));
+    expect(onChange).toHaveBeenCalledWith(["5m"]);
+  });
+
+  test("clicking All while all is active falls back to a single concrete timeframe", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={[ALL_TIMEFRAMES_VALUE]} onChange={onChange} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-all"));
+    expect(onChange).toHaveBeenCalledWith(["1D"]);
   });
 
   test("falls back to the frozen ladder when the catalog is empty", async () => {

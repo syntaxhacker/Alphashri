@@ -36,6 +36,9 @@ export interface ResultsToolbarProps {
   timeframes: () => TFSpec[];
   timeframe: () => string;
   tfSelection: () => string[];
+  /** Matrix-only All selection; absent on older test doubles (treated false). */
+  matrixAllTimeframes?: () => boolean;
+  setMatrixAllTimeframes?: (value: boolean) => void;
   setTimeframe: (value: string) => void;
   setSelectedTimeframes?: (value: string[]) => void;
   lookbackBars: () => number | null;
@@ -81,8 +84,20 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     <>
       <TimeframeSelect
         timeframes={props.timeframes()}
-        value={props.tfSelection()}
+        allowAll={props.view() === "matrix"}
+        value={
+          props.view() === "matrix" && props.matrixAllTimeframes?.()
+            ? ["all"]
+            : props.tfSelection()
+        }
         onChange={(next) => {
+          // "All" is scoped to the matrix view: it flips only the matrix flag
+          // and never enters the concrete scan/results timeframe selection.
+          if (next.includes("all")) {
+            props.setMatrixAllTimeframes?.(true);
+            return;
+          }
+          props.setMatrixAllTimeframes?.(false);
           if (props.setSelectedTimeframes) props.setSelectedTimeframes(next);
           else props.setTimeframe(next[0] ?? props.timeframe());
         }}
@@ -123,7 +138,12 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
   );
 
   const multiTfHint = () => (
-    <Show when={props.tfSelection().length > 1}>
+    <Show
+      when={
+        props.tfSelection().length > 1 ||
+        (!!props.matrixAllTimeframes?.() && props.view() !== "matrix")
+      }
+    >
       <Text
         size="xs"
         c="dimmed"
