@@ -79,6 +79,9 @@ DEFAULTS = {
     "fnoOnly": False,
     "etfOnly": False,
     "sectors": [],
+    "themes": [],
+    "indexId": None,
+    "symbolQuery": "",
     "sort": "mcap_desc",
     "view": "table",
     "colorBy": "change_pct",
@@ -126,6 +129,9 @@ SAMPLE = {
     "fnoOnly": True,
     "etfOnly": False,
     "sectors": ["IT", "Banking"],
+    "themes": ["AI Infrastructure", "Data Centres"],
+    "indexId": "nifty50",
+    "symbolQuery": "RELIANCE",
     "sort": "relvol_desc",
     "view": "map",
     "colorBy": "rsi",
@@ -462,6 +468,142 @@ class TestRoundTrip:
         assert response.status_code == 422
         assert response.json()["detail"] == "unknown_key"
         assert db.query(UserSavedConfig).count() == 0
+
+
+class TestSpotlightFilters:
+    """`themes` / `indexId` / `symbolQuery`: the Spotlight fields
+    `serializeMarketConfig` writes beside `sectors`.
+
+    Without the backend fields every save carrying a Spotlight selection
+    422'd as `unknown_key` and the whole market payload failed to persist.
+    The rules mirror `sectors` exactly: a capped, deduped, length-checked
+    name list on write; item-wise junk dropping on read.
+    """
+
+    def test_spotlight_fields_round_trip_through_put_get(self, user_client, db):
+        import api.user_configs as uc
+
+        assert {"themes", "indexId", "symbolQuery"} <= uc.FIELD_NAMES
+        payload = _with(
+            themes=["AI Infrastructure", "Data Centres"],
+            indexId="nifty500",
+            symbolQuery="RELIANCE",
+        )
+        put = user_client.put(URL, json={"config": payload, "version": 1})
+        assert put.status_code == 200, put.text
+        assert put.json()["config"] == payload
+
+        got = user_client.get(URL)
+        assert got.json()["saved"] is True
+        assert got.json()["config"] == payload
+        db.expire_all()
+        stored = db.query(UserSavedConfig).one().config
+        assert stored["themes"] == payload["themes"]
+        assert stored["indexId"] == payload["indexId"]
+        assert stored["symbolQuery"] == payload["symbolQuery"]
+
+    def test_spotlight_values_are_trimmed_and_themes_deduped(self, user_client, db):
+        payload = _with(
+            themes=[" AI Infrastructure ", "AI Infrastructure", "EV"],
+            indexId=" nifty50 ",
+            symbolQuery=" RELIANCE ",
+        )
+        put = user_client.put(URL, json={"config": payload, "version": 1})
+        assert put.status_code == 200, put.text
+        config = put.json()["config"]
+        assert config["themes"] == ["AI Infrastructure", "EV"]
+        assert config["indexId"] == "nifty50"
+        assert config["symbolQuery"] == "RELIANCE"
+        assert user_client.get(URL).json()["config"] == config
+        db.expire_all()
+        assert db.query(UserSavedConfig).one().config["themes"] == ["AI Infrastructure", "EV"]
+
+    @pytest.mark.parametrize("index_id", ["", "   "])
+    def test_blank_index_id_is_no_selection(self, user_client, index_id):
+        # A blank id is "no index" (the frontend writes null): stored as None,
+        # not rejected and not stored as an empty string.
+        put = user_client.put(URL, json={"config": _with(indexId=index_id)})
+        assert put.status_code == 200, put.text
+        assert put.json()["config"]["indexId"] is None
+        assert user_client.get(URL).json()["config"]["indexId"] is None
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            _with(themes=["t" * 65]),
+            _with(themes=[""]),
+            _with(themes=["   "]),
+            _with(themes=["t%d" % i for i in range(201)]),
+            _with(themes=[123]),
+            _with(themes="AI Infrastructure"),
+            _with(sectors=[123]),
+            _with(indexId="i" * 65),
+            _with(indexId=123),
+            _with(symbolQuery="s" * 201),
+            _with(symbolQuery=123),
+        ],
+    )
+    def test_out_of_bounds_spotlight_values_are_422(self, user_client, db, config):
+        # Non-string junk rejects on write, exactly as it does for sectors:
+        # dropping is the read path's job, not the write path's.
+        response = user_client.put(URL, json={"config": config})
+        assert response.status_code == 422
+        assert response.json()["detail"] == "invalid_config"
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_unknown_key_still_422_beside_spotlight_fields(self, user_client, db):
+        payload = _with(
+            themes=["AI Infrastructure"],
+            indexId="nifty50",
+            symbolQuery="RELIANCE",
+            notAField=1,
+        )
+        response = user_client.put(URL, json={"config": payload})
+        assert response.status_code == 422
+        assert response.json()["detail"] == "unknown_key"
+        assert response.json()["keys"] == ["notAField"]
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_old_payload_without_spotlight_keys_reads_with_defaults(self, user_client, db):
+        old = {
+            k: v
+            for k, v in SAMPLE.items()
+            if k not in ("themes", "indexId", "symbolQuery")
+        }
+        db.add(UserSavedConfig(user_id=1, scope=SCOPE, name="", config=old, version=1))
+        db.commit()
+
+        body = user_client.get(URL).json()
+        assert body["saved"] is True, body
+        assert "warning" not in body
+        assert body["config"]["themes"] == []
+        assert body["config"]["indexId"] is None
+        assert body["config"]["symbolQuery"] == ""
+        assert body["config"] == {**old, "themes": [], "indexId": None, "symbolQuery": ""}
+
+    def test_junk_stored_spotlight_values_are_sanitised_itemwise(self, user_client, db):
+        # The read path drops wrong-type junk per field (the sectors rule)
+        # instead of degrading the whole payload to defaults.
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope=SCOPE,
+                name="",
+                config=_with(
+                    themes=["AI Infrastructure", 123, None, "AI Infrastructure", " EV "],
+                    indexId=123,
+                    symbolQuery=456,
+                ),
+                version=1,
+            )
+        )
+        db.commit()
+
+        body = user_client.get(URL).json()
+        assert body["saved"] is True, body
+        assert body["config"]["themes"] == ["AI Infrastructure", "EV"]
+        assert body["config"]["indexId"] is None
+        assert body["config"]["symbolQuery"] == ""
 
 
 class TestMarketViewValues:

@@ -136,6 +136,15 @@ class MarketFiltersV1(BaseModel):
 
     universe: MarketUniverse = "all_equity"
     sectors: list[str] = Field(default_factory=list, max_length=200)
+    # Spotlight filters the frontend serializer writes alongside `sectors`.
+    # Without them every save carrying a Spotlight selection 422'd as
+    # `unknown_key` and the whole market payload failed to persist, so the
+    # bounds mirror `sectors` exactly: a capped list of short names, a
+    # bounded id, and a bounded free-text query. `symbolQuery` is not the
+    # transient `search` lookup above — it is a persisted surfaced-rows query.
+    themes: list[str] = Field(default_factory=list, max_length=200)
+    indexId: Optional[str] = Field(default=None, max_length=64)
+    symbolQuery: str = Field(default="", max_length=200)
     capTiers: list[CapTier] = Field(default_factory=list, max_length=len(ALL_CAP_TIERS))
     priceMin: Optional[float] = Field(default=None, ge=0, le=10_000_000)
     priceMax: Optional[float] = Field(default=None, ge=0, le=10_000_000)
@@ -191,7 +200,7 @@ class MarketFiltersV1(BaseModel):
     # pinned-open choice and must stay distinguishable from absent.
     railCollapsed: Optional[StrictBool] = None
 
-    @field_validator("sectors", "capTiers")
+    @field_validator("sectors", "capTiers", "themes")
     @classmethod
     def _dedupe(cls, values: list[str]) -> list[str]:
         return list(dict.fromkeys(values))
@@ -203,6 +212,38 @@ class MarketFiltersV1(BaseModel):
             if not 1 <= len(value) <= 64:
                 raise ValueError("each sector must be 1..64 characters")
         return values
+
+    @field_validator("themes", mode="before")
+    @classmethod
+    def _trim_themes(cls, values: Any) -> Any:
+        if isinstance(values, list):
+            return [value.strip() if isinstance(value, str) else value for value in values]
+        return values
+
+    @field_validator("themes")
+    @classmethod
+    def _theme_lengths(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if not 1 <= len(value) <= 64:
+                raise ValueError("each theme must be 1..64 characters")
+        return values
+
+    @field_validator("indexId", mode="before")
+    @classmethod
+    def _trim_index_id(cls, value: Any) -> Any:
+        # A blank selection is no selection: the frontend writes `null` for
+        # "no index", and a whitespace-only id must land on the same value.
+        if isinstance(value, str):
+            trimmed = value.strip()
+            return trimmed or None
+        return value
+
+    @field_validator("symbolQuery", mode="before")
+    @classmethod
+    def _trim_symbol_query(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
     @model_validator(mode="after")
     def _bounds_ordered(self) -> "MarketFiltersV1":
@@ -747,6 +788,20 @@ def _normalize_for_read(spec: ScopeSpec, raw: Any) -> Optional[dict[str, Any]]:
     sectors = cleaned.get("sectors")
     if isinstance(sectors, list):
         cleaned["sectors"] = [s for s in sectors if isinstance(s, str)]
+    themes = cleaned.get("themes")
+    if isinstance(themes, list):
+        cleaned["themes"] = [t for t in themes if isinstance(t, str)]
+    # Same item-wise rule for the scalar Spotlight fields: wrong-type junk
+    # drops to the field default instead of costing the whole payload.
+    # Length bounds stay with the validators, exactly as for sectors.
+    if (
+        "indexId" in cleaned
+        and cleaned["indexId"] is not None
+        and not isinstance(cleaned["indexId"], str)
+    ):
+        cleaned["indexId"] = None
+    if "symbolQuery" in cleaned and not isinstance(cleaned["symbolQuery"], str):
+        cleaned["symbolQuery"] = ""
 
     try:
         return (spec.read_schema or spec.schema).model_validate(cleaned).model_dump()

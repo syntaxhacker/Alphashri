@@ -109,6 +109,16 @@ import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
 import { useWatchlistStore } from "../../state/watchlistStore";
+import { SpotlightPalette } from "@/components/search/SpotlightPalette";
+import { useSpotlightHotkey } from "@/components/search/useSpotlightHotkey";
+import { buildSpotlightIndex, updateSpotlightIndex } from "@/components/search/spotlightIndex";
+import { loadSpotlightCache, saveSpotlightCache } from "@/components/search/spotlightCache";
+import { loadRecents, pushRecent } from "@/components/search/spotlightRecents";
+import { mergeSectors, mergeThemes, spotlightApplyPatch } from "@/components/search/spotlightApply";
+import { fetchSpotlightThemes, fetchSpotlightThemeMembers } from "@/components/search/spotlightThemes";
+import type { SpotlightIndex, SpotlightItem, SpotlightThemeInput } from "@/components/search/spotlightTypes";
+import { SPOTLIGHT_INDICES, loadSpotlightIndexMembers } from "@/config/spotlightIndices";
+import { surfacedRows, type SurfacedRowsFilters } from "@/components/market/surfacedRows";
 
 // Value owns its own scan pipeline; load it only when the Value view is opened.
 const ValueView = lazy(() =>
@@ -150,7 +160,14 @@ const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 // height and leaving a 35-55% empty tail at 1600px. Range52View already
 // shrinks its own body to content at ≥900px and records the residual space
 // below it as parent-owned; that parent height is decided here, not there.
-const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "rsiadx", "race", "connections", "flow", "swing"]);
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set([
+  "heatmap",
+  "rsiadx",
+  "race",
+  "connections",
+  "flow",
+  "swing",
+]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
@@ -790,6 +807,88 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     if (event.key === "Escape") clearSearchSuggestions();
   };
   const [filters, setFilters] = createSignal<MarketFilterState>(defaultMarketFilters());
+
+  // Spotlight palette (⌘K): the search modules own index/recents/themes data;
+  // the panel owns only the open flag, the loaded membership sets the
+  // `surfacedRows` predicate needs, and applying a picked item. The palette
+  // universe collapses every India universe to "india" (its cache/TTL and
+  // recents keys are per market, not per universe pick).
+  const spotlightUniverse = (): "india" | "usa" => (universe() === "us" ? "usa" : "india");
+  const [paletteOpen, setPaletteOpen] = createSignal(false);
+  useSpotlightHotkey(() => setPaletteOpen((open) => !open));
+  const [spotlightThemes, setSpotlightThemes] = createSignal<SpotlightThemeInput[]>([]);
+  const [spotlightThemeMembers, setSpotlightThemeMembers] =
+    createSignal<ReadonlyMap<string, ReadonlySet<string>> | null>(null);
+  const [spotlightIndex, setSpotlightIndex] = createSignal<SpotlightIndex | null>(
+    loadSpotlightCache(spotlightUniverse()),
+  );
+  const [spotlightRecents, setSpotlightRecents] = createSignal<SpotlightItem[]>(
+    loadRecents(spotlightUniverse()),
+  );
+  const [spotlightIndexMembers, setSpotlightIndexMembers] = createSignal<{
+    id: string;
+    members: ReadonlySet<string>;
+  } | null>(null);
+  let spotlightIndexLoadSeq = 0;
+
+  // Loaded once per spotlight universe (the memo keeps india-internal
+  // universe switches from refetching): the theme list feeds the index
+  // builder, the member map is the themes predicate's membership set. The
+  // fetcher short-circuits USA to []/empty Map without fetching (the curated
+  // taxonomy is India-only). Both fail soft — themes degrade to [], members
+  // to null (fail-closed empty while a themes filter is active, per
+  // `surfacedRows`).
+  const spotlightUniverseMemo = createMemo(() => spotlightUniverse());
+  createEffect(() => {
+    const u = spotlightUniverseMemo();
+    let disposed = false;
+    onCleanup(() => {
+      disposed = true;
+    });
+    void fetchSpotlightThemes(undefined, { universe: u })
+      .then((themes) => {
+        if (!disposed) setSpotlightThemes(themes);
+      })
+      .catch(() => {
+        if (!disposed) setSpotlightThemes([]);
+      });
+    void fetchSpotlightThemeMembers(undefined, { universe: u })
+      .then((members) => {
+        if (!disposed) setSpotlightThemeMembers(members);
+      })
+      .catch(() => {
+        if (!disposed) setSpotlightThemeMembers(null);
+      });
+  });
+
+  // Recents and the cached (pre-first-rows) index are keyed by spotlight
+  // universe, so an india<->usa switch reloads both; a built index for the
+  // incoming universe is kept (the debounced rebuild below refreshes it).
+  createEffect(() => {
+    const u = spotlightUniverse();
+    setSpotlightRecents(loadRecents(u));
+    setSpotlightIndex((prev) => (prev?.universe === u ? prev : loadSpotlightCache(u)));
+  });
+
+  // Index members for a restored/externally-set `indexId` (saved config): the
+  // spotlight apply path loads-then-patches itself, but a hydrated indexId
+  // arrives without that load — and `surfacedRows` is fail-closed for an
+  // active index with no member set, so without this the table would stay
+  // empty. The sequence token drops a stale resolution on a newer pick.
+  createEffect(() => {
+    const indexId = filters().indexId;
+    if (!indexId || spotlightIndexMembers()?.id === indexId) return;
+    const seq = ++spotlightIndexLoadSeq;
+    void loadSpotlightIndexMembers(indexId)
+      .then((members) => {
+        if (seq !== spotlightIndexLoadSeq) return;
+        setSpotlightIndexMembers({ id: indexId, members: new Set(members) });
+      })
+      .catch(() => {
+        if (seq !== spotlightIndexLoadSeq) return;
+        setSpotlightIndexMembers({ id: indexId, members: new Set<string>() });
+      });
+  });
   // The persisted rail preference. `undefined` means the user has never
   // toggled the desktop rail: the effective state then defaults to collapsed
   // (see `railCollapsed` below) and that default is never written back as
@@ -1111,6 +1210,34 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     if (version !== overallSnapshotVersion()) overallRefresh(false);
   });
 
+  // Debounced spotlight rebuild from the snapshot rows the panel already
+  // has. Any rows/universe/themes change re-runs this effect and its cleanup
+  // drops the pending build, so only the settled frame is indexed + cached.
+  createEffect(() => {
+    const currentRows = rows();
+    const u = spotlightUniverse();
+    const themeInputs = spotlightThemes();
+    if (currentRows.length === 0) return;
+    const timer = setTimeout(() => {
+      if (untrack(spotlightUniverse) !== u) return;
+      const opts = {
+        universe: u,
+        themes: themeInputs,
+        indices: SPOTLIGHT_INDICES,
+      };
+      // Reuse unchanged item objects across polls (ranking caches key on
+      // identity); a first build — or a universe switch — builds fresh.
+      const prev = untrack(spotlightIndex);
+      const built =
+        prev && prev.universe === u
+          ? updateSpotlightIndex(prev, untrack(rows), opts)
+          : buildSpotlightIndex(untrack(rows), opts);
+      setSpotlightIndex(built);
+      saveSpotlightCache(built);
+    }, 250);
+    onCleanup(() => clearTimeout(timer));
+  });
+
   // Filters belong to one universe's snapshot; carrying them across a universe
   // switch silently hides every row of the new universe.
   createEffect(() => {
@@ -1154,11 +1281,40 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     ),
   );
 
-  // Rows arrive already filtered by the backend (see `snapshotFilterParams`);
-  // the only client-side pass left is ordering. `presetOwnsOrder` still works
-  // through this memo + the grid: a preset sort with no table column clears
-  // the table sort, so this order stands.
-  const filteredRows = createMemo(() => sortMarketRows(rows(), filters().sort));
+  // Rows arrive already filtered by the backend for the bounds it owns (see
+  // `snapshotFilterParams`); themes and indices are client-only membership
+  // sets with no snapshot param, so `surfacedRows` is the one predicate every
+  // consumer reads through this memo — the grid, every Vis renderer (Money
+  // flow, SectorPeriod, …), the match count and keyboard stepping. Membership
+  // is fail-closed (`surfacedRows`): an active themes/index bound with a
+  // pending load (null map/set) surfaces no rows until the load lands — the
+  // index apply path loads before patching, so only a themes pick raced
+  // ahead of the mount-time member load (or a restored indexId, handled by
+  // the loader effect above) ever shows that transient empty.
+  // Ordering stays last: `presetOwnsOrder` still works through this memo + the
+  // grid (a preset sort with no table column clears the table sort).
+  const filteredRows = createMemo(() => {
+    const f = filters();
+    const loadedIndex = spotlightIndexMembers();
+    const surfacedFilters: SurfacedRowsFilters = {
+      sectors: f.sectors,
+      themes: f.themes,
+      indexId: f.indexId ?? null,
+      // Committed tokens own the search semantics server-side (they suppress
+      // `q` in the builder), so a residual text tail must not predicate over
+      // the token rows the backend already returned.
+      symbolQuery: searchTokens().length > 0 ? "" : search(),
+    };
+    return sortMarketRows(
+      surfacedRows(
+        rows(),
+        surfacedFilters,
+        spotlightThemeMembers(),
+        loadedIndex && loadedIndex.id === f.indexId ? loadedIndex.members : null,
+      ),
+      f.sort,
+    );
+  });
   // Vis views take a bare symbol; the panel alone knows which listing that
   // symbol came from, so it resolves the exchange at click time. The selected
   // universe wins over the overall snapshot a Themes member may sit in.
@@ -1407,6 +1563,46 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const patchFilters = (patch: Partial<MarketFilterState>) =>
     setFilters((f) => ({ ...f, ...patch }));
+
+  // Spotlight apply: the palette closes itself (its applyAndClose calls
+  // onApply then onClose); the panel translates the picked item into the
+  // existing filter/search state. An index pick loads its members first and
+  // only then sets the filter + member set together, so the predicate never
+  // runs against another index's members — the load sequence drops a stale
+  // resolution when a newer pick lands first.
+  const handleSpotlightApply = (item: SpotlightItem) => {
+    const patch = spotlightApplyPatch(item);
+    if (!patch) return;
+    const u = spotlightUniverse();
+    const pushed = pushRecent(item, u);
+    setSpotlightRecents(Array.isArray(pushed) ? pushed : loadRecents(u));
+    switch (patch.type) {
+      case "symbol":
+        setSearch(patch.symbol);
+        break;
+      case "sectors":
+        patchFilters({ sectors: mergeSectors(filters().sectors, patch) });
+        break;
+      case "themes":
+        patchFilters({ themes: mergeThemes(filters().themes ?? [], patch) });
+        break;
+      case "index": {
+        const seq = ++spotlightIndexLoadSeq;
+        void loadSpotlightIndexMembers(patch.indexId)
+          .then((members) => {
+            if (seq !== spotlightIndexLoadSeq) return;
+            setSpotlightIndexMembers({ id: patch.indexId, members: new Set(members) });
+            patchFilters({ indexId: patch.indexId });
+          })
+          .catch(() => {
+            if (seq !== spotlightIndexLoadSeq) return;
+            setSpotlightIndexMembers({ id: patch.indexId, members: new Set<string>() });
+            patchFilters({ indexId: patch.indexId });
+          });
+        break;
+      }
+    }
+  };
 
   // Notification deep link (`?sector=`): drill into that sector's stocks
   // exactly once. Gated on configReady() so saved-config hydration (which
@@ -1797,6 +1993,21 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               </Portal>
             </Show>
           </Box>
+        </Show>
+        <Show when={showMarketChrome()}>
+          <Button
+            size="xs"
+            variant="subtle"
+            style={{ height: "28px" }}
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Search ⌘K — spotlight search (Command K)"
+            data-testid="spotlight-trigger"
+          >
+            Search
+            <span className="ml-1 inline-flex h-[18px] items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none">
+              ⌘K
+            </span>
+          </Button>
         </Show>
         {/* The toolbar sits directly under the tab strip: a default "top"
             tooltip renders above the viewport and is clipped. */}
@@ -2623,6 +2834,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Box>
       </Show>
+
+      <SpotlightPalette
+        open={paletteOpen()}
+        universe={spotlightUniverse()}
+        index={spotlightIndex()}
+        recents={spotlightRecents()}
+        onClose={() => setPaletteOpen(false)}
+        onApply={handleSpotlightApply}
+      />
     </Box>
   );
 }

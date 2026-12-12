@@ -1,0 +1,39 @@
+{
+  "feature": "spotlight",
+  "lane": "spotlight-palette-stories",
+  "route": "/iframe.html?id=app-search-spotlightpalette--palette-open&viewMode=story + /iframe.html?id=app-search-spotlightpalette--palette-usa&viewMode=story + /iframe.html?id=app-search-spotlightpalette--palette-no-index&viewMode=story (Storybook App/Search/SpotlightPalette, spotlight-palette-stories)",
+  "head": "265e1c64ae24ffbc29dc612a320cf069478304dc",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "palette-open-1600.png": "088b29d9d2e44d1fbf1e48b451e2dba3ed992908cb116c43a32a898d68714d18",
+    "palette-usa-1600.png": "19788aeb9e5526891f52cd2ce194140495213d5c30910b1b48a13d2be6a5c5e1",
+    "palette-indexing-1600.png": "a6f9b72e614eb429bb3e4921a59fb77bdc9eb967fef10cf605741a5877a2dde0"
+  },
+  "states": [
+    {
+      "id": "palette-open",
+      "files": {
+        "1600": "palette-open-1600.png"
+      },
+      "covers": "Storybook App/Search/SpotlightPalette PaletteOpen (night, fixture index, round-2 recapture after the ranking dedup fix): open palette at empty query over the dimmed fake desk — Recent group (RELIANCE, NIFTY, HDFCBANK) first with each recent appearing only there (kind groups backfill, DOM option ids unique, single aria-selected RELIANCE row), then Stocks, ETFs, Sectors, Themes, Indices (28 rows) in a scrollable list; stock/ETF rows show the two-letter initials avatar (fixtures carry no logoid), sector/theme/index rows show the kind glyph, kind chip and member count; India footer; orange input focus ring."
+    },
+    {
+      "id": "palette-usa",
+      "files": {
+        "1600": "palette-usa-1600.png"
+      },
+      "covers": "Storybook App/Search/SpotlightPalette PaletteUsa (night, fixture index): USA universe with no recents supplied — no Recent group, Stocks first (single active RELIANCE row), then ETFs, Sectors, Themes, Indices in the scrollable list; USA footer label. The mixed fixture index renders unfiltered by design (see story docs), so India rows appear under the USA footer in this fixture frame."
+    },
+    {
+      "id": "palette-indexing",
+      "files": {
+        "1600": "palette-indexing-1600.png"
+      },
+      "covers": "Storybook App/Search/SpotlightPalette PaletteNoIndex (night): index=null while the market snapshot builds — palette shows its honest 'Indexing market…' waiting state over the dimmed desk, with search input and India footer, and no result rows or empty-result flash."
+    }
+  ],
+  "source": "spotlight-palette-stories lane, round 2: own headless Playwright captures (capture-spotlight-stories.mjs, night theme pinned via localStorage color-scheme=dark + colorScheme dark, 1600x1000 viewport); Storybook static build served at 127.0.0.1:6006, exact story ids resolved from its index.json after a fetch/CPU-idle>=30%x3/build-process wait gate (no stale static); interactive bank/ArrowDown/Enter/Esc/Search-button-pointer-reopen probe ran on PaletteOpen after its PNG and produced no delivered PNG. feature field is the folder name 'spotlight' as scripts/evidence-audit.mjs requires feature == folder; the lane slug spotlight-palette-stories is carried in lane/route/source.",
+  "withheld_states": []
+}
