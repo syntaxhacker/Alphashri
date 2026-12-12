@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { Button, Paper, ScrollArea, ToolbarRow, useDensity, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { EmptyState, ErrorAlert, InlineLoader } from "./states";
@@ -9,6 +9,9 @@ import { renderGroupRow, renderHeader, renderRow, type TableRenderContext } from
 import { useSorting } from "./table/sorting";
 import type { CSSProperties, TableMetrics, TableMetricsPreset, TableProps } from "./table/types";
 import { useRowWindow } from "./table/windowing";
+
+export { computeVirtualWindow, DEFAULT_VIRTUAL_WINDOW_SIZE } from "./table/windowing";
+export type { VirtualWindow, VirtualWindowInput } from "./table/windowing";
 
 export { resolveColumnPrefs };
 export type {
@@ -136,10 +139,20 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     visibleColumns: cols.visibleColumns,
     sortedData: sort.sortedData,
   });
+  // Declared metrics are a minimum (`height` on the cell): option-chain rows
+  // render taller than the dense 18px metric. Spacer maths must use the
+  // height rows actually render at, measured from the first mounted row and
+  // falling back to the metric before layout (or in a headless DOM).
+  const [measuredRowHeight, setMeasuredRowHeight] = createSignal(0);
+  const effectiveRowHeight = () => {
+    const measured = measuredRowHeight();
+    return measured > 0 ? measured : metrics().rowHeight;
+  };
   const win = useRowWindow(props, {
     sortedData: sort.sortedData,
     visibleColumns: cols.visibleColumns,
     sorting: sort.sorting,
+    rowHeight: effectiveRowHeight,
   });
 
   const ctx: TableRenderContext<T> = {
@@ -195,6 +208,12 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     const overflows = max > reserved + 2 && scrollsHorizontally;
     setOverflowing(overflows);
     setAtEnd(!overflows || el.scrollLeft >= max - 2);
+    if (win.isVirtual()) {
+      win.setViewport(el.scrollTop, el.clientHeight);
+      const row = el.querySelector<HTMLElement>('tbody tr[data-row="stock"]');
+      const h = row?.getBoundingClientRect().height ?? 0;
+      if (h > 0 && Math.abs(h - measuredRowHeight()) >= 1) setMeasuredRowHeight(h);
+    }
   };
 
   const scheduleScrollMeasure = () => {
@@ -209,8 +228,40 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     });
   };
 
+  // A reshaped row set (filter/sort/columns) restarts a virtualized table at
+  // the top, like the append window collapsing to its first page did.
+  createEffect(
+    on(win.windowResetKey, () => {
+      if (!win.isVirtual()) return;
+      const el = scrollEl;
+      if (!el) return;
+      el.scrollTop = 0;
+      win.setViewport(0, el.clientHeight);
+    }, { defer: true }),
+  );
+
+  // A caller-driven focus index outside the viewport scrolls its row into
+  // view; the scroll then drives the slice. Rows already visible never yank.
+  createEffect(
+    on(
+      () => props.focusIndex,
+      (idx) => {
+        if (idx === undefined || !win.isVirtual()) return;
+        const el = scrollEl;
+        if (!el || !Number.isFinite(idx) || idx < 0 || idx >= win.bodyItems().length) return;
+        const rh = effectiveRowHeight();
+        const rowTop = idx * rh;
+        if (rowTop >= el.scrollTop + el.clientHeight || rowTop + rh <= el.scrollTop) {
+          el.scrollTop = Math.max(0, rowTop - el.clientHeight / 2);
+        }
+      },
+      { defer: true },
+    ),
+  );
+
   const onTableScroll = () => {
     scheduleScrollMeasure();
+    if (win.isVirtual()) return;
     const size = props.rowWindowSize;
     if (!(typeof size === "number" && Number.isFinite(size) && size > 0)) return;
     if (win.hiddenCount() <= 0) return;
@@ -329,10 +380,22 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
                   <Show
                     when={showEmpty()}
                     fallback={(
-                      <For each={win.visibleItems()}>{(item) => {
-                        if (item.kind === "group") return renderGroupRow(item, ctx);
-                        return renderRow(item, ctx);
-                      }}</For>
+                      <>
+                        <Show when={win.topSpacerHeight() > 0}>
+                          <tr aria-hidden="true" data-testid="table-spacer-top" className="paper-tanstack-spacer">
+                            <td colSpan={view.colCount()} style={{ height: `${win.topSpacerHeight()}px`, padding: "0px", border: "none" }} />
+                          </tr>
+                        </Show>
+                        <For each={win.visibleItems()}>{(item) => {
+                          if (item.kind === "group") return renderGroupRow(item, ctx);
+                          return renderRow(item, ctx);
+                        }}</For>
+                        <Show when={win.bottomSpacerHeight() > 0}>
+                          <tr aria-hidden="true" data-testid="table-spacer-bottom" className="paper-tanstack-spacer">
+                            <td colSpan={view.colCount()} style={{ height: `${win.bottomSpacerHeight()}px`, padding: "0px", border: "none" }} />
+                          </tr>
+                        </Show>
+                      </>
                     )}
                   >
                     <tr>
@@ -377,7 +440,7 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
         </tbody>
       </table>
       </ScrollArea>
-      <Show when={win.hiddenCount() > 0}>
+      <Show when={win.hiddenCount() > 0 && !win.isVirtual()}>
         <div
           class="flex items-center justify-between gap-2 px-2 min-h-[22px] shrink-0 border-t border-fin-border text-ui-micro text-fin-text-muted font-mono tabular-nums"
           data-testid="table-window-footer"

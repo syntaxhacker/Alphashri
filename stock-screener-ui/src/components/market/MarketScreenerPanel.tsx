@@ -623,6 +623,7 @@ export function MarketGrid(props: {
         dataTestId="market-grid"
         ariaLabel="Market screener results"
         rowWindowSize={80}
+        virtualize
         fillContainer
         dense
         minTableWidth={props.narrow ? MARKET_NARROW_PRIMARY_WIDTH : 1000}
@@ -3027,6 +3028,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         aggregates={
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
                         }
+                        asOf={asOf()}
                       />
                     </Box>
                   </Show>
