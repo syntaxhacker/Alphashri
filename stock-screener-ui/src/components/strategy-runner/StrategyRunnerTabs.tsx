@@ -10,6 +10,7 @@ import {
 } from "@/ui";
 import type { TableColumnDef } from "../common/TanStackTable";
 import * as palette from "@/ui/palette";
+import { IconMinus, IconPlus } from "@/ui/icons";
 import {
   getPnLTextColor,
   formatTimeOnly,
@@ -369,9 +370,10 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
             size="xs"
             variant={expandedTrade() === tradeKey ? "filled" : "subtle"}
             color={expandedTrade() === tradeKey ? "primary" : "secondary"}
+            aria-label={expandedTrade() === tradeKey ? "Hide trade chart" : "Show trade chart"}
             onClick={(e: MouseEvent) => { e.stopPropagation(); setExpandedTrade(expandedTrade() === tradeKey ? null : tradeKey); }}
           >
-            <Text size="xs">{expandedTrade() === tradeKey ? "−" : "+"}</Text>
+            {expandedTrade() === tradeKey ? <IconMinus size={12} aria-hidden="true" /> : <IconPlus size={12} aria-hidden="true" />}
           </ActionIcon>
         );
       },
