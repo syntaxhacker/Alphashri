@@ -18,6 +18,8 @@ from chart_patterns import candles, store
 from chart_patterns import engine as engine_mod
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 PATH = "/api/chart-patterns/patterns/lookup"
 
 _ERROR = "lookup must never touch this path"
