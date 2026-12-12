@@ -16,6 +16,16 @@ describe("NumberInput", () => {
     expect(onChange).toHaveBeenLastCalledWith(20);
   });
 
+  test("steppers are icon-only with text names (axe label-content-name cannot judge symbol text)", () => {
+    render(() => <NumberInput value={5} onChange={() => {}} data-testid="num" />);
+    const up = screen.getByRole("button", { name: "Increment value" });
+    const down = screen.getByRole("button", { name: "Decrement value" });
+    expect(up.querySelector("svg")).not.toBeNull();
+    expect(down.querySelector("svg")).not.toBeNull();
+    expect(up.textContent).toBe("");
+    expect(down.textContent).toBe("");
+  });
+
   test("complete numbers arrive as numbers, clears as empty string", () => {
     const onChange = vi.fn();
     render(() => <NumberInput value="5" onChange={onChange} data-testid="num" />);

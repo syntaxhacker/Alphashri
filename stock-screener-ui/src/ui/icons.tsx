@@ -216,3 +216,12 @@ export const IconChevronLeft = makeIcon([
 export const IconChevronRight = makeIcon([
   "M9 6l6 6l-6 6",
 ]);
+
+export const IconPlus = makeIcon([
+  "M12 5l0 14",
+  "M5 12l14 0",
+]);
+
+export const IconMinus = makeIcon([
+  "M5 12l14 0",
+]);

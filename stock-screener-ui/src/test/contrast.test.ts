@@ -749,3 +749,84 @@ describe("contrast — rotation board quadrant chip@tint ink", () => {
     expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
   });
 });
+
+describe("contrast — RRG corner chips (RotationRrg DOM pills)", () => {
+  // Pills carry TEXT (text-fin-text) on alpha(SURFACE, 0.72), painted over the
+  // ECharts markArea quadrant field alpha(ROTATION_*, 0.13) on the SURFACE
+  // panel (chart background is transparent). Axe reports the pills INCOMPLETE
+  // because the effective background is a translucent chip over canvas, so the
+  // composited pair is pinned here. The 7px quadrant dot is a graphic, not
+  // text — the quadrant is also spelled out in the pill label — so it is held
+  // to the graphic floor, not the text floor.
+  const RRG_CORNER_CASES: ContrastCase[] = [
+    ["ROTATION_LEADING", ROTATION_LEADING],
+    ["ROTATION_IMPROVING", ROTATION_IMPROVING],
+    ["ROTATION_WEAKENING", ROTATION_WEAKENING],
+    ["ROTATION_LAGGING", ROTATION_LAGGING],
+  ].flatMap(([name, token]) => {
+    const field = compositeOver(token as string, SURFACE, 0.13);
+    const chipBg = compositeOver(SURFACE, field, 0.72);
+    return [
+      {
+        label: `RRG corner ${name} TEXT on chip over field`,
+        fg: TEXT,
+        bg: chipBg,
+        min: AA_TEXT,
+      },
+      {
+        label: `RRG corner ${name} dot on chip (graphic)`,
+        fg: token as string,
+        bg: chipBg,
+        min: AA_GRAPHIC,
+      },
+    ];
+  });
+
+  it.each(RRG_CORNER_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+});
+
+describe("contrast — pattern glyph/chip inks on SURFACE and active-row tint", () => {
+  // Axe flagged the matrix TfGlyph spans (span[title^="1 pattern:"] >
+  // .font-bold.leading-none) INCOMPLETE. The glyph sits directly on the row:
+  // SURFACE, or PRIMARY@12% over SURFACE on the active row (TanStackTable
+  // paints --color-fin-surface; getRowStyle paints alpha(PRIMARY, 0.12)).
+  // PatternChip buttons instead sit on their badge wash over either row.
+  // Both now use the dark `--ui-badge-*-text` ink (tailwind.css; the Badge
+  // block above pins ink-on-wash/SURFACE): the raw NEGATIVE anchor measures
+  // 4.48:1 on the active tint, badge text clears AA on every pair below.
+  const ACTIVE_ROW = compositeOver(PRIMARY, SURFACE, 0.12);
+  const GLYPH_CHIP_CASES: ContrastCase[] = (
+    [
+      ["bullish", POSITIVE, "#5EAA82"],
+      ["bearish", NEGATIVE, "#E88A91"],
+      ["neutral", TEXT_MUTED, "#C4C4C4"],
+    ] as const
+  ).flatMap(([name, anchor, ink]) => [
+    { label: `pattern glyph ${name} badge ink on SURFACE`, fg: ink, bg: SURFACE, min: AA_TEXT },
+    { label: `pattern glyph ${name} badge ink on active-row tint`, fg: ink, bg: ACTIVE_ROW, min: AA_TEXT },
+    {
+      label: `pattern chip ${name} badge ink on wash/SURFACE`,
+      fg: ink,
+      bg: compositeOver(anchor, SURFACE, 0.12),
+      min: AA_TEXT,
+    },
+    {
+      label: `pattern chip ${name} badge ink on wash/active-row tint`,
+      fg: ink,
+      bg: compositeOver(anchor, ACTIVE_ROW, 0.12),
+      min: AA_TEXT,
+    },
+  ]);
+
+  it("derives the active-row tint as PRIMARY@12% over SURFACE", () => {
+    expect(ACTIVE_ROW).toBe("#2b251e");
+  });
+
+  it.each(GLYPH_CHIP_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+});

@@ -10,6 +10,7 @@ import {
   type Accessor,
 } from "solid-js";
 import { ActionIcon, Box, Button, Loader, Text, ToolbarRow } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { homeMarketDescriptor, normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 import type { MarketRow, MarketUniverse } from "@/types/marketScreener";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
@@ -142,7 +143,7 @@ export function IntradaySetupBoardView(props: {
               data-testid="intraday-setup-refresh"
               onClick={() => props.onRefresh()}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} aria-hidden="true" />
             </ActionIcon>
           </Box>
         </ToolbarRow>

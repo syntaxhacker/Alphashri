@@ -227,6 +227,11 @@ describe("sectorTailwind panel", () => {
     // Description/counter/footer survive the title removal.
     expect(screen.getByTestId("sector-tailwind-count")).toBeInTheDocument();
     expect(screen.getByTestId("sector-tailwind-note-text")).toBeInTheDocument();
+    const refreshBtn = screen.getByTestId("sector-tailwind-refresh");
+    expect(refreshBtn.querySelector("svg")).not.toBeNull();
+    expect(refreshBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refreshBtn).not.toHaveTextContent("⟳");
+    expect(refreshBtn.textContent?.trim()).toBe("");
   });
 
   it("renders the snapshot matrix with per-period extents and a quadrant chip on matched rows only", async () => {
