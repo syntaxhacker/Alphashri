@@ -1,4 +1,5 @@
 import { createStore, produce } from "solid-js/store";
+import { getStoredUser } from "../auth";
 
 export type NotificationType = "success" | "error" | "warning" | "info";
 
@@ -20,8 +21,13 @@ export type NotificationsState = {
 
 const initialState: NotificationsState = {
   items: [],
-  seenSurgeCount: 0,
-  seenSurgeDay: "",
+  ...(() => {
+    // Rehydrate on module load (page reload) so an already-acknowledged
+    // session does not resurrect the surge badge. Storage mirrors the
+    // notifier drawer's per-user hide record.
+    const seen = loadPersistedSeen();
+    return { seenSurgeCount: seen.count, seenSurgeDay: seen.day };
+  })(),
 };
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -30,6 +36,51 @@ const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 export function currentIstDayKey(now: number = Date.now()): string {
   const d = new Date(now + IST_OFFSET_MS);
   return `${d.getUTCFullYear()}-${d.getUTCMonth() + 1}-${d.getUTCDate()}`;
+}
+
+/** Per-user scope so two accounts on one browser never share an ack. */
+function seenStorageKey(): string {
+  let scope = "anon";
+  try {
+    const user = getStoredUser();
+    if (user) scope = String(user.id ?? user.email ?? "anon");
+  } catch {
+    scope = "anon";
+  }
+  return `alphashri_surge_seen:${scope}`;
+}
+
+function loadPersistedSeen(): { count: number; day: string } {
+  try {
+    const raw = localStorage.getItem(seenStorageKey());
+    if (!raw) return { count: 0, day: "" };
+    const parsed = JSON.parse(raw) as { count?: unknown; day?: unknown };
+    return {
+      count:
+        typeof parsed.count === "number" && Number.isFinite(parsed.count)
+          ? Math.max(0, Math.trunc(parsed.count))
+          : 0,
+      day: typeof parsed.day === "string" ? parsed.day : "",
+    };
+  } catch {
+    return { count: 0, day: "" };
+  }
+}
+
+function persistSeen(count: number, day: string): void {
+  try {
+    localStorage.setItem(seenStorageKey(), JSON.stringify({ count, day }));
+  } catch {
+    // Storage full/unavailable: the in-session acknowledgement still applies.
+  }
+}
+
+function forgetPersistedSeen(): void {
+  try {
+    localStorage.removeItem(seenStorageKey());
+  } catch {
+    // Storage unavailable: nothing to forget.
+  }
 }
 
 /**
@@ -76,12 +127,14 @@ export function clearAllNotifications(): void {
 /** Mark today's currently-known surge alerts as read (called on panel open). */
 export function acknowledgeSurgeAlerts(todayCount: number): void {
   const bounded = Number.isFinite(todayCount) ? Math.max(0, Math.trunc(todayCount)) : 0;
+  const day = currentIstDayKey();
   setNotificationsStore(
     produce((s) => {
       s.seenSurgeCount = bounded;
-      s.seenSurgeDay = currentIstDayKey();
+      s.seenSurgeDay = day;
     }),
   );
+  persistSeen(bounded, day);
 }
 
 /** Unread = today's alerts minus what the user has already seen. Never all-time. */
@@ -99,4 +152,5 @@ export function resetSurgeAcknowledgement(): void {
       s.seenSurgeDay = "";
     }),
   );
+  forgetPersistedSeen();
 }

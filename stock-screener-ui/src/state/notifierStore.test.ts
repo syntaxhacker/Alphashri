@@ -373,6 +373,34 @@ describe("toast bridging", () => {
 
     expect(mockShowNotification).not.toHaveBeenCalled();
   });
+
+  it("bootstraps prefs with the first authenticated poll (no gear-open needed)", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 1 })];
+    server.prefs = {
+      types: {
+        price_move_spike: {
+          enabled: true,
+          min_severity: "info",
+          toast: false,
+          telegram: false,
+        },
+      },
+      cooldown_scale: 1,
+      telegram_chat_ref: null,
+    };
+
+    await pollNotifierOnce();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(server.calls.some((c) => c.url.includes("/prefs") && c.method === "GET")).toBe(true);
+    expect(notifierStore.prefs?.types.price_move_spike?.toast).toBe(false);
+
+    server.events = [serverEvent({ id: 2, severity: "high", title: "Quiet high" }), ...server.events];
+    await pollNotifierOnce();
+
+    expect(mockShowNotification).not.toHaveBeenCalled();
+  });
 });
 
 describe("ack actions", () => {
@@ -456,6 +484,51 @@ describe("cursor paging", () => {
     expect(notifierStore.cursor).toBeNull();
     expect(mockShowNotification).not.toHaveBeenCalled();
     expect(eventCalls(server).some((c) => c.url.includes("cursor=older-1"))).toBe(true);
+  });
+
+  it("does not rewind a deep cursor when a poll refreshes the newest page", async () => {
+    installServer();
+    mockFetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes("/unread-count")) {
+        return Promise.resolve(jsonResponse({ unread: 0, today_count: 0 }));
+      }
+      if (url.includes("/notifications/events")) {
+        const cursor = /[?&]cursor=([^&]*)/.exec(url)?.[1] ?? null;
+        if (cursor === null) {
+          return Promise.resolve(
+            jsonResponse({
+              events: [20, 19, 18, 17, 16].map((id) => serverEvent({ id })),
+              unread_count: 0,
+              next_cursor: "c16",
+            }),
+          );
+        }
+        if (cursor === "c16") {
+          return Promise.resolve(
+            jsonResponse({
+              events: [15, 14, 13].map((id) => serverEvent({ id })),
+              unread_count: 0,
+              next_cursor: "c13",
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ events: [], unread_count: 0, next_cursor: null }));
+      }
+      return Promise.resolve(jsonResponse({ detail: "not found" }, { status: 404 }));
+    });
+
+    await pollNotifierOnce();
+    expect(notifierStore.cursor).toBe("c16");
+
+    expect(await loadMoreNotifierEvents()).toBe(true);
+    expect(notifierStore.events.map((e) => e.id)).toEqual([20, 19, 18, 17, 16, 15, 14, 13]);
+    expect(notifierStore.cursor).toBe("c13");
+
+    // The 15 s refresh only reaches id 16; adopting its cursor would send the
+    // next "Show more" back over rows the store already holds.
+    await pollNotifierOnce();
+    expect(notifierStore.events.map((e) => e.id)).toEqual([20, 19, 18, 17, 16, 15, 14, 13]);
+    expect(notifierStore.cursor).toBe("c13");
   });
 });
 

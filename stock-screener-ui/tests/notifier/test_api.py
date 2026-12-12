@@ -257,6 +257,92 @@ def test_read_all_up_to_id(auth_client, db):
     assert auth_client.get("/api/notifications/unread-count").json()["unread"] == 0
 
 
+def test_read_all_survives_a_concurrent_ack_race(auth_client, db, monkeypatch):
+    """HTTP contract: a concurrent ack must not turn read-all into a 500.
+
+    ``read_event`` already tolerates this race; read-all did not, so a row
+    acked between its unread SELECT and its COMMIT (double "Mark all read",
+    or ack-on-view racing the button) failed the whole batch. The retry path
+    itself is covered by
+    ``test_read_all_retries_the_batch_after_a_concurrent_ack_race`` — this
+    fixture's session rolls back to an outer transaction, so only the status
+    contract is asserted here.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    _seed_event(db, 1, minutes_ago=5)
+    original_commit = db.commit
+    state = {"attempts": 0}
+
+    def racing_commit():
+        state["attempts"] += 1
+        if state["attempts"] == 1:
+            raise IntegrityError(
+                "insert into notifier_reads",
+                {"user_id": 1, "event_id": 1},
+                Exception(
+                    "UNIQUE constraint failed: notifier_reads.user_id, notifier_reads.event_id"
+                ),
+            )
+        return original_commit()
+
+    monkeypatch.setattr(db, "commit", racing_commit)
+
+    response = auth_client.post("/api/notifications/events/read-all", json={})
+
+    assert response.status_code == 200
+    assert set(response.json()) == {"acked"}
+
+
+def test_read_all_retries_the_batch_after_a_concurrent_ack_race(test_engine, monkeypatch):
+    """The handler's IntegrityError fallback re-selects and inserts the rest.
+
+    Called directly on a plain session (no fixture outer transaction) so
+    commit/rollback behave like production: the failed INSERT is discarded,
+    the raced id is already read and drops out, and the remaining id lands.
+    """
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import sessionmaker
+
+    from api.notifier.router import read_all_events
+    from db.models import User
+    from db.models.notifier import NotifierRead
+
+    session = sessionmaker(bind=test_engine, autocommit=False, autoflush=False)()
+    try:
+        seeded = _seed_event(session, 1, minutes_ago=5)
+        user = User(
+            id=1,
+            email="race@example.com",
+            hashed_password="not-a-real-hash",
+            display_name="Race",
+        )
+        original_commit = session.commit
+        state = {"attempts": 0}
+
+        def racing_commit():
+            state["attempts"] += 1
+            if state["attempts"] == 1:
+                raise IntegrityError(
+                    "insert into notifier_reads",
+                    {"user_id": 1, "event_id": seeded.id},
+                    Exception(
+                        "UNIQUE constraint failed: notifier_reads.user_id, notifier_reads.event_id"
+                    ),
+                )
+            return original_commit()
+
+        monkeypatch.setattr(session, "commit", racing_commit)
+
+        result = read_all_events(None, user, session)
+
+        assert state["attempts"] == 2
+        assert result == {"acked": 1}
+        assert session.query(NotifierRead).count() == 1
+    finally:
+        session.close()
+
+
 def test_prefs_defaults_and_put_roundtrip(auth_client):
     defaults = auth_client.get("/api/notifications/prefs")
     assert defaults.status_code == 200
