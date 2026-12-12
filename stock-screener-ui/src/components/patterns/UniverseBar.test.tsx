@@ -43,6 +43,20 @@ describe("UniverseBar", () => {
     expect(screen.getByTestId("patterns-universe-nifty500")).toBeInTheDocument();
   });
 
+  test("active universe count uses the primary token without opacity dimming", () => {
+    // Axe flagged the active count span (.opacity-90) below AA on the pill's
+    // primary wash; the undimmed primary token is the passing active ink (and
+    // matches the Custom pill count below it).
+    render(() => <UniverseBar {...makeProps()} />);
+    const active = screen.getByTestId("patterns-universe-nifty50");
+    const count = within(active).getByText("50");
+    expect(count.className).toContain("text-fin-primary");
+    expect(count.className).not.toContain("opacity-90");
+    const inactiveCount = within(screen.getByTestId("patterns-universe-universe")).getByText("9,700");
+    expect(inactiveCount.className).toContain("text-fin-text-muted");
+    expect(inactiveCount.className).not.toContain("opacity-90");
+  });
+
   test("selecting a universe pill calls setUniverse", async () => {
     const props = makeProps();
     render(() => <UniverseBar {...props} />);
