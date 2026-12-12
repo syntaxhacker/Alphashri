@@ -67,11 +67,11 @@ function IndexQuote(props: {
   locale: string;
 }) {
   return (
-    <span class="flex items-baseline gap-1 whitespace-nowrap" data-testid={props.testId}>
-      <Text component="span" size="xs" fw={700} c="dimmed">
+    <span class="flex max-w-full min-w-0 items-baseline gap-1 whitespace-nowrap" data-testid={props.testId}>
+      <Text component="span" size="xs" fw={700} c="dimmed" truncate>
         {props.label}
       </Text>
-      <Text component="span" size="xs" fw={700} className="font-mono tabular-nums">
+      <Text component="span" size="xs" fw={700} className="font-mono tabular-nums" truncate>
         {levelText(props.quote?.last, props.locale)}
       </Text>
       <Text
@@ -80,6 +80,7 @@ function IndexQuote(props: {
         fw={600}
         c={changeTone(props.quote?.change_pct)}
         className="font-mono tabular-nums"
+        truncate
       >
         {pct(props.quote?.change_pct)}
       </Text>
@@ -90,12 +91,12 @@ function IndexQuote(props: {
 function Segment(props: { label: string; children: JSX.Element; testId?: string; live?: boolean }) {
   return (
     <span
-      class="flex items-baseline gap-1 whitespace-nowrap"
+      class="flex max-w-full min-w-0 items-baseline gap-1 whitespace-nowrap"
       data-testid={props.testId}
       aria-live={props.live ? "polite" : undefined}
       aria-atomic={props.live ? "true" : undefined}
     >
-      <Text component="span" size="xs" fw={700} c="dimmed">
+      <Text component="span" size="xs" fw={700} c="dimmed" truncate>
         {props.label}
       </Text>
       {props.children}
@@ -213,16 +214,20 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
     return `${updated}${detail}`;
   };
 
+  // Container (not viewport) breakpoints: opening the symbol dock narrows
+  // the Home column while the viewport stays wide, so a viewport-driven
+  // nowrap row overflowed and painted over its sibling segments.
   return (
     <Box
       data-testid="home-pulse-bar"
       aria-label="Session pulse"
       role="group"
-      class="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-y border-fin-border bg-fin-surface px-3 py-1 min-[900px]:flex-nowrap min-[900px]:gap-4"
+      class="@container min-h-12 min-w-0 shrink-0 overflow-hidden border-y border-fin-border bg-fin-surface px-3 py-1"
     >
-      <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 min-[900px]:flex-nowrap">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 @6xl:flex-nowrap @6xl:gap-4">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @6xl:flex-nowrap">
         <Segment label="SESSION" testId="pulse-clock">
-          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
+          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums" truncate>
             {clockLabel(data()?.as_of, props.market.timezone, props.market.clockLabel)}
           </Text>
         </Segment>
@@ -237,19 +242,19 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
           )}
         </For>
         <Segment label="BREADTH" testId="pulse-breadth">
-          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
+          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums" truncate>
             {breadthText()}
           </Text>
         </Segment>
         <Segment label={props.market.vixLabel} testId="pulse-vix">
-          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
+          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums" truncate>
             {levelText(data()?.market?.vix, props.market.priceLocale)}
           </Text>
         </Segment>
       </div>
 
       <div
-        class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 min-[900px]:flex-nowrap min-[900px]:border-l min-[900px]:border-fin-border min-[900px]:pl-4"
+        class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @6xl:flex-nowrap @6xl:border-l @6xl:border-fin-border @6xl:pl-4"
       >
         <Segment label={sector()?.label ?? "MARKET"} testId="pulse-sector">
           <Text
@@ -258,10 +263,11 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
             fw={600}
             c={changeTone(sector()?.change_pct)}
             className="font-mono tabular-nums"
+            truncate
           >
             {pct(sector()?.change_pct)}
           </Text>
-          <Text component="span" size="xs" c="dimmed">
+          <Text component="span" size="xs" c="dimmed" truncate>
             RS
           </Text>
           <Text
@@ -270,13 +276,14 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
             fw={600}
             c={changeTone(sector()?.relative_strength_pct)}
             className="font-mono tabular-nums"
+            truncate
           >
             {pct(sector()?.relative_strength_pct)}
           </Text>
         </Segment>
 
         <Segment label="CATALYSTS" testId="pulse-catalysts">
-          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums">
+          <Text component="span" size="xs" fw={600} className="font-mono tabular-nums" truncate>
             {catalystText()}
           </Text>
         </Segment>
@@ -287,6 +294,7 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
             size="xs"
             fw={700}
             c={alertCount() === null ? "dimmed" : alertCount() === 0 ? "dimmed" : "warning"}
+            truncate
           >
             {alertText()}
           </Text>
@@ -299,10 +307,12 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
             fw={700}
             c={refreshTone()}
             title={refreshHint()}
+            truncate
           >
             {refreshStatus()}
           </Text>
         </Segment>
+      </div>
       </div>
     </Box>
   );
