@@ -324,6 +324,31 @@ describe("ScreenerConfigView", () => {
       expect(screen.queryByTestId("preview-loading")).not.toBeInTheDocument();
     });
 
+    it("refresh preview button renders an SVG icon, not a glyph", () => {
+      renderWithProvider(<ScreenerConfigView {...defaultProps} />);
+      const btn = screen.getByRole("button", { name: "Refresh preview" });
+      expect(btn).toHaveAttribute("data-testid", "preview-refresh-btn");
+      const svg = btn.querySelector("svg");
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+      expect(btn.textContent?.trim()).toBe("");
+      expect(btn.textContent).not.toContain("↻");
+    });
+
+    it("close screener form button renders an SVG icon, not a glyph", async () => {
+      renderWithProvider(<ScreenerConfigView {...defaultProps} />);
+      fireEvent.click(screen.getByTestId("create-screener-btn"));
+      await waitFor(() => {
+        expect(screen.getByTestId("screener-name-input")).toBeInTheDocument();
+      });
+      const btn = screen.getByRole("button", { name: "Close screener form" });
+      const svg = btn.querySelector("svg");
+      expect(svg).not.toBeNull();
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+      expect(btn.textContent?.trim()).toBe("");
+      expect(btn.textContent).not.toContain("✕");
+    });
+
     it("labels filter badges with the saved filter label, not its backend key", async () => {
       mockFetchWithAuth.mockReset();
       mockFetchWithAuth.mockResolvedValue({

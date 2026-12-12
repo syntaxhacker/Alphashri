@@ -17,6 +17,7 @@ import {
   typeSize,
 } from "@/ui";
 import * as palette from "@/ui/palette";
+import { IconRefresh, IconX } from "@/ui/icons";
 import { withAlpha } from "@/utils/color";
 import { fetchWithAuth } from "@/state/auth";
 import type { ScreenerOption, ProfileFilter } from "../../types";
@@ -234,7 +235,7 @@ export function ScreenerConfigView(props: Props) {
   const filterArr = createMemo(() => normalizeScreenerFilters(activeOption()?.filters));
 
   // Config preview: load once per screener selection (debounced, NOT on
-  // every filter keystroke — too many loaders). Manual reload via ↻ button.
+  // every filter keystroke — too many loaders). Manual reload via the refresh button.
   const [previewStocks, setPreviewStocks] = createSignal<Stock[]>([]);
   const [previewLoading, setPreviewLoading] = createSignal(true);
   let previewAbort: AbortController | null = null;
@@ -606,7 +607,7 @@ export function ScreenerConfigView(props: Props) {
               data-testid="preview-refresh-btn"
               style={{ height: "24px", "font-size": `${typeSize("micro")}px` }}
             >
-              ↻
+              <IconRefresh size={14} aria-hidden="true" />
             </Button>
           </Group>
         </Box>
@@ -615,7 +616,7 @@ export function ScreenerConfigView(props: Props) {
             <Stack gap={1}>
               <Box className="flex items-center justify-between gap-2 mb-1">
                 <Text fw={600} size="xs" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.5px", color: palette.TEXT_MUTED }}>{editModalOpen() ? "EDIT SCREENER" : "NEW SCREENER"}</Text>
-                <Button size="xs" variant="subtle" aria-label="Close screener form" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}>✕</Button>
+                <Button size="xs" variant="subtle" aria-label="Close screener form" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}><IconX size={12} aria-hidden="true" /></Button>
               </Box>
               <ToolbarRow gap={8} wrap={false}>
                 <Box className="flex-1 min-w-0">
