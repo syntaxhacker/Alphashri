@@ -22,6 +22,12 @@ export interface MarketSnapshotEntry {
   streamHealthy?: Accessor<boolean>;
   /** Latest version seen on this entry's stream. */
   streamVersion?: Accessor<string | null>;
+  /**
+   * Turns this entry's hook fetching on. A `streamOnly` acquire creates the
+   * entry dormant (stream owned, hook never fetches/polls); the first data
+   * acquire of the shared entry wakes it.
+   */
+  enableDataFetch?: () => void;
 }
 
 /** Per-universe stream signals, stable across hub entry lifetimes for a universe. */
@@ -99,10 +105,15 @@ function bindVisibility(): void {
  * 5-second market scan, and a feed returning 401s must not be retried at that
  * rate — both are expressed as `enabled` flips, which also give us exactly one
  * immediate fetch on resume without a second timer of our own.
+ *
+ * A `streamOnly` acquire owns just the SSE lifetime + stream state: the entry
+ * hook stays dormant because the consumer runs its own data hook for the same
+ * universe, and a second mount fetch for it would only duplicate that hook's
+ * request. The first ordinary acquire of the shared entry wakes the hook.
  */
 export function acquireMarketSnapshot(
   universe: MarketUniverse,
-  options: { deferCacheUntilEnabled?: boolean } = {},
+  options: { deferCacheUntilEnabled?: boolean; streamOnly?: boolean } = {},
 ): MarketSnapshotEntry {
   bindVisibility();
   let entry = entries.get(universe);
@@ -121,8 +132,9 @@ export function acquireMarketSnapshot(
       const streamState = streamStateFor(universe);
       streamState.setHealthy(false);
       streamState.setVersion(null);
+      const [dataWanted, setDataWanted] = createSignal(!options.streamOnly);
       const hook = useMarketSnapshotSolid(() => universe, {
-        enabled: () => visible() && !backedOff(),
+        enabled: () => dataWanted() && visible() && !backedOff(),
         deferCacheUntilEnabled: options.deferCacheUntilEnabled,
         // Same wire format (hence same URL/cache key) as the Market panel, so
         // hub and panel conditional fetches share one payload-cache entry.
@@ -448,6 +460,7 @@ export function acquireMarketSnapshot(
         dispose: done,
         streamHealthy: streamState.healthy,
         streamVersion: streamState.version,
+        enableDataFetch: () => setDataWanted(true),
       };
       return done;
     });
@@ -455,6 +468,9 @@ export function acquireMarketSnapshot(
     entry.dispose = dispose;
     entries.set(universe, entry);
   }
+  // A data consumer sharing a stream-only entry wakes its hook; a stream-only
+  // acquire of an already-fetching entry never downgrades it.
+  if (!options.streamOnly) entry.enableDataFetch?.();
   entry.refs += 1;
   return entry;
 }
