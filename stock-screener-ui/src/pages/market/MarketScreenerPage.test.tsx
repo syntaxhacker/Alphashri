@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { createSignal, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 
 vi.setConfig({ testTimeout: 15000 });
@@ -319,7 +319,20 @@ describe("MarketScreenerPage", () => {
         const wanted = csv.split(",").map((s) => s.trim()).filter(Boolean);
         return wanted.length > 0 ? ROWS.filter((row) => wanted.includes(row.sector)) : ROWS;
       };
-      return hookResult({ rows: rowsFor });
+      // Like the real payload, the `sectors` facet describes the universe
+      // before filtering (the default fixture snapshot omits it, which makes
+      // the panel derive facets from the already-filtered rows instead).
+      return hookResult({
+        rows: rowsFor,
+        snapshot: () => ({
+          asOf: new Date().toISOString(),
+          universe: "all_equity",
+          total: ROWS.length,
+          updateMode: "streaming",
+          rows: ROWS,
+          sectors: [...new Set(ROWS.map((r) => r.sector).filter(Boolean))],
+        }),
+      });
     });
   }
 
@@ -348,6 +361,32 @@ describe("MarketScreenerPage", () => {
     expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
     expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
     expect(screen.getByTestId("market-row-SMALLCO")).toBeInTheDocument();
+  });
+
+  // In-page Vis/Tailwind drills change `?sector=` while the panel stays
+  // mounted: the page wrapper must forward the new value, not the mount one.
+  test("initialSector prop change after mount re-seeds the sector, replacing the previous seed", async () => {
+    mockSectorFilteringSnapshot();
+    const [sector, setSector] = createSignal<string | undefined>(undefined);
+    r(() => <MarketScreenerPage initialSector={sector()} />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+
+    setSector("Energy");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+
+    setSector("Pharma");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Pharma")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-row-SMALLCO")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
   });
 
   test("loading state shows the skeleton and no rows", () => {

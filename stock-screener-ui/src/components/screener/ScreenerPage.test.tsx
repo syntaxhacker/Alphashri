@@ -896,6 +896,20 @@ describe("ScreenerPage", () => {
     expect(await screen.findByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
   });
 
+  it("seeds the sector when ?sector= changes while the Market panel is already mounted", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>), { initialRoute: "/screener/market" });
+
+    // In-page Vis/Tailwind rows navigate to ?sector= without remounting or
+    // keying the panel: the live param must still drill the mounted panel.
+    expect(await screen.findByTestId("market-tab-panel")).toBeInTheDocument();
+    seedRoute("/screener/market?sector=Energy");
+    expect(await screen.findByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
+    expect(marketPanelProps.current?.initialSector).toBe("Energy");
+  });
+
   it("forwards ?view=value to the Market panel and keeps it in the URL", async () => {
     render(() => (
       <UIProvider>

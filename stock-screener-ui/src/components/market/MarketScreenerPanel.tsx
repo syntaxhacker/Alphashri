@@ -709,9 +709,10 @@ export interface MarketScreenerPanelProps {
   initialVis?: VisMode;
   onVisChange?: (vis: VisMode) => void;
   /**
-   * Deep-linked sector (`?sector=` from a notification): drilled into once,
-   * after saved-config hydration and only when the loaded snapshot knows the
-   * name (exact, then case-insensitive). Unknown names are ignored silently.
+   * Deep-linked sector (`?sector=` from a notification or an in-page Vis /
+   * Tailwind drill): drilled into once per distinct value, after saved-config
+   * hydration and only when the loaded snapshot knows the name (exact, then
+   * case-insensitive). Unknown names are ignored silently.
    */
   initialSector?: string;
   /**
@@ -1957,9 +1958,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // URL seed. The URL is the shareable source of truth and the later
   // navigation intent; without `?sector=`, this merge is the apply.
   let pendingSpotlightConsumed = false;
+  // The sector seed below gates on this signal so the G05e ordering (pending
+  // MERGE first, URL REPLACE after) holds regardless of effect flush order
+  // when both gates open in the same flush.
+  const [pendingSpotlightTaken, setPendingSpotlightTaken] = createSignal(false);
   createEffect(() => {
     if (pendingSpotlightConsumed || !configReady()) return;
     pendingSpotlightConsumed = true;
+    setPendingSpotlightTaken(true);
     // Universe-filtered take: a patch stamped for the other universe is
     // dropped (and cleared) instead of applying verbatim; legacy unstamped
     // patches still apply.
@@ -1968,27 +1974,41 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   });
 
   // Notification deep link (`?sector=`): drill into that sector's stocks
-  // exactly once. Gated on configReady() so saved-config hydration (which
-  // replaces the whole filter set, sectors included) lands first and cannot
-  // clobber the seed; the guard keeps poll updates and later user navigation
-  // (chip removal, universe switch) from ever re-seeding. An unknown name —
-  // wrong universe, stale shard name — is ignored, never an error state.
+  // once per distinct param value. Gated on configReady() so saved-config
+  // hydration (which replaces the whole filter set, sectors included) lands
+  // first and cannot clobber the seed. The prop is read inside the effect
+  // (never captured at mount): in-page Vis/Tailwind rows navigate to
+  // `?sector=` while this panel stays mounted, and that NEW URL intent must
+  // re-seed. `lastSeededSector` is the once-per-value latch — poll updates,
+  // same-value re-renders and later user navigation (chip removal, universe
+  // switch) cannot re-seed, while a changed value REPLACEs the sectors. An
+  // unknown name — wrong universe, stale shard name — is ignored, never an
+  // error state, and is latched too so a later facet refresh cannot apply it.
   // Precedence (G05e ruling): this REPLACE deliberately outranks the pending
   // global-palette patch effect above (MERGE + one-shot take at
   // configReady). The patch lands first, then this replace drops its
   // sectors rather than merging them in — the URL is the shareable source
   // of truth and the later intent in navigation chronology (see the
-  // pending-patch effect above).
-  const initialSector = props.initialSector?.trim() || undefined;
-  let initialSectorSeeded = false;
+  // pending-patch effect above). A URL change arriving before the pending
+  // take is consumed keeps that ordering: this gate also waits for
+  // `pendingSpotlightTaken()`, and neither latch marks until configReady()
+  // and a known sector list, so the replace still runs after the merge.
+  let lastSeededSector: string | undefined;
   createEffect(() => {
-    if (initialSectorSeeded || !initialSector || !configReady()) return;
+    const sectorParam = props.initialSector?.trim() || undefined;
+    if (
+      !sectorParam ||
+      sectorParam === lastSeededSector ||
+      !configReady() ||
+      !pendingSpotlightTaken()
+    )
+      return;
     const known = sectors();
     if (known.length === 0) return;
-    initialSectorSeeded = true;
+    lastSeededSector = sectorParam;
     const matched =
-      known.find((s) => s === initialSector) ??
-      known.find((s) => s.toLowerCase() === initialSector.toLowerCase());
+      known.find((s) => s === sectorParam) ??
+      known.find((s) => s.toLowerCase() === sectorParam.toLowerCase());
     if (matched) patchFilters({ sectors: [matched] });
   });
 
