@@ -1,5 +1,6 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Text } from "@/ui";
+import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { alpha, PRIMARY } from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -110,7 +111,9 @@ function DirectionGlyph(props: { direction: string | null | undefined }) {
   return (
     <Text
       fw={700}
-      c={directionTone(props.direction)}
+      // Badge ink, not the raw anchor: NEGATIVE on the PRIMARY@12% active-row
+      // tint is 4.48:1, badge text clears it (contrast.test.ts).
+      style={{ color: componentTokenVar(`ui-badge-${badgeTone(directionTone(props.direction))}-text`) }}
       title={raw()}
       aria-label={raw()}
       truncate
