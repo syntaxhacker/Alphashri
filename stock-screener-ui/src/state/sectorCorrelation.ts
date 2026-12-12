@@ -40,14 +40,27 @@ export function setCorrelationData(d: SectorCorrelationResponse) {
   notify();
 }
 
+/** A hung upstream must lose the race too, or this section stays loading. */
+export const CORRELATION_FETCH_TIMEOUT_MS = 15_000;
+
 export async function fetchCorrelationData() {
   setIsLoading(true);
   setError(null);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timeoutId = setTimeout(
+      () => reject(new Error("Sector correlation fetch timed out")),
+      CORRELATION_FETCH_TIMEOUT_MS,
+    );
+  });
   try {
-    const response = await fetchSectorCorrelation({
-      market,
-      lookback_days: lookbackDays,
-    });
+    const response = await Promise.race([
+      fetchSectorCorrelation({
+        market,
+        lookback_days: lookbackDays,
+      }),
+      timeout,
+    ]);
     setCorrelationData(response);
     setError(null);
   } catch (err) {
@@ -57,6 +70,7 @@ export async function fetchCorrelationData() {
       asApiError(err, "Failed to fetch correlation data"),
     );
   } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
     setIsLoading(false);
   }
 }

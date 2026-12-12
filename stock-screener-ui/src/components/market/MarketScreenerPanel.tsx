@@ -572,6 +572,8 @@ export function MarketGrid(props: {
   onSortedRowsChange?: (rows: MarketRow[]) => void;
   /** A preset owns the ordering; the grid must not re-sort the data it is given. */
   presetOwnsOrder?: boolean;
+  /** A header click took over the ordering, so a preset no longer owns it. */
+  onSortingChange?: () => void;
   /** Index/theme member-load failure copy; replaces the generic no-match message. */
   membersErrorMessage?: string | null;
   /** Re-invokes the failed member loader(s); shown as the empty state's action. */
@@ -588,7 +590,11 @@ export function MarketGrid(props: {
   // re-sorted those presets and three of them rendered identical rows.
   const sorting = (): SortEntry[] => {
     if (props.presetOwnsOrder) return [];
-    return prefs().sorting.length > 0 ? prefs().sorting : DEFAULT_TABLE_SORTING;
+    // Single-sort grid: a restored prefs payload may carry stale secondary
+    // entries from the table's multi-sort clicks — only the primary orders
+    // (and is announced in the header), the rest are dropped on read.
+    const primary = prefs().sorting[0];
+    return primary ? [primary] : DEFAULT_TABLE_SORTING;
   };
   return (
     <Box
@@ -642,7 +648,13 @@ export function MarketGrid(props: {
         // order, so hiding one would leave the first screen unreadable.
         lockVisible={props.narrow ? NARROW_LOCKED_COLUMNS : ["symbol"]}
         sorting={sorting()}
-        onSortingChange={setSorting}
+        onSortingChange={(next) => {
+          // Persist the single primary only: the table emits [clicked, ...previous]
+          // (previous may be the synthesized default), which must not become
+          // stale marked secondaries in the saved grid config.
+          setSorting(next.slice(0, 1));
+          props.onSortingChange?.();
+        }}
         onRowClick={props.onRowClick}
         getRowStyle={props.getRowStyle}
         getRowTestId={props.getRowTestId}
@@ -1598,9 +1610,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       : `${label} · ${formatNumberIN(rows().length)} rows${time}`;
   };
   const sortSummaryText = (): string => {
-    const label =
-      MARKET_SORT_OPTIONS.find((option) => option.value === filters().sort)?.label ??
-      filters().sort;
+    // Derived from the state that actually orders the grid — the table
+    // prefs primary (or the synthesized default when prefs are empty) —
+    // not `filters().sort`, a second enum the latched mirror can leave
+    // stale (after Reset, on restore, for unmappable directions). Only a
+    // preset that owns the order ([] grid sort) is described by it.
+    let label: string;
+    if (presetOwnsOrder()) {
+      label =
+        MARKET_SORT_OPTIONS.find((option) => option.value === filters().sort)?.label ??
+        filters().sort;
+    } else {
+      const primary = tablePrefs().sorting[0] ?? DEFAULT_TABLE_SORTING[0];
+      const mapped = sortEntryToMarketSort([primary]);
+      if (mapped) {
+        label = MARKET_SORT_OPTIONS.find((option) => option.value === mapped)?.label ?? mapped;
+      } else {
+        const column = columns().find((c) => c.id === primary.id);
+        const name = typeof column?.header === "string" ? column.header : primary.id;
+        label = `${name} ${primary.desc ? "↓" : "↑"}`;
+      }
+    }
     const n = activeCount();
     return `Sorted by ${label}${n > 0 ? ` · ${n} filter${n === 1 ? "" : "s"}` : ""}`;
   };
@@ -1981,9 +2011,13 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     const signature = tableSortForMap();
     if (!configReady() || signature === appliedTableSort) return;
     const sorting = untrack(() => tablePrefs().sorting);
-    if (sorting.length === 0) return;
+    // Empty prefs still order the grid (the synthesized default), so a
+    // signature change *to* empty — the user cleared their sort — mirrors
+    // the default, not nothing. The seeded default signature above still
+    // stops a never-sorted empty prefs from clobbering a restored sort.
+    const effective = sorting.length > 0 ? sorting : DEFAULT_TABLE_SORTING;
     appliedTableSort = signature;
-    const mapped = sortEntryToMarketSort(sorting);
+    const mapped = sortEntryToMarketSort(effective);
     // Ascending RSI (and any other direction without an enum) maps to null.
     // Skip it: the map keeps its last defined sort instead of becoming null.
     if (mapped) patchFilters({ sort: mapped });
@@ -1992,6 +2026,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const resetFilters = () => {
     invalidateSpotlightIndexLoad();
     setFilters(defaultMarketFilters());
+    // `defaultMarketFilters().sort` is mcap desc, and Reset has always
+    // meant "back to defaults" for the sort too — but the grid orders from
+    // the table prefs, which Reset never wrote, so the rows and headers
+    // kept the user's sort while the footer (filters) claimed the default.
+    // Write the same default to the prefs that own the grid, and drop any
+    // preset's claim on the order.
+    setPresetOwnsOrder(false);
+    setTableSorting(DEFAULT_TABLE_SORTING);
     // The session-local breadth touch is a filter too — Reset clears it.
     setBreadthTouch(null);
     setSearch("");
@@ -2981,6 +3023,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       onVisibleRowsChange={setVisibleRows}
                       onSortedRowsChange={setSortedRows}
                       presetOwnsOrder={presetOwnsOrder()}
+                      onSortingChange={() => setPresetOwnsOrder(false)}
                       membersErrorMessage={membersLoadFailureText()}
                       onRetryMembers={retrySpotlightMembersLoad}
                       membersLoading={membersLoadPending()}

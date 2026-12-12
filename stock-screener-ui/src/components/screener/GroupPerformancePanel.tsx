@@ -6,6 +6,8 @@ import { fetchSectorGroups } from "../../api/sector";
 import type { SectorClassify, SectorGroup, SectorPeriod } from "../../types/sector";
 import { formatPercentage, getPnLTextColor } from "../../utils/ui-helpers";
 
+export const GROUP_PERFORMANCE_FETCH_TIMEOUT_MS = 15_000;
+
 export const GROUP_PERFORMANCE_PERIODS: SectorPeriod[] = [
   "1D",
   "1W",
@@ -44,12 +46,29 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
     const currentClassify = classify();
     const currentPeriod = period();
     let cancelled = false;
+    const controller = new AbortController();
+    let timedOut = false;
+    // A hung upstream must lose the race too: aborting alone never settles
+    // a fetch that ignores the signal, leaving the rail on skeleton forever.
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("Sector groups fetch timed out"));
+      }, GROUP_PERFORMANCE_FETCH_TIMEOUT_MS);
+    });
     onCleanup(() => {
       cancelled = true;
+      controller.abort();
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
     });
     setLoading(true);
     setError(null);
-    fetchSectorGroups({ classify: currentClassify, period: currentPeriod })
+    Promise.race([
+      fetchSectorGroups({ classify: currentClassify, period: currentPeriod, signal: controller.signal }),
+      timeout,
+    ])
       .then((payload) => {
         if (cancelled) return;
         setGroups(Array.isArray(payload.groups) ? payload.groups : []);
@@ -57,9 +76,18 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Failed to load groups");
+        setError(
+          timedOut
+            ? "Sector groups fetch timed out"
+            : err instanceof Error
+              ? err.message
+              : "Failed to load groups",
+        );
         setGroups([]);
         setLoading(false);
+      })
+      .finally(() => {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
       });
   });
 
