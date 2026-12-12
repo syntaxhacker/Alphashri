@@ -1,0 +1,38 @@
+{
+  "feature": "breadth-clickable",
+  "route": "/screener/market?view=vis",
+  "head": "7a75a89b62c040921cc60a635097e808d0f8151c",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "breadth-default-1600.png": "13ecc8bb88d593d5ef9729e90efab61edd0e3f32cfe96a93f485c18ed2cc2dae",
+    "breadth-advancers-1600.png": "e8eb3adf98474554108d4fed021a2c9663e07df3767f95a4fccf4d9e8c20f935",
+    "breadth-newhighs-1600.png": "2187717f4a906c1a10a755dc4a8acbe315b3a13b6e9ab685b21d21fdf3fc03ff"
+  },
+  "states": [
+    {
+      "id": "default",
+      "files": {
+        "1600": "breadth-default-1600.png"
+      },
+      "covers": "Market -> Vis > Heatmap, India all_equity default at 1600px: compact breadth cluster in the command bar (market-breadth / market-breadth-cluster-text \"1,266▲ 1,887▼ · NH 14 · NL 16 · 09:50\", title carries the full sentence; strip stat testids market-breadth-advances/-new-highs/-median etc. absent at >=1024px where the cluster replaces the strip). Adv/Dec render as ▲/▼ counts, NewH as NH, NewL as NL; the Med segment is absent at 1600px (full cluster form needs >=1700px — probed at 1750px with no PNG). Segment buttons market-breadth-filter-advancers / -decliners / -newHighs / -newLows present with aria-pressed=false, cursor=pointer, hover decoration=underline; 3607 stocks on the heatmap, result count \"3,614 / 3,614\"."
+    },
+    {
+      "id": "advancers",
+      "files": {
+        "1600": "breadth-advancers-1600.png"
+      },
+      "covers": "Same Vis heatmap after clicking the advancers cluster segment (market-breadth-filter-advancers), ROUND-2 recapture after the active-segment styling fix: aria-pressed=true with font-semibold + underline decoration-2 offset-2 + primary colour (computed color=rgb(217, 144, 42) fontWeight=600 decoration=underline thickness=2px offset=2px; classes \"cursor-pointer rounded-sm hover:underline hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary underline text-fin-primary font-semibold decoration-2 underline-offset-2\") vs the inactive decliners segment (color=rgb(232, 232, 232) fontWeight=400 decoration=none thickness=auto offset=auto). The persisted Day chip appears (market-filter-chip-day \"Day ≥ 0.01%\"), the heatmap narrows 3607 -> 1469 stocks (result count \"1,469 / 3,614\"), and a \"Whole market\" suffix (Whole market) marks the breadth as pre-filter while the cluster counts stay unchanged (\"1,266▲ 1,887▼ · NH 14 · NL 16 · 09:55\"; its as-of time can advance on the refetch). The filtered stock count need not equal the ▲ count: breadth excludes ETFs (its title counts Rows with ETFs excluded) while the server Day bound includes them. Clicking the segment again cleared the bound: chip gone, aria-pressed=false, count restored to 3607 (probed, no PNG). Round-2 frame only; default/newhighs frames are byte-identical round-1 captures (sha-verified, not recaptured)."
+    },
+    {
+      "id": "newhighs",
+      "files": {
+        "1600": "breadth-newhighs-1600.png"
+      },
+      "covers": "Same Vis heatmap after clicking the NewH cluster segment (market-breadth-filter-newHighs, \"NH\"): aria-pressed=true (underline + primary, computed color=rgb(217, 144, 42) decoration=underline), the removable session chip market-breadth-chip shows \"At 52W high\" (aria-label \"Remove filter At 52W high\"), and rows narrow 3607 -> 14 stocks (close-at-52W-high predicate, client-side; result count \"14 / 3,614\"). Cluster text unchanged (\"1,266▲ 1,887▼ · NH 14 · NL 16 · 09:50\"). Clicking the chip removed it: chip gone, aria-pressed=false, count restored to 3607 (probed, no PNG)."
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no mocks for market data — live India snapshot from the running API; market.filters config isolated in-page to the backend unsaved-defaults envelope with autosave PUTs acknowledged locally and no DB write, table.market.grid writes likewise acknowledged locally, GETs live; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshots, servers untouched). Provenance: pixels captured from the main tree served by :5173 (HEAD 7a75a89b62c040921cc60a635097e808d0f8151c, dirty working tree carrying the breadth hunks); the feat/breadth-clickable worktree (.artifacts-pr658/wt-breadth, HEAD c8082f9b5441a41c6421b9010d4f5a6c902a17a2) is NOT the served tree — its hunks match the main-tree panel/strip landed first, so this evidences that equivalent code as served. Capture route after the Vis click is /screener/market?view=vis (heatmapClicked=false). Median-sort probe (no PNG): at 1600px no Med segment (compact cluster \"1,266▲ 1,887▼ · NH 14 · NL 16 · 09:50\"); at 1750px Table view the full cluster shows \"Adv 1,266 · Dec 1,887 · NewH 14 · NewL 16 · Med -0.35% · 09:51\" (medPageKind=fresh-1750-context; live-resize diagnostic innerWidth=1750 matchesMin1700=true cluster=\"1,266▲ 1,887▼ · NH 14 · NL 16 · 09:51\"), baseline first row market-row-PATANJALI at -15.47% (direction=asc, header aria-sort=ascending); click1 -> first row market-row-RELIANCE at 0.46% (direction=none, aria-sort=none, Med aria-pressed=false, firstRowMoved=true); click2 -> first row market-row-TECILCHEM at 19.89% (direction=desc, aria-sort=descending, Med aria-pressed=true, firstRowMoved=true); click3 -> first row market-row-PATANJALI at -15.47% (direction=asc, aria-sort=ascending, Med aria-pressed=false). Round-2 recapture (--only-advancers): only the advancers frame was recaptured, after the active-segment styling fix (font-semibold + decoration-2 + underline-offset-2 in both strip buttons and cluster segments) landed in wt-breadth (HEAD c8082f9b5441a41c6421b9010d4f5a6c902a17a2) and was synced to the main tree served by :5173 (HEAD 7a75a89b62c040921cc60a635097e808d0f8151c); default/newhighs shas verified unchanged at recapture time; the Med probe was not rerun.",
+  "withheld_states": []
+}

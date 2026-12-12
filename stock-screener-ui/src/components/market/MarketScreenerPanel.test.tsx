@@ -251,6 +251,7 @@ vi.mock("@/components/market/surfacedRows", () => ({
       themes?: string[];
       indexId?: string | null;
       symbolQuery?: string;
+      breadthKind?: "newHighs" | "newLows" | "upVolume" | "downVolume" | null;
     },
     themeMembers?: ReadonlyMap<string, ReadonlySet<string>> | null,
     indexMembers?: ReadonlySet<string> | null,
@@ -276,6 +277,37 @@ vi.mock("@/components/market/surfacedRows", () => ({
     if (filters.indexId) {
       if (!indexMembers) return [];
       out = out.filter((r) => indexMembers.has(r.symbol));
+    }
+    // Breadth-kind stand-in mirroring the real predicate (backend `_breadth`
+    // semantics: close vs the 52W level, signed change + volume >= average).
+    if (filters.breadthKind) {
+      const kind = filters.breadthKind;
+      out = out.filter((r) => {
+        const inverted =
+          r.high52w != null && r.low52w != null && r.high52w <= r.low52w;
+        switch (kind) {
+          case "newHighs":
+            return (
+              (!inverted && r.close != null && r.high52w != null && r.high52w > 0 && r.close >= r.high52w) ||
+              (r.to52wHighPct != null && r.to52wHighPct >= 0)
+            );
+          case "newLows":
+            return (
+              (!inverted && r.close != null && r.low52w != null && r.low52w > 0 && r.close <= r.low52w) ||
+              (r.from52wLowPct != null && r.from52wLowPct <= 0)
+            );
+          case "upVolume":
+            return (
+              r.change != null && r.change > 0 &&
+              r.volume != null && r.avgVolume != null && r.volume >= r.avgVolume
+            );
+          case "downVolume":
+            return (
+              r.change != null && r.change < 0 &&
+              r.volume != null && r.avgVolume != null && r.volume >= r.avgVolume
+            );
+        }
+      });
     }
     return out;
   },
@@ -3540,6 +3572,101 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     await waitFor(() =>
       expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent("Breadth —"),
     );
+  });
+
+  test("clicking Adv sets the advancer day bound (change_min=0.01); clicking again clears it", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    // Backend bounds are inclusive, so advancers (change > 0) ride the
+    // smallest positive tick instead of change_min=0 (which admits flats).
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.queryByTestId("market-filter-chip-day")).toBeNull();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("clicking NewH narrows to close-at-52W-high rows behind a removable session chip", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-newHighs")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    // Session-local: nothing goes to the snapshot endpoint for this kind.
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    const chip = screen.getByTestId("market-breadth-chip");
+    expect(chip).toHaveTextContent("At 52W high");
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // UP closes at 130 >= its 120 high52w; DOWN (75/60) and FLAT (100/120) do not.
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-DOWN")).toBeNull();
+    expect(screen.queryByTestId("market-row-FLAT")).toBeNull();
+
+    fireEvent.click(chip);
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("clicking Med cycles the sort day-desc -> day-asc -> default", async () => {
+    // Full cluster form (the only one carrying the Med segment) at >=1700px.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width: 1700px") || query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    const rowOrder = () =>
+      Array.from(document.querySelectorAll('[data-testid^="market-row-"]')).map((el) =>
+        el.getAttribute("data-testid"),
+      );
+    const dayHeader = () => document.getElementById("paper-tanstack-header-day_change");
+    const medButton = () => screen.getByTestId("market-breadth-filter-medianSort");
+
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(medButton()).toBeInTheDocument());
+
+    fireEvent.click(medButton());
+    expect(medButton()).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(rowOrder()[0]).toBe("market-row-ETF1"));
+    expect(dayHeader()).toHaveAttribute("aria-sort", "descending");
+
+    fireEvent.click(medButton());
+    expect(medButton()).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(rowOrder()[0]).toBe("market-row-DOWN"));
+    expect(dayHeader()).toHaveAttribute("aria-sort", "ascending");
+
+    fireEvent.click(medButton());
+    expect(medButton()).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(dayHeader()?.getAttribute("aria-sort")).not.toBe("descending"));
+    await waitFor(() => expect(dayHeader()?.getAttribute("aria-sort")).not.toBe("ascending"));
   });
 });
 
