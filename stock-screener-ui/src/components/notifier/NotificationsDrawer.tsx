@@ -1035,16 +1035,28 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
         if (!opened || wasOpened === true) return;
         seedDraft();
         setShowPrefs(false);
-        if (storeMode()) void notifier.pollOnce();
         const unreadIds = allEvents().filter((event) => !event.read).map((event) => event.id);
-        if (unreadIds.length === 0) return;
-        if (props.onAcknowledgeVisible) {
-          props.onAcknowledgeVisible(unreadIds);
-        } else if (storeMode()) {
-          const numeric = unreadIds.filter(
-            (id): id is number => typeof id === "number" && Number.isFinite(id),
-          );
-          if (numeric.length > 0) void notifier.ackAll(Math.max(...numeric));
+        const acknowledge = (): Promise<unknown> => {
+          if (unreadIds.length === 0) return Promise.resolve();
+          if (props.onAcknowledgeVisible) {
+            props.onAcknowledgeVisible(unreadIds);
+            return Promise.resolve();
+          }
+          if (storeMode()) {
+            const numeric = unreadIds.filter(
+              (id): id is number => typeof id === "number" && Number.isFinite(id),
+            );
+            if (numeric.length > 0) return notifier.ackAll(Math.max(...numeric));
+          }
+          return Promise.resolve();
+        };
+        // Ack first, refresh second: a refresh issued before the ack commits
+        // can resolve afterwards and re-publish the pre-ack rows and count,
+        // resurrecting the badge until the next 15 s poll.
+        if (storeMode()) {
+          void acknowledge().finally(() => void notifier.pollOnce());
+        } else {
+          void acknowledge();
         }
       },
     ),
