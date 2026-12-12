@@ -70,19 +70,59 @@ describe("spotlightItemsFromServerResults", () => {
   it("maps the observed server shape {symbol, name, isin} to stock items", () => {
     expect(spotlightItemsFromServerResults(SEARCH_PAYLOAD.results)).toEqual([
       {
-        id: "stock::RELIANCE",
+        id: "stock:NSE:RELIANCE",
         kind: "stock",
         title: "Reliance Industries Ltd",
+        subtitle: "NSE",
         symbol: "RELIANCE",
-        keywords: "reliance reliance industries ltd",
+        exchange: "NSE",
+        keywords: "reliance reliance industries ltd nse",
       },
       {
-        id: "stock::TATASTEEL",
+        id: "stock:NSE:TATASTEEL",
         kind: "stock",
         title: "Tata Steel Limited",
+        subtitle: "NSE",
         symbol: "TATASTEEL",
-        keywords: "tatasteel tata steel limited",
+        exchange: "NSE",
+        keywords: "tatasteel tata steel limited nse",
       },
+    ]);
+  });
+
+  it("defaults a missing exchange to NSE for the india universe (endpoint rows are India-only)", () => {
+    expect(
+      spotlightItemsFromServerResults(
+        [{ symbol: "BAJFINANCE", name: "Bajaj Finance Ltd", isin: "INE296A01024" }],
+        { universe: "india" },
+      ),
+    ).toEqual([
+      {
+        id: "stock:NSE:BAJFINANCE",
+        kind: "stock",
+        title: "Bajaj Finance Ltd",
+        subtitle: "NSE",
+        symbol: "BAJFINANCE",
+        exchange: "NSE",
+        keywords: "bajfinance bajaj finance ltd nse",
+      },
+    ]);
+  });
+
+  it("does not invent an exchange for a usa universe, and never overwrites an explicit exchange", () => {
+    expect(
+      spotlightItemsFromServerResults([{ symbol: "AAPL", name: "Apple Inc" }], { universe: "usa" }),
+    ).toEqual([
+      { id: "stock::AAPL", kind: "stock", title: "Apple Inc", symbol: "AAPL", keywords: "aapl apple inc" },
+    ]);
+    expect(
+      spotlightItemsFromServerResults([{ symbol: "RELIANCE", exchange: "BSE" }], { universe: "india" }),
+    ).toMatchObject([{ id: "stock:BSE:RELIANCE", exchange: "BSE" }]);
+  });
+
+  it("defaults a missing exchange to NSE when no universe is given (the endpoint is India-only)", () => {
+    expect(spotlightItemsFromServerResults([{ symbol: "BAJFINANCE", name: "Bajaj Finance Ltd" }])).toMatchObject([
+      { id: "stock:NSE:BAJFINANCE", exchange: "NSE" },
     ]);
   });
 
@@ -144,9 +184,17 @@ describe("spotlightItemsFromServerResults", () => {
         { symbol: "HAL", name: "   " },
       ]),
     ).toEqual([
-      { id: "stock::IDEA", kind: "stock", title: "Vodafone Idea Ltd", symbol: "IDEA", keywords: "idea vodafone idea ltd" },
-      { id: "stock::BEL", kind: "stock", title: "BEL", symbol: "BEL", keywords: "bel" },
-      { id: "stock::HAL", kind: "stock", title: "HAL", symbol: "HAL", keywords: "hal" },
+      {
+        id: "stock:NSE:IDEA",
+        kind: "stock",
+        title: "Vodafone Idea Ltd",
+        subtitle: "NSE",
+        symbol: "IDEA",
+        exchange: "NSE",
+        keywords: "idea vodafone idea ltd nse",
+      },
+      { id: "stock:NSE:BEL", kind: "stock", title: "BEL", subtitle: "NSE", symbol: "BEL", exchange: "NSE", keywords: "bel nse" },
+      { id: "stock:NSE:HAL", kind: "stock", title: "HAL", subtitle: "NSE", symbol: "HAL", exchange: "NSE", keywords: "hal nse" },
     ]);
   });
 
@@ -262,6 +310,16 @@ describe("fetchSpotlightServerSearch", () => {
     await expect(fetchSpotlightServerSearch("TATA", { fetcher, universe: "india" })).resolves.toHaveLength(2);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0]?.[0]).toContain("/api/symbols/search?q=TATA&limit=10&source=auto");
+  });
+
+  it("threads universe india into the mapper: exchange-less rows get stock:NSE: ids", async () => {
+    const fetcher = vi.fn(async () =>
+      okResponse({ results: [{ symbol: "BAJFINANCE", name: "Bajaj Finance Ltd", isin: "INE296A01024" }] }),
+    );
+
+    const result = await fetchSpotlightServerSearch("BAJFINANCE", { fetcher, universe: "india" });
+
+    expect(result).toMatchObject([{ id: "stock:NSE:BAJFINANCE", symbol: "BAJFINANCE", exchange: "NSE" }]);
   });
 
   it("returns [] and warns instead of throwing when the fetcher rejects", async () => {
@@ -476,6 +534,60 @@ describe("mergeSpotlightItems", () => {
     ]);
     expect(mergedFill[0]).toEqual({ ...subtitleOnly, logoid: "tcs-logo" });
     expect(subtitleOnly.logoid).toBeUndefined();
+  });
+
+  it("dedupes an exchange-less remote row against a local NSE row by symbol (empty exchange is a wildcard)", () => {
+    const local = item({
+      id: "stock:NSE:BAJFINANCE",
+      symbol: "BAJFINANCE",
+      exchange: "NSE",
+      title: "Local Bajaj Finance",
+    });
+    const remote = item({
+      id: "stock::BAJFINANCE",
+      symbol: "BAJFINANCE",
+      title: "Server Bajaj Finance",
+      logoid: "bajaj-logo",
+    });
+
+    const merged = mergeSpotlightItems([local], [remote]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toEqual({ ...local, logoid: "bajaj-logo" });
+    expect(merged[0]?.id).toBe("stock:NSE:BAJFINANCE");
+    expect(merged[0]).not.toBe(local);
+    expect(local.logoid).toBeUndefined();
+  });
+
+  it("dedupes an NSE remote row against an exchange-less local row by symbol (wildcard either side)", () => {
+    const local = item({ id: "stock::BAJFINANCE", symbol: "BAJFINANCE", title: "Local Bajaj Finance" });
+    const remote = item({
+      id: "stock:NSE:BAJFINANCE",
+      symbol: "BAJFINANCE",
+      exchange: "NSE",
+      subtitle: "NSE",
+      logoid: "bajaj-logo",
+    });
+
+    const merged = mergeSpotlightItems([local], [remote]);
+
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toEqual({ ...local, subtitle: "NSE", logoid: "bajaj-logo" });
+    expect(local.logoid).toBeUndefined();
+    expect(local.subtitle).toBeUndefined();
+  });
+
+  it("keeps both local NSE and BSE rows for one symbol; an exchange-less remote row adds no third row", () => {
+    const localNse = item({ id: "stock:NSE:RELIANCE", symbol: "RELIANCE", exchange: "NSE" });
+    const localBse = item({ id: "stock:BSE:RELIANCE", symbol: "RELIANCE", exchange: "BSE" });
+    const remote = item({ id: "stock::RELIANCE", symbol: "RELIANCE", logoid: "reliance-logo" });
+
+    const merged = mergeSpotlightItems([localNse, localBse], [remote]);
+
+    expect(merged.map((entry) => entry.id)).toEqual(["stock:NSE:RELIANCE", "stock:BSE:RELIANCE"]);
+    // The ambiguous exchange-less row fills the first wildcard match (NSE).
+    expect(merged[0]).toEqual({ ...localNse, logoid: "reliance-logo" });
+    expect(merged[1]).toBe(localBse);
   });
 
   it("keeps same-symbol listings on different exchanges, and symbol-less items distinct", () => {
