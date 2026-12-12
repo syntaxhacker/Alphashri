@@ -6,6 +6,7 @@ import { UIProvider, typeSize } from "@/ui";
 import { VIZ_BG, VIZ_DOWN, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { contrastRatio, pickTextColor } from "@/utils/contrast";
 import type { MarketRow } from "@/types/marketScreener";
+import { logoUrl } from "@/config/logos";
 import {
   buildSwingOption,
   buildSwingPoints,
@@ -20,6 +21,8 @@ import {
   swingTextOnFill,
   SWING_CAPTION_COLOR,
   SWING_EXTENSION_LIMIT,
+  SWING_FIXED_SIZE,
+  SWING_LOGO_SIZE,
   SWING_JITTER_PCT_WINDOW,
   SWING_JITTER_X_MAX,
   SWING_JITTER_Y_MAX,
@@ -569,6 +572,94 @@ describe("SwingScatterView — corner cap, jitter and label spread (round-3 veri
     expect(SWING_JITTER_PCT_WINDOW).toBe(2);
     expect(SWING_JITTER_X_MAX).toBeLessThanOrEqual(0.8);
     expect(SWING_JITTER_Y_MAX).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("SwingScatterView — company logos on labelled extremes", () => {
+  // AAA labelled+logo, BBB labelled+invalid slug, CCC unlabelled+logo, DDD labelled+no logoid.
+  const logoFixture = () => [
+    row("AAA", { close: 110, sma20: 100, sma50: 100, perf1m: 20, logoid: "aaa-logo" }),
+    row("BBB", { close: 90, sma20: 100, sma50: 100, perf1m: -10, logoid: "bad slug!" }),
+    row("CCC", {
+      close: 100,
+      sma20: 100,
+      sma50: null,
+      aboveSma50: null,
+      perf1m: 0,
+      logoid: "ccc-logo",
+    }),
+    row("DDD", { close: 115, sma20: 100, perf1m: 15, logoid: null }),
+  ];
+
+  test("labelled point with a logoid draws the logo image at logo size, label and true values retained", () => {
+    const { points } = buildSwingPoints(logoFixture());
+    const bySym = Object.fromEntries(points.map((p) => [p.sym, p]));
+    const aaa = bySym.AAA!;
+    expect(aaa.labelled).toBe(true);
+    expect(aaa.symbol.startsWith("image://")).toBe(true);
+    expect(aaa.symbol).toBe(`image://${logoUrl("aaa-logo")}`);
+    expect(aaa.symbol).toContain("/api/logos/aaa-logo.svg");
+    expect(aaa.symbolSize).toBe(SWING_LOGO_SIZE);
+    expect(SWING_LOGO_SIZE).toBe(18);
+    expect(aaa.logoid).toBe("aaa-logo");
+    // Round-3 label chip rides beside the logo; colour split and coords unchanged.
+    expect(aaa.label).toMatchObject({ show: true, formatter: "AAA", position: "bottom" });
+    expect(aaa.itemStyle.color).toBe(VIZ_UP);
+    expect(aaa.value).toEqual([10, 100]);
+    expect(aaa.extension).toBeCloseTo(10);
+    expect(aaa.percentile).toBe(100);
+  });
+
+  test("labelled without a usable logoid (null or invalid slug) keeps the circle — no broken image", () => {
+    const { points } = buildSwingPoints(logoFixture());
+    const bySym = Object.fromEntries(points.map((p) => [p.sym, p]));
+    expect(bySym.BBB!.labelled).toBe(true);
+    expect(bySym.BBB!.symbol).toBe("circle");
+    expect(bySym.BBB!.symbolSize).toBeUndefined();
+    expect(bySym.BBB!.logoid).toBeNull();
+    expect(bySym.BBB!.label?.formatter).toBe("BBB");
+    expect(bySym.DDD!.labelled).toBe(true);
+    expect(bySym.DDD!.symbol).toBe("circle");
+    expect(bySym.DDD!.symbolSize).toBeUndefined();
+    expect(bySym.DDD!.logoid).toBeNull();
+  });
+
+  test("unlabelled point with a logoid stays a plain circle at series size", () => {
+    const { points } = buildSwingPoints(logoFixture());
+    const ccc = points.find((p) => p.sym === "CCC")!;
+    expect(ccc.labelled).toBe(false);
+    expect(ccc.symbol).toBe("circle");
+    expect(ccc.symbolSize).toBeUndefined();
+    expect(ccc.label).toBeUndefined();
+    // The slug is carried on the datum but only labelled points render it.
+    expect(ccc.logoid).toBe("ccc-logo");
+  });
+
+  test("option dump: series circle size untouched, logo datum overrides, tooltip unchanged", () => {
+    const option = buildSwingOption(logoFixture()) as any;
+    expect(option.series[0].symbolSize).toBe(SWING_FIXED_SIZE);
+    const datumA = option.series[0].data.find((p: any) => p.sym === "AAA");
+    expect(datumA.symbol).toBe(`image://${logoUrl("aaa-logo")}`);
+    expect(datumA.symbolSize).toBe(SWING_LOGO_SIZE);
+    const html = option.tooltip.formatter({ data: datumA });
+    expect(html).toContain("Ext +10.00%");
+    expect(html).toContain("1M +20.00%");
+    expect(html).toContain("(pct 100.0)");
+    expect(html).not.toContain("<img");
+    // Circle datums in the same dump keep the fallback symbol.
+    for (const sym of ["BBB", "CCC", "DDD"]) {
+      const datum = option.series[0].data.find((p: any) => p.sym === sym);
+      expect(datum.symbol).toBe("circle");
+    }
+  });
+
+  test("clicking a logo datum still forwards the raw symbol", async () => {
+    const onSymbolClick = await renderSwing(logoFixture());
+    const logoDatum = data().find((p) => p.sym === "AAA");
+    expect(logoDatum.symbol.startsWith("image://")).toBe(true);
+    captured.clickHandler?.({ data: logoDatum });
+    expect(onSymbolClick).toHaveBeenCalledTimes(1);
+    expect(onSymbolClick).toHaveBeenCalledWith("AAA");
   });
 });
 
