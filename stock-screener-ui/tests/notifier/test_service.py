@@ -1074,6 +1074,109 @@ def test_notifier_loop_threads_snapshot_close_into_pattern_tick(monkeypatch):
     assert captured["last_close_by_symbol"] == {"INFY": 1020.0}
 
 
+def _run_loop_once_with_pattern_summary(monkeypatch, pattern_summary):
+    """Run one loop iteration (raises _LoopDone at the first sleep)."""
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(
+        notifier_service,
+        "tick_snapshot_detectors",
+        lambda _db, **_k: {"skipped": False, "last_close_by_symbol": {}},
+    )
+    monkeypatch.setattr(
+        notifier_service,
+        "tick_pattern_detectors",
+        lambda _db, **_k: pattern_summary,
+    )
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr(
+        notifier_service, "tick_watch_sma_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+    monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", "0")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=_FakeDb,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+
+
+def _pattern_skip_lines(caplog):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if "notifier pattern tick skipped" in record.getMessage()
+    ]
+
+
+def test_notifier_loop_logs_market_closed_pattern_skip_once(monkeypatch, caplog):
+    summary = {
+        "skipped": True,
+        "reason": "market_closed",
+        "skipped_closed": 1,
+        "skipped_reused": 0,
+        "combos": 0,
+    }
+    with caplog.at_level(logging.INFO, logger="api.notifier.service"):
+        _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    lines = _pattern_skip_lines(caplog)
+    assert len(lines) == 1
+    assert "reason=market_closed" in lines[0]
+    assert "skipped_closed=1" in lines[0]
+
+
+def test_notifier_loop_logs_skipped_reused_pattern_skip_once(monkeypatch, caplog):
+    summary = {
+        "skipped": False,
+        "reason": None,
+        "skipped_closed": 0,
+        "skipped_reused": 1,
+        "combos": 0,
+    }
+    with caplog.at_level(logging.INFO, logger="api.notifier.service"):
+        _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    lines = _pattern_skip_lines(caplog)
+    assert len(lines) == 1
+    assert "reason=skipped_reused" in lines[0]
+    assert "skipped_reused=1" in lines[0]
+
+
+def test_notifier_loop_open_pattern_tick_logs_no_skip_line(monkeypatch, caplog):
+    summary = {
+        "skipped": False,
+        "reason": None,
+        "skipped_closed": 0,
+        "skipped_reused": 0,
+        "combos": 1,
+    }
+    with caplog.at_level(logging.INFO, logger="api.notifier.service"):
+        _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    assert _pattern_skip_lines(caplog) == []
+
+
 # --------------------------------------------------------------------------- #
 # V539 service-wiring: retention prune + post-commit Telegram fan-out
 # --------------------------------------------------------------------------- #
