@@ -355,10 +355,51 @@ describe("screener.intradayboard — partial failure (one TF down)", () => {
     const lead = await screen.findByTestId("intraday-setup-row-LEAD");
     expect(within(lead).getByTestId("intraday-setup-passed-LEAD")).toHaveTextContent("5/6");
     expect(screen.getByTestId("intraday-setup-section-error-5m")).toHaveTextContent(
-      "5m unavailable — 5m down",
+      "5m unavailable — showing 15m only · 5m down",
     );
-    expect(screen.getByTestId("intraday-setup-subtitle")).toHaveTextContent(
-      "5m unavailable — showing 15m",
+    const subtitle = screen.getByTestId("intraday-setup-subtitle");
+    expect(subtitle).toHaveTextContent("showing 15m");
+    // Truncation-safe: no truncate class on the subtitle or anything inside it.
+    expect(subtitle).not.toHaveClass("truncate");
+    expect(subtitle.querySelectorAll(".truncate")).toHaveLength(0);
+    expect(screen.queryAllByTestId("intraday-setup-section-error-5m")).toHaveLength(1);
+    expect(screen.queryByTestId("intraday-setup-error")).not.toBeInTheDocument();
+  });
+
+  it("15m down shows the full 'showing 5m' note once, with data-through as its own span", async () => {
+    mockPerTf({
+      "5m": () =>
+        Promise.resolve(
+          payloadFor("5m", [
+            matrixRow("LEAD", "5m", { volume_confirmed: true, bars_ago: 1, confidence: 80 }),
+          ]),
+        ),
+      "15m": () => Promise.reject(new Error("15m matrix down")),
+    });
+    ctl.setRows([]);
+    renderPanel();
+    const lead = await screen.findByTestId("intraday-setup-row-LEAD");
+    expect(within(lead).getByTestId("intraday-setup-passed-LEAD")).toHaveTextContent("5/6");
+
+    const subtitle = screen.getByTestId("intraday-setup-subtitle");
+    expect(subtitle).toHaveTextContent("showing 5m");
+    expect(subtitle).not.toHaveClass("truncate");
+    expect(subtitle.querySelectorAll(".truncate")).toHaveLength(0);
+    expect(screen.getByTestId("intraday-setup-section-error-15m")).toHaveTextContent(
+      "15m unavailable — showing 5m only · 15m matrix down",
+    );
+    // The partial note appears exactly once in the panel (no duplicate line).
+    expect(screen.queryAllByTestId("intraday-setup-section-error-15m")).toHaveLength(1);
+    const noteLeaves = screen.queryAllByText(
+      (_content, el) =>
+        !!el &&
+        el.childElementCount === 0 &&
+        (el.textContent ?? "").includes("15m unavailable"),
+    );
+    expect(noteLeaves).toHaveLength(1);
+    // dataThrough is a separate muted span, not buried in the truncated line.
+    expect(screen.getByTestId("intraday-setup-data-through")).toHaveTextContent(
+      "data through 2026-12-12T10:00:00+05:30",
     );
     expect(screen.queryByTestId("intraday-setup-error")).not.toBeInTheDocument();
   });

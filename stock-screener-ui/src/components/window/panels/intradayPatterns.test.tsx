@@ -259,8 +259,12 @@ describe("patterns.intraday — ready state", () => {
     expect(screen.getByTestId("intraday-patterns-filter-15m")).toHaveTextContent("15m (2)");
     expect(screen.getByTestId("intraday-patterns-count")).toHaveTextContent("4 hits");
     expect(screen.getByTestId("intraday-patterns-subtitle")).toHaveTextContent(
-      "NIFTY 500 · latest hit per symbol per TF · data through 2026-12-12T10:00:00+05:30",
+      "NIFTY 500 · latest hit per symbol per TF",
     );
+    expect(screen.getByTestId("intraday-patterns-data-through")).toHaveTextContent(
+      "data through 2026-12-12T10:00:00+05:30",
+    );
+    expect(screen.getByTestId("intraday-patterns-subtitle")).not.toHaveClass("truncate");
   });
 
   it("TF chips re-slice the loaded hits with no refetch and persist the choice", async () => {
@@ -335,11 +339,13 @@ describe("patterns.intraday — per-TF independence", () => {
     const row = await screen.findByTestId("intraday-patterns-row-ONLY15-15m");
     expect(within(row).getByTestId("intraday-patterns-score-ONLY15-15m")).toHaveTextContent("Score 77.0");
     expect(screen.getByTestId("intraday-patterns-section-error-5m")).toHaveTextContent(
-      "5m unavailable — 5m down",
+      "5m unavailable — showing 15m only · 5m down",
     );
-    expect(screen.getByTestId("intraday-patterns-subtitle")).toHaveTextContent(
-      "5m unavailable — showing 15m",
-    );
+    const subtitle = screen.getByTestId("intraday-patterns-subtitle");
+    expect(subtitle).toHaveTextContent("showing 15m");
+    expect(subtitle).not.toHaveClass("truncate");
+    expect(subtitle.querySelectorAll(".truncate")).toHaveLength(0);
+    expect(screen.queryAllByTestId("intraday-patterns-section-error-5m")).toHaveLength(1);
     expect(screen.queryByTestId("intraday-patterns-error")).not.toBeInTheDocument();
   });
 
@@ -351,10 +357,23 @@ describe("patterns.intraday — per-TF independence", () => {
     });
     renderPanel();
     expect(await screen.findByTestId("intraday-patterns-row-READY5-5m")).toBeInTheDocument();
-    expect(screen.getByTestId("intraday-patterns-section-loading-15m")).toHaveTextContent(
-      "15m loading…",
+    expect(screen.getByTestId("intraday-patterns-section-loading")).toHaveTextContent(
+      "Loading 15m…",
     );
+    expect(screen.queryByTestId("intraday-patterns-section-loading-15m")).not.toBeInTheDocument();
     expect(screen.queryByTestId("intraday-patterns-loading")).not.toBeInTheDocument();
+  });
+
+  it("both TFs pending renders one combined loading line, not a stacked line per TF", async () => {
+    mockPerTf({
+      "5m": () => new Promise<PatternMatrixResponse>(() => {}),
+      "15m": () => new Promise<PatternMatrixResponse>(() => {}),
+    });
+    renderPanel();
+    expect(await screen.findByTestId("intraday-patterns-section-loading")).toHaveTextContent(
+      "Loading 5m · 15m…",
+    );
+    expect(screen.queryAllByTestId(/^intraday-patterns-section-loading/)).toHaveLength(1);
   });
 });
 
