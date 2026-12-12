@@ -168,8 +168,8 @@ describe("SectorIndexIcon", () => {
     expect(glyph.style.height).toBe("");
   });
 
-  test("renders nothing for stock/etf kinds", () => {
-    for (const kind of ["stock", "etf"] as const) {
+  test("renders nothing for stock/page/action/etf kinds", () => {
+    for (const kind of ["stock", "page", "action", "etf"] as const) {
       const { container, unmount } = renderIcon({
         kind,
         sector: "Energy",
