@@ -111,6 +111,22 @@ function hitFixture(symbol: string) {
   } as never;
 }
 
+describe("ResultsView grid dock state", () => {
+  afterEach(() => cleanup());
+
+  test("grid scroll region reports dock-open so its container can react", async () => {
+    const [fullscreen, setFullscreen] = createSignal<{ hit: unknown } | null>(null);
+    render(() => (
+      <ResultsView model={makeModel({ fullscreen })} />
+    ));
+    const region = await screen.findByTestId("patterns-grid-scroll-region");
+    expect(region).toHaveAttribute("data-dock-open", "false");
+
+    setFullscreen({ hit: hitFixture("AAA") });
+    await waitFor(() => expect(region).toHaveAttribute("data-dock-open", "true"));
+  });
+});
+
 describe("ResultsView chart stepper and pin", () => {
   afterEach(() => cleanup());
 

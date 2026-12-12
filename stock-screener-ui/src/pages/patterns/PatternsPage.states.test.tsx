@@ -82,7 +82,7 @@ describe("PatternsPage forced-failure states", () => {
     expect(screen.queryByTestId("patterns-matrix-error")).not.toBeInTheDocument();
   });
 
-  test("Matrix-All section rejection shows a per-section Retry that refetches only that section and recovers", async () => {
+  test("Matrix-All column rejection shows a per-column Retry that refetches only that column and recovers", async () => {
     let fail5m = true;
     fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
       const tf = opts?.timeframes?.[0] ?? "";
@@ -104,23 +104,25 @@ describe("PatternsPage forced-failure states", () => {
 
     const error = await screen.findByTestId("patterns-matrix-all-error-5m");
     expect(error).toHaveTextContent("Patterns could not be loaded. Try again.");
-    // Isolation: the healthy section renders its rows and the page is not blank.
-    const section1D = await screen.findByTestId("patterns-matrix-all-section-1D");
+    // Isolation: the healthy column renders its chip and the page is not blank.
+    await screen.findByTestId("patterns-tfcol-1D");
     expect(
-      within(section1D).getByTestId("matrix-row-IRCON"),
+      within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcell-IRCON-5m")).toHaveTextContent("—");
 
     fail5m = false;
     fireEvent.click(screen.getByTestId("patterns-matrix-all-retry-5m"));
 
     await waitFor(() => {
-      const section5m = screen.getByTestId("patterns-matrix-all-section-5m");
-      expect(within(section5m).getByTestId("matrix-row-IRCON")).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
+      ).toBeInTheDocument();
     });
     expect(screen.queryByTestId("patterns-matrix-all-error-5m")).not.toBeInTheDocument();
-    // The healthy section is still there after the retry.
+    // The healthy column is still there after the retry.
     expect(
-      within(screen.getByTestId("patterns-matrix-all-section-1D")).getByTestId("matrix-row-IRCON"),
+      within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
     ).toBeInTheDocument();
   });
 

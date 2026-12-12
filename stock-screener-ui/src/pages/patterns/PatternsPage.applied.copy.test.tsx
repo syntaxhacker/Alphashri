@@ -11,7 +11,7 @@ import {
 } from "./PatternsPage.appliedHarness";
 import { PatternsPage } from "./PatternsPage";
 
-const { afterEach, beforeEach, describe, expect, test, cleanup, fireEvent, screen, waitFor, vi } = testHooks;
+const { afterEach, beforeEach, describe, expect, test, cleanup, fireEvent, screen, waitFor, within, vi } = testHooks;
 
 describe("PatternsPage copy CSV", () => {
   const writeText = vi.fn();
@@ -145,9 +145,11 @@ describe("PatternsPage copy CSV", () => {
         })}
       />
     ));
-    await screen.findByTestId("patterns-matrix-all-header-15m");
+    await screen.findByTestId("patterns-tfcol-15m");
     await waitFor(() =>
-      expect(screen.getByTestId("patterns-matrix-all-header-15m")).toHaveTextContent("2 patterns"),
+      expect(
+        within(screen.getByTestId("patterns-tfcell-TCS-15m")).getByRole("button"),
+      ).toBeInTheDocument(),
     );
 
     fireEvent.click(screen.getByTestId("patterns-overflow"));

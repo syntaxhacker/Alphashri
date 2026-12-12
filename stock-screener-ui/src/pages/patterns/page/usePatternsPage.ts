@@ -279,7 +279,8 @@ export function usePatternsPage(props: PatternsPageProps) {
   );
   const latestResults = createMemo(() => lastNHitsPerTimeframe(sequencedResults(), historyN()));
   const activeIndexGroup = createMemo((): IndexGroup => universe() === "indices" ? indexGroup() : "all");
-  // One headed section per registry timeframe in All mode. The primary
+  // One column per registry timeframe in All mode (rendered as a single
+  // TF-columns matrix). The primary
   // timeframe reuses the enriched/filtered results feed exactly like the
   // single-TF matrix; other timeframes have no results feed, so their rows
   // come from that timeframe's own matrix payload, narrowed to the symbols

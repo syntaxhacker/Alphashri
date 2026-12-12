@@ -115,7 +115,13 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
         </button>
       </MenuTarget>
       <MenuDropdown data-testid="patterns-timeframe-dropdown">
-        <Box className="max-h-[320px] min-w-[170px] overflow-y-auto py-[2px]">
+        {/* 400px fits the full ladder (All + 11 timeframes) without scrolling;
+            the dvh cap keeps the dropdown on-screen at short viewports,
+            where overflow-y-auto takes over. */}
+        <Box
+          data-testid="patterns-timeframe-dropdown-list"
+          className="max-h-[min(400px,calc(100dvh-120px))] min-w-[170px] overflow-y-auto py-[2px]"
+        >
           {props.allowAll ? (
             <Box
               data-testid={`patterns-timeframe-option-${ALL_TIMEFRAMES_VALUE}`}

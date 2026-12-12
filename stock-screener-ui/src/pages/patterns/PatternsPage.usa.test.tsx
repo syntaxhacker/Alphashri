@@ -88,7 +88,7 @@ describe("PatternsPage USA guard", () => {
     expect(fetchPatternMatrix).not.toHaveBeenCalled();
     // The results element is constructed as a prop even when the guidance
     // owns the surface, so assert on rendered sections, not the container.
-    expect(document.querySelectorAll('[data-testid^="patterns-matrix-all-section-"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-testid^="patterns-tfcol-"]')).toHaveLength(0);
   });
 
   test("switching the home market back to India mid-session recovers rows without a reload", async () => {

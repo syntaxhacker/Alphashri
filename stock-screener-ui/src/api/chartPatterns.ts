@@ -591,6 +591,11 @@ export interface JobStatusFrame {
   done: number;
   total: number;
   error?: string;
+  /** Backend reuse short-circuit markers (mirrors `JobDTO.reused*`). */
+  reused?: boolean;
+  reused_from?: string | null;
+  reused_age_sec?: number | null;
+  reused_finished_at?: string | null;
 }
 
 export interface JobStreamHandlers {

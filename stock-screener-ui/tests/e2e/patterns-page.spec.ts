@@ -568,7 +568,7 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
       .toBe(true);
   });
 
-  test("4. Matrix All timeframes via the TF dropdown renders one headed section per registry TF", async ({ page }) => {
+  test("4. Matrix All timeframes via the TF dropdown renders one TF-columns matrix", async ({ page }) => {
     await page.goto("/patterns");
     await expect(page.getByTestId("patterns-symbol-matrix")).toBeVisible();
 
@@ -578,22 +578,22 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
     await expect(page.getByTestId("patterns-matrix-all")).toBeVisible();
 
-    // One section per mocked registry timeframe (the 11-rung ladder).
+    // One column per mocked registry timeframe (the 11-rung ladder), no
+    // stacked per-timeframe sections.
     for (const tf of TF_IDS) {
-      await expect(page.getByTestId(`patterns-matrix-all-section-${tf}`), tf).toBeVisible();
+      await expect(page.getByTestId(`patterns-tfcol-${tf}`), tf).toBeVisible();
     }
-    await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(TF_IDS.length);
+    await expect(page.locator('[data-testid^="patterns-tfcol-"]:not([data-testid^="patterns-tfcol-row-"]):not([data-testid^="patterns-tfcell-"])')).toHaveCount(TF_IDS.length);
+    await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(0);
 
-    await expect(page.getByTestId("patterns-matrix-all-header-1D")).toContainText("1D — 3 patterns");
-    await expect(page.getByTestId("patterns-matrix-all-header-5m")).toContainText("5m — 2 patterns");
-    await expect(page.getByTestId("patterns-matrix-all-header-15m")).toContainText("15m — 0 patterns");
-    await expect(page.getByTestId("patterns-matrix-all-empty-15m")).toContainText(
-      "No patterns match the current filters.",
-    );
-
-    const section5m = page.getByTestId("patterns-matrix-all-section-5m");
-    await expect(section5m.getByTestId("patterns-matrix-row-IRCON")).toBeVisible();
-    await expect(section5m.getByTestId("patterns-matrix-row-TCS")).toBeVisible();
+    // Union rows: IRCON/TCS appear on 1D+5m, INFY only on 1D.
+    await expect(page.locator('[data-testid^="patterns-tfcol-row-"]')).toHaveCount(3);
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    await expect(page.getByTestId("patterns-tfcell-IRCON-1D")).toContainText("Falling Wedge");
+    await expect(page.getByTestId("patterns-tfcell-TCS-5m")).toContainText("Double Bottom");
+    // A timeframe with no hits for the symbol shows the empty dash, not a chip.
+    await expect(page.getByTestId("patterns-tfcell-IRCON-15m")).toContainText("·");
+    await expect(page.getByTestId("patterns-tfcell-INFY-5m")).toContainText("·");
 
     // All mode fetches each registry TF separately (single-TF requests).
     await expect
@@ -709,8 +709,10 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
 
     await expect(page).toHaveURL(/tf=all/);
     await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
-    await expect(page.getByTestId("patterns-matrix-all-section-1D")).toBeVisible();
-    await expect(page.getByTestId("patterns-matrix-all-header-5m")).toContainText("5m — 2 patterns");
-    await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(TF_IDS.length);
+    await expect(page.getByTestId("patterns-tfcol-1D")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-5m")).toContainText("5m");
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    await expect(page.locator('[data-testid^="patterns-tfcol-"]:not([data-testid^="patterns-tfcol-row-"]):not([data-testid^="patterns-tfcell-"])')).toHaveCount(TF_IDS.length);
+    await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(0);
   });
 });

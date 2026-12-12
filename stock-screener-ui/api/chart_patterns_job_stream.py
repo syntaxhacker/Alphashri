@@ -109,6 +109,14 @@ def status_payload(job: Mapping[str, Any]) -> dict:
     payload["total"] = _coerce_int(job.get("total"))
     if job.get("error"):
         payload["error"] = str(job.get("error"))[:500]
+    # Reuse markers ride along so the client can tell a fresh-scan completion
+    # (results changed, reload) from a backend reuse short-circuit (hits
+    # unchanged — the visible load already read them, reload would duplicate).
+    if job.get("reused"):
+        payload["reused"] = True
+        for key in ("reused_from", "reused_age_sec", "reused_finished_at"):
+            if job.get(key) is not None:
+                payload[key] = job[key]
     return payload
 
 

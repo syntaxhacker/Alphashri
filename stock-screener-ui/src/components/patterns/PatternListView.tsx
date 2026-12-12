@@ -116,6 +116,7 @@ function DirectionGlyph(props: { direction: string | null | undefined }) {
       style={{ color: componentTokenVar(`ui-badge-${badgeTone(directionTone(props.direction))}-text`) }}
       title={raw()}
       truncate
+      className="block w-full min-w-0 text-center"
     >
       {/* aria-label is prohibited on a generic element (axe
           aria-prohibited-attr); sr-only text carries the value instead. */}
@@ -142,6 +143,7 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
           title="Quality not reported"
           data-testid={`patterns-quality-${key() || "unknown"}`}
           truncate
+          className="block w-full min-w-0 text-center"
         >
           <span aria-hidden="true">—</span>
           <span class="sr-only">Quality not reported</span>
@@ -154,6 +156,7 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
         title={`${info()!.label}: ${info()!.description}`}
         data-testid={`patterns-quality-${key()}`}
         truncate
+        className="block w-full min-w-0 text-center"
       >
         <span aria-hidden="true">{letter()}</span>
         <span class="sr-only">{label()}</span>
@@ -389,14 +392,18 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "bars_ago",
-      size: 120,
+      // 156 = dense padding (12) + worst realistic label at 12px mono
+      // ("09:35 · 123 bars ago" ≈ 144px). At 120 the final glyph of "ago"
+      // hard-clipped against Price with no ellipsis. `truncate` keeps any
+      // longer label a clean ellipsis, with the full text in the title.
+      size: 156,
       meta: { align: "right" },
       cell: (ctx) => (
         <Text
           size="xs"
           span
           title={patternAgeTooltip(ctx.row.original)}
-          className="block w-full font-mono tabular-nums text-right whitespace-nowrap"
+          className="block w-full min-w-0 truncate font-mono tabular-nums text-right"
         >
           {patternAgeLabel(ctx.row.original)}
         </Text>
@@ -406,7 +413,9 @@ export function PatternListView(props: PatternListViewProps) {
       id: "price",
       header: "Price",
       accessorFn: hitLastPrice,
-      size: 100,
+      // 112 covers a grouped seven-digit price ("₹10,00,000.00" ≈ 94px +
+      // dense padding) that hard-clipped at 100.
+      size: 112,
       meta: { align: "right" },
       cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatChartPrice} fw={600} />,
     },

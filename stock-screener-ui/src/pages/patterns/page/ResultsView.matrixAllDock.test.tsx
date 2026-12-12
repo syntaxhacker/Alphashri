@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
-import { For } from "solid-js";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { ResultsView, type ResultsViewModel } from "./ResultsView";
 
 vi.mock("@/components/patterns/narrowLayout", () => ({
@@ -12,36 +11,29 @@ vi.mock("@/components/patterns/narrowLayout", () => ({
 vi.mock("@/components/patterns/PatternGrid", () => ({ PatternGrid: () => null }));
 vi.mock("@/components/patterns/PatternListView", () => ({ PatternListView: () => null }));
 vi.mock("@/components/patterns/PatternNarrowResults", () => ({ PatternNarrowResults: () => null }));
-
-// Matrix stub exposing the exact wiring ResultsView hands it: per-row chart
-// icon (onSymbolOpen) and hover prefetch (onChartPrefetch).
 vi.mock("@/components/patterns/PatternSymbolMatrix", () => ({
-  PatternSymbolMatrix: (props: any) => (
-    <div data-testid="patterns-symbol-matrix">
-      <For each={props.rows as any[]}>
-        {(row: any) => (
-          <>
-            <button
-              type="button"
-              data-testid={`matrix-chart-${row.symbol}`}
-              onClick={() => props.onSymbolOpen?.(row.symbol)}
-              onMouseEnter={() => props.onChartPrefetch?.(row.symbol)}
-            >
-              chart
-            </button>
-          </>
-        )}
-      </For>
-    </div>
-  ),
+  PatternSymbolMatrix: () => <div data-testid="patterns-symbol-matrix" />,
 }));
-
 vi.mock("@/components/patterns/PatternFullscreenView", () => ({
   PatternFullscreenView: () => null,
 }));
 
+function makeHit(timeframe: string) {
+  return {
+    id: timeframe === "5m" ? 51 : 52,
+    symbol: "IRCON",
+    name: "IRCON International",
+    timeframe,
+    pattern_id: "falling_wedge",
+    pattern_name: "Falling Wedge",
+    direction: "bullish",
+    status: "confirmed",
+  };
+}
+
 function makeModel(overrides: Partial<ResultsViewModel> = {}): ResultsViewModel {
-  const row = { symbol: "IRCON", best: null, hits: [], hit_count: 1 };
+  const row5m = { symbol: "IRCON", name: "IRCON International", hits: [makeHit("5m")], best: makeHit("5m"), hit_count: 1 };
+  const row1d = { symbol: "IRCON", name: "IRCON International", hits: [makeHit("1D")], best: makeHit("1D"), hit_count: 1 };
   return {
     view: () => "matrix",
     filters: () => ({ sort: "confidence" }),
@@ -70,43 +62,39 @@ function makeModel(overrides: Partial<ResultsViewModel> = {}): ResultsViewModel 
     changeFullscreenAsOf: vi.fn(),
     matrixAllActive: () => true,
     matrixAllSections: () => [
-      { timeframe: "5m", label: "5m", count: 1, rows: [row], loading: false, error: null },
-      { timeframe: "1D", label: "1D", count: 1, rows: [row], loading: false, error: null },
+      { timeframe: "5m", label: "5m", count: 1, rows: [row5m], loading: false, error: null },
+      { timeframe: "1D", label: "1D", count: 1, rows: [row1d], loading: false, error: null },
     ],
     ...overrides,
   } as unknown as ResultsViewModel;
 }
 
-describe("ResultsView Matrix-All dock wiring", () => {
+describe("ResultsView Matrix-All TF-columns dock wiring", () => {
   afterEach(() => cleanup());
 
-  test("chart icon in a timeframe section opens the dock at that section's timeframe", async () => {
-    const openSymbolPinned = vi.fn();
-    const prefetchSymbolChart = vi.fn();
-    render(() => (
-      <ResultsView model={makeModel({ openSymbolPinned, prefetchSymbolChart })} />
-    ));
+  test("one union row carries one chip per timeframe column", () => {
+    render(() => <ResultsView model={makeModel()} />);
 
-    const section5m = screen.getByTestId("patterns-matrix-all-section-5m");
-    const chart5m = section5m.querySelector('[data-testid="matrix-chart-IRCON"]') as HTMLElement;
-    expect(chart5m).not.toBeNull();
-
-    // Hover warms the section frame, not the page primary frame.
-    fireEvent.mouseEnter(chart5m);
-    expect(prefetchSymbolChart).toHaveBeenCalledWith("IRCON", undefined, "5m");
-
-    fireEvent.click(chart5m);
-    expect(openSymbolPinned).toHaveBeenCalledWith("IRCON", "5m");
-    expect(openSymbolPinned).not.toHaveBeenCalledWith("IRCON");
+    expect(screen.getAllByTestId("patterns-tfcol-row-IRCON")).toHaveLength(1);
+    expect(
+      within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
+    ).toBeInTheDocument();
   });
 
-  test("the 1D section still opens at 1D", async () => {
-    const openSymbolPinned = vi.fn();
-    render(() => <ResultsView model={makeModel({ openSymbolPinned })} />);
+  test("clicking the 5m chip opens that hit at 5m; the 1D chip at 1D", () => {
+    const openChartHit = vi.fn();
+    render(() => <ResultsView model={makeModel({ openChartHit })} />);
 
-    const section1D = screen.getByTestId("patterns-matrix-all-section-1D");
-    const chart1D = section1D.querySelector('[data-testid="matrix-chart-IRCON"]') as HTMLElement;
-    fireEvent.click(chart1D);
-    expect(openSymbolPinned).toHaveBeenCalledWith("IRCON", "1D");
+    fireEvent.click(within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"));
+    expect(openChartHit).toHaveBeenCalledTimes(1);
+    expect(openChartHit.mock.calls[0][0].timeframe).toBe("5m");
+    expect(openChartHit.mock.calls[0][0].symbol).toBe("IRCON");
+
+    fireEvent.click(within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"));
+    expect(openChartHit).toHaveBeenCalledTimes(2);
+    expect(openChartHit.mock.calls[1][0].timeframe).toBe("1D");
   });
 });
