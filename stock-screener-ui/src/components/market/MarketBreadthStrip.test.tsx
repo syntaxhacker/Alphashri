@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { BREADTH_MIN_COVERAGE, computeMarketBreadth } from "./marketBreadth";
@@ -256,6 +256,163 @@ describe("MarketBreadthStrip", () => {
     expect(scroller).toHaveStyle({ "padding-right": "32px" });
     expect(scroller.parentElement).toHaveStyle({ "padding-right": "32px" });
     expect(scroller).toHaveClass("max-[899px]:gap-1");
+  });
+});
+
+describe("MarketBreadthStrip — clickable breadth filters", () => {
+  const KINDS = [
+    "advancers",
+    "decliners",
+    "unchanged",
+    "newHighs",
+    "newLows",
+    "upVolume",
+    "downVolume",
+    "medianSort",
+  ] as const;
+
+  test("strip: stats become filter buttons emitting their kind; Avg/Rows stay display-only", () => {
+    const onBreadthFilter = vi.fn();
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        breadth={BREADTH}
+        asOf={AS_OF}
+        isLoading={false}
+        onBreadthFilter={onBreadthFilter}
+        activeBreadthFilter="newHighs"
+      />
+    ));
+    for (const kind of KINDS) {
+      const button = screen.getByTestId(`market-breadth-filter-${kind}`);
+      expect(button.tagName).toBe("BUTTON");
+      expect(button).toHaveAttribute("type", "button");
+    }
+    // aria-pressed reflects the active prop, per kind.
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toHaveAttribute("aria-pressed", "false");
+    // The active affordance is more than colour: semibold + 2px underline,
+    // present only on the pressed stat (inactive keeps hover-only underline).
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveClass(
+      "font-semibold",
+      "underline",
+      "decoration-2",
+      "underline-offset-2",
+    );
+    expect(screen.getByTestId("market-breadth-filter-advancers")).not.toHaveClass("font-semibold");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).not.toHaveClass("decoration-2");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).not.toHaveClass("underline-offset-2");
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    fireEvent.click(screen.getByTestId("market-breadth-filter-medianSort"));
+    fireEvent.click(screen.getByTestId("market-breadth-filter-upVolume"));
+    expect(onBreadthFilter.mock.calls).toEqual([["advancers"], ["medianSort"], ["upVolume"]]);
+
+    // The original value testids live on inside the buttons.
+    expect(screen.getByTestId("market-breadth-advances")).toHaveTextContent("1");
+    expect(screen.getByTestId("market-breadth-median")).toHaveTextContent("+0.00%");
+    // Avg and Rows are not filters.
+    expect(screen.queryByTestId("market-breadth-filter-avg")).toBeNull();
+    expect(screen.queryByTestId("market-breadth-filter-rows")).toBeNull();
+  });
+
+  test("without a handler the stats stay display-only (no dead buttons)", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
+    ));
+    expect(screen.queryByTestId("market-breadth-filter-advancers")).toBeNull();
+    expect(screen.queryByTestId("market-breadth-filter-medianSort")).toBeNull();
+    expect(screen.getByTestId("market-breadth-advances")).toHaveTextContent("1");
+  });
+
+  test("cluster full: segment buttons, container text byte-identical to formatBreadthCluster", () => {
+    const onBreadthFilter = vi.fn();
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        variant="cluster"
+        form="full"
+        breadth={CLUSTER_BREADTH}
+        asOf={AS_OF}
+        onBreadthFilter={onBreadthFilter}
+        activeBreadthFilter="medianSort"
+      />
+    ));
+    const text = screen.getByTestId("market-breadth-cluster-text");
+    expect(text.textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "full"),
+    );
+    // Adv/Dec/NewH/NewL/Med are buttons; the time segment is plain text.
+    expect(text.querySelectorAll("button")).toHaveLength(5);
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute("aria-pressed", "false");
+    // Active cluster segment carries the strong affordance; inactive segments do not.
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toHaveClass(
+      "font-semibold",
+      "decoration-2",
+      "underline-offset-2",
+      "text-fin-primary",
+    );
+    expect(screen.getByTestId("market-breadth-filter-advancers")).not.toHaveClass("font-semibold");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).not.toHaveClass("decoration-2");
+    expect(screen.getByTestId("market-breadth-filter-advancers")).not.toHaveClass("underline-offset-2");
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    fireEvent.click(screen.getByTestId("market-breadth-filter-medianSort"));
+    expect(onBreadthFilter.mock.calls).toEqual([["newHighs"], ["medianSort"]]);
+  });
+
+  test("cluster compact: Adv/Dec/NH/NL segments clickable, identical text", () => {
+    const onBreadthFilter = vi.fn();
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        variant="cluster"
+        form="compact"
+        breadth={CLUSTER_BREADTH}
+        asOf={AS_OF}
+        onBreadthFilter={onBreadthFilter}
+        activeBreadthFilter="advancers"
+      />
+    ));
+    const text = screen.getByTestId("market-breadth-cluster-text");
+    expect(text.textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "compact"),
+    );
+    expect(text.querySelectorAll("button")).toHaveLength(4);
+    expect(screen.queryByTestId("market-breadth-filter-medianSort")).toBeNull();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newLows"));
+    fireEvent.click(screen.getByTestId("market-breadth-filter-decliners"));
+    expect(onBreadthFilter.mock.calls).toEqual([["newLows"], ["decliners"]]);
+  });
+
+  test("cluster counts: only Adv/Dec segments clickable, identical text", () => {
+    const onBreadthFilter = vi.fn();
+    renderWithProviders(() => (
+      <MarketBreadthStrip
+        variant="cluster"
+        form="counts"
+        breadth={CLUSTER_BREADTH}
+        asOf={AS_OF}
+        onBreadthFilter={onBreadthFilter}
+      />
+    ));
+    const text = screen.getByTestId("market-breadth-cluster-text");
+    expect(text.textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "counts"),
+    );
+    expect(text.querySelectorAll("button")).toHaveLength(2);
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(onBreadthFilter.mock.calls).toEqual([["advancers"]]);
+  });
+
+  test("cluster without a handler renders the same text with no buttons", () => {
+    renderWithProviders(() => (
+      <MarketBreadthStrip variant="cluster" form="full" breadth={CLUSTER_BREADTH} asOf={AS_OF} />
+    ));
+    const text = screen.getByTestId("market-breadth-cluster-text");
+    expect(text.textContent).toBe(
+      formatBreadthCluster(computeMarketBreadth(CLUSTER_BREADTH), AS_OF, "full"),
+    );
+    expect(text.querySelectorAll("button")).toHaveLength(0);
   });
 });
 

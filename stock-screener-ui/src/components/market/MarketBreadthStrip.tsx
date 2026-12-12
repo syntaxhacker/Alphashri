@@ -101,15 +101,34 @@ export function breadthTitleSentence(
   ].join(" · ");
 }
 
+/**
+ * Clickable breadth stats. `medianSort` is emitted by the Median stat /
+ * cluster Med segment and handled by the panel as a day-change sort toggle;
+ * the other kinds map to panel filters (day-change bounds for
+ * advancers/decliners/unchanged, session-local predicates for the rest).
+ */
+export type BreadthFilterKind =
+  | "advancers"
+  | "decliners"
+  | "unchanged"
+  | "newHighs"
+  | "newLows"
+  | "upVolume"
+  | "downVolume"
+  | "medianSort";
+
 function BreadthStat(props: {
   label: string;
   value: string;
   testId: string;
   tone?: "success" | "error" | "dimmed";
   hint?: string;
+  filterKind?: BreadthFilterKind;
+  filterActive?: boolean;
+  onFilter?: (kind: BreadthFilterKind) => void;
 }) {
-  return (
-    <Box className="flex flex-col flex-shrink-0 gap-0.5" title={props.hint}>
+  const content = () => (
+    <>
       <Text size="xs" c="dimmed" className="leading-none">
         {props.label}
       </Text>
@@ -122,7 +141,177 @@ function BreadthStat(props: {
       >
         {props.value}
       </Text>
+    </>
+  );
+  // Clickable only when the host wires a filter handler — an unwired stat
+  // (stories, display-only hosts) stays a plain display box, never a dead button.
+  if (props.filterKind && props.onFilter) {
+    const kind = props.filterKind;
+    const onFilter = props.onFilter;
+    return (
+      <button
+        type="button"
+        title={props.hint}
+        data-testid={`market-breadth-filter-${kind}`}
+        aria-pressed={props.filterActive ?? false}
+        onClick={() => onFilter(kind)}
+        classList={{
+          underline: props.filterActive ?? false,
+          "font-semibold": props.filterActive ?? false,
+          "decoration-2": props.filterActive ?? false,
+          "underline-offset-2": props.filterActive ?? false,
+        }}
+        className="flex flex-col flex-shrink-0 gap-0.5 cursor-pointer rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+      >
+        {content()}
+      </button>
+    );
+  }
+  return (
+    <Box className="flex flex-col flex-shrink-0 gap-0.5" title={props.hint}>
+      {content()}
     </Box>
+  );
+}
+
+/** One cluster segment: a filter button when wired, plain text otherwise. */
+function BreadthClusterSegment(props: {
+  text: string;
+  kind?: BreadthFilterKind;
+  active?: boolean;
+  onFilter?: (kind: BreadthFilterKind) => void;
+}) {
+  if (props.kind && props.onFilter) {
+    const kind = props.kind;
+    const onFilter = props.onFilter;
+    return (
+      <button
+        type="button"
+        data-testid={`market-breadth-filter-${kind}`}
+        aria-pressed={props.active ?? false}
+        onClick={() => onFilter(kind)}
+        classList={{
+          underline: props.active ?? false,
+          "text-fin-primary": props.active ?? false,
+          "font-semibold": props.active ?? false,
+          "decoration-2": props.active ?? false,
+          "underline-offset-2": props.active ?? false,
+        }}
+        className="cursor-pointer rounded-sm hover:underline hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
+      >
+        {props.text}
+      </button>
+    );
+  }
+  return <span>{props.text}</span>;
+}
+
+/**
+ * Cluster segments split out of the single `formatBreadthCluster` text node
+ * so each stat can be a button. The concatenated text (segments joined by
+ * the same " · " / " " separators) is byte-identical to the pure formatter's
+ * output; the time segment always stays plain text.
+ */
+function BreadthClusterSegments(props: {
+  breadth: MarketBreadth;
+  asOf?: string | null;
+  form: BreadthClusterForm;
+  onFilter?: (kind: BreadthFilterKind) => void;
+  active?: BreadthFilterKind | null;
+}) {
+  if (props.form === "counts") {
+    return (
+      <>
+        <BreadthClusterSegment
+          kind="advancers"
+          text={`${countText(props.breadth.advances)}▲`}
+          active={props.active === "advancers"}
+          onFilter={props.onFilter}
+        />
+        {" "}
+        <BreadthClusterSegment
+          kind="decliners"
+          text={`${countText(props.breadth.declines)}▼`}
+          active={props.active === "decliners"}
+          onFilter={props.onFilter}
+        />
+      </>
+    );
+  }
+  if (props.form === "compact") {
+    return (
+      <>
+        <BreadthClusterSegment
+          kind="advancers"
+          text={`${countText(props.breadth.advances)}▲`}
+          active={props.active === "advancers"}
+          onFilter={props.onFilter}
+        />
+        {" "}
+        <BreadthClusterSegment
+          kind="decliners"
+          text={`${countText(props.breadth.declines)}▼`}
+          active={props.active === "decliners"}
+          onFilter={props.onFilter}
+        />
+        {" · "}
+        <BreadthClusterSegment
+          kind="newHighs"
+          text={`NH ${countText(props.breadth.newHighs)}`}
+          active={props.active === "newHighs"}
+          onFilter={props.onFilter}
+        />
+        {" · "}
+        <BreadthClusterSegment
+          kind="newLows"
+          text={`NL ${countText(props.breadth.newLows)}`}
+          active={props.active === "newLows"}
+          onFilter={props.onFilter}
+        />
+        {" · "}
+        <span>{timeText(props.asOf)}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      <BreadthClusterSegment
+        kind="advancers"
+        text={`Adv ${countText(props.breadth.advances)}`}
+        active={props.active === "advancers"}
+        onFilter={props.onFilter}
+      />
+      {" · "}
+      <BreadthClusterSegment
+        kind="decliners"
+        text={`Dec ${countText(props.breadth.declines)}`}
+        active={props.active === "decliners"}
+        onFilter={props.onFilter}
+      />
+      {" · "}
+      <BreadthClusterSegment
+        kind="newHighs"
+        text={`NewH ${countText(props.breadth.newHighs)}`}
+        active={props.active === "newHighs"}
+        onFilter={props.onFilter}
+      />
+      {" · "}
+      <BreadthClusterSegment
+        kind="newLows"
+        text={`NewL ${countText(props.breadth.newLows)}`}
+        active={props.active === "newLows"}
+        onFilter={props.onFilter}
+      />
+      {" · "}
+      <BreadthClusterSegment
+        kind="medianSort"
+        text={`Med ${formatPercentage(props.breadth.medianChange)}`}
+        active={props.active === "medianSort"}
+        onFilter={props.onFilter}
+      />
+      {" · "}
+      <span>{timeText(props.asOf)}</span>
+    </>
   );
 }
 
@@ -152,6 +341,14 @@ export interface MarketBreadthStripProps {
    * false keeps rendering identical.
    */
   filtered?: boolean;
+  /**
+   * Breadth-filter click handler. When absent the stats stay display-only;
+   * when present Adv/Dec/Unch/NewH/NewL/UpVol/DownVol/Median (strip) and the
+   * cluster segments become toggle buttons emitting their kind.
+   */
+  onBreadthFilter?: (kind: BreadthFilterKind) => void;
+  /** Currently active breadth filter (drives `aria-pressed`); null = none. */
+  activeBreadthFilter?: BreadthFilterKind | null;
 }
 
 /**
@@ -238,8 +435,6 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
   // inside whichever band hosts it (command bar or the narrow band's
   // overflow-hidden Paper), never a second surface here.
   if (props.variant === "cluster") {
-    const clusterText = () =>
-      formatBreadthCluster(breadth(), props.asOf, props.form ?? "compact");
     return (
       <Box
         data-testid="market-breadth"
@@ -264,7 +459,13 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
                 className="min-w-0 truncate font-mono tabular-nums leading-none"
                 data-testid="market-breadth-cluster-text"
               >
-                {clusterText()}
+                <BreadthClusterSegments
+                  breadth={breadth()}
+                  asOf={props.asOf}
+                  form={props.form ?? "compact"}
+                  onFilter={props.onBreadthFilter}
+                  active={props.activeBreadthFilter ?? null}
+                />
               </Text>
             </Show>
           }
@@ -341,6 +542,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               value={countText(breadth().advances)}
               tone="success"
               hint="Loaded rows with a positive day change"
+              filterKind="advancers"
+              filterActive={props.activeBreadthFilter === "advancers"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="Dec"
@@ -348,6 +552,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               value={countText(breadth().declines)}
               tone="error"
               hint="Loaded rows with a negative day change"
+              filterKind="decliners"
+              filterActive={props.activeBreadthFilter === "decliners"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="Unch"
@@ -355,20 +562,29 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               value={countText(breadth().unchanged)}
               tone="dimmed"
               hint="Loaded rows with no signed move (including missing change)"
+              filterKind="unchanged"
+              filterActive={props.activeBreadthFilter === "unchanged"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="New highs"
               testId="market-breadth-new-highs"
               value={countText(breadth().newHighs)}
               tone="success"
-              hint="Session high reached 52W high (snapshot session)"
+              hint="Close at or above the 52W high (backend breadth definition)"
+              filterKind="newHighs"
+              filterActive={props.activeBreadthFilter === "newHighs"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="New lows"
               testId="market-breadth-new-lows"
               value={countText(breadth().newLows)}
               tone="error"
-              hint="Session low reached 52W low (snapshot session)"
+              hint="Close at or below the 52W low (backend breadth definition)"
+              filterKind="newLows"
+              filterActive={props.activeBreadthFilter === "newLows"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="Avg"
@@ -379,6 +595,10 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               label="Median"
               testId="market-breadth-median"
               value={formatPercentage(breadth().medianChange)}
+              hint="Sort by day change (descending, then ascending, then default)"
+              filterKind="medianSort"
+              filterActive={props.activeBreadthFilter === "medianSort"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="Up vol"
@@ -386,6 +606,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               value={countText(breadth().upVolumeCount)}
               tone="success"
               hint="Count of advancing names with volume ≥ average (not summed volume)"
+              filterKind="upVolume"
+              filterActive={props.activeBreadthFilter === "upVolume"}
+              onFilter={props.onBreadthFilter}
             />
             <BreadthStat
               label="Down vol"
@@ -393,6 +616,9 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
               value={countText(breadth().downVolumeCount)}
               tone="error"
               hint="Count of declining names with volume ≥ average (not summed volume)"
+              filterKind="downVolume"
+              filterActive={props.activeBreadthFilter === "downVolume"}
+              onFilter={props.onBreadthFilter}
             />
             <Box className="flex flex-col flex-shrink-0 gap-0.5">
               <Text size="xs" c="dimmed" className="leading-none">Rows</Text>
