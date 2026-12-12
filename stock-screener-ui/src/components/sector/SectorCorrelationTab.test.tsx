@@ -229,8 +229,10 @@ describe("SectorCorrelationTab ranked boards", () => {
     expect(panel.style.height).toBe("");
     expect(board.className).not.toContain("flex-1");
     expect(scroll.className).not.toContain("flex-1");
-    // No filler row or spacer follows the data: the bottom-right cell is last.
-    expect(grid.lastElementChild).toBe(screen.getByTestId("correlation-matrix-cell-4-4"));
+    // No filler row or spacer follows the data: the bottom-right cell ends the last row.
+    const lastCell = screen.getByTestId("correlation-matrix-cell-4-4");
+    expect(grid.lastElementChild).toBe(lastCell.parentElement);
+    expect(lastCell.parentElement?.lastElementChild).toBe(lastCell);
     const content = panel.querySelector("[data-compact-card-content]");
     expect(content?.children).toHaveLength(2);
     expect(content?.lastElementChild?.children).toHaveLength(1);
