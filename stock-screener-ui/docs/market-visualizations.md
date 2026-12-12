@@ -39,11 +39,12 @@ history, 1-year return, or per-symbol intraday OHLCV. The treemap's `perf_1y` is
 `null` with a comment explaining the backend has no such field
 (`src/components/market/marketTreemap.ts:42-44`) — any "1Y" chart would be a lie today.
 
-**Cadence:** 5s live / 60s closed server TTL (`snapshot.py:56,66`), and the UI polls at
-`MARKET_LIVE_POLL_MS = 5_000` while the universe's session is open
-(`src/components/market/useMarketSnapshotSolid.ts:16-17,91-101`). An optional columnar wire
+**Cadence:** the UI polls every 2s (`MARKET_LIVE_POLL_MS = 2_000`,
+`src/components/market/useMarketSnapshotSolid.ts:26`) while the universe's session is open,
+backed by a 5s live / 60s closed server TTL (`snapshot.py:74,76`) — a **2s poll, 5s TTL**
+cadence. An optional columnar wire
 format exists for large frames (`api/market_screen/wire.py:1`). So the honest claim for every
-snapshot-based view is **near-live 5-second snapshots**, not ticks.
+snapshot-based view is **near-live snapshots (2s poll, 5s TTL)**, not ticks.
 
 ### 1.2 Live tick streaming — exists, but not for the market universe
 
@@ -95,18 +96,18 @@ backend projects, not Vis registry entries.
 ## 2. Ranked proposal (value per effort)
 
 Effort: **S** = reuse snapshot fields + one component; **M** = new component with aggregation
-or layout work; **L** = backend/data work first. "Polled" means the 5s snapshot; "10s/60s"
-means the dashboard endpoint.
+or layout work; **L** = backend/data work first. "Polled" means the 2s frontend poll against
+the 5s server TTL snapshot; "10s/60s" means the dashboard endpoint.
 
 | # | Visualization | Decision it enables | Data needed — exists? | Live vs polled | Effort | Main failure mode |
 |---|---|---|---|---|---|---|
-| 1 | **Market breadth + concentration strip** (A/D, % above SMA20/50/200, 52W-high vs -low count, cap-weighted vs equal-weighted day change) | "Is today's move broad or just a handful of megacaps?" — sizes risk and tells you whether to trust an index move | All in `MarketRow`: `change`, `close`, `sma20/50/200`, `pos52w`, `marketCapCr` (`types:7-45`, `snapshot.py:427-441`). No backend work. VWAP variant needs `/api/screener/dashboard` (`screenerDashboard.ts:35`) | 5s polled | **S** | Nulls/stale rows silently skew ratios; must show `asOf`/`ageSec` and treat null as "unknown", not zero |
-| 2 | **Sector performance bars + drill-down** | "Where is today's money flowing, and which names in that sector are doing it?" — allocates attention before stock selection | Aggregatable from `sector`+`change`+`marketCapCr` in the snapshot (`marketFilters.ts:60-61,171` already filters by sector); richer aggregate already at `GET /api/sector` (`sector.py:92-158`) | 5s polled (or 15s via sector endpoint) | **S** | Cap-weighted vs equal-weighted not stated → misleading "leading sector"; null `sector` rows become a phantom group |
-| 3 | **Relative-volume × day-change bubble** (x=rel vol, y=change, size=cap, colour=day change) | "Which names have unusual participation *and* price confirmation?" — a breakout/breakdown watchlist generator | `relativeVolume`, `change`, `marketCapCr`, `sector` all in `MarketRow` (`types:15-19`); same fields the treemap already maps (`marketTreemap.ts:93-113`) | 5s polled | **S–M** | Overplotting at 2,000 points and extreme rel-vol outliers; needs log-x, sampling and tooltip-driven drill-down |
-| 4 | **Treemap improvements (existing)** — sector-grouped tiles, explicit "no 1Y" handling, tile → filtered table | "Which sector is driving the tape, and what are its large/convicted constituents?" | `sector`, `marketCapCr`, size metrics in `marketTreemap.ts:91-120`; grouping pattern in `SectorHeatmapView.tsx`; table filter in `marketFilters.ts:171` | 5s polled | **M** | Sector grouping at 2,000 tiles destroys legibility; must aggregate small caps into an "Other" block. Do **not** add "1Y return" (field does not exist — `:42-44`) |
+| 1 | **Market breadth + concentration strip** (A/D, % above SMA20/50/200, 52W-high vs -low count, cap-weighted vs equal-weighted day change) | "Is today's move broad or just a handful of megacaps?" — sizes risk and tells you whether to trust an index move | All in `MarketRow`: `change`, `close`, `sma20/50/200`, `pos52w`, `marketCapCr` (`types:7-45`, `snapshot.py:427-441`). No backend work. VWAP variant needs `/api/screener/dashboard` (`screenerDashboard.ts:35`) | 2s polled (5s TTL) | **S** | Nulls/stale rows silently skew ratios; must show `asOf`/`ageSec` and treat null as "unknown", not zero |
+| 2 | **Sector performance bars + drill-down** | "Where is today's money flowing, and which names in that sector are doing it?" — allocates attention before stock selection | Aggregatable from `sector`+`change`+`marketCapCr` in the snapshot (`marketFilters.ts:60-61,171` already filters by sector); richer aggregate already at `GET /api/sector` (`sector.py:92-158`) | 2s polled (5s TTL; or 15s via sector endpoint) | **S** | Cap-weighted vs equal-weighted not stated → misleading "leading sector"; null `sector` rows become a phantom group |
+| 3 | **Relative-volume × day-change bubble** (x=rel vol, y=change, size=cap, colour=day change) | "Which names have unusual participation *and* price confirmation?" — a breakout/breakdown watchlist generator | `relativeVolume`, `change`, `marketCapCr`, `sector` all in `MarketRow` (`types:15-19`); same fields the treemap already maps (`marketTreemap.ts:93-113`) | 2s polled (5s TTL) | **S–M** | Overplotting at 2,000 points and extreme rel-vol outliers; needs log-x, sampling and tooltip-driven drill-down |
+| 4 | **Treemap improvements (existing)** — sector-grouped tiles, explicit "no 1Y" handling, tile → filtered table | "Which sector is driving the tape, and what are its large/convicted constituents?" | `sector`, `marketCapCr`, size metrics in `marketTreemap.ts:91-120`; grouping pattern in `SectorHeatmapView.tsx`; table filter in `marketFilters.ts:171` | 2s polled (5s TTL) | **M** | Sector grouping at 2,000 tiles destroys legibility; must aggregate small caps into an "Other" block. Do **not** add "1Y return" (field does not exist — `:42-44`) |
 | 5 | **Movers ladder (removed)** — was surfaced as the `movers` view; re-adding it means a Vis-registry entry, optionally with sector/cap-tier group headers | "What is moving right now, and is it a real move or a gap?" — idea generation | Was shipped as the `movers` view via `/api/screener/dashboard` (`dashboard.py:614`); rows include sparks, vwap, relvol. The UI view and its client were removed; the server endpoint remains | 10s UI poll / 60s server TTL | **S** (registry only) | Sparks are 30×1-min closes, not ticks; don't label them "live". 60s cache makes it the slowest "live" view in Vis |
 | 6 | **Sector rotation / RRG quadrant (existing elsewhere)** — link or re-host, do not rebuild | "Which sectors are in a multi-week leadership regime?" — swing positioning, not intraday execution | Already built: `/api/rotation/overview` (`rotation.py:22,64-104`), `RotationTab.tsx`; correlation infra is on-demand historical (`correlation.ts:10-42`) | 60s TTL, manual refresh | **M** to re-host / **S** to link | Low *incremental* value in live hours: inputs are daily/weekly `Perf.*`, so it cannot answer "what is happening at 11:30 today?" |
-| 7 | **Volume profile / value area** | "Where is the price-accepted value area for this stock?" — execution levels for a chosen name | **Does not exist** in the snapshot (no OHLCV distribution, no absolute volume). The only volume-profile code is the *NIFTY options tape* tool `src/pages/report/niftyVolumeProfile.ts:25-82` / `NiftyVolumeProfile.tsx:31-42` — different data, different host | Needs tick/1-min OHLCV backend work | **L** | Wrong abstraction for a cross-sectional screener; a static daily profile on 5s-poll data is decorative |
+| 7 | **Volume profile / value area** | "Where is the price-accepted value area for this stock?" — execution levels for a chosen name | **Does not exist** in the snapshot (no OHLCV distribution, no absolute volume). The only volume-profile code is the *NIFTY options tape* tool `src/pages/report/niftyVolumeProfile.ts:25-82` / `NiftyVolumeProfile.tsx:31-42` — different data, different host | Needs tick/1-min OHLCV backend work | **L** | Wrong abstraction for a cross-sectional screener; a static daily profile on 2s-poll (5s TTL) data is decorative |
 | 8 | **Live ticker tape / sparkline grid** | "Can I watch prices print?" — not a decision on a 2,000-name universe | **Does not exist** for this universe. SSE is positions-only (`live_stream.py:39-90`, `LivePriceUpdater.tsx:17-80`) and broker-token gated. Dashboard sparks are 1-min bars at 60s TTL (`dashboard.py:56,76-86`) | Requires new streaming backend | **L** | Would show a handful of positions or stale 1-min proxies while claiming "live" — the honesty failure is worse than the missing feature |
 
 ## 3. Top 2 to build next
@@ -115,7 +116,7 @@ means the dashboard endpoint.
 input is already in `MarketRow`) and answers the risk question a trader actually asks at 11:30:
 *is this move real or is it five megacaps?* Cap-weighted change vs equal-weighted change plus
 advance/decline and % above SMA20/50/200 is computable in one `createMemo` over `rows()`
-(`useMarketSnapshotSolid.ts:198`) and updates on the existing 5s poll. It also acts as a sanity
+(`useMarketSnapshotSolid.ts:198`) and updates on the existing 2s poll. It also acts as a sanity
 check on the treemap: a red map with positive breadth is a different trade from a red map with
 collapse breadth. Effort S; failure mode is data hygiene (nulls, stale frames), contained by
 rendering "—" for unknowns and surfacing `ageSec`/`updateMode` from the envelope.
@@ -129,7 +130,7 @@ UX principles). `GET /api/sector` (`sector.py:92-158`) is an optional upgrade fo
 make the weighting explicit in the label, and drop null-sector rows into an "Unclassified"
 bucket rather than a fake sector.
 
-Both are honest at the cadence we already have (5s polled snapshots), need **no backend work**,
+Both are honest at the cadence we already have (2s-polled snapshots, 5s server TTL), need **no backend work**,
 and compose: breadth → sector → relative-volume bubble → table is a coherent live-hours workflow
 where each step narrows a decision. The treemap stays the visual anchor; these two give it context
 it currently lacks.

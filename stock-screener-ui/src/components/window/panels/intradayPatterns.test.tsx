@@ -258,6 +258,11 @@ describe("patterns.intraday — ready state", () => {
     expect(screen.getByTestId("intraday-patterns-filter-5m")).toHaveTextContent("5m (2)");
     expect(screen.getByTestId("intraday-patterns-filter-15m")).toHaveTextContent("15m (2)");
     expect(screen.getByTestId("intraday-patterns-count")).toHaveTextContent("4 hits");
+    const refreshBtn = screen.getByTestId("intraday-patterns-refresh");
+    expect(refreshBtn.querySelector("svg")).not.toBeNull();
+    expect(refreshBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refreshBtn).not.toHaveTextContent("⟳");
+    expect(refreshBtn.textContent?.trim()).toBe("");
     expect(screen.getByTestId("intraday-patterns-subtitle")).toHaveTextContent(
       "NIFTY 500 · latest hit per symbol per TF",
     );
