@@ -214,8 +214,9 @@ export const Watching: Story = {
       description: {
         story:
           "Watching tab staged directly: enabled watchlist rules flattened to rows with rule-summary " +
-          "labels; RELIANCE and HDFCBANK carry the Triggered-today badge (their symbols triggered " +
-          "today), the disabled pct-move rule is excluded.",
+          "labels; RELIANCE carries the Triggered-today badge (its watch cross today joins by symbol), " +
+          "TCS does not (its today event is a spike, which never badges a watching rule), and the " +
+          "disabled pct-move rule is excluded.",
       },
     },
   },
