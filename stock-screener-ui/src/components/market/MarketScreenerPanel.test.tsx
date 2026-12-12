@@ -5023,6 +5023,93 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     expect(sessionStorage.getItem(SPOTLIGHT_PENDING_PATCH_KEY)).toBeNull();
   });
 
+  // In-page Vis/Tailwind rows navigate to `?sector=<name>` while this panel
+  // stays mounted, so the seed must follow prop *changes*, not just mount.
+  test("initialSector prop change after mount re-seeds the sector, replacing the previous seed", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    const [sector, setSector] = createSignal<string | undefined>(undefined);
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({});
+
+    setSector("Energy");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+
+    // A second drill to a different sector REPLACEs the seed, never merges.
+    setSector("IT");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "IT" });
+  });
+
+  test("re-setting the same initialSector value does not resurrect a removed sector chip", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    // equals:false so re-setting the same value still notifies subscribers —
+    // the panel's last-applied latch, not signal equality, must no-op it.
+    const [sector, setSector] = createSignal<string | undefined>("Energy", { equals: false });
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-sector:Energy"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+
+    setSector("Energy");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({});
+  });
+
+  // G05e: a `?sector=` change that lands before the pending spotlight take
+  // (config still hydrating) must keep the ruling — the pending patch is
+  // consumed/cleared, then the URL seed REPLACEs its sectors.
+  test("initialSector change before the pending patch is consumed still replaces its sectors (G05e)", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    sessionStorage.removeItem(SPOTLIGHT_PENDING_PATCH_KEY);
+    storePendingSpotlightPatch({ type: "sectors", sectors: ["Finance"] });
+    let resolveGet: ((value: unknown) => void) | null = null;
+    mockGetUserConfig.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGet = resolve;
+      }) as never,
+    );
+    const [sector, setSector] = createSignal<string | undefined>(undefined);
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    setSector("Energy");
+    resolveGet!({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-filter-chip-sector:Finance")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+    expect(sessionStorage.getItem(SPOTLIGHT_PENDING_PATCH_KEY)).toBeNull();
+  });
+
   test("applying a symbol sets the existing search query, pushes a recent and closes", async () => {
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
