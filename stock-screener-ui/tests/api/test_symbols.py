@@ -311,6 +311,80 @@ class TestSymbolSearch:
 
                 assert any(r['symbol'] == 'TCS' for r in data['results'])
 
+    @pytest.mark.parametrize("blank", ["   ", "\t\n", " \t\n\r "])
+    def test_symbol_search_whitespace_only_query_returns_empty(
+        self, client, sample_instruments, blank
+    ):
+        # D1: a whitespace-only q trims to "" and must not match every row
+        # via empty-string `in`/`startswith`; it returns the normal
+        # 200-empty payload with the trimmed query echoed.
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get("/api/symbols/search", params={"q": blank})
+                assert response.status_code == 200
+                data = response.json()
+                assert data["results"] == []
+                assert data["total"] == 0
+                assert data["query"] == ""
+                assert data["source"] == "local"
+
+    def test_symbol_search_whitespace_only_tv_query_returns_tv_empty(
+        self, client, sample_instruments
+    ):
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get(
+                    "/api/symbols/search", params={"q": "   ", "source": "tv"}
+                )
+                assert response.status_code == 200
+                data = response.json()
+                assert data["results"] == []
+                assert data["total"] == 0
+                assert data["query"] == ""
+                assert data["source"] == "tv"
+
+    def test_symbol_search_whitespace_only_auto_query_resolves_source(
+        self, client, sample_instruments
+    ):
+        # auto resolves to local when instruments are loaded, tv when empty.
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get(
+                    "/api/symbols/search", params={"q": " ", "source": "auto"}
+                )
+                assert response.status_code == 200
+                assert response.json()["source"] == "local"
+                assert response.json()["results"] == []
+
+        with patch('api_server_fastapi._instruments_cache', []):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get(
+                    "/api/symbols/search", params={"q": " ", "source": "auto"}
+                )
+                assert response.status_code == 200
+                assert response.json()["source"] == "tv"
+                assert response.json()["results"] == []
+
+    def test_symbol_search_padded_query_is_trimmed_and_still_finds(
+        self, client, sample_instruments
+    ):
+        # A padded non-blank query trims and behaves like the bare query:
+        # " t " finds the T-prefix symbols, and " a " matches bare "a".
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get("/api/symbols/search", params={"q": " t "})
+                assert response.status_code == 200
+                data = response.json()
+                assert data["query"] == "t"
+                symbols = [r["symbol"] for r in data["results"]]
+                assert "TCS" in symbols
+                assert "TATAMOTORS" in symbols
+
+                padded = client.get("/api/symbols/search", params={"q": " a "}).json()
+                bare = client.get("/api/symbols/search", params={"q": "a"}).json()
+                assert padded["query"] == bare["query"] == "a"
+                assert padded["results"] == bare["results"]
+
     def test_symbol_search_min_query_length(self, client, sample_instruments):
         """
         Test symbol search with minimum query length.
