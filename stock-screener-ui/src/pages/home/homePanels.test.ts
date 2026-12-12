@@ -7,6 +7,7 @@ import { homeMarketDescriptor } from "@/config/homeMarket";
 import type { CanvasSize } from "../../components/window/layout";
 import type { WindowState } from "../../components/window/types";
 import {
+  applyPreset,
   createWindowFor,
   defaultHomeConfig,
   HOME_PANEL_CONTEXT,
@@ -18,6 +19,7 @@ import {
   isDefaultHomeSeed,
   normalizeHomeConfig,
   PRESETS,
+  presetTabName,
   removeLayoutTab,
   presetWindows,
   serializeHomeConfig,
@@ -540,5 +542,81 @@ describe("home layout tab removal", () => {
   it("(f) an unknown name returns the config unchanged", () => {
     const original = defaultHomeConfig(CANVAS);
     expect(removeLayoutTab(original, "No such layout")).toBe(original);
+  });
+});
+
+describe("home preset tab naming", () => {
+  const layoutsNamed = (...names: string[]) => names.map((name) => ({ name, windows: [] }));
+
+  it("(family) Swing 2..7 without Swing names the next tab Swing 8", () => {
+    const names = ["Main", "Swing 2", "Swing 3", "Swing 4", "Swing 5", "Swing 6", "Swing 7"];
+    expect(presetTabName("Swing", layoutsNamed(...names))).toBe("Swing 8");
+  });
+
+  it("(family) any family member pushes past the maximum, gaps included", () => {
+    expect(presetTabName("Swing", layoutsNamed("Swing"))).toBe("Swing 2");
+    expect(presetTabName("Swing", layoutsNamed("Swing", "Swing 3"))).toBe("Swing 4");
+    expect(presetTabName("Swing", layoutsNamed("Swing 10", "Swing 2"))).toBe("Swing 11");
+    expect(presetTabName("Swing", layoutsNamed("swing"))).toBe("Swing 2");
+  });
+
+  it("(free) no family member keeps the bare base name", () => {
+    expect(presetTabName("Intraday", layoutsNamed("Main"))).toBe("Intraday");
+    expect(presetTabName("Swing", layoutsNamed("Main", "Blank", "Macro"))).toBe("Swing");
+    // A merely similar name is not family.
+    expect(presetTabName("Swing", layoutsNamed("Swinger", "Swingers 2"))).toBe("Swing");
+  });
+
+  it("(apply) applyPreset uses the family name and preset cells stay untouched", () => {
+    const swing = PRESETS.find((preset) => preset.id === "swing")!;
+    const base = defaultHomeConfig({ w: 1280, h: 800 });
+    const withFamily: typeof base = {
+      ...base,
+      layouts: [
+        ...base.layouts,
+        ...["Swing 2", "Swing 3"].map((name) => ({ name, windows: [] })),
+      ],
+    };
+    const next = applyPreset(withFamily, swing, { w: 1280, h: 800 });
+    const applied = next.layouts[next.layouts.length - 1];
+    expect(applied.name).toBe("Swing 4");
+    expect(next.active).toBe("Swing 4");
+    // Preset-applied windows keep their explicit grid cells verbatim.
+    const rects = (w: WindowState) => ({ x: w.x, y: w.y, w: w.w, h: w.h });
+    expect(applied.windows.map(rects)).toEqual(
+      presetWindows(swing, { w: 1280, h: 800 }).map(rects),
+    );
+  });
+});
+
+describe("home picker placement over existing windows", () => {
+  const CANVAS: CanvasSize = { w: 1280, h: 800 };
+  const existingWin = (over: Partial<WindowState> = {}): WindowState => ({
+    id: "market.heatmap-1",
+    type: "market.heatmap",
+    title: "MARKET HEATMAP",
+    x: 56,
+    y: 56,
+    w: 666,
+    h: 656,
+    z: 1,
+    ...over,
+  });
+
+  it("(reopen) a reopened panel does not cascade over its neighbour's header", () => {
+    // The neighbour sits exactly on cascade slot 2 (56,56); the plain cascade
+    // would reopen at (56,56) and intercept every click on its 56..84 header.
+    const created = createWindowFor("sector.detail", 3, CANVAS, 1, [existingWin()]);
+    expect(created).not.toBeNull();
+    expect({ x: created!.x, y: created!.y }).not.toEqual({ x: 56, y: 56 });
+    expect(created!.y).toBeGreaterThanOrEqual(84);
+    expect(created!.x + created!.w).toBeLessThanOrEqual(CANVAS.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(CANVAS.h);
+    expect(created!.z).toBe(2);
+  });
+
+  it("(empty) without existing windows the cascade slot is unchanged", () => {
+    const created = createWindowFor("sector.detail", 3, CANVAS, 1);
+    expect(created).toMatchObject({ x: 56, y: 56 });
   });
 });

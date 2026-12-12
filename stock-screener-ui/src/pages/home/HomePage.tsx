@@ -375,14 +375,13 @@ export function HomePage(props: HomePageProps) {
     const windows = activeLayout().windows;
     const ordinal = windows.length + 1;
     const maxZ = windows.reduce((max, w) => Math.max(max, w.z), 0);
-    let created = createWindowFor(id, ordinal, props.canvas, maxZ);
+    // Placement is against the measured desk canvas, not the 1280 fallback:
+    // sizing/clamping against a canvas the desk does not have is how a reopened
+    // window ended up covering its neighbours' headers.
+    const canvas = props.canvas ?? canvasSize() ?? { w: 1280, h: 800 };
+    let created = createWindowFor(id, ordinal, canvas, maxZ, windows);
     if (!created && isSectionPanelId(id)) {
-      created = createSectionWindow(
-        id,
-        ordinal,
-        props.canvas ?? canvasSize() ?? { w: 1280, h: 800 },
-        maxZ,
-      );
+      created = createSectionWindow(id, ordinal, canvas, maxZ, windows);
     }
     if (!created) return;
     setActiveWindows([...windows.map((w) => ({ ...w })), created]);
