@@ -399,13 +399,17 @@ function FullscreenPanel(props: {
           </Box>
           <Box
             data-testid="patterns-panel-meta"
-            className="flex min-w-0 items-center justify-between gap-2"
+            className="flex min-w-0 flex-wrap items-center justify-between gap-2"
           >
+            {/* The name wraps to two lines beside the shrink-0 badges instead
+                of truncating to a stub ("Ascending Cha…") at rail width; the
+                6rem floor lets the badges drop to their own line on narrower
+                rails, and `title` stays as the very-narrow last resort. */}
             <Text
               size="xs"
               c="dimmed"
               title={props.hit.pattern_name}
-              className="min-w-0 truncate text-ui-micro"
+              className="min-w-24 flex-1 line-clamp-2 text-ui-micro"
             >
               {props.hit.pattern_name}
             </Text>

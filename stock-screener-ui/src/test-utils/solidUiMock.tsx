@@ -912,7 +912,7 @@ const MenuCtx = createContext<{ open: () => boolean; toggle: () => void; close: 
   close: () => {},
 });
 
-function Menu(props: DivProps & { opened?: boolean; defaultOpened?: boolean; onOpen?: () => void; onClose?: () => void; closeOnItemClick?: boolean; closeOnClickOutside?: boolean }) {
+function Menu(props: DivProps & { opened?: boolean; defaultOpened?: boolean; onOpen?: () => void; onClose?: () => void; onChange?: (opened: boolean) => void; closeOnItemClick?: boolean; closeOnClickOutside?: boolean }) {
   const internal = createSignal<boolean>(props.defaultOpened ?? props.opened ?? false);
   const isControlled = () => props.opened !== undefined;
   const open = () => (isControlled() ? props.opened! : internal[0]());
@@ -921,11 +921,13 @@ function Menu(props: DivProps & { opened?: boolean; defaultOpened?: boolean; onO
     toggle: () => {
       const next = !open();
       if (!isControlled()) internal[1](next);
+      props.onChange?.(next);
       if (next) props.onOpen?.();
       else props.onClose?.();
     },
     close: () => {
       if (!isControlled()) internal[1](false);
+      props.onChange?.(false);
       props.onClose?.();
     },
   };

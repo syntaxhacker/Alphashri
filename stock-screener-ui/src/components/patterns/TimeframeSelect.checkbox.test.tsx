@@ -30,6 +30,36 @@ describe("TimeframeSelect with the real Checkbox", () => {
     expect(onChange).toHaveBeenCalledWith(["all"]);
   });
 
+  test("clicking the All checkbox emits [all] and closes the real Menu", async () => {
+    const onChange = vi.fn();
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} allowAll />);
+    const trigger = screen.getByTestId("patterns-timeframe-select");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("patterns-timeframe-dropdown")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "All timeframes" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["all"]);
+    expect(screen.queryByTestId("patterns-timeframe-dropdown")).toBeNull();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("clicking a concrete checkbox keeps the real Menu open", async () => {
+    const onChange = vi.fn();
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} allowAll />);
+    const trigger = screen.getByTestId("patterns-timeframe-select");
+    fireEvent.click(trigger);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "5m" }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["1D", "5m"]);
+    expect(screen.getByTestId("patterns-timeframe-dropdown")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+
   test("Space-activating the All checkbox emits exactly one [all] change", async () => {
     const onChange = vi.fn();
     render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} allowAll />);
