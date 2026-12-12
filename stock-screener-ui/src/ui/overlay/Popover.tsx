@@ -252,8 +252,9 @@ export function PopoverTarget(props: UIPopoverTargetProps) {
     if (!el) return;
     el.setAttribute("aria-haspopup", "dialog");
     el.setAttribute("aria-expanded", String(open()));
-    const id = dropdownId();
-    if (id) el.setAttribute("aria-controls", id);
+    // The dropdown mounts only while open, so advertising its id while closed
+    // is a dangling IDREF (axe aria-valid-attr-value on every closed trigger).
+    if (open()) el.setAttribute("aria-controls", dropdownId());
     else el.removeAttribute("aria-controls");
   });
 

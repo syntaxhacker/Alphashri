@@ -568,13 +568,20 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("aria-controls resolves to the dropdown panel", () => {
+  test("aria-controls is absent while closed and resolves to the dropdown panel while open", () => {
     const { trigger } = renderDisclosure();
-    fireEvent.keyDown(trigger, { key: "Enter" });
+    // The dropdown only mounts while open, so a closed trigger must not carry
+    // a dangling IDREF (axe aria-valid-attr-value).
+    expect(trigger).not.toHaveAttribute("aria-controls");
 
+    fireEvent.keyDown(trigger, { key: "Enter" });
     const id = trigger.getAttribute("aria-controls");
     expect(id).toBeTruthy();
     expect(document.getElementById(id!)).toBe(screen.getByTestId("dropdown"));
+
+    fireEvent.keyDown(trigger, { key: " " });
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(trigger).not.toHaveAttribute("aria-controls");
   });
 
   test("an explicit dropdown id is reused for aria-controls", () => {

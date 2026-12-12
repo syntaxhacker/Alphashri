@@ -87,6 +87,23 @@ describe("UserButton", () => {
     expect(screen.getByTestId("logout-button")).toBeInTheDocument();
   });
 
+  it("advertises no dangling aria-controls while the user menu is closed", async () => {
+    renderWithTheme(<UserButton {...defaultProps} />);
+
+    const trigger = screen.getByTestId("user-menu-trigger");
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // The menu mounts only while open; a closed trigger naming its id is a
+    // dangling IDREF (axe aria-valid-attr-value on every route).
+    expect(trigger).not.toHaveAttribute("aria-controls");
+
+    await fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu");
+    const controls = trigger.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    expect(document.getElementById(controls!)).toBe(menu);
+  });
+
   it("calls handleLogout when logout is clicked", async () => {
         renderWithTheme(<UserButton {...defaultProps} />);
 
