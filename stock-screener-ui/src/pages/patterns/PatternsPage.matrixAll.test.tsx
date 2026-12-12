@@ -10,7 +10,7 @@ import {
 } from "./PatternsPage.mainHarness";
 import { PatternsPage } from "./PatternsPage";
 
-const { afterEach, beforeEach, describe, expect, test, cleanup, screen, waitFor, within, createSignal } =
+const { afterEach, beforeEach, describe, expect, test, cleanup, fireEvent, screen, waitFor, within, createSignal } =
   testHooks;
 
 const TFS = [
@@ -88,7 +88,9 @@ describe("PatternsPage matrix All timeframes", () => {
 
     expect(await screen.findByTestId("patterns-tfcol-5m")).toBeInTheDocument();
     expect(await screen.findByTestId("patterns-tfcol-1D")).toBeInTheDocument();
-    expect(await screen.findByTestId("patterns-tfcol-15m")).toBeInTheDocument();
+    // 15m payload is empty: hidden by default behind the Show-empty toggle.
+    expect(screen.queryByTestId("patterns-tfcol-15m")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcolumns-toggle-empty")).toHaveTextContent("Show empty TFs (1)");
     // Single matrix: no stacked per-timeframe sections.
     expect(screen.queryAllByTestId(/^patterns-matrix-all-section-/)).toHaveLength(0);
     // Columns settle from their loading state; wait for IRCON's 5m chip.
@@ -98,9 +100,21 @@ describe("PatternsPage matrix All timeframes", () => {
       ).toBeInTheDocument(),
     );
 
-    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveTextContent("5m");
-    expect(screen.getByTestId("patterns-tfcol-1D")).toHaveTextContent("1D");
-    expect(screen.getByTestId("patterns-tfcol-15m")).toHaveTextContent("15m");
+    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveTextContent("5m · 1");
+    expect(screen.getByTestId("patterns-tfcol-1D")).toHaveTextContent("1D · 1");
+    // Visible display order is reverse registry order (higher timeframes
+    // first) minus the hidden 15m; the fetch order below stays registry
+    // order (data layer unchanged).
+    expect(
+      screen.getAllByRole("columnheader").slice(1).map((h) => h.getAttribute("data-testid")),
+    ).toEqual(["patterns-tfcol-1D", "patterns-tfcol-5m"]);
+
+    // Toggle reveals the empty 15m column at the head of the reversed order.
+    fireEvent.click(screen.getByTestId("patterns-tfcolumns-toggle-empty"));
+    expect(screen.getByTestId("patterns-tfcol-15m")).toHaveTextContent("15m · 0");
+    expect(
+      screen.getAllByRole("columnheader").slice(1).map((h) => h.getAttribute("data-testid")),
+    ).toEqual(["patterns-tfcol-15m", "patterns-tfcol-1D", "patterns-tfcol-5m"]);
 
     // One matrix fetch per registry timeframe, each scoped to a single TF.
     await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(3));

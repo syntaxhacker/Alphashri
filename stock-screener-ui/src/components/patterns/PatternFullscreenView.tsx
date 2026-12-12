@@ -151,6 +151,9 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
 
   // Render functions, not stored JSX: Modal reads its `title` prop more than
   // once, and re-inserting the same pre-built node left the header empty.
+  // Docked, the compact rail keeps only title + timeframe on one row: the
+  // From/As-of editors belong to the modal/chart page, while an applied
+  // as-of frame still paints (and banners) via the body below.
   const renderToolbar = () => (
     <PatternChartToolbar
       title={title()}
@@ -161,7 +164,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       loading={props.loading ?? false}
       asOf={props.asOf ?? null}
       fromDate={props.fromDate ?? null}
-      onAsOfChange={props.onAsOfChange}
+      onAsOfChange={props.docked ? undefined : props.onAsOfChange}
+      wrap={props.docked ? false : undefined}
     />
   );
 

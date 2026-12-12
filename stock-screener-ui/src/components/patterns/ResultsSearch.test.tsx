@@ -63,6 +63,22 @@ describe("ResultsSearch", () => {
     expect(input).toHaveAttribute("aria-label", "Search results… (press / to focus)");
   });
 
+  test("clear button appears only with text and clears the committed query", async () => {
+    const setFilter = vi.fn();
+    const { echo } = renderHarness(makeFilters(), setFilter);
+    const input = screen.getByTestId("patterns-results-search");
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
+
+    fireEvent.input(input, { target: { value: "bank" } });
+    await waitFor(() => expect(setFilter).toHaveBeenCalledWith("q", "bank"));
+    // The real store echoes the commit back into filters.q.
+    echo(makeFilters({ q: "bank" }));
+
+    fireEvent.click(screen.getByTestId("patterns-results-search-clear"));
+    expect(input).toHaveValue("");
+    await waitFor(() => expect(setFilter).toHaveBeenCalledWith("q", ""));
+  });
+
   test("renders the current value", () => {
     renderHarness(makeFilters({ q: "infy" }), vi.fn());
     expect(screen.getByTestId("patterns-results-search")).toHaveValue("infy");

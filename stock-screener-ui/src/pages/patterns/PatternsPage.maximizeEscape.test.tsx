@@ -298,8 +298,8 @@ describe("PatternsPage fullscreen state wiring", () => {
       const identity = await screen.findByTestId("dock-panel-identity");
       const chartColumn = screen.getByTestId("patterns-chart-column");
       expect(chartColumn).toBeInTheDocument();
-      // Same 38% basis as the loaded docked panel column, so the swap is rect-identical.
-      expect(identity.className).toContain("flex-[0_1_38%]");
+      // Same 32% basis as the loaded docked panel column, so the swap is rect-identical.
+      expect(identity.className).toContain("flex-[0_1_32%]");
       expect(identity).toHaveTextContent("IRCON");
       // Candles are painted, so the chart itself never falls back to a skeleton.
       await waitFor(() =>
@@ -320,7 +320,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(screen.queryByTestId("dock-panel-identity")).not.toBeInTheDocument();
       // The loaded panel carries the identical flex basis the identity slot reserved.
       expect(screen.getByTestId("patterns-chart-panel-column").className).toContain(
-        "flex-[0_1_38%]",
+        "flex-[0_1_32%]",
       );
       expect(screen.getByTestId("patterns-chart-column")).toBe(chartColumn);
     } finally {
