@@ -151,6 +151,11 @@ const EXPECTED_PICKER_PANELS: ReadonlyArray<{ id: string; title: string }> = [
   { id: "sector.rotation", title: "SECTOR ROTATION" },
   { id: "screener.setupboard", title: "SWING SETUP BOARD" },
   { id: "sector.tailwind", title: "SECTOR TAILWIND" },
+  // Intraday desk (#705): titles from the lazyPanelSpec entries in panelRegistry.ts.
+  { id: "screener.intradayboard", title: "INTRADAY SETUP BOARD" },
+  { id: "sector.intradaytailwind", title: "INTRADAY SECTOR TAILWIND" },
+  { id: "patterns.intraday", title: "INTRADAY PATTERNS" },
+  { id: "alerts.intraday", title: "INTRADAY ALERTS" },
 ];
 
 const SECTOR_RESPONSE = {
