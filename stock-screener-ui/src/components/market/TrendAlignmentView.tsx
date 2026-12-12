@@ -363,6 +363,69 @@ function trendAxisExtent(values: number[], step: number): [number, number] {
   return [snappedLo, snappedHi];
 }
 
+/** X-axis tick step (%) the full extent and the initial window both snap to. */
+export const TREND_X_AXIS_STEP = 5;
+/** Below this many plotted points p2/p98 are just min/max — show the full extent. */
+export const TREND_X_WINDOW_MIN_POINTS = 20;
+/** The initial window always spans at least ±this many percent (when the extent does). */
+export const TREND_X_WINDOW_FLOOR = 5;
+
+// Linear-interpolation percentile over an ascending array — same convention as
+// percentileOfSorted in MarketMapView (not imported: that module imports this one).
+function trendPercentileOfSorted(sorted: number[], p: number): number {
+  const rank = p * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  if (lo === hi) return sorted[lo]!;
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
+}
+
+/**
+ * Initial X zoom window: p2–p98 of the plotted dist200 values snapped outward
+ * to TREND_X_AXIS_STEP, expanded to span 0 with a ±TREND_X_WINDOW_FLOOR guard,
+ * then clamped inside the full extent. A +40% outlier therefore stays in the
+ * data (and reachable via slider/zoom) without stretching the opening view.
+ * Small/empty inputs fall back to the full extent.
+ */
+export function trendInitialXWindow(
+  values: readonly number[],
+  fullExtent: readonly [number, number],
+): [number, number] {
+  const [fullLo, fullHi] = fullExtent;
+  const sorted = values.filter(isFiniteNumber).slice().sort((a, b) => a - b);
+  if (sorted.length < TREND_X_WINDOW_MIN_POINTS) return [fullLo, fullHi];
+  const snappedLo =
+    Math.floor(trendPercentileOfSorted(sorted, 0.02) / TREND_X_AXIS_STEP) * TREND_X_AXIS_STEP;
+  const snappedHi =
+    Math.ceil(trendPercentileOfSorted(sorted, 0.98) / TREND_X_AXIS_STEP) * TREND_X_AXIS_STEP;
+  const lo = Math.max(fullLo, Math.min(0, snappedLo, -TREND_X_WINDOW_FLOOR));
+  const hi = Math.min(fullHi, Math.max(0, snappedHi, TREND_X_WINDOW_FLOOR));
+  return lo < hi ? [lo, hi] : [fullLo, fullHi];
+}
+
+/**
+ * ECharts re-reads dataZoom start/endValue from settledOption on every merge,
+ * so carrying the initial window in poll updates would snap a user's zoom shut
+ * (RSI×ADX preserves its window by merge — see RsiAdxCanvas). Strip the window
+ * after the first setOption: the opening window (and toolbox/footer restore,
+ * which recreates from the first option) keeps the clamped values, while later
+ * merges leave the current window untouched.
+ */
+export function withoutTrendInitialXWindow(
+  option: ReturnType<typeof buildTrendOption>,
+): ReturnType<typeof buildTrendOption> {
+  return {
+    ...option,
+    dataZoom: option.dataZoom.map((zoom) => {
+      if ((zoom as { xAxisIndex?: number }).xAxisIndex !== 0) return zoom;
+      const next: Record<string, unknown> = { ...(zoom as Record<string, unknown>) };
+      delete next.startValue;
+      delete next.endValue;
+      return next;
+    }),
+  } as ReturnType<typeof buildTrendOption>;
+}
+
 export const TREND_MARK_LABEL_COLOR =
   contrastRatio(VIZ_MUTED, VIZ_PANEL) >= 4.5 ? VIZ_MUTED : VIZ_TEXT;
 
@@ -402,7 +465,13 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
   });
   const [xMin, xMax] = trendAxisExtent(
     data.map((point) => point.dist200),
-    5,
+    TREND_X_AXIS_STEP,
+  );
+  // Opening view is clamped to the bulk (p2–p98); the axis/slider keep the
+  // full extent so outliers stay reachable. Y is unchanged/full.
+  const [xWindowLo, xWindowHi] = trendInitialXWindow(
+    data.map((point) => point.dist200),
+    [xMin, xMax],
   );
   const [yMin, yMax] = trendAxisExtent(
     data.map((point) => point.change),
@@ -426,6 +495,10 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
       {
         type: "inside",
         xAxisIndex: 0,
+        // Seed only: the axis keeps its full extent, so the slider/wheel can
+        // still reveal outliers beyond this percentile window.
+        startValue: xWindowLo,
+        endValue: xWindowHi,
         zoomOnMouseWheel: true,
         moveOnMouseMove: true,
         moveOnMouseWheel: false,
@@ -442,6 +515,8 @@ export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
       {
         type: "slider",
         xAxisIndex: 0,
+        startValue: xWindowLo,
+        endValue: xWindowHi,
         height: 18,
         bottom: 6,
         showDetail: false,
@@ -558,6 +633,10 @@ function TrendScatterCanvas(props: {
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
+  // True once the mount setOption (carrying the initial X window) has run:
+  // later merges strip start/endValue so poll ticks preserve the live window,
+  // matching the RSI×ADX merge precedent (RsiAdxCanvas).
+  let initialWindowApplied = false;
   let disposed = false;
   let resizeFrame = 0;
   let observer: ResizeObserver | null = null;
@@ -577,6 +656,7 @@ function TrendScatterCanvas(props: {
       if (disposed || !lib || !chartEl) return;
       chart = lib.init(chartEl, undefined, { renderer: "canvas" });
       chart.setOption(props.option);
+      initialWindowApplied = true;
       props.onChartReady?.(chart);
       if (props.onSymbolClick) chart.on("click", handleClick);
       if (typeof ResizeObserver !== "undefined") {
@@ -597,7 +677,7 @@ function TrendScatterCanvas(props: {
 
   createEffect(() => {
     const next = props.option;
-    chart?.setOption(next);
+    chart?.setOption(initialWindowApplied ? withoutTrendInitialXWindow(next) : next);
   });
 
   onCleanup(() => {
