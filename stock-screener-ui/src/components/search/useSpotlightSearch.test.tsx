@@ -27,6 +27,31 @@ vi.mock("./spotlightRanking", async (importOriginal) => {
   return { querySpotlightIndex: ranking.querySpotlightIndex };
 });
 
+type ServerSearchFn = (
+  query: string,
+  opts?: { universe?: string },
+) => Promise<SpotlightItem[]>;
+
+// Server search boundary: the factory is mocked so the hook gets a fully
+// controlled debounced searcher (no network, no wall-clock debounce) except
+// the rapid-typing test, which opts back into the real debouncer via
+// `realCreateSpotlightServerSearch` with a fake fetcher. Mapper/merge stay
+// real (spread of the actual module) so dedupe behaviour is the shipped one.
+const server = vi.hoisted(() => ({
+  search: vi.fn<ServerSearchFn>(),
+  create: vi.fn<() => ServerSearchFn>(),
+  realCreateSpotlightServerSearch: null as
+    | ((opts?: { debounceMs?: number; fetcher?: (url: string, init?: RequestInit) => Promise<unknown> }) => ServerSearchFn)
+    | null,
+}));
+
+vi.mock("./spotlightServerSearch", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./spotlightServerSearch")>();
+  server.realCreateSpotlightServerSearch = actual.createSpotlightServerSearch;
+  server.create.mockImplementation(() => server.search);
+  return { ...actual, createSpotlightServerSearch: server.create };
+});
+
 function realRanking(): QueryFn {
   if (!ranking.realQuerySpotlightIndex) {
     throw new Error("real querySpotlightIndex was not captured by the mock factory");
@@ -94,6 +119,37 @@ const INDEX_2: SpotlightIndex = {
   builtAt: 2,
   universe: "india-2",
 };
+// Server-only long-tail items (mapper-shaped: ids are `stock:<exchange>:<symbol>`).
+const ZYDUS: SpotlightItem = {
+  id: "stock:NSE:ZYDUSLIFE",
+  kind: "stock",
+  title: "Zydus Lifesciences",
+  symbol: "ZYDUSLIFE",
+  exchange: "NSE",
+  keywords: "zyduslife zydus lifesciences nse",
+};
+const ZYDUS2: SpotlightItem = {
+  id: "stock:NSE:ZYDEL",
+  kind: "stock",
+  title: "Zydel Wellness",
+  symbol: "ZYDEL",
+  exchange: "NSE",
+  keywords: "zydel zydel wellness nse",
+};
+const USA_INDEX: SpotlightIndex = {
+  items: [
+    {
+      id: "stock:NASDAQ:AAPL",
+      kind: "stock",
+      title: "Apple Inc",
+      symbol: "AAPL",
+      exchange: "NASDAQ",
+      keywords: "aapl apple inc technology",
+    },
+  ],
+  builtAt: 3,
+  universe: "usa",
+};
 const RECENTS: SpotlightItem[] = [INFY, RELIANCE];
 
 /** Flush scheduled Solid effects (microtasks), never wall-clock timers. */
@@ -102,22 +158,45 @@ async function flush() {
   await Promise.resolve();
 }
 
+/** Flush effects plus a resolved/rejected server promise chain. */
+async function flushServer() {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 beforeEach(() => {
   ranking.querySpotlightIndex.mockClear();
   ranking.querySpotlightIndex.mockImplementation(realRanking());
+  server.create.mockClear();
+  server.search.mockReset();
+  server.search.mockResolvedValue([]);
 });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
 });
 
 function mount(
   index: () => SpotlightIndex | null,
   recents?: () => SpotlightItem[],
+  serverSearch?: ServerSearchFn,
 ): UseSpotlightSearchResult {
   let result!: UseSpotlightSearchResult;
   render(() => {
-    result = useSpotlightSearch(index, recents ? { recents } : undefined);
+    result = useSpotlightSearch(
+      index,
+      recents || serverSearch ? { recents, serverSearch } : undefined,
+    );
     return <div data-testid="hook-host" />;
   });
   return result;
@@ -486,5 +565,366 @@ describe("useSpotlightSearch — navigation (move/pick)", () => {
     expect(result.pick()).toBe(RELIANCE);
     result.move(1);
     expect(result.pick()).toBe(SECTOR_IT);
+  });
+});
+
+describe("useSpotlightSearch — server long-tail merge", () => {
+  test("local-miss query: server items appear in a Stocks group with the current universe, then clear() drops them", async () => {
+    server.search.mockResolvedValue([ZYDUS, ZYDUS2]);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("zydus");
+    await flushServer();
+
+    expect(server.search).toHaveBeenCalledWith("zydus", { universe: "india" });
+    expect(result.groups().map((group) => group.kind)).toEqual(["stock"]);
+    expect(flatIds(result)).toEqual([ZYDUS.id, ZYDUS2.id]);
+    expect(result.resultCount()).toBe(2);
+    expect(result.activeId()).toBe(ZYDUS.id);
+    expect(result.pick()).toBe(ZYDUS);
+
+    result.clear();
+    await flushServer();
+    expect(flatIds(result)).not.toContain(ZYDUS.id);
+    expect(result.query()).toBe("");
+  });
+
+  test("local-hit query: local items stay first, server tail appends deduped by id and symbol+exchange (fill without mutating local)", async () => {
+    const remoteReliance: SpotlightItem = {
+      id: "stock:RELIANCE",
+      kind: "stock",
+      title: "Reliance Industries Ltd (server)",
+      symbol: "RELIANCE",
+      exchange: "NSE",
+      logoid: "reliance-logo",
+      keywords: "reliance reliance industries ltd nse",
+    };
+    const remoteDup: SpotlightItem = { ...ZYDUS, title: "Zydus (server copy)" };
+    server.search.mockResolvedValue([remoteReliance, SBIN, ZYDUS, remoteDup]);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("reliance");
+    await flushServer();
+
+    const ids = flatIds(result);
+    expect(ids).toEqual([RELIANCE.id, SBIN.id, ZYDUS.id]);
+    expect(new Set(ids).size).toBe(ids.length);
+    // Symbol+exchange dedupe filled the missing logoid on a copy; the local
+    // fixture object itself is untouched and the extra tail kept server order.
+    const stockGroup = result.groups().find((group) => group.kind === "stock");
+    expect(stockGroup?.items[0]?.logoid).toBe("reliance-logo");
+    expect(RELIANCE.logoid).toBeUndefined();
+    expect(stockGroup?.items.map((item) => item.symbol)).toEqual(["RELIANCE", "SBIN", "ZYDUSLIFE"]);
+  });
+
+  test("server tail is capped at 10 items after the local hits", async () => {
+    const extras: SpotlightItem[] = Array.from({ length: 12 }, (_, i) => ({
+      id: `stock:NSE:TAIL${i}`,
+      kind: "stock",
+      title: `Tail ${i}`,
+      symbol: `TAIL${i}`,
+      exchange: "NSE",
+      keywords: `tail${i}`,
+    }));
+    server.search.mockResolvedValue(extras);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("tcs");
+    await flushServer();
+
+    const stockGroup = result.groups().find((group) => group.kind === "stock");
+    expect(stockGroup?.items).toHaveLength(11);
+    expect(stockGroup?.items[0]?.id).toBe(TCS.id);
+    expect(stockGroup?.items.at(-1)?.id).toBe("stock:NSE:TAIL9");
+  });
+
+  test("server rejects: local results remain intact and silent", async () => {
+    server.search.mockRejectedValue(new Error("network down"));
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("tcs");
+    await flushServer();
+
+    expect(flatIds(result)).toEqual([TCS.id]);
+    expect(result.resultCount()).toBe(1);
+    expect(result.activeId()).toBe(TCS.id);
+    expect(result.pick()).toBe(TCS);
+  });
+
+  test("empty server result leaves the local groups unchanged", async () => {
+    server.search.mockResolvedValue([]);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("tcs");
+    await flushServer();
+
+    expect(result.groups().map((group) => group.kind)).toEqual(["stock"]);
+    expect(flatIds(result)).toEqual([TCS.id]);
+  });
+
+  test("universe switch mid-flight: the old-universe tail never merges", async () => {
+    const indiaCall = deferred<SpotlightItem[]>();
+    const usaCall = deferred<SpotlightItem[]>();
+    server.search
+      .mockImplementationOnce(() => indiaCall.promise)
+      .mockImplementationOnce(() => usaCall.promise)
+      .mockResolvedValue([]);
+    const [index, setIndex] = createSignal<SpotlightIndex | null>(INDEX);
+    const result = mount(index);
+    await flush();
+
+    result.setQuery("zydus");
+    await flushServer();
+    expect(server.search).toHaveBeenCalledWith("zydus", { universe: "india" });
+
+    // Switch universe while the india search is still in flight.
+    setIndex(USA_INDEX);
+    await flushServer();
+    expect(server.search).toHaveBeenCalledWith("zydus", { universe: "usa" });
+
+    indiaCall.resolve([ZYDUS]);
+    await flushServer();
+    expect(flatIds(result)).not.toContain(ZYDUS.id);
+    expect(result.groups()).toEqual([]);
+
+    usaCall.resolve([]);
+    await flushServer();
+    expect(flatIds(result)).not.toContain(ZYDUS.id);
+  });
+
+  test("active item is preserved when the server tail appends after the user arrowed", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("in");
+    await flushServer();
+    // Local flat list for "in": INFY (symbol prefix) first, then RELIANCE, TCS
+    // (sector match), then the sector and index groups.
+    expect(flatIds(result)).toEqual([INFY.id, RELIANCE.id, TCS.id, SECTOR_IT.id, NIFTY.id]);
+    // A still-valid active survives the query change, so step to INFY first,
+    // then arrow once — the position a user would actually be in.
+    result.setActiveId(INFY.id);
+    result.move(1);
+    expect(result.activeId()).toBe(RELIANCE.id);
+
+    pending.resolve([SBIN]);
+    await flushServer();
+
+    expect(flatIds(result)).toEqual([INFY.id, RELIANCE.id, TCS.id, SBIN.id, SECTOR_IT.id, NIFTY.id]);
+    expect(result.activeId()).toBe(RELIANCE.id);
+    expect(result.pick()).toBe(RELIANCE);
+  });
+
+  test("queries shorter than 2 characters never reach the server searcher", async () => {
+    const result = mount(() => INDEX);
+    await flush();
+    server.search.mockClear();
+
+    result.setQuery("z");
+    await flushServer();
+    expect(server.search).not.toHaveBeenCalledWith("z", expect.anything());
+
+    result.setQuery("zy");
+    await flushServer();
+    expect(server.search).toHaveBeenCalledWith("zy", { universe: "india" });
+  });
+
+  test("rapid typing coalesces into a single debounced server fetch for the final query", async () => {
+    vi.useFakeTimers();
+    try {
+      if (!server.realCreateSpotlightServerSearch) {
+        throw new Error("real createSpotlightServerSearch was not captured by the mock factory");
+      }
+      const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => ({
+        results: [{ symbol: "ZYDUSLIFE", name: "Zydus Lifesciences", exchange: "NSE" }],
+      }));
+      const debounced = server.realCreateSpotlightServerSearch({ fetcher, debounceMs: 20 });
+      const result = mount(() => INDEX, undefined, debounced);
+      await flush();
+
+      for (const partial of ["z", "zy", "zyd", "zydu", "zydus"]) {
+        result.setQuery(partial);
+        await flush();
+      }
+      await vi.advanceTimersByTimeAsync(19);
+      expect(fetcher).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await flushServer();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0]?.[0]).toContain("q=zydus");
+      expect(flatIds(result)).toEqual(["stock:NSE:ZYDUSLIFE"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("useSpotlightSearch — serverPending", () => {
+  test("local-miss query: pending is true during flight, false after the server resolves empty", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const result = mount(() => INDEX);
+    await flush();
+    expect(result.serverPending()).toBe(false);
+
+    result.setQuery("zydus");
+    await flushServer();
+    expect(server.search).toHaveBeenCalledWith("zydus", { universe: "india" });
+    // Local snapshot missed entirely, so groups are empty while the tail is
+    // still in flight — this is exactly the window where the palette must
+    // not flash its no-matches line.
+    expect(result.groups()).toEqual([]);
+    expect(result.serverPending()).toBe(true);
+
+    pending.resolve([]);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(result.groups()).toEqual([]);
+  });
+
+  test("local-miss query: pending clears when the server tail lands and the tail merges", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("zydus");
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+    expect(result.groups()).toEqual([]);
+
+    pending.resolve([ZYDUS]);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(flatIds(result)).toEqual([ZYDUS.id]);
+  });
+
+  test("local-hit query: pending is true during flight but local results stay visible throughout", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("tcs");
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+    // The local hit is real results, not an empty state: it must not be
+    // hidden just because the tail search is still in flight.
+    expect(flatIds(result)).toEqual([TCS.id]);
+    expect(result.resultCount()).toBe(1);
+
+    pending.resolve([]);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(flatIds(result)).toEqual([TCS.id]);
+  });
+
+  test("server rejects: pending turns false and local results remain", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("tcs");
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+
+    pending.reject(new Error("network down"));
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(flatIds(result)).toEqual([TCS.id]);
+  });
+
+  test("clearing the query mid-flight: pending turns false and the late tail never merges", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("zydus");
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+
+    result.clear();
+    await flushServer();
+    expect(result.query()).toBe("");
+    expect(result.serverPending()).toBe(false);
+
+    pending.resolve([ZYDUS]);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(flatIds(result)).not.toContain(ZYDUS.id);
+  });
+
+  test("query shorter than 2 characters: pending stays false and no search is dispatched", async () => {
+    const result = mount(() => INDEX);
+    await flush();
+    server.search.mockClear();
+
+    result.setQuery("z");
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(server.search).not.toHaveBeenCalledWith("z", expect.anything());
+  });
+
+  test("universe switch mid-flight: pending tracks the new universe, the stale tail cannot clear it", async () => {
+    const indiaCall = deferred<SpotlightItem[]>();
+    const usaCall = deferred<SpotlightItem[]>();
+    server.search
+      .mockImplementationOnce(() => indiaCall.promise)
+      .mockImplementationOnce(() => usaCall.promise)
+      .mockResolvedValue([]);
+    const [index, setIndex] = createSignal<SpotlightIndex | null>(INDEX);
+    const result = mount(index);
+    await flush();
+
+    result.setQuery("zydus");
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+
+    // The new universe dispatches its own search, so pending stays true —
+    // keyed to the current query+universe, not the stale india flight.
+    setIndex(USA_INDEX);
+    await flushServer();
+    expect(server.search).toHaveBeenCalledWith("zydus", { universe: "usa" });
+    expect(result.serverPending()).toBe(true);
+
+    indiaCall.resolve([ZYDUS]);
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+    expect(flatIds(result)).not.toContain(ZYDUS.id);
+
+    usaCall.resolve([]);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+  });
+
+  test("index becoming null mid-flight: pending turns false", async () => {
+    const pending = deferred<SpotlightItem[]>();
+    server.search.mockImplementationOnce(() => pending.promise);
+    const [index, setIndex] = createSignal<SpotlightIndex | null>(INDEX);
+    const result = mount(index);
+    await flush();
+
+    result.setQuery("zydus");
+    await flushServer();
+    expect(result.serverPending()).toBe(true);
+
+    setIndex(null);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+
+    pending.resolve([ZYDUS]);
+    await flushServer();
+    expect(result.serverPending()).toBe(false);
+    expect(result.groups()).toEqual([]);
   });
 });

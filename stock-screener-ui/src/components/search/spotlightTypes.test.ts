@@ -6,9 +6,11 @@ import {
 } from "./spotlightTypes";
 
 describe("spotlightTypes constants", () => {
-  test("group order puts recents first, then stocks/ETFs/sectors/themes/indices", () => {
+  test("group order puts recents first, then pages/actions, then market kinds", () => {
     expect(SPOTLIGHT_GROUP_ORDER).toEqual([
       "recent",
+      "page",
+      "action",
       "stock",
       "etf",
       "sector",
@@ -18,13 +20,24 @@ describe("spotlightTypes constants", () => {
   });
 
   test("every kind has a label and the order covers every kind exactly once", () => {
-    const kinds: SpotlightKind[] = ["stock", "etf", "sector", "theme", "index", "recent"];
+    const kinds: SpotlightKind[] = [
+      "stock",
+      "etf",
+      "sector",
+      "theme",
+      "index",
+      "page",
+      "action",
+      "recent",
+    ];
     expect(new Set(SPOTLIGHT_GROUP_ORDER)).toEqual(new Set(kinds));
     for (const kind of kinds) {
       expect(SPOTLIGHT_GROUP_LABELS[kind]).toBeTruthy();
     }
     expect(SPOTLIGHT_GROUP_LABELS).toEqual({
       recent: "Recent",
+      page: "Pages",
+      action: "Actions",
       stock: "Stocks",
       etf: "ETFs",
       sector: "Sectors",

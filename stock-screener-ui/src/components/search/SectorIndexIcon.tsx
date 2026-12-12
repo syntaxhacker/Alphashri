@@ -12,7 +12,7 @@ export interface SectorIndexIconProps {
   class?: string;
 }
 
-// Stock/etf rows render their own icon elsewhere, so they (and any
+// Stock/page/action rows render their own icon elsewhere, so they (and any
 // unknown kind) render nothing here. Theme has no icon this wave and keeps
 // the ResultRow kind-initial glyph ("T").
 export function SectorIndexIcon(props: SectorIndexIconProps) {

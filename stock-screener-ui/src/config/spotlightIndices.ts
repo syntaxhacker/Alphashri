@@ -33,6 +33,13 @@ import { INDIAN_MARKET_TREE } from "./indianMarketTree";
  *   are not recoverable from any existing endpoint.
  */
 
+// Spoken counts missing from the bare id/title ("Nifty 50", "Sensex 30"):
+// search tokens only — titles stay the registry id, tests/E2E mocks included.
+const INDIA_INDEX_KEYWORDS_BY_ID: Readonly<Record<string, readonly string[]>> = {
+  NIFTY: ["50"],
+  SENSEX: ["30"],
+};
+
 const INDIA_INDEX_DEFS: SpotlightIndexDef[] = (
   INDIAN_MARKET_TREE.find((node) => node.id === "indices")?.children ?? []
 )
@@ -42,6 +49,9 @@ const INDIA_INDEX_DEFS: SpotlightIndexDef[] = (
     title: node.label,
     universe: "india" as const,
     memberCount: null,
+    ...(INDIA_INDEX_KEYWORDS_BY_ID[node.id]
+      ? { keywords: INDIA_INDEX_KEYWORDS_BY_ID[node.id] }
+      : {}),
   }));
 
 /** Backend node id (market-connections / us_index_members keys) per slug. */
@@ -52,7 +62,8 @@ const US_NODE_ID_BY_SLUG: Readonly<Record<string, string>> = {
 };
 
 const USA_INDEX_DEFS: SpotlightIndexDef[] = [
-  { id: "sp500", title: "S&P 500", universe: "usa", memberCount: 503 },
+  // "s and p 500" is the spoken form; its "and" token is absent from id and title.
+  { id: "sp500", title: "S&P 500", universe: "usa", memberCount: 503, keywords: ["s and p"] },
   { id: "nasdaq100", title: "Nasdaq-100", universe: "usa", memberCount: 101 },
   {
     id: "dow30",
@@ -92,13 +103,46 @@ async function fetchMembersDefault(def: SpotlightIndexDef): Promise<readonly str
   if (def.universe === "usa") {
     const nodeId = US_NODE_ID_BY_SLUG[normalizeIndexId(def.id)];
     const payload = await fetchMarketConnections({ universe: "us" });
+    if (!payload || !Array.isArray(payload.nodes)) {
+      throw new Error(
+        `Unexpected market connections payload shape for ${def.id}: missing nodes array`,
+      );
+    }
     const node = payload.nodes.find(
       (candidate) => candidate.kind === "index" && candidate.id === nodeId,
     );
-    return node ? node.members.map((member) => member.symbol) : [];
+    // A well-formed connections payload with no node for this index is a
+    // legitimate empty result (nothing in the snapshot), not a failure.
+    if (!node) return [];
+    if (!Array.isArray(node.members)) {
+      throw new Error(
+        `Unexpected market connections payload shape for ${def.id}: missing members array`,
+      );
+    }
+    return node.members.map((member) => member.symbol);
   }
   const response = await fetchIndexMembers(def.id);
+  if (!response || !Array.isArray(response.symbols)) {
+    throw new Error(
+      `Unexpected index members payload shape for ${def.id}: missing symbols array`,
+    );
+  }
   return response.symbols;
+}
+
+function indexMembersEndpoint(def: SpotlightIndexDef): string {
+  return def.universe === "usa"
+    ? "GET /api/market/connections?universe=us"
+    : `GET /api/chart-patterns/index/${encodeURIComponent(def.id)}/members`;
+}
+
+function asIndexMembersError(error: unknown, def: SpotlightIndexDef): Error {
+  const detail =
+    error instanceof Error && error.message ? error.message : String(error);
+  return new Error(
+    `Failed to load spotlight index members for ${def.id} (${indexMembersEndpoint(def)}): ${detail}`,
+    { cause: error },
+  );
 }
 
 function normalizeMembers(symbols: readonly string[]): string[] {
@@ -123,9 +167,11 @@ export function clearSpotlightIndexMembersCache(): void {
 /**
  * Member symbols for a spotlight index, memoised per def id.
  *
- * Unknown ids resolve to `[]` without fetching. A failed fetch also
- * resolves to `[]` and is not memoised, so the next call retries (a
- * failure must never look like an empty index, nor poison the cache).
+ * Unknown ids resolve to `[]` without fetching. A failed fetch (network
+ * throw, HTTP error status, malformed payload) rejects with an Error
+ * naming the def and endpoint, and is not memoised, so the next call
+ * retries (a failure must never look like an empty index, nor poison the
+ * cache). A successful but empty payload still resolves to `[]`.
  * Returned arrays are copies; mutating one cannot corrupt the cache.
  */
 export async function loadSpotlightIndexMembers(
@@ -141,10 +187,15 @@ export async function loadSpotlightIndexMembers(
   const pending = (async () => {
     try {
       const symbols = fetcher ? await fetcher(def) : await fetchMembersDefault(def);
+      if (!Array.isArray(symbols)) {
+        throw new Error(
+          `Unexpected index members payload shape for ${def.id}: missing symbols array`,
+        );
+      }
       return normalizeMembers(symbols);
-    } catch {
+    } catch (error) {
       membersCache.delete(def.id);
-      return [];
+      throw asIndexMembersError(error, def);
     }
   })();
   membersCache.set(def.id, pending);

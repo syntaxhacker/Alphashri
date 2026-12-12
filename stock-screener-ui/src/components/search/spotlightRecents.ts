@@ -14,13 +14,17 @@ export function recentsStorageKey(universe: string): string {
   return `spotlight.recents.v1.${universe}`;
 }
 
-// "recent" is a display group (see spotlightTypes), never a stored kind.
+// "recent" is a display group (see spotlightTypes), never a stored kind;
+// "page"/"action" ARE stored so the global palette's Recent group can mix
+// pages, actions, and symbols in one MRU list.
 const STORED_KINDS: ReadonlySet<SpotlightItem["kind"]> = new Set([
   "stock",
   "etf",
   "sector",
   "theme",
   "index",
+  "page",
+  "action",
 ]);
 
 function defaultStorage(): StorageLike | undefined {
@@ -62,6 +66,8 @@ function toSnapshot(value: unknown): SpotlightItem | null {
   if (typeof value.exchange === "string") item.exchange = value.exchange;
   if (typeof value.sector === "string") item.sector = value.sector;
   if (typeof value.logoid === "string") item.logoid = value.logoid;
+  if (typeof value.path === "string") item.path = value.path;
+  if (typeof value.actionId === "string") item.actionId = value.actionId;
   if (typeof value.memberCount === "number" && Number.isFinite(value.memberCount)) {
     item.memberCount = value.memberCount;
   }

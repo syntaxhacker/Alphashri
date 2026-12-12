@@ -468,34 +468,40 @@ describe("fetchSpotlightThemeMembers", () => {
     );
   });
 
-  it("maps a failed theme to an empty set only, warns, and keeps the other themes", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fetcher = themeMembersFetcher({
-      defence: new Error("Network error"),
-      "building-materials": BUILDING_MATERIALS_DETAIL,
+  it("rejects when a theme detail fetch fails, and does not cache the failure", async () => {
+    let defenceFails = true;
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("/themes")) return okResponse(THEME_LIST_PAYLOAD);
+      if (url.endsWith("/defence")) {
+        if (defenceFails) throw new Error("Network error");
+        return okResponse(DEFENCE_DETAIL);
+      }
+      return okResponse(BUILDING_MATERIALS_DETAIL);
     });
 
-    const members = await fetchSpotlightThemeMembers(fetcher);
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(
+      /Defence.*Network error/,
+    );
 
-    expect(members.get("Defence")).toEqual(new Set());
+    // The failure was not cached as an empty set: the next call refetches
+    // the list and can now succeed for every theme.
+    defenceFails = false;
+    const members = await fetchSpotlightThemeMembers(fetcher);
+    expect(members.get("Defence")).toEqual(new Set(["BEL", "HAL", "BDL"]));
     expect(members.get("Building Materials")).toEqual(new Set(["GRASIM", "ULTRACEMCO"]));
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain("Defence");
+    expect(listCallCount(fetcher)).toBe(2);
   });
 
-  it("maps a non-ok detail response to an empty set for that theme only", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("rejects on a non-ok detail response instead of mapping that theme to an empty set", async () => {
     const fetcher = themeMembersFetcher({ defence: DEFENCE_DETAIL });
 
-    const members = await fetchSpotlightThemeMembers(fetcher);
-
-    expect(members.get("Defence")).toEqual(new Set(["BEL", "HAL", "BDL"]));
-    expect(members.get("Building Materials")).toEqual(new Set());
-    expect(warn).toHaveBeenCalled();
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(/building-materials/);
+    // Not cached: a second call refetches the list and rejects again.
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(/building-materials/);
+    expect(listCallCount(fetcher)).toBe(2);
   });
 
-  it("maps a slug-less theme to an empty set without a detail call", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("rejects when a listed theme has no slug (its members cannot be loaded)", async () => {
     const fetcher = vi.fn(async (url: string) => {
       if (url.endsWith("/themes")) {
         return okResponse({ themes: [{ name: "Slugless Theme" }, { slug: "defence", name: "Defence" }] });
@@ -503,37 +509,102 @@ describe("fetchSpotlightThemeMembers", () => {
       return okResponse(DEFENCE_DETAIL);
     });
 
-    const members = await fetchSpotlightThemeMembers(fetcher);
-
-    expect(members.get("Slugless Theme")).toEqual(new Set());
-    expect(members.get("Defence")).toEqual(new Set(["BEL", "HAL", "BDL"]));
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(warn).toHaveBeenCalled();
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(/Slugless Theme/);
   });
 
-  it("returns an empty Map and warns instead of throwing when the list fetch rejects, and retries next call", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fetcher = vi.fn(async () => {
-      throw new Error("Network error");
+  it("rejects on a malformed theme detail payload shape", async () => {
+    const fetcher = themeMembersFetcher({
+      defence: 42,
+      "building-materials": BUILDING_MATERIALS_DETAIL,
     });
 
-    await expect(fetchSpotlightThemeMembers(fetcher)).resolves.toEqual(new Map());
-    expect(warn).toHaveBeenCalledTimes(1);
-
-    // Failures are not cached: the next call fetches again.
-    await expect(fetchSpotlightThemeMembers(fetcher)).resolves.toEqual(new Map());
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(
+      /Unexpected theme detail payload shape/,
+    );
   });
 
-  it("returns an empty Map and warns on a non-ok list response and on an unexpected list shape", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const nonOk = vi.fn(async () => errorResponse(500, { detail: "boom" }));
-    await expect(fetchSpotlightThemeMembers(nonOk)).resolves.toEqual(new Map());
+  it("resolves a theme with a valid empty constituents list to an empty set", async () => {
+    const fetcher = themeMembersFetcher({
+      defence: { theme: { name: "Defence" }, constituents: [] },
+      "building-materials": BUILDING_MATERIALS_DETAIL,
+    });
 
-    __resetSpotlightThemeMembersCacheForTests();
+    const members = await fetchSpotlightThemeMembers(fetcher);
+
+    expect(members.get("Defence")).toEqual(new Set());
+    expect(members.get("Building Materials")).toEqual(new Set(["GRASIM", "ULTRACEMCO"]));
+  });
+
+  it("rejects instead of returning an empty Map when the list fetch rejects, and retries next call", async () => {
+    let fail = true;
+    const fetcher = vi.fn(async (url: string) => {
+      if (fail) throw new Error("Network error");
+      if (url.endsWith("/themes")) return okResponse(THEME_LIST_PAYLOAD);
+      return okResponse(url.endsWith("/defence") ? DEFENCE_DETAIL : BUILDING_MATERIALS_DETAIL);
+    });
+
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(/Network error/);
+    // The error carries the list endpoint context, not just the raw throw.
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(/api\/sector\/themes/);
+    expect(listCallCount(fetcher)).toBe(2);
+
+    // Failures are not cached: once the fetcher recovers the next call succeeds.
+    fail = false;
+    const members = await fetchSpotlightThemeMembers(fetcher);
+    expect(members.get("Defence")).toEqual(new Set(["BEL", "HAL", "BDL"]));
+    expect(listCallCount(fetcher)).toBe(3);
+  });
+
+  it("rejects on a non-ok list response and on an unexpected list shape", async () => {
+    const nonOk = vi.fn(async () => errorResponse(500, { detail: "boom" }));
+    await expect(fetchSpotlightThemeMembers(nonOk)).rejects.toThrow(/boom/);
+
     const badShape = vi.fn(async () => okResponse({ unexpected: true }));
-    await expect(fetchSpotlightThemeMembers(badShape)).resolves.toEqual(new Map());
-    expect(warn).toHaveBeenCalledTimes(2);
+    await expect(fetchSpotlightThemeMembers(badShape)).rejects.toThrow(
+      /Unexpected themes payload shape/,
+    );
+  });
+
+  it("rejects on malformed JSON in the list response", async () => {
+    const fetcher = vi.fn(async () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError("Unexpected token");
+        },
+      } as unknown as Response),
+    );
+
+    await expect(fetchSpotlightThemeMembers(fetcher)).rejects.toThrow(
+      /Failed to fetch spotlight theme members/,
+    );
+  });
+
+  it("shares one rejected in-flight fetch: concurrent callers all reject, next call refetches", async () => {
+    let fail = true;
+    const fetcher = vi.fn(async (url: string) => {
+      if (fail) throw new Error("Network error");
+      if (url.endsWith("/themes")) return okResponse(THEME_LIST_PAYLOAD);
+      return okResponse(url.endsWith("/defence") ? DEFENCE_DETAIL : BUILDING_MATERIALS_DETAIL);
+    });
+
+    const settled = await Promise.allSettled([
+      fetchSpotlightThemeMembers(fetcher),
+      fetchSpotlightThemeMembers(fetcher),
+      fetchSpotlightThemeMembers(fetcher),
+    ]);
+    expect(settled.map((result) => result.status)).toEqual([
+      "rejected",
+      "rejected",
+      "rejected",
+    ]);
+    expect(listCallCount(fetcher)).toBe(1);
+
+    fail = false;
+    const members = await fetchSpotlightThemeMembers(fetcher);
+    expect(members.get("Defence")).toEqual(new Set(["BEL", "HAL", "BDL"]));
+    expect(listCallCount(fetcher)).toBe(2);
   });
 
   it("serves memo hits within the 5-minute TTL via the injected clock", async () => {
