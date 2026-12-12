@@ -29,13 +29,13 @@ function jsonResponse(body: unknown): Response {
   } as unknown as Response;
 }
 
-function makeTransport() {
+function makeTransport(savedConfig: Record<string, unknown> = {}) {
   const get = vi.fn<SavedConfigTransport["get"]>().mockResolvedValue({
     scope: "window.home",
     version: 1,
-    saved: false,
+    saved: Object.keys(savedConfig).length > 0,
     updated_at: "rev-0",
-    config: {},
+    config: savedConfig,
   });
   const put = vi.fn<SavedConfigTransport["put"]>().mockImplementation(async (_scope, cfg) => ({
     scope: "window.home",
@@ -288,5 +288,108 @@ describe("HOME layout presets — chrome", () => {
       .toEqual(["catalyst.radar", "market.heatmap", "sector.heatmap", "sector.table"]);
     expect(saved.layouts.find((layout) => layout.name === "Blank")!.windows).toEqual([]);
     expect(saved.layouts.find((layout) => layout.name === "Macro")!.windows).toEqual([]);
+  });
+
+  it("(i) each tab has a real × button when >1 tab; clicking an inactive tab's × deletes it without activating it, persists, and focuses the active tab", async () => {
+    const { transport, put } = makeTransport();
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    fireEvent.click(await screen.findByTestId("home-view-desk"));
+
+    const mainClose = screen.getByTestId("home-layout-tab-main-close");
+    const blankClose = screen.getByTestId("home-layout-tab-blank-close");
+    expect(screen.getByTestId("home-layout-tab-macro-close")).toBeInTheDocument();
+    expect(blankClose.tagName).toBe("BUTTON");
+    expect(blankClose).toHaveAttribute("aria-label", "Close Blank layout");
+    expect(blankClose).toHaveTextContent("×");
+    // Inactive × rests hidden until hover/focus; the active tab's × stays visible.
+    expect(blankClose.className).toContain("opacity-0");
+    expect(blankClose.className).toContain("group-hover:opacity-100");
+    expect(blankClose.className).toContain("focus-visible:opacity-100");
+    expect(mainClose.className).toContain("opacity-100");
+    expect(screen.getByTestId("home-layout-tab-main")).toHaveAttribute("aria-selected", "true");
+
+    // Keyboard: a real button is focusable (Tab reachable) and a click is Enter/Space.
+    blankClose.focus();
+    expect(document.activeElement).toBe(blankClose);
+    fireEvent.click(blankClose);
+
+    // The inactive tab never became active on its way out: Main stays selected.
+    expect(screen.queryByTestId("home-layout-tab-blank")).toBeNull();
+    expect(screen.queryByTestId("home-layout-tab-blank-close")).toBeNull();
+    expect(screen.getByTestId("home-layout-tab-main")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("home-layout-tab-macro")).toHaveAttribute("aria-selected", "false");
+    // Focus lands on the (still) active tab, not <body> under the unmounted ×.
+    expect(document.activeElement).toBe(screen.getByTestId("home-layout-tab-main"));
+
+    await waitFor(() => {
+      const saved = put.mock.lastCall?.[1] as unknown as { active?: string } | undefined;
+      expect(saved?.active).toBe("Main");
+    }, { timeout: 2000 });
+    const saved = put.mock.lastCall![1] as unknown as {
+      active: string;
+      layouts: { name: string }[];
+    };
+    expect(saved.layouts.map((layout) => layout.name)).toEqual(["Main", "Macro"]);
+    expect(saved.active).toBe("Main");
+  });
+
+  it("(j) clicking the active tab's × deletes it, falls back to the first remaining tab, focuses it, and persists", async () => {
+    const { transport, put } = makeTransport();
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    fireEvent.click(await screen.findByTestId("home-view-desk"));
+
+    fireEvent.click(screen.getByTestId("home-layout-tab-main-close"));
+
+    expect(screen.queryByTestId("home-layout-tab-main")).toBeNull();
+    expect(screen.getByTestId("home-layout-tab-blank")).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(screen.getByTestId("home-layout-tab-blank"));
+
+    await waitFor(() => {
+      const saved = put.mock.lastCall?.[1] as unknown as { active?: string } | undefined;
+      expect(saved?.active).toBe("Blank");
+    }, { timeout: 2000 });
+    const saved = put.mock.lastCall![1] as unknown as {
+      active: string;
+      layouts: { name: string }[];
+    };
+    expect(saved.layouts.map((layout) => layout.name)).toEqual(["Blank", "Macro"]);
+    expect(saved.active).toBe("Blank");
+  });
+
+  it("(k) the only tab renders no × — the last layout cannot be deleted from the chrome", async () => {
+    const { transport } = makeTransport({
+      v: 1,
+      active: "Main",
+      layouts: [{
+        name: "Main",
+        windows: [{
+          id: "market.heatmap-1",
+          type: "market.heatmap",
+          title: "MARKET HEATMAP",
+          x: 8, y: 8, w: 420, h: 260, z: 1,
+        }],
+      }],
+    });
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    fireEvent.click(await screen.findByTestId("home-view-desk"));
+
+    // Hydration settles from the 3-tab default seed to the saved single tab.
+    await waitFor(() => {
+      expect(screen.getByTestId("home-layout-tab-main")).toBeInTheDocument();
+      expect(screen.queryByTestId("home-layout-tab-main-close")).toBeNull();
+      expect(screen.queryByTestId("home-layout-tab-blank")).toBeNull();
+    }, { timeout: 2000 });
   });
 });
