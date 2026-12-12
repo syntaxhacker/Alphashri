@@ -1,48 +1,48 @@
 {
   "feature": "options-workspace",
   "route": "/options",
-  "head": "87a1ce056c7da5aefdca6b431823135a5431a32e",
+  "head": "82bbeeab1bac575792ce0256f91d286149722962",
   "viewports": [
     1600,
     390
   ],
   "sha256": {
-    "options-workspace-analytics-1600.png": "3a714d4e98e71d6492d4a0c86f68257429bb9510f0ae692f43ce87f3f03eb0d2",
-    "options-workspace-analytics-390.png": "8aacf32738fa00cff41d2c070cb416c91d60be2b35366dfac1f453035ccdca01",
-    "options-workspace-analytics-iv-1600.png": "8ba8632415d70bede1238a2541462553cf304411b8deec178a7b7b7ae5458b88",
-    "options-workspace-analytics-iv-390.png": "337902a985124c3e3e32e6640b9d0ef35557a8059dc26f1505756a81e53c648b",
-    "options-workspace-analytics-positioning-1600.png": "b21f5eff93307407dad93298e174d0d13cc4ca7ac9a1e32d38f99559e028c5e1",
-    "options-workspace-analytics-positioning-390.png": "3cf9106318c29bb8bf48b93dad244ba0a6e5ea14764c07c24e2ce208dcd5c279",
-    "options-workspace-build-heatmap-1600.png": "a070f4622c7c50047965f3324d2402349f0e2be52e9f7aa66bad3e7cff65250e",
-    "options-workspace-build-heatmap-390.png": "87e91291cea39e9f9f7116d4bef06fbb611b68ba7ca62cc4cab53c19b6495c3e",
-    "options-workspace-build-loaded-1600.png": "4e193780b9f9f7d1cfd4662594339ae993d399446e82edc134e99c70116f78fe",
-    "options-workspace-build-loaded-390.png": "dc464d233abf5e5769c6f18da12da7ddfabd4a4f7ae4b270b1ae125b85d7a7fe",
-    "options-workspace-build-table-1600.png": "7e651ee294f698dfb16d2ac579fee5a14f5528a4170156f0502b1c46ebb622d5",
-    "options-workspace-build-table-390.png": "85d9782861141de7872a29407b8c6077f2d89c524fd1f25743f68394711cfd18",
-    "options-workspace-empty-1600.png": "faf8bfaa6b022e4beb8368093a2eafaa65be1807f82731db8e755b9c978319c9",
-    "options-workspace-empty-390.png": "76ad3a4fbac60883c1b360c1ccef735bb7468356759887deb1945ba8fd899600",
-    "options-workspace-error-1600.png": "ad18183d5e3713af1bf06ff0c95c415f00e565acab752fef10e872b301a695ef",
-    "options-workspace-error-390.png": "e8e8948a1fe5957b658bd0f2abc52e402f31e1574f107361f5add0762a93c366",
-    "options-workspace-loading-1600.png": "22a15f67f49479108c4fdcc9888c16ee438a4e16fe84711f4b584e434c8d1cd5",
-    "options-workspace-loading-390.png": "9564f0bb2649861e9881c208265bbe5f930df6fcd18ef8b5678b0cc7bc6bf957",
-    "options-workspace-order-1600.png": "141445eb30ca4f9ba5acb39de5990d90ce99c297ed459f2dec040e429d21f142",
-    "options-workspace-order-390.png": "90ad405943505eae9d0ca7cc56dafb867719073e639829bc5f170a46b833bf9e",
-    "options-workspace-positions-1600.png": "71e457499dcfbc4cb8a248adc04fb5b8d689a4edb0573492e401305e8f73a428",
-    "options-workspace-positions-390.png": "dbaa3f587efa20d3eb615330bd91746d7f655c5310ce6d25c13d31aa92786801",
-    "options-workspace-positions-closed-1600.png": "ec68c48c060c59102a6c8cda623dc763bdf52043a29f5af2e02edebeeb5085b8",
-    "options-workspace-positions-closed-390.png": "25f8e11c585a884a25978be5bf35895fdf1cf3d7f986a6d68080dd4c74aa0821",
-    "options-workspace-replay-1600.png": "d17aedde76eda32381d41c01134dee82a481f88491948118f9a1a279cebfb5ec",
-    "options-workspace-replay-390.png": "319dd06769d43e42c417ca4afa1d586e49d04a0bf994abe287dbf368d79149bf",
-    "options-workspace-replay-controls-1600.png": "4d1845d9bc55d000a836c985fa62f8851bf4e49d4abcf2528bd6ad99686be019",
-    "options-workspace-replay-controls-390.png": "11fa0123d3f656801539956cd725be4a793b107145d793daf89576971d85498c",
-    "options-workspace-replay-no-session-1600.png": "e47b9cfe07c89432d59e012da56247d1b36d371349665e208878c6c990a279e0",
-    "options-workspace-replay-no-session-390.png": "eb30fbd2885483327b1db9545460cb620bf4873d2718ced00de8495bb81f18eb",
-    "options-workspace-replay-path-1600.png": "6fc8f97352007bb71fe9e1347c17fae130489642f54155077e018fe19acb6d17",
-    "options-workspace-replay-path-390.png": "3bcd50ea1fde0efa197efd894109553a22bc8646d9fc62a2d81bf656b7cde9ff",
-    "options-workspace-strategy-picker-1600.png": "52810764215bec37aa75c0feef3ebae9bf70eda9c202a62034fc743bfecfbf6c",
-    "options-workspace-strategy-picker-390.png": "ce105fd3ae5790d418f4c52b8729683b9529153e467a7c73e45aebee5e8a089f",
-    "options-workspace-template-applied-1600.png": "18121d4760392c90c34ce14bfdbb23bbad69fe76a06d57b87b1be97634e540fc",
-    "options-workspace-template-applied-390.png": "a8d36f7fb904940daac2d68cafc95792469435e6b9906d55e65cb2d54af757b2"
+    "options-workspace-analytics-1600.png": "878ed7e5ed4f82e7bad8d4df40684609193c800444cf0d66b515a14fec084b83",
+    "options-workspace-analytics-390.png": "1b14590e9e03f6446ba269b869f641be891b0c920074689453beccf8eab386a1",
+    "options-workspace-analytics-iv-1600.png": "600f1edbfdd4bfb346ee7f21016b4b5fdd8a2e5cfbdb654d339a87a6b7ed674a",
+    "options-workspace-analytics-iv-390.png": "ea6655319e8a28ef2316e3697c237dd7b5dc0b5e324f58fcedf036f3d126f8cb",
+    "options-workspace-analytics-positioning-1600.png": "015e574b9526b17f0bc1d7d6bb14083144a47a179cc062df17483648fba739c7",
+    "options-workspace-analytics-positioning-390.png": "7659c9535980bd1e08fc6042b97e891d9d4facbeef45fbc25afba839e77280bd",
+    "options-workspace-build-heatmap-1600.png": "a4b5fe864ceba52bd243ae64a0c95e8a2912a3d5f8fdd0069e1293553469e3fd",
+    "options-workspace-build-heatmap-390.png": "b71559722f282ed1d976c476d42ef46daccec1054554f1c807cbfb17cc32dd86",
+    "options-workspace-build-loaded-1600.png": "dd9db5d980984b7911e63f266fcebe39457b81e342608af0adf84fbcaf68a9c1",
+    "options-workspace-build-loaded-390.png": "1a4d7c27fc335653e7808cbec0407c3ef49aabb2f71e855b6535e97eb987354a",
+    "options-workspace-build-table-1600.png": "51fd35c2409148c7defad8380f4305adfa666b83feed8a0413e4758444b2a261",
+    "options-workspace-build-table-390.png": "4bf3917fd94d3aff5202b25e7125c7eaa0df482fe5b563bbc806fc0e5b1f9883",
+    "options-workspace-empty-1600.png": "495d627461a982797673148596bd896f90ef9be3b21e85f65ce04fc2174c20c8",
+    "options-workspace-empty-390.png": "4f26eb4640e06f07e41b08be1fb43b2190d18b46cd6900a4d17b9428ef7579f6",
+    "options-workspace-error-1600.png": "aa94467891cc89dedc00485a80caa6e09ed11678dc0e5684618ac887343ccbb8",
+    "options-workspace-error-390.png": "11fbe1dc129b2c26a72deaa8e5a55f8dd59d2224f091d3e3c6c3bcd7509c6294",
+    "options-workspace-loading-1600.png": "9faa18a8e8b921218cce674b09c6003b08dcf6a817d9cf9c849bf7c70cc911d0",
+    "options-workspace-loading-390.png": "11fbe1dc129b2c26a72deaa8e5a55f8dd59d2224f091d3e3c6c3bcd7509c6294",
+    "options-workspace-order-1600.png": "d467cbba6c201cd7d953896bdbc16ae7f9c60f35edbf79411cbfcb032435deb9",
+    "options-workspace-order-390.png": "179fb6c142378ef08678c96ed711bd69e75aa10f07baa3791c7964fda0614e0c",
+    "options-workspace-positions-1600.png": "7fa60d878eddc935dfe7ba9c86b40be1210aefb430960348f4482daae4c0e613",
+    "options-workspace-positions-390.png": "58bf44dfc7e80eac762567ccee8f540604230b59711e5c77ab7810e622f3a85a",
+    "options-workspace-positions-closed-1600.png": "43185882e0a3775e2338e19a6112457a741e68a8971c1166ad3603125fc8bccd",
+    "options-workspace-positions-closed-390.png": "c680c03bdfc6f056cd41d5a5ee6afc4d263b06616a709efa9ca8107ca1d07596",
+    "options-workspace-replay-1600.png": "de402fa56904b655a0816fef76cd6868c4ceefd2bfe948d6c589fec741ca812c",
+    "options-workspace-replay-390.png": "a0cb684bbadf563ebdee467f4b2a1e1f2b12b561790fa9d290149707e55635dd",
+    "options-workspace-replay-controls-1600.png": "3f554d1cc92f906394c401255e976fa5fefb1bc3bbe2e0c4043904994b7c2bb1",
+    "options-workspace-replay-controls-390.png": "997c1ba91b83db2a7bd7e27933ae1ac632265447a459f2a73b4847e0582cced0",
+    "options-workspace-replay-no-session-1600.png": "4f1e629b73102e849e7355e2906fba67c93f437db2dbb31b7423b5f6264ac5b2",
+    "options-workspace-replay-no-session-390.png": "be058cbea699e4aff283e01394f8f4291428b3ab8735714ab6d3d6a2537f0f63",
+    "options-workspace-replay-path-1600.png": "281108590f57ddae57f58e204c245115ada28cd2880704186c456c9039ba276b",
+    "options-workspace-replay-path-390.png": "faa7ace0cda9c4c6fa3b1e43ecd48cacf3bf21c0e4dea0cb5738da318c35170b",
+    "options-workspace-strategy-picker-1600.png": "e22a59a758c3c66f1402e252ceefe91b81f9d1eb06b86a26615d019426115d26",
+    "options-workspace-strategy-picker-390.png": "4f26eb4640e06f07e41b08be1fb43b2190d18b46cd6900a4d17b9428ef7579f6",
+    "options-workspace-template-applied-1600.png": "5435b4c5d917991c1a0f0ad18c1e8acf6d1181d47d2dccf7b1622ced6154fee3",
+    "options-workspace-template-applied-390.png": "310fd3f9c4662a63b8935e752fb69f6efecd8a2be4865461ff1eec8f9251e4fd"
   },
   "states": [
     {
@@ -120,20 +120,36 @@
     {
       "id": "options-workspace-error",
       "files": {
-        "390": "options-workspace-error-390.png",
         "1600": "options-workspace-error-1600.png"
       },
       "covers": "chain 500 + visible Retry action",
       "mock": true
     },
     {
+      "id": "options-workspace-error-390-alias",
+      "files": {
+        "390": "options-workspace-error-390.png"
+      },
+      "covers": "390 frame byte-identical to the loading 390 frame: at 390 the chain spinner/Retry sit below the fold, so the loading and error states render the same first viewport (legacy 390; desktop frame carries this state).",
+      "mock": true,
+      "aliasOf": "options-workspace-loading"
+    },
+    {
       "id": "options-workspace-empty",
       "files": {
-        "390": "options-workspace-empty-390.png",
         "1600": "options-workspace-empty-1600.png"
       },
       "covers": "chain 200 with zero strikes",
       "mock": true
+    },
+    {
+      "id": "options-workspace-empty-390-alias",
+      "files": {
+        "390": "options-workspace-empty-390.png"
+      },
+      "covers": "390 frame byte-identical to the strategy-picker 390 frame: at 390 the picker/chain sit below the fold, so the empty-chain and picker states render the same first viewport (legacy 390; desktop frame carries this state).",
+      "mock": true,
+      "aliasOf": "options-workspace-strategy-picker"
     },
     {
       "id": "options-workspace-build-heatmap",

@@ -1627,7 +1627,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     }
     return `If closed at ${exitClock()} · no priced mark`;
   };
-  /** Mark time lives in the tooltip; the visible line stays one short line. */
+  /** Mark time lives in the tooltip; the visible line carries the full summary. */
   const exitSummaryTitle = (): string | undefined => {
     const text = exitSummary();
     if (!text) return undefined;
@@ -2078,8 +2078,9 @@ export function ReplayPanel(props: ReplayPanelProps) {
     >
       {/* One compact header row (~36px): back link | structure badges |
           coverage (truncate-safe, full text in title) | Value-at exit and
-          its net summary pinned right. */}
-      <ToolbarRow gap={8} data-testid="replay-meta" className="shrink-0 min-h-9 flex-nowrap px-2" wrap={false}>
+          its net summary pinned right. The row wraps and the summary wraps
+          within its capped width, so the charges disclaimer is never clipped. */}
+      <ToolbarRow gap={8} data-testid="replay-meta" className="shrink-0 min-h-9 px-2">
         <Button
           size="xs"
           variant="subtle"
@@ -2141,7 +2142,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               Value at
             </Text>
             {/* The time pill never shrinks below its 112px content width;
-                the exit summary beside it truncates first. */}
+                the exit summary beside it wraps instead of truncating. */}
             <Box className="shrink-0 whitespace-nowrap" data-testid="replay-exit-time-pill">
               <TextInput
                 type="time"
@@ -2158,7 +2159,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
             <Text
               size="xs"
               c={closedState() ? "dimmed" : exitBeyondRecorded() ? "warning" : "primary"}
-              className="min-w-0 max-w-80 truncate font-mono tabular-nums"
+              className="min-w-0 max-w-80 whitespace-normal break-words font-mono tabular-nums"
               data-testid="replay-exit-summary"
               title={closedState() ? `Not applicable · ${closedCopy()}` : exitSummaryTitle()}
             >
