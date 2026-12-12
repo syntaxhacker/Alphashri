@@ -285,6 +285,16 @@ async function releaseHeldGate(page: Page): Promise<void> {
 
 /** The loaded Report route's mocks, shared by its state captures below. */
 async function setupReportEvidence(page: Page): Promise<void> {
+  // Hold the report sockets open and silent (ui-a-plus-states precedent):
+  // the mocked-auth token is rejected by the real backend's WS upgrade with
+  // close 1008, which niftyStreamSolid maps to the stream-error banner and
+  // pollutes every frame. Accepting (never closing, never error-framing)
+  // keeps onOpen's clean state; the REST fixtures drive the canvas.
+  await page.routeWebSocket(/\/ws\/nifty\//, (ws) => {
+    ws.onMessage(() => {
+      /* the client sends no frames these evidence captures consume */
+    });
+  });
   await setupNiftyTapeMocks(page);
   // The shared tape fixture has no per-strike chain, so the heatmap would
   // honestly render an empty panel. Give the evidence route a full minute
@@ -600,13 +610,17 @@ const ROUTES: readonly EvidenceRoute[] = [
     name: "report",
     path: "/report/index",
     ready: '[data-testid="nifty-report-content"]',
-    // The candle chart is the primary surface at every width; the OI heatmap
-    // shares the side column at desktop widths and is a tab at 390.
+    // The candle chart is the primary surface at every width; the ΔOI heatmap
+    // owns the side column at desktop widths (it replaced the old OI heatmap
+    // and chain tab — see NiftyDoiHeatmap's `doi-heatmap-canvas`).
     painted: [
       { selector: '[data-testid="nifty-chart-wrap"] canvas' },
-      { selector: 'canvas[data-testid="nifty-heatmap-canvas"]', minWidth: 601 },
+      { selector: 'canvas[data-testid="doi-heatmap-canvas"]', minWidth: 601 },
     ],
     setup: setupReportEvidence,
+    verify: async (page) => {
+      await expect(page.getByTestId("report-stream-error")).toHaveCount(0);
+    },
   },
   {
     // Held `/api/reports/nifty/live` gate: the shell stays on its loading
@@ -619,6 +633,7 @@ const ROUTES: readonly EvidenceRoute[] = [
     verify: async (page) => {
       await expect(page.getByTestId("nifty-report-loading")).toBeVisible();
       await expect(page.getByTestId("nifty-report-content")).toHaveCount(0);
+      await expect(page.getByTestId("report-stream-error")).toHaveCount(0);
     },
   },
   {
@@ -640,24 +655,30 @@ const ROUTES: readonly EvidenceRoute[] = [
       await expect(page.getByTestId("nifty-report-error-retry")).toBeVisible();
       await expect(page.getByTestId("nifty-report-empty")).toHaveCount(0);
       await expect(page.getByTestId("nifty-report-loading")).toHaveCount(0);
+      await expect(page.getByTestId("report-stream-error")).toHaveCount(0);
       const bodyText = await page.evaluate(() => document.body.textContent ?? "");
       expect(bodyText).not.toContain("evidence fixture");
       expect(bodyText).not.toContain("Nifty report feed down");
+      expect(bodyText).not.toContain("websocket closed by server (1008");
     },
   },
   {
-    // Zero-row live + tape: a valid empty report. The monitor chain renders
-    // its empty row without a testid, so the state is asserted by that row
-    // inside the report content (the window-desk chain-window testid only
-    // exists in windowed-desk view, which this route does not default to).
+    // Zero-row live + tape: a valid empty report. The desktop rail is
+    // heatmap-only since the ΔOI redesign (the chain, and with it the
+    // "No strikes for this expiry" table emptyMessage, now lives in the
+    // drawer/windowed desk and the phone slot), so the empty state at
+    // 1600 is asserted by the ΔOI heatmap's empty panel in that rail.
+    // Its title is clock-dependent (market-closed vs no-data), so only
+    // the panel itself is pinned, not the copy.
     name: "report-empty",
     path: "/report/index",
     ready: '[data-testid="nifty-report-content"]',
     setup: setupReportEmpty,
     verify: async (page) => {
       await expect(page.getByTestId("nifty-report-content")).toBeVisible();
-      await expect(page.getByText("No strikes for this expiry").first()).toBeVisible();
+      await expect(page.getByTestId("doi-heatmap-empty")).toBeVisible();
       await expect(page.getByTestId("nifty-report-loading")).toHaveCount(0);
+      await expect(page.getByTestId("report-stream-error")).toHaveCount(0);
     },
   },
   {
