@@ -1,7 +1,7 @@
 {
   "feature": "window-glyphs",
   "route": "/home",
-  "head": "ddef5c89f4ab64d40025e709df477e801b0fc08a",
+  "head": "51f5e70719310d8145e7c1c0021aadce57d0b330",
   "viewports": [1600],
   "capture": "Live app at http://127.0.0.1:5173 (main tree, which carries the fix uncommitted; the five touched files are byte-identical between main tree and this worktree after transplant, verified with diff -q). Playwright headless Chromium, night theme (app default), 1600x1000 viewport, qa@test.com login, Home Desk view on the Main layout. Real backend data: market snapshot 3,607 stocks / 368 ETFs, options chain loaded (Spot 25,921.8). No route mocking. The active Main layout tab's close x, both windows' title-bar chrome (popout/minimise/maximise/close), and the market-heatmap refresh control all render as decorative SVG strokes with empty text content at capture (probe-verified in the capture log).",
   "sha256": {
