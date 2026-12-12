@@ -28,7 +28,9 @@ import {
   trendCapOf,
   trendCountColor,
   trendDist200Pct,
+  trendInitialXWindow,
   trendPointSize,
+  withoutTrendInitialXWindow,
   type TrendAlignmentRow,
 } from "./TrendAlignmentView";
 
@@ -581,6 +583,14 @@ describe("TrendAlignmentView — chart form (default)", () => {
     expect(points.map((p) => p.value[1])).toEqual([2, 3, 0.5, -2, -1]);
     expect(captured.option.xAxis).toMatchObject({ name: "Close vs SMA200 %", min: -35, max: 30 });
     expect(captured.option.yAxis).toMatchObject({ name: "1D change %", min: -2, max: 3 });
+    // Five points is below the percentile-window floor: both X zooms seed at the full extent.
+    const xZooms = (captured.option.dataZoom as any[]).filter(
+      (zoom) => zoom.type === "slider" || zoom.xAxisIndex === 0,
+    );
+    expect(xZooms).toHaveLength(2);
+    for (const zoom of xZooms) {
+      expect(zoom).toMatchObject({ startValue: -35, endValue: 30 });
+    }
     expect(captured.option.series[0].clip).toBe(false);
     expect(captured.option.series[1].clip).toBe(false);
     expect(screen.getByTestId("trend-showing")).toHaveTextContent("plotted 5 of 5 filtered");
@@ -796,6 +806,102 @@ describe("trend chart builders", () => {
     expect(logos[0].symbol).toMatch(/^image:\/\//);
     const narrow = buildTrendOption(points, true);
     expect((narrow.series[1].data as any[])[0].symbolSize).toBe(14);
+  });
+
+  test("trendInitialXWindow clamps to the p2–p98 bulk, always spans 0, and falls back to the full range for small n", () => {
+    const bulk = Array.from({ length: 96 }, (_, i) => -12 + (i * 24) / 95);
+    const window = trendInitialXWindow([-70, -60, ...bulk, 60, 80], [-70, 80]);
+    expect(window).toEqual([-15, 15]);
+    expect(window[0]).toBeLessThanOrEqual(0);
+    expect(window[1]).toBeGreaterThanOrEqual(0);
+    // Outliers sit outside the initial window (the axis/full extent still reaches them).
+    expect(window[0]).toBeGreaterThan(-60);
+    expect(window[1]).toBeLessThan(60);
+
+    // One-sided distributions still touch 0.
+    const positive = trendInitialXWindow(
+      Array.from({ length: 100 }, (_, i) => 5 + i * 0.25),
+      [0, 30],
+    );
+    expect(positive[0]).toBeLessThanOrEqual(0);
+    const negative = trendInitialXWindow(
+      Array.from({ length: 100 }, (_, i) => -5 - i * 0.25),
+      [-30, 0],
+    );
+    expect(negative[1]).toBeGreaterThanOrEqual(0);
+
+    // Minimum-width guard: a tight cluster still opens at ±5%.
+    const tight = trendInitialXWindow(
+      Array.from({ length: 50 }, (_, i) => -2 + (i * 4) / 49),
+      [-5, 5],
+    );
+    expect(tight).toEqual([-5, 5]);
+
+    // Small-n and empty inputs fall back to the full snapped extent.
+    expect(trendInitialXWindow([-30, 0, 40], [-30, 40])).toEqual([-30, 40]);
+    expect(trendInitialXWindow(Array.from({ length: 19 }, (_, i) => i - 9), [-10, 10])).toEqual([
+      -10, 10,
+    ]);
+    expect(trendInitialXWindow([], [-5, 5])).toEqual([-5, 5]);
+    expect(trendInitialXWindow([Number.NaN, Number.POSITIVE_INFINITY], [-5, 5])).toEqual([-5, 5]);
+  });
+
+  test("buildTrendOption seeds both X dataZooms with the percentile window while the axis and data keep the outliers", () => {
+    const rows = [
+      ...Array.from({ length: 96 }, (_, i) => {
+        const dist = -12 + (i * 24) / 95;
+        return toAlignmentRow(
+          row(`B${String(i).padStart(2, "0")}`, {
+            close: 100 + dist,
+            sma20: 90,
+            sma50: 90,
+            sma200: 100,
+            change: 1,
+          }),
+        );
+      }),
+      ...[-70, -60, 60, 80].map((dist, i) =>
+        toAlignmentRow(
+          row(`OUT${i}`, { close: 100 + dist, sma20: 90, sma50: 90, sma200: 100, change: 1 }),
+        ),
+      ),
+    ];
+    const { points } = buildTrendScatterPoints(rows);
+    expect(points).toHaveLength(100);
+    expect(points.map((p) => p.dist200)).toEqual(expect.arrayContaining([-70, 80]));
+
+    const option = buildTrendOption(points);
+    // Full axis extent is untouched, so the slider can still reveal the outliers.
+    expect(option.xAxis).toMatchObject({ min: -70, max: 80 });
+    const zooms = option.dataZoom as any[];
+    const xZooms = zooms.filter((zoom) => zoom.type === "slider" || zoom.xAxisIndex === 0);
+    expect(xZooms).toHaveLength(2);
+    for (const zoom of xZooms) {
+      expect(zoom).toMatchObject({ startValue: -15, endValue: 15 });
+    }
+    // Y zoom is unchanged: no seeded window.
+    const yZoom = zooms.find((zoom) => zoom.yAxisIndex === 0);
+    expect(yZoom?.startValue).toBeUndefined();
+    expect(yZoom?.endValue).toBeUndefined();
+  });
+
+  test("withoutTrendInitialXWindow strips only the X seed so poll merges preserve the live window", () => {
+    const { points } = buildTrendScatterPoints(ROWS.map(toAlignmentRow));
+    const option = buildTrendOption(points);
+    const stripped = withoutTrendInitialXWindow(option) as any;
+    const zooms = stripped.dataZoom as any[];
+    const xZooms = zooms.filter((zoom) => zoom.type === "slider" || zoom.xAxisIndex === 0);
+    expect(xZooms).toHaveLength(2);
+    for (const zoom of xZooms) {
+      expect(zoom.startValue).toBeUndefined();
+      expect(zoom.endValue).toBeUndefined();
+      expect(zoom.xAxisIndex).toBe(0);
+    }
+    // The Y zoom object and the rest of the option pass through untouched,
+    // and the original (initial) option keeps its seed for Reset view.
+    expect(zooms[1]).toBe((option.dataZoom as any[])[1]);
+    expect(stripped.xAxis).toBe(option.xAxis);
+    expect((option.dataZoom as any[])[0].startValue).toBe(-35);
   });
 
   test("normalizeTrendView only honours the literal table choice", () => {
