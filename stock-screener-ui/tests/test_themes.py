@@ -318,6 +318,37 @@ def test_groups_classify_theme_end_to_end(theme_client):
     assert changes == sorted(changes, reverse=True)
 
 
+def test_groups_classify_theme_america_returns_empty_for_colliding_symbols(theme_client):
+    # Curated themes are India-only (NSE constituents). A US frame whose
+    # bare tickers collide with India members (e.g. RBA -> RB Global)
+    # must never surface as a spurious 1-stock India theme; the frontend
+    # keys its India-only guidance off this empty payload.
+    with patch.object(sector_module, "_fetch_group_data", return_value=_theme_df()) as mock_fetch:
+        resp = theme_client.get(
+            "/api/sector/groups",
+            params={"classify": "theme", "period": "1D", "market": "america"},
+        )
+        mock_fetch.assert_not_called()
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["classify"] == "theme"
+    assert data["period"] == "1D"
+    assert data["market"] == "america"
+    assert data["groups"] == []
+
+
+def test_groups_classify_theme_india_unchanged(theme_client):
+    with patch.object(sector_module, "_fetch_group_data", return_value=_theme_df()):
+        resp = theme_client.get(
+            "/api/sector/groups",
+            params={"classify": "theme", "period": "1D", "market": "india"},
+        )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["market"] == "india"
+    assert {g["name"] for g in data["groups"]} == {"Defence", "Railways"}
+
+
 def test_groups_classify_theme_uses_wide_fetch_limit(theme_client):
     seen = {}
 
