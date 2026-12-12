@@ -4755,6 +4755,12 @@ components:
             type: string
           title: Constituents
           type: array
+        members:
+          default: []
+          items:
+            $ref: '#/components/schemas/ThemeMember'
+          title: Members
+          type: array
         theme:
           $ref: '#/components/schemas/ThemeSummary'
       required:
@@ -4772,6 +4778,40 @@ components:
       required:
       - themes
       title: ThemeListResponse
+      type: object
+    ThemeMember:
+      properties:
+        change:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Change
+        logoid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Logoid
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price
+        relative_volume:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Relative Volume
+        symbol:
+          title: Symbol
+          type: string
+      required:
+      - symbol
+      title: ThemeMember
       type: object
     ThemeMembership:
       properties:
@@ -15496,7 +15536,9 @@ paths:
       - sector
   /api/sector/themes/{slug}:
     get:
-      description: Theme detail + sorted constituent symbols. 404 for unknown slug.
+      description: 'Theme detail + sorted constituent symbols and quote-enriched members
+
+        (same TV frame the groups aggregate uses). 404 for unknown slug.'
       operationId: get_theme_detail_api_sector_themes__slug__get
       parameters:
       - in: path

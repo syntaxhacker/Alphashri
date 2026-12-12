@@ -239,6 +239,14 @@ async function setupThemeBoardMocks(page: Page): Promise<void> {
       body: JSON.stringify({
         theme: { slug: "drones-space", name: "Drones & Space", category: "Theme", description: "Defence drones and space technology names", member_count: DRONE_SYMBOLS.length },
         constituents: DRONE_SYMBOLS,
+        members: [
+          { symbol: "DATAPATTNS", name: "Data Patterns (India) Ltd", price: 100, change: 3.42, relative_volume: 2.6, logoid: null },
+          { symbol: "IDEAFORGE", name: "Ideaforge Technology Ltd", price: 100, change: 1.25, relative_volume: null, logoid: null },
+          { symbol: "ASTRAMICRO", name: "Astra Microwave Products (India) Ltd", price: 100, change: -0.75, relative_volume: null, logoid: null },
+          { symbol: "MTARTECH", name: "Mtar Technologies Ltd", price: 100, change: -1.08, relative_volume: 1.1, logoid: null },
+          { symbol: "PARAS", name: "Paras Defence and Space Technologies Ltd", price: 100, change: null, relative_volume: null, logoid: null },
+          { symbol: "ZENTEC", name: "Zen Technologies Ltd", price: 100, change: null, relative_volume: 1.4, logoid: null },
+        ],
       }),
     }),
   );

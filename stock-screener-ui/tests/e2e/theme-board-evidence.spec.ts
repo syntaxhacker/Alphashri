@@ -6,11 +6,12 @@
  * except the loading/error pair which follows the same stem pattern.
  *
  * Deterministic route mocks only: the sector/groups payload and the
- * Drones & Space detail are fixed fixtures, and member quotes come from the
- * mocked market snapshot (the all-equity snapshot ThemeBoard joins detail
- * constituents against). `drones-resolved` puts all six members in that
- * snapshot; `drones-fallback-empty` omits IDEAFORGE/ASTRAMICRO/PARAS so the
- * detail renders the honest `no quote:` line for exactly those three.
+ * Drones & Space detail are fixed fixtures. The detail carries
+ * backend-enriched `members` (quotes), and the mocked market snapshot
+ * (the all-equity snapshot ThemeBoard joins against) only enriches.
+ * `drones-resolved` quotes all six members; `drones-fallback-empty`
+ * leaves IDEAFORGE/ASTRAMICRO/PARAS unquoted in BOTH sources, so they
+ * render as dash tiles — members present, quotes missing, never dropped.
  *
  * Run (writes the committed evidence PNGs):
  *   SCREENSHOT_EVIDENCE=1 npx playwright test tests/e2e/theme-board-evidence.spec.ts \
@@ -239,6 +240,17 @@ async function setupThemesPage(
           member_count: DRONE_MEMBERS.length,
         },
         constituents: DRONE_MEMBERS.map((m) => m.symbol),
+        members: DRONE_MEMBERS.map((m) => {
+          const unquoted = !includeFallbackMembers && FALLBACK_MISSING.has(m.symbol);
+          return {
+            symbol: m.symbol,
+            name: m.name,
+            price: unquoted ? null : 100,
+            change: unquoted ? null : m.change,
+            relative_volume: unquoted ? null : m.relVol,
+            logoid: null,
+          };
+        }),
       }),
     }),
   );
@@ -296,10 +308,13 @@ test.describe("theme board evidence", () => {
       await page.setViewportSize(vp);
       await setupThemesPage(page, false);
       await openDronesDetail(page);
-      await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(3);
-      await expect(page.getByTestId("theme-board-no-quote")).toHaveText(
-        "no quote: IDEAFORGE, ASTRAMICRO, PARAS",
-      );
+      // All six members listed; the three unquoted ones are dash tiles.
+      await expect(page.locator('button[data-testid^="theme-board-member-"]')).toHaveCount(6);
+      for (const symbol of FALLBACK_MISSING) {
+        await expect(page.getByTestId(`theme-board-member-${symbol}`)).toContainText("—");
+      }
+      await expect(page.getByTestId("theme-board-no-quote")).toHaveCount(0);
+      await expect(page.getByTestId("theme-board-members-empty")).toHaveCount(0);
       await shoot(page, "drones-fallback-empty", vp.width);
     });
 
