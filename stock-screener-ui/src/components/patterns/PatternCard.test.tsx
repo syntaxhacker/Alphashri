@@ -121,7 +121,10 @@ describe("PatternCard", () => {
     expect(screen.getByText("Falling Wedge")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
     expect(screen.getByTestId("patterns-quality-strong")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 2d ago");
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("just formed · 2d");
+    const dot = screen.getByTestId("patterns-card-freshness-IRCON");
+    expect(dot).toHaveAttribute("data-freshness", "fresh");
+    expect(dot).toHaveTextContent("formed 2 days ago");
   });
 
   test("missing or unknown quality renders — on the card, matching list/dock", () => {
@@ -269,7 +272,7 @@ describe("PatternCard", () => {
       render(() => (
         <PatternCard hit={{ ...CONSOLIDATION, display_status: "armed", pct_to_trigger: -7.7 }} />
       ));
-      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
+      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMED · WAITING");
       const trigger = screen.getByTestId("patterns-card-to-trigger-CONS");
       expect(trigger).toHaveTextContent("−7.7% to trigger");
       expect(trigger).toHaveAttribute("title", "−7.7% to trigger");
@@ -428,14 +431,14 @@ describe("PatternCard missing coverage", () => {
     expect(lossEl.getAttribute("style") ?? "").not.toMatch(/\bcolor\s*:/);
   });
 
-  test("the age label anchors a daily hit to its date and uses the 'latest' wording", () => {
+  test("the age label is the freshness bucket; the date rides the tooltip", () => {
     const latest = render(() => <PatternCard hit={{ ...HIT, bars_ago: 0 }} />);
-    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("latest");
-    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep");
+    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("just formed");
+    expect(latest.getByTestId("patterns-card-age-IRCON")).not.toHaveTextContent("26 Sep");
     latest.unmount();
 
     const one = render(() => <PatternCard hit={{ ...HIT, bars_ago: 1 }} />);
-    expect(one.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 1d ago");
+    expect(one.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("just formed · 1d");
   });
 
   test("renders the direction glyph with a title for each direction", () => {
@@ -615,9 +618,13 @@ describe("PatternCard crafted-row field fidelity", () => {
     expect(dir).toHaveAttribute("title", "Bearish");
     expect(screen.getByText("Consolidation")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-quality-textbook")).toHaveTextContent("Textbook");
-    expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
-    // 04:05Z is 09:35 IST; the anchor is the IST bar time, never raw ISO.
-    expect(screen.getByTestId("patterns-card-age-ZZPRO")).toHaveTextContent("09:35 · 3 bars ago");
+    expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMED · WAITING");
+    // Bucket text on the card; the IST bar time (04:05Z = 09:35) rides the tooltip.
+    expect(screen.getByTestId("patterns-card-age-ZZPRO")).toHaveTextContent("3 bars ago");
+    expect(screen.getByTestId("patterns-card-age-ZZPRO")).not.toHaveTextContent("09:35");
+    const dot = screen.getByTestId("patterns-card-freshness-ZZPRO");
+    expect(dot).toHaveAttribute("data-freshness", "recent");
+    expect(dot).toHaveTextContent("formed 3 bars ago");
     expect(screen.getByText("₹2345.68")).toBeInTheDocument();
     expect(screen.getByText("-3.46%")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-card-to-trigger-ZZPRO")).toHaveTextContent("−7.7% to trigger");

@@ -14,6 +14,8 @@ import {
   isBaseHit,
   patternAgeLabel,
   patternAgeTooltip,
+  patternFreshnessBucket,
+  patternFreshnessText,
 } from "./patternFormat";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
@@ -248,46 +250,58 @@ const ageHit = (overrides: Partial<AgeHit> = {}): AgeHit => ({
 });
 
 describe("patternAgeLabel", () => {
-  test("daily patterns anchor the date and count days", () => {
-    expect(patternAgeLabel(ageHit({ bars_ago: 6 }))).toBe("26 Sep · 6d ago");
-    expect(patternAgeLabel(ageHit({ bars_ago: 1 }))).toBe("26 Sep · 1d ago");
-    expect(patternAgeLabel(ageHit({ bars_ago: 0 }))).toBe("26 Sep · latest");
-    // A daily bar stamped 18:30Z belongs to the next IST session date; the
-    // anchor must stay a date even though the input carries a time.
+  test("latest-bar hits: still-forming reads 'forming now', formed reads 'just formed'", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 0, status: "forming" }))).toBe("forming now");
+    expect(patternAgeLabel(ageHit({ bars_ago: 0, status: "confirmed" }))).toBe("just formed");
+    expect(patternAgeLabel(ageHit({ bars_ago: 0 }))).toBe("just formed");
+  });
+
+  test("a formed-but-waiting base (raw forming + armed) never reads 'forming now'", () => {
     expect(
-      patternAgeLabel(ageHit({ end_date: "2026-09-26T18:30:00+00:00" })),
-    ).toBe("27 Sep · 6d ago");
+      patternAgeLabel(ageHit({ bars_ago: 0, status: "forming", display_status: "armed" })),
+    ).toBe("just formed");
+    expect(
+      patternAgeLabel(ageHit({ bars_ago: 2, status: "forming", display_status: "armed" })),
+    ).toBe("just formed · 2d");
   });
 
-  test("weekly patterns count weeks", () => {
-    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 2 }))).toBe("26 Sep · 2w ago");
-    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 0 }))).toBe("26 Sep · latest");
+  test("1–2 bars read 'just formed · N' with the timeframe unit", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 1 }))).toBe("just formed · 1d");
+    expect(patternAgeLabel(ageHit({ bars_ago: 2 }))).toBe("just formed · 2d");
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 2 }))).toBe("just formed · 2w");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1 }))).toBe("just formed · 1 bar");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 2 }))).toBe("just formed · 2 bars");
   });
 
-  test("intraday patterns with a timestamp anchor the bar time and count bars", () => {
+  test("a still-forming hit 1–2 bars back reads 'forming · N', never 'just formed'", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 2, status: "forming" }))).toBe("forming · 2d");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1, status: "forming" }))).toBe(
+      "forming · 1 bar",
+    );
+  });
+
+  test("3–15 and >15 bars read the neutral 'N ago' bucket text", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 6 }))).toBe("6d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 15 }))).toBe("15d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 16 }))).toBe("16d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 129, timeframe: "15m" }))).toBe("129 bars ago");
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 3 }))).toBe("3w ago");
+  });
+
+  test("the clock/date anchor moved to the tooltip; the label is bucket text only", () => {
     expect(
       patternAgeLabel(
         ageHit({ timeframe: "5m", bars_ago: 6, end_date: "2026-09-26T09:20:00+05:30" }),
       ),
-    ).toBe("09:20 · 6 bars ago");
+    ).toBe("6 bars ago");
     expect(
-      patternAgeLabel(
-        ageHit({ timeframe: "5m", bars_ago: 1, end_date: "2026-09-26T09:20:00+05:30" }),
+      patternAgeTooltip(
+        ageHit({ timeframe: "5m", bars_ago: 6, end_date: "2026-09-26T09:20:00+05:30" }),
       ),
-    ).toBe("09:20 · 1 bar ago");
-    expect(
-      patternAgeLabel(
-        ageHit({ timeframe: "5m", bars_ago: 0, end_date: "2026-09-26T09:20:00+05:30" }),
-      ),
-    ).toBe("09:20 · latest");
+    ).toBe("Pattern completed 26 Sep, 09:20 — 6 5m bars before the latest scanned bar");
   });
 
-  test("intraday patterns without a timestamp anchor the compact date", () => {
-    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 6 }))).toBe("26 Sep · 6 bars ago");
-    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1 }))).toBe("26 Sep · 1 bar ago");
-  });
-
-  test("an unusable end_date falls back to the relative age only", () => {
+  test("an unusable end_date still yields the bucket text (date lives in the tooltip)", () => {
     expect(patternAgeLabel(ageHit({ end_date: "not-a-date" }))).toBe("6d ago");
     expect(patternAgeLabel(ageHit({ end_date: "" }))).toBe("6d ago");
     expect(
@@ -307,7 +321,7 @@ describe("patternAgeLabel", () => {
   });
 
   test("large ages stay in days without inventing years or weeks", () => {
-    expect(patternAgeLabel(ageHit({ bars_ago: 365 }))).toBe("26 Sep · 365d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 365 }))).toBe("365d ago");
     expect(patternAgeTooltip(ageHit({ bars_ago: 365 }))).toBe(
       "Pattern completed 26 Sep 2026 — 365 1D bars before the latest scanned bar",
     );
@@ -330,10 +344,62 @@ describe("patternAgeTooltip", () => {
     );
   });
 
+  test("a still-forming hit says so instead of claiming completion", () => {
+    expect(patternAgeTooltip(ageHit({ bars_ago: 0, status: "forming" }))).toBe(
+      "Still forming — last bar 26 Sep 2026, the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 3, status: "forming" }))).toBe(
+      "Still forming — last bar 26 Sep 2026 — 3 1D bars before the latest scanned bar",
+    );
+    // Armed (formed base) keeps the completed wording.
+    expect(
+      patternAgeTooltip(ageHit({ bars_ago: 0, status: "forming", display_status: "armed" })),
+    ).toBe("Pattern completed 26 Sep 2026 — on the latest scanned bar");
+  });
+
   test("unusable input reports the age as unavailable", () => {
     expect(patternAgeTooltip(ageHit({ end_date: "not-a-date" }))).toBe(
       "Pattern age unavailable",
     );
     expect(patternAgeTooltip(ageHit({ bars_ago: Number.NaN }))).toBe("Pattern age unavailable");
+  });
+});
+
+describe("patternFreshnessBucket", () => {
+  test("≤2 fresh, 3–15 recent, >15 stale, unusable unknown", () => {
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 0 }))).toBe("fresh");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 2 }))).toBe("fresh");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 3 }))).toBe("recent");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 15 }))).toBe("recent");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 16 }))).toBe("stale");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 129 }))).toBe("stale");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: Number.NaN }))).toBe("unknown");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: null as unknown as number }))).toBe("unknown");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: -1 }))).toBe("unknown");
+  });
+});
+
+describe("patternFreshnessText (dot sr-only sentence)", () => {
+  test("forming now only for a still-forming latest-bar hit", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 0, status: "forming" }))).toBe("forming now");
+    expect(
+      patternFreshnessText(ageHit({ bars_ago: 0, status: "forming", display_status: "armed" })),
+    ).toBe("just formed");
+  });
+
+  test("formed hits spell the unit out; unknown bars are honest", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 1, timeframe: "15m" }))).toBe("formed 1 bar ago");
+    expect(patternFreshnessText(ageHit({ bars_ago: 12, timeframe: "15m" }))).toBe(
+      "formed 12 bars ago",
+    );
+    expect(patternFreshnessText(ageHit({ bars_ago: 6 }))).toBe("formed 6 days ago");
+    expect(patternFreshnessText(ageHit({ bars_ago: 2, timeframe: "1W" }))).toBe("formed 2 weeks ago");
+    expect(patternFreshnessText(ageHit({ bars_ago: Number.NaN }))).toBe("formation time unknown");
+  });
+
+  test("a stale still-forming hit does not claim freshness", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 25, timeframe: "15m", status: "forming" }))).toBe(
+      "forming, last bar 25 bars ago",
+    );
   });
 });

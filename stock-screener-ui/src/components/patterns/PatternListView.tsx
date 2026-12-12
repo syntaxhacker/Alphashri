@@ -21,6 +21,7 @@ import { formatChartPrice } from "./chartFormat";
 import { formatOneDecimal, formatRangePos, formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
 import { PatternTags, hasTag, rowTags } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternListViewProps {
   hits: PatternHitDTO[];
@@ -46,19 +47,24 @@ function sortingFor(sort?: string): { id: string; desc: boolean }[] {
 
 /**
  * Responsive tiers measured from this table's own column widths. Through the
- * Status column the wide layout sums 216+210+70+52+44+110=702px, so a 678px
+ * Status column the wide layout sums 216+210+70+52+44+148=740px, so a 678px
  * desk panel clipped Status mid-badge. Hiding BO+DIR (`size: 0` — the table
  * treats size-0 as a non-declared spacer: no header/cell renders, but the
  * column stays in `props.columns` so its sort key keeps resolving) drops that
- * to 606px. Below 620px Symbol/Pattern/Status shrink (through-Status 530px)
+ * to 644px. Below 658px Symbol/Pattern/Status shrink (through-Status 530px)
  * and below 560px again (464px), so Symbol+Pattern+Score+Status fit the
  * resting frame at any container ≥480px; trailing columns stay sideways-
  * scrollable. `undefined` width (jsdom / no ResizeObserver) stays `wide`.
+ * Status is 148px (not 110): measured live, the plain-English
+ * "FORMED · WAITING" pill renders 133.3px wide, so 124px still overflowed
+ * its cell by 3.4px. Compact tiers keep 96px and truncate with the full
+ * label in the title. Tier breakpoints moved by the same delta as the
+ * column so the through-Status fit slack at each breakpoint is unchanged.
  */
 type PatternListLayoutTier = "wide" | "narrow" | "compact" | "micro";
 
-const PATTERN_LIST_NARROW_WIDTH = 720;
-const PATTERN_LIST_COMPACT_WIDTH = 620;
+const PATTERN_LIST_NARROW_WIDTH = 758;
+const PATTERN_LIST_COMPACT_WIDTH = 658;
 const PATTERN_LIST_MICRO_WIDTH = 560;
 
 function tierForWidth(width: number): PatternListLayoutTier {
@@ -72,8 +78,8 @@ const PATTERN_LIST_TIER_SIZES: Record<
   PatternListLayoutTier,
   { symbol: number; pattern: number; score: number; breakout: number; direction: number; status: number }
 > = {
-  wide: { symbol: 216, pattern: 210, score: 70, breakout: 52, direction: 44, status: 110 },
-  narrow: { symbol: 216, pattern: 210, score: 70, breakout: 0, direction: 0, status: 110 },
+  wide: { symbol: 216, pattern: 210, score: 70, breakout: 52, direction: 44, status: 148 },
+  narrow: { symbol: 216, pattern: 210, score: 70, breakout: 0, direction: 0, status: 148 },
   compact: { symbol: 200, pattern: 164, score: 70, breakout: 0, direction: 0, status: 96 },
   micro: { symbol: 176, pattern: 128, score: 64, breakout: 0, direction: 0, status: 96 },
 };
@@ -271,6 +277,7 @@ export function PatternListView(props: PatternListViewProps) {
       meta: { align: "left" },
       cell: (ctx) => (
         <Box className="flex min-w-0 items-center gap-1">
+          <PatternFreshnessDot hit={ctx.row.original} testId={`patterns-list-freshness-${ctx.row.original.symbol}`} />
           <TextCell value={ctx.row.original.pattern_name} title={ctx.row.original.pattern_name ?? undefined} />
           <Text
             size="xs"
@@ -392,10 +399,10 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "bars_ago",
-      // 156 = dense padding (12) + worst realistic label at 12px mono
-      // ("09:35 · 123 bars ago" ≈ 144px). At 120 the final glyph of "ago"
-      // hard-clipped against Price with no ellipsis. `truncate` keeps any
-      // longer label a clean ellipsis, with the full text in the title.
+      // 156 = dense padding (12) + worst realistic bucket label at 12px mono
+      // ("just formed · 2 bars" / "123 bars ago" ≈ 144px). At 120 the final
+      // glyph hard-clipped against Price with no ellipsis. `truncate` keeps
+      // any longer label a clean ellipsis, with the date/clock in the title.
       size: 156,
       meta: { align: "right" },
       cell: (ctx) => (

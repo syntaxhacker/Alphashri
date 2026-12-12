@@ -493,7 +493,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             {
               label: "Consolidation bases only",
               description:
-                "ARMED inside the box, BREAKOUT just above trigger, EXTENDED >5% above, INVALID below the box.",
+                "FORMED · WAITING inside the box, BREAKOUT just above trigger, EXTENDED >5% above, INVALID below the box.",
             },
           ]}
           testId="patterns-setup-state-info"
