@@ -3112,12 +3112,36 @@ def tick_index_detectors(
     return summary
 
 
+def _pattern_job_is_reuse(job: Any) -> bool:
+    """True when a completed pattern job *reuses* an earlier scan's result.
+
+    ``chart_patterns/scan.py`` short-circuits a rescan into a reuse whenever
+    the completed session has not changed (weekends/holidays) or the previous
+    scan is younger than the freshness TTL. The reused job row is written
+    ``completed`` with the source job's counts but carries **no hit rows of
+    its own**, so diffing it against the prev state reports every confirmed
+    pattern as "vanished" — a false alert storm on every closed-market
+    rescan. A reuse carries no new hit information: never diff it.
+    """
+    raw = getattr(job, "params_json", None)
+    if not raw:
+        return False
+    try:
+        params = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(params, dict):
+        return False
+    return bool(params.get("reused"))
+
+
 def tick_pattern_detectors(
     db: Any,
     store: Optional[DetectorStateStore] = None,
     *,
     now: Optional[datetime] = None,
     last_close_by_symbol: Optional[Mapping[str, float]] = None,
+    session_open: Optional[bool] = None,
 ) -> dict:
     """Poll for new completed pattern jobs and diff them (#7/#8, 60 s cadence).
 
@@ -3125,6 +3149,12 @@ def tick_pattern_detectors(
     detector state; the first processed job only seeds the baseline.
     ``last_close_by_symbol`` (e.g. from the snapshot tick) is the server
     enrichment close for read-time ``pct_to_trigger`` — never stored.
+
+    ``session_open`` overrides the per-combo market-session gate (``None`` =
+    derive it from the combo universe, exactly like the snapshot / index /
+    watch-SMA limbs). A closed session skips the combo outright: no diff, no
+    event and no state write, so the baseline survives the closed window and
+    the diff resumes at the next open.
     """
     now_ist = _now_ist(now)
     store = _buffered_store(db, store)
@@ -3136,6 +3166,8 @@ def tick_pattern_detectors(
         "emitted": 0,
         "duplicates": 0,
         "suppressed": 0,
+        "skipped_closed": 0,
+        "skipped_reused": 0,
     }
     from db.models.chart_patterns import PatternComputeJob, PatternHit
 
@@ -3164,6 +3196,15 @@ def tick_pattern_detectors(
                 universe,
             )
             continue
+        # Market-session gate (same helper as the snapshot/index/watch-SMA
+        # limbs): a closed market must not produce pattern notifications —
+        # the diff resumes at the next open, with the baseline untouched.
+        open_now = (
+            session_open if session_open is not None else is_universe_open(universe, now_ist)
+        )
+        if not open_now:
+            summary["skipped_closed"] += 1
+            continue
         job = (
             db.query(PatternComputeJob)
             .filter(
@@ -3175,6 +3216,12 @@ def tick_pattern_detectors(
             .first()
         )
         if job is None:
+            continue
+        if _pattern_job_is_reuse(job):
+            # A reuse job carries no hits of its own — diffing it would
+            # report every confirmed pattern as "vanished". Leave the
+            # baseline on the last real scan and wait for fresh hits.
+            summary["skipped_reused"] += 1
             continue
         key = f"pattern:{universe}:{timeframe}"
         prev_state = store.get(key, now=now_ist)
@@ -3228,6 +3275,8 @@ def tick_pattern_detectors(
             "suppressed": suppressed,
         }
     )
+    if summary["skipped_closed"] and processed == 0:
+        summary.update({"skipped": True, "reason": "market_closed"})
     return summary
 
 # --------------------------------------------------------------------------- #
@@ -3953,7 +4002,11 @@ def run_notifier_tick(
     )
     try:
         results["patterns"] = tick_pattern_detectors(
-            db, store, now=now_ist, last_close_by_symbol=effective_close
+            db,
+            store,
+            now=now_ist,
+            last_close_by_symbol=effective_close,
+            session_open=session_open,
         )
     except Exception:
         db.rollback()
