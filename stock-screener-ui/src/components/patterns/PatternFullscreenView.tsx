@@ -268,8 +268,14 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
     return tradingViewChartUrl(raw, props.market);
   };
 
-  const openChartPageHref = () =>
-    !props.docked && props.symbol ? chartHrefForSymbol(props.symbol, props.market) : null;
+  const openChartPageHref = () => {
+    if (props.docked || !props.symbol) return null;
+    const base = chartHrefForSymbol(props.symbol, props.market);
+    // The chart route reads `?tf=`; dropping it would silently land the user
+    // on the default timeframe after they switched frames in the dock/modal.
+    if (!props.timeframe) return base;
+    return `${base}${base.includes("?") ? "&" : "?"}tf=${encodeURIComponent(props.timeframe)}`;
+  };
 
   const renderOpenChartPageLink = () => (
     <Show when={openChartPageHref()}>

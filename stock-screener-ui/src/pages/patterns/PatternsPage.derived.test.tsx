@@ -4,6 +4,7 @@ import { SUMMARY, makeHit, makeProps, resetPureHarness, testHooks } from "./Patt
 import type { PatternHitDTO, PatternMatrixResponse, PatternMatrixRow } from "@/types/chartPatterns";
 import {
   buildMatrixRows,
+  mergePresetOntoFilters,
   sameFilters,
   sameSequenceFilterArgs,
   sequenceFilterArgs,
@@ -223,6 +224,31 @@ describe("patternsDerived", () => {
     expect(stepIndex(3, 0, 1)).toBe(1);
     expect(stepIndex(3, 0, -1)).toBe(2);
     expect(stepIndex(3, 2, 1)).toBe(0);
+  });
+
+  test("mergePresetOntoFilters resets unspecified keys but preserves q and symbol scope", () => {
+    const prev = {
+      ...baseFilters,
+      q: "bank",
+      symbols: ["SBIN"],
+      symbol: "SBIN",
+      family: ["reversal"],
+      sort: "newest" as const,
+    };
+    const merged = mergePresetOntoFilters(prev, { direction: ["bullish"] });
+    expect(merged.direction).toEqual(["bullish"]);
+    expect(merged.q).toBe("bank");
+    expect(merged.symbols).toEqual(["SBIN"]);
+    expect(merged.symbol).toBe("SBIN");
+    // Unspecified rail keys reset to defaults (complete preset state).
+    expect(merged.family).toEqual([]);
+    expect(merged.sort).toBe("confidence");
+  });
+
+  test("mergePresetOntoFilters lets an explicit preset q win (including empty)", () => {
+    const prev = { ...baseFilters, q: "bank" };
+    expect(mergePresetOntoFilters(prev, { q: "infy" }).q).toBe("infy");
+    expect(mergePresetOntoFilters(prev, { q: "" }).q).toBe("");
   });
 
   test("sameFilters compares arrays without order sensitivity", () => {

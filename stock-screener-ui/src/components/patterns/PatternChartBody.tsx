@@ -9,7 +9,7 @@ import {
 } from "solid-js";
 import type { JSX } from "solid-js";
 import { Alert, Box, Button, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
-import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
+import { formatCurrency, formatNumberIN, formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
   ChartIndicators,
@@ -53,7 +53,7 @@ import {
 } from "@/utils/chart/time";
 import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
 import { IconChartBar, IconRefresh } from "@/ui/icons";
-import { shortMonthName } from "./datetime";
+import { formatIstDateStamp, shortMonthName } from "./datetime";
 
 /** Calendar-only `YYYY-MM-DD` → `13 Nov` — no timezone math on a session key. */
 function formatDayMonthKey(key: string): string {
@@ -561,6 +561,19 @@ function FullscreenPanel(props: {
   );
 }
 
+/**
+ * Chart errors arrive as machine codes (`request_failed`, `no_data`, …) from
+ * the store/backend; only human sentences may reach the user verbatim.
+ */
+function chartErrorLabel(error: string | null | undefined): string {
+  if (typeof error !== "string" || error.trim() === "") return "Chart request failed.";
+  const code = error.trim();
+  if (code === "fetch_timeout") return "Chart request timed out.";
+  if (code === "no_data" || code === "us_no_data") return "No chart data for this symbol.";
+  if (/^[a-z0-9_]+$/i.test(code)) return "Chart request failed.";
+  return error;
+}
+
 function FullscreenTV(props: {
   hit: PatternHitDTO | null;
   candles: ChartCandle[];
@@ -859,7 +872,7 @@ function FullscreenTV(props: {
             data-testid="chart-error-banner-reason"
             className="font-mono text-ui-micro opacity-80"
           >
-            {props.chartError}
+            {chartErrorLabel(props.chartError)}
           </Text>
           <Show when={props.chartNote}>
             <Text
@@ -914,7 +927,7 @@ function FullscreenTV(props: {
           </Show>
           <Show when={props.chartError}>
             <Text size="xs" c="error" data-testid="chart-empty-reason" className="font-mono">
-              {props.chartError}
+              {chartErrorLabel(props.chartError)}
             </Text>
           </Show>
           <Show when={props.chartError && props.onRetry}>
@@ -943,7 +956,7 @@ function FullscreenTV(props: {
 export function PatternChartBody(props: PatternChartBodyProps) {
   const timeZone = () => props.timeZone ?? MARKET_TIME_ZONE[props.market ?? "india"];
   const labelFor = (value: string | null | undefined) =>
-    typeof value === "string" && value !== "" ? value.replace("T", " ") : null;
+    typeof value === "string" && value !== "" ? formatIstDateStamp(value) : null;
   // `appliedAsOf` absent means the caller only forwards the requested frame;
   // treat it as applied so existing hosts keep the historical banner.
   const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
@@ -1002,7 +1015,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const monthName = (shortMonthName(Number(month)) || month).toUpperCase();
     const expiryLabel = `${day} ${monthName}`;
     const staleLabel = im.stale ? " · STALE" : "";
-    return `IM ±${im.pct.toFixed(1)}% · ±₹${im.pts.toFixed(1)} · ${expiryLabel}${staleLabel}`;
+    return `IM ±${formatPercentage(Math.abs(im.pct), 1, false)} · ±${formatCurrency(Math.abs(im.pts), 1)} · ${expiryLabel}${staleLabel}`;
   };
 
   const oiLevelsReadout = () => {
@@ -1010,9 +1023,9 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     if (!im) return null;
     const { support, resistance, maxPain } = im.oiLevels;
     const parts: string[] = [];
-    if (support != null) parts.push(`S ${support}`);
-    if (resistance != null) parts.push(`R ${resistance}`);
-    if (maxPain != null) parts.push(`MP ${maxPain}`);
+    if (support != null) parts.push(`S ${formatNumberIN(Math.round(support))}`);
+    if (resistance != null) parts.push(`R ${formatNumberIN(Math.round(resistance))}`);
+    if (maxPain != null) parts.push(`MP ${formatNumberIN(Math.round(maxPain))}`);
     if (parts.length === 0) return null;
     return `OI · ${parts.join(" · ")}`;
   };

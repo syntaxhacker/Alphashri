@@ -39,6 +39,7 @@ import {
 } from "../api/chartPatterns";
 import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
+import { normalizeHomeMarket } from "../config/homeMarket";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
 
 /** Poll cadence while a scan job is queued/running. */
@@ -327,7 +328,10 @@ export function setTimeframes(timeframes: TFSpec[]): void {
 }
 
 export function setTimeframe(timeframe: string): void {
-  patch({ timeframe, selectedTimeframes: [timeframe] });
+  // Minimum-one invariant: a blank primary would empty `selectedTimeframes`
+  // and strip `timeframe` from every results/summary/matrix query.
+  const resolved = timeframe?.trim() ? timeframe : DEFAULT_TIMEFRAME;
+  patch({ timeframe: resolved, selectedTimeframes: [resolved] });
 }
 
 export function setUniverse(universe: string): void {
@@ -344,8 +348,17 @@ export function setLookbackBars(bars: number | null): void {
   void triggerScan(true, { universe, timeframe });
 }
 
+/**
+ * Search text is trimmed on commit: padding typed around a query (and a
+ * spaces-only search box) must never reach the wire, the restrictive-filter
+ * check, or the URL — whitespace-only means no query at all.
+ */
+export function normalizeSearchQuery(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export function setFilters(filters: PatternFilters): void {
-  patch({ filters });
+  patch({ filters: { ...filters, q: normalizeSearchQuery(filters.q) } });
 }
 
 /**
@@ -374,7 +387,8 @@ export function setFilter<K extends keyof PatternFilters>(
   key: K,
   value: PatternFilters[K],
 ): void {
-  patchFilterAction({ filters: { ...state.filters, [key]: value }, error: null });
+  const nextValue = key === "q" ? normalizeSearchQuery(value) : value;
+  patchFilterAction({ filters: { ...state.filters, [key]: nextValue }, error: null });
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -394,7 +408,9 @@ export function resetFilters(): void {
  */
 export function applyFilters(filters: Partial<PatternFilters>): void {
   if (filterActionNotifying) return;
-  patchFilterAction({ filters: { ...DEFAULT_PATTERN_FILTERS, ...filters }, error: null });
+  const merged = { ...DEFAULT_PATTERN_FILTERS, ...filters };
+  merged.q = normalizeSearchQuery(merged.q);
+  patchFilterAction({ filters: merged, error: null });
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -444,7 +460,7 @@ function baseQuery(): PatternsQuery {
     min_rr: state.filters.min_rr,
     symbol: state.filters.symbol,
     symbols: state.filters.symbols,
-    q: state.filters.q,
+    q: normalizeSearchQuery(state.filters.q),
     min_base_days: state.filters.min_base_days,
     max_range_pct: state.filters.max_range_pct,
     max_52w_gap: state.filters.max_52w_gap,
@@ -841,7 +857,7 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
     filters.min_rr != null ||
     (filters.symbol != null && filters.symbol !== "") ||
     filters.symbols.length > 0 ||
-    (filters.q != null && filters.q !== "") ||
+    normalizeSearchQuery(filters.q) !== "" ||
     filters.min_base_days != null ||
     filters.max_range_pct != null ||
     filters.max_52w_gap != null ||
@@ -860,6 +876,19 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
 }
 
 /**
+ * True for USA-alias pattern universes (`us`/`usa`/`america`, any case) —
+ * mirrors `isUsaPatternUniverse` in `pages/patterns/page/usePatternsPage.ts`
+ * exactly (same `normalizeHomeMarket` predicate). The backend `POST /scan`
+ * contract is a pinned 422 for unknown universes, so the store must never
+ * auto-scan these aliases; lenient 200-empty results/summary loads still run.
+ * Keyed on the store universe only — a USA home market with an Indian
+ * universe still auto-scans, so the USA guard's recovery path stays intact.
+ */
+export function isUsaPatternUniverse(value: unknown): boolean {
+  return normalizeHomeMarket(value) === "usa";
+}
+
+/**
  * Auto-submit a scan for the active universe+timeframe when its last completed
  * scan is missing/stale — including when hits are present but were produced by
  * an older detector (those payloads lack pivots). Skips while a scan is already
@@ -870,6 +899,10 @@ function maybeAutoScan(): void {
   if (state.scanning) return;
   const { universe, timeframe } = state;
   if (!universe || !timeframe) return;
+  // USA-alias universes have no backend scan universe (pinned 422): never
+  // auto-submit — this is the single guard for both the `loadCatalog` and
+  // `reloadSelection` auto-scan paths, which both funnel through here.
+  if (isUsaPatternUniverse(universe)) return;
   const custom = universe === CUSTOM_UNIVERSE;
   // A custom scope with no symbols has nothing to scan.
   if (custom && state.filters.symbols.length === 0) return;

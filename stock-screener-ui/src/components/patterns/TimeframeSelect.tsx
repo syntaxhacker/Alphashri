@@ -12,21 +12,31 @@ export interface TimeframeSelectProps {
   timeframes: TFSpec[];
   value: string[];
   onChange: (value: string[]) => void;
-  /** Offer "All timeframes" (matrix view only; other views keep concrete TFs). */
+  /** Offer "All timeframes"; the caller's handler switches to Matrix, the only view with All-sections. */
   allowAll?: boolean;
+  /** Timeframe restored when All toggles off (the caller's primary); falls back to the default when absent/unknown. */
+  fallbackTimeframe?: string;
 }
 
 const TF_MIN_WIDTH = { wide: 136, narrow: 120 };
-const TF_MAX_WIDTH = { wide: 210, narrow: 140 };
+const TF_MAX_WIDTH = { wide: 210, narrow: 168 };
 
 export function TimeframeSelect(props: TimeframeSelectProps) {
   const narrow = usePatternsNarrow();
   const source = () => (props.timeframes.length > 0 ? props.timeframes : FALLBACK_TIMEFRAMES);
-  const selected = () => (props.value && props.value.length > 0 ? props.value : [DEFAULT_TIMEFRAME]);
+  // Handler reads must go through owned memos: reading a dynamic JSX prop
+  // directly in a click handler creates a fresh ownerless computation per
+  // read (Solid warns and leaks them; `toggle` read `props.value` ~6x/click).
+  const selectedValues = createMemo(() => {
+    const value = props.value;
+    return value && value.length > 0 ? value : [DEFAULT_TIMEFRAME];
+  });
+  const selected = () => selectedValues();
+  const allowAll = createMemo(() => !!props.allowAll);
   const ids = createMemo(() => source().map((tf) => tf.id));
-  const sentinelAll = () => !!props.allowAll && selected().includes(ALL_TIMEFRAMES_VALUE);
+  const sentinelAll = () => allowAll() && selected().includes(ALL_TIMEFRAMES_VALUE);
   const allActive = () =>
-    !!props.allowAll &&
+    allowAll() &&
     (sentinelAll() ||
       (ids().length > 0 && ids().every((id) => selected().includes(id))));
   const ordered = () => {
@@ -38,14 +48,21 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
     allActive()
       ? "All timeframes"
       : ordered().length <= 2
-        ? ordered().map((id) => labels().get(id) ?? id).join(",")
-        : String(ordered().length);
+        ? ordered().map((id) => labels().get(id) ?? id).join(", ")
+        : `${ordered().length} timeframes`;
 
   const fallbackSingle = () =>
-    ids().includes(DEFAULT_TIMEFRAME) ? DEFAULT_TIMEFRAME : (ids()[0] ?? DEFAULT_TIMEFRAME);
+    props.fallbackTimeframe && ids().includes(props.fallbackTimeframe)
+      ? props.fallbackTimeframe
+      : ids().includes(DEFAULT_TIMEFRAME)
+        ? DEFAULT_TIMEFRAME
+        : (ids()[0] ?? DEFAULT_TIMEFRAME);
 
+  // Branch on the sentinel, not allActive(): every concrete TF ticked also
+  // reads as "all active" for display, but its All-row click must still emit
+  // the sentinel (callers switch to Matrix), not collapse to one timeframe.
   const toggleAll = () => {
-    props.onChange(allActive() ? [fallbackSingle()] : [ALL_TIMEFRAMES_VALUE]);
+    props.onChange(sentinelAll() ? [fallbackSingle()] : [ALL_TIMEFRAMES_VALUE]);
   };
 
   const toggle = (id: string) => {
@@ -56,8 +73,18 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
     }
     const current = selected().filter((item) => item !== ALL_TIMEFRAMES_VALUE);
     const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
-    if (next.length === 0) return;
-    props.onChange(ids().filter((item) => next.includes(item)));
+    // Minimum one timeframe: unchecking the last one restores the fallback
+    // (the caller's primary, else the default) — the same rule as toggling
+    // All off — instead of emitting an empty selection that leaves the
+    // results/matrix hooks with no primary timeframe.
+    if (next.length === 0) {
+      props.onChange([fallbackSingle()]);
+      return;
+    }
+    const emitted = ids().filter((item) => next.includes(item));
+    // A selection holding only unknown ids (stale URL/catalog) would emit []
+    // after the catalog intersection; fall back instead of emitting empty.
+    props.onChange(emitted.length > 0 ? emitted : [fallbackSingle()]);
   };
 
   return (
@@ -98,6 +125,7 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
               <Checkbox
                 size="xs"
                 checked={allActive()}
+                aria-label="All timeframes"
                 onChange={toggleAll}
                 onClick={(event) => event.stopPropagation()}
               />
@@ -107,6 +135,12 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
           <For each={source()}>
             {(tf) => {
               const checked = () => selected().includes(tf.id);
+              // True when this is the only catalogued TF selected: a click on
+              // its input must not leave the native checkbox unchecked.
+              const isLastSelected = () =>
+                !sentinelAll() &&
+                checked() &&
+                ids().filter((item) => selected().includes(item)).length === 1;
               return (
                 <Box
                   data-testid={`patterns-timeframe-option-${tf.id}`}
@@ -116,8 +150,19 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
                   <Checkbox
                     size="xs"
                     checked={checked()}
+                    aria-label={tf.label || tf.id}
                     onChange={() => toggle(tf.id)}
-                    onClick={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      // The browser flips the controlled input before `change`
+                      // fires; when the toggle restores the fallback (same
+                      // selection) no reactive update reasserts `checked`, so
+                      // restore it here or the input desyncs from the tick.
+                      if (isLastSelected()) {
+                        const input = event.currentTarget as HTMLInputElement | null;
+                        if (input) input.checked = true;
+                      }
+                    }}
                   />
                   <Text size="xs">{tf.label || tf.id}</Text>
                 </Box>

@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { batch, Show } from "solid-js";
 import {
   Box,
   Button,
@@ -22,7 +22,8 @@ import { LookbackSelect } from "@/components/patterns/LookbackSelect";
 import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { ResultsSearch } from "@/components/patterns/ResultsSearch";
 import { ReplayScanControl, type ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
-import { formatAsOfLabel } from "@/components/patterns/datetime";
+import { formatIstDateStamp } from "@/components/patterns/datetime";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import type { IndexGroup } from "@/config/indexGroups";
 import type { PatternFilters, TFSpec } from "@/types/chartPatterns";
 import type { ViewMode } from "./types";
@@ -36,7 +37,7 @@ export interface ResultsToolbarProps {
   timeframes: () => TFSpec[];
   timeframe: () => string;
   tfSelection: () => string[];
-  /** Matrix-only All selection; absent on older test doubles (treated false). */
+  /** All-timeframes selection remembered for Matrix; absent on older test doubles (treated false). */
   matrixAllTimeframes?: () => boolean;
   setMatrixAllTimeframes?: (value: boolean) => void;
   setTimeframe: (value: string) => void;
@@ -84,17 +85,23 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     <>
       <TimeframeSelect
         timeframes={props.timeframes()}
-        allowAll={props.view() === "matrix"}
+        allowAll
+        fallbackTimeframe={props.timeframe()}
         value={
           props.view() === "matrix" && props.matrixAllTimeframes?.()
             ? ["all"]
             : props.tfSelection()
         }
         onChange={(next) => {
-          // "All" is scoped to the matrix view: it flips only the matrix flag
-          // and never enters the concrete scan/results timeframe selection.
+          // "All" sections exist only in Matrix, so picking All from List/Grid
+          // switches the view there; it flips only the matrix flag and never
+          // enters the concrete scan/results timeframe selection, so List/Grid
+          // keep their primary TF underneath (shown by the multi-TF hint).
           if (next.includes("all")) {
-            props.setMatrixAllTimeframes?.(true);
+            batch(() => {
+              props.setMatrixAllTimeframes?.(true);
+              if (props.view() !== "matrix") props.changeView("matrix");
+            });
             return;
           }
           props.setMatrixAllTimeframes?.(false);
@@ -111,7 +118,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       <ReplayScanControl onReplayScan={props.scanReplay} />
       <Show when={props.replayAsOf()}>
         <Text size="xs" c="dimmed" data-testid="patterns-scan-asof">
-          {`as of ${formatAsOfLabel(props.replayAsOf() ?? "")}`}
+          {`as of ${formatIstDateStamp(props.replayAsOf() ?? "")}`}
         </Text>
       </Show>
     </>
@@ -132,7 +139,9 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       onChange={(v) => {
         if (v === "matrix" || v === "list" || v === "grid") props.changeView(v);
       }}
-      size="xs"
+      // xs items are 20px tall (@/ui SEG_BOX) — below the 24px touch floor
+      // on phones; md items are exactly 24px. Desktop keeps the dense xs.
+      size={narrow() ? "md" : "xs"}
       data-testid="patterns-view-toggle"
     />
   );
@@ -150,7 +159,11 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         style={{ ...typeStyle("micro"), "white-space": "nowrap" }}
         data-testid="patterns-multi-tf-hint"
       >
-        {`List/Grid: ${props.timeframe()}`}
+        {`List/Grid: ${props.timeframe()}${props.tfSelection().length > 1 ? " only" : ""}${
+          !!props.matrixAllTimeframes?.() && props.view() !== "matrix"
+            ? " · Matrix: All timeframes"
+            : ""
+        }`}
       </Text>
     </Show>
   );
@@ -183,7 +196,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     <Tooltip
       label={
         props.activeFilterGroups().length > 0
-          ? `${props.activeFilterCount()} active — ${props.activeFilterGroups().join(", ")}`
+          ? `${formatNumberIN(props.activeFilterCount())} active — ${props.activeFilterGroups().join(", ")}`
           : "No filters applied (press F)"
       }
     >
@@ -196,7 +209,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           data-testid="patterns-open-filters"
           style={{ height: TOOLBAR_CONTROL_H }}
         >
-          {props.activeFilterCount() > 0 ? `Filters (${props.activeFilterCount()})` : "Filters"}
+          {props.activeFilterCount() > 0 ? `Filters (${formatNumberIN(props.activeFilterCount())})` : "Filters"}
         </Button>
       </Box>
     </Tooltip>
@@ -245,7 +258,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       </Show>
       <Show when={props.streaming() && props.rawResultCount() > 0}>
         <Text size="xs" c="dimmed" data-testid="patterns-streaming">
-          {`loading more… ${props.rawResultCount()} of ${props.total()}`}
+          {`loading more… ${formatNumberIN(props.rawResultCount())} of ${formatNumberIN(props.total())}`}
         </Text>
       </Show>
     </>
@@ -292,9 +305,12 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     </Box>
   );
 
-  // Phone grouping is deliberate, not flow-wrap: scope+actions, scan setup,
-  // then results controls. Each row owns at least two controls, so a stray
-  // BARS/Filters never ends up alone on a ragged line.
+  // Phone grouping is deliberate: scope+actions, scan setup, then results
+  // controls. Each row owns at least two controls, so a stray BARS/Filters
+  // never ends up alone on a ragged line. The rows may only wrap when a
+  // control's own minimum width cannot fit the line at all (320px: the scan
+  // row's TF 120 + Bars 108 + Replay 104 minimums exceed the 304px line) —
+  // wrapping there beats clipping Replay off-screen under overflow-hidden.
   const narrowControls = () => (
     <Box className="flex w-full min-w-0 flex-col gap-1">
       <Box
@@ -308,8 +324,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       <ToolbarRow
         justify="flex-start"
         gap={8}
-        wrap={false}
-        className="min-w-0"
+        className="min-w-0 flex-wrap"
         data-testid="patterns-results-toolbar"
       >
         <Box
@@ -323,10 +338,13 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         <Box className="flex min-w-[104px] flex-1 items-center gap-2">{replayControl()}</Box>
       </ToolbarRow>
       <Box
-        className="flex w-full min-w-0 items-center gap-2"
+        className="flex w-full min-w-0 flex-wrap items-center gap-2"
         data-testid="patterns-results-view-toolbar"
       >
-        <Box className="min-w-0 flex-1">{resultsSearch()}</Box>
+        {/* min-w-24 floors the search at a typeable width: without it the
+            flex-1 cell collapses to ~66px at 320px beside the view toggle
+            and Filters, and can never force them onto the next line. */}
+        <Box className="min-w-24 flex-1">{resultsSearch()}</Box>
         {viewToggle()}
         {filtersButton()}
       </Box>

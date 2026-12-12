@@ -159,7 +159,7 @@ export function PatternChartToolbar(props: PatternChartToolbarProps) {
               data-testid="patterns-fullscreen-asof-hint"
               className="text-ui-micro"
             >
-              From must be on or before As of
+              From must be on or before the As of date
             </Text>
           </Show>
         </ToolbarRow>

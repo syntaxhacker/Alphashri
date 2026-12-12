@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import type { ChartMarket } from "@/utils/chart/time";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { SR_ZONE_LEGEND_NAMES } from "./patternIndicatorData";
 import { formatChartPrice } from "./chartFormat";
 import type { TVRect } from "./patternTVData";
@@ -22,7 +23,7 @@ export interface SRZoneSummaryProps {
 function recency(zone: SummaryZone): string | null {
   const bars = zone.bars_since_touch;
   if (typeof bars !== "number" || !Number.isFinite(bars) || bars < 0) return null;
-  return `last touched ${bars} bar${bars === 1 ? "" : "s"} ago`;
+  return `last touched ${formatNumberIN(bars)} bar${bars === 1 ? "" : "s"} ago`;
 }
 
 /** One list row: kind, price band, touches and optional recency. */
@@ -35,7 +36,7 @@ export function srZoneSummaryText(zone: SummaryZone, market?: ChartMarket): stri
   // Unknown touch counts are omitted (like recency) rather than printed as 0.
   const touches = zone.touches;
   if (typeof touches === "number" && Number.isFinite(touches) && touches >= 0) {
-    parts.push(`${touches} ${touches === 1 ? "touch" : "touches"}`);
+    parts.push(`${formatNumberIN(touches)} ${touches === 1 ? "touch" : "touches"}`);
   }
   const when = recency(zone);
   if (when) parts.push(when);

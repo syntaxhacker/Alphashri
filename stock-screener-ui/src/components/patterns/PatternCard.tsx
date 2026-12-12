@@ -1,7 +1,7 @@
 import { createMemo, Show } from "solid-js";
 import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
-import { formatPercentage } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
@@ -22,6 +22,7 @@ import {
   patternAgeTooltip,
 } from "./patternFormat";
 import { changeTextTone, directionGlyph } from "./patternTone";
+import { formatTfLabel } from "./symbolMatrix";
 import { QualityBadge } from "./QualityBadge";
 import { StatusBadge } from "./StatusBadge";
 import { hasTag } from "./rowBadges";
@@ -82,25 +83,14 @@ export function PatternCard(props: PatternCardProps) {
   const display = createMemo(() => displayStatusForHit(hit()));
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
 
+  // Mouse click selects (whole-card); keyboard activation is the labelled
+  // overlay button on the chart area below. The card itself is NOT
+  // role=button: that nested the focusable SymbolLink/expand/Members
+  // controls inside an interactive element (axe nested-interactive).
   return (
     <Card
       data-testid={`patterns-card-${hit().symbol}-${hit().pattern_id}`}
       onClick={() => props.onClick?.(hit())}
-      role={props.onClick ? "button" : undefined}
-      tabIndex={props.onClick ? 0 : undefined}
-      onKeyDown={
-        props.onClick
-          ? (e: KeyboardEvent) => {
-              // Inner controls (Members, expand) own their own keys; a bubbled
-              // Enter must not also select the card.
-              if (e.target !== e.currentTarget) return;
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                props.onClick?.(hit());
-              }
-            }
-          : undefined
-      }
       className={`flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
         // A missing candle payload is routine, not a failure: keep the card
         // border neutral and let the availability marker carry the state.
@@ -141,14 +131,16 @@ export function PatternCard(props: PatternCardProps) {
                   component="span"
                   data-testid={`patterns-card-direction-${hit().symbol}`}
                   title={direction().label}
-                  aria-label={direction().label}
                   c={direction().tone}
                   fw={700}
                   size="xs"
                   className="shrink-0"
                   style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
                 >
-                  {direction().glyph}
+                  {/* aria-label is prohibited on a generic span (axe
+                      aria-prohibited-attr); sr-only text carries the label. */}
+                  <span aria-hidden="true">{direction().glyph}</span>
+                  <span class="sr-only">{direction().label}</span>
                 </Text>
                 <Text
                   size="xs"
@@ -159,6 +151,17 @@ export function PatternCard(props: PatternCardProps) {
                   style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
                 >
                   {hit().pattern_name}
+                </Text>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  data-testid={`patterns-card-tf-${hit().symbol}-${hit().pattern_id}`}
+                  title={hit().timeframe}
+                  className="shrink-0"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+                >
+                  {formatTfLabel(hit().timeframe)}
                 </Text>
               </Box>
               <QualityBadge quality={hit().quality} variant="plain" />
@@ -232,6 +235,21 @@ export function PatternCard(props: PatternCardProps) {
 
         <Box className="relative min-w-0 flex-1 overflow-hidden bg-fin-bg">
           <PatternMiniChart hit={hit()} />
+          <Show when={props.onClick}>
+            {/* Keyboard/mouse activation for the whole card, stretched over
+                the (non-interactive) mini chart. Sibling of the expand
+                button, which stays on top via z-[1]. */}
+            <button
+              type="button"
+              data-testid={`patterns-card-open-${hit().symbol}-${hit().pattern_id}`}
+              aria-label={`Open ${hit().symbol} ${hit().pattern_name} chart`}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onClick?.(hit());
+              }}
+              className="absolute inset-0 z-0 cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+            />
+          </Show>
           <Box
             className="absolute right-[2px] top-[2px] z-[1] flex items-center gap-[2px]"
           >
@@ -321,8 +339,8 @@ export function PatternCard(props: PatternCardProps) {
                 style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
               >
                 {hit().range_pct != null
-                  ? `Base ${baseDays()}d · ${formatOneDecimal(hit().range_pct!)}%`
-                  : `Base ${baseDays()}d`}
+                  ? `Base ${formatNumberIN(baseDays())}d · ${formatOneDecimal(hit().range_pct!)}%`
+                  : `Base ${formatNumberIN(baseDays())}d`}
               </Text>
             </Show>
             <Show when={hit().to_52w_high != null}>

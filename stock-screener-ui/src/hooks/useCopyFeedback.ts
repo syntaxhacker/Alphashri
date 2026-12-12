@@ -47,13 +47,22 @@ export function useCopyFeedback(resetMs: number = COPY_FEEDBACK_MS): CopyFeedbac
   };
 
   const copyRows = async (rows: readonly unknown[], columns: readonly CsvColumn[]) => {
+    if (rows.length === 0) {
+      flash("Nothing to copy", true);
+      return;
+    }
     const csv = toCsv(rows as Array<Record<string, unknown>>, [...columns]);
     await copy(csv, `Copied ${plural(rows.length, "row")}`);
   };
 
   const copySymbols = async (rows: readonly unknown[]) => {
     const list = toSymbolList(rows as Array<Record<string, unknown>>);
-    await copy(list, `Copied ${plural(rows.length, "symbol")}`);
+    if (!list) {
+      flash("Nothing to copy", true);
+      return;
+    }
+    // Honest count: symbols actually written (toSymbolList dedupes).
+    await copy(list, `Copied ${plural(list.split(",").length, "symbol")}`);
   };
 
   return { copyMsg, copyFailed, copyRows, copySymbols };

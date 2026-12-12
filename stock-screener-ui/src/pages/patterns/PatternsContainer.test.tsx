@@ -73,6 +73,7 @@ vi.mock("./PatternsPage", () => ({
         <div data-testid="patterns-page-stub" />
         <div data-testid="view-probe">{String(props.view)}</div>
         <div data-testid="tab-probe">{String(props.tab)}</div>
+        <div data-testid="igroup-probe">{String(props.indexGroup)}</div>
       </div>
     );
   },
@@ -82,6 +83,7 @@ import {
   applyFilters,
   getChartPatternsState,
   loadCatalog,
+  selectTimeframe,
   selectTimeframes,
 } from "@/state/chartPatterns";
 import { PatternsContainer } from "./PatternsContainer";
@@ -289,6 +291,108 @@ describe("PatternsContainer", () => {
     );
     harness.listeners.forEach((cb) => cb());
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all"));
+  });
+
+  test("selecting All from List switches the view to Matrix and serializes tf=all without a view param", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer("/patterns?view=list");
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("list"));
+
+    // The toolbar's All handler: flip the matrix flag and switch the view.
+    const props = pagePropsCapture.current as unknown as {
+      setMatrixAllTimeframes: (value: boolean) => void;
+      setView: (view: "matrix" | "list" | "grid") => void;
+    };
+    props.setMatrixAllTimeframes(true);
+    props.setView("matrix");
+
+    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("matrix"));
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all"));
+    expect(navCalls.at(-1)?.to).not.toContain("view=list");
+    // The concrete store selection still carries no "all" sentinel.
+    expect(mockSelectTimeframes).not.toHaveBeenCalledWith(["all"]);
+  });
+
+  test("deep link with a catalog-absent timeframe does not wedge URL writes or popstate", async () => {
+    // 3m is a valid ladder id but absent from this catalog (server-disabled /
+    // matrix-only): the store drops it and keeps its fallback primary.
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer("/patterns?tf=3m");
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    // URL writes must proceed (hydration gate treats the absent TF as satisfied).
+    mockGetState.mockReturnValue(
+      makeState({ filters: { ...state.filters, symbols: ["IRCON"] } }),
+    );
+    harness.listeners.forEach((cb) => cb());
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("symbol=IRCON"));
+
+    // And popstate adopts again instead of being dead behind the wedge.
+    window.history.replaceState({}, "", "/patterns?view=grid");
+    window.dispatchEvent(new Event("popstate"));
+    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("grid"));
+  });
+
+  test("Matrix-All serializes the concrete primary as tf=all,<primary> and reload restores it", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer("/patterns?tf=all,5m&view=list");
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    // Reload half: sentinel sets the flag, concrete part adopts as primary.
+    await waitFor(() => expect(pagePropsCapture.current?.matrixAllTimeframes).toBe(true));
+    expect(mockSelectTimeframes).toHaveBeenCalledWith(["5m"]);
+    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("list"));
+
+    // Write-back half: with 5m as the stored primary, All keeps it in the URL.
+    mockGetState.mockReturnValue(
+      makeState({
+        selectedTimeframes: ["5m"],
+        timeframe: "5m",
+        filters: { ...state.filters, symbols: ["IRCON"] },
+      }),
+    );
+    harness.listeners.forEach((cb) => cb());
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all%2C5m"));
+  });
+
+  test("popstate to a param-less URL resets view, tab, index group and timeframe to defaults", async () => {
+    mockGetState.mockReturnValue(makeState());
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    window.history.replaceState({}, "", "/patterns?view=list&tab=watch&igroup=big&tf=5m");
+    window.dispatchEvent(new Event("popstate"));
+    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("list"));
+    expect(screen.getByTestId("tab-probe")).toHaveTextContent("watch");
+    expect(screen.getByTestId("igroup-probe")).toHaveTextContent("big");
+
+    vi.mocked(selectTimeframe).mockClear();
+    window.history.replaceState({}, "", "/patterns");
+    window.dispatchEvent(new Event("popstate"));
+
+    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("matrix"));
+    expect(screen.getByTestId("tab-probe")).toHaveTextContent("scan");
+    expect(screen.getByTestId("igroup-probe")).toHaveTextContent("all");
+    expect(selectTimeframe).toHaveBeenCalledWith("1D");
+  });
+
+  test("view changes write with replace (no history entries for in-page navigation)", async () => {
+    mockGetState.mockReturnValue(makeState());
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    const props = pagePropsCapture.current as unknown as {
+      setView: (view: "matrix" | "list" | "grid") => void;
+    };
+    props.setView("list");
+
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("view=list"));
+    expect(navCalls.at(-1)?.options).toEqual({ replace: true, scroll: false, resolve: false });
+    expect(navCalls.every((c) => c.options.replace === true)).toBe(true);
   });
 
   test("writes the selection keys and repeated filter arrays", async () => {

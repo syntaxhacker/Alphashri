@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+  formatFixed2,
+  formatGroupedFixed2,
   formatMatrixPct,
   formatMatrixPrice,
   formatOneDecimal,
@@ -182,9 +184,10 @@ describe("hitChangePct", () => {
 });
 
 describe("formatMatrixPrice", () => {
-  test("renders rupees with two decimals and thousands separators", () => {
+  test("renders rupees with two decimals and Indian grouping", () => {
     expect(formatMatrixPrice(1234.5)).toBe("₹1,234.50");
-    expect(formatMatrixPrice(1234567.891)).toBe("₹1,234,567.89");
+    expect(formatMatrixPrice(1234567.891)).toBe("₹12,34,567.89");
+    expect(formatMatrixPrice(100000)).toBe("₹1,00,000.00");
     expect(formatMatrixPrice(0)).toBe("₹0.00");
     expect(formatMatrixPrice(-12.3)).toBe("₹-12.30");
     expect(formatMatrixPrice(99)).toBe("₹99.00");
@@ -196,6 +199,24 @@ describe("formatMatrixPrice", () => {
     expect(formatMatrixPrice(Number.NaN)).toBe("—");
     expect(formatMatrixPrice(Number.POSITIVE_INFINITY)).toBe("—");
     expect(formatMatrixPrice(Number.NEGATIVE_INFINITY)).toBe("—");
+  });
+});
+
+describe("formatFixed2 / formatGroupedFixed2", () => {
+  test("formatFixed2 keeps two decimals without grouping (ratios)", () => {
+    expect(formatFixed2(2.345)).toBe("2.35");
+    expect(formatFixed2(1)).toBe("1.00");
+    expect(formatFixed2(-12.345)).toBe("-12.35");
+    expect(formatFixed2(null)).toBe("—");
+    expect(formatFixed2(Number.NaN)).toBe("—");
+  });
+
+  test("formatGroupedFixed2 groups large readings in the Indian locale", () => {
+    expect(formatGroupedFixed2(1234567.891)).toBe("12,34,567.89");
+    expect(formatGroupedFixed2(123.456)).toBe("123.46");
+    expect(formatGroupedFixed2(100000)).toBe("1,00,000.00");
+    expect(formatGroupedFixed2(undefined)).toBe("—");
+    expect(formatGroupedFixed2(Number.POSITIVE_INFINITY)).toBe("—");
   });
 });
 

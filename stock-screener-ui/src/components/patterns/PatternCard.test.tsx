@@ -139,24 +139,30 @@ describe("PatternCard", () => {
     expect(onClick).toHaveBeenCalledWith(HIT);
   });
 
-  test("card is keyboard-operable with role=button", async () => {
+  test("card is not itself interactive; keyboard activation is the labelled chart-overlay button", async () => {
     const onClick = vi.fn();
     render(() => <PatternCard hit={HIT} onClick={onClick} />);
     const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
-    expect(card).toHaveAttribute("role", "button");
-    expect(card).toHaveAttribute("tabIndex", "0");
+    // No role=button/tabIndex on the card: it would nest the focusable
+    // SymbolLink/expand/Members controls inside an interactive element
+    // (axe nested-interactive).
+    expect(card).not.toHaveAttribute("role");
+    expect(card).not.toHaveAttribute("tabIndex");
 
-    card.focus();
-    expect(card).toHaveFocus();
-    fireEvent.keyDown(card, { key: "Enter" });
+    const open = screen.getByTestId("patterns-card-open-IRCON-falling_wedge");
+    expect(open).toHaveAttribute("aria-label", "Open IRCON Falling Wedge chart");
+    open.focus();
+    expect(open).toHaveFocus();
+    // Native button: Enter/Space activation is the click event.
+    fireEvent.click(open);
     expect(onClick).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(card, { key: " " });
-    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick).toHaveBeenCalledWith(HIT);
   });
 
-  test("card without onClick has no button role", () => {
+  test("card without onClick has no button role and no overlay button", () => {
     render(() => <PatternCard hit={HIT} />);
     expect(screen.getByTestId("patterns-card-IRCON-falling_wedge")).not.toHaveAttribute("role");
+    expect(screen.queryByTestId("patterns-card-open-IRCON-falling_wedge")).not.toBeInTheDocument();
   });
 
   test("renders the base length line when base_days is present", () => {
@@ -344,8 +350,8 @@ describe("PatternCard missing coverage", () => {
     render(() => <PatternCard hit={HIT} onClick={onClick} onExpand={onExpand} />);
     const expand = screen.getByTestId("patterns-card-expand-IRCON-falling_wedge");
     expand.focus();
-    // happy-dom does not activate buttons on keydown; the card's own
-    // onKeyDown must ignore events whose target is an inner control.
+    // happy-dom does not activate buttons on keydown; no ancestor handler
+    // may turn an Enter/Space keydown on an inner control into a selection.
     fireEvent.keyDown(expand, { key: "Enter" });
     expect(onClick).not.toHaveBeenCalled();
     fireEvent.keyDown(expand, { key: " " });
@@ -418,7 +424,11 @@ describe("PatternCard missing coverage", () => {
     const bull = bullish.getByTestId("patterns-card-direction-IRCON");
     expect(bull).toHaveTextContent("▲");
     expect(bull).toHaveAttribute("title", "Bullish");
-    expect(bull).toHaveAttribute("aria-label", "Bullish");
+    // aria-label is prohibited on a generic span (axe aria-prohibited-attr):
+    // the label rides sr-only text and the glyph is aria-hidden.
+    expect(bull).not.toHaveAttribute("aria-label");
+    expect(bull.querySelector(".sr-only")).toHaveTextContent("Bullish");
+    expect(bull.querySelector('[aria-hidden="true"]')).toHaveTextContent("▲");
     expect(bull.className).toContain("text-fin-positive");
     bullish.unmount();
 
@@ -426,6 +436,7 @@ describe("PatternCard missing coverage", () => {
     const bear = bearish.getByTestId("patterns-card-direction-IRCON");
     expect(bear).toHaveTextContent("▼");
     expect(bear).toHaveAttribute("title", "Bearish");
+    expect(bear.querySelector(".sr-only")).toHaveTextContent("Bearish");
     expect(bear.className).toContain("text-fin-negative");
     bearish.unmount();
 
@@ -433,6 +444,7 @@ describe("PatternCard missing coverage", () => {
     const flat = neutral.getByTestId("patterns-card-direction-IRCON");
     expect(flat).toHaveTextContent("◆");
     expect(flat).toHaveAttribute("title", "Neutral");
+    expect(flat.querySelector(".sr-only")).toHaveTextContent("Neutral");
     expect(flat.className).toContain("text-fin-text-muted");
     neutral.unmount();
 
@@ -440,7 +452,8 @@ describe("PatternCard missing coverage", () => {
     const odd = unknown.getByTestId("patterns-card-direction-IRCON");
     expect(odd).toHaveTextContent("◆");
     expect(odd).toHaveAttribute("title", "Unknown");
-    expect(odd).toHaveAttribute("aria-label", "Unknown");
+    expect(odd).not.toHaveAttribute("aria-label");
+    expect(odd.querySelector(".sr-only")).toHaveTextContent("Unknown");
   });
 
   test("trims a fractional range_pct to one decimal", () => {
@@ -525,5 +538,82 @@ describe("PatternCard offscreen containment", () => {
     expect(screen.getByTestId("patterns-card")).toBeInTheDocument();
     expect(screen.getByTestId("mini-stub")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
+  });
+});
+
+// One crafted row with a distinctive value in every field: every rendered
+// number must be the formatted payload value, never the raw float/ISO date.
+const PROBE_HIT: PatternHitDTO = {
+  id: 987654,
+  symbol: "ZZPRO",
+  name: "Zzprobe Distinctive Co Ltd",
+  timeframe: "15m",
+  pattern_id: "consolidation",
+  pattern_name: "Consolidation",
+  family: "continuation",
+  direction: "bearish",
+  status: "forming",
+  quality: "textbook",
+  confidence: 87.346,
+  start_date: "2026-01-15",
+  end_date: "2026-09-26T04:05:00Z",
+  start_price: 1111.111,
+  end_price: 2222.222,
+  breakout_level: 2600.123,
+  target: 2999.999,
+  stop: 1999.999,
+  rr: 2.3456,
+  trigger_upper: 2567.891,
+  trigger_lower: 2109.876,
+  pct_to_trigger: -7.654,
+  display_status: "armed",
+  bars_ago: 3,
+  volume_confirmed: true,
+  base_days: 97,
+  range_pct: 12.26,
+  range_pos: 68.4,
+  to_52w_high: -4.26,
+  breakout_score: 91.234,
+  last_close: 2345.6789,
+  day_change_pct: -3.4567,
+  tags: ["F&O"],
+  notes: "PROBE NOTE XYZ",
+  trendlines: [],
+  candles: [{ t: "2026-09-26T04:05:00Z", o: 2300, h: 2400, l: 2250, c: 2345.6789, v: 12345 }],
+};
+
+describe("PatternCard crafted-row field fidelity", () => {
+  afterEach(() => cleanup());
+
+  test("every displayed value is the formatted payload value (IST time, 2dp prices, 1dp scores)", () => {
+    const { container } = render(() => <PatternCard hit={PROBE_HIT} />);
+    expect(screen.getByText("ZZPRO")).toBeInTheDocument();
+    const tf = screen.getByTestId("patterns-card-tf-ZZPRO-consolidation");
+    expect(tf).toHaveTextContent("15m");
+    expect(tf).toHaveAttribute("title", "15m");
+    const dir = screen.getByTestId("patterns-card-direction-ZZPRO");
+    expect(dir).toHaveTextContent("▼");
+    expect(dir).toHaveAttribute("title", "Bearish");
+    expect(screen.getByText("Consolidation")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-quality-textbook")).toHaveTextContent("Textbook");
+    expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
+    // 04:05Z is 09:35 IST; the anchor is the IST bar time, never raw ISO.
+    expect(screen.getByTestId("patterns-card-age-ZZPRO")).toHaveTextContent("09:35 · 3 bars ago");
+    expect(screen.getByText("₹2345.68")).toBeInTheDocument();
+    expect(screen.getByText("-3.46%")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-to-trigger-ZZPRO")).toHaveTextContent("−7.7% to trigger");
+    expect(screen.getByTestId("patterns-card-range-ZZPRO")).toHaveTextContent("₹2109.88 – ₹2567.89");
+    expect(screen.getByTestId("patterns-card-breakout-both-ZZPRO")).toHaveTextContent("↑ ₹2567.89");
+    expect(screen.getByTestId("patterns-card-breakout-both-ZZPRO")).toHaveTextContent("↓ ₹2109.88");
+    expect(screen.getByText("Base 97d · 12.3%")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-52w-gap")).toHaveTextContent("52W: -4.3%");
+    expect(screen.getByText("87.3")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-pos-ZZPRO")).toHaveTextContent("68%");
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("2026-09-26T04:05");
+    expect(text).not.toContain("2345.6789");
+    expect(text).not.toContain("87.346");
+    expect(text).not.toContain("2567.891");
+    expect(text).not.toContain("-3.4567");
   });
 });
