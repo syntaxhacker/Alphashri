@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
+import { getCachedSymbolChart } from "@/pages/patterns/patternsFullscreen";
 import { useLevelBook } from "@/hooks/useLevelBook";
 import type {
   ChartCandle,
@@ -563,6 +564,20 @@ function useSymbolPatternChartSolid(args: {
       });
     };
 
+    // Cached-first paint: seed synchronously from the shared dock cache
+    // (exact symbol/tf/phase/lookback/asOf/fromDate/market key), then let the
+    // fetch below run as silent revalidation. A stale seed keeps its own
+    // freshness badges via `applyChart`; zero-candle entries never seed.
+    if (!refresh) {
+      const seed = getCachedSymbolChart(symbol, {
+        timeframe,
+        asOf,
+        fromDate,
+        market: market === "usa" ? "usa" : undefined,
+      });
+      if (seed && (seed.candles?.length ?? 0) > 0) applyChart(seed, market);
+    }
+
     // US is a single live-detection read: one call, no stored scan lookup and
     // no second fallback. The backend enables `detect_patterns` for the US
     // feed, so the returned hits/trend lines render like any other chart.
@@ -591,6 +606,9 @@ function useSymbolPatternChartSolid(args: {
           applyChart(chart, market);
           return;
         }
+        // Paint phase-1 candles/indicators now; detection runs behind them.
+        // A phase-2 failure keeps this painted frame (warning applied below).
+        if ((chart.candles?.length ?? 0) > 0) applyChart(chart, market);
         void fetchSymbolChart(symbol, timeframe, { ...baseOptions, detectPatterns: true })
           .then((chart) => applyChart(chart, market))
           .catch((err) => {

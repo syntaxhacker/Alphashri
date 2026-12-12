@@ -8,7 +8,7 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, Button, Loader, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
+import { Alert, Box, Button, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
 import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
@@ -749,17 +749,14 @@ function FullscreenTV(props: {
     );
   });
 
-  // Reserved-space loading: while no candles are painted and the chart fetch
-  // is still in flight, skeleton rows occupy the exact strip rows the loaded
-  // legend (20px) and chip rail (18px) will take, so the chart area above
-  // does not resize when they swap in. `loading` distinguishes this from a
-  // loaded payload whose indicators are legitimately null — that collapses
-  // cleanly instead of leaving permanent skeleton bars. Painted candles
+  // Single loading affordance: while no candles are painted and the chart
+  // fetch is still in flight, the chart skeleton below is the ONLY
+  // skeleton/loader on screen. The legend/chip strip keeps its fixed
+  // height empty (no skeleton bars), and `loading` distinguishes this
+  // from a loaded payload whose indicators are legitimately null — that
+  // collapses cleanly instead of leaving permanent bars. Painted candles
   // (refresh/timeframe reload) never blank to skeleton.
   const chartPending = () => props.candles.length === 0 && props.loading === true;
-  const indicatorsPending = () => chartPending() && props.indicators == null;
-  const hasLegendEntries = () =>
-    data().lines.length > 0 || guideLegendEntries().length > 0 || markerEntries().length > 0;
 
   return (
     <div
@@ -793,9 +790,6 @@ function FullscreenTV(props: {
               maxEntries={isCompact() ? undefined : legendBudget()}
               wrap={isCompact()}
             />
-            <Show when={indicatorsPending() && !hasLegendEntries()}>
-              <Skeleton h={20} w="45%" />
-            </Show>
           </Box>
           <Show when={chipSpecs().length > 0}>
             <Box
@@ -831,19 +825,6 @@ function FullscreenTV(props: {
                   +{chipWindow().overflow}
                 </span>
               </Show>
-            </Box>
-          </Show>
-          <Show when={indicatorsPending()}>
-            <Box
-              data-testid="dock-indicators-skeleton"
-              aria-hidden="true"
-              className={
-                isCompact()
-                  ? "flex h-[18px] w-full shrink-0 items-center"
-                  : "flex h-[18px] shrink-0 items-center"
-              }
-            >
-              <Skeleton h={18} w={120} />
             </Box>
           </Show>
         </Box>
@@ -984,10 +965,13 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // basis next to a 20% dead column (docked mode is unaffected).
   const showPanel = () => props.hit || props.emptyState;
   // Docked/fill layouts reserve the panel column while the chart or pattern
-  // detection is still pending: the skeleton column carries the identical
+  // detection is still pending: the reserved column carries the identical
   // flex basis as the loaded panel (34% docked), so the hit panel swaps in
   // at the same rect instead of shrinking the chart on arrival. When
-  // detection settles with no hit the slot collapses exactly once.
+  // detection settles with no hit the slot collapses exactly once. The
+  // reserved slot is a silent placeholder (symbol/frame only, never a
+  // loader or status text): the chart skeleton is the sole loading
+  // affordance while candles are empty, and painted candles show none.
   const panelPending = () =>
     !props.hit &&
     !props.emptyState &&
@@ -1134,8 +1118,6 @@ export function PatternChartBody(props: PatternChartBodyProps) {
         <Show when={panelPending()}>
           <Box
             data-testid="dock-panel-identity"
-            role="status"
-            aria-live="polite"
             className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-4 py-4 ${
               docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
@@ -1167,17 +1149,6 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                 </Text>
               )}
             </Show>
-            <Box className="flex items-center gap-2">
-              <Loader size="xs" />
-              <Text
-                size="xs"
-                c="dimmed"
-                data-testid="dock-panel-identity-status"
-                className="min-w-0 truncate"
-              >
-                Loading chart…
-              </Text>
-            </Box>
           </Box>
         </Show>
       </Box>

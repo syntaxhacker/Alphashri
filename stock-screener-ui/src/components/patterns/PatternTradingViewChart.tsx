@@ -572,6 +572,126 @@ function lineStyleOf(line: TVLine): LineStyle {
   return line.dashed ? LineStyle.Dashed : LineStyle.Solid;
 }
 
+export interface LogicalRangeLike {
+  from: number;
+  to: number;
+}
+
+/** Ranges within one bar are the same viewport (programmatic echoes included). */
+export function logicalRangesEqual(
+  a: LogicalRangeLike | null | undefined,
+  b: LogicalRangeLike | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return Math.abs(a.from - b.from) <= 1 && Math.abs(a.to - b.to) <= 1;
+}
+
+/**
+ * Cheap content signature of one built chart payload. Revalidation rebuilds
+ * this object on every arrival (phase/LevelBook/IM/live quote), often with
+ * identical content; the signature lets the data effect skip `setData` and
+ * price/trend-line recreation entirely in that case. Rolling hash over
+ * candle count + first/last bar (time/OHLC/partial), volume ends, every
+ * level/line/marker/zone key field and indicator ids + end points — O(n)
+ * with no allocation, like `candleSignature` in TradingViewChart.
+ */
+export function patternChartDataSignature(
+  d: BuildPatternTVDataResult,
+  identity = "",
+): string {
+  let h = 2166136261 >>> 0;
+  const mixInt = (n: number) => {
+    const v = Math.round(Number.isFinite(n) ? n : 0);
+    h = Math.imul(h ^ (v | 0), 16777619) >>> 0;
+    h = Math.imul(h ^ Math.floor(v / 4294967296), 16777619) >>> 0;
+  };
+  const mixNum = (n: number) => mixInt((Number.isFinite(n) ? n : 0) * 100);
+  const mixStr = (s: string) => {
+    for (let i = 0; i < s.length; i++) {
+      h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+    }
+    h = Math.imul(h ^ 0x2c, 16777619) >>> 0;
+  };
+  mixStr(identity);
+
+  const mixCandleEnds = (candles: BuildPatternTVDataResult["candles"]) => {
+    mixInt(candles.length);
+    const ends = [candles[0], candles[candles.length - 1]];
+    for (const c of ends) {
+      if (!c) continue;
+      mixInt(c.time);
+      mixNum(c.open);
+      mixNum(c.high);
+      mixNum(c.low);
+      mixNum(c.close);
+      mixInt(c.isPartial ? 1 : 0);
+    }
+  };
+  mixCandleEnds(d.candles);
+
+  mixInt(d.volume.length);
+  for (const vol of [d.volume[0], d.volume[d.volume.length - 1]]) {
+    if (!vol) continue;
+    mixInt(vol.time);
+    mixNum(vol.value);
+    mixStr(vol.color);
+  }
+
+  for (const level of d.levels) {
+    mixStr(level.title);
+    mixNum(level.price);
+    mixStr(level.color);
+    mixInt(level.width);
+    mixStr(level.lineStyle);
+  }
+
+  const mixLine = (line: TVLine) => {
+    mixStr(line.id ?? "");
+    mixStr(line.legendName ?? "");
+    mixStr(line.name);
+    mixStr(line.color);
+    mixInt(line.width);
+    mixStr(line.lineStyle ?? (line.dashed ? "dashed" : "solid"));
+    mixStr(line.label ?? "");
+    mixInt(line.labelEligible ? 1 : 0);
+    mixStr(line.labelAt ?? "");
+    mixInt(line.points.length);
+    for (const point of [line.points[0], line.points[line.points.length - 1]]) {
+      if (!point) continue;
+      mixInt(point.time);
+      mixNum(point.value);
+    }
+  };
+  for (const line of d.lines) mixLine(line);
+  for (const line of d.indicatorLines) mixLine(line);
+
+  mixInt(d.markers.length);
+  for (const marker of d.markers) {
+    mixInt(marker.time);
+    mixStr(marker.text);
+    mixStr(marker.group ?? "");
+    mixStr(marker.legendName ?? "");
+    mixStr(marker.position);
+    mixStr(marker.shape);
+    mixNum(marker.price ?? Number.NaN);
+  }
+
+  mixInt(d.zones.length);
+  for (const zone of d.zones) {
+    mixStr(zone.kind);
+    mixNum(zone.top);
+    mixNum(zone.bottom);
+    mixInt(zone.start);
+    mixInt(zone.end);
+    mixNum(zone.touches ?? Number.NaN);
+    mixNum(zone.score ?? Number.NaN);
+    mixStr(zone.legendName);
+    mixStr(zone.color);
+  }
+
+  return `${d.candles.length}|${h}`;
+}
+
 /** Session breaks are `{ time }` points; end labels must anchor on real values. */
 function lastValuedPoint(points: TVLine["points"]): TVLine["points"][number] | undefined {
   for (let i = points.length - 1; i >= 0; i--) {
@@ -600,6 +720,16 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let disposed = false;
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
+  let lastAppliedSignature: string | null = null;
+  // Viewport ownership: once the user pans/zooms after the identity fit,
+  // programmatic range moves (the implied-move extension) must not shift it.
+  let userViewportInteracted = false;
+  let programmaticLogicalRange: LogicalRangeLike | null = null;
+  let pendingProgrammaticLogicalRange: LogicalRangeLike | null = null;
+  function noteProgrammaticRange(range: LogicalRangeLike | null) {
+    programmaticLogicalRange = range ? { from: range.from, to: range.to } : null;
+    pendingProgrammaticLogicalRange = programmaticLogicalRange;
+  }
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
   const [offscreenLevels, setOffscreenLevels] = createSignal<OffscreenLevel[]>([]);
 
@@ -853,9 +983,26 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const ts = created.timeScale();
     if (typeof ts.subscribeVisibleLogicalRangeChange === "function") {
       // Pan/zoom only changes the visible slice and the overlay coordinates;
-      // both are cheap once the per-data caches are warm.
-      const onRangeChange = () => {
+      // both are cheap once the per-data caches are warm. A range that
+      // differs from the last programmatic range is a user pan/zoom; the
+      // echo of our own fit/extension matches the pending range and is not.
+      const onRangeChange = (rangeArg?: LogicalRangeLike | null) => {
         if (disposed) return;
+        const range = rangeArg ?? visibleLogicalRange();
+        if (range && Number.isFinite(range.from) && Number.isFinite(range.to)) {
+          if (
+            pendingProgrammaticLogicalRange &&
+            logicalRangesEqual(range, pendingProgrammaticLogicalRange)
+          ) {
+            pendingProgrammaticLogicalRange = null;
+          } else if (
+            programmaticLogicalRange &&
+            !logicalRangesEqual(range, programmaticLogicalRange)
+          ) {
+            userViewportInteracted = true;
+            pendingProgrammaticLogicalRange = null;
+          }
+        }
         updateMarkers();
         syncOffscreenLevels();
         scheduleOverlayDraw();
@@ -881,6 +1028,20 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         }
       });
     }
+
+    // Direct gestures mark user viewport ownership even when a range event
+    // is coalesced with a programmatic echo; ignored before the first fit.
+    const onUserGesture = () => {
+      if (!disposed && fittedKey) userViewportInteracted = true;
+    };
+    containerEl.addEventListener("wheel", onUserGesture, { passive: true });
+    containerEl.addEventListener("pointerdown", onUserGesture);
+    containerEl.addEventListener("touchstart", onUserGesture, { passive: true });
+    onCleanup(() => {
+      containerEl?.removeEventListener("wheel", onUserGesture);
+      containerEl?.removeEventListener("pointerdown", onUserGesture);
+      containerEl?.removeEventListener("touchstart", onUserGesture);
+    });
 
     onCleanup(() => {
       disposed = true;
@@ -911,6 +1072,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       impliedMovePriceLines = [];
       impliedMoveConeSeries = [];
       oiLevelPriceLines = [];
+      lastAppliedSignature = null;
+      userViewportInteracted = false;
+      programmaticLogicalRange = null;
+      pendingProgrammaticLogicalRange = null;
       markerCache = null;
       overlayCache = null;
       overlaySize = null;
@@ -974,23 +1139,41 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   const fitContentWithTimePadding = () => {
     const ts = chart?.timeScale();
     if (!ts) return;
-    ts.fitContent();
-    if (typeof ts.width !== "function" || typeof ts.setVisibleLogicalRange !== "function") {
-      return;
+    let range: { from: number; to: number } | null = null;
+    if (typeof ts.width === "function") {
+      const paneWidth = ts.width();
+      const timeScaleOptions = typeof ts.options === "function" ? ts.options() : null;
+      range = initialVisibleLogicalRange(
+        data().candles.length,
+        timeScaleOptions?.rightOffset ?? TIME_SCALE_RIGHT_OFFSET,
+        paneWidth,
+        TIME_AXIS_EDGE_PADDING_PX,
+        {
+          chartWidth: chartWidthPx(),
+          maxBars: COMPACT_INITIAL_BAR_CAP,
+        },
+      );
     }
-    const paneWidth = ts.width();
-    const timeScaleOptions = typeof ts.options === "function" ? ts.options() : null;
-    const range = initialVisibleLogicalRange(
-      data().candles.length,
-      timeScaleOptions?.rightOffset ?? TIME_SCALE_RIGHT_OFFSET,
-      paneWidth,
-      TIME_AXIS_EDGE_PADDING_PX,
-      {
-        chartWidth: chartWidthPx(),
-        maxBars: COMPACT_INITIAL_BAR_CAP,
-      },
-    );
-    if (range) ts.setVisibleLogicalRange(range);
+    // Record the final padded range before applying it so its range-change
+    // echo is recognised as programmatic, not as a user pan/zoom.
+    if (range) noteProgrammaticRange(range);
+    else pendingProgrammaticLogicalRange = null;
+    ts.fitContent();
+    if (range && typeof ts.setVisibleLogicalRange === "function") {
+      ts.setVisibleLogicalRange(range);
+    } else if (!range) {
+      try {
+        const actual =
+          typeof ts.getVisibleLogicalRange === "function" ? ts.getVisibleLogicalRange() : null;
+        if (actual) noteProgrammaticRange(actual);
+      } catch {
+        /* noop */
+      }
+    }
+    // A fresh identity fit returns viewport ownership to the program:
+    // range events fired synchronously by fitContent above may have set
+    // the user flag, and they must not stick to the new window.
+    userViewportInteracted = false;
   };
 
   /** Data/hidden-dependent marker index; rebuilt only when either changes. */
@@ -1124,6 +1307,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const volume = volumeSeries;
     if (!chart || !candle || !volume || disposed) return;
 
+    // Identical revalidation (a rebuilt payload with the same content) is
+    // a zero-repaint no-op: no setData, no price/trend-line recreation.
+    // Legend toggles still apply in place via their own effect above.
+    const nextKey = identityKey(d);
+    const signature = patternChartDataSignature(d, nextKey);
+    if (signature === lastAppliedSignature) return;
+
     // lightweight-charts supports per-bar colour overrides: fade the still
     // forming bar so it reads as provisional without disturbing closed candles.
     const partial = partialTime();
@@ -1191,7 +1381,6 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
     // Refit only when the symbol/timeframe/window identity changes, never on a
     // legend toggle or an overlay-only data update.
-    const nextKey = identityKey(d);
     if (nextKey !== fittedKey) {
       fittedKey = nextKey;
       fitContentWithTimePadding();
@@ -1201,6 +1390,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       if (scale && typeof scale.setAutoScale === "function") scale.setAutoScale(true);
     }
     syncOffscreenLevels();
+    lastAppliedSignature = signature;
   });
 
   // Helper to clear all implied-move overlays
@@ -1425,13 +1615,24 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
       impliedMoveConeSeries = [upperSeries, lowerSeries];
 
-      // Extend visible logical range to include future points
+      // Extend visible logical range to include future points — unless the
+      // user has panned/zoomed since the identity fit, in which case their
+      // viewport wins and the cone simply paints into the existing range.
       const ts = chartInstance.timeScale();
-      if (typeof ts.getVisibleLogicalRange === "function" && typeof ts.setVisibleLogicalRange === "function") {
+      if (
+        !userViewportInteracted &&
+        typeof ts.getVisibleLogicalRange === "function" &&
+        typeof ts.setVisibleLogicalRange === "function"
+      ) {
         const range = ts.getVisibleLogicalRange();
-        if (range) {
+        if (range && Number.isFinite(range.from) && Number.isFinite(range.to)) {
           const futureBars = Math.min(dte, 40) + 2;
-          ts.setVisibleLogicalRange({ from: range.from, to: Math.max(range.to, candles.length + futureBars) });
+          const nextRange = {
+            from: range.from,
+            to: Math.max(range.to, candles.length + futureBars),
+          };
+          noteProgrammaticRange(nextRange);
+          ts.setVisibleLogicalRange(nextRange);
         }
       }
     }
