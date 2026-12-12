@@ -445,8 +445,22 @@ def _build_overview(
     min_members: int,
     limit: int,
 ) -> Dict[str, Any]:
-    frame = _get_frame(market)
-    benchmark_data = _fetch_benchmark(market)
+    if kind == "theme" and market == "america":
+        # Curated themes are India-only (seeded NSE constituents): joining
+        # them to the US frame by bare symbol collides on tickers like RBA
+        # and fabricates 1-stock themes. Skip both fetches (and the join in
+        # ``_build_for_kind``) and let the empty frame flow through the
+        # normal no-data shape below, as in api.sector's groups guard.
+        frame = pd.DataFrame()
+        benchmark_data = {
+            "benchmark": BENCHMARKS[market]["name"],
+            "returns": {period_key: 0.0 for period_key in PERIODS},
+            "vix": None,
+            "vix_change": None,
+        }
+    else:
+        frame = _get_frame(market)
+        benchmark_data = _fetch_benchmark(market)
     benchmark_returns = {
         period_key: _finite((benchmark_data.get("returns") or {}).get(period_key))
         for period_key in PERIODS
