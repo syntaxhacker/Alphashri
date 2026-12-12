@@ -2,13 +2,14 @@ import { batch, createEffect, createMemo, createSignal, mergeProps, onCleanup } 
 import { useMediaQuery } from "@/ui";
 import { fetchPatternImages } from "@/api/patternImages";
 import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
-import { lastNHitsPerTimeframe, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
+import { formatTfLabel, lastNHitsPerTimeframe, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
+import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
 import type { PatternFilters, PatternHitDTO } from "@/types/chartPatterns";
-import { usePatternMatrix } from "../patternMatrix";
+import { createPatternMatrixCache, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
 import {
   fullscreenDedupeKey,
   usePatternFullscreen,
@@ -152,13 +153,45 @@ export function usePatternsPage(props: PatternsPageProps) {
       if (props.setMembers) props.setMembers(indexId);
       else setInternalMembers(indexId);
     };
-  const tfSelection = createMemo(() => (selectedTimeframes().length > 0 ? selectedTimeframes() : [timeframe()]));
+  const [internalMatrixAll, setInternalMatrixAll] = createSignal(false);
+  // Matrix-only All selection (container/URL or internal); a legacy "all"
+  // inside the concrete selection also activates it, never as a concrete TF.
+  const matrixAllTimeframes = createMemo(
+    () =>
+      (props.matrixAllTimeframes ?? internalMatrixAll()) ||
+      selectedTimeframes().includes(ALL_TIMEFRAMES_VALUE),
+  );
+  const setMatrixAllTimeframes = (next: boolean) => {
+    if (props.setMatrixAllTimeframes) props.setMatrixAllTimeframes(next);
+    else setInternalMatrixAll(next);
+  };
+  const matrixAllActive = createMemo(() => view() === "matrix" && matrixAllTimeframes());
+  const allRegistryTimeframes = createMemo(() => {
+    const source = timeframes().length > 0 ? timeframes() : FALLBACK_TIMEFRAMES;
+    return [...new Set(source.map((tf) => tf.id))].filter((id) => id !== ALL_TIMEFRAMES_VALUE);
+  });
+  const tfSelection = createMemo(() => {
+    const concrete = selectedTimeframes().filter((tf) => tf !== ALL_TIMEFRAMES_VALUE);
+    return concrete.length > 0 ? concrete : [timeframe()];
+  });
+  // Shared by the single and All hooks of this mount: a timeframe loaded in
+  // one mode is reused (not refetched) when switching to the other.
+  const matrixCache = createPatternMatrixCache();
   const { data: matrixData, loading: matrixLoading, error: matrixError } =
     usePatternMatrix(
       () => universe(),
-      () => view() === "matrix",
+      () => view() === "matrix" && !matrixAllTimeframes(),
       () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
       () => tfSelection(),
+      matrixCache,
+    );
+  const { sections: matrixAllRawSections, loading: matrixAllLoading } =
+    usePatternMatrixAll(
+      () => universe(),
+      () => view() === "matrix" && matrixAllTimeframes(),
+      () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
+      () => allRegistryTimeframes(),
+      matrixCache,
     );
   // Narrow filter slices: an edit to `q`/`sort` must not invalidate the
   // result-scanning memos below. The sequence slice uses structural equality
@@ -180,13 +213,53 @@ export function usePatternsPage(props: PatternsPageProps) {
   );
   const latestResults = createMemo(() => lastNHitsPerTimeframe(sequencedResults(), historyN()));
   const activeIndexGroup = createMemo((): IndexGroup => universe() === "indices" ? indexGroup() : "all");
+  // One headed section per registry timeframe in All mode. The primary
+  // timeframe reuses the enriched/filtered results feed exactly like the
+  // single-TF matrix; other timeframes have no results feed, so their rows
+  // come from that timeframe's own matrix payload, narrowed to the symbols
+  // the filtered feed keeps (existing matrix narrowing).
+  const matrixAllSections = createMemo(() => {
+    const feed = sequencedResults();
+    const feedSymbols = new Set(feed.map((hit) => hit.symbol));
+    return matrixAllRawSections().map((section) => {
+      const tf = section.timeframe;
+      const payloadRows = section.data?.rows ?? [];
+      const payloadHits = payloadRows
+        .flatMap((row) => row.hits ?? [])
+        .filter((hit) => hit.timeframe === tf);
+      const feedHits = feed.filter((hit) => hit.timeframe === tf);
+      const sectionHits =
+        tf === timeframe() && feedHits.length > 0
+          ? feedHits
+          : payloadHits.filter((hit) => feed.length === 0 || feedSymbols.has(hit.symbol));
+      const rows = filterByIndexGroup(
+        buildMatrixRows(payloadRows, sectionHits, historyN()),
+        activeIndexGroup(),
+      );
+      return {
+        timeframe: tf,
+        label: formatTfLabel(tf),
+        rows,
+        count: rows.reduce((sum, row) => sum + row.hit_count, 0),
+        loading: section.loading,
+        error: section.error,
+      };
+    });
+  });
   const filteredLatest = createMemo(() => filterByIndexGroup(latestResults(), activeIndexGroup()));
-  const filteredMatrixRows = createMemo(() => filterByIndexGroup(matrixRows(), activeIndexGroup()));
+  const filteredMatrixRows = createMemo(() => {
+    if (matrixAllActive()) return matrixAllSections().flatMap((section) => section.rows);
+    return filterByIndexGroup(matrixRows(), activeIndexGroup());
+  });
   const displaySummary = createMemo(() =>
     summarizeDisplay(summary(), filteredLatest(), resultCount(), total()),
   );
   const matrixTimeframes = createMemo(() => usedMatrixTimeframes(matrixData()));
-  const matrixVisibleTimeframes = createMemo(() => matrixTimeframes().filter((tf) => tfSelection().includes(tf)));
+  const matrixVisibleTimeframes = createMemo(() =>
+    matrixAllTimeframes()
+      ? allRegistryTimeframes()
+      : matrixTimeframes().filter((tf) => tfSelection().includes(tf)),
+  );
   const hasRows = createMemo(() => view() === "matrix" ? filteredMatrixRows().length > 0 : filteredLatest().length > 0);
   const emptyCustom = createMemo(() => universe() === customUniverse() && customSymbolCount() === 0);
   const [internalTab, setInternalTab] = createSignal<"scan" | "watch">("scan");
@@ -280,7 +353,9 @@ export function usePatternsPage(props: PatternsPageProps) {
   const draftDirty = createMemo(() => !sameFilters(draftFilters(), filters()));
   const draftChipCount = createMemo(() => buildAppliedFilterChips(draftFilters(), patterns()).length);
   const scanActive = createMemo(() => scanning() || job()?.status === "running" || job()?.status === "queued");
-  const refreshing = createMemo(() => (view() === "matrix" ? matrixLoading() : loading()));
+  const refreshing = createMemo(() =>
+    view() === "matrix" ? (matrixAllActive() ? matrixAllLoading() : matrixLoading()) : loading(),
+  );
   const [showRefresh, setShowRefresh] = createSignal(false);
   createEffect(() => {
     if (!refreshing()) {
@@ -328,6 +403,11 @@ export function usePatternsPage(props: PatternsPageProps) {
   const [matrixOrder, setMatrixOrder] = createSignal<PatternMatrixRow[] | null>(null);
   const dockSequence = createMemo(() => {
     if (view() === "matrix") {
+      if (matrixAllActive()) {
+        return matrixAllSections().flatMap((section) =>
+          section.rows.flatMap((row) => (row.best ? [row.best] : [])),
+        );
+      }
       return (matrixOrder() ?? filteredMatrixRows()).flatMap((row) =>
         row.best ? [row.best] : [],
       );
@@ -469,6 +549,11 @@ export function usePatternsPage(props: PatternsPageProps) {
     showRefresh,
     matrixLoading,
     matrixError,
+    matrixAllTimeframes,
+    setMatrixAllTimeframes,
+    matrixAllActive,
+    matrixAllSections,
+    matrixAllLoading,
     filteredLatest,
     filteredMatrixRows,
     matrixVisibleTimeframes,
