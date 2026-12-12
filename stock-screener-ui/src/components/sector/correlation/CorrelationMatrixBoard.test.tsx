@@ -155,6 +155,29 @@ describe("CorrelationMatrixBoard", () => {
     expect(cell).toHaveAttribute("aria-label", "NIFTY BANK × NIFTY 50: 80%");
   });
 
+  test("exposes table roles so the aria-labels sit on elements that allow naming", () => {
+    render(() => <CorrelationMatrixBoard matrix={MATRIX} symbols={NAMES} isDark={false} />);
+
+    // Generic divs prohibit aria-label (axe aria-prohibited-attr); the matrix
+    // therefore speaks as a table: header row + one row per sector.
+    const grid = screen.getByTestId("correlation-matrix-grid");
+    expect(grid).toHaveAttribute("role", "table");
+    expect(within(grid).getAllByRole("row")).toHaveLength(NAMES.length + 1);
+    expect(screen.getByTestId("correlation-matrix-corner")).toHaveAttribute("role", "columnheader");
+    for (const [index] of NAMES.entries()) {
+      expect(screen.getByTestId(`correlation-matrix-header-${index}`)).toHaveAttribute(
+        "role",
+        "columnheader",
+      );
+      expect(screen.getByTestId(`correlation-matrix-row-${index}`)).toHaveAttribute(
+        "role",
+        "rowheader",
+      );
+    }
+    expect(screen.getAllByRole("cell")).toHaveLength(NAMES.length * NAMES.length);
+    expect(screen.getByTestId("correlation-matrix-cell-1-0")).toHaveAttribute("role", "cell");
+  });
+
   test("fits a 390 layout with internal scrolling instead of page-level width", () => {
     render(() => <CorrelationMatrixBoard matrix={MATRIX} symbols={NAMES} isDark={false} />);
 

@@ -217,8 +217,8 @@ export function Menu(props: UIMenuProps) {
   ]);
 
   const [internalAnchorEl, setInternalAnchorEl] = createSignal<HTMLElement | null>(null);
-  // Stable across renders so `aria-controls` resolves even before the dropdown
-  // (which only exists while open) has mounted.
+  // Stable across renders. MenuTarget advertises it via `aria-controls` only
+  // while the dropdown is mounted (open) — never as a dangling IDREF.
   const [dropdownId, setDropdownId] = createSignal(createUniqueId());
   // The dropdown node the outside-click handler must treat as "inside". It is
   // written by `MenuDropdown` only after that node has been inserted, so a
@@ -407,8 +407,9 @@ export function MenuTarget(props: UIMenuTargetProps) {
     }
     el.setAttribute("aria-haspopup", "menu");
     el.setAttribute("aria-expanded", String(open()));
-    const id = dropdownId();
-    if (id) el.setAttribute("aria-controls", id);
+    // The dropdown mounts only while open, so advertising its id while closed
+    // is a dangling IDREF (axe aria-valid-attr-value on every closed trigger).
+    if (open()) el.setAttribute("aria-controls", dropdownId());
     else el.removeAttribute("aria-controls");
   });
 
