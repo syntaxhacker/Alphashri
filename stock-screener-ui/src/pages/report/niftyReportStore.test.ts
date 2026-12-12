@@ -594,15 +594,14 @@ describe("createNiftyReportStore", () => {
     dispose();
   });
 
-  test("NIFTY EOD no-snapshot (404 envelope) settles quiet with no error and learns last dates", async () => {
-    const noSnapshot = new Error("2026-12-12 was not a trading day — no snapshot recorded.");
-    Object.assign(noSnapshot, { status: 404, code: "no_snapshot", date: "2026-12-12" });
-
+  test("NIFTY EOD no-snapshot (200-empty resolves null) settles quiet with no error and learns last dates", async () => {
     const { store, dispose } = build();
     await vi.waitFor(() => {
       expect(store.data.report()).not.toBeNull();
     });
-    vi.mocked(api.fetchNiftyByDate).mockRejectedValue(noSnapshot);
+    // The 200-empty `available: false` envelope resolves null (mirrors the
+    // tape/walls null mapping): no throw, no HTTP error, quiet settle.
+    vi.mocked(api.fetchNiftyByDate).mockResolvedValue(null);
     vi.mocked(api.fetchNiftyReplayDates).mockResolvedValue(["2026-12-11"]);
 
     store.selection.setMode("eod");

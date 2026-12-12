@@ -262,12 +262,33 @@ class TestSnapshots:
             b"\xff\xfe not json")
         assert read_snapshot("2026-10-12") is None
 
-    def test_get_404_envelope(self, _tmp_snapshots):
-        with pytest.raises(HTTPException) as exc:
-            get_nifty_report(date="1999-01-01")
-        assert exc.value.status_code == 404
-        assert exc.value.detail["is_trading_day"] is False
-        assert exc.value.detail["date"] == "1999-01-01"
+    # Contract change: absence is not an error. No snapshot for a date
+    # (incl. a non-trading day) is a 200-empty flat envelope, so Report EOD
+    # never logs a 404 network error for the quiet no-report state (tape
+    # #725 / replay precedent).
+    def test_get_missing_date_is_200_empty(self, _tmp_snapshots):
+        out = get_nifty_report(date="1999-01-01")
+        assert out == {
+            "date": "1999-01-01",
+            "available": False,
+            "is_trading_day": False,
+            "message": "no Nifty snapshot for 1999-01-01",
+        }
+
+    def test_get_missing_date_http_200(self, _tmp_snapshots):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(nifty.router)
+        with TestClient(app) as client:
+            res = client.get("/api/reports/nifty?date=1999-01-01")
+        assert res.status_code == 200
+        out = res.json()
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        assert out["date"] == "1999-01-01"
+        assert out["message"] == "no Nifty snapshot for 1999-01-01"
 
     def test_get_serves_saved(self, _tmp_snapshots):
         write_snapshot("2026-10-12", {"mode": "snapshot", "spot": 22363.35})

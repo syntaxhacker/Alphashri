@@ -70,11 +70,14 @@ export function isAuthFailure(message: string): boolean {
 }
 
 /**
- * The backend's "no snapshot recorded for that date" answer (404 envelope),
- * as opposed to a genuine fetch failure. Duck-typed on the thrown error's
- * `code`/`status` so mocked report modules that throw a plain Error with
- * those fields classify the same as the real `ReportNoSnapshotError`; the
- * `detailMessage` sentence is the legacy-compatible fallback.
+ * The backend's "no snapshot recorded for that date" answer (404 envelope
+ * on the generic snapshot endpoint and the legacy NIFTY by-date path; the
+ * NIFTY by-date 200-empty envelope resolves null instead and never reaches
+ * here), as opposed to a genuine fetch failure. Duck-typed on the thrown
+ * error's `code`/`status` so mocked report modules that throw a plain
+ * Error with those fields classify the same as the real
+ * `ReportNoSnapshotError`; the `detailMessage` sentence is the
+ * legacy-compatible fallback.
  */
 export function isNoSnapshotError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
