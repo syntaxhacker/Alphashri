@@ -35,8 +35,8 @@ function makeTrade(over: Partial<StrategyRunnerTrade> = {}): StrategyRunnerTrade
 
 afterEach(cleanup);
 
-describe("StrategyRunnerTabs trade chart toggle glyph", () => {
-  it("renders an SVG icon, not a glyph, with a Show/Hide accessible name", async () => {
+describe("StrategyRunnerTabs trade chart toggle", () => {
+  it("mounts the trade chart on Show and unmounts it on Hide, flipping the SVG icon", async () => {
     render(() => (
       <UIProvider>
         <StrategyRunnerTabs trades={[makeTrade()]} summary={null} bots={[]} />
@@ -50,6 +50,7 @@ describe("StrategyRunnerTabs trade chart toggle glyph", () => {
     expect(collapsedSvg).toHaveAttribute("aria-hidden", "true");
     expect(toggle.textContent?.trim()).toBe("");
     expect(toggle.textContent).not.toContain("+");
+    expect(screen.queryByTestId("mock-trade-chart")).not.toBeInTheDocument();
 
     fireEvent.click(toggle);
 
@@ -59,6 +60,33 @@ describe("StrategyRunnerTabs trade chart toggle glyph", () => {
     expect(expandedSvg).toHaveAttribute("aria-hidden", "true");
     expect(hideToggle.textContent?.trim()).toBe("");
     expect(hideToggle.textContent).not.toContain("−");
+    expect(screen.getByTestId("mock-trade-chart")).toBeInTheDocument();
+
+    fireEvent.click(hideToggle);
+
+    expect(screen.getByRole("button", { name: "Show trade chart" })).toBeInTheDocument();
+    expect(screen.queryByTestId("mock-trade-chart")).not.toBeInTheDocument();
+  });
+
+  it("does not mount a trade chart for a trade with no symbol or no entry_time", async () => {
+    render(() => (
+      <UIProvider>
+        <StrategyRunnerTabs
+          trades={[makeTrade({ symbol: "" }), makeTrade({ entry_time: "", symbol: "TCS" })]}
+          summary={null}
+          bots={[]}
+        />
+      </UIProvider>
+    ));
+    await fireEvent.click(screen.getByTestId("sr-tab-trades"));
+
+    const toggles = screen.getAllByRole("button", { name: "Show trade chart" });
+    expect(toggles).toHaveLength(2);
+    for (const toggle of toggles) fireEvent.click(toggle);
+
+    expect(screen.queryByTestId("mock-trade-chart")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide trade chart" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Show trade chart" })).toHaveLength(2);
   });
 });
 
