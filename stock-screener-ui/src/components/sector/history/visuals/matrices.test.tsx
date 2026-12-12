@@ -451,7 +451,7 @@ describe("SeasonalityHeatmap legend and hit-rate cue", () => {
     expect(scroll).toHaveAttribute("tabindex", "0");
     expect(scroll.getAttribute("aria-label")).toMatch(/Seasonality heatmap/);
     expect(legend).toHaveTextContent("bar = up-month hit rate");
-    expect(legend).toHaveTextContent("hover for hit rate and n");
+    expect(legend).toHaveTextContent("hover for hit rate and n (observations)");
     expect(legend).toHaveTextContent("avg return");
     expect(legend).toHaveTextContent("negativeflatpositive");
     const note = screen.getByTestId("history-seasonality-note");
@@ -590,8 +590,15 @@ describe("PersistenceMatrix axes, contrast and top-3 context", () => {
     expect(screen.getByLabelText("#2 → #3 · 10%")).toBeInTheDocument();
     expect(screen.getAllByText("10%")).toHaveLength(2);
     expect(screen.queryByText("5%")).not.toBeInTheDocument();
-    expect(screen.getByText("cell value = share of transitions")).toBeInTheDocument();
-    expect(screen.getByText("diagonal = stayed · labels ≥10%")).toBeInTheDocument();
+    expect(screen.getByText("cell = share of transitions")).toBeInTheDocument();
+    expect(screen.getByText("diagonal stayed · label ≥10%")).toBeInTheDocument();
+    // Footer lines are SVG text at x=4 in 12px mono (~7.2px/char); keep them inside the 3-column model width.
+    const footerWidth = Number(
+      screen.getByTestId("history-persistence").getAttribute("viewBox")?.split(" ")[2],
+    );
+    for (const label of ["cell = share of transitions", "diagonal stayed · label ≥10%"]) {
+      expect(4 + label.length * 7.2).toBeLessThanOrEqual(footerWidth);
+    }
   });
 
   test("keeps ink at AA contrast across the whole amber wash", () => {
