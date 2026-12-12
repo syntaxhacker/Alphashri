@@ -19,7 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
-import { formatScore, patternAgeLabel } from "./patternFormat";
+import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
@@ -422,6 +422,7 @@ function FullscreenPanel(props: {
             c="dimmed"
             className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
             data-testid="patterns-panel-age"
+            title={patternAgeTooltip(props.hit)}
           >
             {props.hit.timeframe} · {patternAgeLabel(props.hit)}
           </Text>
