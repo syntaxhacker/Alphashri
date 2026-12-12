@@ -1,5 +1,11 @@
 import { createEffect, createSignal, onCleanup } from "solid-js";
-import { fetchUnderlying, fetchChain, type OptionDockChain } from "@/api/optionsDock";
+import {
+  fetchUnderlying,
+  fetchChain,
+  OptionDockError,
+  type OptionDockChain,
+  type UnderlyingInfo,
+} from "@/api/optionsDock";
 import { isMarketOpenNow } from "@/state/holidays";
 import { maxPain } from "@/utils/optionsMath";
 
@@ -131,6 +137,12 @@ function computeOILevels(
   return { support, resistance, maxPain: maxPainLevel, flip };
 }
 
+function isNotFnoError(error: unknown): error is OptionDockError {
+  if (typeof error !== "object" || error === null) return false;
+  const { name, kind, status } = error as { name?: unknown; kind?: unknown; status?: unknown };
+  return name === "OptionDockError" && kind === "not_fno" && status === 404;
+}
+
 async function computeImpliedMove(
   symbol: string,
   signal: AbortSignal,
@@ -145,7 +157,20 @@ async function computeImpliedMove(
     return cached.data;
   }
 
-  const underlying = await fetchUnderlying(upperSymbol, signal);
+  let underlying: UnderlyingInfo | null;
+  try {
+    underlying = await fetchUnderlying(upperSymbol, signal);
+  } catch (error) {
+    // Unknown/non-F&O symbols are a stable empty, not a transient failure:
+    // cache the miss so every chart mount does not re-fire the 404.
+    // Shape check, not instanceof: the error crosses the (mocked) module
+    // boundary in tests, where automocked instances fail instanceof.
+    if (isNotFnoError(error)) {
+      cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
+      return null;
+    }
+    throw error;
+  }
   if (!underlying || !underlying.fno) {
     cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
     return null;
