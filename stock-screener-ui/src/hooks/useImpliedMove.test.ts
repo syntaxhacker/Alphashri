@@ -73,6 +73,61 @@ describe("useImpliedMove", () => {
     expect(result.current.data()).toBeNull();
   });
 
+  test("caches a not_fno miss so a second mount does not re-fire the 404", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mockFetchUnderlying.mockRejectedValue(
+        Object.assign(new Error("No listed options"), {
+          name: "OptionDockError",
+          kind: "not_fno",
+          status: 404,
+        }),
+      );
+
+      const first = renderSolidHook(() =>
+        useImpliedMove(() => "ROCKPPE1", { enabled: () => true, refreshKey: () => 0 }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(first.result.current.data()).toBeNull();
+      expect(mockFetchUnderlying).toHaveBeenCalledTimes(1);
+
+      const second = renderSolidHook(() =>
+        useImpliedMove(() => "ROCKPPE1", { enabled: () => true, refreshKey: () => 0 }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(second.result.current.data()).toBeNull();
+      // The stable not_fno absence is cached: no second underlying fetch.
+      expect(mockFetchUnderlying).toHaveBeenCalledTimes(1);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  test("does not cache a transient underlying failure", async () => {
+    mockFetchUnderlying.mockRejectedValue(
+      Object.assign(new Error("Upstream unavailable"), {
+        name: "OptionDockError",
+        kind: "upstream",
+        status: 503,
+      }),
+    );
+
+    const first = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(first.result.current.data()).toBeNull();
+
+    const second = renderSolidHook(() =>
+      useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(second.result.current.data()).toBeNull();
+    // Transient failures are not cached, so the next mount retries the fetch.
+    expect(mockFetchUnderlying).toHaveBeenCalledTimes(2);
+  });
+
   test("computes implied move for valid F&O symbol", async () => {
     mockFetchUnderlying.mockResolvedValue({
       symbol: "HINDZINC",
