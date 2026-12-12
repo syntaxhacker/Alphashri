@@ -1,5 +1,6 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { ActionIcon, Button, SegmentedControl, Text } from "@/ui";
+import { IconArrowsMaximize } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import {
   REPORT_CONTROL_LABEL_CLASS,
@@ -177,19 +178,23 @@ export function ChartControls(props: ChartControlsProps) {
       {props.scanLoading ? "…" : "PATTERNS"}
     </Button>
   );
+  // Icon button, not a text glyph: axe label-content-name-mismatch cannot
+  // verify a lone-symbol visible label against any accessible name (it stays
+  // "needs review"), so the expand mark is an aria-hidden SVG and the
+  // descriptive name — mirrored at the start of the title, shortcut aside —
+  // is the single label, as on the home window controls.
+  const expandLabel = "Expand chart fullscreen";
   const expandButton = () => (
     <Show when={props.onExpand}>
       <ActionIcon
         data-testid="nifty-chart-expand"
-        aria-label="Expand chart fullscreen"
-        title="Fullscreen (F)"
+        aria-label={expandLabel}
+        title={`${expandLabel} (F)`}
         size={20}
         onClick={props.onExpand}
         style={{ padding: "1px", color: palette.TEXT_MUTED }}
       >
-        <Text span size="xs" fw={700} style={{ "font-size": `${REPORT_FONT.body}px`, "line-height": 1 }}>
-          ⤢
-        </Text>
+        <IconArrowsMaximize size={14} />
       </ActionIcon>
     </Show>
   );

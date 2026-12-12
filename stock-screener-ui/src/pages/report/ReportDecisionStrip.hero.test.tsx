@@ -271,6 +271,23 @@ describe("decision state helpers — no invented evidence", () => {
   });
 });
 
+describe("plan reasons button — icon-only accessible name", () => {
+  test("names itself in text with no visible text glyph (axe label-content-name)", () => {
+    setNarrow(false);
+    mount();
+    const button = screen.getByTestId("nifty-plan-reasons-button");
+    const label = button.getAttribute("aria-label");
+    expect(label).toBe("Open the full two-sided desk plan");
+    expect(button.getAttribute("title")?.startsWith(label!)).toBe(true);
+    // No text-node glyph for axe to weigh against the name: the disclosure
+    // mark is a decorative SVG, hidden from assistive tech.
+    expect(button.textContent?.trim()).toBe("");
+    const icon = button.querySelector("svg");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
 describe("decision hero at 390", () => {
   test("one compact hero is visible and detail sits behind one More stats disclosure", () => {
     setNarrow(true);
