@@ -1177,6 +1177,26 @@ def test_notifier_loop_open_pattern_tick_logs_no_skip_line(monkeypatch, caplog):
     assert _pattern_skip_lines(caplog) == []
 
 
+def test_notifier_service_logger_info_enabled_by_default(monkeypatch, caplog):
+    # No caplog.at_level: the module-configured level must let INFO through,
+    # or the skip line is invisible in logs/alphashri.log live even though
+    # the tests above (which force INFO) pass.
+    assert notifier_service.logger.getEffectiveLevel() <= logging.INFO
+    assert notifier_service.logger.isEnabledFor(logging.INFO)
+    summary = {
+        "skipped": True,
+        "reason": "market_closed",
+        "skipped_closed": 1,
+        "skipped_reused": 0,
+        "combos": 0,
+    }
+    _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    lines = _pattern_skip_lines(caplog)
+    assert len(lines) == 1
+    assert "reason=market_closed" in lines[0]
+
+
 # --------------------------------------------------------------------------- #
 # V539 service-wiring: retention prune + post-commit Telegram fan-out
 # --------------------------------------------------------------------------- #
