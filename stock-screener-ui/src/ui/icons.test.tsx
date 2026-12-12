@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
-import { IconAlertCircle, IconRefresh, IconSearch, IconTable, IconX } from "./icons";
+import { IconAlertCircle, IconChevronRightWide, IconExpandCorners, IconRefresh, IconSearch, IconTable, IconX } from "./icons";
 
 describe("ui icons", () => {
   it("renders a sizeless icon with the shared SVG contract", () => {
@@ -71,6 +71,24 @@ describe("ui icons", () => {
     const labelled = screen.getByTestId("labelled");
     expect(labelled).toHaveAttribute("aria-label", "Close dialog");
     expect(screen.getByRole("img", { name: "Close dialog" })).toBe(labelled);
+  });
+
+  it("wide chevron and corner-bracket expand fill the viewBox at small sizes", () => {
+    render(() => (
+      <>
+        <IconChevronRightWide data-testid="chevron-wide" size={14} stroke={2.5} />
+        <IconExpandCorners data-testid="expand-corners" size={16} />
+      </>
+    ));
+
+    const chevron = screen.getByTestId("chevron-wide");
+    expect(chevron).toHaveAttribute("width", "14");
+    expect(chevron).toHaveAttribute("stroke-width", "2.5");
+    expect(chevron.querySelector("path")?.getAttribute("d")).toBe("M7 4l10 8l-10 8");
+
+    const corners = screen.getByTestId("expand-corners");
+    expect(corners).toHaveAttribute("width", "16");
+    expect(corners.querySelector("path")?.getAttribute("d")).toBe("M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5");
   });
 
   it("forwards unknown SVG props safely without leaking wrapper-only props", () => {
