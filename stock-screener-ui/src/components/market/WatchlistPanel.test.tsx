@@ -21,6 +21,7 @@ import {
   WatchlistPanel,
   WATCHLIST_UI_STORAGE_KEY,
   alertRuleDraftToStoreDraft,
+  watchEventRuleId,
   watchTriggeredSymbol,
   watchlistRuleToDialogDraft,
 } from "./WatchlistPanel";
@@ -184,12 +185,14 @@ function makeEvent(overrides: Partial<NotifierEvent> = {}): NotifierEvent {
     severity: "warning",
     title: "RELIANCE crossed above 2,500.00",
     body: null,
-    payload: { watch: true, symbol: "RELIANCE", market: "india" },
+    payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-1" },
     payload_json: "",
     dedupe_key: null,
     user_id: 1,
     source_job_id: null,
-    occurred_at: null,
+    // Today-IST by construction (panel's today check uses the real clock);
+    // a minute ago keeps the instant in the past at any time of day.
+    occurred_at: new Date(Date.now() - 60_000).toISOString(),
     created_at: null,
     updated_at: null,
     read: false,
@@ -206,6 +209,20 @@ function makeItem(overrides: Partial<WatchlistItem> = {}): WatchlistItem {
     alerts: [],
     ...overrides,
   };
+}
+
+const DAY_MS = 86_400_000;
+
+/** IST calendar date (`YYYY-MM-DD`) of an instant, for IST-boundary fixtures. */
+function istDateKeyFor(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function makeHandle(stateOverrides: Partial<WatchlistState> = {}): WatchlistStoreHandle {
@@ -1264,7 +1281,34 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     ).toBeNull();
   });
 
-  it("Triggered shows only alerted symbols with a watch event, counts items, and All restores", async () => {
+  it("watchEventRuleId prefers payload.watch_rule_id, then alert_id, then watch_rule id fields", () => {
+    expect(
+      watchEventRuleId(
+        makeEvent({
+          payload: {
+            watch_rule_id: " rule-a ",
+            alert_id: "rule-b",
+            watch_rule: { id: "rule-c", alert_id: "rule-d" },
+          },
+        }),
+      ),
+    ).toBe("rule-a");
+    expect(watchEventRuleId(makeEvent({ payload: { alert_id: "rule-b", watch_rule: { id: "rule-c" } } }))).toBe(
+      "rule-b",
+    );
+    expect(watchEventRuleId(makeEvent({ payload: { watch_rule: { id: "rule-c", alert_id: "rule-d" } } }))).toBe(
+      "rule-c",
+    );
+    expect(watchEventRuleId(makeEvent({ payload: { watch_rule: { alert_id: "rule-d" } } }))).toBe("rule-d");
+    // Blank ids fall through; id-less and non-string ids never yield a rule.
+    expect(watchEventRuleId(makeEvent({ payload: { watch_rule_id: "  ", alert_id: " rule-b " } }))).toBe(
+      "rule-b",
+    );
+    expect(watchEventRuleId(makeEvent({ payload: { watch: true, symbol: "RELIANCE" } }))).toBeNull();
+    expect(watchEventRuleId(makeEvent({ payload: { watch_rule_id: 7 } }))).toBeNull();
+  });
+
+  it("Triggered today shows only items owning a rule triggered today, counts items, and All restores", async () => {
     hubCtl.rows.all_equity = [
       makeRow({}),
       makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
@@ -1274,7 +1318,7 @@ describe("WatchlistPanel triggered filter (V897)", () => {
         id: 11,
         event_type: "price_move_spike",
         symbol: "RELIANCE",
-        payload: { watch: true, symbol: "RELIANCE", market: "india" },
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
       }),
       makeEvent({
         id: 12,
@@ -1282,7 +1326,12 @@ describe("WatchlistPanel triggered filter (V897)", () => {
         symbol: "TCS",
         payload: { symbol: "TCS", market: "india" },
       }),
-      makeEvent({ id: 13, symbol: "INFY", entity_id: "INFY" }),
+      makeEvent({
+        id: 13,
+        symbol: "INFY",
+        entity_id: "INFY",
+        payload: { watch: true, symbol: "INFY", market: "india", watch_rule_id: "rule-infy" },
+      }),
     ];
     const handle = makeHandle({
       items: [
@@ -1299,9 +1348,9 @@ describe("WatchlistPanel triggered filter (V897)", () => {
 
     expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
     expect(screen.getByTestId("watchlist-triggered-filter")).toBeInTheDocument();
-    expect(screen.getByText("Triggered (1)")).toBeInTheDocument();
+    expect(screen.getByText("Triggered today (1)")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Triggered (1)"));
+    fireEvent.click(screen.getByText("Triggered today (1)"));
 
     await waitFor(() =>
       expect(
@@ -1332,9 +1381,9 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    expect(screen.getByText("Triggered")).toBeInTheDocument();
+    expect(screen.getByText("Triggered today")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Triggered"));
+    fireEvent.click(screen.getByText("Triggered today"));
 
     expect(await screen.findByTestId("watchlist-triggered-empty")).toHaveTextContent(
       "No triggered alerts yet",
@@ -1363,7 +1412,12 @@ describe("WatchlistPanel triggered filter (V897)", () => {
                 id: 21,
                 symbol: "AAREYDRUGS",
                 entity_id: "AAREYDRUGS",
-                payload: { watch: true, symbol: "AAREYDRUGS", market: "india" },
+                payload: {
+                  watch: true,
+                  symbol: "AAREYDRUGS",
+                  market: "india",
+                  watch_rule_id: "rule-aarey",
+                },
               }),
             ],
             unread_count: 0,
@@ -1388,7 +1442,7 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-row-AAREYDRUGS")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Triggered (1)")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Triggered today (1)")).toBeInTheDocument());
     const mountTypes = notifierEventsFetchCtl.fetchNotifierEvents.mock.calls.map(
       (call) => (call[0] as NotifierEventsParams).type,
     );
@@ -1401,7 +1455,7 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     );
     const callsBeforeSwitch = notifierEventsFetchCtl.fetchNotifierEvents.mock.calls.length;
 
-    fireEvent.click(screen.getByText("Triggered (1)"));
+    fireEvent.click(screen.getByText("Triggered today (1)"));
 
     await waitFor(() =>
       expect(
@@ -1415,7 +1469,7 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     );
   });
 
-  it("matches a fetched USA watch event only to the USA item", async () => {
+  it("matches a fetched USA watch event only to the item owning its rule", async () => {
     notifierEventsFetchCtl.fetchNotifierEvents.mockImplementation(async (params) =>
       params.type === "watch_sma_cross"
         ? {
@@ -1425,7 +1479,7 @@ describe("WatchlistPanel triggered filter (V897)", () => {
                 event_type: "watch_sma_cross",
                 symbol: "AAPL",
                 entity_id: "AAPL",
-                payload: { watch: true, symbol: "AAPL", market: "usa" },
+                payload: { watch: true, symbol: "AAPL", market: "usa", watch_rule_id: "rule-apple" },
               }),
             ],
             unread_count: 0,
@@ -1447,9 +1501,9 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-row-AAPL")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Triggered (1)")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Triggered today (1)")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByText("Triggered (1)"));
+    fireEvent.click(screen.getByText("Triggered today (1)"));
 
     await waitFor(() =>
       expect(
@@ -1458,8 +1512,13 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     );
   });
 
-  it("falls back to store-only triggered symbols when the fetched pages fail", async () => {
-    notifierCtl.events = [makeEvent({ id: 23 })];
+  it("falls back to store-only triggered rules when the fetched pages fail", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 23,
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
+      }),
+    ];
     notifierEventsFetchCtl.fetchNotifierEvents.mockRejectedValue(new Error("down"));
     const handle = makeHandle({
       items: [
@@ -1474,10 +1533,10 @@ describe("WatchlistPanel triggered filter (V897)", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Triggered (1)")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Triggered today (1)")).toBeInTheDocument());
     expect(screen.queryByTestId("watchlist-error")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Triggered (1)"));
+    fireEvent.click(screen.getByText("Triggered today (1)"));
 
     await waitFor(() =>
       expect(
@@ -1485,6 +1544,185 @@ describe("WatchlistPanel triggered filter (V897)", () => {
       ).toEqual(["watchlist-row-RELIANCE"]),
     );
     expect(screen.queryByTestId("watchlist-triggered-empty")).not.toBeInTheDocument();
+  });
+
+  it("does not badge a yesterday own-rule event (today-IST only)", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 41,
+        occurred_at: new Date(Date.now() - DAY_MS).toISOString(),
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByText("Triggered today")).toBeInTheDocument();
+    expect(screen.queryByText("Triggered today (1)")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered today"));
+    expect(await screen.findByTestId("watchlist-triggered-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-row-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  it("does not badge when today's event names a deleted rule and a new rule replaced it", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 42,
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-deleted" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [makeItem({ alerts: [makeAlert({ id: "rule-new" })] })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByText("Triggered today (1)")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered today"));
+    expect(await screen.findByTestId("watchlist-triggered-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-row-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  it("badges a today own-rule event even when it is already read", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 43,
+        read: true,
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] }),
+        makeItem({
+          id: "item-tcs",
+          symbol: "TCS",
+          alerts: [makeAlert({ id: "rule-tcs", params: { threshold: 4100 } })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByText("Triggered today (1)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered today (1)"));
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-RELIANCE"]),
+    );
+  });
+
+  it("does not badge when the only matching rule is disabled", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 44,
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [makeItem({ alerts: [makeAlert({ id: "rule-reliance", enabled: false })] })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByText("Triggered today (1)")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered today"));
+    expect(await screen.findByTestId("watchlist-triggered-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-row-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  it("strictly drops a today watch event with no rule id (no symbol fallback)", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 45,
+        payload: { watch: true, symbol: "RELIANCE", market: "india" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] })],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByText("Triggered today (1)")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered today"));
+    expect(await screen.findByTestId("watchlist-triggered-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-row-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  it("USA: yesterday 23:59 IST boundary event does not badge (IST date governs)", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 46,
+        event_type: "watch_sma_cross",
+        symbol: "AAPL",
+        entity_id: "AAPL",
+        occurred_at: `${istDateKeyFor(new Date(Date.now() - DAY_MS))}T23:59:00+05:30`,
+        payload: { watch: true, symbol: "AAPL", market: "usa", watch_rule_id: "rule-apple" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          id: "item-apple",
+          symbol: "AAPL",
+          market: "usa",
+          alerts: [makeAlert({ id: "rule-apple", params: { threshold: 250 } })],
+        }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-AAPL")).toBeInTheDocument();
+    expect(screen.queryByText("Triggered today (1)")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Triggered today"));
+    expect(await screen.findByTestId("watchlist-triggered-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("watchlist-row-AAPL")).not.toBeInTheDocument();
+  });
+
+  it("USA: today 00:01 IST boundary event badges (IST date, not the US date)", async () => {
+    notifierCtl.events = [
+      makeEvent({
+        id: 47,
+        event_type: "watch_sma_cross",
+        symbol: "AAPL",
+        entity_id: "AAPL",
+        occurred_at: `${istDateKeyFor(new Date())}T00:01:00+05:30`,
+        payload: { watch: true, symbol: "AAPL", market: "usa", watch_rule_id: "rule-apple" },
+      }),
+    ];
+    const handle = makeHandle({
+      items: [
+        makeItem({
+          id: "item-apple",
+          symbol: "AAPL",
+          market: "usa",
+          alerts: [makeAlert({ id: "rule-apple", params: { threshold: 250 } })],
+        }),
+        makeItem({ alerts: [makeAlert({ id: "rule-reliance" })] }),
+      ],
+    });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    expect(await screen.findByTestId("watchlist-row-AAPL")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Triggered today (1)")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByText("Triggered today (1)"));
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId(/^watchlist-row-/).map((row) => row.getAttribute("data-testid")),
+      ).toEqual(["watchlist-row-AAPL"]),
+    );
   });
 });
 
@@ -1817,7 +2055,11 @@ describe("WatchlistPanel bulk selection (V897)", () => {
 
   it("keeps selection across the Triggered filter and copies hidden selected rows", async () => {
     const writeText = stubClipboard();
-    notifierCtl.events = [makeEvent()];
+    notifierCtl.events = [
+      makeEvent({
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
+      }),
+    ];
     hubCtl.rows.all_equity = [
       makeRow({}),
       makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000, change: -0.5 }),
@@ -1837,7 +2079,7 @@ describe("WatchlistPanel bulk selection (V897)", () => {
     expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("watchlist-select-TCS"));
 
-    fireEvent.click(screen.getByText("Triggered (1)"));
+    fireEvent.click(screen.getByText("Triggered today (1)"));
     await waitFor(() => expect(screen.queryByTestId("watchlist-row-TCS")).not.toBeInTheDocument());
     expect(screen.getByTestId("watchlist-bulk-bar")).toHaveTextContent("1 selected");
 
@@ -1862,12 +2104,15 @@ describe("WatchlistPanel UI state persistence (V1008)", () => {
       makeRow({ symbol: "TCS", name: "Tata Consultancy", close: 4000 }),
     ];
     notifierCtl.events = [
-      makeEvent({ id: 31 }),
+      makeEvent({
+        id: 31,
+        payload: { watch: true, symbol: "RELIANCE", market: "india", watch_rule_id: "rule-reliance" },
+      }),
       makeEvent({
         id: 32,
         symbol: "TCS",
         entity_id: "TCS",
-        payload: { watch: true, symbol: "TCS", market: "india" },
+        payload: { watch: true, symbol: "TCS", market: "india", watch_rule_id: "rule-tcs" },
       }),
     ];
     const handle = makeHandle({
@@ -1883,7 +2128,7 @@ describe("WatchlistPanel UI state persistence (V1008)", () => {
     });
     const first = mount(() => <WatchlistPanel store={handle} />);
     expect(await screen.findByTestId("watchlist-row-RELIANCE")).toBeInTheDocument();
-    expect(screen.getByText("Triggered (2)")).toBeInTheDocument();
+    expect(screen.getByText("Triggered today (2)")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Closest first"));
     await waitFor(() => expect(rowTestIds()).toEqual([
@@ -1892,7 +2137,7 @@ describe("WatchlistPanel UI state persistence (V1008)", () => {
       "watchlist-row-INFY",
     ]));
     fireEvent.click(screen.getByTestId("watchlist-select-TCS"));
-    fireEvent.click(screen.getByText("Triggered (2)"));
+    fireEvent.click(screen.getByText("Triggered today (2)"));
     await waitFor(() => expect(rowTestIds()).toEqual([
       "watchlist-row-TCS",
       "watchlist-row-RELIANCE",

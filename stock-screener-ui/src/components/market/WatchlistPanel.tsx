@@ -41,6 +41,7 @@ import { descriptorForCurrency, formatPrice } from "../../config/marketUniverses
 import { WATCHLIST_MAX_SYMBOLS } from "@/api/watchlist";
 import { fetchNotifierEvents, type NotifierEvent } from "@/api/notifier";
 import { useNotifierStore } from "@/state/notifierStore";
+import { isIntradayAlertToday } from "@/utils/notifierToday";
 import {
   ruleSummary,
   useWatchlistStore,
@@ -237,6 +238,17 @@ export function watchTriggeredSymbol(
     symbol: symbol.toUpperCase(),
     market: rawMarket == null ? null : isUsMarket(rawMarket) ? "usa" : "india",
   };
+}
+
+export function watchEventRuleId(event: Pick<NotifierEvent, "payload">): string | null {
+  const payload = watchEventRecord(event.payload);
+  const watchRule = watchEventRecord(payload?.watch_rule);
+  return (
+    watchEventText(payload?.watch_rule_id) ??
+    watchEventText(payload?.alert_id) ??
+    watchEventText(watchRule?.id) ??
+    watchEventText(watchRule?.alert_id)
+  );
 }
 
 function alertProximityTitle(
@@ -520,16 +532,15 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   const [itemsReady, setItemsReady] = createSignal(false);
   const notifierHandle = useNotifierStore();
   const [fetchedWatchEvents, setFetchedWatchEvents] = createSignal<NotifierEvent[]>([]);
-  const triggeredSymbols = createMemo(() => {
-    const anyMarket = new Set<string>();
-    const byMarket = new Set<string>();
+  const triggeredRuleIds = createMemo(() => {
+    const ruleIds = new Set<string>();
+    const now = new Date();
     for (const event of [...(notifierHandle.store.events ?? []), ...fetchedWatchEvents()]) {
-      const triggered = watchTriggeredSymbol(event);
-      if (!triggered) continue;
-      if (triggered.market) byMarket.add(`${triggered.market}:${triggered.symbol}`);
-      else anyMarket.add(triggered.symbol);
+      if (!isIntradayAlertToday(event, now)) continue;
+      const ruleId = watchEventRuleId(event);
+      if (ruleId !== null) ruleIds.add(ruleId);
     }
-    return { anyMarket, byMarket };
+    return ruleIds;
   });
   let triggeredFetchController: AbortController | null = null;
   const refreshTriggeredWatchEvents = () => {
@@ -554,7 +565,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
           return [...byId.values()];
         });
       } catch {
-        // Silent: the store-derived symbols remain the fallback.
+        // Silent: the store-derived rule ids remain the fallback.
       }
     })();
   };
@@ -571,10 +582,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   });
   const isItemTriggered = (item: WatchlistItem): boolean => {
     if (!(item.alerts?.length ?? 0)) return false;
-    const symbol = item.symbol.trim().toUpperCase();
-    const market = isUsMarket(item.market) ? "usa" : "india";
-    const triggered = triggeredSymbols();
-    return triggered.anyMarket.has(symbol) || triggered.byMarket.has(`${market}:${symbol}`);
+    return item.alerts.some((a) => a.enabled !== false && triggeredRuleIds().has(a.id));
   };
   const triggeredCount = createMemo(() => items().filter((item) => isItemTriggered(item)).length);
   const [addMarket, setAddMarket] = createSignal<WatchlistMarket>("india");
@@ -1630,7 +1638,10 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
                 { value: "all", label: "All" },
                 {
                   value: "triggered",
-                  label: triggeredCount() > 0 ? `Triggered (${triggeredCount()})` : "Triggered",
+                  label:
+                    triggeredCount() > 0
+                      ? `Triggered today (${triggeredCount()})`
+                      : "Triggered today",
                 },
               ]}
               data-testid="watchlist-triggered-filter"
