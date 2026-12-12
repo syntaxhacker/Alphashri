@@ -100,6 +100,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
       onMaximize?: () => void;
       onClose?: () => void;
       onRefresh?: () => void;
+      onTimeframeChange?: (tf: string) => void;
       indicators?: unknown;
       srZones?: unknown[];
     }) => {
@@ -168,6 +169,16 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
               onClick={props.onRefresh}
             >
               refresh
+            </button>
+          ) : null}
+          {props.onTimeframeChange ? (
+            <button
+              type="button"
+              data-testid="patterns-dock-tf"
+              aria-label="Switch timeframe to 15m"
+              onClick={() => props.onTimeframeChange?.("15m")}
+            >
+              tf15
             </button>
           ) : null}
         </div>
@@ -1699,5 +1710,149 @@ describe("route-change cleanup (dock must not survive /chart)", () => {
 
     await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
     expect(mockCloseFullscreen).toHaveBeenCalled();
+  });
+});
+
+// D2: a dock opened at ≥1200px has no rail below the breakpoint. A pinned
+// chart must hand off to its route instead of vanishing; a hover preview just
+// stays hidden (no navigation), and crossing back on the chart route must not
+// resurrect the dock the route owns now.
+describe("resize below the dock breakpoint (D2 handoff)", () => {
+  function stubResizingMatchMedia(initialDesktop: boolean) {
+    let desktop = initialDesktop;
+    const listeners = new Set<(event: { matches: boolean }) => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query.includes("1200px") ? desktop : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: (cb: (event: { matches: boolean }) => void) => listeners.add(cb),
+      removeListener: (cb: (event: { matches: boolean }) => void) => listeners.delete(cb),
+      addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) =>
+        listeners.add(cb),
+      removeEventListener: (_type: string, cb: (event: { matches: boolean }) => void) =>
+        listeners.delete(cb),
+      dispatchEvent: vi.fn(),
+    }));
+    return {
+      setDesktop(next: boolean) {
+        desktop = next;
+        listeners.forEach((cb) => cb({ matches: next }));
+      },
+    };
+  }
+
+  let resize: ReturnType<typeof stubResizingMatchMedia>;
+
+  beforeEach(() => {
+    __resetFullscreen();
+    resetMockRoute();
+    routerMocks.navigate.mockClear();
+    mockCloseFullscreen.mockClear();
+    resize = stubResizingMatchMedia(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetMockRoute();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openPinned() {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    routerMocks.navigate.mockClear();
+  }
+
+  const flush = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+  test("a pinned dock crossing below 1200px navigates to the chart route", async () => {
+    await openPinned();
+
+    resize.setDesktop(false);
+
+    await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/IRCON"));
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a pinned dock on a non-default timeframe carries ?tf= to the route", async () => {
+    await openPinned();
+
+    await fireEvent.click(screen.getByTestId("patterns-dock-tf"));
+    await waitFor(() =>
+      expect(mockedFetchSymbolChart).toHaveBeenCalledWith(
+        "IRCON",
+        "15m",
+        expect.objectContaining({}),
+      ),
+    );
+    routerMocks.navigate.mockClear();
+
+    resize.setDesktop(false);
+
+    await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/IRCON?tf=15m"));
+  });
+
+  test("crossing back on the /chart route does not resurrect the dock", async () => {
+    await openPinned();
+
+    resize.setDesktop(false);
+    await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/IRCON"));
+
+    // The router follows the navigation; route cleanup closes the dock there.
+    navigateMockRoute("/chart/IRCON");
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+
+    resize.setDesktop(true);
+    await flush();
+
+    expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument();
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a hover preview crossing below 1200px hides without navigating, and crossing back re-renders it", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    fireEvent.mouseEnter(screen.getByTestId("preview-ircon"), { relatedTarget: null });
+    await waitFor(
+      () => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+      { timeout: 1500 },
+    );
+    routerMocks.navigate.mockClear();
+
+    resize.setDesktop(false);
+    await flush();
+
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument();
+
+    resize.setDesktop(true);
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  test("an options dock crossing below 1200px keeps its sheet and never navigates", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-options"));
+    await screen.findByTestId("options-dock-panel");
+    routerMocks.navigate.mockClear();
+
+    resize.setDesktop(false);
+    await flush();
+
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("options-dock-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("options-dock-panel")).toBeInTheDocument();
   });
 });

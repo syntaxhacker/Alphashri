@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildMarketColumns } from "./marketColumns";
+import { SymbolDockContext } from "../common/symbolDockContext";
 import type { MarketRow } from "../../types/marketScreener";
 
 function row(symbol: string, fno: boolean, exchange: string): MarketRow {
@@ -126,6 +127,79 @@ describe("market symbol cell — options icon eligibility", () => {
     expect(screen.queryByTestId("symbol-options-AAPL")).toBeNull();
     expect(screen.getByTestId("market-chart-AAPL")).toBeInTheDocument();
     expect(screen.getByTestId("symbol-tv-AAPL")).toBeInTheDocument();
+  });
+
+  // D1: SymbolLink previews only when the host passes onPreview (ScreenerTable
+  // parity). The wrap carries the hover — entering the chart icon from outside
+  // the cell fires mouseenter on the wrapper in a browser; jsdom mouseEnter
+  // does not bubble, so the test fires on the wrap like SymbolLink's own test.
+  test("hovering the symbol cell previews via the dock and leaving ends it", async () => {
+    const preview = vi.fn();
+    const endPreview = vi.fn();
+    const dockOpen = vi.fn();
+    const column = buildMarketColumns().find((candidate) => candidate.id === "symbol");
+    if (!column?.cell) throw new Error("symbol column has no cell renderer");
+
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{ preview, endPreview, open: dockOpen, close: vi.fn(), pinned: false, setOutlet: vi.fn() }}
+      >
+        {column.cell!({
+          row: { original: row("RELIANCE", true, "NSE"), index: 0, isExpanded: () => false, toggle: () => {} },
+          column,
+        })}
+      </SymbolDockContext.Provider>
+    ));
+
+    await fireEvent.mouseEnter(screen.getByTestId("market-symbol-RELIANCE-wrap"));
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(preview).toHaveBeenCalledWith("RELIANCE");
+    expect(dockOpen).not.toHaveBeenCalled();
+
+    await fireEvent.mouseLeave(screen.getByTestId("market-symbol-RELIANCE-wrap"));
+    expect(endPreview).toHaveBeenCalledTimes(1);
+  });
+
+  test("a US row forwards its market so the provider skips the NSE preview", async () => {
+    const preview = vi.fn();
+    const column = buildMarketColumns({ universe: "us" }).find((candidate) => candidate.id === "symbol");
+    if (!column?.cell) throw new Error("symbol column has no cell renderer");
+
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{ preview, endPreview: vi.fn(), open: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn() }}
+      >
+        {column.cell!({
+          row: { original: row("NVDA", false, "NASDAQ"), index: 0, isExpanded: () => false, toggle: () => {} },
+          column,
+        })}
+      </SymbolDockContext.Provider>
+    ));
+
+    await fireEvent.mouseEnter(screen.getByTestId("market-symbol-NVDA-wrap"));
+    expect(preview).toHaveBeenCalledWith("NVDA", "NASDAQ");
+  });
+
+  test("hover previews even when the host supplies onChartOpen (the market panel path)", async () => {
+    const preview = vi.fn();
+    const onChartOpen = vi.fn();
+    const column = buildMarketColumns({ onChartOpen }).find((candidate) => candidate.id === "symbol");
+    if (!column?.cell) throw new Error("symbol column has no cell renderer");
+
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{ preview, endPreview: vi.fn(), open: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn() }}
+      >
+        {column.cell!({
+          row: { original: row("RELIANCE", true, "NSE"), index: 0, isExpanded: () => false, toggle: () => {} },
+          column,
+        })}
+      </SymbolDockContext.Provider>
+    ));
+
+    await fireEvent.mouseEnter(screen.getByTestId("market-symbol-RELIANCE-wrap"));
+    expect(preview).toHaveBeenCalledWith("RELIANCE");
+    expect(onChartOpen).not.toHaveBeenCalled();
   });
 
   test("a decorated feed symbol shows as a bare ticker while TV keeps its exchange", () => {

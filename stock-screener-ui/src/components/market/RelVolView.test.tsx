@@ -17,6 +17,7 @@ import {
   relVolColor,
   relVolPct,
   relVolTextColor,
+  relVolTooltip,
   selectRelVolRows,
 } from "./RelVolView";
 
@@ -317,6 +318,37 @@ describe("RelVolView", () => {
     expect(title).not.toContain("null");
     expect(title).not.toContain("NaN");
     expect(within(button).getByTestId("relvol-change")).toHaveTextContent("—");
+  });
+
+  test("tooltip formats traded value compactly and volume grouped, never the raw floats", () => {
+    const raw = row("AAA", {
+      relativeVolume: 3.4,
+      change: 2.5,
+      valueTraded: 17_696_877_057.9,
+      volume: 22_173_759,
+    });
+    const title = relVolTooltip(raw);
+    expect(title).toContain("value ₹1769.7Cr");
+    expect(title).toContain("volume 2,21,73,759");
+    expect(title).not.toContain("17696877057.9");
+    expect(title).not.toContain("22173759");
+
+    renderView([raw]);
+    const rendered = findRow("AAA").getAttribute("title") ?? "";
+    expect(rendered).toContain("value ₹1769.7Cr");
+    expect(rendered).toContain("volume 2,21,73,759");
+    expect(rendered).not.toContain("17696877057.9");
+  });
+
+  test("tooltip formats a USD row in dollars from the row currency, not the universe default", () => {
+    const raw = row("AAA", {
+      relativeVolume: 2,
+      valueTraded: 1_234_000_000,
+      volume: 5000,
+      currency: "USD",
+    });
+    expect(relVolTooltip(raw, "INR")).toContain("value $1.2B");
+    expect(relVolTooltip(raw)).toContain("volume 5,000");
   });
 
   test("single row with null change keeps 100% geometry and a neutral dot", () => {
