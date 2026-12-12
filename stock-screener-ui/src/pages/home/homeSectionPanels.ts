@@ -5,7 +5,7 @@ import { Box, Text, ToolbarRow } from "@/ui";
 import { fetchSectionScan, type SectionScanMarket } from "../../api/sections";
 import { SectionTable, type SectionScanRow } from "../../components/market/SectionTable";
 import type { DockPanelContext, DockPanelSpec } from "../../components/dock/types";
-import { cascadeRect } from "../../components/window/layout";
+import { geometryOf, placementForNewWindow } from "../../components/window/layout";
 import {
   getPanelSpec,
   registerPanelSpecs,
@@ -215,12 +215,13 @@ export function getSectionPanelSpec(id: string): DockPanelSpec | undefined {
   return live.get(id);
 }
 
-/** Picker-created section windows use the same cascade geometry as static panels. */
+/** Picker-created section windows use the same non-overlapping placement as static panels. */
 export function createSectionWindow(
   id: string,
   ordinal: number,
   canvas: { w: number; h: number },
   maxZ: number,
+  existing: readonly WindowState[] = [],
 ): WindowState | null {
   const spec = live.get(id);
   if (!spec) return null;
@@ -228,7 +229,7 @@ export function createSectionWindow(
     id: `${id}-${ordinal}`,
     type: id,
     title: spec.title,
-    ...cascadeRect(ordinal - 1, canvas),
+    ...placementForNewWindow(existing.map((w) => geometryOf(w, canvas)), canvas, ordinal - 1),
     z: maxZ + 1,
   };
 }

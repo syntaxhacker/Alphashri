@@ -339,3 +339,84 @@ export function cascadeRect(
     DEFAULT_MIN_SIZE,
   );
 }
+
+const rectsOverlap = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Placement for a picker-added window. The plain cascade (`cascadeRect`) only
+ * offsets by 24px, so reopening a closed panel lands on top of whatever now
+ * occupies its old slot and covers that neighbour's title bar — every header
+ * control under the new window stops receiving clicks. Search instead, in
+ * order: the cascade slot, growing diagonal steps from the last window, then
+ * a grid scan of the canvas — first rect with zero overlap against every
+ * existing rect wins. Only when the desk is too full for that does a
+ * header-safe candidate (no overlap with any existing title-bar zone) win;
+ * last resort is just past the right edge, clamped so a grab strip stays
+ * reachable. Size is the cascade size throughout, never below the minimum.
+ */
+export function placementForNewWindow(
+  existing: readonly Rect[],
+  canvas: CanvasSize,
+  startIndex = 0,
+): Rect {
+  const cw = Math.max(0, finite(canvas.w));
+  const ch = Math.max(0, finite(canvas.h));
+  const preferred = cascadeRect(startIndex, canvas);
+  const { w, h } = preferred;
+  const obstacles = existing
+    .map((r) => ({
+      x: finite(r.x),
+      y: finite(r.y),
+      w: Math.max(1, finite(r.w)),
+      h: Math.max(1, finite(r.h)),
+    }))
+    .filter((r) => r.w > 0 && r.h > 0);
+  const headers = obstacles.map((r) => ({ ...r, h: Math.min(r.h, TITLE_BAR_H) }));
+  const withinCanvas = (r: Rect): boolean =>
+    r.x >= 0 && r.y >= 0 && r.x + r.w <= cw && r.y + r.h <= ch;
+  const free = (r: Rect, zones: readonly Rect[]): boolean =>
+    withinCanvas(r) && !zones.some((zone) => rectsOverlap(r, zone));
+
+  const last = obstacles[obstacles.length - 1];
+  const cascadeSteps: Rect[] = [];
+  if (last) {
+    for (let step = 1; ; step += 1) {
+      const candidate: Rect = {
+        x: last.x + CASCADE_STEP * step,
+        y: last.y + CASCADE_STEP * step,
+        w,
+        h,
+      };
+      if (candidate.x + w > cw || candidate.y + h > ch) break;
+      cascadeSteps.push(candidate);
+    }
+  }
+  const gridSteps: Rect[] = [];
+  const maxX = cw - w;
+  const maxY = ch - h;
+  if (maxX >= 0 && maxY >= 0) {
+    const axis = (max: number): number[] => {
+      const values: number[] = [];
+      for (let v = FIT_PADDING; v <= max; v += CASCADE_STEP) values.push(v);
+      if (values[values.length - 1] !== max) values.push(max);
+      return values;
+    };
+    for (const y of axis(maxY)) {
+      for (const x of axis(maxX)) gridSteps.push({ x, y, w, h });
+    }
+  }
+  const candidates = [preferred, ...cascadeSteps, ...gridSteps];
+  for (const candidate of candidates) {
+    if (free(candidate, obstacles)) return candidate;
+  }
+  for (const candidate of candidates) {
+    if (free(candidate, headers)) return candidate;
+  }
+  const beyondRight = Math.max(cw, ...obstacles.map((r) => r.x + r.w)) + FIT_PADDING;
+  return clampToCanvas(
+    { x: beyondRight, y: last ? last.y : FIT_PADDING, w, h },
+    canvas,
+    DEFAULT_MIN_SIZE,
+  );
+}
