@@ -151,6 +151,33 @@ describe("PatternFilterRail", () => {
     );
   });
 
+  test("groups large pattern, family and selected counts", async () => {
+    const props = makeProps({
+      summary: {
+        scanned: 500,
+        patterns: 312,
+        in_view: 312,
+        confirmed: 200,
+        bullish: 150,
+        bearish: 80,
+        data_through: "2026-09-26",
+        pattern_counts: { falling_wedge: 1234567 },
+        family_counts: { reversal: 1234567 },
+      },
+      filters: {
+        ...FILTERS,
+        pattern_id: Array.from({ length: 1234 }, (_, i) => `pattern_${i}`),
+      },
+    });
+    render(() => <PatternFilterRail {...props} />);
+    expect(screen.getByTestId("patterns-filter-pattern-falling_wedge")).toHaveTextContent(
+      "Falling Wedge (12,34,567)",
+    );
+    expect(screen.getByText("1,234 selected")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId("patterns-family-select")).getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: "Reversal (12,34,567)" })).toBeInTheDocument();
+  });
+
   test("prefers summary family counts and falls back to page counts per family", async () => {
     const props = makeProps({
       summary: {
@@ -267,6 +294,15 @@ describe("PatternFilterRail", () => {
     render(() => <PatternFilterRail {...props} />);
     fireEvent.change(within(screen.getByTestId("patterns-filter-sort-select")).getByRole("combobox"), { target: { value: "confidence" } });
     expect(props.setFilter).toHaveBeenCalledWith("sort", "confidence");
+  });
+
+  test("selects the breakout (High conviction) sort", async () => {
+    const props = makeProps();
+    render(() => <PatternFilterRail {...props} />);
+    const combobox = within(screen.getByTestId("patterns-filter-sort-select")).getByRole("combobox") as HTMLSelectElement;
+    expect([...combobox.options].map((o) => o.textContent?.trim())).toContain("High conviction");
+    fireEvent.change(combobox, { target: { value: "breakout" } });
+    expect(props.setFilter).toHaveBeenCalledWith("sort", "breakout");
   });
 
   test("toggles volume confirmed and resets", async () => {

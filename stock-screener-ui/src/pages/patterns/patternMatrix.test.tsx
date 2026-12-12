@@ -10,9 +10,12 @@ vi.mock("@/api/chartPatterns", () => ({
 }));
 
 import {
+  PATTERN_MATRIX_CACHE_MS,
+  __resetPatternMatrixCacheForTests,
   createPatternMatrixCache,
   fetchMatrixAll,
   fetchMatrixForTimeframe,
+  usePatternMatrix,
   usePatternMatrixAll,
 } from "./patternMatrix";
 import type { PatternMatrixResponse } from "@/types/chartPatterns";
@@ -95,6 +98,35 @@ describe("fetchMatrixAll", () => {
   });
 });
 
+describe("usePatternMatrix", () => {
+  beforeEach(() => fetchPatternMatrix.mockReset());
+  afterEach(() => cleanup());
+
+  test("an empty timeframe list settles without fetching (no ids=[] wire call)", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    let latest: { loading: boolean; hasData: boolean; error: string | null } | null = null;
+    const Probe = () => {
+      const { data, loading, error } = usePatternMatrix(
+        () => "nifty500",
+        () => true,
+        () => "rk1",
+        () => [],
+        cache,
+      );
+      createEffect(() => {
+        latest = { loading: loading(), hasData: data() !== null, error: error() };
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    // Past the 120ms debounce a fetch would have fired if one were queued.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fetchPatternMatrix).not.toHaveBeenCalled();
+    expect(latest).toEqual({ loading: false, hasData: false, error: null });
+  });
+});
+
 describe("usePatternMatrixAll", () => {
   beforeEach(() => fetchPatternMatrix.mockReset());
   afterEach(() => cleanup());
@@ -128,5 +160,86 @@ describe("usePatternMatrixAll", () => {
     expect(latest.find((s) => s.timeframe === "1D")).toMatchObject({ hasData: true, error: null, loading: false });
     expect(latest.find((s) => s.timeframe === "5m")).toMatchObject({ hasData: false, loading: false });
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("shared matrix cache (fetch-count guards)", () => {
+  beforeEach(() => {
+    fetchPatternMatrix.mockReset();
+    __resetPatternMatrixCacheForTests();
+  });
+  afterEach(() => {
+    cleanup();
+    __resetPatternMatrixCacheForTests();
+    vi.restoreAllMocks();
+  });
+
+  test("two simultaneous hook consumers fetch each timeframe once", async () => {
+    mockPerTf();
+    const Probe = () => {
+      usePatternMatrixAll(() => "nifty500", () => true, () => "rk1", () => ["1D", "5m"]);
+      return <div data-testid="probe" />;
+    };
+    render(() => (
+      <>
+        <Probe />
+        <Probe />
+      </>
+    ));
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(2));
+    // Let both debounce windows + promises settle; still exactly one per TF.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+  });
+
+  test("remount within the TTL issues no new fetches; expiry refetches", async () => {
+    mockPerTf();
+    const Probe = () => {
+      usePatternMatrixAll(() => "nifty500", () => true, () => "rk1", () => ["1D"]);
+      return <div data-testid="probe" />;
+    };
+    const first = render(() => <Probe />);
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    // Remount (new hook instance, shared module cache): served from cache.
+    render(() => <Probe />);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // Past the TTL the same scope refetches.
+    let now = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const cache = createPatternMatrixCache();
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+      now += PATTERN_MATRIX_CACHE_MS + 1;
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(3);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test("null-stamped entry is reused once the summary stamp lands (and vice versa)", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    await fetchMatrixForTimeframe(cache, "nifty500", "1D", null);
+    await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
+
+    const stampedFirst = createPatternMatrixCache();
+    await fetchMatrixForTimeframe(stampedFirst, "nifty500", "5m", "rk1");
+    await fetchMatrixForTimeframe(stampedFirst, "nifty500", "5m", null);
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+
+    // Two distinct non-null stamps still invalidate (completed scan).
+    const scanCache = createPatternMatrixCache();
+    await fetchMatrixForTimeframe(scanCache, "nifty500", "1D", "rk1");
+    await fetchMatrixForTimeframe(scanCache, "nifty500", "1D", "rk2");
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
   });
 });

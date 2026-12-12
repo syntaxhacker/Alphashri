@@ -111,6 +111,22 @@ function hitFixture(symbol: string) {
   } as never;
 }
 
+describe("ResultsView grid dock state", () => {
+  afterEach(() => cleanup());
+
+  test("grid scroll region reports dock-open so its container can react", async () => {
+    const [fullscreen, setFullscreen] = createSignal<{ hit: unknown } | null>(null);
+    render(() => (
+      <ResultsView model={makeModel({ fullscreen })} />
+    ));
+    const region = await screen.findByTestId("patterns-grid-scroll-region");
+    expect(region).toHaveAttribute("data-dock-open", "false");
+
+    setFullscreen({ hit: hitFixture("AAA") });
+    await waitFor(() => expect(region).toHaveAttribute("data-dock-open", "true"));
+  });
+});
+
 describe("ResultsView chart stepper and pin", () => {
   afterEach(() => cleanup());
 
@@ -137,6 +153,26 @@ describe("ResultsView chart stepper and pin", () => {
     expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("2 / 3");
   });
 
+  test("position label Indian-formats both counts at 1000+", async () => {
+    const hits = Array.from({ length: 1005 }, (_, i) => hitFixture(`S${i}`));
+    const [seq] = createSignal(hits);
+    const [active, setActive] = createSignal(hits[1000]);
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          fullscreen: () => ({ hit: active(), pinned: false }),
+          dockSequence: seq,
+          activeIndex: () => seq().findIndex((hit) => hit === active()),
+        })}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-chart-position")).toHaveTextContent("1,001 / 1,005");
+
+    setActive(hits[0]);
+    expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("1 / 1,005");
+  });
+
   test("dock pin button calls pinFullscreen and reflects the pinned state", async () => {
     const [pinned, setPinned] = createSignal(false);
     const pinFullscreen = vi.fn(() => setPinned(true));
@@ -155,6 +191,39 @@ describe("ResultsView chart stepper and pin", () => {
     expect(pinFullscreen).toHaveBeenCalledTimes(1);
     await waitFor(() =>
       expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "true"),
+    );
+  });
+});
+
+describe("ResultsView result-count live region", () => {
+  afterEach(() => cleanup());
+
+  test("announces the visible pattern count politely and updates as results change", async () => {
+    const [latest, setLatest] = createSignal<Array<never>>([]);
+    render(() => <ResultsView model={makeModel({ filteredLatest: latest })} />);
+
+    const live = await screen.findByTestId("patterns-result-count-live");
+    expect(live).toHaveAttribute("role", "status");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveAttribute("aria-atomic", "true");
+    expect(live).toHaveClass("sr-only");
+    expect(live).toHaveTextContent("0 patterns in view");
+
+    setLatest([{ id: 1 } as never, { id: 2 } as never]);
+    await waitFor(() => expect(live).toHaveTextContent("2 patterns in view"));
+  });
+
+  test("matrix view announces symbols with patterns", async () => {
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          view: () => "matrix",
+          filteredMatrixRows: () => [{ symbol: "IRCON", best: null } as never],
+        })}
+      />
+    ));
+    expect(await screen.findByTestId("patterns-result-count-live")).toHaveTextContent(
+      "1 symbol with patterns",
     );
   });
 });

@@ -5,6 +5,8 @@
  * timezone-agnostic.
  */
 
+import { formatChartTimestamp } from "@/utils/istChartTime";
+
 export type { ISTTickKind } from "@/utils/istChartTime";
 export {
   formatChartTick,
@@ -14,6 +16,18 @@ export {
   normalizeShortMonthLabel,
   shortMonthName,
 } from "@/utils/istChartTime";
+
+const IST_STAMP_RE =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * Canonical IST label for a strict ISO date/datetime stamp. Backend display
+ * strings that merely start with a date (e.g. "2026-10-01 (delayed)") pass
+ * through verbatim — `formatChartTimestamp` would leniently misparse them.
+ */
+export function formatIstDateStamp(value: string): string {
+  return IST_STAMP_RE.test(value.trim()) ? formatChartTimestamp(value) : value;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");

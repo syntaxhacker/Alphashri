@@ -1,16 +1,25 @@
-import { For, Show, Suspense, createEffect, createMemo } from "solid-js";
+import { Show, Suspense, createEffect, createMemo, lazy } from "solid-js";
 import { Box, Loader, Text } from "@/ui";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
 import { PatternListView } from "@/components/patterns/PatternListView";
 import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults";
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
-import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
+import { PatternTfColumnsMatrix } from "@/components/patterns/PatternTfColumnsMatrix";
 import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
-import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { PatternChartSkeleton } from "@/components/patterns/PatternSkeleton";
 import type { PatternsPageModel } from "./usePatternsPage";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
+
+// The chart engine is heavy; only download it once the dock actually opens
+// (mirrors the modal instance in PatternsPage). The dock renders this inside
+// a Show gate below, so the lazy import never fires on a plain page load.
+const PatternFullscreenView = lazy(() =>
+  import("@/components/patterns/PatternFullscreenView").then((m) => ({
+    default: m.PatternFullscreenView,
+  })),
+);
 
 export type ResultsViewModel = Pick<
   PatternsPageModel,
@@ -44,9 +53,10 @@ export type ResultsViewModel = Pick<
   // always provides them.
   matrixAllActive?: PatternsPageModel["matrixAllActive"];
   matrixAllSections?: PatternsPageModel["matrixAllSections"];
+  retryMatrixSection?: PatternsPageModel["retryMatrixSection"];
 };
 
-/** Result grid (matrix/list/grid) plus the docked chart rail. */
+{}/** Result grid (matrix/list/grid) plus the docked chart rail. */
 export function ResultsView(props: { model: ResultsViewModel }) {
   const m = props.model;
   // `showRefresh` already means "a reload is pending after the debounce". The
@@ -55,6 +65,22 @@ export function ResultsView(props: { model: ResultsViewModel }) {
   const paintedCount = () =>
     m.view() === "matrix" ? m.filteredMatrixRows().length : m.filteredLatest().length;
   const staleResults = () => m.showRefresh() && paintedCount() > 0;
+  // Persistent polite announcement of the visible result count: the scan
+  // progress live region unmounts when idle, so filter/view changes would
+  // otherwise be silent to screen readers. ScanStats' "In view" cell is
+  // static text with no live semantics.
+  const resultCountLabel = () => {
+    if (m.view() === "matrix" && m.matrixAllActive?.()) {
+      const total = (m.matrixAllSections?.() ?? []).reduce((sum, s) => sum + s.count, 0);
+      return `${total} ${total === 1 ? "pattern" : "patterns"} across all timeframes`;
+    }
+    if (m.view() === "matrix") {
+      const n = m.filteredMatrixRows().length;
+      return `${n} ${n === 1 ? "symbol" : "symbols"} with patterns`;
+    }
+    const n = m.filteredLatest().length;
+    return `${n} ${n === 1 ? "pattern" : "patterns"} in view`;
+  };
   // The modal restores focus to the element that opened it, but maximizing
   // unmounts that dock (and its expand button) — the restored node is detached.
   // Hand focus back to the dock's expand control once it remounts.
@@ -96,78 +122,44 @@ export function ResultsView(props: { model: ResultsViewModel }) {
     const seq = frozenDock().seq;
     const key = fullscreenDedupeKey(hit);
     const index = seq.findIndex((entry) => fullscreenDedupeKey(entry) === key);
-    if (index >= 0) return `${index + 1} / ${seq.length}`;
+    if (index >= 0) return `${formatNumberIN(index + 1)} / ${formatNumberIN(seq.length)}`;
     if (m.activeIndex() < 0) return undefined;
     const total = seq.length || m.dockSequence().length;
-    return total > 0 ? `${m.activeIndex() + 1} / ${total}` : undefined;
+    return total > 0 ? `${formatNumberIN(m.activeIndex() + 1)} / ${formatNumberIN(total)}` : undefined;
   };
+  // Mounting the lazy dock view is what downloads the chart engine, so the
+  // whole dock shell stays unmounted until a hit is opened docked.
+  const dockOpen = () =>
+    m.isDesktop() && m.activeTab() === "scan" && !!m.fullscreen() && !m.chartMaximized();
   return (
     <Box className="flex flex-1 min-h-0 h-0 min-w-0 items-stretch gap-2 overflow-hidden">
       <Box className="relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden">
+        <Box
+          data-testid="patterns-result-count-live"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="sr-only"
+        >
+          {resultCountLabel()}
+        </Box>
         <Show
           when={narrow()}
           fallback={
             m.view() === "matrix" && m.matrixAllActive?.() ? (
           <Box
             data-testid="patterns-matrix-all"
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1"
+            role="region"
+            aria-label="All timeframes pattern matrix"
+            tabIndex={0}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
           >
-            <For each={m.matrixAllSections?.() ?? []}>
-              {(section) => (
-                <Box
-                  data-testid={`patterns-matrix-all-section-${section.timeframe}`}
-                  className="flex shrink-0 flex-col gap-1"
-                >
-                  <Text
-                    size="xs"
-                    fw={600}
-                    data-testid={`patterns-matrix-all-header-${section.timeframe}`}
-                    className="shrink-0 px-1 py-1"
-                  >
-                    {`${section.label} — ${section.count} ${section.count === 1 ? "pattern" : "patterns"}`}
-                  </Text>
-                  <Show
-                    when={section.error}
-                    fallback={
-                      section.loading ? (
-                        <Text
-                          size="xs"
-                          c="dimmed"
-                          data-testid={`patterns-matrix-all-loading-${section.timeframe}`}
-                          className="px-1 py-2"
-                        >
-                          Loading patterns…
-                        </Text>
-                      ) : section.rows.length > 0 ? (
-                        <PatternSymbolMatrix
-                          rows={section.rows}
-                          timeframes={[section.timeframe]}
-                          onSelect={m.openChartHit}
-                          onShowMembers={m.changeMembers}
-                          activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
-                          onSymbolOpen={m.openSymbolPinned}
-                          onChartPrefetch={m.prefetchSymbolChart}
-                        />
-                      ) : (
-                        <Text
-                          size="xs"
-                          c="dimmed"
-                          data-testid={`patterns-matrix-all-empty-${section.timeframe}`}
-                          className="rounded-fin border border-dashed border-fin-border px-2 py-3"
-                        >
-                          No patterns match the current filters.
-                        </Text>
-                      )
-                    }
-                  >
-                    <PatternsErrorCopy
-                      detail={section.error}
-                      data-testid={`patterns-matrix-all-error-${section.timeframe}`}
-                    />
-                  </Show>
-                </Box>
-              )}
-            </For>
+            <PatternTfColumnsMatrix
+              sections={m.matrixAllSections?.() ?? []}
+              onSelect={m.openChartHit}
+              onRetrySection={m.retryMatrixSection}
+              activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
+            />
           </Box>
         ) : m.view() === "matrix" ? (
           <PatternSymbolMatrix
@@ -194,6 +186,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
         ) : (
           <div
             data-testid="patterns-grid-scroll-region"
+            data-dock-open={dockOpen() ? "true" : "false"}
             data-scroll="vertical"
             role="region"
             aria-label="Pattern cards, scroll for more results"
@@ -232,7 +225,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
           </Box>
         </Show>
       </Box>
-      {m.isDesktop() && m.activeTab() === "scan" && m.fullscreen() && !m.chartMaximized() ? (
+      <Show when={dockOpen()}>
         <Box
           data-testid="patterns-chart-dock-shell"
           onMouseDown={m.pinFullscreen}
@@ -258,7 +251,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             />
           </Suspense>
         </Box>
-      ) : null}
+      </Show>
     </Box>
   );
 }

@@ -37,6 +37,12 @@ describe("parsePatternParams", () => {
     });
   });
 
+  it("trims q and ignores whitespace-only q", () => {
+    expect(parsePatternParams(new URLSearchParams("q=%20%20bank%20")).filters.q).toBe("bank");
+    expect(parsePatternParams(new URLSearchParams("q=%20%20%20")).filters.q).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("q=")).filters.q).toBeUndefined();
+  });
+
   it("parses tf=all as the matrix all-timeframes sentinel with no concrete timeframe", () => {
     const parsed = parsePatternParams(new URLSearchParams("tf=all"));
     expect(parsed.matrixAllTimeframes).toBe(true);
@@ -125,6 +131,82 @@ describe("parsePatternParams", () => {
     expect(parsePatternParams(new URLSearchParams("tf=5m,15m")).timeframes).toEqual(["5m", "15m"]);
     expect(parsePatternParams(new URLSearchParams("tf=5m&tf=15m")).timeframes).toEqual(["5m", "15m"]);
     expect(parsePatternParams(new URLSearchParams("tf=5m,15m")).timeframe).toBe("5m");
+  });
+
+  it("drops an invalid tf so the caller falls back to the default timeframe", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=banana"));
+    expect(parsed.timeframe).toBeNull();
+    expect(parsed.timeframes).toBeNull();
+    expect(parsed.matrixAllTimeframes).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("tf=99m")).timeframe).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("tf=5mm")).timeframe).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("tf=m5")).timeframe).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("tf=5")).timeframe).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("tf=%20")).timeframe).toBeNull();
+    expect(parsePatternParams(new URLSearchParams("tf=,")).timeframe).toBeNull();
+  });
+
+  it("keeps valid siblings of an invalid tf and makes the first valid one primary", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=banana,15m"));
+    expect(parsed.timeframes).toEqual(["15m"]);
+    expect(parsed.timeframe).toBe("15m");
+    expect(parsePatternParams(new URLSearchParams("tf=5m,banana,15m")).timeframes).toEqual(["5m", "15m"]);
+  });
+
+  it("canonicalises timeframe case without conflating 1m (minute) and 1M (month)", () => {
+    expect(parsePatternParams(new URLSearchParams("tf=1d")).timeframes).toEqual(["1D"]);
+    expect(parsePatternParams(new URLSearchParams("tf=5M")).timeframes).toEqual(["5m"]);
+    expect(parsePatternParams(new URLSearchParams("tf=15M")).timeframes).toEqual(["15m"]);
+    expect(parsePatternParams(new URLSearchParams("tf=1m")).timeframes).toEqual(["1m"]);
+    expect(parsePatternParams(new URLSearchParams("tf=1M")).timeframes).toEqual(["1M"]);
+    expect(parsePatternParams(new URLSearchParams("tf=3H")).timeframes).toEqual(["3h"]);
+  });
+
+  it("dedupes timeframes after canonicalisation", () => {
+    expect(parsePatternParams(new URLSearchParams("tf=5m,5M&tf=5m")).timeframes).toEqual(["5m"]);
+  });
+
+  it("accepts every timeframe in the canonical ladder", () => {
+    for (const tf of ["1m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h", "1D", "1W", "1M", "6M", "1Y"]) {
+      expect(parsePatternParams(new URLSearchParams(`tf=${tf}`)).timeframe).toBe(tf);
+    }
+  });
+
+  it("parses uppercase ALL as the matrix sentinel, alone and repeated", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=ALL"));
+    expect(parsed.matrixAllTimeframes).toBe(true);
+    expect(parsed.timeframe).toBeNull();
+    const repeated = parsePatternParams(new URLSearchParams("tf=all&tf=ALL&tf=5m"));
+    expect(repeated.matrixAllTimeframes).toBe(true);
+    expect(repeated.timeframes).toEqual(["5m"]);
+  });
+
+  it("keeps tf=all and view=list together (landed List-with-hint design)", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=all&view=list"));
+    expect(parsed.matrixAllTimeframes).toBe(true);
+    expect(parsed.view).toBe("list");
+    expect(parsed.timeframe).toBeNull();
+    expect(parsed.timeframes).toBeNull();
+  });
+
+  it("drops invalid concrete timeframes alongside tf=all, keeping the sentinel", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=all,banana&view=grid"));
+    expect(parsed.matrixAllTimeframes).toBe(true);
+    expect(parsed.timeframes).toBeNull();
+    expect(parsed.view).toBe("grid");
+  });
+
+  it("canonicalises view/tab/igroup case", () => {
+    expect(parsePatternParams(new URLSearchParams("view=LIST")).view).toBe("list");
+    expect(parsePatternParams(new URLSearchParams("view=Grid")).view).toBe("grid");
+    expect(parsePatternParams(new URLSearchParams("tab=WATCH")).tab).toBe("watch");
+    expect(parsePatternParams(new URLSearchParams("igroup=BIG")).indexGroup).toBe("big");
+  });
+
+  it("uppercases a lone symbol and keeps it singular outside the custom scope", () => {
+    const parsed = parsePatternParams(new URLSearchParams("symbol=reliance"));
+    expect(parsed.filters.symbol).toBe("RELIANCE");
+    expect(parsed.filters.symbols).toBeUndefined();
   });
 
   it("parses the results view", () => {

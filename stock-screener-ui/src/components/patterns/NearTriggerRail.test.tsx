@@ -83,6 +83,29 @@ describe("NearTriggerRail", () => {
     expect(closeChip).toHaveTextContent("Falling Wedge");
   });
 
+  test("chip sizes to the full pattern name instead of truncating it", () => {
+    render(() => (
+      <NearTriggerRail
+        hits={[
+          makeHit({
+            id: 1,
+            symbol: "INFY",
+            pattern_name: "Ascending Channel",
+            pct_to_trigger: 0.5,
+          }),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    const chip = screen.getByTestId("near-trigger-chip-INFY-falling_wedge");
+    expect(chip.className).toContain("shrink-0");
+    const pattern = within(chip).getByText("Ascending Channel");
+    expect(pattern.className).toContain("whitespace-nowrap");
+    expect(pattern.className).not.toContain("truncate");
+    expect(pattern.className).not.toContain("max-w-24");
+    expect(chip.textContent).toBe("INFYAscending Channel1D+0.5%");
+  });
+
   test("clicking a chip forwards that exact hit to onSelect", () => {
     const onSelect = vi.fn();
     const mid = makeHit({ id: 2, symbol: "MID", pct_to_trigger: -1.8 });

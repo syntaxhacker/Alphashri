@@ -3,6 +3,7 @@ import { Box, Collapse, Text, UnstyledButton, useDisclosure } from "@/ui";
 import { IconChevronDown } from "@/ui/icons";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import type { ChartMarket } from "@/utils/chart/time";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { formatChartTimestamp } from "./datetime";
 import { formatChartPrice } from "./chartFormat";
 
@@ -38,7 +39,7 @@ export function PivotList(props: { pivots?: PatternHitDTO["pivots"]; market?: Ch
             className="ml-auto shrink-0 font-mono tabular-nums text-ui-micro"
             data-testid="patterns-detail-pivots-count"
           >
-            ({props.pivots!.length})
+            ({formatNumberIN(props.pivots!.length)})
           </Text>
         </UnstyledButton>
         <Collapse in={opened()}>

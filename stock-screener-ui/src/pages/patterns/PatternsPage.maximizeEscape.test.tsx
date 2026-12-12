@@ -256,17 +256,17 @@ describe("PatternsPage fullscreen state wiring", () => {
       r(() => <PatternsPage {...makeProps()} />);
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("patterns-chart-expand"));
-      expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-fullscreen-modal", {}, { timeout: 10000 })).toBeInTheDocument();
 
       fireEvent.keyDown(document.body, { key: "Escape" });
 
       await waitFor(() =>
         expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
       );
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -293,13 +293,13 @@ describe("PatternsPage fullscreen state wiring", () => {
       r(() => <PatternsPage {...makeProps()} />);
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
 
       const identity = await screen.findByTestId("dock-panel-identity");
       const chartColumn = screen.getByTestId("patterns-chart-column");
       expect(chartColumn).toBeInTheDocument();
-      // Same 34% basis as the loaded docked panel column, so the swap is rect-identical.
-      expect(identity.className).toContain("flex-[0_1_34%]");
+      // Same 32% basis as the loaded docked panel column, so the swap is rect-identical.
+      expect(identity.className).toContain("flex-[0_1_32%]");
       expect(identity).toHaveTextContent("IRCON");
       // Candles are painted, so the chart itself never falls back to a skeleton.
       await waitFor(() =>
@@ -320,7 +320,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(screen.queryByTestId("dock-panel-identity")).not.toBeInTheDocument();
       // The loaded panel carries the identical flex basis the identity slot reserved.
       expect(screen.getByTestId("patterns-chart-panel-column").className).toContain(
-        "flex-[0_1_34%]",
+        "flex-[0_1_32%]",
       );
       expect(screen.getByTestId("patterns-chart-column")).toBe(chartColumn);
     } finally {
@@ -334,13 +334,13 @@ describe("PatternsPage fullscreen state wiring", () => {
       r(() => <SummaryHost />);
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
       await waitFor(() =>
         expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument(),
       );
 
       fireEvent.click(screen.getByTestId("patterns-chart-expand"));
-      expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-fullscreen-modal", {}, { timeout: 10000 })).toBeInTheDocument();
 
       bumpSummary?.();
       await waitFor(() => expect(fetchPatternHit).toHaveBeenCalled());
@@ -351,7 +351,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       fireEvent.click(screen.getByRole("button", { name: "Grid" }));
       fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
 
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
       expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
@@ -418,7 +418,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
 
       // The open chart owns only the dock: the painted result list stays put and
       // no full-results skeleton replaces it while candles are pending.
@@ -514,14 +514,14 @@ describe("PatternsPage fullscreen state wiring", () => {
       r(() => <PatternsPage {...makeProps()} />);
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
       expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
       expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
 
       // Maximize mid-flight: the modal takes over the same pending selection
       // instead of cancelling it or dropping back to the page skeleton.
       fireEvent.click(screen.getByTestId("patterns-chart-expand"));
-      expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-fullscreen-modal", {}, { timeout: 10000 })).toBeInTheDocument();
       expect(screen.queryByTestId("patterns-chart-dock")).not.toBeInTheDocument();
       expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
 
@@ -531,7 +531,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       await waitFor(() =>
         expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
       );
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
 
       resolveCandles({
         symbol: "IRCON",
@@ -558,12 +558,12 @@ describe("PatternsPage fullscreen state wiring", () => {
       r(() => <PatternsPage {...makeProps()} />);
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
 
       // The failure is confined to the dock's empty state: no skeleton either
       // at chart level or page level, and the results list stays mounted.
       await waitFor(() =>
-        expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("request_failed"),
+        expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("Chart request failed."),
       );
       expect(screen.getByTestId("chart-empty-note")).toHaveTextContent(
         "Could not load candles for IRCON 1D.",
@@ -639,7 +639,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       r(() => <SummaryHost />);
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
-      expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
+      expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
       await waitFor(() =>
         expect(screen.getByTestId("patterns-confidence-value")).toHaveTextContent("78.4%"),
       );

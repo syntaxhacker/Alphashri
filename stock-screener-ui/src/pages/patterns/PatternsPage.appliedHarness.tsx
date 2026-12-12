@@ -7,6 +7,7 @@ import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
 import type { Accessor, JSX } from "solid-js";
 import { createSignal, For, Show } from "solid-js";
 import type { PatternsPageProps } from "./PatternsPage";
+import { __resetPatternMatrixCacheForTests } from "./patternMatrix";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -397,6 +398,7 @@ export function r(page: () => JSX.Element) {
 
 export function resetHarness(): void {
   vi.clearAllMocks();
+  __resetPatternMatrixCacheForTests();
   harnessState.fullscreenOverlays.length = 0;
   fetchPatternImages.mockResolvedValue({});
   fetchQuotes.mockResolvedValue([]);

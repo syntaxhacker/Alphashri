@@ -153,6 +153,7 @@ export function Checkbox(props: UICheckboxProps) {
         checked={isControlled() ? isChecked() : undefined}
         defaultChecked={isControlled() ? undefined : known.defaultChecked}
         onChange={handleChange}
+        onClick={known.onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         disabled={known.disabled}

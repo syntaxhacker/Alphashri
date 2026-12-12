@@ -2085,7 +2085,8 @@ async def _fetch_chart_frame(symbol: str, timeframe: str, fetch_kwargs: dict):
 
 
 def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bars: Optional[int] = None,
-                          lookback_bars: Optional[int] = None, for_cards: bool = False):
+                          lookback_bars: Optional[int] = None, for_cards: bool = False,
+                          prefetched_frames: Optional[dict] = None):
     """Attach a real candle window + last close/day change to each result item.
 
     Candles are served from ``candles.fetch_for_timeframe`` (disk-cached), so
@@ -2120,21 +2121,33 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     # reused for the pool bound.
     ordered_keys = _distinct_fetch_keys(items, default_timeframe)
     cache: dict = {}
-    if len(ordered_keys) == 1:
-        cache[ordered_keys[0]] = _fetch_one(ordered_keys[0])
-    elif ordered_keys:
+    # Caller-prefetched frames (same symbol/timeframe/lookback) skip the
+    # fetch entirely — the symbol-detail read otherwise fetched the identical
+    # frame twice in one request (once for its summary fields, once here).
+    if prefetched_frames:
+        prefetched = {
+            (str(k[0]).upper(), str(k[1])): v for k, v in prefetched_frames.items()
+        }
+        for key in ordered_keys:
+            pkey = (str(key[0]).upper(), str(key[1]))
+            if pkey in prefetched:
+                cache[key] = prefetched[pkey]
+    fetch_keys = [k for k in ordered_keys if k not in cache]
+    if len(fetch_keys) == 1:
+        cache[fetch_keys[0]] = _fetch_one(fetch_keys[0])
+    elif fetch_keys:
         try:
-            workers = max(1, min(int(_parallel_max_workers()), len(ordered_keys)))
+            workers = max(1, min(int(_parallel_max_workers()), len(fetch_keys)))
         except Exception:
-            workers = min(8, len(ordered_keys))
+            workers = min(8, len(fetch_keys))
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                for key, df in zip(ordered_keys, pool.map(_fetch_one, ordered_keys)):
+                for key, df in zip(fetch_keys, pool.map(_fetch_one, fetch_keys)):
                     cache[key] = df
         except Exception:
             # Pool failure (never expected): fall back to serial fetches so
             # the endpoint still returns rather than raising.
-            for key in ordered_keys:
+            for key in fetch_keys:
                 if key not in cache:
                     cache[key] = _fetch_one(key)
     # Phase 2: per-item enrichment in the original order (clamp, series,
@@ -2956,7 +2969,13 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
     return JSONResponse(content=payload)
 
 
-def _candle_fields(symbol: str, timeframe: str) -> dict:
+def _candle_fields_and_frame(symbol: str, timeframe: str):
+    """``(fields, frame)`` for :func:`_candle_fields`, keeping the frame.
+
+    The symbol-detail handler enriches its patterns from this same frame
+    (identical symbol/timeframe/lookback), so returning it lets the request
+    fetch candles once instead of twice.
+    """
     fetch_kwargs = {"lookback_bars": config.READ_LOOKBACK_BARS}
     if timeframe == "1D":
         # last_close/day_change/close_bar_date are served as the current read.
@@ -2966,7 +2985,7 @@ def _candle_fields(symbol: str, timeframe: str) -> dict:
     except Exception:
         df = None
     if df is None or getattr(df, "empty", True):
-        return {"last_close": None, "day_change_pct": None, "history_bars": 0}
+        return {"last_close": None, "day_change_pct": None, "history_bars": 0}, None
     last_close, day_change = _last_close_change(df)
     # Same completed-session frame as the results enrichment (this fetch never
     # appends today's tape bar), so publishing it keeps the matrix readable for
@@ -2976,6 +2995,11 @@ def _candle_fields(symbol: str, timeframe: str) -> dict:
     bar_date = _close_bar_date(df)
     if bar_date is not None:
         fields["close_bar_date"] = bar_date
+    return fields, df
+
+
+def _candle_fields(symbol: str, timeframe: str) -> dict:
+    fields, _df = _candle_fields_and_frame(symbol, timeframe)
     return fields
 
 
@@ -2994,8 +3018,18 @@ async def get_symbol(
     detail = store.get_symbol_detail(
         symbol, timeframe, limit=limit or None, non_overlapping=non_overlapping
     )
-    detail.update(await run_in_threadpool(_candle_fields, symbol, timeframe))
-    await run_in_threadpool(_enrich_with_candles, detail.get("patterns", []), timeframe)
+    candle_fields, frame = await run_in_threadpool(
+        _candle_fields_and_frame, symbol, timeframe
+    )
+    detail.update(candle_fields)
+    # The enrichment below fetches the identical frame (same symbol,
+    # timeframe and READ_LOOKBACK_BARS window); hand it the frame just
+    # fetched so one symbol-detail request fetches candles once, not twice.
+    prefetched = {(symbol, timeframe): frame} if frame is not None else None
+    await run_in_threadpool(
+        _enrich_with_candles, detail.get("patterns", []), timeframe,
+        prefetched_frames=prefetched,
+    )
     _strip_risk_fields(detail.get("patterns", []))
     if not detail.get("name"):
         detail["name"] = _lookup_name(symbol)
@@ -4736,10 +4770,24 @@ def _matrix_timeframes(requested) -> list[str]:
     if requested:
         valid = _valid_timeframe_ids()
         out: list[str] = []
+        unknown: list[str] = []
         for tf in requested:
             key = str(tf or "").strip()
-            if key in valid and key not in out:
-                out.append(key)
+            if not key:
+                continue
+            if key in valid:
+                if key not in out:
+                    out.append(key)
+            elif key not in unknown:
+                unknown.append(key)
+        if unknown and not out:
+            # Zero valid columns is a request error (422, like /scan and
+            # /symbol), not an empty 200 indistinguishable from "no patterns
+            # on a valid timeframe". Mixed lists keep the lenient drop above.
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown timeframe(s) {unknown}. Known: {sorted(valid)}",
+            )
         return out
     return [str(spec["id"]) for spec in _timeframes_payload() if spec.get("id")]
 
@@ -4851,6 +4899,55 @@ def _matrix_rows(pairs) -> list[dict]:
     return out
 
 
+def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
+    """Build the ``/matrix`` payload from stored hits (sync; runs off-loop).
+
+    Per timeframe this needs only the hit rows, the total (for the truncated
+    flag) and ``data_through`` — so it reads with ``include_summary=False``
+    instead of paying for the full summary aggregates (status/direction,
+    scanned count, pattern/family counts) once per timeframe, and defers the
+    52W attach to one pass over the union instead of one LevelBook query per
+    timeframe (the All view's 11 near-identical symbol sets).
+    """
+    pairs: list[tuple[str, list]] = []
+    through_values: list = []
+    truncated = False
+    all_items: list = []
+    for tf in tf_ids:
+        try:
+            items, total, summary = store.query_results(
+                {"universe": universe, "timeframe": tf, "sort": "confidence"},
+                limit=limit,
+                offset=0,
+                include_summary=False,
+                include_52w=False,
+            )
+        except Exception:
+            items, total, summary = [], 0, {}
+        if not isinstance(summary, dict):
+            summary = {}
+        try:
+            if total is not None and int(total) > int(limit):
+                truncated = True
+        except (TypeError, ValueError):
+            pass
+        if summary.get("data_through") is not None:
+            through_values.append(summary["data_through"])
+        pairs.append((tf, items or []))
+        all_items.extend(items or [])
+    try:
+        store.attach_52w_gaps(all_items)
+    except Exception:
+        pass
+    return _sanitize_for_json({
+        "universe": universe,
+        "timeframes": tf_ids,
+        "rows": _matrix_rows(pairs),
+        "truncated": truncated,
+        "data_through": max(through_values, key=str) if through_values else None,
+    })
+
+
 @router.get("/matrix")
 async def get_matrix(
     universe: str = Query(...),
@@ -4869,35 +4966,9 @@ async def get_matrix(
     cached = _read_cache_get(_matrix_cache, cache_key)
     if cached is not None:
         return JSONResponse(content=cached)
-    pairs: list[tuple[str, list]] = []
-    through_values: list = []
-    truncated = False
-    for tf in tf_ids:
-        try:
-            items, total, summary = store.query_results(
-                {"universe": universe, "timeframe": tf, "sort": "confidence"},
-                limit=limit,
-                offset=0,
-            )
-        except Exception:
-            items, total, summary = [], 0, {}
-        if not isinstance(summary, dict):
-            summary = {}
-        try:
-            if total is not None and int(total) > int(limit):
-                truncated = True
-        except (TypeError, ValueError):
-            pass
-        if summary.get("data_through") is not None:
-            through_values.append(summary["data_through"])
-        pairs.append((tf, items or []))
-    payload = _sanitize_for_json({
-        "universe": universe,
-        "timeframes": tf_ids,
-        "rows": _matrix_rows(pairs),
-        "truncated": truncated,
-        "data_through": max(through_values, key=str) if through_values else None,
-    })
+    # The store reads are synchronous DB work; keep them off the event loop
+    # so an 11-timeframe matrix cannot freeze every other request behind it.
+    payload = await run_in_threadpool(_matrix_payload, universe, tf_ids, limit)
     _read_cache_put(_matrix_cache, cache_key, payload)
     return JSONResponse(content=payload)
 
@@ -5009,7 +5080,13 @@ def lookup_patterns(
             # cap each symbol after grouping. A global `len(symbols) * cap` limit
             # starved low-volume symbols whenever one symbol carried more hits
             # than the whole budget; the cap belongs to the per-symbol groups.
-            items, _total, summary = store.query_results(filters, limit=None, offset=0)
+            # Lite read: the payload consumes only summary["data_through"]
+            # and the _LOOKUP_HIT_KEYS fields — the full summary aggregates
+            # and the per-hit 52W attach would be computed and discarded.
+            items, _total, summary = store.query_results(
+                filters, limit=None, offset=0,
+                include_summary=False, include_52w=False,
+            )
         except Exception:
             items, summary = [], {}
     if not isinstance(summary, dict):
