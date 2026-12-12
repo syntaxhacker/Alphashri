@@ -1,5 +1,7 @@
 # Table row recycling — keeping unchanged rows across a data change
 
+> **Superseded in part (2026-12-12):** the `rowWindowSize` (page size + load more) and `windowEnd`-resets-on-data-change claims below are superseded by opt-in `virtualize` (#710) — see [docs/market-screener.md](market-screener.md) (table windowing section). Historical snapshot; do not use for current guidance.
+
 `TanStackTable` renders its body with `<For each={visibleItems()}>`. Solid's
 `<For>` keys by **reference** (`mapArray` compares `items[i] === newItems[i]`),
 and the items used to be plain objects allocated fresh on every run of the
