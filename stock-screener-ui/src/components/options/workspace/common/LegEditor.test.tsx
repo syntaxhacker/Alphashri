@@ -212,8 +212,13 @@ describe("LegEditor", () => {
     const store = mockStore();
     renderEditor(store, [makeLeg()]);
 
-    expect(screen.getByRole("button", { name: "Decrease quantity" }).tagName).toBe("BUTTON");
-    expect(screen.getByRole("button", { name: "Increase quantity" }).tagName).toBe("BUTTON");
+    // Icon-only steppers: symbol-only text leaves axe label-content-name-mismatch undeterminable.
+    const dec = screen.getByRole("button", { name: "Decrease quantity" });
+    const inc = screen.getByRole("button", { name: "Increase quantity" });
+    expect(dec.tagName).toBe("BUTTON");
+    expect(inc.tagName).toBe("BUTTON");
+    expect(dec.querySelector("svg")).not.toBeNull();
+    expect(inc.querySelector("svg")).not.toBeNull();
     expect(screen.getByTestId("leg-side-buy")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("leg-side-sell")).toHaveAttribute("aria-pressed", "false");
 
