@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, Show } from "solid-js";
 import {
   Tabs,
   Text,
@@ -50,6 +50,15 @@ function f1(v: any): string { return toN(v).toFixed(1); }
 function formatPF(pf: number): string {
   if (pf === 0 || !isFinite(pf)) return "\u2014";
   return pf.toFixed(2);
+}
+
+/** TradeChart fetches by symbol for the entry date, so a trade missing either cannot mount one. */
+function canExpandTrade(trade: StrategyRunnerTrade): boolean {
+  return Boolean(trade.symbol && trade.entry_time);
+}
+
+function tradeKeyOf(trade: StrategyRunnerTrade): string {
+  return `${trade.bot_uuid}-${trade.symbol}-${trade.entry_time}`;
 }
 
 /* ───── By Bot Tab ───── */
@@ -265,7 +274,6 @@ function BySymbolTab(props: TabsProps) {
 
 function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
   let bottomRef: HTMLDivElement | undefined;
-  const [expandedTrade, setExpandedTrade] = createSignal<string | null>(null);
 
   createEffect(() => {
     const count = props.trades.length;
@@ -363,20 +371,23 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
       header: "Chart",
       enableSorting: false,
       meta: { align: "center" },
-      cell: ({ row }) => {
-        const tradeKey = `${row.original.bot_uuid}-${row.original.symbol}-${row.original.entry_time}`;
-        return (
-          <ActionIcon
-            size="xs"
-            variant={expandedTrade() === tradeKey ? "filled" : "subtle"}
-            color={expandedTrade() === tradeKey ? "primary" : "secondary"}
-            aria-label={expandedTrade() === tradeKey ? "Hide trade chart" : "Show trade chart"}
-            onClick={(e: MouseEvent) => { e.stopPropagation(); setExpandedTrade(expandedTrade() === tradeKey ? null : tradeKey); }}
-          >
-            {expandedTrade() === tradeKey ? <IconMinus size={12} aria-hidden="true" /> : <IconPlus size={12} aria-hidden="true" />}
-          </ActionIcon>
-        );
-      },
+      cell: ({ row }) => (
+        <ActionIcon
+          size="xs"
+          variant={row.isExpanded() ? "filled" : "subtle"}
+          color={row.isExpanded() ? "primary" : "secondary"}
+          aria-label={row.isExpanded() ? "Hide trade chart" : "Show trade chart"}
+          aria-expanded={row.isExpanded()}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            // row.toggle() flips the table's expandedRows unconditionally, so
+            // gate here: a non-expandable row must stay labelled "Show".
+            if (canExpandTrade(row.original)) row.toggle();
+          }}
+        >
+          {row.isExpanded() ? <IconMinus size={12} aria-hidden="true" /> : <IconPlus size={12} aria-hidden="true" />}
+        </ActionIcon>
+      ),
     },
   ]);
 
@@ -394,10 +405,8 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
             data={props.trades}
             columns={columns()}
             enableSorting
-            getRowCanExpand={(trade) => {
-              const key = `${trade.bot_uuid}-${trade.symbol}-${trade.entry_time}`;
-              return expandedTrade() === key;
-            }}
+            getRowKey={(trade) => tradeKeyOf(trade)}
+            getRowCanExpand={canExpandTrade}
             renderSubComponent={(trade) => (
               <Box p="md" className="bg-fin-surface">
                 <TradeChart
