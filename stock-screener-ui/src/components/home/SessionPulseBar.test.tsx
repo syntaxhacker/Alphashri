@@ -163,6 +163,53 @@ describe("SessionPulseBar", () => {
     expect(screen.getByTestId("pulse-sector")).toHaveTextContent("0.00%");
   });
 
+  it("(narrow) wraps by container width when the dock narrows the column, instead of overflowing", () => {
+    store.data = snapshot();
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
+
+    const bar = pulse();
+    // The viewport-driven nowrap that caused the dock-open overlap is gone:
+    // the strip sizes to its own container and clips any residual overflow.
+    expect(bar.className).toContain("@container");
+    expect(bar.className).toContain("overflow-hidden");
+    expect(bar.className).toContain("min-w-0");
+    expect(bar.className).not.toContain("min-[900px]:flex-nowrap");
+    expect(bar.className).not.toContain("min-[900px]:border-l");
+
+    const wrapRow = bar.firstElementChild;
+    expect(wrapRow?.className).toContain("flex-wrap");
+    expect(wrapRow?.className).toContain("@6xl:flex-nowrap");
+
+    const segmentIds = [
+      "pulse-clock",
+      "pulse-nifty",
+      "pulse-sensex",
+      "pulse-breadth",
+      "pulse-vix",
+      "pulse-sector",
+      "pulse-catalysts",
+      "pulse-alerts",
+      "pulse-refresh",
+    ];
+    for (const id of segmentIds) {
+      const segment = screen.getByTestId(id);
+      // Single-line item that may shrink and clip instead of painting over
+      // the next segment: every label/value span truncates with an ellipsis.
+      expect(segment.className).toContain("min-w-0");
+      expect(segment.className).toContain("max-w-full");
+      expect(segment.className).toContain("whitespace-nowrap");
+      for (const span of segment.querySelectorAll(":scope > span")) {
+        expect(span.style.overflow).toBe("hidden");
+        expect(span.style.textOverflow).toBe("ellipsis");
+        expect(span.style.whiteSpace).toBe("nowrap");
+      }
+      // The wrapping groups carry the wide-only single-line/divider rules.
+      expect(segment.parentElement?.className).toContain("flex-wrap");
+      expect(segment.parentElement?.className).toContain("@6xl:flex-nowrap");
+    }
+    expect(screen.getByTestId("pulse-sector").parentElement?.className).toContain("@6xl:border-l");
+  });
+
   it("(usa) renders generic payload indices in order, the VIX label and the ET clock", () => {
     store.data = snapshot({
       market_id: "america",
