@@ -141,7 +141,9 @@ export function SeasonalityHeatmap(props: SeasonalityHeatmapProps) {
             </span>
             <span>bar = up-month hit rate</span>
           </span>
-          <span class="min-w-0">longer bar = more up months · hover for hit rate and n</span>
+          <span class="min-w-0">
+            longer bar = more up months · hover for hit rate and n (observations)
+          </span>
           <span class="inline-flex items-center gap-1.5 whitespace-nowrap">
             <span>avg return</span>
           </span>
