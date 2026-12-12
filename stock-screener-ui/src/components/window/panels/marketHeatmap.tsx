@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 import { ActionIcon, Box, Button, Select, Text, ToolbarRow } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { homeMarketDescriptor, normalizeHomeMarket, type HomeApiMarket } from "@/config/homeMarket";
 import { MARKET_UNIVERSE_DESCRIPTORS, marketUniverseDescriptor } from "@/config/marketUniverses";
 import { fetchMarketSnapshot } from "@/api/marketScreener";
@@ -514,7 +515,7 @@ function MarketHeatmapPanel(props: {
               data-testid="market-heatmap-refresh"
               onClick={() => snapshot.refresh(true)}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} />
             </ActionIcon>
           </Box>
         </ToolbarRow>
