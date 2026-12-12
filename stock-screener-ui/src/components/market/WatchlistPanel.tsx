@@ -316,7 +316,7 @@ export function searchUsHubRows(
 export function alertRuleDraftToStoreDraft(rule: AlertRuleDraft): WatchlistRuleDraft {
   const base: Omit<WatchlistRuleDraft, "kind"> = {
     id: rule.id,
-    enabled: true,
+    enabled: rule.enabled ?? true,
     cooldown_sec: rule.cooldown_sec ?? null,
     severity_floor: rule.severity ?? null,
     telegram: rule.telegram,
@@ -362,10 +362,11 @@ const SEVERITY_VALUES = ["info", "warning", "high", "critical"] as const;
  * Representable rules seed the dialog (id preserved). Rules the dialog
  * cannot express without semantic change return `excludedFromEdit` with a
  * reason — the panel disables their edit button instead of coercing them:
- * disabled rules (dialog drafts are `enabled: true`), non-default SMA
- * timeframe/period, non-default hysteresis, pct direction up/down, pct
- * rules still following the catalog threshold, telegram opted in below a
- * high/critical floor, and out-of-bounds stored values.
+ * non-default SMA timeframe/period, non-default hysteresis, pct direction
+ * up/down, pct rules still following the catalog threshold, telegram opted
+ * in below a high/critical floor, and out-of-bounds stored values.
+ * A disabled rule seeds with `enabled: false` (the dialog's Enabled
+ * checkbox carries it), so re-enabling is a plain edit save.
  *
  * Two nulls are coerce-on-seed (documented, semantics-preserving): a null
  * cooldown seeds its effective kind default (900; 300 for pct_move_1m), a null severity floor
@@ -384,9 +385,6 @@ export function watchlistRuleToDialogDraft(rule: WatchlistAlert): WatchlistRuleD
     excludedReason: null,
   });
 
-  if (!rule.enabled) {
-    return excluded("Disabled alert — the dialog only edits enabled alerts.");
-  }
   if (
     rule.severity_floor != null &&
     !(SEVERITY_VALUES as readonly string[]).includes(rule.severity_floor)
@@ -408,7 +406,7 @@ export function watchlistRuleToDialogDraft(rule: WatchlistAlert): WatchlistRuleD
   }
   const base: Omit<AlertRuleDraft, "kind" | "threshold" | "operator" | "timeframe" | "period"> = {
     id: rule.id,
-    enabled: true,
+    enabled: rule.enabled !== false,
     cooldown_sec: cooldownSec,
     severity,
     telegram: rule.telegram,
@@ -892,6 +890,14 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       );
     } finally {
       setDeletingRuleKey(null);
+    }
+  };
+
+  const toggleRuleEnabledForItem = (item: WatchlistItem, rule: WatchlistAlert, enabled: boolean) => {
+    try {
+      void Promise.resolve(storeHandle().toggleRuleEnabled(item.id, rule.id, enabled)).catch(() => {});
+    } catch {
+      // The store surfaces save failures in its own error state.
     }
   };
 
@@ -1908,19 +1914,37 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
                   </ActionIcon>
                 </div>
                 <For each={extraRulesForItem(popoverItem)}>
-                  {(rule) => (
-                    <div className="flex min-w-0 items-center gap-2 border-t border-fin-border py-1">
-                      <Text
-                        size="xs"
-                        truncate
-                        title={ruleSummary(rule, currency)}
-                        className="min-w-0 flex-1"
-                      >
-                        {ruleSummary(rule, currency)}
-                      </Text>
-                      {alertRulePair(popoverItem, rule)}
-                    </div>
-                  )}
+                  {(rule) => {
+                    // The popover item is captured once, so read the live
+                    // rule for toggle state (a toggle flips it in the store).
+                    const liveRule = () =>
+                      (picked()?.alerts ?? []).find((candidate) => candidate.id === rule.id) ??
+                      rule;
+                    return (
+                      <div className="flex min-w-0 items-center gap-2 border-t border-fin-border py-1">
+                        <Text
+                          size="xs"
+                          truncate
+                          title={ruleSummary(rule, currency)}
+                          className="min-w-0 flex-1"
+                        >
+                          {ruleSummary(rule, currency)}
+                        </Text>
+                        <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
+                          <Checkbox
+                            size="xs"
+                            checked={liveRule().enabled !== false}
+                            aria-label={`${liveRule().enabled === false ? "Enable" : "Disable"} ${liveRule().kind} alert for ${popoverItem.symbol}`}
+                            data-testid={`watchlist-rule-enabled-${rule.id}`}
+                            onChange={(checked) =>
+                              toggleRuleEnabledForItem(popoverItem, liveRule(), checked)
+                            }
+                          />
+                        </span>
+                        {alertRulePair(popoverItem, rule)}
+                      </div>
+                    );
+                  }}
                 </For>
                 <Show
                   when={confirmingClearAllItem() === popoverItem.id}
