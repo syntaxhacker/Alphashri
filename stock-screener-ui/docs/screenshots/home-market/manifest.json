@@ -1,7 +1,7 @@
 {
   "feature": "home-market",
   "route": "/home",
-  "head": "ae3e6a806e8fb910bbe719798748a2dd5e69d774",
+  "head": "bc89094c11598758082bf6a194c54a5885e0a543",
   "viewports": [1600],
   "capture": "Network-mocked at the API boundary by tests/e2e/home-market-shots.spec.ts (helpers copied from home-market.spec.ts): the USA catalyst payload cannot be produced by a live backend in this environment. Real symbols (RELIANCE/TCS/INFY/AAPL/MSFT, NIFTY/SENSEX/S&P 500/NASDAQ 100) with illustrative values; night theme (app default), viewport screenshots at 1600x1000. Lane changes were uncommitted in the worktree at capture time; main agent to refresh head at commit if src/api moved.",
   "sha256": {

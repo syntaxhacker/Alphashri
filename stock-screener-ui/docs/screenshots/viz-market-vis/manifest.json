@@ -1,7 +1,7 @@
 {
   "feature": "viz-market-vis",
   "route": "/screener?view=vis",
-  "head": "ae3e6a806e8fb910bbe719798748a2dd5e69d774",
+  "head": "bc89094c11598758082bf6a194c54a5885e0a543",
   "viewports": [
     1600,
     390
