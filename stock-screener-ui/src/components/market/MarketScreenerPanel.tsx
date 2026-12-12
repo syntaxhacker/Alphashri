@@ -116,13 +116,21 @@ import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
 import { useWatchlistStore } from "../../state/watchlistStore";
 import { SpotlightPalette } from "@/components/search/SpotlightPalette";
-import { useSpotlightHotkey } from "@/components/search/useSpotlightHotkey";
+import {
+  takePendingSpotlightPatch,
+  type MarketSpotlightOpener,
+} from "@/components/search/GlobalSpotlightHost";
 import { buildSpotlightIndex, updateSpotlightIndex } from "@/components/search/spotlightIndex";
 import { loadSpotlightCache, saveSpotlightCache } from "@/components/search/spotlightCache";
 import { loadRecents, pushRecent } from "@/components/search/spotlightRecents";
 import { mergeSectors, mergeThemes, spotlightApplyPatch } from "@/components/search/spotlightApply";
 import { fetchSpotlightThemes, fetchSpotlightThemeMembers } from "@/components/search/spotlightThemes";
-import type { SpotlightIndex, SpotlightItem, SpotlightThemeInput } from "@/components/search/spotlightTypes";
+import type {
+  SpotlightApplyPatch,
+  SpotlightIndex,
+  SpotlightItem,
+  SpotlightThemeInput,
+} from "@/components/search/spotlightTypes";
 import { SPOTLIGHT_INDICES, loadSpotlightIndexMembers } from "@/config/spotlightIndices";
 import { surfacedRows, type SurfacedRowsFilters } from "@/components/market/surfacedRows";
 
@@ -564,6 +572,12 @@ export function MarketGrid(props: {
   onSortedRowsChange?: (rows: MarketRow[]) => void;
   /** A preset owns the ordering; the grid must not re-sort the data it is given. */
   presetOwnsOrder?: boolean;
+  /** Index/theme member-load failure copy; replaces the generic no-match message. */
+  membersErrorMessage?: string | null;
+  /** Re-invokes the failed member loader(s); shown as the empty state's action. */
+  onRetryMembers?: () => void;
+  /** Active index/theme members are still loading: table loader, not empty copy. */
+  membersLoading?: boolean;
 }) {
   const { prefs, setSorting, setColumnPrefs } = useTablePrefs("market.grid");
   // Empty saved prefs keep the historical first-load order; the store writes
@@ -633,11 +647,33 @@ export function MarketGrid(props: {
         getRowTestId={props.getRowTestId}
         onVisibleRowsChange={props.onVisibleRowsChange}
         onSortedRowsChange={props.onSortedRowsChange}
+        loading={props.membersLoading ?? false}
+        loadingMessage="Loading members…"
         emptyMessage={
-          props.hasActiveFilters ? "No rows match the current filters" : "No market data"
+          props.membersErrorMessage ??
+          (props.hasActiveFilters ? "No rows match the current filters" : "No market data")
         }
         emptyAction={
-          props.hasActiveFilters ? (
+          props.membersErrorMessage && props.onRetryMembers ? (
+            <Box className="flex items-center gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={props.onRetryMembers}
+                data-testid="market-members-retry"
+              >
+                Retry
+              </Button>
+              <Button
+                size="xs"
+                variant="subtle"
+                onClick={props.onResetFilters}
+                data-testid="market-empty-reset"
+              >
+                Reset filters
+              </Button>
+            </Box>
+          ) : props.hasActiveFilters ? (
             <Button
               size="xs"
               variant="subtle"
@@ -839,36 +875,74 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // client-side `surfacedRows` predicate (`breadthKind`) instead.
   const [breadthTouch, setBreadthTouch] = createSignal<BreadthTouchKind | null>(null);
 
-  // Spotlight palette (⌘K): the search modules own index/recents/themes data;
-  // the panel owns only the open flag, the loaded membership sets the
-  // `surfacedRows` predicate needs, and applying a picked item. The palette
-  // universe collapses every India universe to "india" (its cache/TTL and
-  // recents keys are per market, not per universe pick).
+  // Spotlight palette: the search modules own index/recents/themes data; the
+  // panel owns only the open flag, the loaded membership sets the
+  // `surfacedRows` predicate needs, and applying a picked item. ⌘K lives in
+  // GlobalSpotlightHost, which reaches this palette through the window
+  // opener registered below. The palette universe collapses every India
+  // universe to "india" (its cache/TTL and recents keys are per market, not
+  // per universe pick).
   const spotlightUniverse = (): "india" | "usa" => (universe() === "us" ? "usa" : "india");
   const [paletteOpen, setPaletteOpen] = createSignal(false);
-  useSpotlightHotkey(() => setPaletteOpen((open) => !open));
   const [spotlightThemes, setSpotlightThemes] = createSignal<SpotlightThemeInput[]>([]);
   const [spotlightThemeMembers, setSpotlightThemeMembers] =
     createSignal<ReadonlyMap<string, ReadonlySet<string>> | null>(null);
+  // Member-load failures are panel-local state, kept apart from the member
+  // sets themselves: `null` members mean "still loading" to `surfacedRows`,
+  // so without these the grid cannot tell a failed load from a pending one
+  // (or from a loaded set that intersects nothing). The theme flag latches
+  // until a retry or a spotlight-universe reload; it only surfaces while a
+  // themes filter is active (derived below), so clearing the chip hides it.
+  const [spotlightThemeMembersError, setSpotlightThemeMembersError] = createSignal(false);
+  const [spotlightIndexMembersErrorId, setSpotlightIndexMembersErrorId] = createSignal<
+    string | null
+  >(null);
   const [spotlightIndex, setSpotlightIndex] = createSignal<SpotlightIndex | null>(
     loadSpotlightCache(spotlightUniverse()),
   );
+  // Recents storage is shared with the global palette, whose page/action
+  // rows are dead here (`spotlightApplyPatch` is null for them in the
+  // market context), so only market kinds may enter this palette's Recent
+  // group. Filter at every inflow to the signal below; the shared
+  // storage itself is left untouched for the global palette.
+  const MARKET_RECENT_KINDS: ReadonlySet<SpotlightItem["kind"]> = new Set([
+    "stock",
+    "etf",
+    "sector",
+    "theme",
+    "index",
+  ]);
+  const filterMarketRecents = (items: readonly SpotlightItem[]): SpotlightItem[] =>
+    Array.isArray(items)
+      ? items.filter((item) => Boolean(item) && MARKET_RECENT_KINDS.has(item.kind))
+      : [];
+  const loadMarketRecents = (u: "india" | "usa"): SpotlightItem[] =>
+    filterMarketRecents(loadRecents(u));
   const [spotlightRecents, setSpotlightRecents] = createSignal<SpotlightItem[]>(
-    loadRecents(spotlightUniverse()),
+    loadMarketRecents(spotlightUniverse()),
   );
   const [spotlightIndexMembers, setSpotlightIndexMembers] = createSignal<{
     id: string;
     members: ReadonlySet<string>;
   } | null>(null);
   let spotlightIndexLoadSeq = 0;
+  // Wholesale indexId replacements (chip clear, reset, universe switch,
+  // hydrated config) invalidate any in-flight members load: bumping the
+  // sequence drops its resolution, and nulling the set keeps the predicate
+  // fail-closed until the loader effect fetches the current indexId.
+  const invalidateSpotlightIndexLoad = () => {
+    spotlightIndexLoadSeq += 1;
+    setSpotlightIndexMembers(null);
+    setSpotlightIndexMembersErrorId(null);
+  };
 
   // Loaded once per spotlight universe (the memo keeps india-internal
   // universe switches from refetching): the theme list feeds the index
   // builder, the member map is the themes predicate's membership set. The
   // fetcher short-circuits USA to []/empty Map without fetching (the curated
-  // taxonomy is India-only). Both fail soft — themes degrade to [], members
-  // to null (fail-closed empty while a themes filter is active, per
-  // `surfacedRows`).
+  // taxonomy is India-only). Themes degrade to [] on failure; members stay
+  // null (fail-closed per `surfacedRows`) and the failure is recorded so the
+  // grid can say so instead of reading as "no matches".
   const spotlightUniverseMemo = createMemo(() => spotlightUniverse());
   createEffect(() => {
     const u = spotlightUniverseMemo();
@@ -876,6 +950,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     onCleanup(() => {
       disposed = true;
     });
+    // A spotlight-universe switch starts a fresh load, so a failure latched
+    // for the previous universe must not carry into it.
+    setSpotlightThemeMembersError(false);
     void fetchSpotlightThemes(undefined, { universe: u })
       .then((themes) => {
         if (!disposed) setSpotlightThemes(themes);
@@ -885,10 +962,16 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       });
     void fetchSpotlightThemeMembers(undefined, { universe: u })
       .then((members) => {
-        if (!disposed) setSpotlightThemeMembers(members);
+        if (!disposed) {
+          setSpotlightThemeMembers(members);
+          setSpotlightThemeMembersError(false);
+        }
       })
       .catch(() => {
-        if (!disposed) setSpotlightThemeMembers(null);
+        if (!disposed) {
+          setSpotlightThemeMembers(null);
+          setSpotlightThemeMembersError(true);
+        }
       });
   });
 
@@ -897,29 +980,106 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // incoming universe is kept (the debounced rebuild below refreshes it).
   createEffect(() => {
     const u = spotlightUniverse();
-    setSpotlightRecents(loadRecents(u));
+    setSpotlightRecents(loadMarketRecents(u));
     setSpotlightIndex((prev) => (prev?.universe === u ? prev : loadSpotlightCache(u)));
   });
 
-  // Index members for a restored/externally-set `indexId` (saved config): the
-  // spotlight apply path loads-then-patches itself, but a hydrated indexId
-  // arrives without that load — and `surfacedRows` is fail-closed for an
-  // active index with no member set, so without this the table would stay
-  // empty. The sequence token drops a stale resolution on a newer pick.
+  // Index members for a restored/externally-set `indexId` (saved config): a
+  // hydrated indexId arrives without a load — and `surfacedRows` is
+  // fail-closed for an active index with no member set, so without this the
+  // table would stay empty. The sequence token drops a stale resolution on a
+  // newer pick; the loader itself memoises per id, so the apply path's own
+  // load and this effect's load share one fetch.
   createEffect(() => {
     const indexId = filters().indexId;
     if (!indexId || spotlightIndexMembers()?.id === indexId) return;
+    // A latched failure for this id stops the effect re-loading it on every
+    // unrelated filter change; only the grid's Retry (or a fresh pick/chip
+    // clear via `invalidateSpotlightIndexLoad`) starts another attempt.
+    // Read untracked so recording the failure cannot itself re-run this.
+    if (untrack(spotlightIndexMembersErrorId) === indexId) return;
     const seq = ++spotlightIndexLoadSeq;
     void loadSpotlightIndexMembers(indexId)
       .then((members) => {
         if (seq !== spotlightIndexLoadSeq) return;
         setSpotlightIndexMembers({ id: indexId, members: new Set(members) });
+        setSpotlightIndexMembersErrorId(null);
       })
       .catch(() => {
         if (seq !== spotlightIndexLoadSeq) return;
-        setSpotlightIndexMembers({ id: indexId, members: new Set<string>() });
+        // Leave members untouched (still null): recording {id, ∅} would
+        // satisfy the guard above and read as a loaded-but-empty index.
+        setSpotlightIndexMembersErrorId(indexId);
       });
   });
+
+  // Which active membership dimensions failed / are still pending, derived
+  // from the filters plus the signals above. Inactive dimensions never
+  // surface either state, so clearing a chip (or resetting filters) exits
+  // the error/loading copy immediately.
+  const failedMembersDimensions = createMemo<Array<"index" | "theme">>(() => {
+    const f = filters();
+    const dims: Array<"index" | "theme"> = [];
+    if (f.indexId && spotlightIndexMembersErrorId() === f.indexId) dims.push("index");
+    if ((f.themes?.length ?? 0) > 0 && spotlightThemeMembersError()) dims.push("theme");
+    return dims;
+  });
+  const membersLoadFailureText = createMemo<string | null>(() => {
+    const dims = failedMembersDimensions();
+    if (dims.length === 0) return null;
+    const label =
+      dims.length > 1 ? "Index and theme" : dims[0] === "index" ? "Index" : "Theme";
+    return `Couldn’t load ${label} members`;
+  });
+  const membersLoadPending = createMemo(() => {
+    const f = filters();
+    const failed = failedMembersDimensions();
+    const indexPending =
+      !!f.indexId &&
+      spotlightIndexMembers()?.id !== f.indexId &&
+      !failed.includes("index");
+    const themePending =
+      (f.themes?.length ?? 0) > 0 &&
+      spotlightThemeMembers() === null &&
+      !failed.includes("theme");
+    return indexPending || themePending;
+  });
+
+  // Re-invokes the same loader(s) that failed. Manual only — a failed retry
+  // simply re-latches the error, so there is no retry loop.
+  const retrySpotlightMembersLoad = () => {
+    const dims = failedMembersDimensions();
+    const indexId = filters().indexId;
+    if (dims.includes("index") && indexId) {
+      const seq = ++spotlightIndexLoadSeq;
+      setSpotlightIndexMembersErrorId(null);
+      setSpotlightIndexMembers(null);
+      void loadSpotlightIndexMembers(indexId)
+        .then((members) => {
+          if (seq !== spotlightIndexLoadSeq) return;
+          setSpotlightIndexMembers({ id: indexId, members: new Set(members) });
+        })
+        .catch(() => {
+          if (seq !== spotlightIndexLoadSeq) return;
+          setSpotlightIndexMembersErrorId(indexId);
+        });
+    }
+    if (dims.includes("theme")) {
+      const u = spotlightUniverse();
+      setSpotlightThemeMembersError(false);
+      setSpotlightThemeMembers(null);
+      void fetchSpotlightThemeMembers(undefined, { universe: u })
+        .then((members) => {
+          if (untrack(spotlightUniverse) !== u) return;
+          setSpotlightThemeMembers(members);
+        })
+        .catch(() => {
+          if (untrack(spotlightUniverse) !== u) return;
+          setSpotlightThemeMembers(null);
+          setSpotlightThemeMembersError(true);
+        });
+    }
+  };
   // The persisted rail preference. `undefined` means the user has never
   // toggled the desktop rail: the effective state then defaults to collapsed
   // (see `railCollapsed` below) and that default is never written back as
@@ -1025,6 +1185,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       ? value.filters
       : { ...value.filters, fnoOnly: false };
     batch(() => {
+      invalidateSpotlightIndexLoad();
       // Announce the hydrated universe to the reset effect before the signal
       // moves: restoring nifty500 must not wipe the sectors restored with it.
       prevUniverse = value.universe;
@@ -1278,6 +1439,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     // saved sectors survive. Firing here would reset them.
     if (u !== prevUniverse) {
       prevUniverse = u;
+      invalidateSpotlightIndexLoad();
       // Keep the unit-neutral conditions (day/RSI/relvol/SMA/sort); drop every
       // bound whose unit or vocabulary belonged to the previous universe.
       setFilters((f) => resetUniverseSpecificFilters(f, u));
@@ -1319,9 +1481,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // flow, SectorPeriod, …), the match count and keyboard stepping. Membership
   // is fail-closed (`surfacedRows`): an active themes/index bound with a
   // pending load (null map/set) surfaces no rows until the load lands — the
-  // index apply path loads before patching, so only a themes pick raced
-  // ahead of the mount-time member load (or a restored indexId, handled by
-  // the loader effect above) ever shows that transient empty.
+  // optimistic index pick lands in exactly that state on purpose (chip
+  // already swapped, rows pending), as does a themes pick raced ahead of the
+  // mount-time member load or a restored indexId (loader effect above).
   // Ordering stays last: `presetOwnsOrder` still works through this memo + the
   // grid (a preset sort with no table column clears the table sort).
   const filteredRows = createMemo(() => {
@@ -1670,16 +1832,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   // Spotlight apply: the palette closes itself (its applyAndClose calls
   // onApply then onClose); the panel translates the picked item into the
-  // existing filter/search state. An index pick loads its members first and
-  // only then sets the filter + member set together, so the predicate never
-  // runs against another index's members — the load sequence drops a stale
-  // resolution when a newer pick lands first.
-  const handleSpotlightApply = (item: SpotlightItem) => {
-    const patch = spotlightApplyPatch(item);
-    if (!patch) return;
-    const u = spotlightUniverse();
-    const pushed = pushRecent(item, u);
-    setSpotlightRecents(Array.isArray(pushed) ? pushed : loadRecents(u));
+  // existing filter/search state. An index pick patches the filter
+  // synchronously and nulls the member set first: the backend fetch can take
+  // seconds, and leaving the previous index applied until it lands reads as
+  // "the new index didn't replace the old one". Fail-closed empty rows are
+  // the honest pending state; the loader effect (memoised per id) shares the
+  // fetch this handler starts, and the sequence drops stale resolutions.
+  // Shared by the local palette, the global host's opener call, and the
+  // one-shot pending patch handed over on navigation — all three land here.
+  const applySpotlightPatch = (patch: SpotlightApplyPatch) => {
     switch (patch.type) {
       case "symbol":
         setSearch(patch.symbol);
@@ -1692,21 +1853,85 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         break;
       case "index": {
         const seq = ++spotlightIndexLoadSeq;
+        setSpotlightIndexMembers(null);
+        // Cleared before the filter patch so the loader effect's untracked
+        // failure guard does not skip the load this pick starts.
+        setSpotlightIndexMembersErrorId(null);
+        patchFilters({ indexId: patch.indexId });
         void loadSpotlightIndexMembers(patch.indexId)
           .then((members) => {
             if (seq !== spotlightIndexLoadSeq) return;
             setSpotlightIndexMembers({ id: patch.indexId, members: new Set(members) });
-            patchFilters({ indexId: patch.indexId });
           })
           .catch(() => {
             if (seq !== spotlightIndexLoadSeq) return;
-            setSpotlightIndexMembers({ id: patch.indexId, members: new Set<string>() });
-            patchFilters({ indexId: patch.indexId });
+            // A rejection is a failure, not a loaded-but-empty index: keep
+            // members null and latch the error for the grid's Retry.
+            setSpotlightIndexMembersErrorId(patch.indexId);
           });
         break;
       }
     }
   };
+
+  const handleSpotlightApply = (item: SpotlightItem) => {
+    const patch = spotlightApplyPatch(item);
+    if (!patch) return;
+    const u = spotlightUniverse();
+    const pushed = pushRecent(item, u);
+    setSpotlightRecents(filterMarketRecents(Array.isArray(pushed) ? pushed : loadRecents(u)));
+    applySpotlightPatch(patch);
+  };
+
+  // GlobalSpotlightHost reaches this palette through the window opener: a
+  // no-arg call is the ⌘K toggle (the host owns the chord), an item call is
+  // a global pick for a market kind. Registration is effect-scoped so
+  // unmount removes only our own registration, never a successor panel's.
+  createEffect(() => {
+    if (typeof window === "undefined") return;
+    const opener: MarketSpotlightOpener = (item?: SpotlightItem, itemUniverse?: "india" | "usa") => {
+      if (item) {
+        // The host stamps delegation with its own universe (items carry
+        // none): a cross-universe pick declines here rather than applying
+        // verbatim; returning false lets the host fall through to its
+        // stamped pending patch, which the take below drops cross-universe.
+        if (itemUniverse && itemUniverse !== spotlightUniverse()) return false;
+        handleSpotlightApply(item);
+      } else setPaletteOpen((open) => !open);
+      return true;
+    };
+    const openerWindow = window as Window & {
+      __alphashriMarketSpotlightOpener?: MarketSpotlightOpener;
+    };
+    openerWindow.__alphashriMarketSpotlightOpener = opener;
+    onCleanup(() => {
+      if (openerWindow.__alphashriMarketSpotlightOpener === opener) {
+        delete openerWindow.__alphashriMarketSpotlightOpener;
+      }
+    });
+  });
+
+  // One-shot pending patch from the global palette (stored before navigating
+  // here while no panel was mounted). Gated on configReady() like the sector
+  // seed below, so a late saved-config hydration cannot clobber it; the
+  // consumed latch plus the store's clear-on-take make it exactly-once.
+  // Precedence (G05e ruling): a `?sector=` URL seed (effect below) wins over
+  // this patch. This effect MERGES sectors (mergeSectors in
+  // applySpotlightPatch) and takes at configReady(), while the URL effect
+  // REPLACEs sectors once sectors are known, i.e. after this take — so the
+  // patch is still consumed/cleared here but its sectors do not survive a
+  // URL seed. The URL is the shareable source of truth and the later
+  // navigation intent; without `?sector=`, this merge is the apply.
+  let pendingSpotlightConsumed = false;
+  createEffect(() => {
+    if (pendingSpotlightConsumed || !configReady()) return;
+    pendingSpotlightConsumed = true;
+    // Universe-filtered take: a patch stamped for the other universe is
+    // dropped (and cleared) instead of applying verbatim; legacy unstamped
+    // patches still apply.
+    const pending = takePendingSpotlightPatch(spotlightUniverse());
+    if (pending) applySpotlightPatch(pending);
+  });
 
   // Notification deep link (`?sector=`): drill into that sector's stocks
   // exactly once. Gated on configReady() so saved-config hydration (which
@@ -1714,6 +1939,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // clobber the seed; the guard keeps poll updates and later user navigation
   // (chip removal, universe switch) from ever re-seeding. An unknown name —
   // wrong universe, stale shard name — is ignored, never an error state.
+  // Precedence (G05e ruling): this REPLACE deliberately outranks the pending
+  // global-palette patch effect above (MERGE + one-shot take at
+  // configReady). The patch lands first, then this replace drops its
+  // sectors rather than merging them in — the URL is the shareable source
+  // of truth and the later intent in navigation chronology (see the
+  // pending-patch effect above).
   const initialSector = props.initialSector?.trim() || undefined;
   let initialSectorSeeded = false;
   createEffect(() => {
@@ -1761,6 +1992,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   });
 
   const resetFilters = () => {
+    invalidateSpotlightIndexLoad();
     setFilters(defaultMarketFilters());
     // The session-local breadth touch is a filter too — Reset clears it.
     setBreadthTouch(null);
@@ -1779,6 +2011,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     // One owner for chip removal: `clearMarketFilterChip` covers every key,
     // including the value-filter chips and the deep-value preset, so this no
     // longer needs a parallel switch that silently ignored unknown keys.
+    if (key === "index" || key.startsWith("index:")) invalidateSpotlightIndexLoad();
     setFilters((f) => clearMarketFilterChip(f, key));
   };
 
@@ -2746,6 +2979,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       onVisibleRowsChange={setVisibleRows}
                       onSortedRowsChange={setSortedRows}
                       presetOwnsOrder={presetOwnsOrder()}
+                      membersErrorMessage={membersLoadFailureText()}
+                      onRetryMembers={retrySpotlightMembersLoad}
+                      membersLoading={membersLoadPending()}
                     />
                   </Box>
                   <Show when={viewMode() === "vis"}>
