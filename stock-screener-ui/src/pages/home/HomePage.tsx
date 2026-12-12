@@ -9,6 +9,7 @@ import {
   type Accessor,
 } from "solid-js";
 import { Box, Menu, MenuDropdown, MenuItem, MenuTarget, Select, Text, ToolbarRow } from "@/ui";
+import { IconX } from "@/ui/icons";
 import { HomeMonitorView } from "../../components/home/HomeMonitorView";
 import { SessionPulseBar } from "../../components/home/SessionPulseBar";
 import type { DockPanelContext } from "../../components/dock/types";
@@ -583,7 +584,7 @@ export function HomePage(props: HomePageProps) {
                         closeLayoutTab(layout.name ?? "Main");
                       }}
                     >
-                      <span aria-hidden="true" class="text-ui-micro">×</span>
+                      <IconX size={12} />
                     </button>
                   </Show>
                 </span>
