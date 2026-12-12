@@ -134,7 +134,7 @@ test.describe("Index Report - EOD mode", () => {
     await expect(page.locator('[data-testid="nifty-stat-max-pain"]')).toContainText("22,400");
   });
 
-  test("missing-date EOD shows error state", async ({ page }) => {
+  test("missing-date EOD shows no-report-yet state, not an error", async ({ page }) => {
     // Override the EOD endpoint with a 404 non-trading-day AFTER the base mocks
     // (later handlers take priority in Playwright). Mirror the real backend
     // envelope; the fixed-copy banner never renders this detail (console only).
@@ -182,17 +182,14 @@ test.describe("Index Report - EOD mode", () => {
     // aborted by the mode-change context reset).
     await page.locator('[data-testid="nifty-refresh-button"]').dispatchEvent("click");
 
-    // Fixed-copy contract (#559): every load failure — including a
-    // non-trading-day EOD date — shows the one human banner; the raw
-    // backend detail stays in the console, never in rendered copy.
-    const banner = page.getByTestId("nifty-report-error");
-    await expect(banner).toHaveCount(1);
-    await expect(banner).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("nifty-report-error-message")).toHaveText(
-      "The report could not be loaded. Try again.",
-    );
-    await expect(page.getByTestId("nifty-report-error-retry")).toBeVisible();
-    await expect(page.getByTestId("nifty-report-empty")).toHaveCount(0);
+    // No-report-yet contract: a non-trading-day EOD date (404 envelope) is
+    // a quiet no-data state naming the date — never the failure banner.
+    // Genuine load failures keep the fixed-copy banner (#559).
+    await expect(page.getByTestId("nifty-report-error")).toHaveCount(0);
+    const emptyReason = page.getByTestId("nifty-report-empty-reason");
+    await expect(emptyReason).toBeVisible({ timeout: 10000 });
+    await expect(emptyReason).toContainText("No EOD report for 2026-10-11.");
+    await expect(page.getByTestId("nifty-report-empty")).toHaveCount(1);
   });
 });
 
