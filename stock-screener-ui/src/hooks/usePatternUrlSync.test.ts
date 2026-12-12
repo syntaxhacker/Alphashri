@@ -37,6 +37,26 @@ describe("parsePatternParams", () => {
     });
   });
 
+  it("parses tf=all as the matrix all-timeframes sentinel with no concrete timeframe", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=all"));
+    expect(parsed.matrixAllTimeframes).toBe(true);
+    expect(parsed.timeframe).toBeNull();
+    expect(parsed.timeframes).toBeNull();
+  });
+
+  it("keeps concrete timeframes alongside tf=all as the fallback selection", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=all,5m"));
+    expect(parsed.matrixAllTimeframes).toBe(true);
+    expect(parsed.timeframe).toBe("5m");
+    expect(parsed.timeframes).toEqual(["5m"]);
+  });
+
+  it("omits the all sentinel for ordinary timeframe urls", () => {
+    const parsed = parsePatternParams(new URLSearchParams("tf=5m,15m"));
+    expect(parsed.matrixAllTimeframes).toBeUndefined();
+    expect(parsed.timeframes).toEqual(["5m", "15m"]);
+  });
+
   it("maps a lone symbol= to the singular symbol filter", () => {
     const parsed = parsePatternParams(new URLSearchParams("symbol=IRCON"));
     expect(parsed.filters.symbol).toBe("IRCON");

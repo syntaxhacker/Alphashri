@@ -76,6 +76,8 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 timeframes={vm.timeframes}
                 timeframe={vm.timeframe}
                 tfSelection={vm.tfSelection}
+                matrixAllTimeframes={vm.matrixAllTimeframes}
+                setMatrixAllTimeframes={vm.setMatrixAllTimeframes}
                 setTimeframe={vm.setTimeframe}
                 setSelectedTimeframes={vm.setSelectedTimeframes}
                 lookbackBars={vm.lookbackBars}

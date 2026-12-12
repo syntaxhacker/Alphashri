@@ -4,30 +4,16 @@ import { IconChevronDown } from "@/ui/icons";
 import type { TFSpec } from "@/types/chartPatterns";
 import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
 import { usePatternsNarrow } from "./narrowLayout";
+import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES } from "@/config/patterns";
 
-/**
- * Full timeframe ladder fallback. The server (`GET /timeframes`) is the source
- * of truth; this is only used before the catalog resolves so the selector is
- * never empty. Mirrors CONTRACT §1.
- */
-export const FALLBACK_TIMEFRAMES: TFSpec[] = [
-  { id: "1m", label: "1m", minutes: 1, native: true, source_tf: null, max_lookback_days: 30, min_bars: 60 },
-  { id: "5m", label: "5m", minutes: 5, native: true, source_tf: null, max_lookback_days: 90, min_bars: 60 },
-  { id: "10m", label: "10m", minutes: 10, native: true, source_tf: null, max_lookback_days: 90, min_bars: 60 },
-  { id: "15m", label: "15m", minutes: 15, native: true, source_tf: null, max_lookback_days: 90, min_bars: 60 },
-  { id: "30m", label: "30m", minutes: 30, native: true, source_tf: null, max_lookback_days: 180, min_bars: 60 },
-  { id: "1h", label: "1h", minutes: 60, native: true, source_tf: null, max_lookback_days: 365, min_bars: 60 },
-  { id: "3h", label: "3h", minutes: 180, native: false, source_tf: "1h", max_lookback_days: 365, min_bars: 60 },
-  { id: "4h", label: "4h", minutes: 240, native: false, source_tf: "1h", max_lookback_days: 365, min_bars: 60 },
-  { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 },
-  { id: "1W", label: "1W", minutes: 10080, native: true, source_tf: null, max_lookback_days: 1825, min_bars: 52 },
-  { id: "1M", label: "1M", minutes: 43200, native: true, source_tf: null, max_lookback_days: 3650, min_bars: 24 },
-];
+export { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES };
 
 export interface TimeframeSelectProps {
   timeframes: TFSpec[];
   value: string[];
   onChange: (value: string[]) => void;
+  /** Offer "All timeframes" (matrix view only; other views keep concrete TFs). */
+  allowAll?: boolean;
 }
 
 const TF_MIN_WIDTH = { wide: 136, narrow: 120 };
@@ -38,15 +24,37 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
   const source = () => (props.timeframes.length > 0 ? props.timeframes : FALLBACK_TIMEFRAMES);
   const selected = () => (props.value && props.value.length > 0 ? props.value : [DEFAULT_TIMEFRAME]);
   const ids = createMemo(() => source().map((tf) => tf.id));
-  const ordered = () => ids().filter((id) => selected().includes(id));
+  const sentinelAll = () => !!props.allowAll && selected().includes(ALL_TIMEFRAMES_VALUE);
+  const allActive = () =>
+    !!props.allowAll &&
+    (sentinelAll() ||
+      (ids().length > 0 && ids().every((id) => selected().includes(id))));
+  const ordered = () => {
+    const concrete = ids().filter((id) => selected().includes(id));
+    return concrete.length > 0 ? concrete : [DEFAULT_TIMEFRAME];
+  };
   const labels = createMemo(() => new Map(source().map((tf) => [tf.id, tf.label || tf.id])));
   const summary = () =>
-    ordered().length <= 2
-      ? ordered().map((id) => labels().get(id) ?? id).join(",")
-      : String(ordered().length);
+    allActive()
+      ? "All timeframes"
+      : ordered().length <= 2
+        ? ordered().map((id) => labels().get(id) ?? id).join(",")
+        : String(ordered().length);
+
+  const fallbackSingle = () =>
+    ids().includes(DEFAULT_TIMEFRAME) ? DEFAULT_TIMEFRAME : (ids()[0] ?? DEFAULT_TIMEFRAME);
+
+  const toggleAll = () => {
+    props.onChange(allActive() ? [fallbackSingle()] : [ALL_TIMEFRAMES_VALUE]);
+  };
 
   const toggle = (id: string) => {
-    const current = selected();
+    // A concrete pick while the sentinel is active exits All to just that TF.
+    if (sentinelAll()) {
+      props.onChange([id]);
+      return;
+    }
+    const current = selected().filter((item) => item !== ALL_TIMEFRAMES_VALUE);
     const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
     if (next.length === 0) return;
     props.onChange(ids().filter((item) => next.includes(item)));
@@ -81,6 +89,21 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
       </MenuTarget>
       <MenuDropdown data-testid="patterns-timeframe-dropdown">
         <Box className="max-h-[320px] min-w-[170px] overflow-y-auto py-[2px]">
+          {props.allowAll ? (
+            <Box
+              data-testid={`patterns-timeframe-option-${ALL_TIMEFRAMES_VALUE}`}
+              onClick={toggleAll}
+              className="flex cursor-pointer items-center gap-1 px-1 py-[2px] transition-colors hover:bg-fin-surface-alt"
+            >
+              <Checkbox
+                size="xs"
+                checked={allActive()}
+                onChange={toggleAll}
+                onClick={(event) => event.stopPropagation()}
+              />
+              <Text size="xs">All timeframes</Text>
+            </Box>
+          ) : null}
           <For each={source()}>
             {(tf) => {
               const checked = () => selected().includes(tf.id);

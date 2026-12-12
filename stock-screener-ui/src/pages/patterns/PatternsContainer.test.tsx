@@ -274,6 +274,23 @@ describe("PatternsContainer", () => {
     expect(screen.getByTestId("tab-probe")).toHaveTextContent("watch");
   });
 
+  test("tf=all hydrates the matrix all-timeframes flag and writes it back to the URL", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer("/patterns?tf=all");
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    await waitFor(() => expect(pagePropsCapture.current?.matrixAllTimeframes).toBe(true));
+    // The concrete store selection is untouched by the matrix-only sentinel.
+    expect(mockSelectTimeframes).not.toHaveBeenCalledWith(["all"]);
+    // A later store change serializes the hydrated flag back onto the URL.
+    mockGetState.mockReturnValue(
+      makeState({ filters: { ...state.filters, symbols: ["IRCON"] } }),
+    );
+    harness.listeners.forEach((cb) => cb());
+    await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all"));
+  });
+
   test("writes the selection keys and repeated filter arrays", async () => {
     const state = makeState();
     mockGetState.mockReturnValue(state);
@@ -439,6 +456,7 @@ describe("PatternsContainer", () => {
       "timeframes", "universes", "patterns",
       "timeframe", "setTimeframe",
       "selectedTimeframes", "setSelectedTimeframes",
+      "matrixAllTimeframes", "setMatrixAllTimeframes",
       "lookbackBars", "setLookbackBars",
       "universe", "setUniverse",
       "filters", "setFilter", "resetFilters", "applyFilters",

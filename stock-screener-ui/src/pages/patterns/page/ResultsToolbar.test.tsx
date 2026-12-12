@@ -1,19 +1,30 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { PatternFilters } from "@/types/chartPatterns";
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
-  return mockSolidUi();
+  const { typeStyle } = await import("@/ui/typography");
+  return { ...mockSolidUi(), typeStyle };
 });
 
 vi.mock("@/components/patterns/SymbolFilter", () => ({
   SymbolFilter: () => <div data-testid="symbol-filter" />,
 }));
 vi.mock("@/components/patterns/TimeframeSelect", () => ({
-  TimeframeSelect: () => <div data-testid="timeframe-select" />,
+  TimeframeSelect: (props: any) => (
+    <button
+      type="button"
+      data-testid="timeframe-select"
+      data-allow-all={String(!!props.allowAll)}
+      data-value={((props.value ?? []) as string[]).join(",")}
+      onClick={() =>
+        props.onChange?.(((props.value ?? []) as string[]).includes("all") ? ["5m"] : ["all"])
+      }
+    />
+  ),
 }));
 vi.mock("@/components/patterns/LookbackSelect", () => ({
   LookbackSelect: () => <div data-testid="lookback-select" />,
@@ -36,6 +47,8 @@ function props(): ResultsToolbarProps {
     timeframes: () => [],
     timeframe: () => "1D",
     tfSelection: () => ["1D"],
+    matrixAllTimeframes: () => false,
+    setMatrixAllTimeframes: noop,
     setTimeframe: noop,
     lookbackBars: () => null,
     setLookbackBars: noop,
@@ -161,5 +174,63 @@ describe("ResultsToolbar narrow layout", () => {
     const trigger = screen.getByTestId("patterns-overflow");
     expect(trigger.tagName).toBe("BUTTON");
     expect(trigger.className).toContain("w-[30px]");
+  });
+});
+
+describe("ResultsToolbar matrix All timeframes scoping", () => {
+  afterEach(() => cleanup());
+
+  test("in matrix view the selector offers All and selecting it sets only the matrix flag", () => {
+    const setMatrixAllTimeframes = vi.fn();
+    const setSelected = vi.fn();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "matrix"}
+        matrixAllTimeframes={() => false}
+        setMatrixAllTimeframes={setMatrixAllTimeframes}
+        setSelectedTimeframes={setSelected}
+      />
+    ));
+    const select = screen.getByTestId("timeframe-select");
+    expect(select).toHaveAttribute("data-allow-all", "true");
+    expect(select).toHaveAttribute("data-value", "1D");
+    fireEvent.click(select);
+    expect(setMatrixAllTimeframes).toHaveBeenCalledWith(true);
+    expect(setSelected).not.toHaveBeenCalled();
+  });
+
+  test("outside matrix view All is not offered and the concrete selection is passed through", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "list"}
+        matrixAllTimeframes={() => true}
+        setMatrixAllTimeframes={vi.fn()}
+      />
+    ));
+    const select = screen.getByTestId("timeframe-select");
+    expect(select).toHaveAttribute("data-allow-all", "false");
+    // List/Grid keep the single primary selection even while matrix remembers All.
+    expect(select).toHaveAttribute("data-value", "1D");
+  });
+
+  test("leaving All in matrix view clears the flag and applies the concrete selection", () => {
+    const setMatrixAllTimeframes = vi.fn();
+    const setSelected = vi.fn();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "matrix"}
+        matrixAllTimeframes={() => true}
+        setMatrixAllTimeframes={setMatrixAllTimeframes}
+        setSelectedTimeframes={setSelected}
+      />
+    ));
+    const select = screen.getByTestId("timeframe-select");
+    expect(select).toHaveAttribute("data-value", "all");
+    fireEvent.click(select);
+    expect(setMatrixAllTimeframes).toHaveBeenCalledWith(false);
+    expect(setSelected).toHaveBeenCalledWith(["5m"]);
   });
 });
