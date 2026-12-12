@@ -256,9 +256,10 @@ function SectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> }) {
       data-testid="sector-tailwind-panel"
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
     >
+      {/* No CompactPanel title: the window chrome renders the spec title
+          once, so this header carries only the description + counter. */}
       <CompactPanel
         testId="sector-tailwind-compact"
-        title="Sector tailwind"
         description={`${descriptor().benchmarkLabel} · ${descriptor().label}`}
         scrollable
         flush
