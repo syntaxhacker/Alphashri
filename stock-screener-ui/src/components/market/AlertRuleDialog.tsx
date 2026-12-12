@@ -8,6 +8,7 @@ import {
 } from "solid-js";
 import {
   Button,
+  Checkbox,
   Group,
   Modal,
   NumberInput,
@@ -40,7 +41,7 @@ export type AlertRuleOperator = "crosses_above" | "crosses_below";
 export interface AlertRuleDraft {
   id?: string;
   kind: AlertRuleKind;
-  enabled: true;
+  enabled: boolean;
   /** Price (market currency) for `price_*` kinds, percent for `pct_move_*` kinds. */
   threshold?: number;
   /** Only for `sma20_daily_cross`. */
@@ -131,6 +132,7 @@ function isTelegramSeverity(severity: AlertRuleSeverity): boolean {
 
 interface DialogSeed {
   kind: AlertRuleKind;
+  enabled: boolean;
   threshold: number | string;
   operator: AlertRuleOperator;
   cooldownSec: number;
@@ -142,6 +144,7 @@ function seedFromRule(rule: AlertRuleDraft | null | undefined): DialogSeed {
   if (!rule) {
     return {
       kind: "price_above",
+      enabled: true,
       threshold: "",
       operator: "crosses_above",
       cooldownSec: DEFAULT_COOLDOWN_SEC,
@@ -154,6 +157,7 @@ function seedFromRule(rule: AlertRuleDraft | null | undefined): DialogSeed {
     : DEFAULT_SEVERITY;
   return {
     kind: (KIND_VALUES as readonly string[]).includes(rule.kind) ? rule.kind : "price_above",
+    enabled: rule.enabled !== false,
     threshold: rule.threshold ?? "",
     operator: rule.operator === "crosses_below" ? "crosses_below" : "crosses_above",
     cooldownSec:
@@ -172,6 +176,7 @@ function seedFromRule(rule: AlertRuleDraft | null | undefined): DialogSeed {
 export function AlertRuleDialog(props: AlertRuleDialogProps) {
   const seed = seedFromRule(props.initialRule);
   const [kind, setKind] = createSignal<AlertRuleKind>(seed.kind);
+  const [enabled, setEnabled] = createSignal(seed.enabled);
   const [threshold, setThreshold] = createSignal<number | string>(seed.threshold);
   const [operator, setOperator] = createSignal<AlertRuleOperator>(seed.operator);
   const [cooldownSec, setCooldownSec] = createSignal(seed.cooldownSec);
@@ -197,6 +202,7 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
 
   const applySeed = (next: DialogSeed, ruleId: string | null) => {
     setKind(next.kind);
+    setEnabled(next.enabled);
     setThreshold(next.threshold);
     setOperator(next.operator);
     setCooldownSec(next.cooldownSec);
@@ -325,7 +331,7 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
   const buildDraft = (): AlertRuleDraft => {
     const draft: AlertRuleDraft = {
       kind: kind(),
-      enabled: true,
+      enabled: enabled(),
       cooldown_sec: cooldownSec(),
       severity: severity(),
       telegram: telegramAllowed() ? telegram() : false,
@@ -636,6 +642,17 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
             data-testid="alert-rule-severity"
           />
         </Group>
+
+        <Checkbox
+          label="Enabled"
+          size="sm"
+          checked={enabled()}
+          onChange={(value) => {
+            clearSaveError();
+            setEnabled(value);
+          }}
+          data-testid="alert-rule-enabled"
+        />
 
         <Switch
           label="Telegram"
