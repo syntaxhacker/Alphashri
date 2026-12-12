@@ -389,6 +389,33 @@ describe("MarketScreenerPage", () => {
     expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
   });
 
+  // The shell always passes `initialSector` (live router value, `undefined`
+  // once `?sector=` is cleared). That explicit `undefined` must win over the
+  // raw-URL fallback: falling back would resurrect the just-cleared sector
+  // from the pre-navigation URL during the clear flush, so the panel never
+  // sees `undefined` and a same-sector re-drill stays dead.
+  test("explicitly passed initialSector=undefined wins over the ?sector= URL fallback", async () => {
+    mockSectorFilteringSnapshot();
+    window.history.replaceState({}, "", "/screener/market?sector=Energy");
+    r(() => <MarketScreenerPage initialSector={undefined} />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+  });
+
+  test("absent initialSector falls back to the ?sector= URL", async () => {
+    mockSectorFilteringSnapshot();
+    window.history.replaceState({}, "", "/screener/market?sector=Energy");
+    r(() => <MarketScreenerPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
   test("loading state shows the skeleton and no rows", () => {
     mockUseMarketSnapshot.mockReturnValue(
       hookResult({ isLoading: () => true, rows: () => [], total: () => 0, snapshot: () => null }),

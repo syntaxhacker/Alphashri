@@ -5076,6 +5076,66 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     expect(latestSnapshotFilterParams()).toEqual({});
   });
 
+  // Chip-remove must drop `?sector=` (replace, other params kept): leaving
+  // it means a same-sector re-drill navigates to the identical URL, the prop
+  // never changes, and the seed latch blocks the re-apply.
+  test("removing the drilled sector chip clears ?sector= (preserving other params) and a same-sector re-drill reapplies", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    window.history.replaceState({}, "", "/screener/market?sector=Energy&view=vis&vis=sector&tf=1D");
+    const [sector, setSector] = createSignal<string | undefined>("Energy");
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-sector:Energy"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+    expect(routerMocks.navigate).toHaveBeenCalledWith(
+      "/screener/market?view=vis&vis=sector&tf=1D",
+      { replace: true },
+    );
+
+    // The mocked navigate cannot change the prop, so simulate the router
+    // echo (`?sector=` gone) before the same-sector re-drill.
+    setSector(undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+
+    setSector("Energy");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
+  test("Reset clears ?sector= too (replace, preserving other params)", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    window.history.replaceState({}, "", "/screener/market?sector=Energy&view=vis&vis=sector");
+
+    r(() => <MarketScreenerPanel initialSector="Energy" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/screener/market?view=vis&vis=sector", {
+      replace: true,
+    });
+  });
+
   // G05e: a `?sector=` change that lands before the pending spotlight take
   // (config still hydrating) must keep the ruling — the pending patch is
   // consumed/cleared, then the URL seed REPLACEs its sectors.
