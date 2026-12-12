@@ -187,6 +187,18 @@ export const PRESETS: HomePreset[] = [
       { panel: "screener.setupboard", column: 1, row: 1 },
     ],
   },
+  {
+    id: "intraday",
+    label: "Intraday",
+    markets: ["india"],
+    columns: [{ width: 0.5, rows: [0.6, 0.4] }, { width: 0.5, rows: [0.6, 0.4] }],
+    cells: [
+      { panel: "screener.intradayboard", column: 0, row: 0 },
+      { panel: "sector.intradaytailwind", column: 0, row: 1 },
+      { panel: "patterns.intraday", column: 1, row: 0 },
+      { panel: "alerts.intraday", column: 1, row: 1 },
+    ],
+  },
 ];
 
 /**
