@@ -78,8 +78,8 @@ const MARKET_SNAPSHOT = {
       ],
     },
     sector_flow: [
-      { sector: "Energy", members: 1, turnover: 0, signed_turnover: 0, median_change: 1.2, change: 1.2, advances: 1, declines: 0, missing_turnover: 1 },
-      { sector: "IT", members: 2, turnover: 0, signed_turnover: 0, median_change: 0.85, change: 0.85, advances: 1, declines: 1, missing_turnover: 2 },
+      { sector: "Energy", members: 1, turnover: 0, signed_turnover: 0, positive_turnover: 0, negative_turnover: 0, median_change: 1.2, change: 1.2, advances: 1, declines: 0, missing_turnover: 1 },
+      { sector: "IT", members: 2, turnover: 0, signed_turnover: 0, positive_turnover: 0, negative_turnover: 0, median_change: 0.85, change: 0.85, advances: 1, declines: 1, missing_turnover: 2 },
     ],
     sector_52w: [],
     breadth: {
