@@ -588,8 +588,14 @@ describe("sector.intradaytailwind — ready state", () => {
     renderPanel();
     await screen.findByTestId("intraday-sector-tailwind-row-energy");
 
+    const refreshBtn = screen.getByTestId("intraday-sector-tailwind-refresh");
+    expect(refreshBtn.querySelector("svg")).not.toBeNull();
+    expect(refreshBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refreshBtn).not.toHaveTextContent("⟳");
+    expect(refreshBtn.textContent?.trim()).toBe("");
+
     const before = fetchPatternMatrix.mock.calls.length;
-    fireEvent.click(screen.getByTestId("intraday-sector-tailwind-refresh"));
+    fireEvent.click(refreshBtn);
     await waitFor(() => {
       expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(before);
     });

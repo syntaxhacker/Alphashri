@@ -10,6 +10,7 @@ import {
   type Accessor,
 } from "solid-js";
 import { ActionIcon, Box, Button, Loader, Text, ToolbarRow } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { TZ_IST } from "@/config/constants";
 import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import {
@@ -457,7 +458,7 @@ export function IntradayAlertsView(props: {
               data-testid="intraday-alerts-refresh"
               onClick={() => props.onRefresh()}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} aria-hidden="true" />
             </ActionIcon>
           </Box>
         </ToolbarRow>
