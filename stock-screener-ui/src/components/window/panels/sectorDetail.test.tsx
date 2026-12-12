@@ -198,7 +198,36 @@ describe("sector.detail — HOME desk drilldown", () => {
     expect(ctl.dockOpen).toHaveBeenCalledWith("RELIANCE");
   });
 
-  it("(f) three sector panels open still produce exactly one /api/sector request", async () => {
+  it("(g) the header carries the active sector's 14px icon", async () => {
+    renderPanels(["sector.detail"]);
+
+    await waitFor(() => expect(screen.getByTestId("sector-detail-row-RELIANCE")).toBeInTheDocument());
+    const wrapper = screen.getByTestId("sector-detail-icon");
+    expect(wrapper).toHaveAttribute("data-sector", "Energy");
+    expect(wrapper).toHaveClass("shrink-0");
+    expect(wrapper).toHaveAttribute("aria-hidden", "true");
+    const icon = screen.getByTestId("sector-icon");
+    expect(icon).toHaveAttribute("data-icon-key", "fuel");
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("height", "14");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("shrink-0");
+  });
+
+  it("(h) an unknown sector renders the fallback icon", async () => {
+    renderPanels(["sector.detail"]);
+
+    await waitFor(() => expect(screen.getByTestId("sector-detail-row-RELIANCE")).toBeInTheDocument());
+    const select = within(screen.getByTestId("sector-detail-select")).getByRole("combobox");
+    fireEvent.input(select, { target: { value: "NoData" } });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("sector-detail-icon")).toHaveAttribute("data-sector", "NoData"),
+    );
+    expect(screen.getByTestId("sector-icon")).toHaveAttribute("data-icon-key", "fallback");
+  });
+
+  it("(i) three sector panels open still produce exactly one /api/sector request", async () => {
     renderPanels(["sector.detail", "sector.table", "sector.movers"]);
 
     await waitFor(() => expect(screen.getByTestId("sector-detail-row-RELIANCE")).toBeInTheDocument());

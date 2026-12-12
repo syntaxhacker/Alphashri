@@ -6,6 +6,7 @@ import type { SectorItem } from "../../types/sector";
 import { TanStackTable } from "../common/TanStackTable";
 import { SymbolLink } from "../common/SymbolLink";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
+import { SectorIcon } from "@/components/search/SectorIcon";
 import { symbolLogoUrl } from "@/config/logos";
 import { useSymbolDock } from "../common/symbolDockContext";
 import { getPnLTextColor } from "../../utils/ui-helpers";
@@ -131,7 +132,12 @@ export function SectorTable(props: SectorTableProps) {
       accessorKey: "sector",
       meta: { align: "left" },
       size: 180,
-      cell: ({ row }) => <Box className="flex items-center justify-start whitespace-nowrap text-ui-micro font-semibold">{row.original.sector}</Box>,
+      cell: ({ row }) => (
+        <Box className="flex min-w-0 items-center justify-start gap-1.5 whitespace-nowrap text-ui-micro font-semibold">
+          <SectorIcon sector={row.original.sector} size={14} class="shrink-0" />
+          <span class="min-w-0 truncate">{row.original.sector}</span>
+        </Box>
+      ),
     },
     {
       id: "avg_change",
