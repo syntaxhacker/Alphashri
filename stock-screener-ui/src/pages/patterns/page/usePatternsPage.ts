@@ -2,8 +2,8 @@ import { batch, createEffect, createMemo, createSignal, mergeProps, onCleanup } 
 import { useMediaQuery } from "@/ui";
 import { fetchPatternImages } from "@/api/patternImages";
 import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
-import { formatTfLabel, lastNHitsPerTimeframe, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
-import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES } from "@/config/patterns";
+import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
+import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
@@ -255,11 +255,21 @@ export function usePatternsPage(props: PatternsPageProps) {
     summarizeDisplay(summary(), filteredLatest(), resultCount(), total()),
   );
   const matrixTimeframes = createMemo(() => usedMatrixTimeframes(matrixData()));
-  const matrixVisibleTimeframes = createMemo(() =>
-    matrixAllTimeframes()
-      ? allRegistryTimeframes()
-      : matrixTimeframes().filter((tf) => tfSelection().includes(tf)),
-  );
+  // Merged-mode glyph columns: every selected TF keeps a column even when it
+  // has zero cells in the payload (rendered blank), so a selection is never
+  // silently dropped. "Known" is the server registry ∪ the canonical matrix
+  // ladder (the pre-catalog fallback omits ladder TFs such as 3m/2h); a TF
+  // known to neither keeps a column only when the data carries cells for it.
+  // Unselected data TFs never add a column (stale-data guard, as before).
+  // All mode is untouched.
+  const matrixVisibleTimeframes = createMemo(() => {
+    if (matrixAllTimeframes()) return allRegistryTimeframes();
+    const selected = tfSelection();
+    const known = new Set([...allRegistryTimeframes(), ...TIMEFRAME_ORDER]);
+    const knownSelected = selected.filter((tf) => known.has(tf));
+    const usedSelected = matrixTimeframes().filter((tf) => selected.includes(tf));
+    return matrixTfOrder([...new Set([...knownSelected, ...usedSelected])]);
+  });
   const hasRows = createMemo(() => view() === "matrix" ? filteredMatrixRows().length > 0 : filteredLatest().length > 0);
   const emptyCustom = createMemo(() => universe() === customUniverse() && customSymbolCount() === 0);
   const [internalTab, setInternalTab] = createSignal<"scan" | "watch">("scan");

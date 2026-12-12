@@ -107,7 +107,9 @@ import {
   formatBreadthStatus,
   isBreadthFilterDisabled,
   nextBreadthDayBounds,
+  type BreadthDayBoundKind,
   type BreadthFilterKind,
+  type BreadthTouchKind,
 } from "./MarketBreadthStrip";
 import { computeMarketBreadth } from "./marketBreadth";
 import { useSymbolDock } from "../common/symbolDockContext";
@@ -163,9 +165,7 @@ type ScreenerTab = MarketViewMode | "sections";
  * this bound drops.
  */
 
-/** Session-local breadth kinds (client-side predicates, never persisted). */
-type BreadthTouchKind = "newHighs" | "newLows" | "upVolume" | "downVolume";
-
+/** Session-local breadth kinds (client-side predicates, never persisted) live in `MarketBreadthStrip` as `BreadthTouchKind`. */
 const BREADTH_TOUCH_LABELS: Record<BreadthTouchKind, string> = {
   newHighs: "At 52W high",
   newLows: "At 52W low",
@@ -623,6 +623,7 @@ export function MarketGrid(props: {
         dataTestId="market-grid"
         ariaLabel="Market screener results"
         rowWindowSize={80}
+        virtualize
         fillContainer
         dense
         minTableWidth={props.narrow ? MARKET_NARROW_PRIMARY_WIDTH : 1000}
@@ -1531,13 +1532,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const activeCount = createMemo(
     () => countActiveMarketFilters({ ...filters(), search: searchForChips() }, universe()),
   );
-  // Single active breadth kind for the strip/cluster `aria-pressed` states,
-  // derived from the persisted day bounds first, then the session-local
-  // touch signal, then the sort (medianSort only while day-desc is active).
-  // The prop is single-valued by design, so when several dimensions are
-  // active at once the first in this order wins the pressed styling; the
-  // session touch still surfaces as its own removable chip below.
-  const activeBreadthFilter = createMemo<BreadthFilterKind | null>(() => {
+  // Per-dimension active kinds for the strip/cluster `aria-pressed` states:
+  // the persisted day bounds, the session-local touch signal (`breadthTouch`,
+  // passed directly below) and the sort (medianSort only while day-desc is
+  // active) are independent filters that combine, so each reports its own
+  // pressed state — Adv + NewH must read pressed on both buttons.
+  const activeDayKind = createMemo<BreadthDayBoundKind | null>(() => {
     const f = filters();
     if (f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null) {
       return "advancers";
@@ -1546,11 +1546,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       return "decliners";
     }
     if (f.dayChangeMin === 0 && f.dayChangeMax === 0) return "unchanged";
-    const touch = breadthTouch();
-    if (touch) return touch;
-    if (f.sort === "day_desc") return "medianSort";
     return null;
   });
+  const activeMedianSort = createMemo(() => filters().sort === "day_desc");
   // Facets describe the universe before filtering, so sector options and
   // cap-tier counts stay complete under an active filter. The api mapper
   // yields `[]`/`{}` when a facet is absent (old cache), which is exactly
@@ -2389,7 +2387,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
             strip band below renders only in the <1024px stacked layout. */}
         <Show when={!isNarrow() && showMarketChrome()}>
-          {/* Fixed-width slot: the cluster keeps its full text at 1600px
+          {/* Fixed-width slot: the cluster keeps its full text at ≥1700px
               while the tab strip (now a cued scrollport) and search shrink. */}
           <Box data-testid="market-breadth-cluster-slot" className="flex-shrink-0">
           <Show
@@ -2421,7 +2419,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               isLoading={isLoading() || waitingForConfig()}
               filtered={hasActiveFilters()}
               onBreadthFilter={handleBreadthFilter}
-              activeBreadthFilter={activeBreadthFilter()}
+              activeDayKind={activeDayKind()}
+              activeTouchKind={breadthTouch()}
+              activeMedianSort={activeMedianSort()}
             />
           </Show>
           </Box>
@@ -2672,7 +2672,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             isLoading={isLoading() || waitingForConfig()}
             filtered={hasActiveFilters()}
             onBreadthFilter={handleBreadthFilter}
-            activeBreadthFilter={activeBreadthFilter()}
+            activeDayKind={activeDayKind()}
+            activeTouchKind={breadthTouch()}
+            activeMedianSort={activeMedianSort()}
           />
         </Paper>
       </Show>
@@ -3026,6 +3028,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         aggregates={
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
                         }
+                        asOf={asOf()}
                       />
                     </Box>
                   </Show>

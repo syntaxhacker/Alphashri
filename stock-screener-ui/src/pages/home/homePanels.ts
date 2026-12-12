@@ -2,9 +2,10 @@ import type { DockPage, DockPanelContext, DockPanelSpec } from "../../components
 import {
   CASCADE_STEP,
   FIT_PADDING,
-  cascadeRect,
   clampToCanvas,
+  geometryOf,
   parseLayout,
+  placementForNewWindow,
   serializeLayout,
   type CanvasSize,
   type Rect,
@@ -328,12 +329,19 @@ export function sanitizeSettingsBag(raw: unknown): Record<string, unknown> | und
 const slug = (name: string): string =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-/** Picker ids are deterministic so a layout can be reasoned about in tests. */
+/**
+ * Picker ids are deterministic so a layout can be reasoned about in tests.
+ * Placement searches past the windows already on the desk (see
+ * `placementForNewWindow`): a reopened panel must not cascade over a
+ * neighbour and cover its header. Callers that know the desk pass `existing`;
+ * without it the historic cascade slot is used unchanged.
+ */
 export function createWindowFor(
   type: string,
   ordinal: number,
   canvas: CanvasSize = DEFAULT_CANVAS,
   maxZ = 0,
+  existing: readonly WindowState[] = [],
 ): WindowState | null {
   const spec = HOME_PANELS.find((candidate) => candidate.id === type);
   if (!spec) return null;
@@ -341,7 +349,7 @@ export function createWindowFor(
     id: `${type}-${ordinal}`,
     type,
     title: spec.title,
-    ...cascadeRect(ordinal - 1, canvas),
+    ...placementForNewWindow(existing.map((w) => geometryOf(w, canvas)), canvas, ordinal - 1),
     z: maxZ + 1,
   };
 }
@@ -474,13 +482,23 @@ function splitSpan(total: number, weights: readonly number[], gutter: number): n
   return sizes;
 }
 
-function presetTabName(label: string, layouts: WindowLayout[]): string {
-  const taken = new Set(layouts.map((layout) => slug(layout.name ?? "")));
+/**
+ * The whole `base` / `base N` family counts as taken, not just `base` itself:
+ * with Swing 2..7 still around (the plain Swing tab deleted), reusing "Swing"
+ * reads as a duplicate of the numbering the user already sees. The next name
+ * is therefore always past the highest family member, base counting as N=1.
+ */
+export function presetTabName(label: string, layouts: WindowLayout[]): string {
   const base = slug(label) ? label : "Preset";
-  if (!taken.has(slug(base))) return base;
-  let ordinal = 2;
-  while (taken.has(slug(`${base} ${ordinal}`))) ordinal += 1;
-  return `${base} ${ordinal}`;
+  const baseSlug = slug(base);
+  const family = new RegExp(`^${baseSlug}(?:-(\\d+))?$`);
+  let maxN = 0;
+  for (const layout of layouts) {
+    const match = family.exec(slug(layout.name ?? ""));
+    if (!match) continue;
+    maxN = Math.max(maxN, match[1] === undefined ? 1 : Number.parseInt(match[1], 10));
+  }
+  return maxN === 0 ? base : `${base} ${maxN + 1}`;
 }
 
 /**

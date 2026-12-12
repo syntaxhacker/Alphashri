@@ -13,7 +13,7 @@ import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
-import { formatCurrencyCompact } from "@/utils/ui-helpers";
+import { formatCurrencyCompact, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
@@ -524,7 +524,13 @@ export function BarRaceView(props: BarRaceViewProps) {
 
   const [applied, setApplied] = createSignal<RaceFrame | null>(null);
   const [pending, setPending] = createSignal<RaceFrame | null>(null);
-  const [appliedAt, setAppliedAt] = createSignal<string | null>(null);
+  // Snapshot stamp of the APPLIED frame (its `as_of`), captured at apply
+  // time so a held frame keeps its own data time. The footer never shows the
+  // browser-local clock: on a UTC headless box that read 08:41 next to the
+  // status bar's IST as-of for the very same snapshot.
+  const [appliedAsOf, setAppliedAsOf] = createSignal<string | null>(null);
+  const appliedDataTime = () =>
+    appliedAsOf() ? formatTimeOnlyIst(appliedAsOf()!) : null;
   const [animateNext, setAnimateNext] = createSignal(false);
   const [narrow, setNarrow] = createSignal(false);
 
@@ -545,7 +551,7 @@ export function BarRaceView(props: BarRaceViewProps) {
     appliedSignature = signature;
     setPending(null);
     if (!sameFrame) setApplied(frame);
-    setAppliedAt(new Date().toLocaleTimeString("en-IN", { hour12: false }));
+    setAppliedAsOf(props.asOf ?? null);
   };
 
   // New poll (or metric/top-N change): compute the next frame from the last
@@ -667,7 +673,7 @@ export function BarRaceView(props: BarRaceViewProps) {
           <Box className="flex-1 min-w-0" />
           <Show when={paused()}>
             <Text size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="race-held">
-              Held{appliedAt() ? ` · as of ${appliedAt()}` : ""}
+              Held{appliedDataTime() ? ` · as of ${appliedDataTime()}` : ""}
             </Text>
           </Show>
           <Text size="xs" c={VIZ_MUTED} className="whitespace-nowrap font-mono tabular-nums max-sm:hidden" data-testid="race-count">
@@ -711,7 +717,7 @@ export function BarRaceView(props: BarRaceViewProps) {
             {legendText()}
           </Text>
           <Text size="xs" c={VIZ_MUTED} className="ml-auto whitespace-nowrap" data-testid="race-asof">
-            {appliedAt() ? `as of ${appliedAt()}` : ""}
+            {appliedDataTime() ? `as of ${appliedDataTime()}` : ""}
           </Text>
         </Box>
       </Box>
