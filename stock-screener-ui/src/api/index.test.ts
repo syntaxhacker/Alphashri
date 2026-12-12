@@ -129,6 +129,21 @@ describe("fetchData", () => {
     expect(state.setIsLoading).toHaveBeenLastCalledWith(false);
   });
 
+  it("times out a hanging fetch into error + loading false instead of spinning forever", async () => {
+    vi.useFakeTimers();
+    try {
+      mockedIsAbortError.mockReturnValue(false);
+      mockedFetch.mockReturnValue(new Promise(() => {}));
+      const promise = fetchData();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await promise;
+      expect(state.setError).toHaveBeenCalledWith(expect.stringMatching(/timed out/i));
+      expect(state.setIsLoading).toHaveBeenLastCalledWith(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("clears error before fetching", async () => {
     mockedFetch.mockResolvedValue({
       ok: true,

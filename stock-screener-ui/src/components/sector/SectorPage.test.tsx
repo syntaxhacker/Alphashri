@@ -268,6 +268,37 @@ describe("SectorPage", () => {
     }
   });
 
+  it("enables Refresh after a failed fetch even when the market is closed", async () => {
+    vi.useFakeTimers();
+    // Saturday 09:30 IST: the real session gate reports closed.
+    vi.setSystemTime(new Date("2026-12-12T04:00:00Z"));
+    try {
+      mockFetchSectorPerformance.mockRejectedValue(new Error("evidence fixture: upstream 500"));
+      render(() => <SectorPage />);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(screen.getByTestId("sector-overview-error")).toBeInTheDocument();
+      const refresh = screen.getByTestId("sector-refresh-btn") as HTMLButtonElement;
+      expect(refresh.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("enables Refresh after a successful fetch even when the market is closed", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-12T04:00:00Z"));
+    try {
+      mockFetchSectorPerformance.mockResolvedValue(mockResponse);
+      render(() => <SectorPage />);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(screen.getByTestId("sector-heatmap-view")).toBeInTheDocument();
+      const refresh = screen.getByTestId("sector-refresh-btn") as HTMLButtonElement;
+      expect(refresh.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Retry after a failed fetch loads again instead of staying on the error", async () => {
     mockFetchSectorPerformance
       .mockRejectedValueOnce(new Error("evidence fixture: upstream 500"))

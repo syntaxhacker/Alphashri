@@ -43,6 +43,8 @@ const MIN_OPTIONS = [1, 3, 5, 10].map((value) => ({
 
 const MIN_MEMBERS = [1, 3, 5, 10] as const;
 
+const ROTATION_FETCH_TIMEOUT_MS = 15_000;
+
 function readEnum<T extends string>(key: string, allowed: T[], fallback: T): T {
   if (typeof window === "undefined") return fallback;
   const value = new URLSearchParams(window.location.search).get(key);
@@ -114,27 +116,51 @@ function useRotationData(market: () => "india" | "america", kind: () => Rotation
     const k = kind();
     void version();
     const controller = new AbortController();
-    onCleanup(() => controller.abort());
+    let timedOut = false;
+    // A hung upstream must lose the race too: aborting alone never settles
+    // a fetch that ignores the signal, leaving this section loading forever.
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("Rotation fetch timed out"));
+      }, ROTATION_FETCH_TIMEOUT_MS);
+    });
+    onCleanup(() => {
+      controller.abort();
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    });
     setLoading(true);
     setError(null);
-    fetchRotationOverview({
-      market: m,
-      kind: k,
-      minMembers: 1,
-      limit: 48,
-      signal: controller.signal,
-    })
+    Promise.race([
+      fetchRotationOverview({
+        market: m,
+        kind: k,
+        minMembers: 1,
+        limit: 48,
+        signal: controller.signal,
+      }),
+      timeout,
+    ])
       .then((response) => {
-        if (controller.signal.aborted) return;
+        if (!timedOut && controller.signal.aborted) return;
         setData(response);
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : "Failed to load rotation data");
+        if (!timedOut && controller.signal.aborted) return;
+        setError(
+          timedOut
+            ? "Rotation fetch timed out"
+            : err instanceof Error
+              ? err.message
+              : "Failed to load rotation data",
+        );
         setData(null);
       })
       .finally(() => {
-        if (controller.signal.aborted) return;
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        if (!timedOut && controller.signal.aborted) return;
         setLoading(false);
       });
   });
