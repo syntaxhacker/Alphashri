@@ -95,7 +95,7 @@ Everything below in this file describes the work; it does not grant the main age
 4. Create the GitHub Release: `gh release create vX.Y.Z --title "Alphashri vX.Y.Z" --generate-notes` (target `main`; no binaries unless asked).
 5. Sync `main` back into `develop` through a `main` → `develop` PR; never commit or push directly to `develop`. Merge it after CI so develop contains the release merge/tag commit.
 6. Verify: `gh release list`, `git log --decorate -1 vX.Y.Z`, and both branches contain the release commit.
-7. Versioning is semver: features → minor, fixes → patch. Latest release: `v0.2.0` (2026-11-11).
+7. Versioning is semver: features → minor, fixes → patch. Latest release: `v0.6.0` (2026-12-10).
 
 **Subagents may not touch branch state or GitHub:** no `git branch`, `switch`, `checkout`, `add`, `commit`, `push`, and no `gh pr create/merge`. A subagent that needs a branch stops and reports; the main agent is the only PR actor. A branch pushed by a subagent is a contract violation — surface it.
 
