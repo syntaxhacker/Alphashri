@@ -73,6 +73,7 @@ function buildParamsObject(
     universe: string;
     timeframe: string;
     selectedTimeframes?: string[];
+    matrixAllTimeframes?: boolean;
     lookbackBars: number | null;
     tab?: "scan" | "watch";
     view?: "matrix" | "list" | "grid";
@@ -88,7 +89,9 @@ function buildParamsObject(
   next.igroup = state.indexGroup && state.indexGroup !== "all" ? state.indexGroup : null;
   next.members = state.members ?? null;
   const selected = state.selectedTimeframes ?? [state.timeframe];
-  if (selected.length > 1) {
+  if (state.matrixAllTimeframes) {
+    next.tf = "all";
+  } else if (selected.length > 1) {
     next.tf = selected.join(",");
   } else if (state.timeframe && state.timeframe !== DEFAULT_TIMEFRAME) {
     next.tf = state.timeframe;
@@ -204,6 +207,9 @@ export function PatternsContainer() {
   const [view, setView] = createSignal<"matrix" | "list" | "grid">("matrix");
   const [indexGroup, setIndexGroup] = createSignal<IndexGroup>("all");
   const [members, setMembers] = createSignal<string | null>(null);
+  // Matrix-only "All timeframes" (like view/tab, kept out of the chart-pattern
+  // store so List/Grid keep their concrete primary timeframe untouched).
+  const [matrixAllTimeframes, setMatrixAllTimeframes] = createSignal(false);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -216,6 +222,7 @@ export function PatternsContainer() {
     universe: universe(),
     timeframe: timeframe(),
     selectedTimeframes: selectedTimeframes(),
+    matrixAllTimeframes: matrixAllTimeframes(),
     lookbackBars: lookbackBars(),
     tab: tab(),
     view: view(),
@@ -239,6 +246,9 @@ export function PatternsContainer() {
     if (p.view != null && p.view !== view()) setView(p.view);
     if (p.indexGroup != null && p.indexGroup !== indexGroup()) setIndexGroup(p.indexGroup);
     if (p.members !== (members() ?? null)) setMembers(p.members);
+    if ((p.matrixAllTimeframes ?? false) !== matrixAllTimeframes()) {
+      setMatrixAllTimeframes(p.matrixAllTimeframes ?? false);
+    }
     const entries = Object.entries(p.filters);
     if (entries.length > 0) {
       const differs = entries.some(([key, value]) => {
@@ -256,6 +266,7 @@ export function PatternsContainer() {
     const p = parsePatternParams(raw);
     const hasParams =
       p.universe != null ||
+      p.matrixAllTimeframes != null ||
       p.timeframe != null ||
       p.lookback != null ||
       p.tab != null ||
@@ -290,6 +301,8 @@ export function PatternsContainer() {
       const indexGroupOk =
         p.indexGroup == null || (state.indexGroup ?? "all") === p.indexGroup;
       const membersOk = p.members == null || (state.members ?? null) === p.members;
+      const matrixAllOk =
+        p.matrixAllTimeframes == null || (state.matrixAllTimeframes ?? false) === p.matrixAllTimeframes;
       const filtersOk = Object.entries(p.filters).every(([key, value]) => {
         const current = (state.filters as unknown as Record<string, unknown>)[key];
         return filterValuesEqual(current, value);
@@ -297,7 +310,7 @@ export function PatternsContainer() {
       if (
         !(
           universeOk && timeframeOk && timeframesOk && lookbackOk && tabOk &&
-          viewOk && indexGroupOk && membersOk && filtersOk
+          viewOk && indexGroupOk && membersOk && matrixAllOk && filtersOk
         )
       ) {
         return; // wait for the store to adopt the parsed URL
@@ -349,6 +362,8 @@ export function PatternsContainer() {
       setTimeframe={selectTimeframe}
       selectedTimeframes={selectedTimeframes()}
       setSelectedTimeframes={selectTimeframes}
+      matrixAllTimeframes={matrixAllTimeframes()}
+      setMatrixAllTimeframes={setMatrixAllTimeframes}
       lookbackBars={lookbackBars()}
       setLookbackBars={setLookbackBars}
       universe={universe()}
