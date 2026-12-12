@@ -1,0 +1,27 @@
+{
+  "feature": "home-ticker",
+  "route": "/home",
+  "head": "a04b469a010c1af935d0ab796888e648e84a9f62",
+  "viewports": [1600],
+  "capture": "Real app at :5173 (main tree serving the fixed SessionPulseBar) via capture-home-ticker.mjs: QA login, /home at 1600x1000 night theme, wide no-dock frame, then Meta+k -> RELIANCE -> Enter opens the symbol dock (RELIANCE chart painted), dock frame. Bar measured 1392px wide single-line wide vs 816px wrapped with 0 segment-overlap pairs when dock open.",
+  "sha256": {
+    "home-dock-ticker-wrap-1600.png": "2052427b6a4e2b616ae72424871630cb5b9444668a3ed805df1430b8e12fb2b1",
+    "home-ticker-wide-1600.png": "f734b72e4677ed69cc5312675fa4646ff7eaaf3c8f1c623cbb2d4de886bec5e0"
+  },
+  "states": [
+    {
+      "id": "wide-no-dock",
+      "files": {
+        "1600": "home-ticker-wide-1600.png"
+      },
+      "covers": "Home wide with no dock open: ticker strip is a single line with the wide divider, unchanged."
+    },
+    {
+      "id": "dock-open-wrap",
+      "files": {
+        "1600": "home-dock-ticker-wrap-1600.png"
+      },
+      "covers": "Home with RELIANCE symbol dock open narrowing the column: ticker strip wraps to a second line (MARKET/CATALYSTS/ALERTS/FEED) with no superimposed/overlapping text, dock chart painted at right."
+    }
+  ]
+}
