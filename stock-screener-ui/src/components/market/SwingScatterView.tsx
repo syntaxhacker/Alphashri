@@ -1,4 +1,4 @@
-import { Show, createEffect, createMemo, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   alpha,
@@ -24,8 +24,10 @@ import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
  * against where its 1-month return ranks in the current rows (y, percentile).
  * Right-and-high is strong but extended (chase risk); right-and-low is strong
  * names pulled back toward trend support. Hue is trend alignment: above
- * SMA50 in VIZ_UP, below in VIZ_DOWN, unknown in VIZ_MUTED. Pure builders are
- * exported so the maths is testable without ECharts.
+ * SMA50 in VIZ_UP, below in VIZ_DOWN, unknown in VIZ_MUTED. Circles are sized
+ * by √market cap and company logos ride an overlay series over them, exactly
+ * as in RSI×ADX. Pure builders are exported so the maths is testable without
+ * ECharts.
  */
 
 export const SWING_EXTENSION_LIMIT = 15;
@@ -34,8 +36,30 @@ export const SWING_LABEL_EXT_THRESHOLD = 10;
 export const SWING_LABEL_PCT_HIGH = 90;
 export const SWING_LABEL_PCT_LOW = 10;
 export const SWING_FIXED_SIZE = 9;
-/** Labelled points with a company logo draw it at this size (vs 9px circles). */
-export const SWING_LOGO_SIZE = 18;
+export const SWING_POINT_MIN_SIZE = 7;
+export const SWING_POINT_MAX_SIZE = 26;
+/** Circles sit under the opaque logo overlay; a slight fade keeps both readable. */
+export const SWING_CIRCLE_OPACITY = 0.85;
+/**
+ * Logo overlay rule, mirroring RSI×ADX: a second series draws a company logo
+ * over the circle for every point among the SWING_LOGO_LIMIT largest caps
+ * that has a valid logoid — density managed only by rank-tiered sizes
+ * (1–40: 18px, 41–150: 14px, 151+: 11px; narrower tiers under 480px). Unlike
+ * RSI×ADX the circle set is the full eligible universe (percentiles must span
+ * it), so the cap gates logos only, never plotted points.
+ */
+export const SWING_LOGO_LIMIT = 300;
+export const SWING_LOGO_LARGE_LIMIT = 40;
+export const SWING_LOGO_MID_LIMIT = 150;
+export const SWING_LOGO_SIZE_LARGE = 18;
+export const SWING_LOGO_SIZE_SMALL = 14;
+export const SWING_LOGO_SIZE_MIN = 11;
+export const SWING_LOGO_SIZE_LARGE_NARROW = 14;
+export const SWING_LOGO_SIZE_SMALL_NARROW = 10;
+export const SWING_LOGO_SIZE_MIN_NARROW = 8;
+export const SWING_NARROW_WIDTH = 480;
+/** Back-compat alias for the pre-overlay #686 logo size: the top overlay tier. */
+export const SWING_LOGO_SIZE = SWING_LOGO_SIZE_LARGE;
 /** |x| at/inside this (plot %) counts as the edge band for label placement. */
 export const SWING_LABEL_EDGE_X = 12;
 export const SWING_LABEL_EDGE_Y_HIGH = 95;
@@ -50,6 +74,41 @@ export const SWING_JITTER_X_MAX = 0.8;
 export const SWING_JITTER_Y_MAX = 1;
 /** Vertical px step between spread labels sharing a wall cluster. */
 export const SWING_LABEL_SPREAD_STEP_PX = 20;
+/** Label chip height: micro text plus its vertical padding — the box slots must clear. */
+export const SWING_LABEL_CHIP_HEIGHT_PX = typeSize("micro") + 4;
+/**
+ * Minimum centre-to-centre separation for labels in one pile: chip height + 2px
+ * air (the historical 20px spread step), which also clears the largest logo
+ * tile (20 ≥ chip-half 8 + tile-half 9 + 3px air) so a slotted label never
+ * sits on a neighbouring point's tile centre.
+ */
+export const SWING_LABEL_MIN_GAP_PX = SWING_LABEL_SPREAD_STEP_PX;
+/** Conservative per-character label width (12px font) for edge-clamp estimates. */
+export const SWING_LABEL_CHAR_W_PX = 8;
+/**
+ * Extra grid inset (px) beyond the base left/right margins. ECharts scatter
+ * clips symbols to the grid rect by default, so wall tiles centred on the
+ * ±15 grid edge lose half their artwork; the series below sets clip:false
+ * and this pad gives the overflowing tile/label half room on-canvas.
+ */
+export const SWING_GRID_EDGE_PAD_PX = 14;
+export const SWING_GRID_LEFT_PX = 16 + SWING_GRID_EDGE_PAD_PX;
+export const SWING_GRID_RIGHT_PX = 12 + SWING_GRID_EDGE_PAD_PX;
+
+/** Reference plot geometry the builder converts display percentiles into px slots with. */
+export interface SwingLabelRefGeometry {
+  plotWidthPx: number;
+  plotHeightPx: number;
+}
+export const SWING_LABEL_REF_WIDE: SwingLabelRefGeometry = { plotWidthPx: 1100, plotHeightPx: 520 };
+export const SWING_LABEL_REF_NARROW: SwingLabelRefGeometry = { plotWidthPx: 260, plotHeightPx: 220 };
+export function swingLabelRefGeometry(narrow: boolean): SwingLabelRefGeometry {
+  return narrow ? SWING_LABEL_REF_NARROW : SWING_LABEL_REF_WIDE;
+}
+/** Estimated chip width for a label text: glyphs plus horizontal padding/border. */
+export function swingLabelWidthPx(text: string): number {
+  return text.length * SWING_LABEL_CHAR_W_PX + 10;
+}
 
 /** Guide chips sit over the scatter, so their ink is checked on the chip fill. */
 export const SWING_MARK_LABEL_COLOR =
@@ -79,6 +138,37 @@ export const SWING_QUADRANT_PLACEMENTS = {
   bottomLeft: "absolute left-16 bottom-[25%] translate-y-1/2",
 } as const;
 
+export type SwingQuadrantKey = keyof typeof SWING_QUADRANT_CAPTIONS;
+
+export interface SwingQuadrantCaption {
+  text: string;
+  className: string;
+}
+
+/**
+ * Caption text + chip class per quadrant for the current width signal
+ * (builder-testable). Narrow canvases hide the captions entirely (null
+ * layout): at <480px the corner label piles sit exactly where the chips
+ * landed and covered them. Checked against the option below — the axes
+ * carry tick values and the names "Extension vs SMA20 %" / "1M return
+ * percentile", and the footer legend states the axis mapping, so no data
+ * or axis information is lost; the captions are interpretive gloss only
+ * ("chase risk", "pullback zone"), which is not worth hiding labels for
+ * at small widths. Wide canvases keep the mid-edge placements.
+ */
+export function swingQuadrantCaptionLayout(
+  narrow: boolean,
+): Record<SwingQuadrantKey, SwingQuadrantCaption> | null {
+  if (narrow) return null;
+  const keys = Object.keys(SWING_QUADRANT_CAPTIONS) as SwingQuadrantKey[];
+  return Object.fromEntries(
+    keys.map((key) => [
+      key,
+      { text: SWING_QUADRANT_CAPTIONS[key], className: SWING_QUADRANT_PLACEMENTS[key] },
+    ]),
+  ) as Record<SwingQuadrantKey, SwingQuadrantCaption>;
+}
+
 /**
  * Inward label placement for a point at clamped x / percentile y. Edge points
  * (the clamped ±15% walls and the y≈0/100 rails where extremes pile up) get
@@ -102,6 +192,243 @@ export function swingLabelPlacement(
 }
 
 /**
+ * DOM overlay chip box (micro text + padding/border) and the host-edge margin
+ * the projection clamp keeps. The builder's reference-geometry clamps decide
+ * separation/order; this projection clamp only keeps chips inside the live
+ * host, so the two can double-clamp at the edges on a smaller host without
+ * re-slotting (see projectSwingLabels).
+ */
+export const SWING_LABEL_OVERLAY_CHIP_HEIGHT_PX = 20;
+export const SWING_LABEL_OVERLAY_MARGIN_PX = 2;
+
+/** Minimal labelled-datum shape the DOM projection consumes (builder points satisfy it). */
+export interface SwingLabelProjectInput {
+  sym: string;
+  labelled: boolean;
+  value: [number, number];
+  displayX?: number;
+  displayY?: number;
+  labelDx: number;
+  labelDy: number;
+  labelText?: string | null;
+  labelColor?: string;
+}
+
+export interface SwingLabelChipPosition {
+  symbol: string;
+  text: string;
+  x: number;
+  y: number;
+  colour: string;
+  width: number;
+  height: number;
+}
+
+export type SwingLabelToPixel = (value: [number, number]) => readonly [number, number];
+
+/** Per-side rect expansion used to detect chip-on-chip overlap (px). */
+export const SWING_LABEL_OVERLAP_EXPAND_PX = 2;
+/** Extra centre separation beyond expanded-rect contact, applied per shift (px). */
+export const SWING_LABEL_OVERLAP_GAP_PX = 2;
+
+/** Minimal centre-based chip shape the overlap resolver consumes/produces. */
+export interface SwingLabelOverlapChip {
+  symbol: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Cross-lane chip de-overlap (round-5). Builder slots separate chips within
+ * a lane in reference geometry, but live-host clamping/scaling can land
+ * chips from different lanes on top of each other. One deterministic
+ * priority pass: chips are placed in input order (earlier chips anchor —
+ * in the live projection that is the datum order `projectSwingLabels`
+ * emits), each first clamped inside the host with the 2px overlay margin.
+ * Then, while the chip's rect expanded by SWING_LABEL_OVERLAP_EXPAND_PX on
+ * every side overlaps an already-placed chip, it shifts vertically away
+ * from that chip's centre by expandedOverlapHeight + GAP (direction
+ * sign(chipY − otherY); an exact tie pushes up at/above the host midline
+ * and down below it), clamped inside the host after each shift. If a
+ * shift revisits a centre (oscillation between two placed chips) it
+ * escapes to the far side of the overlapping cluster instead; if the
+ * clamp or the bounded vertical loop (≤8 shifts) still leaves an overlap,
+ * it shifts horizontally away from the overlapping chip similarly
+ * (≤8 shifts, tie by host midline), then a final clamp. Exhausting the
+ * bounds accepts the last position — bounded, never an infinite loop.
+ * Only x/y change: symbols, order and every other field are preserved
+ * and inputs are never mutated. Chips with non-finite geometry pass
+ * through unchanged and never anchor others. A ≥20px builder slot pile
+ * (22px-tall real chips) overlaps under this expanded rule and spreads
+ * to the expanded separation, preserving (never reducing) slot order.
+ */
+export function resolveSwingLabelOverlaps<T extends SwingLabelOverlapChip>(
+  chips: readonly T[],
+  hostSize: { width: number; height: number },
+): T[] {
+  const input = (chips ?? []).map((chip) => ({ ...chip }));
+  if (
+    !hostSize ||
+    !Number.isFinite(hostSize.width) ||
+    !Number.isFinite(hostSize.height) ||
+    hostSize.width <= 0 ||
+    hostSize.height <= 0
+  ) {
+    return input;
+  }
+  const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+  const finiteSize = (value: number): number =>
+    Number.isFinite(value) && value > 0 ? value : 0;
+  const requiredSepX = (a: SwingLabelOverlapChip, b: SwingLabelOverlapChip): number =>
+    (finiteSize(a.width) + finiteSize(b.width)) / 2 + 2 * SWING_LABEL_OVERLAP_EXPAND_PX;
+  const requiredSepY = (a: SwingLabelOverlapChip, b: SwingLabelOverlapChip): number =>
+    (finiteSize(a.height) + finiteSize(b.height)) / 2 + 2 * SWING_LABEL_OVERLAP_EXPAND_PX;
+  const overlapsExpanded = (a: SwingLabelOverlapChip, b: SwingLabelOverlapChip): boolean =>
+    requiredSepX(a, b) - Math.abs(a.x - b.x) > 0 &&
+    requiredSepY(a, b) - Math.abs(a.y - b.y) > 0;
+  const clampAxis = (value: number, low: number, high: number, mid: number): number =>
+    low > high ? mid : clamp(value, low, high);
+  const anchors: Array<T & { x: number; y: number }> = [];
+  const placed: T[] = [];
+  for (const original of input) {
+    if (
+      !original ||
+      !Number.isFinite(original.x) ||
+      !Number.isFinite(original.y) ||
+      !Number.isFinite(original.width) ||
+      !Number.isFinite(original.height)
+    ) {
+      placed.push(original);
+      continue;
+    }
+    const cur: T = { ...original };
+    const loX = SWING_LABEL_OVERLAY_MARGIN_PX + finiteSize(cur.width) / 2;
+    const hiX = hostSize.width - SWING_LABEL_OVERLAY_MARGIN_PX - finiteSize(cur.width) / 2;
+    const loY = SWING_LABEL_OVERLAY_MARGIN_PX + finiteSize(cur.height) / 2;
+    const hiY = hostSize.height - SWING_LABEL_OVERLAY_MARGIN_PX - finiteSize(cur.height) / 2;
+    const clampCur = () => {
+      cur.x = clampAxis(cur.x, loX, hiX, hostSize.width / 2);
+      cur.y = clampAxis(cur.y, loY, hiY, hostSize.height / 2);
+    };
+    clampCur();
+    const seenY = new Set<number>([round3(cur.y)]);
+    for (let iter = 0; iter < 8; iter += 1) {
+      const other = anchors.find((anchor) => overlapsExpanded(cur, anchor));
+      if (!other) break;
+      const dy = cur.y - other.y;
+      const dir = dy > 0 ? 1 : dy < 0 ? -1 : cur.y <= hostSize.height / 2 ? -1 : 1;
+      const overlapH = requiredSepY(cur, other) - Math.abs(dy);
+      let nextY = clampAxis(
+        cur.y + dir * (overlapH + SWING_LABEL_OVERLAP_GAP_PX),
+        loY,
+        hiY,
+        hostSize.height / 2,
+      );
+      if (seenY.has(round3(nextY))) {
+        const overlapping = anchors.filter((anchor) => overlapsExpanded(cur, anchor));
+        const escapeY =
+          dir > 0
+            ? Math.max(...overlapping.map((anchor) => anchor.y + requiredSepY(cur, anchor) + SWING_LABEL_OVERLAP_GAP_PX))
+            : Math.min(...overlapping.map((anchor) => anchor.y - requiredSepY(cur, anchor) - SWING_LABEL_OVERLAP_GAP_PX));
+        nextY = clampAxis(escapeY, loY, hiY, hostSize.height / 2);
+        if (seenY.has(round3(nextY)) || round3(nextY) === round3(cur.y)) break;
+      }
+      if (round3(nextY) === round3(cur.y)) break;
+      cur.y = nextY;
+      seenY.add(round3(cur.y));
+    }
+    if (anchors.some((anchor) => overlapsExpanded(cur, anchor))) {
+      const seenX = new Set<number>([round3(cur.x)]);
+      for (let iter = 0; iter < 8; iter += 1) {
+        const other = anchors.find((anchor) => overlapsExpanded(cur, anchor));
+        if (!other) break;
+        const dx = cur.x - other.x;
+        const dir = dx > 0 ? 1 : dx < 0 ? -1 : cur.x <= hostSize.width / 2 ? -1 : 1;
+        const overlapW = requiredSepX(cur, other) - Math.abs(dx);
+        const nextX = clampAxis(
+          cur.x + dir * (overlapW + SWING_LABEL_OVERLAP_GAP_PX),
+          loX,
+          hiX,
+          hostSize.width / 2,
+        );
+        if (seenX.has(round3(nextX)) || round3(nextX) === round3(cur.x)) break;
+        cur.x = nextX;
+        seenX.add(round3(cur.x));
+      }
+    }
+    clampCur();
+    cur.x = round3(cur.x);
+    cur.y = round3(cur.y);
+    placed.push(cur);
+    anchors.push(cur);
+  }
+  return placed;
+}
+
+/**
+ * Project labelled datums to DOM chip centres: `toPixel(display)` plus the
+ * builder centre offset (labelDx/labelDy), then clamp the centre so the chip
+ * (estimated width, overlay height) stays inside the host with a 2px margin.
+ * Builder slots (reference geometry) remain authoritative for within-lane
+ * separation; `resolveSwingLabelOverlaps` then repairs cross-lane overlaps
+ * the live-host clamp can create, anchoring earlier chips. Chips that do
+ * not overlap an already-placed chip's expanded rect are untouched, so
+ * builder slot separation is preserved. Non-finite/non-labelled datums
+ * and datums whose pixel conversion fails are skipped, never plotted at 0.
+ */
+export function projectSwingLabels(
+  data: readonly SwingLabelProjectInput[],
+  hostSize: { width: number; height: number },
+  toPixel: SwingLabelToPixel,
+): SwingLabelChipPosition[] {
+  if (
+    !hostSize ||
+    !Number.isFinite(hostSize.width) ||
+    !Number.isFinite(hostSize.height) ||
+    hostSize.width <= 0 ||
+    hostSize.height <= 0
+  ) {
+    return [];
+  }
+  const chips: SwingLabelChipPosition[] = [];
+  const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+  for (const datum of data ?? []) {
+    if (!datum?.labelled || typeof datum.sym !== "string" || datum.sym.trim() === "") continue;
+    const dispX = datum.displayX ?? datum.value?.[0];
+    const dispY = datum.displayY ?? datum.value?.[1];
+    if (!Number.isFinite(dispX) || !Number.isFinite(dispY)) continue;
+    let pixel: readonly [number, number];
+    try {
+      pixel = toPixel([dispX as number, dispY as number]);
+    } catch {
+      continue;
+    }
+    if (!pixel || !Number.isFinite(pixel[0]) || !Number.isFinite(pixel[1])) continue;
+    const text = datum.labelText ?? displaySymbol(datum.sym);
+    const width = swingLabelWidthPx(text);
+    const height = SWING_LABEL_OVERLAY_CHIP_HEIGHT_PX;
+    const cx = pixel[0] + (Number.isFinite(datum.labelDx) ? datum.labelDx : 0);
+    const cy = pixel[1] + (Number.isFinite(datum.labelDy) ? datum.labelDy : 0);
+    const loX = SWING_LABEL_OVERLAY_MARGIN_PX + width / 2;
+    const hiX = hostSize.width - SWING_LABEL_OVERLAY_MARGIN_PX - width / 2;
+    const loY = SWING_LABEL_OVERLAY_MARGIN_PX + height / 2;
+    const hiY = hostSize.height - SWING_LABEL_OVERLAY_MARGIN_PX - height / 2;
+    chips.push({
+      symbol: datum.sym,
+      text,
+      x: round3(loX > hiX ? hostSize.width / 2 : clamp(cx, loX, hiX)),
+      y: round3(loY > hiY ? hostSize.height / 2 : clamp(cy, loY, hiY)),
+      colour: datum.labelColor ?? SWING_MARK_LABEL_COLOR,
+      width,
+      height,
+    });
+  }
+  return resolveSwingLabelOverlaps(chips, hostSize);
+}
+
+/**
  * Corner region of a point: wall (x beyond ±12) × rail (y beyond 95/5), e.g.
  * "top-right", or null outside every corner. Real-data extremes pile into a
  * single corner pixel (x clamped to ±15, y≈98–100), so labelled selection
@@ -122,17 +449,20 @@ export function swingCornerKey(clampedX: number, percentile: number): string | n
 const clamp = (value: number, low: number, high: number): number =>
   Math.max(low, Math.min(high, value));
 
-/** Extension vs SMA20 in percent; null when close or a positive SMA20 is missing. */
+/** Extension vs SMA20 in percent; null when close/a positive SMA20 is missing or the ratio overflows. */
 export function swingExtension(
   close: number | null | undefined,
   sma20: number | null | undefined,
 ): number | null {
   if (!isFiniteNumber(close) || !isFiniteNumber(sma20) || sma20 <= 0) return null;
-  return ((close - sma20) / sma20) * 100;
+  const extension = ((close - sma20) / sma20) * 100;
+  return Number.isFinite(extension) ? extension : null;
 }
 
 /** Plot position for an extension reading: clamped to the axis range. */
 export function clampSwingExtension(extension: number): number {
+  if (extension === Number.POSITIVE_INFINITY) return SWING_EXTENSION_LIMIT;
+  if (extension === Number.NEGATIVE_INFINITY) return -SWING_EXTENSION_LIMIT;
   return isFiniteNumber(extension) ? clamp(extension, -SWING_EXTENSION_LIMIT, SWING_EXTENSION_LIMIT) : 0;
 }
 
@@ -181,9 +511,17 @@ export function swingPointColor(aboveSma50: boolean | null): string {
   return VIZ_MUTED;
 }
 
-/** Text ink for a label sitting on a point fill — never raw text on a saturated fill. */
-export function swingTextOnFill(fill: string): string {
-  return pickTextColor(fill, VIZ_TEXT, VIZ_BG);
+/**
+ * Circle diameter ∝ √market cap, mirroring RSI×ADX (`rsiAdxSize`); a
+ * null/unusable cap gets the fixed marker instead of NaN.
+ */
+export function swingPointSize(cap: number | null | undefined, maxCap: number): number {
+  if (!isFiniteNumber(cap) || cap <= 0) return SWING_FIXED_SIZE;
+  const peak = isFiniteNumber(maxCap) && maxCap > 0 ? maxCap : cap;
+  return (
+    SWING_POINT_MIN_SIZE +
+    (SWING_POINT_MAX_SIZE - SWING_POINT_MIN_SIZE) * Math.sqrt(clamp(cap / peak, 0, 1))
+  );
 }
 
 /** One-decimal × reading for relative volume; a negative/absent reading is n/a. */
@@ -194,10 +532,12 @@ export function formatSwingRelVol(value: number | null | undefined): string {
 export interface SwingScatterPoint {
   name: string;
   sym: string;
-  /** "circle", or "image://<logoUrl>" for labelled points with a valid logoid. */
+  /** Series-1 symbol is always "circle"; logos ride the overlay series. */
   symbol: string;
-  /** Per-datum size override (logo points); absent falls back to the series size. */
-  symbolSize?: number;
+  /** Circle diameter from √cap (see swingPointSize). */
+  symbolSize: number;
+  /** Market cap in ₹ Cr when usable, else null (drives size + logo rank). */
+  cap: number | null;
   /** Trimmed valid logo slug, or null when the row has no usable logoid. */
   logoid: string | null;
   company: string;
@@ -219,21 +559,32 @@ export interface SwingScatterPoint {
   labelled: boolean;
   /** Corner region ("top-right" etc.) from TRUE clamped coords, or null. */
   corner: string | null;
-  /** Vertical label spread offset in px (labelLayout callback reads this); 0 unless labelled in a same-wall cluster. */
+  /** Jittered display x (same value as `value[0]`); the DOM projection converts this. */
+  displayX: number;
+  /** Jittered display y (same value as `value[1]`); the DOM projection converts this. */
+  displayY: number;
+  /**
+   * Total chip-centre offset in px from the display point: placement base
+   * (inward growth past the point) + slot enforcement + reference edge clamp.
+   * The DOM projection adds this to the converted display pixel verbatim.
+   */
   labelDy: number;
+  /** Total chip-centre x offset in px (see labelDy). */
+  labelDx: number;
+  /** DOM chip text for labelled points (bare display symbol); null when unlabelled. */
+  labelText: string | null;
+  /** Panel-chip ink for the DOM overlay (contrast-checked against VIZ_PANEL). */
+  labelColor: string;
   itemStyle: { color: string };
-  label?: {
-    show: boolean;
-    formatter: string;
-    position: "top" | "bottom" | "left" | "right";
-    align: "left" | "center" | "right";
-    distance: number;
-    color: string;
-    backgroundColor: string;
-    padding: [number, number];
-    borderRadius: number;
-    fontSize: number;
-  };
+}
+
+/** A throwing logos helper must never take the chart down: degrade to no logo. */
+function safeLogoid(logoid: unknown): string | null {
+  try {
+    return hasLogo(logoid) ? logoid.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 const hasSwingInputs = (row: MarketRow): boolean =>
@@ -247,7 +598,7 @@ const hasSwingInputs = (row: MarketRow): boolean =>
  * everything else is excluded and counted so the footer can disclose it.
  * Percentiles rank the 1M return within the eligible rows only.
  */
-export function buildSwingPoints(rows: MarketRow[]): {
+export function buildSwingPoints(rows: MarketRow[], narrow = false): {
   points: SwingScatterPoint[];
   excludedCount: number;
   total: number;
@@ -255,16 +606,22 @@ export function buildSwingPoints(rows: MarketRow[]): {
   const all = rows ?? [];
   const eligible = all.filter(hasSwingInputs);
   const pcts = percentileRanks(eligible.map((row) => row.perf1m as number));
+  const capOf = (row: MarketRow): number =>
+    isFiniteNumber(row?.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : 0;
+  const maxCap = Math.max(0, ...eligible.map(capOf));
   const points: SwingScatterPoint[] = eligible.map((row, i) => {
     const extension = swingExtension(row.close, row.sma20) as number;
     const above = swingAboveSma50(row);
     const fill = swingPointColor(above);
     const labelled = false;
+    const cap = capOf(row) > 0 ? row.marketCapCr : null;
     return {
       name: row.symbol,
       sym: row.symbol,
       symbol: "circle",
-      logoid: hasLogo(row.logoid) ? row.logoid.trim() : null,
+      symbolSize: swingPointSize(cap, maxCap),
+      cap,
+      logoid: safeLogoid(row.logoid),
       company:
         typeof row.name === "string" && row.name ? row.name : displaySymbol(row.symbol),
       value: [clampSwingExtension(extension), pcts[i]!],
@@ -280,7 +637,12 @@ export function buildSwingPoints(rows: MarketRow[]): {
       aboveSma50: above,
       labelled,
       corner: swingCornerKey(clampSwingExtension(extension), pcts[i]!),
+      displayX: clampSwingExtension(extension),
+      displayY: pcts[i]!,
       labelDy: 0,
+      labelDx: 0,
+      labelText: null,
+      labelColor: SWING_MARK_LABEL_COLOR,
       itemStyle: { color: fill },
     };
   });
@@ -360,39 +722,202 @@ export function buildSwingPoints(rows: MarketRow[]): {
       ];
     });
   }
+  // Display mirrors the jittered `value` pair so the DOM projection (and
+  // tests) can read the plotted coords without unpacking the tuple.
+  for (const point of points) {
+    point.displayX = point.value[0];
+    point.displayY = point.value[1];
+  }
   for (const [index, point] of points.entries()) {
     if (!labelledIdx.has(index)) continue;
     point.labelled = true;
-    // Labelled extremes with a company logo draw the logo at the point
-    // (per-datum image symbol, sized above the circle series size); the
-    // round-3 label chip rides beside it unchanged. Labelled points without
-    // a usable logoid keep the coloured circle — never a broken image.
-    if (point.logoid) {
-      point.symbol = `image://${logoUrl(point.logoid)}`;
-      point.symbolSize = SWING_LOGO_SIZE;
-    }
-    const placement = swingLabelPlacement(trueX[index]!, point.percentile);
-    point.label = {
-      show: true,
-      formatter: displaySymbol(point.sym),
-      position: placement.position,
-      align: placement.align,
-      distance: placement.distance,
-      color: swingTextOnFill(point.itemStyle.color),
-      backgroundColor: point.itemStyle.color,
-      padding: [1, 3],
-      borderRadius: 3,
-      fontSize: typeSize("micro"),
-    };
+    // DOM overlay text/ink: bare symbol on the panel chip scheme (VIZ_PANEL
+    // fill, contrast-checked SWING_MARK_LABEL_COLOR ink) — never point fills.
+    // Inward placement is folded into the centre offsets during slotting.
+    point.labelText = displaySymbol(point.sym);
+    point.labelColor = SWING_MARK_LABEL_COLOR;
   }
-  // Label spreading: labelled points chained on one wall get centred 20px
-  // vertical steps (labelDy, applied by the labelLayout callback in
-  // buildSwingOption) so chips in a coincident pile never stack. Points
-  // alone on their wall keep dy 0 and label beside themselves.
-  for (const cluster of wallClusters([...labelledIdx])) {
-    cluster.forEach((index, rank) => {
-      points[index]!.labelDy = (rank - (cluster.length - 1) / 2) * SWING_LABEL_SPREAD_STEP_PX;
-    });
+  // Label slotting (round-4): the old ±15-wall-only dy steps missed piles
+  // whose members sit at x=±13/±14 or on a y=0/100 rail, kept no order, and
+  // were then hidden by ECharts hideOverlap — only ~7/12 chips survived.
+  // Now every labelled point joins a lane (same corner / same wall side /
+  // same rail with overlapping chip widths / any two close in both axes),
+  // lanes split into blocks whose display-y gaps fall below the minimum
+  // label separation, and each block is pushed apart to ≥ that separation
+  // in screen order (no crossings), anchored on the block centroid and
+  // clamped inside the reference plot. labelDy/labelDx are the resulting
+  // total chip-centre offsets (placement base + slot + clamp) the DOM
+  // projection applies verbatim to the converted display pixel.
+  const ref = swingLabelRefGeometry(narrow);
+  const pxPerPctY = ref.plotHeightPx / 100;
+  const pxPerUnitX = ref.plotWidthPx / (2 * SWING_EXTENSION_LIMIT);
+  const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+  const labelledList = points.flatMap((point, index) => (point.labelled ? [index] : []));
+  const dispX = (index: number): number => points[index]!.value[0];
+  const dispY = (index: number): number => points[index]!.value[1];
+  const wallSideOf = (index: number): string | null =>
+    dispX(index) >= SWING_LABEL_EDGE_X ? "right" : dispX(index) <= -SWING_LABEL_EDGE_X ? "left" : null;
+  const railSideOf = (index: number): string | null =>
+    dispY(index) >= SWING_LABEL_EDGE_Y_HIGH
+      ? "top"
+      : dispY(index) <= SWING_LABEL_EDGE_Y_LOW
+        ? "bottom"
+        : null;
+  const widthOf = (index: number): number =>
+    swingLabelWidthPx(points[index]!.labelText ?? displaySymbol(points[index]!.sym));
+  // Placement base centre offsets: inward growth past the point (chip edge
+  // SWING_LABEL_DISTANCE from the point), so a centred DOM chip clears its
+  // own point/tile the way the old edge-anchored canvas label did.
+  const placementOf = (index: number) =>
+    swingLabelPlacement(trueX[index]!, points[index]!.percentile);
+  const baseDxOf = (index: number): number => {
+    const placement = placementOf(index);
+    if (placement.position === "left") return -(widthOf(index) / 2 + placement.distance);
+    if (placement.position === "right") return widthOf(index) / 2 + placement.distance;
+    return 0;
+  };
+  const baseDyOf = (index: number): number => {
+    const placement = placementOf(index);
+    if (placement.position === "top") return -(SWING_LABEL_CHIP_HEIGHT_PX / 2 + placement.distance);
+    if (placement.position === "bottom") return SWING_LABEL_CHIP_HEIGHT_PX / 2 + placement.distance;
+    return 0;
+  };
+  const parent = new Map<number, number>(labelledList.map((index) => [index, index]));
+  const findRoot = (index: number): number => {
+    let root = index;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    let current = index;
+    while (parent.get(current) !== root) {
+      const next = parent.get(current)!;
+      parent.set(current, root);
+      current = next;
+    }
+    return root;
+  };
+  for (let a = 0; a < labelledList.length; a += 1) {
+    for (let b = a + 1; b < labelledList.length; b += 1) {
+      const i = labelledList[a]!;
+      const j = labelledList[b]!;
+      const dyPx = Math.abs(dispY(i) - dispY(j)) * pxPerPctY;
+      const dxPx = Math.abs(dispX(i) - dispX(j)) * pxPerUnitX;
+      const horizPx = (widthOf(i) + widthOf(j)) / 2 + 2 * SWING_LABEL_DISTANCE;
+      const sameCorner =
+        points[i]!.corner !== null && points[i]!.corner === points[j]!.corner;
+      const sameWall = wallSideOf(i) !== null && wallSideOf(i) === wallSideOf(j);
+      const sameRail = railSideOf(i) !== null && railSideOf(i) === railSideOf(j);
+      if (
+        ((sameCorner || sameWall) && dyPx <= 2 * SWING_LABEL_MIN_GAP_PX) ||
+        (sameRail && dyPx <= 2 * SWING_LABEL_MIN_GAP_PX && dxPx <= horizPx) ||
+        (dyPx < SWING_LABEL_MIN_GAP_PX && dxPx <= horizPx)
+      ) {
+        const ri = findRoot(i);
+        const rj = findRoot(j);
+        if (ri !== rj) parent.set(ri, rj);
+      }
+    }
+  }
+  const lanes = new Map<number, number[]>();
+  for (const index of labelledList) {
+    const root = findRoot(index);
+    const lane = lanes.get(root);
+    if (lane) lane.push(index);
+    else lanes.set(root, [index]);
+  }
+  // Isolated labelled points keep just the placement base as their centre
+  // offset; slotted points overwrite it with base + slot shift below.
+  for (const index of labelledList) {
+    points[index]!.labelDy = round3(baseDyOf(index));
+  }
+  const halfChip = SWING_LABEL_CHIP_HEIGHT_PX / 2;
+  const centreLo = halfChip;
+  const centreHi = ref.plotHeightPx - halfChip;
+  const meanOf = (values: number[]): number =>
+    values.reduce((sum, value) => sum + value, 0) / values.length;
+  for (const lane of lanes.values()) {
+    // Screen order: highest display percentile first (top of the plot).
+    const sorted = [...lane].sort(
+      (a, b) =>
+        dispY(b) - dispY(a) ||
+        dispX(a) - dispX(b) ||
+        points[a]!.sym.localeCompare(points[b]!.sym) ||
+        a - b,
+    );
+    // Natural chip centres (point centre + placement base), so slot gaps
+    // separate the rendered CENTRES by ≥ the minimum gap, not just points.
+    const screenYs = sorted.map(
+      (index) => (100 - dispY(index)) * pxPerPctY + baseDyOf(index),
+    );
+    // Blocks: chains whose consecutive screen gaps fall below the minimum gap.
+    const blocks: Array<{ start: number; end: number }> = [];
+    let blockStart = 0;
+    for (let k = 1; k <= sorted.length; k += 1) {
+      if (k === sorted.length || screenYs[k]! - screenYs[k - 1]! >= SWING_LABEL_MIN_GAP_PX) {
+        blocks.push({ start: blockStart, end: k });
+        blockStart = k;
+      }
+    }
+    for (const block of blocks) {
+      const positions = sorted.slice(block.start, block.end);
+      if (positions.length < 2) continue;
+      const ys = screenYs.slice(block.start, block.end);
+      const slots = [...ys];
+      for (let k = 1; k < slots.length; k += 1) {
+        slots[k] = Math.max(slots[k]!, slots[k - 1]! + SWING_LABEL_MIN_GAP_PX);
+      }
+      for (let k = slots.length - 2; k >= 0; k -= 1) {
+        slots[k] = Math.min(slots[k]!, slots[k + 1]! - SWING_LABEL_MIN_GAP_PX);
+      }
+      const centroidShift = meanOf(ys) - meanOf(slots);
+      for (let k = 0; k < slots.length; k += 1) slots[k] = slots[k]! + centroidShift;
+      // Keep every slot centre inside the plot; a span taller than the plot
+      // (only possible for a dozen chained labels at narrow) is squeezed
+      // from the edges so bounds hold and order is preserved.
+      for (let guard = 0; guard < 10; guard += 1) {
+        const loSpan = Math.min(...slots);
+        const hiSpan = Math.max(...slots);
+        if (loSpan >= centreLo && hiSpan <= centreHi) break;
+        if (hiSpan - loSpan <= centreHi - centreLo) {
+          const shift = hiSpan > centreHi ? centreHi - hiSpan : centreLo - loSpan;
+          for (let k = 0; k < slots.length; k += 1) slots[k] = slots[k]! + shift;
+        } else {
+          slots[0] = centreLo;
+          for (let k = 1; k < slots.length; k += 1) {
+            slots[k] = Math.max(slots[k]!, slots[k - 1]! + SWING_LABEL_MIN_GAP_PX);
+          }
+          if (slots[slots.length - 1]! > centreHi) {
+            slots[slots.length - 1] = centreHi;
+            for (let k = slots.length - 2; k >= 0; k -= 1) {
+              slots[k] = Math.min(slots[k]!, slots[k + 1]! - SWING_LABEL_MIN_GAP_PX);
+            }
+          }
+        }
+      }
+      positions.forEach((index, rank) => {
+        // Total centre offset: slot centre minus the point centre (ys is the
+        // natural centre, so this folds the placement base back in).
+        points[index]!.labelDy = round3(slots[rank]! - ys[rank]! + baseDyOf(index));
+      });
+    }
+  }
+  // Vertical plot clamp for every labelled centre (isolated rail points too),
+  // then the horizontal edge clamp: a chip whose natural centre (point centre
+  // + placement base) would cross the reference plot edge is shifted back
+  // inside by its estimated width. labelDx is the TOTAL centre offset from
+  // the point centre, matching labelDy — the live host clamp in
+  // projectSwingLabels is the second, host-only clamp on top of this.
+  for (const index of labelledList) {
+    const point = points[index]!;
+    const centreY = (100 - dispY(index)) * pxPerPctY + point.labelDy;
+    const clampedY = clamp(centreY, centreLo, centreHi);
+    point.labelDy = round3(point.labelDy + (clampedY - centreY));
+    const chipW = widthOf(index);
+    const centreX =
+      ((dispX(index) + SWING_EXTENSION_LIMIT) / (2 * SWING_EXTENSION_LIMIT)) * ref.plotWidthPx;
+    const naturalCx = centreX + baseDxOf(index);
+    const loX = chipW / 2 + 2;
+    const hiX = ref.plotWidthPx - chipW / 2 - 2;
+    const clampedCx = loX > hiX ? ref.plotWidthPx / 2 : clamp(naturalCx, loX, hiX);
+    point.labelDx = round3(clampedCx - centreX);
   }
   return { points, excludedCount: all.length - eligible.length, total: all.length };
 }
@@ -409,15 +934,59 @@ const escapeHtml = (value: string): string =>
     return escaped[ch] ?? ch;
   });
 
-/** Pure ECharts option builder so axes, guides and tooltip identity are testable. */
-export function buildSwingOption(rows: MarketRow[]) {
-  const { points } = buildSwingPoints(rows);
-  // Label-spread offsets keyed by series dataIndex (points order = data
-  // order): the callback below turns each labelled point's precomputed
-  // labelDy into a vertical shift so coincident wall chips never stack.
-  const labelDyByIndex = new Map<number, number>();
-  points.forEach((point, index) => {
-    if (point.labelled) labelDyByIndex.set(index, point.labelDy);
+/**
+ * Absolute logo hrefs, resolved once per (origin, logoid) — ported from
+ * RSI×ADX so poll rebuilds don't re-parse the same ~300 slugs every tick.
+ */
+const logoHrefCache = new Map<string, string>();
+const resolveLogoHref = (logoid: string): string => {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const key = `${origin}|${logoid}`;
+  const cached = logoHrefCache.get(key);
+  if (cached !== undefined) return cached;
+  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
+  logoHrefCache.set(key, href);
+  return href;
+};
+
+/**
+ * Pure ECharts option builder so axes, guides and tooltip identity are testable.
+ * Below SWING_NARROW_WIDTH the logo tiers shrink (counts never change), as in
+ * RSI×ADX. Series 1 is every eligible row as a cap-sized circle; series 2 is
+ * the logo overlay for the SWING_LOGO_LIMIT largest caps with a valid logoid.
+ */
+export function buildSwingOption(rows: MarketRow[], narrow = false) {
+  const { points } = buildSwingPoints(rows, narrow);
+  const logoSizeForRank = (rankIndex: number): number => {
+    if (narrow) {
+      if (rankIndex < SWING_LOGO_LARGE_LIMIT) return SWING_LOGO_SIZE_LARGE_NARROW;
+      if (rankIndex < SWING_LOGO_MID_LIMIT) return SWING_LOGO_SIZE_SMALL_NARROW;
+      return SWING_LOGO_SIZE_MIN_NARROW;
+    }
+    if (rankIndex < SWING_LOGO_LARGE_LIMIT) return SWING_LOGO_SIZE_LARGE;
+    if (rankIndex < SWING_LOGO_MID_LIMIT) return SWING_LOGO_SIZE_SMALL;
+    return SWING_LOGO_SIZE_MIN;
+  };
+  const rankedByCap = [...points].sort(
+    (a, b) => (b.cap ?? 0) - (a.cap ?? 0) || a.sym.localeCompare(b.sym),
+  );
+  const logoData: SwingScatterPoint[] = rankedByCap.flatMap((point, rankIndex) => {
+    if (rankIndex >= SWING_LOGO_LIMIT || !point.logoid) return [];
+    let href: string;
+    try {
+      href = resolveLogoHref(point.logoid);
+    } catch {
+      // A broken logos helper loses only this overlay logo, never the chart.
+      return [];
+    }
+    if (!href) return [];
+    return [
+      {
+        ...point,
+        symbol: "image://" + href,
+        symbolSize: logoSizeForRank(rankIndex),
+      },
+    ];
   });
   const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
   const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
@@ -432,7 +1001,9 @@ export function buildSwingOption(rows: MarketRow[]) {
   return {
     backgroundColor: VIZ_BG,
     animation: false,
-    grid: { left: 16, right: 12, top: 24, bottom: 48, containLabel: true },
+    // Edge pad keeps wall tiles whole once clip:false (below) lets them
+    // overflow the grid rect into the gutter instead of being cut at ±15.
+    grid: { left: SWING_GRID_LEFT_PX, right: SWING_GRID_RIGHT_PX, top: 24, bottom: 48, containLabel: true },
     dataZoom: [
       {
         type: "inside",
@@ -519,17 +1090,18 @@ export function buildSwingOption(rows: MarketRow[]) {
         id: "swing-scatter-points",
         type: "scatter",
         data: points,
-        symbolSize: SWING_FIXED_SIZE,
-        emphasis: { scale: 1.35 },
+        itemStyle: { opacity: SWING_CIRCLE_OPACITY },
+        emphasis: { scale: 1.35, itemStyle: { opacity: 1 } },
+        // Series labels stay OFF on the canvas: labelled datums render as
+        // DOM overlay chips projected by projectSwingLabels (above canvas,
+        // so logo tiles can never cover them). The option carries the
+        // labelled datums (displayX/Y + centre offsets) for that projection.
         label: { show: false },
-        // Callback applies each labelled point's precomputed spread dy;
-        // shiftY + hideOverlap stay as backstops for any residual overlap
-        // (e.g. two walls' chips meeting mid-plot after zoom).
-        labelLayout: (params: { dataIndex?: number }) => ({
-          dy: labelDyByIndex.get(params?.dataIndex ?? -1) ?? 0,
-          hideOverlap: true,
-          moveOverlap: "shiftY" as const,
-        }),
+        // Scatter clips symbols to the grid rect by default (clip:true);
+        // wall tiles centred on the ±15 edge would lose half their artwork.
+        // clip:false plus the grid edge pad lets them overflow into the
+        // gutter; the canvas itself still bounds them.
+        clip: false,
         markLine: {
           silent: true,
           symbol: "none",
@@ -552,17 +1124,39 @@ export function buildSwingOption(rows: MarketRow[]) {
           ],
         },
       },
+      {
+        // Logo overlay drawn above the circles (z): hovering a logo resolves
+        // to this series' datum, which carries the same true fields, so the
+        // shared tooltip/click fires once from whichever series is on top.
+        id: "swing-scatter-logos",
+        type: "scatter",
+        data: logoData,
+        z: 10,
+        // Same grid-edge artwork clipping as the circles series.
+        clip: false,
+        label: { show: false },
+        emphasis: { scale: 1.25 },
+      },
     ],
   };
 }
 
 type ClickParams = { data?: SwingScatterPoint };
 
-/** Owns the ECharts instance; the option builder stays pure for tests. */
+/**
+ * Owns the ECharts instance; the option builder stays pure for tests.
+ * Additive optional props: `labelChips` renders the DOM label overlay inside
+ * this host (absolute inset-2 = the padded content box the canvas fills, so
+ * projected px align with the canvas), and `onSizeChange` reports the host
+ * size alongside the existing width signal. Existing callers omit both.
+ */
 function SwingScatterCanvas(props: {
   option: ReturnType<typeof buildSwingOption>;
   onSymbolClick?: (symbol: string) => void;
+  onWidthChange?: (width: number) => void;
+  onSizeChange?: (size: { width: number; height: number }) => void;
   onChartReady?: (chart: any) => void;
+  labelChips?: SwingLabelChipPosition[];
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -578,6 +1172,12 @@ function SwingScatterCanvas(props: {
   };
 
   onMount(() => {
+    if (chartEl && chartEl.clientWidth > 0) {
+      props.onWidthChange?.(chartEl.clientWidth);
+      if (chartEl.clientHeight > 0) {
+        props.onSizeChange?.({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+      }
+    }
     void loadEcharts().then((lib) => {
       if (disposed || !lib || !chartEl) return;
       chart = lib.init(chartEl, undefined, { renderer: "canvas" });
@@ -588,6 +1188,8 @@ function SwingScatterCanvas(props: {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
           if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          props.onWidthChange?.(rect.width);
+          props.onSizeChange?.({ width: rect.width, height: rect.height });
           if (resizeFrame) return;
           resizeFrame = requestAnimationFrame(() => {
             resizeFrame = 0;
@@ -617,12 +1219,45 @@ function SwingScatterCanvas(props: {
   });
 
   return (
-    <Box className="flex-1 min-w-0 min-h-0 flex p-2" style={{ "min-height": "320px" }}>
+    <Box className="relative flex-1 min-w-0 min-h-0 flex p-2" style={{ "min-height": "320px" }}>
       <div
         ref={(el) => (chartEl = el)}
         data-testid="swing-scatter-canvas"
         style={{ height: "100%", width: "100%" }}
       />
+      {/* DOM label overlay: inset-2 aligns to the padded content box chartEl
+          fills, so projected canvas px map 1:1. Chips are visual duplicates
+          of point identity (tooltip/click carry the accessible name), hence
+          aria-hidden + pointer-events-none (canvas clicks pass through). */}
+      <Show when={(props.labelChips?.length ?? 0) > 0}>
+        <div
+          className="pointer-events-none absolute inset-2"
+          data-testid="swing-scatter-labels"
+          aria-hidden="true"
+        >
+          <For each={props.labelChips ?? []}>
+            {(chip) => (
+              <div
+                data-testid="swing-scatter-label"
+                data-symbol={chip.symbol}
+                className="absolute whitespace-nowrap rounded-fin border px-1 py-0.5"
+                style={{
+                  left: `${chip.x}px`,
+                  top: `${chip.y}px`,
+                  transform: "translate(-50%,-50%)",
+                  "background-color": VIZ_PANEL,
+                  color: chip.colour,
+                  "border-color": VIZ_GRID,
+                }}
+              >
+                <Text span size="xs" fw={600} c={chip.colour}>
+                  {chip.text}
+                </Text>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
     </Box>
   );
 }
@@ -634,10 +1269,14 @@ const captionStyle = {
 } as const;
 
 export function SwingScatterView(props: VisRenderProps) {
+  const [narrow, setNarrow] = createSignal(false);
   // Live chart instance handed up by SwingScatterCanvas; null before init / after dispose.
-  let chartInstance: any = null;
+  const [chartInstance, setChartInstance] = createSignal<any>(null);
+  const [hostSize, setHostSize] = createSignal<{ width: number; height: number } | null>(null);
+  const [labelPositions, setLabelPositions] = createSignal<SwingLabelChipPosition[]>([]);
+  let registeredChart: any = null;
   const resetView = () => {
-    chartInstance?.dispatchAction?.({ type: "restore" });
+    chartInstance()?.dispatchAction?.({ type: "restore" });
   };
   const built = createMemo(() => buildSwingPoints(props.rows ?? []));
   // Poll ticks arrive as fresh arrays/objects even when nothing changed.
@@ -647,17 +1286,78 @@ export function SwingScatterView(props: VisRenderProps) {
     null;
   const option = createMemo(() => {
     const rows = props.rows ?? [];
-    const signature = rows
-      .map(
-        (row) =>
-          `${row.symbol}|${row.name ?? ""}|${row.close}|${row.sma20}|${row.sma50}|${row.aboveSma50}|${row.perf1m}|${row.rsi}|${row.relativeVolume}|${row.pos52w}`,
-      )
-      .join("\n");
+    const isNarrow = narrow();
+    const signature =
+      rows
+        .map(
+          (row) =>
+            `${row.symbol}|${row.name ?? ""}|${row.logoid ?? ""}|${row.close}|${row.sma20}|${row.sma50}|${row.aboveSma50}|${row.perf1m}|${row.rsi}|${row.relativeVolume}|${row.pos52w}|${row.marketCapCr}`,
+        )
+        .join("\n") + `|${isNarrow ? "narrow" : "wide"}`;
     if (optionCache && optionCache.signature === signature) return optionCache.option;
-    const next = buildSwingOption(rows);
+    const next = buildSwingOption(rows, isNarrow);
     optionCache = { signature, option: next };
     return next;
   });
+  const captionLayout = createMemo(() => swingQuadrantCaptionLayout(narrow()));
+  // DOM overlay projection: convert each labelled datum's DISPLAY coords via
+  // the live instance (convertToPixel respects the current dataZoom window),
+  // add the builder centre offsets, clamp to the host. Recomputed when the
+  // instance/host/option changes and on every ECharts 'finished' (zoom,
+  // resize render, poll merge). No instance/converter (tests, mocks,
+  // storybook) → no chips, never a crash.
+  const recomputeLabelPositions = () => {
+    const instance = chartInstance();
+    const host = hostSize();
+    if (!instance || !host || typeof instance.convertToPixel !== "function") {
+      setLabelPositions([]);
+      return;
+    }
+    try {
+      setLabelPositions(
+        projectSwingLabels(option().series[0].data, host, (value) =>
+          instance.convertToPixel({ seriesIndex: 0 }, value),
+        ),
+      );
+    } catch {
+      setLabelPositions([]);
+    }
+  };
+  const handleChartFinished = () => recomputeLabelPositions();
+  createEffect(() => {
+    chartInstance();
+    hostSize();
+    option();
+    recomputeLabelPositions();
+  });
+  onCleanup(() => {
+    try {
+      registeredChart?.off?.("finished", handleChartFinished);
+    } catch {
+      // Instance already disposed by the canvas; nothing to unregister.
+    }
+    registeredChart = null;
+  });
+  const handleChartReady = (instance: any) => {
+    if (registeredChart && registeredChart !== instance) {
+      try {
+        registeredChart.off?.("finished", handleChartFinished);
+      } catch {
+        // Previous instance already gone; registration hygiene only.
+      }
+    }
+    registeredChart = instance ?? null;
+    setChartInstance(instance ?? null);
+    if (instance && typeof instance.on === "function") {
+      try {
+        instance.on("finished", handleChartFinished);
+      } catch {
+        // A mock/partial instance may refuse listeners; the effect above
+        // still projects the initial positions.
+      }
+    }
+    if (!instance) setLabelPositions([]);
+  };
   const hasUnknown = createMemo(() => built().points.some((p) => p.aboveSma50 === null));
   const total = () => built().total;
   const countTitle = () =>
@@ -706,52 +1406,58 @@ export function SwingScatterView(props: VisRenderProps) {
         <Box className="relative flex flex-1 min-w-0 min-h-0 flex-col">
           <SwingScatterCanvas
             option={option()}
+            labelChips={labelPositions()}
             onSymbolClick={props.onSymbolClick}
-            onChartReady={(instance) => {
-              chartInstance = instance;
-            }}
+            onWidthChange={(width) => setNarrow(width <= SWING_NARROW_WIDTH)}
+            onSizeChange={(size) => setHostSize(size)}
+            onChartReady={handleChartReady}
           />
-          <Box
-            className="pointer-events-none absolute inset-0"
-            data-testid="swing-scatter-quadrants"
-          >
-            <Box
-              className={`${SWING_QUADRANT_PLACEMENTS.topRight} rounded-fin border px-1.5 py-0.5`}
-              style={captionStyle}
-              data-testid="swing-scatter-quadrant-top-right"
-            >
-              <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
-                {SWING_QUADRANT_CAPTIONS.topRight}
-              </Text>
-            </Box>
-            <Box
-              className={`${SWING_QUADRANT_PLACEMENTS.topLeft} rounded-fin border px-1.5 py-0.5`}
-              style={captionStyle}
-              data-testid="swing-scatter-quadrant-top-left"
-            >
-              <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
-                {SWING_QUADRANT_CAPTIONS.topLeft}
-              </Text>
-            </Box>
-            <Box
-              className={`${SWING_QUADRANT_PLACEMENTS.bottomRight} rounded-fin border px-1.5 py-0.5`}
-              style={captionStyle}
-              data-testid="swing-scatter-quadrant-bottom-right"
-            >
-              <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
-                {SWING_QUADRANT_CAPTIONS.bottomRight}
-              </Text>
-            </Box>
-            <Box
-              className={`${SWING_QUADRANT_PLACEMENTS.bottomLeft} rounded-fin border px-1.5 py-0.5`}
-              style={captionStyle}
-              data-testid="swing-scatter-quadrant-bottom-left"
-            >
-              <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
-                {SWING_QUADRANT_CAPTIONS.bottomLeft}
-              </Text>
-            </Box>
-          </Box>
+          {/* Null layout at narrow width: captions hidden so corner label
+              piles are never covered by DOM chips (see the helper). Chip
+              reads use optional chaining because effects may re-read the
+              layout one tick before Show disposes them on the flip. */}
+          <Show when={captionLayout()}>
+            {(layout) => (
+              <Box className="pointer-events-none absolute inset-0" data-testid="swing-scatter-quadrants">
+                <Box
+                  className={`${layout().topRight?.className ?? ""} rounded-fin border px-1.5 py-0.5`}
+                  style={captionStyle}
+                  data-testid="swing-scatter-quadrant-top-right"
+                >
+                  <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
+                    {layout().topRight?.text}
+                  </Text>
+                </Box>
+                <Box
+                  className={`${layout().topLeft?.className ?? ""} rounded-fin border px-1.5 py-0.5`}
+                  style={captionStyle}
+                  data-testid="swing-scatter-quadrant-top-left"
+                >
+                  <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
+                    {layout().topLeft?.text}
+                  </Text>
+                </Box>
+                <Box
+                  className={`${layout().bottomRight?.className ?? ""} rounded-fin border px-1.5 py-0.5`}
+                  style={captionStyle}
+                  data-testid="swing-scatter-quadrant-bottom-right"
+                >
+                  <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
+                    {layout().bottomRight?.text}
+                  </Text>
+                </Box>
+                <Box
+                  className={`${layout().bottomLeft?.className ?? ""} rounded-fin border px-1.5 py-0.5`}
+                  style={captionStyle}
+                  data-testid="swing-scatter-quadrant-bottom-left"
+                >
+                  <Text span size="xs" fw={600} c={SWING_CAPTION_COLOR}>
+                    {layout().bottomLeft?.text}
+                  </Text>
+                </Box>
+              </Box>
+            )}
+          </Show>
         </Box>
       </Show>
 
