@@ -24,6 +24,7 @@ describe("PatternsPage chart", () => {
     expect(screen.getByTestId("patterns-fullscreen-chart")).toBeInTheDocument();
     expect(fetchSymbolChart).toHaveBeenCalledWith("IRCON", "1D", {
       detectPatterns: false,
+      signal: expect.any(AbortSignal),
     });
   });
 });

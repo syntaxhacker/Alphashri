@@ -1,7 +1,7 @@
 {
   "feature": "index-report-alerts",
   "route": "/report/index",
-  "head": "2e5364b32df8e51f8c247ec84bc8e2634de46ac6",
+  "head": "66abeaae0f7a84a624fcdc44fa3d8d1efe54245d",
   "viewports": [1600, 390],
   "sha256": {
     "index-report-alerts-live-page-1600.png": "50c1db0b99e4f387013c2ba9b0f61e52e4ed1041b877dcd4871b4401fdec1be1",

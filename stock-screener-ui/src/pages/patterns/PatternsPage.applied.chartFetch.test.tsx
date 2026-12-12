@@ -23,7 +23,7 @@ describe("PatternsPage chart fetch", () => {
     expect(fetchSymbolChart).toHaveBeenCalledWith(
       "IRCON",
       "1D",
-      { detectPatterns: false, lookbackBars: 250 },
+      { detectPatterns: false, lookbackBars: 250, signal: expect.any(AbortSignal) },
     );
   });
 });

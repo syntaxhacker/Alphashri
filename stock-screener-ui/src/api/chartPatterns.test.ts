@@ -487,6 +487,31 @@ describe("results/summary/symbol error messages", () => {
     expect(result).toMatchObject(payload);
   });
 
+  it("fetchSymbolChart threads an AbortSignal from options (and positional) into the request", async () => {
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
+    const controller = new AbortController();
+    await fetchSymbolChart("IRCON", "1D", { signal: controller.signal });
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/chart-patterns/symbol/IRCON/chart?"),
+      expect.objectContaining({ signal: controller.signal }),
+    );
+
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
+    const positional = new AbortController();
+    await fetchSymbolChart("IRCON", "1D", { detectPatterns: true }, positional.signal);
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/chart-patterns/symbol/IRCON/chart?"),
+      expect.objectContaining({ signal: positional.signal }),
+    );
+
+    // Backwards compatible: no signal keeps the bare call shape.
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
+    await fetchSymbolChart("IRCON", "1D", 300);
+    expect(mockedFetch.mock.calls[0][1]).toBeUndefined();
+  });
+
   it("fetchSymbolChart sends refresh=1 only when refresh is true", async () => {
     mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
     await fetchSymbolChart("IRCON", "1D", { refresh: true });

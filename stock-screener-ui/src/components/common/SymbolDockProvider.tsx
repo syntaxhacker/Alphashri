@@ -1,7 +1,7 @@
-import { lazy, Show, Suspense, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
+import { lazy, Show, Suspense, createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { Box, Loader, Text, Badge, Tooltip, Portal, useMediaQuery } from "@/ui";
-import { useNavigate } from "@solidjs/router";
+import { useLocation, useNavigate } from "@solidjs/router";
 import {
   usePatternFullscreen,
   istSessionDate,
@@ -36,6 +36,45 @@ const OptionsDockPanel = lazy(() =>
   })),
 );
 
+function loadPatternFullscreenChunk(): Promise<unknown> {
+  // SSR has no first-open to warm; tests reach the mock through this import.
+  if (typeof window === "undefined") return Promise.resolve(null);
+  return import("@/components/patterns/PatternFullscreenView");
+}
+
+let patternFullscreenPreload: Promise<void> | null = null;
+let patternFullscreenIdleScheduled = false;
+let patternFullscreenLoader: () => Promise<unknown> = loadPatternFullscreenChunk;
+
+/**
+ * Warm the lazy chart chunk once per session. Hover/focus intent (via the
+ * dock context) and the provider's idle warm-up share this promise, and
+ * `lazy()` resolves from the same module entry — so the first dock open no
+ * longer pays the download behind Suspense. A failed load resets the
+ * singleton (never wedges later intent) and is swallowed: prefetch callers
+ * are fire-and-forget.
+ */
+export function preloadPatternFullscreen(): Promise<void> {
+  if (!patternFullscreenPreload) {
+    patternFullscreenPreload = patternFullscreenLoader().then(
+      () => undefined,
+      () => {
+        patternFullscreenPreload = null;
+      },
+    );
+  }
+  return patternFullscreenPreload;
+}
+
+/** Test seam: swap the chunk loader and reset the singleton + idle flag. */
+export function __setPatternFullscreenLoaderForTests(
+  loader: (() => Promise<unknown>) | null,
+): void {
+  patternFullscreenLoader = loader ?? loadPatternFullscreenChunk;
+  patternFullscreenPreload = null;
+  patternFullscreenIdleScheduled = false;
+}
+
 /** App header height (matches `FIN_HEADER_H`). */
 const DOCK_TOP = "48px";
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -51,6 +90,9 @@ const PREVIEW_CLOSE_MS = 800;
  */
 export function SymbolDockProvider(props: { children?: JSX.Element }) {
   const navigate = useNavigate();
+  // This provider is the Router root's child (App.tsx `Shell`), so router
+  // context is already available here — `useNavigate` above relies on it.
+  const location = useLocation();
   const isDesktop = useMediaQuery("(min-width: 1200px)");
   const {
     fullscreen,
@@ -61,6 +103,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     closeFullscreen,
     selectFullscreenHit,
     refreshSymbolChart,
+    prefetchSymbolChart: prefetchChartData,
   } = usePatternFullscreen({ timeframe: "1D" });
 
   let previewTimer: number | null = null;
@@ -118,6 +161,18 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     previewTimer = window.setTimeout(() => {
       previewFromSymbol(symbol, undefined, false, isUsMarket(market) ? "usa" : undefined);
     }, PREVIEW_DEBOUNCE_MS);
+  };
+
+  // Intent prefetch for every SymbolLink surface: chunk + chart data, both
+  // deduped downstream (singleton promise; cache/in-flight join in the
+  // patternsFullscreen store), so repeat hover/focus is free. Never touches
+  // the displayed frame.
+  const prefetch = (symbol: string, market?: string) => {
+    // US rows route to the US chart page, which bundles the view itself;
+    // there is no NSE chunk or chart data worth warming for them.
+    if (isUsMarket(market)) return;
+    void preloadPatternFullscreen();
+    void prefetchChartData(symbol);
   };
 
   const endPreview = () => {
@@ -187,11 +242,58 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     setMode("chart");
   };
 
+  // Dock/modal state lives above the routed page, so an SPA navigation —
+  // e.g. the maximized modal's "Open full chart page" link — would otherwise
+  // leave the modal intercepting pointers and the rail squeezing the chart
+  // route. Any pathname change drops the modal; a `/chart/*` destination also
+  // closes the dock through the normal close path (preview timers cleared,
+  // live poll stopped). Search/hash are never read, so `?view=`/`?tf=` edits
+  // mid-work cannot close anything, and the seeded prevPathname keeps the
+  // initial mount (and a later back-navigation) from resurrecting the dock.
+  let prevPathname = location.pathname;
+  createEffect(() => {
+    const pathname = location.pathname;
+    if (pathname === prevPathname) return;
+    prevPathname = pathname;
+    if (pathname === "/chart" || pathname.startsWith("/chart/")) {
+      close();
+    } else {
+      setMaximized(false);
+    }
+  });
+
   const [outlet, setOutlet] = createSignal<HTMLElement | null>(null);
+
+  // Idle warm-up: download the chart chunk once per session after mount so
+  // even a first dock open with no prior hover skips the Suspense wait.
+  // Cancelled on an early unmount (the flag resets so a remount retries).
+  onMount(() => {
+    if (patternFullscreenIdleScheduled) return;
+    patternFullscreenIdleScheduled = true;
+    let fired = false;
+    const run = () => {
+      fired = true;
+      void preloadPatternFullscreen();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(run, { timeout: 2500 });
+      onCleanup(() => {
+        window.cancelIdleCallback?.(id);
+        if (!fired) patternFullscreenIdleScheduled = false;
+      });
+      return;
+    }
+    const id = window.setTimeout(run, 1500);
+    onCleanup(() => {
+      window.clearTimeout(id);
+      if (!fired) patternFullscreenIdleScheduled = false;
+    });
+  });
 
   const [api, setApi] = createStore<SymbolDockApi>({
     preview,
     endPreview,
+    prefetch,
     open,
     close,
     pinned: Boolean(fullscreen()?.pinned),
@@ -465,7 +567,9 @@ function DockContent(props: {
           </Show>
         </Box>
       </Show>
-      <Show when={props.state.patternsLoading}>
+      {/* Phase-2 detection behind an already-painted chart enhances silently;
+          the chip is only for the frame with no candles yet. */}
+      <Show when={props.state.patternsLoading && !(props.state.candles?.length ?? 0)}>
         <Box
           data-testid="dock-patterns-loading"
           className="pointer-events-none absolute top-2 right-2 z-[1200] flex items-center gap-1 rounded-fin border border-fin-border bg-fin-surface px-1.5 py-0.5"

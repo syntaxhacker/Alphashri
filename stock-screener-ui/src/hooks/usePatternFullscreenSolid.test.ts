@@ -1152,7 +1152,7 @@ describe("usePatternFullscreen timeframe switch integrity", () => {
     expect(api.fullscreen()?.hit?.timeframe).toBe("5m");
   });
 
-  test("a failed switch shows an error and no stale candles/hit, even after restoring the old frame", async () => {
+  test("a failed switch shows an error and no stale candles/hit; restoring seeds the old frame and a failed revalidation keeps that paint", async () => {
     const dailyHit = makeHit(1, "2026-11-13");
     vi.mocked(fetchSymbolChart).mockImplementation(async () => chartPayload(framePrice, [dailyHit]));
 
@@ -1175,20 +1175,22 @@ describe("usePatternFullscreen timeframe switch integrity", () => {
     expect(api.fullscreen()?.hits).toEqual([]);
     expect(api.fullscreen()?.loading).toBe(false);
 
-    // Restoring the previous frame reloads from the wire; the failed 5m switch
-    // must not have kept a stale daily hit to resurrect.
+    // Restoring the previous frame: the 1D entry is past the 60s fresh window
+    // (so the restore really hits the wire) but inside the seed bound, so
+    // cached-first paints its candles+hit synchronously while revalidating.
     const failedRestore = deferred<ChartPayload>();
     vi.mocked(fetchSymbolChart).mockImplementationOnce(() => failedRestore.promise);
-    // Expire the 1D cache so the restore really hits the failing request.
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
     api.changeFullscreenTimeframe("1D");
     nowSpy.mockRestore();
-    expect(api.fullscreen()?.hit).toBeNull();
+    expect(api.fullscreen()?.hit?.id).toBe(dailyHit.id);
+    expect(api.fullscreen()?.candles).toHaveLength(1);
     failedRestore.reject(new Error("candles still down"));
     await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
-    expect(api.fullscreen()?.hit).toBeNull();
-    expect(api.fullscreen()?.hits).toEqual([]);
-    expect(api.fullscreen()?.candles).toEqual([]);
+    // A failed revalidation must not blank a frame already painted from seed.
+    expect(api.fullscreen()?.hit?.id).toBe(dailyHit.id);
+    expect(api.fullscreen()?.hits.map((h) => h.id)).toEqual([dailyHit.id]);
+    expect(api.fullscreen()?.candles).toHaveLength(1);
   });
 
   test("phase-2 extra candle is applied together with its indicator bundle", async () => {

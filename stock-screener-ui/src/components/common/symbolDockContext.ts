@@ -62,6 +62,13 @@ export interface SymbolDockApi {
   /** Pointer left the symbol: the provider dismisses an unpinned preview. */
   endPreview: () => void;
   /**
+   * Hover/focus intent from any `SymbolLink` surface: warm the lazy chart
+   * chunk and the symbol's chart data so a click opens without paying the
+   * chunk download behind Suspense. Optional so host-mock contexts stay
+   * valid; the provider skips US markets (no NSE chart to warm).
+   */
+  prefetch?: (symbol: string, market?: string) => void;
+  /**
    * Pin the symbol in the dock. `mode` picks the surface: a chart (default,
    * hover preview / chart icon) or the options chain (the Options icon).
    * `market` lets the provider route US listings to `?market=usa` instead of
