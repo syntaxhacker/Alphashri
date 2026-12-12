@@ -2670,8 +2670,13 @@ def test_snapshot_aggregates_over_pre_gate_frame(client, mock_tv):
     assert [g["sector"] for g in agg["sector_flow"]] == ["Energy", "Technology"]
     assert flow["Energy"]["turnover"] == 7000.0  # 1000+2000+50*80 fallback
     assert flow["Energy"]["signed_turnover"] == -3000.0
+    # Zero-change E3 fallback (4000) is in turnover but in neither leg.
+    assert flow["Energy"]["positive_turnover"] == 0.0
+    assert flow["Energy"]["negative_turnover"] == 3000.0
     assert flow["Energy"]["missing_turnover"] == 0
     assert flow["Technology"]["signed_turnover"] == 3000.0
+    assert flow["Technology"]["positive_turnover"] == 3000.0
+    assert flow["Technology"]["negative_turnover"] == 0.0
     # FE sectorFlowFromAggregates reads median_change only (no `change` key).
     assert flow["Energy"]["median_change"] == -2.0
     assert flow["Technology"]["median_change"] == 51.0
@@ -2715,11 +2720,35 @@ def test_compute_aggregates_sector_flow_skips_and_fallbacks():
     assert [g["sector"] for g in flow] == ["Energy", "Unclassified"]
     assert flow[0]["members"] == 2
     assert flow[0]["turnover"] == 100.0 and flow[0]["signed_turnover"] == 100.0
+    assert flow[0]["positive_turnover"] == 100.0 and flow[0]["negative_turnover"] == 0.0
     assert flow[0]["missing_turnover"] == 1
     assert flow[0]["median_change"] == 1.5
     assert "change" not in flow[0] and "change" not in flow[1]
     assert flow[1]["median_change"] == -1.0
     assert flow[1]["turnover"] == 50.0 and flow[1]["signed_turnover"] == -50.0
+    assert flow[1]["positive_turnover"] == 0.0 and flow[1]["negative_turnover"] == 50.0
+
+
+def test_compute_aggregates_sector_flow_legs_zero_change_and_missing():
+    rows = [
+        {"sector": "Alpha", "change": 1.0, "value_traded": 100.0, "volume": None, "close": None},
+        {"sector": "Alpha", "change": -1.0, "value_traded": 40.0, "volume": None, "close": None},
+        # Zero-change traded value: turnover only, neither leg, signed contribution 0.
+        {"sector": "Alpha", "change": 0.0, "value_traded": 70.0, "volume": None, "close": None},
+        # Missing traded value: counted missing, contributes to no leg.
+        {"sector": "Alpha", "change": 2.0, "value_traded": None, "volume": None, "close": None},
+        # Non-finite change: skipped entirely.
+        {"sector": "Alpha", "change": None, "value_traded": 999.0, "volume": None, "close": None},
+    ]
+    flow = snapshot_mod.compute_aggregates(rows)["sector_flow"]
+    assert len(flow) == 1
+    assert flow[0]["members"] == 4
+    assert flow[0]["turnover"] == 210.0
+    assert flow[0]["signed_turnover"] == 60.0
+    assert flow[0]["positive_turnover"] == 100.0
+    assert flow[0]["negative_turnover"] == 40.0
+    assert flow[0]["missing_turnover"] == 1
+    assert flow[0]["advances"] == 2 and flow[0]["declines"] == 1
 
 
 def test_compute_aggregates_breadth_unreliable_coverage_is_null():
