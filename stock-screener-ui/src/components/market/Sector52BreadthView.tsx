@@ -49,6 +49,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const countOf = (value: unknown): number =>
   isFiniteNumber(value) ? Math.max(0, Math.trunc(value)) : 0;
 
+/** Rank desc by the active mode's share; sector name asc breaks ties. */
+export function sortSectorBreadth(
+  rows: readonly SectorBreadthRow[],
+  mode: BreadthMode,
+): SectorBreadthRow[] {
+  const key = mode === "low" ? "nearLowPct" : "nearHighPct";
+  return [...rows].sort((a, b) => b[key] - a[key] || a.sector.localeCompare(b.sector));
+}
+
 /**
  * Presentation mapping of the backend's `sector_52w` aggregates (bare rows
  * array or the whole aggregates object carrying `sector_52w`). Shares and
@@ -97,7 +106,7 @@ export function sectorBreadthFromAggregates(input: unknown): SectorBreadthRow[] 
       medianChange,
     });
   }
-  return breadth.sort((a, b) => b.nearHighPct - a.nearHighPct || a.sector.localeCompare(b.sector));
+  return sortSectorBreadth(breadth, "high");
 }
 
 /** Green half of the P&L ramp for "near high", red half for "near low". */
@@ -122,10 +131,11 @@ export function Sector52BreadthView(props: VisRenderProps) {
   const [mode, setMode] = createSignal<BreadthMode>("high");
   // Universe-level aggregates only — the filtered rows are never re-aggregated.
   const breadth = createMemo(() => sectorBreadthFromAggregates(props.aggregates));
+  const sortedBreadth = createMemo(() => sortSectorBreadth(breadth(), mode()));
   const extent = createMemo(() =>
     Math.max(
       1,
-      ...breadth().map((row) => (mode() === "high" ? row.nearHighPct : row.nearLowPct)),
+      ...sortedBreadth().map((row) => (mode() === "high" ? row.nearHighPct : row.nearLowPct)),
     ),
   );
 
@@ -161,7 +171,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
           data-testid="sector-52w-breadth"
         >
           {/* Sector aggregates only — no single symbol exists to brand, so no logo is fabricated here. */}
-          <For each={breadth()}>
+          <For each={sortedBreadth()}>
             {(row) => {
               const key = () => rowKey(row.sector);
               const value = () => (mode() === "high" ? row.nearHighPct : row.nearLowPct);
