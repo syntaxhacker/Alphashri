@@ -1,8 +1,10 @@
 """Tests for GET /api/reports/profitability (synthetic frames, mocked universe/candles)."""
 import json
 import pickle
+import threading
 import time
 from datetime import date
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -268,3 +270,159 @@ def test_ema_cross_series_matches_pandas_adjust_false():
     assert e12 == pytest.approx(series.ewm(span=12, adjust=False).mean().tolist(), abs=1e-9)
     assert e26 == pytest.approx(series.ewm(span=26, adjust=False).mean().tolist(), abs=1e-9)
     assert pb._ema_cross_series([]) == ([], [])
+
+
+def _fake_payload(weeks, universe, *, trades=3):
+    payload = pb._empty_payload(weeks, universe)
+    if trades:
+        payload["strategies"][0]["trades"] = trades
+        payload["top_signals"] = [{
+            "symbol": "AAA", "strategy": "orb", "entry_date": "2026-09-01",
+            "entry": 100.0, "exit": 101.0, "net": 50.0,
+        }]
+    return payload
+
+
+class TestCacheSingleFlightAndTtl:
+    def test_ttl_constants(self):
+        assert pb.CACHE_TTL_SECONDS == 600
+        assert pb.EMPTY_CACHE_TTL_SECONDS == 60
+
+    def test_is_empty_payload_shape(self):
+        assert pb._is_empty_payload(pb._empty_payload(4, "nifty500"))
+        assert not pb._is_empty_payload(_fake_payload(4, "nifty500", trades=1))
+        # Signals present (e.g. experiment-file entries) -> not the zeroed shape.
+        files_only = pb._empty_payload(4, "nifty500")
+        files_only["top_signals"] = [{"symbol": "AAA"}]
+        assert not pb._is_empty_payload(files_only)
+        assert pb._is_empty_payload({})
+        assert pb._is_empty_payload(None)
+
+    def test_concurrent_cold_requests_compute_once(self, monkeypatch):
+        calls = []
+        calls_lock = threading.Lock()
+
+        def spy(weeks, universe):
+            with calls_lock:
+                calls.append((weeks, universe))
+            time.sleep(0.3)  # widen the cold window so rivals pile up
+            return _fake_payload(weeks, universe)
+
+        monkeypatch.setattr(pb, "compute_report", spy)
+        pb.clear_cache()
+        try:
+            results, errors = [], []
+            start = threading.Barrier(8)
+
+            def worker():
+                try:
+                    start.wait(timeout=10)
+                    results.append(pb.get_profitability(weeks=4, universe="nifty500"))
+                except Exception as exc:  # noqa: BLE001 - asserted below
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=20)
+        finally:
+            pb.clear_cache()
+
+        assert errors == []
+        assert len(results) == 8
+        # Refcounted locks clean themselves up once no caller holds/waits.
+        assert pb._flight_locks == {}
+        assert pb._flight_refs == {}
+        assert calls == [(4, "nifty500")]
+        # Exactly the leader computes (cached=False); the coalesced
+        # waiters return its payload as a cache hit.
+        assert sum(r["cached"] is False for r in results) == 1
+        assert all(r["strategies"] == results[0]["strategies"] for r in results)
+
+    def test_different_keys_compute_in_parallel(self, monkeypatch):
+        calls = []
+        calls_lock = threading.Lock()
+        rendezvous = threading.Barrier(2)
+
+        def spy(weeks, universe):
+            with calls_lock:
+                calls.append(weeks)
+            # Both computes must be in flight at once; a single global
+            # lock would stall here until the barrier times out.
+            rendezvous.wait(timeout=10)
+            return _fake_payload(weeks, universe)
+
+        monkeypatch.setattr(pb, "compute_report", spy)
+        pb.clear_cache()
+        try:
+            results, errors = [], []
+
+            def worker(weeks):
+                try:
+                    results.append(pb.get_profitability(weeks=weeks, universe="nifty500"))
+                except Exception as exc:  # noqa: BLE001 - asserted below
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(w,)) for w in (4, 5)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=20)
+        finally:
+            pb.clear_cache()
+
+        assert errors == []
+        assert sorted(calls) == [4, 5]
+        assert len(results) == 2
+        assert all(r["cached"] is False for r in results)
+        assert all(r["strategies"][0]["trades"] == 3 for r in results)
+
+    def test_empty_payload_uses_short_ttl(self, monkeypatch):
+        now = [1000.0]
+        monkeypatch.setattr(pb, "time", SimpleNamespace(time=lambda: now[0]))
+        calls = []
+
+        def spy(weeks, universe):
+            calls.append(weeks)
+            return _fake_payload(weeks, universe, trades=0)
+
+        monkeypatch.setattr(pb, "compute_report", spy)
+        pb.clear_cache()
+        try:
+            first = pb.get_profitability(weeks=4, universe="nifty500")
+            assert first["cached"] is False
+            now[0] += pb.EMPTY_CACHE_TTL_SECONDS - 1
+            assert pb.get_profitability(weeks=4, universe="nifty500")["cached"] is True
+            assert calls == [4]
+            now[0] += 2  # past the short TTL
+            third = pb.get_profitability(weeks=4, universe="nifty500")
+            assert third["cached"] is False
+            assert calls == [4, 4]
+            assert pb.get_profitability(weeks=4, universe="nifty500")["cached"] is True
+        finally:
+            pb.clear_cache()
+
+    def test_nonempty_payload_keeps_full_ttl(self, monkeypatch):
+        now = [1000.0]
+        monkeypatch.setattr(pb, "time", SimpleNamespace(time=lambda: now[0]))
+        calls = []
+
+        def spy(weeks, universe):
+            calls.append(weeks)
+            return _fake_payload(weeks, universe, trades=3)
+
+        monkeypatch.setattr(pb, "compute_report", spy)
+        pb.clear_cache()
+        try:
+            first = pb.get_profitability(weeks=4, universe="nifty500")
+            assert first["cached"] is False
+            now[0] += pb.EMPTY_CACHE_TTL_SECONDS + 1  # past short TTL, still fresh
+            assert pb.get_profitability(weeks=4, universe="nifty500")["cached"] is True
+            assert calls == [4]
+            now[0] += pb.CACHE_TTL_SECONDS  # past the full TTL
+            third = pb.get_profitability(weeks=4, universe="nifty500")
+            assert third["cached"] is False
+            assert calls == [4, 4]
+        finally:
+            pb.clear_cache()
