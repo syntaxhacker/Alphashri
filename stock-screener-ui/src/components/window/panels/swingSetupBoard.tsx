@@ -467,13 +467,13 @@ export function SwingSetupBoardView(props: {
                                 {candidate.row.name}
                               </span>
                               <span
-                                className={`shrink-0 text-ui-micro font-semibold tabular-nums ${pctClass(finiteOrNull(candidate.row.perf1m))}`}
+                                className={`shrink-0 text-ui-micro font-semibold font-mono tabular-nums ${pctClass(finiteOrNull(candidate.row.perf1m))}`}
                                 data-testid={`swing-setup-perf1m-${candidate.row.symbol}`}
                               >
                                 1M {fmtSignedPct(finiteOrNull(candidate.row.perf1m))}
                               </span>
                               <span
-                                className="shrink-0 text-ui-micro tabular-nums text-fin-text"
+                                className="shrink-0 text-ui-micro font-mono tabular-nums text-fin-text"
                                 data-testid={`swing-setup-rs-${candidate.row.symbol}`}
                               >
                                 RS {candidate.perf1mPct === null ? "—" : Math.round(candidate.perf1mPct)}
@@ -491,12 +491,12 @@ export function SwingSetupBoardView(props: {
                                 )}
                               </For>
                               <span
-                                className="text-ui-micro tabular-nums text-fin-text-muted"
+                                className="text-ui-micro font-mono tabular-nums text-fin-text-muted"
                                 data-testid={`swing-setup-passed-${candidate.row.symbol}`}
                               >
                                 {candidate.passedCount}/6
                               </span>
-                              <span className="ml-auto flex shrink-0 items-center gap-2 text-ui-micro tabular-nums text-fin-text-muted">
+                              <span className="ml-auto flex shrink-0 items-center gap-2 text-ui-micro font-mono tabular-nums text-fin-text-muted">
                                 <span data-testid={`swing-setup-off52-${candidate.row.symbol}`}>
                                   Off52H {fmtSignedPct(candidate.off52wHighPct)}
                                 </span>
