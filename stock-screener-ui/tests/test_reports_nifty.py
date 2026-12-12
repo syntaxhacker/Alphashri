@@ -1467,18 +1467,32 @@ class TestReplayEndpoint:
         out = get_nifty_replay(date="2026-10-13")
         assert out["count"] == 1
 
-    def test_404_envelope_on_missing_date(self, _tmp_replay):
-        with pytest.raises(HTTPException) as exc:
-            get_nifty_replay(date="1999-01-01")
-        assert exc.value.status_code == 404
-        assert exc.value.detail["is_trading_day"] is False
-        assert exc.value.detail["date"] == "1999-01-01"
+    # Contract change: absence is not an error. No replay log for a date
+    # (incl. a non-trading day) is a 200-empty payload in the variant's
+    # success shape, so the EOD loader's meta+full probes never log 404s
+    # for the quiet no-replay state (tape #725 precedent).
+    def test_no_log_missing_date_is_200_empty(self, _tmp_replay):
+        out = get_nifty_replay(date="1999-01-01")
+        assert out["date"] == "1999-01-01"
+        assert out["count"] == 0
+        assert out["snapshots"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        assert out["message"] == "no Nifty snapshots for 1999-01-01"
 
-    def test_404_on_empty_file(self, _tmp_replay):
+    def test_no_log_empty_file_is_200_empty(self, _tmp_replay):
         _seed_replay("2026-10-13", [])
-        with pytest.raises(HTTPException) as exc:
-            get_nifty_replay(date="2026-10-13")
-        assert exc.value.status_code == 404
+        out = get_nifty_replay(date="2026-10-13")
+        assert out["count"] == 0
+        assert out["snapshots"] == []
+        assert out["available"] is False
+
+    def test_no_log_meta_is_200_empty_frames(self, _tmp_replay):
+        out = get_nifty_replay(date="1999-01-01", meta=True)
+        assert out["count"] == 0
+        assert out["frames"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
 
     def test_bad_date_400(self, _tmp_replay):
         with pytest.raises(HTTPException) as exc:
@@ -1505,10 +1519,12 @@ class TestReplayEndpoint:
                                t="2026-10-13T12:00:00+05:30")
         assert out["snapshot"]["t"] == times[1]
 
-    def test_t_404_when_file_missing(self, _tmp_replay):
-        with pytest.raises(HTTPException) as exc:
-            get_nifty_replay(date="1999-01-01", t="1999-01-01T09:15:00+05:30")
-        assert exc.value.status_code == 404
+    def test_t_no_log_is_200_empty_snapshot_null(self, _tmp_replay):
+        out = get_nifty_replay(date="1999-01-01", t="1999-01-01T09:15:00+05:30")
+        assert out["date"] == "1999-01-01"
+        assert out["snapshot"] is None
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
 
 
 def test_top_walls_limits_the_ranking_to_strikes_near_spot():
