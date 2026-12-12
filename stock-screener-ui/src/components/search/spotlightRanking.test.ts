@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { buildSpotlightIndex } from "./spotlightIndex";
 import { querySpotlightIndex, scoreSpotlightItem } from "./spotlightRanking";
+import { SPOTLIGHT_INDICES } from "@/config/spotlightIndices";
 import {
   SPOTLIGHT_GROUP_LABELS,
   type SpotlightGroup,
@@ -269,6 +271,43 @@ describe("querySpotlightIndex empty query", () => {
     expect(groups.map((group) => group.kind)).toEqual(["stock"]);
     expect(flatIds(groups)).toEqual(["s1"]);
   });
+
+  test("page/action items group in global order on an empty query, labels set", () => {
+    const items = [
+      makeItem({ id: "s1", title: "Stock One" }),
+      makeItem({ id: "act1", title: "Toggle Theme", kind: "action", actionId: "toggle-theme" }),
+      makeItem({ id: "page1", title: "Settings", kind: "page", path: "/settings" }),
+      makeItem({ id: "page2", title: "Screener", kind: "page", path: "/screener" }),
+    ];
+    const groups = querySpotlightIndex(makeIndex(items), "");
+
+    expect(groups.map((group) => group.kind)).toEqual(["page", "action", "stock"]);
+    expect(groups.map((group) => group.label)).toEqual([
+      SPOTLIGHT_GROUP_LABELS.page,
+      SPOTLIGHT_GROUP_LABELS.action,
+      SPOTLIGHT_GROUP_LABELS.stock,
+    ]);
+    // Index order preserved within each group.
+    expect(groupIds(groups[0])).toEqual(["page1", "page2"]);
+    expect(groupIds(groups[1])).toEqual(["act1"]);
+    expect(groupIds(groups[2])).toEqual(["s1"]);
+  });
+
+  test("a recent page snapshot is deduped out of the page group (ids stay unique)", () => {
+    const page1 = makeItem({ id: "page:settings", title: "Settings", kind: "page" });
+    const page2 = makeItem({ id: "page:screener", title: "Screener", kind: "page" });
+    const stock = makeItem({ id: "s1", title: "Stock One" });
+    const recents = [{ ...page1 }];
+
+    const groups = querySpotlightIndex(makeIndex([page1, page2, stock]), "", { recents });
+    expect(groups.map((group) => group.kind)).toEqual(["recent", "page", "stock"]);
+    expect(groupIds(groups[0])).toEqual(["page:settings"]);
+    expect(groups[0].items[0]).toBe(recents[0]);
+    expect(groupIds(groups[1])).toEqual(["page:screener"]);
+
+    const ids = flatIds(groups);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });
 
 describe("querySpotlightIndex non-empty query", () => {
@@ -290,6 +329,36 @@ describe("querySpotlightIndex non-empty query", () => {
     // Equal scores inside a group fall back to title ascending.
     expect(groupIds(groups[0])).toEqual(["stk-a", "stk-b"]);
     expect(groupIds(groups[2])).toEqual(["idx"]);
+  });
+
+  test("page/action items score on query and group before market kinds regardless of score", () => {
+    const items = [
+      // Exact-symbol stock scores highest (1000) but groups last: group
+      // order, not score, decides cross-kind placement.
+      makeItem({ id: "stk", title: "Zulu Holdings", symbol: "SETTINGS" }),
+      makeItem({
+        id: "act",
+        title: "Open Settings",
+        kind: "action",
+        actionId: "open-settings",
+        keywords: "open settings preferences",
+      }),
+      // No symbol: the title-word tier (500) is what matches a page.
+      makeItem({
+        id: "page",
+        title: "Settings",
+        kind: "page",
+        path: "/settings",
+        keywords: "settings preferences",
+      }),
+      makeItem({ id: "other", title: "Unrelated Corp", symbol: "OTHER", kind: "page" }),
+    ];
+    const groups = querySpotlightIndex(makeIndex(items), "settings");
+
+    expect(groups.map((group) => group.kind)).toEqual(["page", "action", "stock"]);
+    expect(groups.map((group) => group.label)).toEqual(["Pages", "Actions", "Stocks"]);
+    expect(flatIds(groups)).toEqual(["page", "act", "stk"]);
+    expect(scoreSpotlightItem(items[2], ["settings"])).toBe(500);
   });
 
   test("sorts by score desc before title asc within a group", () => {
@@ -415,6 +484,76 @@ describe("querySpotlightIndex at scale (6000 synthetic items)", () => {
     expect(companyItems.every((item) => item.title.startsWith("Company"))).toBe(true);
 
     expect(querySpotlightIndex(index, "zzzznope")).toEqual([]);
+  });
+});
+
+describe("real SPOTLIGHT_INDICES registry queries", () => {
+  const indiaIndex = buildSpotlightIndex([], {
+    universe: "india",
+    indices: SPOTLIGHT_INDICES,
+  });
+  const usaIndex = buildSpotlightIndex([], {
+    universe: "usa",
+    indices: SPOTLIGHT_INDICES,
+  });
+
+  const hasIndexItem = (groups: SpotlightGroup[], id: string) =>
+    groups.some((group) => group.items.some((item) => item.kind === "index" && item.id === id));
+
+  test.each([
+    ["nifty 200", "index:NIFTY200"],
+    ["nifty200", "index:NIFTY200"],
+    ["NIFTY 200", "index:NIFTY200"],
+    ["nifty 500", "index:NIFTY500"],
+    ["midcap 150", "index:NIFTYMIDCAP150"],
+    ["bank nifty", "index:BANKNIFTY"],
+    ["sensex", "index:SENSEX"],
+    ["india vix", "index:INDIAVIX"],
+  ])("india query %j finds %s", (query, id) => {
+    expect(hasIndexItem(querySpotlightIndex(indiaIndex, query), id)).toBe(true);
+  });
+
+  test.each([
+    ["nasdaq 100", "index:nasdaq100"],
+    ["s&p 500", "index:sp500"],
+  ])("usa query %j finds %s", (query, id) => {
+    expect(hasIndexItem(querySpotlightIndex(usaIndex, query), id)).toBe(true);
+  });
+
+  // The reported bug: "nifty 200" must score the spaceless NIFTY200 title as
+  // two word-prefix hits (500 + 500), like the spaced title "Nifty 200" —
+  // not word-prefix + substring (500 + 350).
+  test("spaceless index titles score digit tokens at the word-prefix tier", () => {
+    const byId = (id: string) => indiaIndex.items.find((item) => item.id === id);
+    expect(scoreSpotlightItem(byId("index:NIFTY200")!, ["nifty", "200"])).toBe(1000);
+    expect(scoreSpotlightItem(byId("index:NIFTY500")!, ["nifty", "500"])).toBe(1000);
+    // "midcap" is mid-word in NIFTYMIDCAP150 (substring 350); "150" is its
+    // trailing digit run and must reach the title word-prefix tier (500).
+    expect(scoreSpotlightItem(byId("index:NIFTYMIDCAP150")!, ["midcap", "150"])).toBe(850);
+  });
+});
+
+describe("digit-boundary title words", () => {
+  test("alpha<->digit runs tokenize like spaced words (parity spaceless vs spaced)", () => {
+    const spaceless = makeItem({ id: "idx", title: "NIFTY200", kind: "index", keywords: "nifty200 india" });
+    const spaced = makeItem({ id: "idx2", title: "Nifty 200", kind: "index", keywords: "nifty 200 india" });
+    expect(scoreSpotlightItem(spaceless, ["nifty", "200"])).toBe(1000);
+    expect(scoreSpotlightItem(spaced, ["nifty", "200"])).toBe(1000);
+    // A single spaceless query token still matches via the word-prefix tier.
+    expect(scoreSpotlightItem(spaceless, ["nifty200"])).toBe(500);
+  });
+
+  test("stock names keep working across digit boundaries (360ONE, M&M)", () => {
+    // Title "360ONE": digit run + alpha run. "one" is a word-prefix hit.
+    const one = makeItem({ id: "one", title: "360ONE", symbol: "ZZZ" });
+    expect(scoreSpotlightItem(one, ["one"])).toBe(500);
+    expect(scoreSpotlightItem(one, ["360"])).toBe(500);
+    // Symbol exact-match tier is untouched by title digit splitting.
+    const symbolItem = makeItem({ id: "one2", title: "Other", symbol: "360ONE" });
+    expect(scoreSpotlightItem(symbolItem, ["360one"])).toBe(1000);
+    // Punctuation-separated letters behave as before.
+    const mm = makeItem({ id: "mm", title: "M&M", symbol: "ZZZ" });
+    expect(scoreSpotlightItem(mm, ["m"])).toBe(500);
   });
 });
 

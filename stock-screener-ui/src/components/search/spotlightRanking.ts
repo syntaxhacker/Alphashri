@@ -32,6 +32,12 @@ import { RECENTS_MAX } from "./spotlightRecents";
  * prefix is dropped, so `BRK.B`, `BRK-B` and `NSE:RELIANCE` score like
  * their bare tickers. There is deliberately no kind prior: results are
  * grouped by kind, so a prior would only distort within-group order.
+ *
+ * Title/keyword words are also split on alpha<->digit boundaries (the
+ * whole word is kept alongside its runs), so spaceless titles like
+ * `NIFTY200`/`360ONE` score the `200`/`ONE` tokens at the word-prefix
+ * tier exactly like the spaced `Nifty 200`/`360 ONE`, while a single
+ * spaceless token (`nifty200`) still word-prefix-matches the whole word.
  */
 
 const DEFAULT_PER_GROUP = 8;
@@ -42,9 +48,27 @@ function alphanumeric(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-/** Split an already-lowercased string into alphanumeric words. */
+/**
+ * Split an already-lowercased string into maximal letter/digit runs, so
+ * `nifty200` yields `["nifty", "200"]` and `360one` yields
+ * `["360", "one"]`. Non-ASCII letters act as separators, as before.
+ */
 function splitWords(lowerValue: string): string[] {
-  return lowerValue.split(/[^a-z0-9]+/).filter(Boolean);
+  return lowerValue.match(/[a-z]+|[0-9]+/g) ?? [];
+}
+
+/**
+ * Word forms used for prefix tiers: the alphanumeric words plus, where a
+ * word mixes letters and digits, its runs appended (`nifty200` ->
+ * `["nifty200", "nifty", "200"]`). Keeping the whole word preserves the
+ * 500-tier hit for a single spaceless token; the runs give spaced-query
+ * tokens (`200`) the same tier. Words without a boundary are returned
+ * unchanged (runs == words), so ordinary titles are unaffected.
+ */
+function splitWordForms(lowerValue: string): string[] {
+  const whole = lowerValue.split(/[^a-z0-9]+/).filter(Boolean);
+  const runs = splitWords(lowerValue);
+  return whole.length === runs.length ? whole : [...whole, ...runs];
 }
 
 function normalizeToken(token: unknown): string {
@@ -99,22 +123,28 @@ interface ItemViews {
 }
 
 function buildViews(item: SpotlightItem): ItemViews {
-  const symbolRaw = typeof item.symbol === "string" ? item.symbol : "";
+  const source = item && typeof item === "object" ? item : ({} as SpotlightItem);
+  const symbolRaw = typeof source.symbol === "string" ? source.symbol : "";
   const symbolCore = symbolRaw.slice(symbolRaw.lastIndexOf(":") + 1);
-  const titleLower = (typeof item.title === "string" ? item.title : "").toLowerCase();
-  const titleWords = splitWords(titleLower);
+  const titleLower = (typeof source.title === "string" ? source.title : "").toLowerCase();
+  const titleWords = splitWordForms(titleLower);
   // `keywords` is a precomputed lowercase blob per the shared contract;
   // lowercasing again keeps hand-built items honest.
-  const keywordsLower = (typeof item.keywords === "string" ? item.keywords : "").toLowerCase();
+  const keywordsLower = (typeof source.keywords === "string" ? source.keywords : "").toLowerCase();
   return {
     symbol: alphanumeric(symbolCore),
     titleLower,
     titleAlphanumeric: undefined,
     titleWords,
-    acronym: titleWords.map((word) => word.charAt(0)).join(""),
+    // Acronym initials come from the digit-split runs, so spaceless and
+    // spaced titles agree: `NIFTY200` and `Nifty 200` both acronym to `n2`
+    // (titles without a letter/digit boundary are unchanged).
+    acronym: splitWords(titleLower)
+      .map((word) => word.charAt(0))
+      .join(""),
     keywordsLower,
-    keywordWords: splitWords(keywordsLower),
-    sectorLower: (typeof item.sector === "string" ? item.sector : "").toLowerCase(),
+    keywordWords: splitWordForms(keywordsLower),
+    sectorLower: (typeof source.sector === "string" ? source.sector : "").toLowerCase(),
   };
 }
 
@@ -253,16 +283,30 @@ export function querySpotlightIndex(
   if (tokens.length === 0) {
     const buckets = new Map<string, SpotlightItem[]>();
     const recents = Array.isArray(opts?.recents) ? opts.recents : [];
-    const projectedRecents = recents.slice(0, Math.min(RECENTS_MAX, perGroup));
+    // Dedupe by id before capping so a repeated recent does not consume a
+    // slot; ids seen here are excluded from the kind buckets below.
+    const seenIds = new Set<string>();
+    const projectedRecents: SpotlightItem[] = [];
+    const recentCap = Math.min(RECENTS_MAX, perGroup);
+    if (recentCap > 0) {
+      for (const recent of recents) {
+        if (!recent || typeof recent !== "object" || seenIds.has(recent.id)) continue;
+        seenIds.add(recent.id);
+        projectedRecents.push(recent);
+        if (projectedRecents.length >= recentCap) break;
+      }
+    }
     if (projectedRecents.length > 0) {
       buckets.set("recent", projectedRecents);
     }
     // Recents are snapshots that may duplicate index rows by id; keeping
     // them only in the recent group guarantees unique ids across groups
     // (DOM ids / aria-selected), while kind groups backfill from the rest.
-    const projectedRecentIds = new Set(projectedRecents.map((item) => item.id));
+    // The same first-occurrence dedupe also drops duplicate ids within the
+    // index itself.
     for (const item of items) {
-      if (projectedRecentIds.has(item.id)) continue;
+      if (!item || typeof item !== "object" || seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
       const bucket = buckets.get(item.kind);
       if (bucket) bucket.push(item);
       else buckets.set(item.kind, [item]);
@@ -272,6 +316,7 @@ export function querySpotlightIndex(
 
   const scored: { item: SpotlightItem; score: number }[] = [];
   for (const item of items) {
+    if (!item || typeof item !== "object") continue;
     // `tokens` is already normalized by tokenizeQuery, so scoring goes
     // straight against cached views with no per-item token re-processing.
     const score = scoreWithViews(viewsOf(item), tokens);
@@ -280,7 +325,11 @@ export function querySpotlightIndex(
   scored.sort((a, b) => b.score - a.score || compareTitleAsc(a.item, b.item));
 
   const buckets = new Map<string, SpotlightItem[]>();
+  // One occurrence per id: scored order means the highest-ranked wins.
+  const seenIds = new Set<string>();
   for (const { item } of scored) {
+    if (seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
     const bucket = buckets.get(item.kind);
     if (bucket) bucket.push(item);
     else buckets.set(item.kind, [item]);

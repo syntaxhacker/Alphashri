@@ -174,6 +174,50 @@ describe("per-universe isolation", () => {
   });
 });
 
+describe("global mixed recents (page/action/symbol)", () => {
+  it("round-trips page and action items mixed with stocks, preserving path/actionId", () => {
+    const storage = memoryStorage();
+    const page: SpotlightItem = {
+      id: "page:screener",
+      kind: "page",
+      title: "Screener",
+      path: "/screener?tab=deepvalue",
+      keywords: "screener deep value",
+    };
+    const action: SpotlightItem = {
+      id: "action:toggle-theme",
+      kind: "action",
+      title: "Toggle theme",
+      actionId: "toggle-theme",
+      keywords: "toggle theme dark",
+    };
+
+    pushRecent(page, "global", storage);
+    pushRecent(makeItem("RELIANCE"), "global", storage);
+    const result = pushRecent(action, "global", storage);
+
+    expect(result.map((entry) => entry.id)).toEqual([
+      "action:toggle-theme",
+      "RELIANCE",
+      "page:screener",
+    ]);
+    const loaded = loadRecents("global", storage);
+    expect(loaded).toEqual([action, makeItem("RELIANCE"), page]);
+    expect(loaded[0].kind).toBe("action");
+    expect(loaded[0].actionId).toBe("toggle-theme");
+    expect(loaded[2].kind).toBe("page");
+    expect(loaded[2].path).toBe("/screener?tab=deepvalue");
+
+    const raw = JSON.parse(storage.map.get(recentsStorageKey("global")) ?? "[]") as Record<
+      string,
+      unknown
+    >[];
+    expect(raw[0]).toEqual(action);
+    expect(Object.keys(raw[0]).sort()).toEqual(["actionId", "id", "keywords", "kind", "title"]);
+    expect(Object.keys(raw[2]).sort()).toEqual(["id", "keywords", "kind", "path", "title"]);
+  });
+});
+
 describe("loadRecents round-trip and snapshot shape", () => {
   it("round-trips through storage and strips non-snapshot fields", () => {
     const storage = memoryStorage();
@@ -294,21 +338,41 @@ describe("loadRecents defensive parsing", () => {
         keywords: 99,
         score: 1,
       },
+      { id: "page:bad", kind: "page", title: "Bad path", path: 123, keywords: "page" },
+      { id: "action:bad", kind: "action", title: "Bad action", actionId: {}, keywords: "action" },
     ]);
 
     expect(loadRecents("india", storage)).toEqual([
       valid,
       { id: "sector:Energy", kind: "sector", title: "Energy", keywords: "" },
+      { id: "page:bad", kind: "page", title: "Bad path", keywords: "page" },
+      { id: "action:bad", kind: "action", title: "Bad action", keywords: "action" },
     ]);
   });
 
-  it("keeps every stored kind (stock/etf/sector/theme/index)", () => {
-    const kinds = ["stock", "etf", "sector", "theme", "index"] as const;
-    const storage = storedWith(
-      kinds.map((kind) => ({ id: `${kind}:1`, kind, title: kind, keywords: kind })),
-    );
+  it("keeps every stored kind (stock/etf/sector/theme/index/page/action) with path/actionId", () => {
+    const entries: SpotlightItem[] = [
+      { id: "stock:1", kind: "stock", title: "stock", keywords: "stock" },
+      { id: "etf:1", kind: "etf", title: "etf", keywords: "etf" },
+      { id: "sector:1", kind: "sector", title: "sector", keywords: "sector" },
+      { id: "theme:1", kind: "theme", title: "theme", keywords: "theme" },
+      { id: "index:1", kind: "index", title: "index", keywords: "index" },
+      { id: "page:1", kind: "page", title: "page", path: "/screener", keywords: "page" },
+      { id: "action:1", kind: "action", title: "action", actionId: "toggle-theme", keywords: "action" },
+    ];
+    const storage = storedWith(entries);
 
-    expect(loadRecents("india", storage).map((entry) => entry.kind)).toEqual([...kinds]);
+    const loaded = loadRecents("india", storage);
+    expect(loaded.map((entry) => entry.kind)).toEqual([
+      "stock",
+      "etf",
+      "sector",
+      "theme",
+      "index",
+      "page",
+      "action",
+    ]);
+    expect(loaded).toEqual(entries);
   });
 
   it("dedupes by id keeping the first (most recent) entry, then caps at RECENTS_MAX", () => {
