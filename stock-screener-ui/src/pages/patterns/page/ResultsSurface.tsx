@@ -20,7 +20,7 @@ export type ResultsSurfaceModel = ResultsPlaceholderModel &
     | "filters"
     | "setFilter"
     | "resetFilters"
-  >;
+  > & { matrixAllActive?: PatternsPageModel["matrixAllActive"] };
 
 export interface ResultsSurfaceProps {
   model: ResultsSurfaceModel;
@@ -74,9 +74,9 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
             Retry
           </Button>
         </Box>
-      ) : (m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() ? (
+      ) : (m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() && !m.matrixAllActive?.() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading />
-      ) : !m.hasRows() ? (
+      ) : !m.hasRows() && !m.matrixAllActive?.() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading={false} />
       ) : (
         props.results

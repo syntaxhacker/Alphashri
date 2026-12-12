@@ -1,9 +1,10 @@
-import { Show, Suspense, createEffect, createMemo } from "solid-js";
+import { For, Show, Suspense, createEffect, createMemo } from "solid-js";
 import { Box, Loader, Text } from "@/ui";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
 import { PatternListView } from "@/components/patterns/PatternListView";
 import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults";
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
+import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { PatternChartSkeleton } from "@/components/patterns/PatternSkeleton";
@@ -38,7 +39,12 @@ export type ResultsViewModel = Pick<
   | "closeChart"
   | "setChartMaximized"
   | "changeFullscreenAsOf"
->;
+> & {
+  // Optional so existing model doubles/stories stay valid; the page model
+  // always provides them.
+  matrixAllActive?: PatternsPageModel["matrixAllActive"];
+  matrixAllSections?: PatternsPageModel["matrixAllSections"];
+};
 
 /** Result grid (matrix/list/grid) plus the docked chart rail. */
 export function ResultsView(props: { model: ResultsViewModel }) {
@@ -101,7 +107,69 @@ export function ResultsView(props: { model: ResultsViewModel }) {
         <Show
           when={narrow()}
           fallback={
-            m.view() === "matrix" ? (
+            m.view() === "matrix" && m.matrixAllActive?.() ? (
+          <Box
+            data-testid="patterns-matrix-all"
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto pr-1"
+          >
+            <For each={m.matrixAllSections?.() ?? []}>
+              {(section) => (
+                <Box
+                  data-testid={`patterns-matrix-all-section-${section.timeframe}`}
+                  className="flex shrink-0 flex-col gap-1"
+                >
+                  <Text
+                    size="xs"
+                    fw={600}
+                    data-testid={`patterns-matrix-all-header-${section.timeframe}`}
+                    className="shrink-0 px-1 py-1"
+                  >
+                    {`${section.label} — ${section.count} ${section.count === 1 ? "pattern" : "patterns"}`}
+                  </Text>
+                  <Show
+                    when={section.error}
+                    fallback={
+                      section.loading ? (
+                        <Text
+                          size="xs"
+                          c="dimmed"
+                          data-testid={`patterns-matrix-all-loading-${section.timeframe}`}
+                          className="px-1 py-2"
+                        >
+                          Loading patterns…
+                        </Text>
+                      ) : section.rows.length > 0 ? (
+                        <PatternSymbolMatrix
+                          rows={section.rows}
+                          timeframes={[section.timeframe]}
+                          onSelect={m.openChartHit}
+                          onShowMembers={m.changeMembers}
+                          activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
+                          onSymbolOpen={m.openSymbolPinned}
+                          onChartPrefetch={m.prefetchSymbolChart}
+                        />
+                      ) : (
+                        <Text
+                          size="xs"
+                          c="dimmed"
+                          data-testid={`patterns-matrix-all-empty-${section.timeframe}`}
+                          className="rounded-fin border border-dashed border-fin-border px-2 py-3"
+                        >
+                          No patterns match the current filters.
+                        </Text>
+                      )
+                    }
+                  >
+                    <PatternsErrorCopy
+                      detail={section.error}
+                      data-testid={`patterns-matrix-all-error-${section.timeframe}`}
+                    />
+                  </Show>
+                </Box>
+              )}
+            </For>
+          </Box>
+        ) : m.view() === "matrix" ? (
           <PatternSymbolMatrix
             rows={m.filteredMatrixRows()}
             timeframes={m.matrixVisibleTimeframes()}
