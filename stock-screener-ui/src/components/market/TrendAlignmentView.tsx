@@ -33,11 +33,6 @@ import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS, VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
 import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
-import {
-  SWING_MARK_LABEL_COLOR,
-  projectSwingLabels,
-  type SwingLabelChipPosition,
-} from "./SwingScatterView";
 
 export { formatSignedPct as formatTrendChange } from "./vis/visScale";
 
@@ -253,9 +248,6 @@ export const TREND_LOGO_SIZE_LARGE_NARROW = 14;
 export const TREND_LOGO_SIZE_SMALL_NARROW = 10;
 export const TREND_LOGO_SIZE_MIN_NARROW = 8;
 export const TREND_NARROW_WIDTH = 480;
-/** Symbol chips (DOM overlay) for only the largest caps, de-overlapped like Swing. */
-export const TREND_LABEL_LIMIT = 12;
-export const TREND_LABEL_DY_PX = -16;
 
 const clampNum = (value: number, low: number, high: number): number =>
   Math.max(low, Math.min(high, value));
@@ -294,13 +286,6 @@ export interface TrendScatterPoint {
   count: number;
   label: string;
   states: MaState[];
-  labelled: boolean;
-  displayX: number;
-  displayY: number;
-  labelDx: number;
-  labelDy: number;
-  labelText: string | null;
-  labelColor: string;
   itemStyle: { color: string };
 }
 
@@ -324,44 +309,22 @@ export function buildTrendScatterPoints(rows: TrendAlignmentRow[]): {
       isFiniteNumber(row.change),
   );
   const maxCap = Math.max(0, ...eligible.map((row) => row.cap ?? 0));
-  const labelledIdx = new Set(
-    eligible
-      .map((row, index) => ({ row, index }))
-      .sort(
-        (a, b) =>
-          (b.row.cap ?? 0) - (a.row.cap ?? 0) ||
-          Math.abs(b.row.change!) - Math.abs(a.row.change!) ||
-          a.row.symbol.localeCompare(b.row.symbol),
-      )
-      .slice(0, TREND_LABEL_LIMIT)
-      .map((entry) => entry.index),
-  );
-  const points: TrendScatterPoint[] = eligible.map((row, index) => {
-    const labelled = labelledIdx.has(index);
-    return {
-      name: row.symbol,
-      sym: row.symbol,
-      symbol: "circle",
-      symbolSize: trendPointSize(row.cap, maxCap),
-      cap: row.cap,
-      logoid: safeLogoid(row.logoid),
-      company: row.name || displaySymbol(row.symbol),
-      value: [row.dist200!, row.change!],
-      dist200: row.dist200!,
-      change: row.change!,
-      count: row.count,
-      label: row.label,
-      states: row.states,
-      labelled,
-      displayX: row.dist200!,
-      displayY: row.change!,
-      labelDx: 0,
-      labelDy: TREND_LABEL_DY_PX,
-      labelText: labelled ? displaySymbol(row.symbol) : null,
-      labelColor: SWING_MARK_LABEL_COLOR,
-      itemStyle: { color: trendCountColor(row.count) },
-    };
-  });
+  const points: TrendScatterPoint[] = eligible.map((row) => ({
+    name: row.symbol,
+    sym: row.symbol,
+    symbol: "circle",
+    symbolSize: trendPointSize(row.cap, maxCap),
+    cap: row.cap,
+    logoid: safeLogoid(row.logoid),
+    company: row.name || displaySymbol(row.symbol),
+    value: [row.dist200!, row.change!],
+    dist200: row.dist200!,
+    change: row.change!,
+    count: row.count,
+    label: row.label,
+    states: row.states,
+    itemStyle: { color: trendCountColor(row.count) },
+  }));
   return { points, excludedCount: all.length - eligible.length, total: all.length };
 }
 
@@ -591,9 +554,7 @@ function TrendScatterCanvas(props: {
   option: ReturnType<typeof buildTrendOption>;
   onSymbolClick?: (symbol: string) => void;
   onWidthChange?: (width: number) => void;
-  onSizeChange?: (size: { width: number; height: number }) => void;
   onChartReady?: (chart: any) => void;
-  labelChips?: SwingLabelChipPosition[];
 }) {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
@@ -611,9 +572,6 @@ function TrendScatterCanvas(props: {
   onMount(() => {
     if (chartEl && chartEl.clientWidth > 0) {
       props.onWidthChange?.(chartEl.clientWidth);
-      if (chartEl.clientHeight > 0) {
-        props.onSizeChange?.({ width: chartEl.clientWidth, height: chartEl.clientHeight });
-      }
     }
     void loadEcharts().then((lib) => {
       if (disposed || !lib || !chartEl) return;
@@ -626,7 +584,6 @@ function TrendScatterCanvas(props: {
           const rect = entries[entries.length - 1]?.contentRect;
           if (!rect || rect.width <= 0 || rect.height <= 0) return;
           props.onWidthChange?.(rect.width);
-          props.onSizeChange?.({ width: rect.width, height: rect.height });
           if (resizeFrame) return;
           resizeFrame = requestAnimationFrame(() => {
             resizeFrame = 0;
@@ -660,35 +617,6 @@ function TrendScatterCanvas(props: {
         data-testid="trend-chart-canvas"
         style={{ height: "100%", width: "100%" }}
       />
-      <Show when={(props.labelChips?.length ?? 0) > 0}>
-        <div
-          className="pointer-events-none absolute inset-2"
-          data-testid="trend-chart-labels"
-          aria-hidden="true"
-        >
-          <For each={props.labelChips ?? []}>
-            {(chip) => (
-              <div
-                data-testid="trend-chart-label"
-                data-symbol={chip.symbol}
-                className="absolute whitespace-nowrap rounded-fin border px-1 py-0.5"
-                style={{
-                  left: `${chip.x}px`,
-                  top: `${chip.y}px`,
-                  transform: "translate(-50%,-50%)",
-                  "background-color": VIZ_PANEL,
-                  color: chip.colour,
-                  "border-color": VIZ_GRID,
-                }}
-              >
-                <Text span size="xs" fw={600} c={chip.colour}>
-                  {chip.text}
-                </Text>
-              </div>
-            )}
-          </For>
-        </div>
-      </Show>
     </Box>
   );
 }
@@ -713,9 +641,6 @@ export function TrendAlignmentView(props: VisRenderProps) {
   const isChart = createMemo(() => view() === "chart");
   const [narrow, setNarrow] = createSignal(false);
   const [chartInstance, setChartInstance] = createSignal<any>(null);
-  const [hostSize, setHostSize] = createSignal<{ width: number; height: number } | null>(null);
-  const [labelPositions, setLabelPositions] = createSignal<SwingLabelChipPosition[]>([]);
-  let registeredChart: any = null;
   const resetChartView = () => {
     chartInstance()?.dispatchAction?.({ type: "restore" });
   };
@@ -749,57 +674,8 @@ export function TrendAlignmentView(props: VisRenderProps) {
     optionCache = { signature, option: built };
     return built;
   });
-  const recomputeLabelPositions = () => {
-    const instance = chartInstance();
-    const host = hostSize();
-    if (!instance || !host || typeof instance.convertToPixel !== "function") {
-      setLabelPositions([]);
-      return;
-    }
-    try {
-      setLabelPositions(
-        projectSwingLabels(chartOption().series[0].data, host, (value) =>
-          instance.convertToPixel({ seriesIndex: 0 }, value),
-        ),
-      );
-    } catch {
-      setLabelPositions([]);
-    }
-  };
-  const handleChartFinished = () => recomputeLabelPositions();
-  createEffect(() => {
-    chartInstance();
-    hostSize();
-    chartOption();
-    recomputeLabelPositions();
-  });
-  onCleanup(() => {
-    try {
-      registeredChart?.off?.("finished", handleChartFinished);
-    } catch {
-      // Instance already disposed by the canvas; nothing to unregister.
-    }
-    registeredChart = null;
-  });
   const handleChartReady = (instance: any) => {
-    if (registeredChart && registeredChart !== instance) {
-      try {
-        registeredChart.off?.("finished", handleChartFinished);
-      } catch {
-        // Previous instance already gone; registration hygiene only.
-      }
-    }
-    registeredChart = instance ?? null;
     setChartInstance(instance ?? null);
-    if (instance && typeof instance.on === "function") {
-      try {
-        instance.on("finished", handleChartFinished);
-      } catch {
-        // A mock/partial instance may refuse listeners; the effect above
-        // still projects the initial positions.
-      }
-    }
-    if (!instance) setLabelPositions([]);
   };
   const filterCounts = createMemo(() => {
     const all = aligned();
@@ -1133,10 +1009,8 @@ export function TrendAlignmentView(props: VisRenderProps) {
           >
             <TrendScatterCanvas
               option={chartOption()}
-              labelChips={labelPositions()}
               onSymbolClick={props.onSymbolClick}
               onWidthChange={(width) => setNarrow(width <= TREND_NARROW_WIDTH)}
-              onSizeChange={(size) => setHostSize(size)}
               onChartReady={handleChartReady}
             />
           </Show>

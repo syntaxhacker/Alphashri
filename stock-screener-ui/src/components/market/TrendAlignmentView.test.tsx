@@ -9,7 +9,6 @@ import { VIZ_DOWN, VIZ_MUTED, VIZ_SCALE_PNL, VIZ_UP } from "@/ui/palette";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import {
-  TREND_LABEL_LIMIT,
   TREND_LOGO_LIMIT,
   TREND_LOGO_SIZE_LARGE,
   TREND_LOGO_SIZE_MIN,
@@ -588,6 +587,19 @@ describe("TrendAlignmentView — chart form (default)", () => {
     expect(screen.queryByTestId("trend-chart-excluded")).not.toBeInTheDocument();
   });
 
+  test("chart renders no symbol label chips and series labels stay off", async () => {
+    renderView(ROWS);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    expect(screen.getByTestId("trend-chart-canvas")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("trend-chart-label")).toHaveLength(0);
+    expect(screen.queryByTestId("trend-chart-labels")).not.toBeInTheDocument();
+    expect(captured.option.series[0].label).toEqual({ show: false });
+    expect(captured.option.series[1].label).toEqual({ show: false });
+    // Tooltip still identifies the point on hover (symbol is not a plotted label).
+    const tip = captured.option.tooltip.formatter({ data: chartPoints()[0] });
+    expect(tip).toContain("AAA");
+  });
+
   test("point colour encodes the alignment count and size encodes √cap", async () => {
     renderView(ROWS);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
@@ -720,7 +732,7 @@ describe("trend chart builders", () => {
     expect(trendPointSize(0, 1000)).toBe(10);
   });
 
-  test("buildTrendScatterPoints excludes null legs, counts them, and labels only the largest caps", () => {
+  test("buildTrendScatterPoints excludes null legs and carries no symbol label fields", () => {
     const rows = [
       ...Array.from({ length: 15 }, (_, i) =>
         toAlignmentRow(
@@ -742,10 +754,22 @@ describe("trend chart builders", () => {
     const built = buildTrendScatterPoints(rows);
     expect(built.points).toHaveLength(15);
     expect(built.excludedCount).toBe(2);
-    expect(built.points.filter((p) => p.labelled)).toHaveLength(TREND_LABEL_LIMIT);
-    expect(built.points.find((p) => p.sym === "C14")?.labelled).toBe(true);
-    expect(built.points.find((p) => p.sym === "C0")?.labelled).toBe(false);
     expect(built.points.find((p) => p.sym === "C14")?.symbolSize).toBe(26);
+    // No DOM-chip / series-label payload: points are logo-or-circle only.
+    for (const point of built.points) {
+      expect(point).not.toHaveProperty("labelled");
+      expect(point).not.toHaveProperty("labelText");
+      expect(point).not.toHaveProperty("labelDy");
+      expect(point).not.toHaveProperty("labelDx");
+      expect(point).not.toHaveProperty("labelColor");
+      expect(point).not.toHaveProperty("displayX");
+      expect(point).not.toHaveProperty("displayY");
+    }
+    const option = buildTrendOption(built.points);
+    for (const series of option.series as any[]) {
+      expect(series.label?.show).toBe(false);
+      expect(series.label?.formatter).toBeUndefined();
+    }
   });
 
   test("logo overlay caps at TREND_LOGO_LIMIT with RSI×ADX rank tiers", () => {
