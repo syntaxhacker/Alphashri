@@ -1,0 +1,27 @@
+{
+  "feature": "connections-source",
+  "route": "/screener?view=vis",
+  "head": "b9d526774785d21af630caea574f7dea38dab66a",
+  "viewports": [1600],
+  "capture": "Live app at http://127.0.0.1:5173 (main tree, which carries the fix uncommitted; the two touched files are byte-identical between main tree and this worktree after transplant, verified with diff -q). Playwright headless Chromium, night theme (app default), 1600x1000 viewport, qa@test.com login, Market Vis Connections. Sankey frame: Source picker (NIFTY 500) and min-flow control present (connections-source count=1, connections-min-flow count=1). Matrix frame (same session, mode switched): Source picker and min-flow absent (count=0 each), kind legend Index (6) / Sector (8) / Theme (2) visible. No route mocking except the market.filters user-config isolation envelope from the capture script.",
+  "sha256": {
+    "connections-source-sankey-1600.png": "57cba9a2d5f72650b8ff5116a7479132c271475cd0dc50bdf72151394d74a32f",
+    "connections-source-matrix-1600.png": "385db1121b287357f9a18c4e440730e6e157f495eeb6cf612336183ccf007c6a"
+  },
+  "states": [
+    {
+      "id": "sankey-source-present",
+      "files": {
+        "1600": "connections-source-sankey-1600.png"
+      },
+      "covers": "Connections Sankey at 1600x1000: Source picker (NIFTY 500 chip) and the >=1%/>=3%/>=5% min-flow control both render in the toolbar, Sankey mode selected."
+    },
+    {
+      "id": "matrix-source-absent",
+      "files": {
+        "1600": "connections-source-matrix-1600.png"
+      },
+      "covers": "Connections Matrix at 1600x1000: neither the Source picker nor the min-flow control renders; Index (6) / Sector (8) / Theme (2) kind legend visible, Matrix mode selected."
+    }
+  ]
+}
