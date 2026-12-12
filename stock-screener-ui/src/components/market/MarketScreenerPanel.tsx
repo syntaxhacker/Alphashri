@@ -623,6 +623,7 @@ export function MarketGrid(props: {
         dataTestId="market-grid"
         ariaLabel="Market screener results"
         rowWindowSize={80}
+        virtualize
         fillContainer
         dense
         minTableWidth={props.narrow ? MARKET_NARROW_PRIMARY_WIDTH : 1000}
