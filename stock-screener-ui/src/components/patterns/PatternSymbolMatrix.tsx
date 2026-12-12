@@ -217,7 +217,12 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
       }
       className="inline-flex items-center justify-center gap-[1px]"
     >
-      <span className="text-ui-micro font-bold leading-none" style={{ color: textToneChartColor(tone()) }}>
+      {/* Badge ink, not the raw anchor: NEGATIVE on the PRIMARY@12% active-row
+          tint is 4.48:1, badge text clears it (contrast.test.ts). */}
+      <span
+        className="text-ui-micro font-bold leading-none"
+        style={{ color: componentTokenVar(`ui-badge-${badgeTone(tone())}-text`) }}
+      >
         {directionGlyph(cell()!.direction)}
       </span>
       <Show when={cell()!.count > 1}>

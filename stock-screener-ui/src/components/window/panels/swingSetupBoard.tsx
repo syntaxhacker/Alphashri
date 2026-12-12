@@ -10,6 +10,7 @@ import {
   type Accessor,
 } from "solid-js";
 import { ActionIcon, Box, Button, Loader, Text, ToolbarRow } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import { marketUniverseDescriptor } from "@/config/marketUniverses";
 import type { MarketRow, MarketUniverse } from "@/types/marketScreener";
@@ -390,7 +391,7 @@ export function SwingSetupBoardView(props: {
               data-testid="swing-setup-refresh"
               onClick={() => props.onRefresh()}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} aria-hidden="true" />
             </ActionIcon>
           </Box>
         </ToolbarRow>

@@ -257,6 +257,11 @@ describe("screener.intradayboard — ready state", () => {
     expect(within(lead).getByTestId("intraday-setup-chip-LEAD-multiTf")).toHaveTextContent("5m+15m");
     expect(within(lead).getByTestId("intraday-setup-passed-LEAD")).toHaveTextContent("6/6");
     expect(screen.getByTestId("intraday-setup-count")).toHaveTextContent("1 setup");
+    const refreshBtn = screen.getByTestId("intraday-setup-refresh");
+    expect(refreshBtn.querySelector("svg")).not.toBeNull();
+    expect(refreshBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refreshBtn).not.toHaveTextContent("⟳");
+    expect(refreshBtn.textContent?.trim()).toBe("");
 
     // Line 1: best pattern + TF and the score.
     expect(within(lead).getByTestId("intraday-setup-pattern-LEAD")).toHaveTextContent("Double Bottom 5m");

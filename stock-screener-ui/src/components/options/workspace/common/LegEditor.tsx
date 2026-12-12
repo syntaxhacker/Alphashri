@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { alpha, Box, Button, NumberInput, Select, Text, ToolbarRow } from "@/ui";
+import { IconMinus, IconPlus } from "@/ui/icons";
 import {
   OPTIONS_ACCENT,
   OPTIONS_BORDER,
@@ -298,7 +299,7 @@ export function LegEditor(props: LegEditorProps) {
               aria-label="Decrease quantity"
               onClick={() => stepQty(-1)}
             >
-              −
+              <IconMinus size={14} />
             </Button>
             <NumberInput
               size="sm"
@@ -322,7 +323,7 @@ export function LegEditor(props: LegEditorProps) {
               aria-label="Increase quantity"
               onClick={() => stepQty(1)}
             >
-              +
+              <IconPlus size={14} />
             </Button>
             <Select
               size="sm"

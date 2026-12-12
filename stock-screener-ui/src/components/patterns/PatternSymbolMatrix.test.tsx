@@ -408,13 +408,14 @@ describe("PatternSymbolMatrix", () => {
     expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-wash)");
     expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-text)");
 
-    // Timeframe glyphs sit directly on the row surface (no tint), so they keep
-    // the anchor direction ink that already clears AA there.
+    // Timeframe glyphs sit directly on the row surface (no wash), so they use
+    // the badge-text ink: the raw NEGATIVE anchor is 4.48:1 on the
+    // PRIMARY@12% active-row tint, badge text clears AA there and on SURFACE.
     const glyphStyle = (rowTestId: string, glyph: string) =>
       within(screen.getByTestId(rowTestId)).getByText(glyph).getAttribute("style") ?? "";
-    expect(glyphStyle("patterns-matrix-row-AAA", "▲")).toMatch(/2fa36b|47,\s*163,\s*107/i);
-    expect(glyphStyle("patterns-matrix-row-AAA", "▼")).toMatch(/e5606a|229,\s*96,\s*106/i);
-    expect(glyphStyle("patterns-matrix-row-CCC", "◆")).toMatch(/9b9b9b|155,\s*155,\s*155/i);
+    expect(glyphStyle("patterns-matrix-row-AAA", "▲")).toContain("var(--ui-badge-positive-text)");
+    expect(glyphStyle("patterns-matrix-row-AAA", "▼")).toContain("var(--ui-badge-negative-text)");
+    expect(glyphStyle("patterns-matrix-row-CCC", "◆")).toContain("var(--ui-badge-muted-text)");
   });
 
   test("matrix chips are keyboard-activatable", async () => {
