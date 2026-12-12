@@ -351,8 +351,11 @@ def get_options_tape(
 
     ``derive_tape_rows`` is pure and comes straight from the NIFTY reader, so
     the formulas (``call_doi``/``put_doi``/``net``/``call_tick``/``pcr_doi``/
-    ``spot_flip``) are identical. A missing/empty tape is a 404 envelope — the
-    recorder only writes rows for minutes it was alive.
+    ``spot_flip``) are identical. A missing/empty tape is an expected
+    absence, not an error: it yields a 200 empty ``{rows: [], available:
+    False, is_trading_day: False}`` envelope in the success shape (tape
+    #725 precedent) — the recorder only writes rows for minutes it was alive,
+    so a non-trading day or unrecorded symbol must not 404 in the console.
 
     Per-row chains are trimmed by :func:`api.reports_api.nifty._trim_tape_chains`
     (the same rule the NIFTY endpoint uses), so SENSEX's ~233-strike chain no
@@ -362,7 +365,15 @@ def get_options_tape(
     date_str = validate_date(date if isinstance(date, str) and date else _today())
     raw = _read_jsonl(_path(TAPE_DIR, symbol, date_str))
     if not raw:
-        raise _missing(date_str, f"no {symbol} tape for {date_str}")
+        return {
+            "date": date_str,
+            "interval_sec": TAPE_INTERVAL_SEC,
+            "baseline_t": None,
+            "rows": [],
+            "available": False,
+            "is_trading_day": False,
+            "message": f"no {symbol} tape for {date_str}",
+        }
     # Lazy: nifty is a heavy module (auth, intel routers) and this reader must
     # stay import-light for the API's startup path.
     from api.reports_api.nifty import derive_tape_rows, _trim_tape_chains
