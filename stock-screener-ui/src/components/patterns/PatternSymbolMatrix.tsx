@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
+import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
@@ -232,6 +233,9 @@ function PatternChip(props: { hit: PatternHitDTO; onSelect: (hit: PatternHitDTO)
   matrixStats.patternChipRenders += 1;
   const hit = () => props.hit;
   const tone = () => directionTone(hit().direction);
+  // Badge text-on-wash pairing: the raw anchor ink on its own tint falls below
+  // AA for 12px text, the tone's badge ink on its wash clears it on the row.
+  const badge = () => badgeTone(tone());
   const label = () => `${hit().pattern_name} ${formatTfLabel(hit().timeframe)}`;
   return (
     <button
@@ -251,8 +255,8 @@ function PatternChip(props: { hit: PatternHitDTO; onSelect: (hit: PatternHitDTO)
       className="inline-flex h-4 shrink-0 cursor-pointer select-none items-center whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
       style={{
         "border-color": alpha(textToneChartColor(tone()), 0.45),
-        background: alpha(textToneChartColor(tone()), 0.14),
-        color: textToneChartColor(tone()),
+        background: componentTokenVar(`ui-badge-${badge()}-wash`),
+        color: componentTokenVar(`ui-badge-${badge()}-text`),
       }}
     >
       {label()}
