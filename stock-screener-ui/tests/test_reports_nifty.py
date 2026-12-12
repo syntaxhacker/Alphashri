@@ -37,6 +37,8 @@ from api.reports_api.nifty import (
     write_snapshot,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clear_live_cache(monkeypatch, tmp_path):
