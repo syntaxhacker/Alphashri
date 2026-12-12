@@ -619,6 +619,31 @@ describe("useSpotlightSearch — server long-tail merge", () => {
     expect(stockGroup?.items.map((item) => item.symbol)).toEqual(["RELIANCE", "SBIN", "ZYDUSLIFE"]);
   });
 
+  test("exchange-less server row for a local NSE stock does not duplicate it (logoid fills the local copy)", async () => {
+    const remoteExchangeLess: SpotlightItem = {
+      id: "stock::RELIANCE",
+      kind: "stock",
+      title: "Reliance Industries Ltd (server)",
+      symbol: "RELIANCE",
+      logoid: "reliance-logo",
+      keywords: "reliance reliance industries ltd",
+    };
+    server.search.mockResolvedValue([remoteExchangeLess]);
+    const result = mount(() => INDEX);
+    await flush();
+
+    result.setQuery("reliance");
+    await flushServer();
+
+    expect(flatIds(result)).toEqual([RELIANCE.id]);
+    expect(result.resultCount()).toBe(1);
+    const stockGroup = result.groups().find((group) => group.kind === "stock");
+    expect(stockGroup?.items).toHaveLength(1);
+    expect(stockGroup?.items[0]?.logoid).toBe("reliance-logo");
+    expect(stockGroup?.items[0]?.id).toBe("stock:NSE:RELIANCE");
+    expect(RELIANCE.logoid).toBeUndefined();
+  });
+
   test("server tail is capped at 10 items after the local hits", async () => {
     const extras: SpotlightItem[] = Array.from({ length: 12 }, (_, i) => ({
       id: `stock:NSE:TAIL${i}`,
