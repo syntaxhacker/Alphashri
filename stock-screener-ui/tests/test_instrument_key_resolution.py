@@ -8,8 +8,10 @@ a bond key in an equity path is worse than a missing one.
 
 from __future__ import annotations
 
+import json
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -536,6 +538,44 @@ def test_cold_index_is_built_once_under_concurrent_lookups(resolver):
     assert not any(thread.is_alive() for thread in threads)
     assert instruments.iterations == 1
     assert results == [f"NSE_EQ|KEY{i}" for i in range(_THREADS)]
+
+
+def test_cold_instruments_load_once_under_concurrent_lookups(tmp_path):
+    """Cold first lookups share one instruments-file load, not one parse per thread."""
+    path = tmp_path / "nse_instruments.json"
+    rows = [_row(f"SYM{i:05d}", f"NSE_EQ|KEY{i}", "EQ") for i in range(64)]
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    api = _api()
+    loads: list[int] = []
+    real_load = upstox_api_module.json.load
+
+    def counting_load(handle):
+        loads.append(1)
+        time.sleep(0.2)  # widen the cold window so racing threads overlap the load
+        return real_load(handle)
+
+    results: list = [None] * 8
+    errors: list = []
+    barrier = threading.Barrier(8)
+
+    def worker(index: int):
+        try:
+            barrier.wait(timeout=10)
+            results[index] = api.get_instrument_key(f"SYM{index:05d}")
+        except BaseException as exc:  # noqa: BLE001 - collected and asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    with patch.object(upstox_api_module, "INSTRUMENT_CACHE_FILE", path), \
+        patch.object(upstox_api_module.json, "load", counting_load):
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+    assert not errors
+    assert loads == [1]
+    assert results == [f"NSE_EQ|KEY{i}" for i in range(8)]
 
 
 class _ExplodingLock:
