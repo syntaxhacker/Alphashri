@@ -10,6 +10,7 @@ import {
   BarRaceView,
   buildBarRaceOption,
   RACE_LOGO_SIZE_PX,
+  RACE_METRICS,
   rankOf,
   selectRaceFrame,
   type RaceFrame,
@@ -121,6 +122,14 @@ describe("selectRaceFrame — pure ranking", () => {
     const frame = selectRaceFrame(fixture(), "change", 20);
     expect(frame.displayed.map((e) => e.symbol)).toEqual(["CCC", "BBB", "AAA", "DDD", "EEE"]);
     expect(frame.displayed[0]).toMatchObject({ symbol: "CCC", value: -4, sortValue: 4 });
+  });
+
+  test("day-change metric label says magnitude; relvol label unchanged", () => {
+    // The race sorts on |change|, so the shared label must say so wherever
+    // it is named (metric selector and legend both read RACE_METRICS).
+    expect(RACE_METRICS.find((m) => m.value === "change")?.label).toBe("Day change (magnitude)");
+    expect(RACE_METRICS.find((m) => m.value === "change")?.label).toContain("(magnitude)");
+    expect(RACE_METRICS.find((m) => m.value === "relvol")?.label).toBe("Rel vol");
   });
 
   test("turnover metric ranks by valueTraded", () => {
@@ -421,9 +430,10 @@ describe("BarRaceView — composed render", () => {
     await renderRace(fixture());
     fireEvent.click(screen.getByTestId("race-pause-toggle"));
     await waitFor(() => expect(screen.getByTestId("race-held")).toBeInTheDocument());
-    fireEvent.click(within(screen.getByTestId("race-metric-select")).getByText("Day change"));
+    fireEvent.click(within(screen.getByTestId("race-metric-select")).getByText("Day change (magnitude)"));
     // Day-change leader by |change| is CCC (-4%); the held relvol frame is replaced.
     await waitFor(() => expect(screen.getByTestId("race-bar-CCC")).toHaveTextContent("-4.00%"));
+    expect(screen.getByTestId("race-legend")).toHaveTextContent("raced metric: Day change (magnitude)");
     expect(screen.getByTestId("race-held")).toBeInTheDocument();
   });
 

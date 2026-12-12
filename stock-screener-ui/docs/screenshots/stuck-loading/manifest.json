@@ -1,0 +1,31 @@
+{
+  "feature": "stuck-loading",
+  "route": "/screener/screener",
+  "head": "7e4bd3f0932d55f365a11086fe673e530c6f9d57",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "screener-hard-1600.png": "edf5e260433c96665f7a31b9b3055c18d02575014bf1a4647bb3464e179bb97c",
+    "sector-refresh-1600.png": "7cd6334552612bb4a01d4808873882d2f5a5176d43026e920fdf51c71e6494d8"
+  },
+  "states": [
+    {
+      "id": "screener-hard",
+      "files": {
+        "1600": "screener-hard-1600.png"
+      },
+      "covers": "Hard goto /screener/screener (classic Screener deep-link, fresh page load) after the stuck-loading fixes: 160 rows rendered ~4.5s after navigation instead of an indefinite skeleton. Playwright Codespaces capture by the fixer (qa-stuckfix-verify.mjs).",
+      "mock": false
+    },
+    {
+      "id": "sector-refresh",
+      "files": {
+        "1600": "sector-refresh-1600.png"
+      },
+      "covers": "Hard goto /sector after the stuck-loading fixes: Refresh button enabled ~4.5s after navigation (settled state, no longer gated on marketOpen) with the sector heatmap rendered. Playwright Codespaces capture by the fixer (qa-stuckfix-verify.mjs).",
+      "mock": false
+    }
+  ],
+  "source": "Playwright Codespaces capture by fixer"
+}

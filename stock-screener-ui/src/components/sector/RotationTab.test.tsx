@@ -391,6 +391,19 @@ describe("RotationTab", () => {
     expect(screen.getByTestId("rotation-error")).toHaveTextContent("Rotation data unavailable");
   });
 
+  test("settles to error when the overview fetch hangs instead of loading forever", async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetchRotationOverview.mockReturnValue(new Promise(() => {}));
+      renderTab();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(screen.getByTestId("rotation-error")).toBeInTheDocument();
+      expect(screen.queryByTestId("rotation-loading")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("keeps the tab root bounded with the panel grid as the mobile scroll owner", async () => {
     renderTab();
     await screen.findByTestId("rotation-board");
