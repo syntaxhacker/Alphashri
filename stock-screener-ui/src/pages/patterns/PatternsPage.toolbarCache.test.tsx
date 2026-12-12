@@ -54,7 +54,7 @@ describe("PatternsPage toolbar force refresh and scan cache", () => {
     r(() => <PatternsPage {...props} />);
     expect(screen.getByTestId("patterns-scan-status")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-scan-reused")).toHaveTextContent("Cached · 12 min ago");
-    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 2026-09-30");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 30 Sep 2026");
     fireEvent.click(screen.getByTestId("patterns-scan-reused-force"));
     expect(props.forceRefresh).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("patterns-overflow"));
@@ -99,7 +99,7 @@ describe("PatternsPage toolbar force refresh and scan cache", () => {
     // The wrapper surfaces a string tooltip title as its aria-label.
     expect(screen.getByLabelText(/Scan reused: yes \(12 min ago\)/)).toHaveAttribute(
       "aria-label",
-      "Scan reused: yes (12 min ago) — data unchanged · Candle cache: 480 cached / 20 fetched · Prefilter dropped: 12 · Detector v3 · Data as of 2026-09-30",
+      "Scan reused: yes (12 min ago) — data unchanged · Candle cache: 480 cached / 20 fetched · Prefilter dropped: 12 · Detector v3 · Data as of 30 Sep 2026",
     );
   });
 
@@ -137,9 +137,9 @@ describe("PatternsPage toolbar force refresh and scan cache", () => {
     expect(screen.getByTestId("patterns-scan-status")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-scan-fresh")).toHaveTextContent("Fresh");
     expect(screen.queryByTestId("patterns-scan-reused")).not.toBeInTheDocument();
-    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 2026-09-30");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 30 Sep 2026");
     expect(
-      screen.getByLabelText("Scan reused: no — freshly computed · Candle cache: 0 cached / 500 fetched · Prefilter dropped: 0 · Detector v3 · Data as of 2026-09-30"),
+      screen.getByLabelText("Scan reused: no — freshly computed · Candle cache: 0 cached / 500 fetched · Prefilter dropped: 0 · Detector v3 · Data as of 30 Sep 2026"),
     ).toBeInTheDocument();
   });
 

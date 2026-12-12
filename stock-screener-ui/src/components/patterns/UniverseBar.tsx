@@ -201,7 +201,8 @@ export function UniverseBar(props: UniverseBarProps) {
                   title={u.count > 0 ? `${u.label} · ${formatNumberIN(u.count)} symbols` : u.label}
                   data-testid={`patterns-universe-${u.id}`}
                   className={cn(
-                    "inline-flex cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors",
+                    // The bare chip is ~19px tall (py-[3px] + micro type); phones get the 24px touch floor, desktop keeps the dense pill.
+                    "inline-flex cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6 max-[899px]:items-center",
                     "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
                     active()
                       ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
@@ -232,7 +233,7 @@ export function UniverseBar(props: UniverseBarProps) {
             aria-pressed={customActive()}
             data-testid="patterns-universe-custom"
             className={cn(
-              "inline-flex cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors",
+              "inline-flex cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
               customActive()
                 ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"

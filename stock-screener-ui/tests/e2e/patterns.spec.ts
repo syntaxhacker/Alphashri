@@ -526,7 +526,7 @@ test.describe("Chart Patterns page", () => {
     await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toContainText("8");
     await expect(page.locator('[data-testid="patterns-stat-confirmed"]')).toContainText("5");
     await expect(page.locator('[data-testid="patterns-stat-bull_bear"]')).toBeVisible();
-    await expect(page.locator('[data-testid="patterns-stat-data_through"]')).toContainText("2026-10-02");
+    await expect(page.locator('[data-testid="patterns-stat-data_through"]')).toContainText("02 Oct 2026");
   });
 
   test("switching the timeframe select updates the value", async ({ page }) => {

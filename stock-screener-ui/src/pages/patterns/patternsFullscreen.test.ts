@@ -1764,4 +1764,57 @@ describe("cached-first seed paint (stale SWR) and abort", () => {
     await settled(api);
     expect(api.fullscreen()?.candles[0].c).toBe(333);
   });
+
+  test("rapid card thrash A->B->close->A aborts superseded fetches and paints only the final card", async () => {
+    const pending = new Map<string, ReturnType<typeof deferred<ChartPayload>>>();
+    const signals = new Map<string, AbortSignal[]>();
+    const forSymbol = (symbol: string) => {
+      let entry = pending.get(symbol);
+      if (!entry) {
+        entry = deferred<ChartPayload>();
+        pending.set(symbol, entry);
+      }
+      return entry;
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation((symbol, _tf, opts) => {
+      const signal = (opts as { signal?: AbortSignal } | undefined)?.signal;
+      if (signal) signals.set(symbol, [...(signals.get(symbol) ?? []), signal]);
+      return forSymbol(symbol).promise;
+    });
+
+    const hitA: PatternHitDTO = { ...makeHit(1, "2026-11-13"), symbol: "AAA" };
+    const hitB: PatternHitDTO = { ...makeHit(2, "2026-11-12"), symbol: "BBB" };
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromCard(hitA);
+    const firstA = signals.get("AAA")?.[0];
+    expect(firstA?.aborted).toBe(false);
+
+    api.openFromCard(hitB);
+    expect(firstA?.aborted).toBe(true);
+    const bSignal = signals.get("BBB")?.[0];
+    expect(bSignal?.aborted).toBe(false);
+    expect(api.fullscreen()?.symbol).toBe("BBB");
+
+    api.closeFullscreen();
+    expect(bSignal?.aborted).toBe(true);
+    expect(api.fullscreen()).toBeNull();
+
+    api.openFromCard(hitA);
+    expect(api.fullscreen()?.symbol).toBe("AAA");
+    expect(api.fullscreen()?.hit?.id).toBe(hitA.id);
+
+    // Superseded BBB resolves late (mock ignores the signal): no paint, no cache.
+    forSymbol("BBB").resolve({ ...chartPayload([hitB]), symbol: "BBB", candles: candleSeries(9, 999) });
+    forSymbol("AAA").resolve({ ...chartPayload([hitA]), symbol: "AAA", candles: candleSeries(1, 111) });
+    // Card opens never set patternsLoading; loading alone is the settled signal here.
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    expect(api.fullscreen()?.symbol).toBe("AAA");
+    expect(api.fullscreen()?.hit?.id).toBe(hitA.id);
+    expect(api.fullscreen()?.candles[0].c).toBe(111);
+    expect(getCachedSymbolChart("BBB", { timeframe: "1D" })).toBeNull();
+  });
 });

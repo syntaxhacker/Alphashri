@@ -7,6 +7,7 @@ import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
 import type { JSX } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
 import type { PatternsPageProps } from "./PatternsPage";
+import { __resetPatternMatrixCacheForTests } from "./patternMatrix";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -427,6 +428,7 @@ function clearRecorders() {
 
 export function resetHarness(): void {
   vi.clearAllMocks();
+  __resetPatternMatrixCacheForTests();
   clearRecorders();
   fetchPatternHit.mockResolvedValue(undefined as never);
   fetchPatternImages.mockResolvedValue({
@@ -449,6 +451,7 @@ export function resetHarness(): void {
 
 export function resetToolbarHarness(): void {
   vi.clearAllMocks();
+  __resetPatternMatrixCacheForTests();
   clearRecorders();
   fetchPatternImages.mockResolvedValue({});
   fetchSymbolChart.mockResolvedValue({ symbol: "IRCON", timeframe: "1D", candles: [], overlays: [] });

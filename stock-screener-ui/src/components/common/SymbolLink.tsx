@@ -158,10 +158,17 @@ export function SymbolLink(props: SymbolLinkProps) {
   const handlePreview = (event: MouseEvent) => previewHandler()?.(label(), event);
   const handlePreviewEnd = () => previewEndHandler()?.(label());
   const handleChartPrefetch = () => {
-    local.onChartPrefetch?.(label());
+    // Host prop is authoritative for its surface (it knows the surface's
+    // timeframe/market). Firing the global dock prefetch alongside it joins
+    // the same request only at the provider's hardcoded 1D; at any other TF
+    // it wastes a wrong-timeframe chart fetch per hover.
+    const hostPrefetch = local.onChartPrefetch;
+    if (hostPrefetch) {
+      hostPrefetch(label());
+      return;
+    }
     // App-wide dock intent: surfaces without a host prop (screener tables
-    // etc.) still warm the chart chunk + data. The provider dedupes both,
-    // and host props keep their richer warming alongside, never instead.
+    // etc.) still warm the chart chunk + data, deduped downstream.
     if (isUsMarket(local.market)) dock.prefetch?.(label(), local.market);
     else dock.prefetch?.(label());
   };

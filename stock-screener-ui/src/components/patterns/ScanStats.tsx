@@ -3,6 +3,7 @@ import { Box, Divider, Text } from "@/ui";
 import { cn } from "@/ui/cn";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
+import { formatIstDateStamp } from "./datetime";
 import { usePatternsNarrow } from "./narrowLayout";
 
 export interface ScanStatsProps {
@@ -40,10 +41,11 @@ function buildCells(summary: PatternSummary | null, job?: JobDTO | null): StatCe
   const lastScan = activeJob
     ? activeJob.status === "queued"
       ? activeJob.queue_position != null
-        ? `queued #${activeJob.queue_position}`
+        ? `queued #${formatNumberIN(activeJob.queue_position)}`
         : "queued"
       : "running…"
     : relativeAge(summary?.last_scan_at);
+  const dataThrough = activeJob?.data_through ?? summary?.data_through;
   return [
     { key: "scanned", label: "Scanned", value: scanned },
     { key: "patterns", label: "Patterns", value: num(summary?.patterns) },
@@ -58,7 +60,9 @@ function buildCells(summary: PatternSummary | null, job?: JobDTO | null): StatCe
     {
       key: "data_through",
       label: "Last candle",
-      value: activeJob?.data_through ?? summary?.data_through ?? "—",
+      // Canonical IST date for parseable stamps; backend display strings
+      // (e.g. a "(delayed)" suffix) pass through unchanged.
+      value: dataThrough ? formatIstDateStamp(dataThrough) : "—",
     },
     { key: "last_scan", label: "Last scan", value: lastScan },
   ];
@@ -112,11 +116,15 @@ export function ScanStats(props: ScanStatsProps) {
                   ? () => props.onSelect?.("confirmed")
                   : undefined
               }
-              className={`flex items-baseline gap-1 whitespace-nowrap leading-none ${
+              // Clickable stat cells are ~11px tall at text-ui-micro; at narrow
+              // widths they get the 24px touch floor (desktop strip unchanged).
+              className={cn(
+                "flex items-baseline gap-1 whitespace-nowrap leading-none",
+                narrow() && clickable(cell.key) ? "min-h-6 items-center" : undefined,
                 clickable(cell.key)
                   ? "cursor-pointer appearance-none rounded-[4px] border-0 bg-transparent px-[2px] font-[inherit] text-inherit transition-colors hover:bg-fin-surface-alt"
-                  : ""
-              }`}
+                  : undefined,
+              )}
             >
               <Text c="dimmed" fw={700} className="text-ui-micro tracking-wide uppercase">
                 {cell.label}
@@ -132,7 +140,10 @@ export function ScanStats(props: ScanStatsProps) {
                       type="button"
                       data-testid="patterns-stat-bullish"
                       aria-label={`${num(props.summary?.bullish)} bullish — filter to bullish patterns`}
-                      className="hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary"
+                      className={cn(
+                        "hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary",
+                        narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
+                      )}
                       onClick={(event) => {
                         event.stopPropagation();
                         props.onSelect?.("bullish");
@@ -145,7 +156,10 @@ export function ScanStats(props: ScanStatsProps) {
                       type="button"
                       data-testid="patterns-stat-bearish"
                       aria-label={`${num(props.summary?.bearish)} bearish — filter to bearish patterns`}
-                      className="hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary"
+                      className={cn(
+                        "hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary",
+                        narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
+                      )}
                       onClick={(event) => {
                         event.stopPropagation();
                         props.onSelect?.("bearish");

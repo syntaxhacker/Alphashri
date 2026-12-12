@@ -68,6 +68,18 @@ describe("PatternsPage chart", () => {
     }
   });
 
+  test("modal positionLabel groups both counts (en-IN)", async () => {
+    const hits = Array.from({ length: 1005 }, (_, i) =>
+      makeHit({ id: i + 1, symbol: `S${String(i).padStart(4, "0")}` }),
+    );
+    r(() => <PatternsPage {...makeProps({ results: hits, total: hits.length })} />);
+    const rows = await screen.findAllByTestId(/^patterns-list-row-/);
+    fireEvent.click(rows[rows.length - 1]);
+    expect(await screen.findByTestId("patterns-chart-position")).toHaveTextContent(
+      "1,005 / 1,005",
+    );
+  });
+
   test("clicking a list row opens the fullscreen chart", async () => {
     r(() => <PatternsPage {...makeProps()} />);
     expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument();

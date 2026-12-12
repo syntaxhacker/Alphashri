@@ -1,5 +1,6 @@
 
 import { formatPercentage } from "@/utils/ui-helpers";
+import { currencyFor } from "@/config/currency";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { formatChartTimestamp } from "./datetime";
 
@@ -24,6 +25,16 @@ export function formatRangePos(value: number | null | undefined): string {
 export function formatOneDecimal(value: number | null | undefined): string {
   if (!isFiniteNumber(value)) return "—";
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+/** Two-decimal plain number (ratios/multiples): `toFixed(2)` semantics preserved. */
+export function formatFixed2(value: number | null | undefined): string {
+  return isFiniteNumber(value) ? value.toFixed(2) : "—";
+}
+
+/** Two-decimal number with Indian grouping (large plain readings, e.g. OBV slope). */
+export function formatGroupedFixed2(value: number | null | undefined): string {
+  return isFiniteNumber(value) ? currencyFor("INR").formatGrouped(value, 2) : "—";
 }
 
 export function formatSignedPct1(value: number | null | undefined): string {
@@ -71,10 +82,10 @@ export function hitChangePct(
 
 export function formatMatrixPrice(v: number | null | undefined): string {
   if (!isFiniteNumber(v)) return "—";
-  return `₹${v.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  // Indian grouping (the INR descriptor's locale), two decimals — the matrix
+  // keeps grouped prices even though card prices use the legacy ungrouped
+  // `formatChartPrice` path (see `currency.ts` formatFixed note).
+  return `₹${currencyFor("INR").formatGrouped(v, 2)}`;
 }
 
 export function formatMatrixPct(v: number | null | undefined): string {

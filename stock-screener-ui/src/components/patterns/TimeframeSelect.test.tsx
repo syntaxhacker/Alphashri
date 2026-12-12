@@ -26,7 +26,12 @@ describe("TimeframeSelect", () => {
 
   test("summarises a multi selection by count", () => {
     render(() => <TimeframeSelect timeframes={TFS} value={["1D", "5m", "15m"]} onChange={vi.fn()} />);
-    expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent("Timeframe · 3");
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent("Timeframe · 3 timeframes");
+  });
+
+  test("joins a two-timeframe summary with comma-space", () => {
+    render(() => <TimeframeSelect timeframes={TFS} value={["5m", "1D"]} onChange={vi.fn()} />);
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent("Timeframe · 1D, 5m");
   });
 
   test("toggles a timeframe on in catalog order", async () => {
@@ -45,12 +50,36 @@ describe("TimeframeSelect", () => {
     expect(onChange).toHaveBeenCalledWith(["1D"]);
   });
 
-  test("never emits an empty selection", async () => {
+  test("never emits an empty selection: unchecking the only TF falls back to the default", async () => {
     const onChange = vi.fn();
     render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} />);
     fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
     fireEvent.click(screen.getByTestId("patterns-timeframe-option-1D"));
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["1D"]);
+    expect(onChange).not.toHaveBeenCalledWith([]);
+  });
+
+  test("unchecking the only TF falls back to the preferred fallback timeframe (selection unchanged)", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={["5m"]} onChange={onChange} fallbackTimeframe="5m" />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-5m"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["5m"]);
+    expect(onChange).not.toHaveBeenCalledWith([]);
+  });
+
+  test("unchecking the last known TF never emits empty when the selection also holds an unknown id", async () => {
+    const onChange = vi.fn();
+    render(() => <TimeframeSelect timeframes={TFS} value={["bogus", "5m"]} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-5m"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(["1D"]);
+    expect(onChange).not.toHaveBeenCalledWith([]);
   });
 
   test("offers All timeframes only when allowAll is set (matrix-only scoping)", async () => {
@@ -91,6 +120,33 @@ describe("TimeframeSelect", () => {
     ));
     fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
     fireEvent.click(screen.getByTestId("patterns-timeframe-option-5m"));
+    expect(onChange).toHaveBeenCalledWith(["5m"]);
+  });
+
+  test("clicking All when every concrete timeframe is selected emits the all sentinel alone", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={["1D", "5m", "15m"]} onChange={onChange} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-all"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith([ALL_TIMEFRAMES_VALUE]);
+  });
+
+  test("toggling All off falls back to the preferred fallback timeframe, not the default", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <TimeframeSelect
+        timeframes={TFS}
+        value={[ALL_TIMEFRAMES_VALUE]}
+        onChange={onChange}
+        allowAll
+        fallbackTimeframe="5m"
+      />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-all"));
     expect(onChange).toHaveBeenCalledWith(["5m"]);
   });
 

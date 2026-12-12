@@ -251,6 +251,16 @@ describe("PatternsPage watch tab", () => {
     expect(screen.queryByTestId("patterns-grid")).not.toBeInTheDocument();
   });
 
+  test("scan shortcuts do not fire on the Watch tab", async () => {
+    r(() => <PatternsPage {...makeProps({ tab: "watch" })} />);
+    await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
+    fireEvent.keyDown(document.body, { key: "f" });
+    expect(screen.queryByTestId("patterns-filter-modal")).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "/" });
+    const search = document.querySelector('[data-testid="patterns-results-search"]');
+    expect(document.activeElement).not.toBe(search);
+  });
+
   test("controlled tab change calls setTab", async () => {
     const setTab = vi.fn();
     r(() => <PatternsPage {...makeProps({ tab: "watch", setTab })} />);

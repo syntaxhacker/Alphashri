@@ -68,8 +68,11 @@ describe("PatternsPage empty and error states", () => {
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
     expect(screen.queryByText(/No patterns match the current filters/i)).not.toBeInTheDocument();
 
+    // Retry refetches the failed load; it must not start a fresh scan job
+    // (the empty state keeps the Scan CTA for that).
     fireEvent.click(screen.getByTestId("patterns-error-retry"));
-    expect(props.scan).toHaveBeenCalledTimes(1);
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+    expect(props.scan).not.toHaveBeenCalled();
   });
 
   test("a failed scan keeps the alert above rows that are already showing", () => {

@@ -1,0 +1,716 @@
+import { test, expect, type Page } from "@playwright/test";
+import {
+  setupApiMocks,
+  loginAsTestUser,
+  mockOptionDockUnderlying,
+} from "../mocks/apiResponses";
+import { apiRoute, json } from "../mocks/routeHelper";
+
+/**
+ * Hermetic page-level E2E for `/patterns` (List / Grid / Matrix views).
+ *
+ * `patterns.spec.ts` already owns the filter-rail, card and fullscreen flows;
+ * this spec owns the page-level flows it does not cover: the default landing
+ * view, Matrix single-TF and Matrix "All timeframes" (via the TF dropdown and
+ * via deep link), a TF-dropdown switch that changes both rows and URL, search
+ * narrowing to the empty state, the error state with Retry recovery, the
+ * chart-dock open/close lifecycle, and tf/view URL restoration.
+ *
+ * Default-view note: the container's default view with no query params is the
+ * symbol Matrix (`usePatternUrlSync` documents "defaults to matrix", and
+ * `patterns-evidence.spec.ts` asserts the matrix at `/patterns`), so test 1
+ * asserts that contract and then switches to List — it does not assert a
+ * List default the shipped page does not have.
+ *
+ * Every `/api/**` call is intercepted (a `{}` catch-all registered first, then
+ * the shared auth mocks, then the chart-patterns specifics below), so the
+ * spec is deterministic offline. No `waitForTimeout` — web-first assertions.
+ */
+
+// The 11-rung fallback/registry ladder (`src/config/patterns.ts`).
+const TF_IDS = ["1m", "5m", "10m", "15m", "30m", "1h", "3h", "4h", "1D", "1W", "1M"] as const;
+
+const mockTimeframes = {
+  timeframes: TF_IDS.map((id, i) => ({
+    id,
+    label: id,
+    minutes: [1, 5, 10, 15, 30, 60, 180, 240, 1440, 10080, 43200][i],
+    native: `minutes/${[1, 5, 10, 15, 30, 60, 180, 240, 1440, 10080, 43200][i]}`,
+    source_tf: null,
+    max_lookback_days: 730,
+    min_bars: 60,
+  })),
+};
+
+const mockUniverses = {
+  universes: [
+    { id: "nifty500", label: "Nifty 500", count: 500 },
+    { id: "nifty50", label: "Nifty 50", count: 50 },
+    { id: "nse_eq", label: "NSE EQ", count: 2670 },
+  ],
+  default: "nifty500",
+};
+
+const mockPatterns = {
+  families: [
+    { id: "reversal", label: "Reversal" },
+    { id: "continuation", label: "Continuation" },
+    { id: "curve_cup", label: "Curve & Cup" },
+  ],
+  patterns: [
+    { pattern_id: "falling_wedge", name: "Falling Wedge", family: "reversal", direction: "bullish", description: "Converging down trendlines." },
+    { pattern_id: "cup_handle", name: "Cup & Handle", family: "curve_cup", direction: "bullish", description: "Cup + handle breakout." },
+    { pattern_id: "head_shoulders", name: "Head & Shoulders", family: "reversal", direction: "bearish", description: "Three peaks, lower highs." },
+    { pattern_id: "ascending_triangle", name: "Ascending Triangle", family: "continuation", direction: "bullish", description: "Flat top, rising lows." },
+    { pattern_id: "double_bottom", name: "Double Bottom", family: "reversal", direction: "bullish", description: "W shape." },
+  ],
+};
+
+const DATA_THROUGH = "2026-11-14";
+// Recent stamp so the fresh-scan guard never auto-scans over the fixtures
+// (an auto-scan would mask rows with the scanning state).
+const LAST_SCAN_AT = new Date().toISOString();
+
+type Hit = {
+  id: number;
+  symbol: string;
+  name: string;
+  timeframe: string;
+  pattern_id: string;
+  pattern_name: string;
+  family: string;
+  direction: string;
+  status: string;
+  quality: string;
+  confidence: number;
+  breakout_score: number;
+  start_date: string;
+  end_date: string;
+  start_price: number;
+  end_price: number;
+  breakout_level: number;
+  target: number;
+  stop: number;
+  rr: number;
+  bars_ago: number;
+  volume_confirmed: boolean;
+  trendlines: Array<Array<{ t: string; price: number }>>;
+  notes: string;
+  last_close: number;
+  day_change_pct: number;
+  range_pos: number;
+  to_52w_high: number;
+};
+
+function makeHit(overrides: Partial<Hit> & Pick<Hit, "id" | "symbol" | "timeframe" | "pattern_id" | "pattern_name" | "family" | "direction">): Hit {
+  return {
+    name: `${overrides.symbol} Ltd.`,
+    status: "confirmed",
+    quality: "strong",
+    confidence: 75,
+    breakout_score: 60,
+    start_date: "2026-06-01",
+    end_date: "2026-11-13",
+    start_price: 100,
+    end_price: 110,
+    breakout_level: 112,
+    target: 130,
+    stop: 95,
+    rr: 1.8,
+    bars_ago: 1,
+    volume_confirmed: true,
+    trendlines: [[{ t: "2026-06-01", price: 100 }, { t: "2026-11-13", price: 110 }]],
+    notes: "Mock pattern.",
+    last_close: 111,
+    day_change_pct: 1.1,
+    range_pos: 62,
+    to_52w_high: 8.4,
+    ...overrides,
+  };
+}
+
+// Symbols deliberately overlap across TFs: the page joins matrix payloads to
+// the primary-TF results feed by symbol, so a TF with disjoint symbols would
+// (correctly) render empty sections in All mode.
+const HITS_BY_TF: Record<string, Hit[]> = {
+  "1D": [
+    makeHit({
+      id: 101, symbol: "IRCON", name: "IRCON International Ltd.", timeframe: "1D",
+      pattern_id: "falling_wedge", pattern_name: "Falling Wedge", family: "reversal",
+      direction: "bullish", confidence: 78.4, start_price: 129.8, end_price: 112.6,
+      breakout_level: 112.6, target: 129.6, stop: 102.5, last_close: 114.2, day_change_pct: 1.42,
+      notes: "Converging wedge with volume on breakout.",
+    }),
+    makeHit({
+      id: 102, symbol: "TCS", name: "Tata Consultancy Services Ltd.", timeframe: "1D",
+      pattern_id: "cup_handle", pattern_name: "Cup & Handle", family: "curve_cup",
+      direction: "bullish", status: "forming", quality: "fair", confidence: 60.2,
+      start_price: 3800, end_price: 4120, breakout_level: 4150, target: 4600, stop: 3950,
+      volume_confirmed: false, last_close: 4136.5, day_change_pct: 0.4,
+      notes: "Handle forming below the rim.",
+    }),
+    makeHit({
+      id: 103, symbol: "INFY", name: "Infosys Ltd.", timeframe: "1D",
+      pattern_id: "head_shoulders", pattern_name: "Head & Shoulders", family: "reversal",
+      direction: "bearish", confidence: 66, start_price: 1900, end_price: 1820,
+      breakout_level: 1815, target: 1680, stop: 1885, last_close: 1811.4, day_change_pct: -0.86,
+      notes: "Neckline break confirmed with volume.",
+    }),
+  ],
+  "5m": [
+    makeHit({
+      id: 201, symbol: "IRCON", name: "IRCON International Ltd.", timeframe: "5m",
+      pattern_id: "ascending_triangle", pattern_name: "Ascending Triangle", family: "continuation",
+      direction: "bullish", confidence: 71.5, last_close: 112.9, day_change_pct: 0.8,
+      notes: "Flat top, rising lows on 5m.",
+    }),
+    makeHit({
+      id: 202, symbol: "TCS", name: "Tata Consultancy Services Ltd.", timeframe: "5m",
+      pattern_id: "double_bottom", pattern_name: "Double Bottom", family: "reversal",
+      direction: "bullish", status: "forming", confidence: 64.1, last_close: 4102.3, day_change_pct: -0.3,
+      notes: "Second bottom holding on 5m.",
+    }),
+  ],
+};
+
+const ALL_HITS: Hit[] = Object.values(HITS_BY_TF).flat();
+
+const completedJob = {
+  job_id: "cpj_page0001",
+  universe: "nifty500",
+  timeframe: "1D",
+  status: "completed",
+  total: 500,
+  done: 500,
+  failed: 0,
+  skipped: 0,
+  queue_position: null,
+  started_at: "2026-11-14T09:15:00",
+  finished_at: "2026-11-14T09:16:00",
+  data_through: DATA_THROUGH,
+  error: null,
+};
+
+function summaryFor(items: Hit[]) {
+  return {
+    scanned: 500,
+    patterns: items.length,
+    in_view: items.length,
+    confirmed: items.filter((h) => h.status === "confirmed").length,
+    bullish: items.filter((h) => h.direction === "bullish").length,
+    bearish: items.filter((h) => h.direction === "bearish").length,
+    data_through: DATA_THROUGH,
+    last_scan_at: LAST_SCAN_AT,
+  };
+}
+
+/** Mirror the request: primary TF + q/direction/family/status/symbol filters. */
+function filteredHits(url: URL): Hit[] {
+  const tf = url.searchParams.get("timeframe") || "1D";
+  let hits = [...(HITS_BY_TF[tf] ?? [])];
+  const dirs = url.searchParams.getAll("direction");
+  if (dirs.length) hits = hits.filter((h) => dirs.includes(h.direction));
+  const families = url.searchParams.getAll("family");
+  if (families.length) hits = hits.filter((h) => families.includes(h.family));
+  const statuses = url.searchParams.getAll("status");
+  if (statuses.length) hits = hits.filter((h) => statuses.includes(h.status));
+  const symbols = url.searchParams.getAll("symbol");
+  if (symbols.length) hits = hits.filter((h) => symbols.includes(h.symbol));
+  const q = url.searchParams.get("q");
+  if (q) {
+    const needle = q.toLowerCase();
+    hits = hits.filter(
+      (h) => h.symbol.toLowerCase().includes(needle) || h.name.toLowerCase().includes(needle),
+    );
+  }
+  return hits;
+}
+
+function parseTfParams(url: URL): string[] {
+  const out: string[] = [];
+  for (const raw of url.searchParams.getAll("timeframes")) {
+    for (const part of raw.split(",")) {
+      const tf = part.trim();
+      if (tf && tf !== "all" && !out.includes(tf)) out.push(tf);
+    }
+  }
+  return out.length > 0 ? out : ["1D"];
+}
+
+function matrixPayload(url: URL) {
+  const requested = parseTfParams(url);
+  const bySymbol = new Map<string, Hit[]>();
+  for (const tf of requested) {
+    for (const hit of HITS_BY_TF[tf] ?? []) {
+      const group = bySymbol.get(hit.symbol) ?? [];
+      group.push(hit);
+      bySymbol.set(hit.symbol, group);
+    }
+  }
+  return {
+    universe: url.searchParams.get("universe") || "nifty500",
+    timeframes: requested,
+    data_through: DATA_THROUGH,
+    rows: [...bySymbol.entries()].map(([symbol, hits]) => {
+      const timeframes: Record<string, unknown> = {};
+      for (const tf of requested) {
+        const tfHits = hits.filter((h) => h.timeframe === tf);
+        if (tfHits.length === 0) continue;
+        timeframes[tf] = {
+          direction: tfHits[0].direction,
+          status: tfHits[0].status,
+          count: tfHits.length,
+          confidence: tfHits[0].confidence,
+          patterns: tfHits.map((h) => h.pattern_name),
+          best_id: tfHits[0].id,
+        };
+      }
+      return {
+        symbol,
+        name: hits[0].name,
+        ltp: hits[0].last_close,
+        day_change_pct: hits[0].day_change_pct,
+        timeframes,
+        hits,
+        best: hits[0],
+        hit_count: hits.length,
+      };
+    }),
+  };
+}
+
+function candlesFor(symbol: string) {
+  const base = symbol === "INFY" ? 1820 : symbol === "TCS" ? 4120 : 112;
+  return Array.from({ length: 40 }, (_, i) => {
+    const c = base + Math.sin(i / 4) * base * 0.02;
+    return {
+      t: `2026-08-${String((i % 28) + 1).padStart(2, "0")}T00:00:00`,
+      o: c - base * 0.005,
+      h: c + base * 0.01,
+      l: c - base * 0.01,
+      c,
+      v: 100000 + i * 1000,
+    };
+  });
+}
+
+interface MockState {
+  matrixRequests: string[][];
+  scanAttempts: number;
+  /** Remaining `/results(+/stream)` requests to fail with 500 (error test). */
+  resultsFailuresRemaining: number;
+  /** When true every scan POST fails, so only a Retry refetch can recover. */
+  scanAlwaysFails: boolean;
+}
+
+function resultsStreamBody(items: Hit[]): string {
+  const summary = summaryFor(items);
+  return [
+    `event: meta\ndata: ${JSON.stringify({ total: items.length, summary, data_through: DATA_THROUGH })}\n\n`,
+    ...items.map((hit) => `event: item\ndata: ${JSON.stringify(hit)}\n\n`),
+    "event: done\ndata: {}\n\n",
+  ].join("");
+}
+
+const failBody = { detail: "Patterns unavailable (mock)" };
+
+async function setupPatternsPageMocks(page: Page, state: MockState): Promise<void> {
+  // Broad first (lowest priority); specifics registered later win.
+  await page.route(apiRoute("chart-patterns"), (route) => route.fulfill(json({})));
+  await page.route(apiRoute("chart-patterns/timeframes"), (route) =>
+    route.fulfill(json(mockTimeframes)),
+  );
+  await page.route(apiRoute("chart-patterns/universes"), (route) =>
+    route.fulfill(json(mockUniverses)),
+  );
+  await page.route(apiRoute("chart-patterns/patterns"), (route) =>
+    route.fulfill(json(mockPatterns)),
+  );
+  await page.route(apiRoute("chart-patterns/summary"), (route) => {
+    const items = filteredHits(new URL(route.request().url()));
+    return route.fulfill(json(summaryFor(items)));
+  });
+  await page.route(apiRoute("chart-patterns/matrix"), (route) => {
+    const url = new URL(route.request().url());
+    state.matrixRequests.push(parseTfParams(url));
+    return route.fulfill(json(matrixPayload(url)));
+  });
+  await page.route(apiRoute("chart-patterns/market-status"), (route) =>
+    route.fulfill(json({ open: false, holiday: false })),
+  );
+  // One handler for the plain fetch and its SSE sibling, branched by pathname.
+  await page.route(apiRoute("chart-patterns/results"), async (route) => {
+    if (state.resultsFailuresRemaining > 0) {
+      state.resultsFailuresRemaining -= 1;
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify(failBody) });
+      return;
+    }
+    const url = new URL(route.request().url());
+    const items = filteredHits(url);
+    if (url.pathname.endsWith("/stream")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: resultsStreamBody(items),
+      });
+      return;
+    }
+    await route.fulfill(
+      json({ items, total: items.length, summary: summaryFor(items), data_through: DATA_THROUGH }),
+    );
+  });
+  await page.route(apiRoute("chart-patterns/scan"), async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fulfill(json(completedJob));
+      return;
+    }
+    state.scanAttempts += 1;
+    if (state.scanAlwaysFails) {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "Scan unavailable (mock)" }) });
+      return;
+    }
+    await route.fulfill(
+      json({ job_id: completedJob.job_id, status: "running", queue_position: 0, queue_size: 1 }),
+    );
+  });
+  await page.route(apiRoute("chart-patterns/jobs"), (route) => route.fulfill(json({ jobs: [] })));
+  // Registered after `jobs/[^/]+` would shadow it: the concrete-id handler
+  // below is registered first so the literal `stream` segment wins.
+  await page.route(apiRoute("chart-patterns/jobs/[^/]+"), (route) =>
+    route.fulfill(json(completedJob)),
+  );
+  await page.route(apiRoute("chart-patterns/jobs/stream"), (route) =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
+  );
+  await page.route(apiRoute("chart-patterns/watch"), async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/setups")) {
+      await route.fulfill(json({ setups: [] }));
+    } else if (url.pathname.endsWith("/stream")) {
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+    } else {
+      await route.fulfill(json({ items: [], total: 0 }));
+    }
+  });
+  await page.route(apiRoute("chart-patterns/patterns/lookup"), (route) =>
+    route.fulfill(json({ timeframe: "1D", session: DATA_THROUGH, source: "stored", items: [] })),
+  );
+  // Detail before chart would shadow it, so chart is registered last.
+  await page.route(apiRoute("chart-patterns/symbol/[^/]+"), (route) => {
+    const url = new URL(route.request().url());
+    const symbol = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+    const tf = url.searchParams.get("timeframe") || "1D";
+    const hits = ALL_HITS.filter((h) => h.symbol === symbol);
+    const detail = hits.find((h) => h.timeframe === tf) ?? hits[0] ?? ALL_HITS[0];
+    return route.fulfill(
+      json({
+        symbol: detail.symbol,
+        name: detail.name,
+        last_close: detail.last_close,
+        day_change_pct: detail.day_change_pct,
+        history_bars: 250,
+        timeframes: mockTimeframes.timeframes,
+        counts: {
+          confirmed: hits.filter((h) => h.status === "confirmed").length,
+          forming: hits.filter((h) => h.status === "forming").length,
+        },
+        patterns: hits,
+      }),
+    );
+  });
+  await page.route(apiRoute("chart-patterns/symbol/[^/]+/chart"), (route) => {
+    const url = new URL(route.request().url());
+    const parts = url.pathname.split("/");
+    const symbol = decodeURIComponent(parts[parts.indexOf("symbol") + 1]);
+    const tf = url.searchParams.get("timeframe") || "1D";
+    const hits = ALL_HITS.filter((h) => h.symbol === symbol && h.timeframe === tf);
+    return route.fulfill(
+      json({
+        symbol,
+        timeframe: tf,
+        candles: candlesFor(symbol),
+        overlays: hits.map((h) => ({ pattern_id: h.pattern_id, trendlines: h.trendlines })),
+        hits,
+        indicators: null,
+        sr_zones: [],
+      }),
+    );
+  });
+  await page.route(apiRoute("chart-patterns/hit/[^/]+"), (route) => {
+    const url = new URL(route.request().url());
+    const id = Number(url.pathname.split("/").pop());
+    return route.fulfill(json(ALL_HITS.find((h) => h.id === id) ?? ALL_HITS[0]));
+  });
+  await page.route(apiRoute("chart-patterns/index/[^/]+/members"), (route) =>
+    route.fulfill(json({ index: "NIFTY", label: "NIFTY 50", count: 0, symbols: [] })),
+  );
+  await page.route(apiRoute("symbols/search"), (route) => {
+    const url = new URL(route.request().url());
+    const q = (url.searchParams.get("q") || "").toUpperCase();
+    const seen = new Map<string, Hit>();
+    for (const hit of ALL_HITS) if (!seen.has(hit.symbol)) seen.set(hit.symbol, hit);
+    const results = [...seen.values()]
+      .filter((h) => h.symbol.includes(q) || h.name.toUpperCase().includes(q))
+      .map((h) => ({ symbol: h.symbol, name: h.name }));
+    return route.fulfill(json({ results, query: q, total: results.length }));
+  });
+  // Dock reads: LevelBook (empty is the proven minimal payload) and the
+  // implied-move underlying answered non-F&O so no chain fetch follows.
+  await page.route(apiRoute("levels/bulk/week52"), (route) => route.fulfill(json({ rows: {} })));
+  await page.route(apiRoute("levels/[^/]+"), (route) => {
+    const url = new URL(route.request().url());
+    const symbol = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+    return route.fulfill(
+      json({
+        schema_version: 1,
+        symbol,
+        timeframe: url.searchParams.get("timeframe") || "1D",
+        as_of: DATA_THROUGH,
+        spot: null,
+        sources: [],
+        levels: [],
+      }),
+    );
+  });
+  await page.route(apiRoute("options/underlying/[^/]+"), (route) => {
+    const url = new URL(route.request().url());
+    const symbol = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+    return route.fulfill(
+      json({ ...mockOptionDockUnderlying, symbol, fno: false, expiries: [], default_expiry: null }),
+    );
+  });
+}
+
+/**
+ * Toggle a timeframe in the TF menu (multi-select semantics: a concrete pick
+ * adds/removes that TF; `all` is the matrix-only sentinel option).
+ */
+async function toggleTimeframeOption(page: Page, tfId: string): Promise<void> {
+  const select = page.getByTestId("patterns-timeframe-select");
+  await expect(select).toBeVisible();
+  await select.click();
+  const option = page.getByTestId(`patterns-timeframe-option-${tfId}`);
+  await expect(option).toBeVisible();
+  await option.click();
+  await page.keyboard.press("Escape");
+}
+
+test.describe("Patterns page (hermetic page-level flows)", () => {
+  const state: MockState = {
+    matrixRequests: [],
+    scanAttempts: 0,
+    resultsFailuresRemaining: 0,
+    scanAlwaysFails: false,
+  };
+
+  test.beforeEach(async ({ page }) => {
+    state.matrixRequests = [];
+    state.scanAttempts = 0;
+    state.resultsFailuresRemaining = 0;
+    state.scanAlwaysFails = false;
+    // Catch-all first (lowest priority), then the shared mocks override it.
+    // Anchored to the API origin (same shape as `apiRoute`): a bare
+    // `**` /api glob also matches Vite source modules under `/src/api/…`
+    // and fulfils them with `{}` instead of JS, black-screening the app.
+    await page.route(
+      new RegExp(String.raw`(?:localhost|127\.0\.0\.1):(?:5173|8765|5197)/api/`),
+      (route) => route.fulfill(json({})),
+    );
+    await setupApiMocks(page);
+    await loginAsTestUser(page);
+    await setupPatternsPageMocks(page, state);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  });
+
+  test("1. default landing renders Matrix rows; List switch renders list rows and syncs URL", async ({ page }) => {
+    await page.goto("/patterns");
+
+    const matrix = page.getByTestId("patterns-symbol-matrix");
+    await expect(matrix).toBeVisible();
+    await expect(page.getByTestId("patterns-matrix-row-IRCON")).toBeVisible();
+    await expect(page.getByTestId("patterns-matrix-row-TCS")).toBeVisible();
+    await expect(page.getByTestId("patterns-matrix-row-INFY")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-matrix-row-"]')).toHaveCount(3);
+    await expect(page.getByTestId("patterns-list")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "List" }).click();
+    await expect(page.getByTestId("patterns-list")).toBeVisible();
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(3);
+    await expect(page.getByTestId("patterns-symbol-matrix")).toHaveCount(0);
+    await expect(page).toHaveURL(/view=list/);
+  });
+
+  test("2. Grid switch replaces the matrix with pattern cards and syncs URL", async ({ page }) => {
+    await page.goto("/patterns");
+    await expect(page.getByTestId("patterns-symbol-matrix")).toBeVisible();
+
+    await page.getByRole("button", { name: "Grid" }).click();
+
+    await expect(page.getByTestId("patterns-grid")).toBeVisible();
+    await expect(page.locator('[data-testid="patterns-card"]')).toHaveCount(3);
+    await expect(page.getByTestId("patterns-card-IRCON-falling_wedge")).toBeVisible();
+    await expect(page.getByTestId("patterns-card-INFY-head_shoulders")).toBeVisible();
+    await expect(page.getByTestId("patterns-symbol-matrix")).toHaveCount(0);
+    await expect(page).toHaveURL(/view=grid/);
+  });
+
+  test("3. Matrix single-TF shows only the primary timeframe column for the requested TF", async ({ page }) => {
+    await page.goto("/patterns");
+
+    const matrix = page.getByTestId("patterns-symbol-matrix");
+    await expect(matrix).toBeVisible();
+    await expect(matrix.getByRole("columnheader", { name: "1D" })).toBeVisible();
+    await expect(matrix.getByRole("columnheader", { name: "5m" })).toHaveCount(0);
+    await expect(page.locator('[data-testid^="patterns-matrix-row-"]')).toHaveCount(3);
+    await expect
+      .poll(() => state.matrixRequests.some((tfs) => tfs.length === 1 && tfs[0] === "1D"))
+      .toBe(true);
+  });
+
+  test("4. Matrix All timeframes via the TF dropdown renders one headed section per registry TF", async ({ page }) => {
+    await page.goto("/patterns");
+    await expect(page.getByTestId("patterns-symbol-matrix")).toBeVisible();
+
+    await toggleTimeframeOption(page, "all");
+
+    await expect(page).toHaveURL(/tf=all/);
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
+    await expect(page.getByTestId("patterns-matrix-all")).toBeVisible();
+
+    // One section per mocked registry timeframe (the 11-rung ladder).
+    for (const tf of TF_IDS) {
+      await expect(page.getByTestId(`patterns-matrix-all-section-${tf}`), tf).toBeVisible();
+    }
+    await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(TF_IDS.length);
+
+    await expect(page.getByTestId("patterns-matrix-all-header-1D")).toContainText("1D — 3 patterns");
+    await expect(page.getByTestId("patterns-matrix-all-header-5m")).toContainText("5m — 2 patterns");
+    await expect(page.getByTestId("patterns-matrix-all-header-15m")).toContainText("15m — 0 patterns");
+    await expect(page.getByTestId("patterns-matrix-all-empty-15m")).toContainText(
+      "No patterns match the current filters.",
+    );
+
+    const section5m = page.getByTestId("patterns-matrix-all-section-5m");
+    await expect(section5m.getByTestId("patterns-matrix-row-IRCON")).toBeVisible();
+    await expect(section5m.getByTestId("patterns-matrix-row-TCS")).toBeVisible();
+
+    // All mode fetches each registry TF separately (single-TF requests).
+    await expect
+      .poll(() => {
+        const singles = state.matrixRequests.filter((tfs) => tfs.length === 1).map((tfs) => tfs[0]);
+        return TF_IDS.every((tf) => singles.includes(tf));
+      })
+      .toBe(true);
+    await expect(page.getByTestId("patterns-matrix-error")).toHaveCount(0);
+  });
+
+  test("5. TF dropdown switch updates rows and URL (add 5m, then remove the 1D primary)", async ({ page }) => {
+    await page.goto("/patterns?view=list");
+    const listRow1d = page.getByTestId("patterns-list-row-IRCON-falling_wedge-101");
+    await expect(listRow1d).toBeVisible();
+    await expect(page.getByTestId("patterns-list-row-IRCON-ascending_triangle-201")).toHaveCount(0);
+
+    // Add 5m: multi-select keeps 1D as primary, URL gains both TFs.
+    await toggleTimeframeOption(page, "5m");
+    await expect(page).toHaveURL(/tf=5m%2C1D|tf=5m,1D/);
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText(/5m,\s*1D/);
+    await expect(listRow1d).toBeVisible();
+
+    // Remove 1D: the primary switches to 5m, rows reload for 5m, URL is tf=5m.
+    await toggleTimeframeOption(page, "1D");
+    await expect(page).toHaveURL(/tf=5m(?:&|$)/);
+    await expect(page.getByTestId("patterns-list-row-IRCON-ascending_triangle-201")).toBeVisible();
+    await expect(page.getByTestId("patterns-list-row-TCS-double_bottom-202")).toBeVisible();
+    await expect(listRow1d).toHaveCount(0);
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(2);
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText("5m");
+    await expect(page.getByTestId("patterns-timeframe-select")).not.toContainText("1D");
+  });
+
+  test("6. results search filters rows by symbol and syncs q into the URL", async ({ page }) => {
+    await page.goto("/patterns?view=list");
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(3);
+
+    await page.getByTestId("patterns-results-search").fill("infy");
+
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(1);
+    await expect(page.getByTestId("patterns-list-row-INFY-head_shoulders-103")).toBeVisible();
+    await expect(page).toHaveURL(/q=infy/);
+  });
+
+  test("7. a search with no matches shows the empty state", async ({ page }) => {
+    await page.goto("/patterns?view=list");
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+
+    await page.getByTestId("patterns-results-search").fill("zzzznope");
+
+    await expect(page.getByTestId("patterns-empty")).toBeVisible();
+    await expect(page.getByTestId("patterns-empty")).toContainText("No patterns match the current filters.");
+    await expect(page.getByTestId("patterns-empty-scan")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(0);
+  });
+
+  test("8. results failure shows the error state and Retry recovers rows", async ({ page }) => {
+    // Fail the first load cycle only (stream + plain fallback = 2 requests).
+    // Scan POSTs always fail, so neither the auto-scan after the failed load
+    // nor any scan completion can recover the page — recovery must come from
+    // the Retry button's refetch (results + summary) succeeding.
+    state.resultsFailuresRemaining = 2;
+    state.scanAlwaysFails = true;
+    await page.goto("/patterns?view=list");
+
+    await expect(page.getByTestId("patterns-error-state")).toBeVisible();
+    await expect(page.getByTestId("patterns-error")).toBeVisible();
+    await expect(page.getByTestId("patterns-error-retry")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(0);
+
+    // Let the (failing) auto-scan settle before clicking Retry.
+    await expect.poll(() => state.scanAttempts).toBeGreaterThanOrEqual(1);
+
+    await page.getByTestId("patterns-error-retry").click();
+
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(3);
+    await expect(page.getByTestId("patterns-error-state")).toHaveCount(0);
+  });
+
+  test("9. clicking a card opens the chart dock and the dock close button dismisses it", async ({ page }) => {
+    await page.goto("/patterns?view=grid");
+    const card = page.getByTestId("patterns-card-IRCON-falling_wedge");
+    await expect(card).toBeVisible();
+
+    await card.click();
+
+    const dock = page.getByTestId("patterns-chart-dock");
+    await expect(dock).toBeVisible();
+    await expect(dock).toContainText("IRCON");
+    await expect(page.getByTestId("patterns-chart-close")).toBeVisible();
+
+    await page.getByTestId("patterns-chart-close").click();
+
+    await expect(dock).toHaveCount(0);
+    await expect(page.getByTestId("patterns-grid")).toBeVisible();
+    await expect(card).toBeVisible();
+  });
+
+  test("10. URL deep links restore tf and view (grid+5m, then tf=all matrix)", async ({ page }) => {
+    await page.goto("/patterns?view=grid&tf=5m");
+
+    await expect(page.getByTestId("patterns-grid")).toBeVisible();
+    await expect(page.locator('[data-testid="patterns-card"]')).toHaveCount(2);
+    await expect(page.getByTestId("patterns-card-IRCON-ascending_triangle")).toBeVisible();
+    await expect(page.getByTestId("patterns-card-TCS-double_bottom")).toBeVisible();
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText("5m");
+    await expect(page).toHaveURL(/view=grid/);
+    await expect(page).toHaveURL(/tf=5m(?:&|$)/);
+
+    await page.goto("/patterns?tf=all");
+
+    await expect(page).toHaveURL(/tf=all/);
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
+    await expect(page.getByTestId("patterns-matrix-all-section-1D")).toBeVisible();
+    await expect(page.getByTestId("patterns-matrix-all-header-5m")).toContainText("5m — 2 patterns");
+    await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(TF_IDS.length);
+  });
+});

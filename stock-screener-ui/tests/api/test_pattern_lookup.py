@@ -333,6 +333,24 @@ def test_lookup_usa_scope_returns_only_us_job_hits(lookup_client):
     assert [p["pattern_id"] for p in items[0]["patterns"]] == ["cup_handle"]
 
 
+def test_lookup_usa_vocab_universe_rejected(lookup_client):
+    """The unscanned-universe allowance is the FE market wire id `us` only
+    (see test_lookup_accepts_usa_universe_with_bare_symbols). `usa` is the
+    chart-market vocabulary (`?market=usa`), not a universe id, so it stays
+    an unknown-universe 422 like every other non-registry id."""
+    resp = lookup_client.post(
+        PATH,
+        json={
+            "symbols": ["AAPL", "MSFT"],
+            "timeframe": "1D",
+            "universe": "usa",
+        },
+    )
+
+    assert resp.status_code == 422
+    assert "unknown universe" in resp.json()["detail"]
+
+
 def test_lookup_rejects_more_than_500_symbols(lookup_client):
     symbols = [f"SYM{i}" for i in range(501)]
 
@@ -391,9 +409,9 @@ def test_lookup_second_identical_request_is_cached(lookup_client, monkeypatch):
     queries = []
     real = store.query_results
 
-    def counting(filters, limit=100, offset=0):
+    def counting(filters, limit=100, offset=0, **kwargs):
         queries.append(dict(filters))
-        return real(filters, limit=limit, offset=offset)
+        return real(filters, limit=limit, offset=offset, **kwargs)
 
     monkeypatch.setattr(store, "query_results", counting)
 
@@ -405,14 +423,36 @@ def test_lookup_second_identical_request_is_cached(lookup_client, monkeypatch):
     assert len(queries) == 1
 
 
+def test_lookup_uses_lite_read_without_discarded_aggregates(lookup_client, monkeypatch):
+    """Lookup consumes only data_through + the slim hit keys, so it must not
+    pay for the full summary aggregates or the per-hit 52W attach."""
+    _seed([_hit("RELIANCE", 1)])
+    seen_kwargs = []
+    real = store.query_results
+
+    def recording(filters, limit=100, offset=0, **kwargs):
+        seen_kwargs.append(kwargs)
+        return real(filters, limit=limit, offset=offset, **kwargs)
+
+    monkeypatch.setattr(store, "query_results", recording)
+
+    resp = _post(lookup_client, ["RELIANCE"])
+
+    assert resp.status_code == 200
+    assert seen_kwargs == [{"include_summary": False, "include_52w": False}]
+    body = resp.json()
+    assert body["data_through"] == "2026-11-14"
+    assert body["items"][0]["patterns"][0]["pattern_id"] == "bull_flag"
+
+
 def test_lookup_cache_is_reused_across_request_order(lookup_client, monkeypatch):
     _seed([_hit("RELIANCE", 1), _hit("TCS", 2)])
     queries = []
     real = store.query_results
 
-    def counting(filters, limit=100, offset=0):
+    def counting(filters, limit=100, offset=0, **kwargs):
         queries.append(dict(filters))
-        return real(filters, limit=limit, offset=offset)
+        return real(filters, limit=limit, offset=offset, **kwargs)
 
     monkeypatch.setattr(store, "query_results", counting)
 
@@ -428,9 +468,9 @@ def test_lookup_single_store_query_for_many_symbols(lookup_client, monkeypatch):
     queries = []
     real = store.query_results
 
-    def counting(filters, limit=100, offset=0):
+    def counting(filters, limit=100, offset=0, **kwargs):
         queries.append(dict(filters))
-        return real(filters, limit=limit, offset=offset)
+        return real(filters, limit=limit, offset=offset, **kwargs)
 
     monkeypatch.setattr(store, "query_results", counting)
 

@@ -254,32 +254,37 @@ describe("PatternListView", () => {
     expect(within(row).getByText("+2.50%")).toBeInTheDocument();
     expect(within(row).getByText("13.4%")).toBeInTheDocument();
     expect(within(row).getByText("Confirmed")).toBeInTheDocument();
-    // Direction is a glyph (value in title/aria); quality is a letter (tier in title).
+    // Direction is a glyph (value in title + sr-only text, never aria-label
+    // on the generic element); quality is a letter (tier in title + sr-only).
     const dir = within(row).getByText("▲");
-    expect(dir.getAttribute("title")).toBe("bullish");
-    expect(dir.getAttribute("aria-label")).toBe("bullish");
-    expect(dir.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-text)");
+    expect(dir.parentElement?.getAttribute("title")).toBe("bullish");
+    expect(dir.parentElement).not.toHaveAttribute("aria-label");
+    expect(dir.parentElement?.querySelector(".sr-only")).toHaveTextContent("bullish");
+    expect(dir.parentElement?.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-text)");
     const quality = within(row).getByTestId("patterns-quality-strong");
     expect(quality).toHaveTextContent("S");
     expect(quality.getAttribute("title")).toMatch(/Strong/);
-    expect(quality.getAttribute("aria-label")).toBe("Strong");
+    expect(quality).not.toHaveAttribute("aria-label");
+    expect(quality.querySelector(".sr-only")).toHaveTextContent("Strong");
   });
 
-  test("renders bearish and neutral direction glyphs with the value in title/aria", () => {
+  test("renders bearish and neutral direction glyphs with the value in title/sr-only text", () => {
     const hits = [
       makeHit({ id: 1, symbol: "AAA", direction: "bearish" }),
       makeHit({ id: 2, symbol: "BBB", direction: "neutral" }),
     ];
     render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
     const bear = within(screen.getByTestId("patterns-list-row-AAA-falling_wedge-1")).getByText("▼");
-    expect(bear.getAttribute("title")).toBe("bearish");
-    expect(bear.getAttribute("aria-label")).toBe("bearish");
+    expect(bear.parentElement?.getAttribute("title")).toBe("bearish");
+    expect(bear.parentElement).not.toHaveAttribute("aria-label");
+    expect(bear.parentElement?.querySelector(".sr-only")).toHaveTextContent("bearish");
     // Badge-text ink, not the raw NEGATIVE anchor (4.48:1 on the active-row tint).
-    expect(bear.getAttribute("style") ?? "").toContain("var(--ui-badge-negative-text)");
+    expect(bear.parentElement?.getAttribute("style") ?? "").toContain("var(--ui-badge-negative-text)");
     const neutral = within(screen.getByTestId("patterns-list-row-BBB-falling_wedge-2")).getByText("◆");
-    expect(neutral.getAttribute("title")).toBe("neutral");
-    expect(neutral.getAttribute("aria-label")).toBe("neutral");
-    expect(neutral.getAttribute("style") ?? "").toContain("var(--ui-badge-muted-text)");
+    expect(neutral.parentElement?.getAttribute("title")).toBe("neutral");
+    expect(neutral.parentElement).not.toHaveAttribute("aria-label");
+    expect(neutral.parentElement?.querySelector(".sr-only")).toHaveTextContent("neutral");
+    expect(neutral.parentElement?.getAttribute("style") ?? "").toContain("var(--ui-badge-muted-text)");
   });
 
   test("renders quality letters for every tier with the tier in the title", () => {
@@ -548,5 +553,61 @@ describe("PatternListView", () => {
     expect(badge.getAttribute("title")).toContain("Confirmed");
     expect(badge.parentElement?.parentElement?.className).toContain("overflow-hidden");
     expect(badge.parentElement?.parentElement?.className).toContain("[&>div>span>span]:truncate");
+  });
+
+  test("crafted row: every cell shows the formatted payload value, TF label and IST age tooltip", () => {
+    const probe = makeHit({
+      id: 987654,
+      symbol: "ZZPRO",
+      name: "Zzprobe Distinctive Co Ltd",
+      timeframe: "15m",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      direction: "bearish",
+      status: "forming",
+      quality: "textbook",
+      confidence: 87.346,
+      end_date: "2026-09-26T04:05:00Z",
+      display_status: "armed",
+      trigger_upper: 2567.891,
+      trigger_lower: 2109.876,
+      pct_to_trigger: -7.654,
+      bars_ago: 3,
+      base_days: 97,
+      range_pct: 12.26,
+      range_pos: 68.4,
+      to_52w_high: -4.26,
+      breakout_score: 91.234,
+      last_close: 2345.6789,
+      day_change_pct: -3.4567,
+    });
+    render(() => <PatternListView hits={[probe]} onSelect={vi.fn()} />);
+    const row = screen.getByTestId("patterns-list-row-ZZPRO-consolidation-987654");
+    expect(within(row).getByText("ZZPRO")).toBeInTheDocument();
+    const tf = screen.getByTestId("patterns-list-tf-ZZPRO");
+    expect(tf).toHaveTextContent("15m");
+    expect(tf).toHaveAttribute("title", "15m");
+    expect(within(row).getByText("Consolidation")).toBeInTheDocument();
+    expect(within(row).getByText("87.3")).toBeInTheDocument();
+    expect(within(row).getByText("91.2")).toBeInTheDocument();
+    expect(row.textContent).toContain("▼");
+    expect(row.textContent).toContain("bearish");
+    expect(within(row).getByText("Armed")).toBeInTheDocument();
+    const quality = screen.getByTestId("patterns-quality-textbook");
+    expect(quality.textContent).toContain("T");
+    expect(quality.getAttribute("title")).toContain("Textbook");
+    expect(within(row).getByText("-4.3%")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-list-pos-ZZPRO")).toHaveTextContent("68%");
+    // 04:05Z is 09:35 IST; the full IST date stays in the age tooltip.
+    const age = within(row).getByText("09:35 · 3 bars ago");
+    expect(age.getAttribute("title")).toBe(
+      "Pattern completed 26 Sep, 09:35 — 3 15m bars before the latest scanned bar",
+    );
+    expect(within(row).getByText("₹2345.68")).toBeInTheDocument();
+    expect(within(row).getByText("-3.46%")).toBeInTheDocument();
+    expect(within(row).getByText("−7.7%")).toBeInTheDocument();
+    expect(row.textContent).not.toContain("2026-09-26T04:05");
+    expect(row.textContent).not.toContain("2345.6789");
+    expect(row.textContent).not.toContain("87.346");
   });
 });

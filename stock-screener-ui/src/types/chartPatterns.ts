@@ -188,14 +188,16 @@ export interface PatternHitDTO {
   quality: PatternQuality | null;
   /** Fit confidence 0–100; null when the scan did not compute one. */
   confidence: number | null;
-  start_date: string;
-  end_date: string;
+  /** Null on legacy rows — the DB columns are nullable (`PatternHit.start_date/end_date`). */
+  start_date: string | null;
+  end_date: string | null;
   /** Null when the stored row has no start price (nullable DB columns). */
   start_price: number | null;
   end_price: number | null;
   /**
-   * Risk price levels. The wire strips these on stored hits — absent (or null)
-   * on most rows; never assume a number is present.
+   * Risk price levels. Stripped from stored hits on the `/results` family
+   * (absent); present (possibly null) only on `GET /hit/{id}`, which does not
+   * strip them. Never assume a number is present.
    */
   breakout_level?: number | null;
   target?: number | null;
@@ -203,11 +205,15 @@ export interface PatternHitDTO {
   rr?: number | null;
   /**
    * Backend-computed key points defining the pattern (LS/H/RS, B1.., rim..).
-   * Absent/empty on rows scanned before the backend shipped them — the UI
-   * renders the legend from this field only, never from pivots.
+   * Always attached (`[]` when none) on full stored/live hits; absent on
+   * matrix slim hits, which exclude it by whitelist. The UI renders the
+   * legend from this field only, never from pivots.
    */
   key_points?: PatternKeyPoint[];
-  /** Backend trigger (box top) level; null/absent when the hit has no trigger. */
+  /**
+   * Backend trigger (box top) level. Always attached on full hits (null when
+   * no trigger geometry); slim matrix hits carry it as null when absent.
+   */
   trigger_upper?: number | null;
   /** Backend trigger (box bottom) level; null/absent when unavailable. */
   trigger_lower?: number | null;
@@ -231,7 +237,12 @@ export interface PatternHitDTO {
   tags?: string[];
   /** Swing pivots used to define the pattern: on-chart markers + manual audit. */
   pivots?: Array<{ t: string; price: number; kind?: "high" | "low" }>;
-  /** Real OHLCV window covering the pattern (enriched by the API for card charts). */
+  /**
+   * Real OHLCV window covering the pattern (enriched by the API for card
+   * charts). Enriched paths always attach it — `[]` when no frame was
+   * available (with `last_close`/`day_change_pct`/`close_bar_date` null);
+   * absent on non-enriched payloads (`/hit/{id}`, matrix slim hits).
+   */
   candles?: ChartCandle[];
   /** Latest close for the symbol/timeframe (enriched). */
   last_close?: number | null;
@@ -244,20 +255,57 @@ export interface PatternHitDTO {
    * candles win. Added by the backend on enriched items (optional for old rows).
    */
   close_bar_date?: string | null;
-  /** Consolidation base length in bars/days (`consolidation` pattern only). */
-  base_days?: number;
-  /** Consolidation range as a percentage of price (`consolidation` pattern only). */
-  range_pct?: number;
+  /** Consolidation base length in bars/days; null for non-consolidation hits. */
+  base_days?: number | null;
+  /** Consolidation range as a percentage of price; null for non-consolidation hits. */
+  range_pct?: number | null;
   /** Distance to the 52-week high as a percentage (null when unavailable). */
   to_52w_high?: number | null;
-  /** Position within the consolidation range, 0..1 (`consolidation` pattern only). */
-  range_pos?: number;
+  /** Position within the consolidation range, 0..1; null for non-consolidation hits. */
+  range_pos?: number | null;
   /**
    * Breakout conviction score (0–100, server-computed from stored columns
    * only: range_pos/confidence/status/direction — not pattern-fit geometry).
    */
   breakout_score?: number | null;
 }
+
+/**
+ * Slim matrix hit (`GET /api/chart-patterns/matrix`): the whitelist subset of
+ * `PatternHitDTO` the backend sends per hit (`_MATRIX_HIT_KEYS` +
+ * `_matrix_slim` in `api/chart_patterns.py`). Fields outside this Pick
+ * (e.g. `trendlines`, `notes`, `key_points`, enrichment candles/closes, risk
+ * levels, `pivots`, `breakout_score`, `base_days`/`range_pct`) are absent on
+ * the wire — never read them off a matrix hit. Consumers still typing matrix
+ * hits as the full DTO migrate to this type (dup-lane follow-up).
+ */
+export type PatternMatrixHitDTO = Pick<
+  PatternHitDTO,
+  | "id"
+  | "symbol"
+  | "name"
+  | "timeframe"
+  | "pattern_id"
+  | "pattern_name"
+  | "family"
+  | "direction"
+  | "status"
+  | "quality"
+  | "confidence"
+  | "start_date"
+  | "end_date"
+  | "start_price"
+  | "end_price"
+  | "bars_ago"
+  | "volume_confirmed"
+  | "range_pos"
+  | "to_52w_high"
+  | "tags"
+  | "trigger_upper"
+  | "trigger_lower"
+  | "pct_to_trigger"
+  | "display_status"
+>;
 
 /** Aggregate counts (`GET /summary`). */
 export interface PatternSummary {
@@ -335,8 +383,9 @@ export interface PatternOverlay {
   pattern_name?: string;
   direction?: PatternDirection;
   status?: PatternStatus;
-  start_date?: string;
-  end_date?: string;
+  /** Nullable: stored overlays pass the hit's nullable DB dates through. */
+  start_date?: string | null;
+  end_date?: string | null;
   id?: number;
   trendlines: Trendline[];
 }
@@ -545,11 +594,15 @@ export interface WatchRow {
   setup_id: string;
   trigger_level: number;
   invalidate_level: number;
-  base_days: number;
-  range_pct: number;
-  confidence: number;
+  /** Null on `near_52w` rows (no consolidation base). */
+  base_days: number | null;
+  /** Null on `near_52w` rows (no consolidation base). */
+  range_pct: number | null;
+  /** Null when the stored hit's confidence column is null. */
+  confidence: number | null;
   status: string;
-  end_date: string;
+  /** Null when the stored hit's end_date column is null; absent on `near_52w` rows. */
+  end_date?: string | null;
   /** Backend symbol tags (e.g. `F&O`); absent on older payloads. */
   tags?: string[];
   /** IST session date (YYYY-MM-DD) of the bar that set the trigger high. */

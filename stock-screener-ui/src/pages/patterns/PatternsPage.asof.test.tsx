@@ -415,6 +415,6 @@ describe("PatternsPage fullscreen as-of replay", () => {
 
   test("replay as-of label is surfaced when set", () => {
     r(() => <PatternsPage {...makeProps({ replayAsOf: "2026-09-30T14:30" })} />);
-    expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 2026-09-30 14:30");
+    expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 30 Sep, 14:30");
   });
 });
