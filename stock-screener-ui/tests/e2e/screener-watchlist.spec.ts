@@ -472,7 +472,16 @@ test.describe("Screener Watchlist tab", () => {
     await expect(page.getByTestId("watchlist-row-RELIANCE")).toBeVisible();
 
     for (const { ruleId, dialogKind } of DIALOG_KINDS) {
-      await page.getByTestId(`watchlist-alert-edit-RELIANCE-${ruleId}`).click();
+      const edit = page.getByTestId(`watchlist-alert-edit-RELIANCE-${ruleId}`);
+      // Only the closest (primary) rule's edit pair is inline in the row;
+      // extra rules' edit buttons mount in the count-badge popover
+      // (WatchlistPanel extraRulesForItem), so open it when absent inline.
+      if ((await edit.count()) === 0) {
+        await page.getByTestId("watchlist-alerts-count-RELIANCE").click();
+        await expect(page.getByTestId("watchlist-alerts-popover-RELIANCE")).toBeVisible();
+      }
+      await expect(edit).toBeVisible();
+      await edit.click();
       await expect(page.getByTestId("alert-rule-dialog")).toBeVisible();
       await expect(page.getByTestId("alert-rule-kind").locator("select")).toHaveValue(
         dialogKind,
