@@ -104,6 +104,42 @@ describe("TimeframeSelect", () => {
     expect(ALL_TIMEFRAMES_VALUE).toBe("all");
   });
 
+  test("clicking All—and emitting the sentinel—closes the menu", async () => {
+    const onChange = vi.fn();
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} allowAll />);
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    expect(screen.getByTestId("patterns-timeframe-dropdown")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-all"));
+
+    expect(onChange).toHaveBeenCalledWith([ALL_TIMEFRAMES_VALUE]);
+    expect(screen.queryByTestId("patterns-timeframe-dropdown")).toBeNull();
+  });
+
+  test("toggling All off back to a concrete timeframe keeps the menu open", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={[ALL_TIMEFRAMES_VALUE]} onChange={onChange} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-all"));
+
+    expect(onChange).toHaveBeenCalledWith(["1D"]);
+    expect(screen.getByTestId("patterns-timeframe-dropdown")).toBeInTheDocument();
+  });
+
+  test("clicking a concrete timeframe keeps the menu open for additive picks", async () => {
+    const onChange = vi.fn();
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={onChange} allowAll />);
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+
+    fireEvent.click(screen.getByTestId("patterns-timeframe-option-5m"));
+
+    expect(onChange).toHaveBeenCalledWith(["1D", "5m"]);
+    expect(screen.getByTestId("patterns-timeframe-dropdown")).toBeInTheDocument();
+  });
+
   test("summarises the all sentinel as All timeframes, not a bare count", () => {
     render(() => (
       <TimeframeSelect timeframes={TFS} value={[ALL_TIMEFRAMES_VALUE]} onChange={vi.fn()} allowAll />

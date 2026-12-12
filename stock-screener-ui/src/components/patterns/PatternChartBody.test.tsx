@@ -442,6 +442,25 @@ describe("PatternChartBody", () => {
     expect(within(badges).getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });
 
+  // The rail is ~310px in the fullscreen modal and the badges are shrink-0,
+  // so a truncating name showed only "Ascending Cha…". The name must wrap
+  // (two lines) beside the badges instead, with the full name as `title`.
+  test("rail pattern name wraps to two lines instead of truncating beside the badges", () => {
+    render(() => (
+      <PatternChartBody hit={{ ...HIT, pattern_name: "Ascending Channel" }} candles={CANDLES} />
+    ));
+    const meta = screen.getByTestId("patterns-panel-meta");
+    const name = within(meta).getByText("Ascending Channel");
+    expect(name).toHaveTextContent("Ascending Channel");
+    expect(name).not.toHaveClass("truncate");
+    expect(name.className).toContain("line-clamp-2");
+    expect(name.className).toContain("min-w-24");
+    expect(name.className).toContain("flex-1");
+    expect(name).toHaveAttribute("title", "Ascending Channel");
+    expect(meta.className).toContain("flex-wrap");
+    expect(within(meta).getByTestId("patterns-panel-badges")).toBeInTheDocument();
+  });
+
   test("fullscreen panel symbol links to TradingView", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const link = screen.getByTestId("patterns-chart-symbol-link");

@@ -1,4 +1,4 @@
-import { createMemo, For } from "solid-js";
+import { createMemo, createSignal, For } from "solid-js";
 import { Box, Checkbox, Menu, MenuDropdown, MenuTarget, Text, typeSize } from "@/ui";
 import { IconChevronDown } from "@/ui/icons";
 import type { TFSpec } from "@/types/chartPatterns";
@@ -61,8 +61,15 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
   // Branch on the sentinel, not allActive(): every concrete TF ticked also
   // reads as "all active" for display, but its All-row click must still emit
   // the sentinel (callers switch to Matrix), not collapse to one timeframe.
+  // Entering All is a terminal view switch (callers flip to the Matrix-All
+  // TF-columns view), so it closes the menu — otherwise the open dropdown
+  // covers the columns it just switched to. Concrete rows (and toggling All
+  // back off) stay open for additive picks.
+  const [menuOpen, setMenuOpen] = createSignal(false);
   const toggleAll = () => {
-    props.onChange(sentinelAll() ? [fallbackSingle()] : [ALL_TIMEFRAMES_VALUE]);
+    const enteringAll = !sentinelAll();
+    props.onChange(enteringAll ? [ALL_TIMEFRAMES_VALUE] : [fallbackSingle()]);
+    if (enteringAll) setMenuOpen(false);
   };
 
   const toggle = (id: string) => {
@@ -88,7 +95,7 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
   };
 
   return (
-    <Menu closeOnItemClick={false} data-testid="patterns-timeframe-menu">
+    <Menu opened={menuOpen()} onChange={setMenuOpen} closeOnItemClick={false} data-testid="patterns-timeframe-menu">
       <MenuTarget>
         {/* Bare native button (Button outline/xs classes verbatim): a
             component child made MenuTarget fall back to a second wrapper
