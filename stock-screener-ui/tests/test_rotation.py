@@ -19,6 +19,9 @@ from api.rotation import (
 )
 from api.tv import PERFORMANCE_FIELDS
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 def _frame() -> pd.DataFrame:
     return pd.DataFrame(
@@ -90,6 +93,14 @@ def _benchmark() -> dict:
         "vix": 12.5,
         "vix_change": -2.1,
     }
+
+
+def _frame_with_rba() -> pd.DataFrame:
+    # AAA renamed to RBA so a bare-symbol join against India theme
+    # membership collides with the unrelated US ticker of the same name.
+    frame = _frame()
+    frame.loc[0, "name"] = "RBA"
+    return frame
 
 
 @pytest.fixture(autouse=True)
@@ -217,6 +228,109 @@ def test_theme_overview_uses_membership(monkeypatch):
     assert row["category"] == "Technology"
     assert row["members"] == 2
     assert row["covered"] == 2
+
+
+def _colliding_theme_membership():
+    # 3 curated India members; only RBA is present in the US frame, so a
+    # bare-symbol join fabricates a 1-stock theme that still passes
+    # min_members=3 (which filters the curated count, not coverage).
+    return (
+        {"rba-theme": {"name": "RBA Theme", "category": "Test"}},
+        {"rba-theme": {"RBA", "RELIANCE", "INFY"}},
+    )
+
+
+def _spy_on_fetches(monkeypatch, frame):
+    calls = []
+
+    def fake_get_frame(market):
+        calls.append("frame")
+        return frame
+
+    def fake_fetch_benchmark(market):
+        calls.append("benchmark")
+        return {
+            "benchmark": "S&P 500",
+            "returns": {period: 0.0 for period in PERFORMANCE_FIELDS},
+            "vix": 15.0,
+            "vix_change": 1.0,
+        }
+
+    def fake_load_membership():
+        calls.append("membership")
+        return _colliding_theme_membership()
+
+    monkeypatch.setattr(rotation, "_get_frame", fake_get_frame)
+    monkeypatch.setattr(rotation, "_fetch_benchmark", fake_fetch_benchmark)
+    monkeypatch.setattr(rotation, "_load_theme_membership", fake_load_membership)
+    return calls
+
+
+def test_theme_overview_america_returns_empty_without_fetch(monkeypatch):
+    # Curated themes are India-only; joining them to the US frame by bare
+    # symbol fabricates themes from ticker collisions (RBA).
+    calls = _spy_on_fetches(monkeypatch, _frame_with_rba())
+
+    result = _build_overview("america", "theme", "1M", 3, 48)
+
+    assert result["rows"] == []
+    assert result["market"] == "america"
+    assert result["kind"] == "theme"
+    assert result["counts"] == {
+        "booming": 0, "heating": 0, "cooling": 0, "dumping": 0, "neutral": 0,
+    }
+    assert calls == []
+
+
+def test_rotation_endpoint_america_theme_returns_empty_shape_without_fetch(monkeypatch):
+    calls = _spy_on_fetches(monkeypatch, _frame_with_rba())
+
+    app = FastAPI()
+    app.include_router(rotation.router)
+    client = TestClient(app)
+    resp = client.get(
+        "/api/rotation/overview?market=america&kind=theme&period=1M&min_members=3"
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["rows"] == []
+    assert body["market"] == "america"
+    assert body["kind"] == "theme"
+    assert body["period"] == "1M"
+    assert body["benchmark"] == "S&P 500"
+    assert body["regime"]["benchmark"] == "S&P 500"
+    assert body["counts"] == {
+        "booming": 0, "heating": 0, "cooling": 0, "dumping": 0, "neutral": 0,
+    }
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "market,kind,expected_names",
+    [
+        ("india", "theme", ["Tech Theme"]),
+        ("america", "sector", ["Tech", "Energy"]),
+        ("america", "industry", ["Software", "Oil"]),
+    ],
+)
+def test_overview_guard_preserves_india_theme_and_america_groups(
+    monkeypatch, market, kind, expected_names
+):
+    monkeypatch.setattr(rotation, "_get_frame", lambda market: _frame())
+    monkeypatch.setattr(rotation, "_fetch_benchmark", lambda market: _benchmark())
+    monkeypatch.setattr(
+        rotation,
+        "_load_theme_membership",
+        lambda: (
+            {"tech-theme": {"name": "Tech Theme", "category": "Technology"}},
+            {"tech-theme": {"AAA", "BBB"}},
+        ),
+    )
+
+    result = _build_overview(market, kind, "1M", 1, 48)
+
+    assert [row["name"] for row in result["rows"]] == expected_names
 
 
 def test_rotation_endpoint_returns_payload(monkeypatch):

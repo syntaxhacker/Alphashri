@@ -113,8 +113,9 @@ describe("monitor desk preset", () => {
     expect(new Set(PRESETS.map((preset) => preset.label)).size).toBe(PRESETS.length);
   });
 
-  it("(d) monitor is india-only and usa-monitor is usa-only; other presets serve every market", () => {
+  it("(d) monitor and intraday are india-only, usa-monitor is usa-only; other presets serve every market", () => {
     expect(monitor()?.markets).toEqual(["india"]);
+    expect(PRESETS.find((preset) => preset.id === "intraday")?.markets).toEqual(["india"]);
     const usaMonitor = PRESETS.find((preset) => preset.id === "usa-monitor");
     expect(usaMonitor?.label).toBe("USA Monitor");
     expect(usaMonitor?.markets).toEqual(["usa"]);
@@ -125,7 +126,7 @@ describe("monitor desk preset", () => {
       "sector.table",
     ]);
     for (const preset of PRESETS) {
-      if (preset.id === "monitor" || preset.id === "usa-monitor") continue;
+      if (preset.id === "monitor" || preset.id === "usa-monitor" || preset.id === "intraday") continue;
       expect(preset.markets, preset.id).toBeUndefined();
     }
   });
@@ -168,6 +169,66 @@ describe("swing desk preset", () => {
       const windows = presetWindows(preset!, canvas);
       expect(windows, `window count at ${canvas.w}`).toHaveLength(3);
       expect(windows.map((win) => win.type), `types at ${canvas.w}`).toEqual(SWING_TYPES);
+      for (const win of windows) {
+        expect(win.title, `${win.type} title at ${canvas.w}`).toBe(getPanelSpec(win.type)?.title);
+        expect(win.w, `${win.type} w at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.h, `${win.type} h at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.x, `${win.type} x at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.y, `${win.type} y at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        // In-canvas at both sizes means the clamp in presetWindows is a no-op here.
+        expect(win.x + win.w, `${win.type} right edge at ${canvas.w}`).toBeLessThanOrEqual(canvas.w);
+        expect(win.y + win.h, `${win.type} bottom edge at ${canvas.h}`).toBeLessThanOrEqual(canvas.h);
+      }
+      for (let i = 0; i < windows.length; i += 1) {
+        for (let j = i + 1; j < windows.length; j += 1) {
+          expect(overlaps(windows[i], windows[j]), `${windows[i].type} / ${windows[j].type} at ${canvas.w}`)
+            .toBe(false);
+        }
+      }
+    }
+  });
+});
+
+describe("intraday desk preset", () => {
+  const intraday = () => PRESETS.find((preset) => preset.id === "intraday");
+  const INTRADAY_TYPES = [
+    "screener.intradayboard",
+    "sector.intradaytailwind",
+    "patterns.intraday",
+    "alerts.intraday",
+  ];
+  const INTRADAY_CANVASES: CanvasSize[] = [
+    { w: 1280, h: 800 },
+    { w: 2560, h: 1440 },
+  ];
+
+  it("(a) exists india-only with the board/tailwind/patterns/alerts cells", () => {
+    const preset = intraday();
+    expect(preset?.label).toBe("Intraday");
+    expect(preset?.markets).toEqual(["india"]);
+    expect(preset?.columns).toEqual([
+      { width: 0.5, rows: [0.6, 0.4] },
+      { width: 0.5, rows: [0.6, 0.4] },
+    ]);
+    expect(preset?.cells).toEqual([
+      { panel: "screener.intradayboard", column: 0, row: 0 },
+      { panel: "sector.intradaytailwind", column: 0, row: 1 },
+      { panel: "patterns.intraday", column: 1, row: 0 },
+      { panel: "alerts.intraday", column: 1, row: 1 },
+    ]);
+    for (const type of INTRADAY_TYPES) {
+      expect(getPanelSpec(type), type).toBeDefined();
+      expect(HOME_PANELS.find((spec) => spec.id === type)?.requires, type).toEqual([]);
+    }
+  });
+
+  it("(b) resolves to 4 non-overlapping in-canvas windows at 1280x800 and 2560x1440", () => {
+    const preset = intraday();
+    expect(preset).toBeDefined();
+    for (const canvas of INTRADAY_CANVASES) {
+      const windows = presetWindows(preset!, canvas);
+      expect(windows, `window count at ${canvas.w}`).toHaveLength(4);
+      expect(windows.map((win) => win.type), `types at ${canvas.w}`).toEqual(INTRADAY_TYPES);
       for (const win of windows) {
         expect(win.title, `${win.type} title at ${canvas.w}`).toBe(getPanelSpec(win.type)?.title);
         expect(win.w, `${win.type} w at ${canvas.w}`).toBeGreaterThan(0);
