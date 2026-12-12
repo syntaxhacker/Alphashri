@@ -241,6 +241,56 @@ def missing_today_bar(df: pd.DataFrame) -> bool:
     return previous is not None and last == previous.isoformat()
 
 
+def _window_variant(minutes, max_lookback_days, lookback_bars, from_part, time_variant):
+    """(days, cache variant) for one fetch window, before the provider namespace.
+
+    ``lookback_bars`` sizes the window in calendar days (with the shared
+    buffer); otherwise the timeframe's maximum lookback is the window.
+    An explicit ``from_part`` and an intraday as-of time portion namespace the
+    entry so different windows never share a cache file.
+    """
+    if lookback_bars is not None:
+        days = _lookback_days(minutes, int(lookback_bars))
+        variant = f"lb{int(lookback_bars)}"
+    else:
+        days = int(max_lookback_days or 90)
+        variant = None
+    if from_part:
+        variant = f"{variant}.from{from_part}" if variant else f"from{from_part}"
+    if time_variant:
+        variant = f"{variant}.{time_variant}" if variant else time_variant
+    return days, variant
+
+
+def _source_ns_variant(variant: Optional[str]) -> Optional[str]:
+    """Append the non-default provider cache namespace, if any (Upstox: none)."""
+    try:
+        from market_feed import cache_namespace
+
+        source_ns = cache_namespace("india")
+    except Exception:
+        source_ns = ""
+    if source_ns:
+        return f"{variant}.{source_ns}" if variant else source_ns
+    return variant
+
+
+def _drop_before_date(df: pd.DataFrame, date_str: Optional[str]) -> pd.DataFrame:
+    """Drop bars whose IST session date is before ``date_str`` (never raises)."""
+    if df is None or getattr(df, "empty", True) or not date_str:
+        return df
+    try:
+        idx = df.index
+        if idx.tz is None:
+            idx_ist = idx.tz_localize("UTC").tz_convert(_app_config.IST)
+        else:
+            idx_ist = idx.tz_convert(_app_config.IST)
+        start = pd.Timestamp(str(date_str)[:10], tz=_app_config.IST)
+        return df[idx_ist >= start]
+    except Exception:
+        return df
+
+
 def _cache_path(tf_id: str, symbol: str, as_of_date: Optional[str] = None,
                variant: Optional[str] = None) -> Path:
     """Cache file for a symbol/timeframe, keyed by date when historical.
@@ -835,6 +885,55 @@ def _feed_frame(
     )
 
 
+def _wider_cached_frame(
+    tf_id: str,
+    symbol: str,
+    *,
+    as_of_part: Optional[str],
+    from_part: Optional[str],
+    time_variant: Optional[str],
+    minutes: int,
+    max_lookback: int,
+    eff_from: str,
+    is_today: bool,
+    max_lag_sessions: int,
+    lookback_bars: int,
+) -> tuple[Optional[pd.DataFrame], Path]:
+    """Serve a lookback-variant request from the timeframe's default cache entry.
+
+    The default entry covers the timeframe's maximum window, a superset of
+    the lookback window, so a scan (default) followed by a results/chart read
+    (``lb500``) — or the reverse order of variants — need not re-fetch the same
+    window from upstream. The candidate is the exact entry a plain
+    (no-lookback) fetch with the same ``from``/as-of bounds would read/write,
+    freshness rules included; the returned frame is trimmed to the requested
+    window start, reproducing the window the variant fetch would have asked
+    for. Returns ``(frame, candidate_path)``; ``frame`` is ``None`` when the
+    default entry is absent, stale, or does not cover the window.
+    """
+    _, cand_variant = _window_variant(
+        minutes, max_lookback, None, from_part, time_variant
+    )
+    cand_variant = _source_ns_variant(cand_variant)
+    cand_path = _cache_path(tf_id, symbol, as_of_part, variant=cand_variant)
+    if not from_part:
+        # Without an explicit start, coverage is a window-size question: the
+        # default window (max_lookback days) must reach at least as far back
+        # as the lookback-derived window.
+        if int(max_lookback or 90) < _lookback_days(minutes, int(lookback_bars)):
+            return None, cand_path
+    cand = _read_cached(
+        cand_path, is_today, is_daily=(tf_id == "1D"),
+        max_lag_sessions=max_lag_sessions,
+    )
+    if cand is None:
+        return None, cand_path
+    trimmed = _drop_before_date(cand, eff_from)
+    if trimmed is None or getattr(trimmed, "empty", True):
+        return None, cand_path
+    return trimmed, cand_path
+
+
 def fetch_for_timeframe(
     symbol: str,
     tf_id: str,
@@ -889,31 +988,17 @@ def fetch_for_timeframe(
     source_tf = _attr(spec, "source_tf", None)
     max_lookback = int(_attr(spec, "max_lookback_days", 90) or 90)
 
-    if lookback_bars is not None:
-        days = _lookback_days(minutes, int(lookback_bars))
-        variant = f"lb{int(lookback_bars)}"
-    else:
-        days = max_lookback
-        variant = None
     # Explicit window bounds namespace the cache so replay windows never
     # poison (or read) the default entry. Unset bounds keep today's path.
     as_of_part = _asof_date_part(as_of_date)
     from_part = _asof_date_part(from_date)
-    if from_part:
-        variant = f"{variant}.from{from_part}" if variant else f"from{from_part}"
     time_variant = _asof_time_variant(as_of_date)
-    if time_variant:
-        variant = f"{variant}.{time_variant}" if variant else time_variant
+    days, variant = _window_variant(
+        minutes, max_lookback, lookback_bars, from_part, time_variant
+    )
     # A non-default provider gets its own cache namespace; Upstox keeps the
     # historical key shape. Never let a fallback serve another provider's bars.
-    try:
-        from market_feed import cache_namespace
-
-        source_ns = cache_namespace("india")
-    except Exception:
-        source_ns = ""
-    if source_ns:
-        variant = f"{variant}.{source_ns}" if variant else source_ns
+    variant = _source_ns_variant(variant)
 
     import config
     to_date = as_of_part or datetime.now(config.IST).strftime("%Y-%m-%d")
@@ -947,6 +1032,36 @@ def fetch_for_timeframe(
             _fill_provenance(provenance, cache_path, cached is not None)
         except Exception:
             pass
+    if cached is None and not force_refresh and lookback_bars is not None:
+        # Lookback-variant miss: the default (max-window) entry for this
+        # timeframe is a superset of the requested window. Serve it trimmed
+        # to the window instead of re-fetching identical bars upstream under
+        # a one-off variant key (scan-default -> results lb500, detect lb150).
+        wider, wider_path = _wider_cached_frame(
+            tf_id, symbol,
+            as_of_part=as_of_part, from_part=from_part,
+            time_variant=time_variant, minutes=minutes,
+            max_lookback=max_lookback, eff_from=eff_from,
+            is_today=is_today, max_lag_sessions=max_lag_sessions,
+            lookback_bars=int(lookback_bars),
+        )
+        if wider is not None:
+            cached = wider
+            if provenance is not None:
+                try:
+                    _fill_provenance(provenance, wider_path, True)
+                except Exception:
+                    pass
+            # Write through so the next variant read hits its own entry,
+            # under the same partial-frame guard as the fetch path.
+            cacheable = True
+            if lookback_bars and minutes < 1440:
+                cacheable = len(wider) >= min(int(lookback_bars), 60)
+            if cacheable:
+                _write_cached(
+                    cache_path, wider, is_today,
+                    session_pin=(frame_last_date(wider) if tf_id == "1D" else None),
+                )
     if cached is not None:
         df = cached
     else:
@@ -994,28 +1109,67 @@ def fetch_for_timeframe(
                     if source_tf:
                         src_spec = _resolve_timeframe(source_tf)
                         src_minutes = int(_attr(src_spec, "minutes", minutes) or minutes)
-                        fetch_tf_id = source_tf
+                        src_max_days = int(_attr(src_spec, "max_lookback_days", 90) or 90)
+                        # Fetch the native source through fetch_for_timeframe
+                        # itself: the source frame is then disk-cached and
+                        # single-flighted under the SOURCE key, so every
+                        # derived target (2h/3h/4h tangents of 1h, 3m of 1m)
+                        # and native source requests share ONE upstream fetch
+                        # instead of one per target. The lookback is translated
+                        # into source bars covering the same calendar window;
+                        # an explicit from/to window passes through unchanged.
+                        # Only when the source's own maximum window is shorter
+                        # than this target's window (custom timeframes) does
+                        # the direct feed below size the window exactly.
+                        if from_part:
+                            src_window_ok = True
+                            src_kwargs: dict = {
+                                "from_date": from_part, "lookback_bars": None,
+                            }
+                        elif lookback_bars is not None:
+                            src_lb = (
+                                -(-int(lookback_bars) * minutes // src_minutes)
+                                if src_minutes else int(lookback_bars)
+                            )
+                            src_window_ok = _lookback_days(src_minutes, src_lb) >= days
+                            src_kwargs = {"lookback_bars": src_lb}
+                        else:
+                            src_window_ok = src_max_days >= days
+                            src_kwargs = {"lookback_bars": None}
+                        if as_of_part:
+                            src_kwargs["as_of_date"] = as_of_part
+                        if src_window_ok:
+                            out = fetch_for_timeframe(
+                                symbol, source_tf,
+                                api_client=api_client,
+                                force_refresh=force_refresh,
+                                max_lag_sessions=max_lag_sessions,
+                                **src_kwargs,
+                            )
+                        if not src_window_ok:
+                            out = _feed_frame(
+                                symbol, source_tf,
+                                from_date=eff_from, to_date=to_date,
+                                api_client=api_client,
+                                include_partial_today=False,
+                            )
+                        if out is not None and not out.empty and minutes and minutes != src_minutes:
+                            out = _resample(out, minutes)
                     else:
-                        src_minutes = minutes
-                        fetch_tf_id = tf_id
-
-                    # Today's in-progress bar is appended by
-                    # ``_with_partial_today`` below, never requested from the
-                    # feed: the 1D live edge then only fetches its 10-day tape
-                    # when the completed-session backfill is actually needed
-                    # (the fast path in ``_daily_live_edge``), instead of on
-                    # every current-frame chart.
-                    out = _feed_frame(
-                        symbol,
-                        fetch_tf_id,
-                        from_date=eff_from,
-                        to_date=to_date,
-                        api_client=api_client,
-                        include_partial_today=False,
-                    )
-
-                    if out is not None and not out.empty and source_tf and minutes and minutes != src_minutes:
-                        out = _resample(out, minutes)
+                        # Today's in-progress bar is appended by
+                        # ``_with_partial_today`` below, never requested from the
+                        # feed: the 1D live edge then only fetches its 10-day tape
+                        # when the completed-session backfill is actually needed
+                        # (the fast path in ``_daily_live_edge``), instead of on
+                        # every current-frame chart.
+                        out = _feed_frame(
+                            symbol,
+                            tf_id,
+                            from_date=eff_from,
+                            to_date=to_date,
+                            api_client=api_client,
+                            include_partial_today=False,
+                        )
 
                 if out is None or out.empty:
                     return None

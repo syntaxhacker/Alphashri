@@ -219,7 +219,9 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
     >
       {/* Badge ink, not the raw anchor: NEGATIVE on the PRIMARY@12% active-row
           tint is 4.48:1, badge text clears it (contrast.test.ts). */}
+      <span class="sr-only">{String(cell()!.direction ?? "")}</span>
       <span
+        aria-hidden="true"
         className="text-ui-micro font-bold leading-none"
         style={{ color: componentTokenVar(`ui-badge-${badgeTone(tone())}-text`) }}
       >
@@ -481,7 +483,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         dataTestId="patterns-symbol-matrix"
         dense
         loading={props.loading}
-        emptyMessage={props.emptyMessage ?? "No symbols match the current filters."}
+        emptyMessage={props.emptyMessage ?? "No patterns match the current filters."}
         enableSorting
         stickyHeader
         fillContainer

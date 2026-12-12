@@ -180,6 +180,16 @@ describe("UniverseBar", () => {
     expect(within(bar).getByTestId("patterns-scan-again")).toBeInTheDocument();
   });
 
+  test("scope pills carry the 24px touch floor below the narrow breakpoint only", () => {
+    render(() => <UniverseBar {...makeProps()} />);
+    // Bare pills are ~19px tall (py-[3px] + micro type); the floor is
+    // variant-scoped so the desktop band keeps its dense height.
+    for (const id of ["patterns-universe-nifty50", "patterns-universe-custom"]) {
+      expect(screen.getByTestId(id).className).toContain("max-[899px]:min-h-6");
+    }
+    expect(screen.getByTestId("patterns-universe-nifty50").className).not.toMatch(/(^|\s)min-h-6(\s|$)/);
+  });
+
   test("Escape closes the paste dialog", async () => {
     render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
     fireEvent.click(screen.getByTestId("patterns-paste-symbols"));

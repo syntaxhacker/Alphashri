@@ -52,6 +52,7 @@ import {
   resetChartPatternsState,
   setTimeframe,
   selectTimeframe,
+  selectTimeframes,
   setUniverse,
   selectUniverse,
   selectSymbols,
@@ -219,6 +220,32 @@ describe("selectTimeframe / selectUniverse", () => {
   it("selectTimeframe is a no-op reload when unchanged", () => {
     selectTimeframe("1D");
     expect(mocked.fetchResults).not.toHaveBeenCalled();
+  });
+
+  it("selectTimeframes([]) falls back to the default timeframe and reloads with it", async () => {
+    selectTimeframes(["5m"]);
+    await flush();
+    expect(getChartPatternsState().selectedTimeframes).toEqual(["5m"]);
+    expect(getChartPatternsState().timeframe).toBe("5m");
+
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    selectTimeframes([]);
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.selectedTimeframes).toEqual(["1D"]);
+    expect(state.timeframe).toBe("1D");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(expect.objectContaining({ timeframe: "1D" }));
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(expect.objectContaining({ timeframe: "1D" }));
+  });
+
+  it("setTimeframe('') never empties the primary timeframe", () => {
+    selectTimeframes(["5m"]);
+    setTimeframe("");
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("1D");
+    expect(state.selectedTimeframes).toEqual(["1D"]);
   });
 
   it("selectUniverse reloads with the new universe", async () => {
@@ -390,6 +417,36 @@ describe("auto-scan on empty universe|timeframe", () => {
     await flush();
     expect(mocked.startScan).not.toHaveBeenCalled();
   });
+
+  it("does not auto-scan on loadCatalog when the store universe is the USA alias 'us'", async () => {
+    setUniverse("us");
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+    await flush();
+
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-scan when selecting the USA alias 'usa' (reloadSelection path)", async () => {
+    selectUniverse("usa");
+    await flush();
+
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("still auto-scans for an Indian universe on loadCatalog (regression)", async () => {
+    setUniverse("nifty500");
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+    await flush();
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "nifty500" }),
+    );
+  });
 });
 
 describe("filters", () => {
@@ -457,6 +514,45 @@ describe("filters", () => {
     expect(mocked.fetchSummary).toHaveBeenCalledWith(
       expect.objectContaining({ symbols: ["SBIN", "TCS"], q: "bank" }),
     );
+  });
+
+  it("setFilter trims q so padded search forwards the bare query", async () => {
+    setFilter("q", "  bank  ");
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("bank");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ q: "bank" }),
+    );
+    expect(mocked.fetchResults).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: "  bank  " }),
+    );
+  });
+
+  it("spaces-only q commits as no query (blank state, no q on the wire)", async () => {
+    setFilter("q", "   ");
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ q: "" }),
+    );
+    expect(mocked.fetchResults).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: "   " }),
+    );
+    expect(hasRestrictiveFilter(getChartPatternsState().filters)).toBe(false);
+  });
+
+  it("applyFilters trims q from URL/preset patches", async () => {
+    applyFilters({ q: "  infy " });
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("infy");
+    applyFilters({ q: "   " });
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("");
+  });
+
+  it("hasRestrictiveFilter treats whitespace-only q as unset", () => {
+    expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, q: "   " })).toBe(false);
+    expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, q: " bank " })).toBe(true);
   });
 
   it("resetFilters restores defaults and reloads", async () => {

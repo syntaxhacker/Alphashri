@@ -60,11 +60,14 @@ vi.mock("@/components/patterns/ChartTimeframeSelect", () => ({
 // empty state slot). The banner mirrors the real body's applied-frame logic:
 // while a fetch is in flight for a different as-of it reads "Loading as-of",
 // and only the applied frame earns "Viewing as of".
-vi.mock("@/components/patterns/PatternChartBody", () => ({
+vi.mock("@/components/patterns/PatternChartBody", async () => {
+  const { formatIstDateStamp } = await import("@/components/patterns/datetime");
+  return {
   PatternChartBody: (props: any) => {
     const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
     const pending = () => props.loading === true && (props.asOf ?? "") !== (appliedAsOf() ?? "");
-    const labelFor = (v: any) => (typeof v === "string" && v !== "" ? v.replace("T", " ") : null);
+    const labelFor = (v: any) =>
+      typeof v === "string" && v !== "" ? formatIstDateStamp(v) : null;
     const banner = () => {
       const requested = labelFor(props.asOf);
       if (pending()) return requested ? `Loading as-of ${requested}` : "Loading live";
@@ -99,7 +102,8 @@ vi.mock("@/components/patterns/PatternChartBody", () => ({
       </div>
     );
   },
-}));
+  };
+});
 
 // PatternChartToolbar is Solid-compilable but renders @/ui Box (broken). Stub
 // it to expose the same slots/testids the page wires into it.
@@ -445,7 +449,7 @@ describe("ChartView (pattern workspace)", () => {
     expect(body).toHaveAttribute("data-loading", "true");
     expect(body).toHaveAttribute("data-applied-asof", "");
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
-      "Loading as-of 2026-09-20 15:30",
+      "Loading as-of 20 Sep, 15:30",
     );
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).not.toHaveTextContent(
       "Viewing as of",
@@ -454,7 +458,7 @@ describe("ChartView (pattern workspace)", () => {
     replay.resolve(chartPayload());
     await waitFor(() =>
       expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
-        "Viewing as of 2026-09-20 15:30",
+        "Viewing as of 20 Sep, 15:30",
       ),
     );
     expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(

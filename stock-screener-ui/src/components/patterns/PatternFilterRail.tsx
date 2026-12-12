@@ -21,6 +21,7 @@ import { PatternImage } from "./PatternImage";
 import { ReplayScanControl, type ReplayScanArgs } from "./ReplayScanControl";
 import { daysAgoDatetimeLocal, startOfMonthDatetimeLocal } from "./datetime";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { cn } from "@/ui/cn";
 
 const FAMILY_ORDER = ["reversal", "continuation", "curve_cup"];
@@ -235,12 +236,12 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         }
       >
         <MultiSelect
-          data={families().map((f) => ({ value: f.id, label: `${f.label} (${f.count})` }))}
+          data={families().map((f) => ({ value: f.id, label: `${f.label} (${formatNumberIN(f.count)})` }))}
           value={selectedFamilies()}
           onChange={(vals) => props.setFilter("family", vals)}
           size="xs"
           placeholder={
-            selectedFamilies().length ? `${selectedFamilies().length} selected` : "Any family"
+            selectedFamilies().length ? `${formatNumberIN(selectedFamilies().length)} selected` : "Any family"
           }
           clearable
           hideTags
@@ -292,7 +293,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             c={tileProps.count > 0 ? "text.secondary" : "dimmed"}
             style={{ "font-variant-numeric": "tabular-nums", "white-space": "nowrap", "padding-left": "3px" }}
           >
-            {` (${tileProps.count})`}
+            {` (${formatNumberIN(tileProps.count)})`}
           </Text>
         </Box>
       </button>
@@ -392,7 +393,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         <Show when={selectedPatterns().length > 0}>
           <ToolbarRow gap={4}>
             <Text size="xs" c="dimmed">
-              {`${selectedPatterns().length} selected`}
+              {`${formatNumberIN(selectedPatterns().length)} selected`}
             </Text>
             <Tooltip label="Clear selected patterns">
               <button
@@ -452,7 +453,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           onChange={(vals) => props.setFilter("direction", vals)}
           size="xs"
           placeholder={
-            selectedDirections().length ? `${selectedDirections().length} selected` : "Any direction"
+            selectedDirections().length ? `${formatNumberIN(selectedDirections().length)} selected` : "Any direction"
           }
           clearable
           hideTags
@@ -473,7 +474,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           onChange={(vals) => props.setFilter("status", vals)}
           size="xs"
           placeholder={
-            selectedStatuses().length ? `${selectedStatuses().length} selected` : "Any status"
+            selectedStatuses().length ? `${formatNumberIN(selectedStatuses().length)} selected` : "Any status"
           }
           clearable
           hideTags
@@ -510,7 +511,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           size="xs"
           placeholder={
             selectedSetupStates().length
-              ? `${selectedSetupStates().length} selected`
+              ? `${formatNumberIN(selectedSetupStates().length)} selected`
               : "Any setup state"
           }
           clearable
@@ -654,6 +655,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             { value: "confidence", label: "Confidence" },
             { value: "newest", label: "Latest formed" },
             { value: "range_pos", label: "Near breakout" },
+            { value: "breakout", label: "High conviction" },
             { value: "distance", label: "Closest to trigger" },
           ]}
           value={sort()}

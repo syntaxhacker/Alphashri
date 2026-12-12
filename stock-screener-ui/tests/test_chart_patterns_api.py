@@ -610,6 +610,26 @@ def test_symbol_detail_and_chart(cp_client, monkeypatch):
     assert c["overlays"] and c["overlays"][0]["pattern_id"] == "falling_wedge"
 
 
+def test_symbol_detail_fetches_candles_once(cp_client, monkeypatch):
+    """Summary fields and pattern enrichment share one candle fetch."""
+    store.save_hits("cpj_sym_once", [_hit("IRCON")])
+    calls: list = []
+
+    def _fetch(*a, **k):
+        calls.append(a[:2])
+        return _make_df(80)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
+
+    detail = cp_client.get("/api/chart-patterns/symbol/IRCON", params={"timeframe": "1D"})
+    assert detail.status_code == 200
+    d = detail.json()
+    assert calls == [("IRCON", "1D")]
+    assert d["history_bars"] == 80
+    assert d["patterns"] and d["patterns"][0]["candles"]
+    assert d["patterns"][0]["last_close"] is not None
+
+
 def _make_daily_frame(last_ts: str) -> pd.DataFrame:
     """Daily frame whose last bar is stamped ``last_ts`` (18:30Z = next IST session)."""
     idx = pd.DatetimeIndex([
@@ -4929,3 +4949,252 @@ def test_matrix_slim_excludes_key_points_carries_trigger_scalars():
     assert pivot_slim["trigger_lower"] == 100.0
     assert pivot_slim["pct_to_trigger"] is None
     assert pivot_slim["display_status"] is None
+
+
+# --- Frontend/backend contract parity pins ---------------------------------
+# FE references (not imported — backend lists are pinned explicitly below):
+#   * TFSpec + PatternHitDTO + ScanResponse + PatternSummary + matrix types:
+#     src/types/chartPatterns.ts
+#   * FALLBACK_TIMEFRAMES (11 enabled-by-default TFs) and TIMEFRAME_ORDER
+#     (matrix ladder, which adds 6M/1Y): src/config/patterns.ts
+
+# chart_patterns/timeframes.py builtins, in ladder order.
+_BACKEND_TF_IDS = [
+    "1m", "3m", "5m", "10m", "15m", "30m", "1h", "2h", "3h", "4h", "1D", "1W", "1M",
+]
+# Enabled by default: builtins minus timeframe_config.DEFAULT_DISABLED
+# ({"3m", "2h"}). This is the set GET /timeframes serves and the FE fallback
+# ladder mirrors; TIMEFRAME_ORDER's extra 6M/1Y are NOT builtins and exist
+# only as admin-created custom timeframes.
+_BACKEND_ENABLED_TF_IDS = [
+    "1m", "5m", "10m", "15m", "30m", "1h", "3h", "4h", "1D", "1W", "1M",
+]
+
+
+def test_timeframe_registry_ids_pinned():
+    from chart_patterns.timeframes import TIMEFRAME_IDS, TIMEFRAMES
+
+    assert TIMEFRAME_IDS == _BACKEND_TF_IDS
+    assert [spec.id for spec in TIMEFRAMES] == _BACKEND_TF_IDS
+    minutes = [spec.minutes for spec in TIMEFRAMES]
+    assert minutes == sorted(minutes)
+    assert len(set(minutes)) == len(minutes)
+    assert len(set(TIMEFRAME_IDS)) == len(TIMEFRAME_IDS)
+
+
+def test_fallback_timeframes_match_enabled_builtin_specs():
+    """The router fallback (served when the registry is unavailable) must be
+    field-for-field identical to the enabled builtin specs — a drift here
+    changes what /timeframes, /scan validation and the FE fallback ladder
+    all agree on."""
+    from chart_patterns import timeframe_config
+    from chart_patterns.timeframes import TIMEFRAMES
+
+    assert set(timeframe_config.DEFAULT_DISABLED) == {"3m", "2h"}
+    assert set(_BACKEND_TF_IDS) - set(timeframe_config.DEFAULT_DISABLED) == set(
+        _BACKEND_ENABLED_TF_IDS
+    )
+    by_id = {spec.id: spec.to_dict() for spec in TIMEFRAMES}
+    assert [row["id"] for row in cp_api._FALLBACK_TIMEFRAMES] == _BACKEND_ENABLED_TF_IDS
+    for row in cp_api._FALLBACK_TIMEFRAMES:
+        assert row == by_id[row["id"]]
+
+
+def test_timeframes_endpoint_shape_and_enabled_ids(cp_client):
+    """Public /timeframes rows are bare TFSpec (no enabled/sort_order/custom
+    leakage — those belong to the admin endpoint) with FE-declared types."""
+    resp = cp_client.get("/api/chart-patterns/timeframes")
+
+    assert resp.status_code == 200
+    rows = resp.json()["timeframes"]
+    assert {row["id"] for row in rows} == set(_BACKEND_ENABLED_TF_IDS)
+    assert "3m" not in {row["id"] for row in rows}
+    assert "2h" not in {row["id"] for row in rows}
+    for row in rows:
+        assert set(row) == {
+            "id", "label", "minutes", "native", "source_tf",
+            "max_lookback_days", "min_bars",
+        }
+        assert isinstance(row["id"], str) and isinstance(row["label"], str)
+        assert type(row["minutes"]) is int
+        assert isinstance(row["native"], bool)
+        assert row["source_tf"] is None or isinstance(row["source_tf"], str)
+        assert type(row["max_lookback_days"]) is int
+        assert type(row["min_bars"]) is int
+        assert (row["native"] is True) == (row["source_tf"] is None)
+
+
+def test_scan_response_field_presence_and_types(cp_client, monkeypatch):
+    """POST /scan answers exactly the FE ScanResponse core fields
+    (job_id/status/queue_position/queue_size); reused/provenance extras are
+    absent on a fresh submit and ride on GET /jobs/{id} instead."""
+
+    def fake_submit(universe, timeframe, requested_by=None, params=None):
+        return {
+            "job_id": "cpj_shape", "universe": universe, "timeframe": timeframe,
+            "status": "queued", "queue_position": 2, "total": 0, "params": params or {},
+        }
+
+    monkeypatch.setattr(cp_api.jobs, "submit", fake_submit)
+    monkeypatch.setattr(cp_api.jobs, "queue_size", lambda: 7)
+    resp = cp_client.post(
+        "/api/chart-patterns/scan", json={"universe": "nifty500", "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body) == {"job_id", "status", "queue_position", "queue_size"}
+    assert isinstance(body["job_id"], str) and body["job_id"] == "cpj_shape"
+    assert isinstance(body["status"], str) and body["status"] == "queued"
+    assert type(body["queue_position"]) is int and body["queue_position"] == 2
+    assert type(body["queue_size"]) is int and body["queue_size"] == 7
+
+
+def test_scan_banana_timeframe_422_detail_shape(cp_client, monkeypatch):
+    def _boom(*args, **kwargs):
+        raise AssertionError("submit must not be called for an invalid timeframe")
+
+    monkeypatch.setattr(cp_api.jobs, "submit", _boom)
+    monkeypatch.setattr(
+        cp_api, "_valid_timeframe_ids", lambda: set(_BACKEND_ENABLED_TF_IDS),
+    )
+    resp = cp_client.post(
+        "/api/chart-patterns/scan", json={"universe": "nifty500", "timeframe": "banana"},
+    )
+
+    assert resp.status_code == 422
+    assert set(resp.json()) == {"detail"}
+    detail = resp.json()["detail"]
+    assert detail.startswith("unknown timeframe 'banana'")
+    assert ". Known:" in detail
+    assert "'1D'" in detail
+
+
+def test_scan_disabled_builtin_timeframe_422(cp_client, monkeypatch):
+    """Validity is the ENABLED set, not the builtin registry: 3m/2h are
+    builtins but disabled by default, so a scan on them rejects like any
+    other unknown timeframe."""
+    def _boom(*args, **kwargs):
+        raise AssertionError("submit must not be called for a disabled timeframe")
+
+    monkeypatch.setattr(cp_api.jobs, "submit", _boom)
+    monkeypatch.setattr(
+        cp_api, "_valid_timeframe_ids", lambda: set(_BACKEND_ENABLED_TF_IDS),
+    )
+    for tf in ("3m", "2h"):
+        resp = cp_client.post(
+            "/api/chart-patterns/scan", json={"universe": "nifty500", "timeframe": tf},
+        )
+        assert resp.status_code == 422, tf
+        assert resp.json()["detail"].startswith(f"unknown timeframe '{tf}'")
+
+
+@pytest.mark.parametrize("universe", ["us", "usa"])
+def test_scan_usa_universe_422(cp_client, monkeypatch, universe):
+    """Patterns scans are India-only: neither USA wire id (market `us`, nor
+    the chart-market vocab `usa`) is a scan universe. The FE patterns lane
+    never sends them; the Market USA lane consumes /patterns/lookup's
+    empty-200 instead (see tests/api/test_pattern_lookup.py)."""
+    def _boom(*args, **kwargs):
+        raise AssertionError("submit must not be called for a USA universe")
+
+    monkeypatch.setattr(cp_api.jobs, "submit", _boom)
+    resp = cp_client.post(
+        "/api/chart-patterns/scan", json={"universe": universe, "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail.startswith(f"unknown universe '{universe}'")
+    assert "'nifty50'" in detail
+
+
+def test_results_item_envelope_and_field_types(cp_client, monkeypatch):
+    """GET /results envelope + PatternHitDTO required-field types, as the FE
+    declares them (src/types/chartPatterns.ts). Nullable columns stay
+    nullable on the wire (name/quality/confidence/prices/bars_ago)."""
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: None)
+    store.save_job({
+        "job_id": "cpj_shape", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed", "total": 2, "done": 2,
+    })
+    store.save_hits("cpj_shape", [_hit("IRCON"), _hit("TCS", name="Tata Consultancy")])
+
+    resp = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_shape"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body) == {"items", "total", "summary", "data_through"}
+    assert type(body["total"]) is int and body["total"] == 2
+    assert isinstance(body["data_through"], str)
+    summary = body["summary"]
+    assert set(summary) == {
+        "scanned", "patterns", "in_view", "confirmed", "forming", "bullish",
+        "bearish", "data_through", "last_scan_at", "pattern_counts", "family_counts",
+    }
+    for key in ("scanned", "patterns", "in_view", "confirmed", "forming", "bullish", "bearish"):
+        assert type(summary[key]) is int, key
+    assert summary["data_through"] is None or isinstance(summary["data_through"], str)
+    assert summary["last_scan_at"] is None or isinstance(summary["last_scan_at"], str)
+    assert isinstance(summary["pattern_counts"], dict)
+    assert isinstance(summary["family_counts"], dict)
+    assert all(type(v) is int for v in summary["pattern_counts"].values())
+    assert all(type(v) is int for v in summary["family_counts"].values())
+
+    assert len(body["items"]) == 2
+    for item in body["items"]:
+        assert type(item["id"]) is int
+        assert isinstance(item["symbol"], str)
+        assert item["name"] is None or isinstance(item["name"], str)
+        assert isinstance(item["timeframe"], str)
+        assert isinstance(item["pattern_id"], str)
+        assert isinstance(item["pattern_name"], str)
+        assert isinstance(item["family"], str)
+        assert item["direction"] in ("bullish", "bearish", "neutral")
+        assert item["status"] in ("forming", "confirmed", "failed", "marginal")
+        assert item["quality"] is None or isinstance(item["quality"], str)
+        assert item["confidence"] is None or type(item["confidence"]) in (int, float)
+        assert isinstance(item["start_date"], str)
+        assert isinstance(item["end_date"], str)
+        assert item["start_price"] is None or type(item["start_price"]) in (int, float)
+        assert item["end_price"] is None or type(item["end_price"]) in (int, float)
+        assert item["bars_ago"] is None or type(item["bars_ago"]) is int
+        assert isinstance(item["volume_confirmed"], bool)
+        assert isinstance(item["trendlines"], list)
+        assert isinstance(item["notes"], str)
+        # Read-time derived fields are always attached (values may be null).
+        for key in ("trigger_upper", "trigger_lower", "pct_to_trigger"):
+            assert key in item
+            assert item[key] is None or type(item[key]) in (int, float)
+        assert "display_status" in item
+        assert item["display_status"] is None or isinstance(item["display_status"], str)
+        assert isinstance(item["key_points"], list)
+        assert item["breakout_score"] is None or type(item["breakout_score"]) in (int, float)
+        # Enrichment-absent shape (fetch returned no frame): empty candles,
+        # honest null close fields — never fabricated from end_price.
+        assert item["candles"] == []
+        assert item["last_close"] is None
+        assert item["day_change_pct"] is None
+
+
+def test_results_unknown_timeframe_and_usa_universe_are_empty_filters(cp_client, monkeypatch):
+    """Unlike /scan (422), /results+/summary treat timeframe/universe as
+    store filters: an unknown value matches nothing and answers an empty
+    200. Pinned so the asymmetry is a decision, not an accident."""
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: None)
+    store.save_job({
+        "job_id": "cpj_filter", "universe": "nifty500", "timeframe": "1D",
+        "status": "completed", "total": 1, "done": 1,
+    })
+    store.save_hits("cpj_filter", [_hit("IRCON")])
+
+    for params in ({"timeframe": "banana"}, {"universe": "us"}, {"universe": "usa"}):
+        resp = cp_client.get("/api/chart-patterns/results", params=params)
+        assert resp.status_code == 200, params
+        body = resp.json()
+        assert body["items"] == [] and body["total"] == 0, params
+        assert body["summary"]["patterns"] == 0, params
+
+    summary = cp_client.get("/api/chart-patterns/summary", params={"timeframe": "banana"})
+    assert summary.status_code == 200
+    assert summary.json()["patterns"] == 0

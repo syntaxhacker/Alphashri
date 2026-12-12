@@ -162,7 +162,7 @@ describe("WatchView streaming", () => {
 
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
     expect(screen.getByTestId("watch-count")).toHaveTextContent("1 / 10");
-    expect(screen.getByTestId("watch-streaming")).toHaveTextContent("loading more… 1 rows");
+    expect(screen.getByTestId("watch-streaming")).toHaveTextContent("loading more… 1 row");
 
     release();
 
@@ -222,7 +222,7 @@ describe("WatchView streaming", () => {
 
       await vi.advanceTimersByTimeAsync(1);
       expect(screen.getByTestId("watch-loading-hint")).toHaveTextContent(
-        "Computing the All NSE Equity screen — this can take a few seconds for All NSE Equity.",
+        "Computing the All NSE Equity screen — this can take a few seconds.",
       );
       // Still loading and still streaming — the hint did not abort anything.
       expect(screen.getByTestId("watch-loading")).toBeInTheDocument();

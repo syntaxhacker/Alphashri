@@ -12,6 +12,13 @@ describe("PATTERNS_CSV_COLUMNS", () => {
     expect(keys).toContain("confidence");
   });
 
+  test("includes the visible score/price fields that are on the wire", () => {
+    // Export-what-you-see additions: every key below exists on PatternHitDTO.
+    for (const key of ["breakout_score", "to_52w_high", "range_pos", "start_price", "end_price", "pct_to_trigger"]) {
+      expect(keys).toContain(key);
+    }
+  });
+
   test("a production-shaped item yields no blank risk cells", () => {
     // The API returns breakout_score but strips the four price-level risk fields.
     const item = Object.fromEntries(keys.map((key) => [key, "x"]));

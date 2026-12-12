@@ -15,14 +15,14 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     const s = setup("armed");
     expect(s.label).toBe("ARMED");
     expect(s.tone).toBe("info");
-    expect(s.tooltip).toBe("Inside the base, below the trigger · raw: forming");
+    expect(s.tooltip).toBe("Inside the base, below the trigger");
   });
 
   test("breakout → BREAKOUT (success)", () => {
     const s = setup("breakout");
     expect(s.label).toBe("BREAKOUT");
     expect(s.tone).toBe("success");
-    expect(s.tooltip).toBe("Closed above the trigger · raw: forming");
+    expect(s.tooltip).toBe("Closed above the trigger");
   });
 
   test("extended → EXTENDED (warning)", () => {
@@ -30,7 +30,7 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     expect(s.label).toBe("EXTENDED");
     expect(s.tone).toBe("warning");
     expect(s.tooltip).toBe(
-      "More than 5% above the breakout trigger — the move is already in progress · raw: forming",
+      "More than 5% above the breakout trigger — the move is already in progress",
     );
   });
 
@@ -38,7 +38,7 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     const s = setup("invalid");
     expect(s.label).toBe("INVALID");
     expect(s.tone).toBe("error");
-    expect(s.tooltip).toBe("Below the base — the setup is broken · raw: forming");
+    expect(s.tooltip).toBe("Below the base — the setup is broken");
   });
 
   test("uppercase backend values pass through unchanged", () => {
@@ -50,7 +50,7 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     const s = setup("sideways", "confirmed");
     expect(s.label).toBe("SIDEWAYS");
     expect(s.tone).toBe("neutral");
-    expect(s.tooltip).toBe("Display status: sideways · raw: confirmed");
+    expect(s.tooltip).toBe("Unknown status");
   });
 
   test("raw-status vocabulary in display_status keeps the raw tone", () => {
@@ -60,15 +60,20 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
 
   describe("missing display_status → raw status fallback", () => {
     test.each([
-      ["confirmed", "CONFIRMED", "success"],
-      ["forming", "FORMING", "info"],
-      ["failed", "FAILED", "error"],
-      ["marginal", "MARGINAL", "neutral"],
-    ] as const)("raw %s → %s (%s)", (rawStatus, label, tone) => {
+      ["confirmed", "CONFIRMED", "success", "Price closed beyond the pattern boundary"],
+      ["forming", "FORMING", "info", "Price still inside / approaching the boundary"],
+      [
+        "failed",
+        "FAILED",
+        "error",
+        "Crossed the boundary then closed back — pattern invalidated",
+      ],
+      ["marginal", "MARGINAL", "neutral", "Low-confidence detection"],
+    ] as const)("raw %s → %s (%s)", (rawStatus, label, tone, tooltip) => {
       const s = patternDisplayStatus({ displayStatus: null, rawStatus });
       expect(s.label).toBe(label);
       expect(s.tone).toBe(tone);
-      expect(s.tooltip).toBe(`DB status: ${rawStatus}`);
+      expect(s.tooltip).toBe(tooltip);
     });
 
     test("undefined and blank display_status fall back to raw", () => {

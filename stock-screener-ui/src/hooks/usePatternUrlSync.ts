@@ -24,6 +24,7 @@
 
 import type { PatternFilters } from "../types/chartPatterns";
 import type { IndexGroup } from "../config/indexGroups";
+import { TIMEFRAME_ORDER } from "../config/patterns";
 
 /** Parsed URL: active selection plus a partial filter patch (defaults omitted). */
 export interface ParsedPatternParams {
@@ -54,6 +55,37 @@ function numberOrNull(value: string | null): number | null {
 const LOOKBACK_OPTIONS = new Set([60, 120, 250, 500, 1000]);
 
 /**
+ * Canonical timeframe ids (`TIMEFRAME_ORDER` is every id the detector can
+ * emit). An exact match wins first — `1m` (minute) and `1M` (month) differ
+ * only by case, so case-folding must never merge them; a case-folded match
+ * is accepted only when unambiguous (`1d` → `1D`, `5M` → `5m`). Anything
+ * else (`banana`, `99m`, blank) returns null so the caller falls back to
+ * the default timeframe instead of adopting an un-selectable id that the
+ * store can never match (which wedges URL hydration).
+ */
+const KNOWN_TIMEFRAMES = new Set(TIMEFRAME_ORDER);
+const TIMEFRAME_BY_LOWER = (() => {
+  const counts = new Map<string, number>();
+  for (const id of TIMEFRAME_ORDER) {
+    const lower = id.toLowerCase();
+    counts.set(lower, (counts.get(lower) ?? 0) + 1);
+  }
+  const byLower = new Map<string, string>();
+  for (const id of TIMEFRAME_ORDER) {
+    if (counts.get(id.toLowerCase()) === 1) byLower.set(id.toLowerCase(), id);
+  }
+  return byLower;
+})();
+
+function canonicalTimeframe(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (value.toLowerCase() === "all") return "all";
+  if (KNOWN_TIMEFRAMES.has(value)) return value;
+  return TIMEFRAME_BY_LOWER.get(value.toLowerCase()) ?? null;
+}
+
+/**
  * Multi-value query param with a compact comma-separated plural form.
  * `key` may repeat (`pattern=a&pattern=b`); `plural` holds `a,b`.
  * Returns deduped values preserving order. Values are upper-cased for
@@ -73,7 +105,9 @@ function multiParam(params: URLSearchParams, key: string, plural: string, upper 
 /**
  * Parse the pattern-related query params into an active selection + filter
  * patch. Unknown/blank params are ignored; repeated keys map to array filters.
- * Blank `universe`/`tf` parse as null (no selection), never as "".
+ * Blank or invalid `universe`/`tf` parse as null (no selection), never as "" —
+ * an invalid `tf` token is dropped per-entry so valid siblings still apply
+ * and an all-invalid `tf` leaves the default timeframe selected.
  */
 export function parsePatternParams(params: URLSearchParams): ParsedPatternParams {
   const filters: Partial<PatternFilters> = {};
@@ -154,7 +188,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   const to = params.get("to");
   if (to) filters.to_date = to;
 
-  const sort = params.get("sort");
+  const sort = params.get("sort")?.trim().toLowerCase();
   if (sort && ["confidence", "newest", "range_pos", "breakout", "distance"].includes(sort)) {
     filters.sort = sort as PatternFilters["sort"];
   }
@@ -169,7 +203,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
     else filters.symbol = symbols[0];
   }
 
-  const q = params.get("q");
+  const q = params.get("q")?.trim();
   if (q) filters.q = q;
 
   let lookback: number | null = null;
@@ -184,7 +218,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   const timeframes: string[] = [];
   for (const raw of params.getAll("tf")) {
     for (const part of raw.split(",")) {
-      const value = part.trim();
+      const value = canonicalTimeframe(part);
       if (value && !timeframes.includes(value)) timeframes.push(value);
     }
   }
@@ -194,10 +228,10 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   const matrixAllTimeframes = timeframes.includes("all");
   const concreteTimeframes = timeframes.filter((tf) => tf !== "all");
 
-  const rawView = params.get("view");
+  const rawView = params.get("view")?.trim().toLowerCase();
   const view: "matrix" | "list" | "grid" | null =
     rawView === "list" || rawView === "grid" || rawView === "matrix" ? rawView : null;
-  const rawGroup = params.get("igroup");
+  const rawGroup = params.get("igroup")?.trim().toLowerCase();
   const indexGroup: IndexGroup | null =
     rawGroup === "all" || rawGroup === "big" || rawGroup === "others" ? rawGroup : null;
   const rawMembers = params.get("members");
@@ -212,7 +246,10 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
     indexGroup,
     members,
     lookback,
-    tab: params.get("tab") === "watch" ? "watch" : params.get("tab") === "scan" ? "scan" : null,
+    tab: (() => {
+      const rawTab = params.get("tab")?.trim().toLowerCase();
+      return rawTab === "watch" ? "watch" : rawTab === "scan" ? "scan" : null;
+    })(),
     filters,
   };
 }

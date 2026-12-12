@@ -8,6 +8,7 @@
  * falls back to the raw DB status label/tone.
  */
 
+import { STATUS_INFO } from "@/config/patternCatalog";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
 export type DisplayTone = "success" | "warning" | "error" | "info" | "neutral";
@@ -56,7 +57,8 @@ function rawStatusFallback(rawStatus: string): DisplayStatus {
   return {
     label: RAW_LABELS[key] ?? (key.toUpperCase() || "UNKNOWN"),
     tone: RAW_TONES[key] ?? "neutral",
-    tooltip: key ? `DB status: ${rawStatus}` : "DB status: —",
+    tooltip:
+      STATUS_INFO[key as keyof typeof STATUS_INFO]?.description ?? "Unknown status",
   };
 }
 
@@ -73,7 +75,7 @@ export function patternDisplayStatus(args: {
     return {
       label: key.toUpperCase(),
       tone: setup.tone,
-      tooltip: `${setup.tooltip} · raw: ${rawStatus}`,
+      tooltip: setup.tooltip,
     };
   }
 
@@ -81,14 +83,15 @@ export function patternDisplayStatus(args: {
     return {
       label: RAW_LABELS[key],
       tone: RAW_TONES[key],
-      tooltip: `DB status: ${rawStatus}`,
+      tooltip:
+        STATUS_INFO[key as keyof typeof STATUS_INFO]?.description ?? "Unknown status",
     };
   }
 
   return {
     label: key.toUpperCase(),
     tone: "neutral",
-    tooltip: `Display status: ${displayStatus} · raw: ${rawStatus}`,
+    tooltip: "Unknown status",
   };
 }
 

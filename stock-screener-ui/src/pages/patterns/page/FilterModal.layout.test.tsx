@@ -153,6 +153,23 @@ describe("FilterModal responsive filter layout", () => {
     );
   });
 
+  test("groups the hint result and staged counts", () => {
+    const model = {
+      ...makeModel(),
+      filteredLatest: () =>
+        Array.from({ length: 1234 }, () => ({ family: "reversal", pattern_id: "falling_wedge" })) as unknown as ReturnType<
+          FilterModalModel["filteredLatest"]
+        >,
+    };
+    render(() => <FilterModal model={model} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent("1,234 results shown");
+    cleanup();
+
+    const dirty = { ...makeModel(), draftDirty: () => true, draftChipCount: () => 1234 };
+    render(() => <FilterModal model={dirty} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent("1,234 filters staged");
+  });
+
   test("arrow keys on a focused Select stay with the control and never scroll the region", () => {
     render(() => <FilterModal model={makeModel()} />);
     const scroll = screen.getByTestId("patterns-filter-modal-scroll") as HTMLDivElement;

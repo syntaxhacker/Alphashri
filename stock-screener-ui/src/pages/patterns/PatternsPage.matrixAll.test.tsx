@@ -142,6 +142,63 @@ describe("PatternsPage matrix All timeframes", () => {
     expect(screen.queryByTestId("patterns-matrix-error")).not.toBeInTheDocument();
   });
 
+  test("a restrictive search with no feed matches keeps every All section empty instead of substituting unfiltered hits", async () => {
+    mockPerTf();
+    const base = makeProps({});
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          // The filtered feed found nothing for this search text...
+          results: [],
+          filters: { ...base.filters, q: "ZZZZZ" },
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    // ...so the per-timeframe matrix payloads (unfiltered) must not leak in.
+    expect(await screen.findByTestId("patterns-matrix-all-section-5m")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-matrix-all-empty-5m")).toHaveTextContent(
+        "No patterns match the current filters.",
+      ),
+    );
+    expect(screen.getByTestId("patterns-matrix-all-header-5m")).toHaveTextContent("0 patterns");
+    expect(screen.getByTestId("patterns-matrix-all-header-1D")).toHaveTextContent("0 patterns");
+    expect(screen.queryByTestId("matrix-row-IRCON")).not.toBeInTheDocument();
+  });
+
+  test("with no restrictive filter an empty feed still browses the per-timeframe payloads", async () => {
+    mockPerTf();
+    const base = makeProps({});
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          // Primary 1D feed is empty, but nothing narrows the set (sort is
+          // ordering-only), so other timeframes' hits legitimately show.
+          results: [],
+          filters: { ...base.filters, sort: "breakout" },
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-matrix-all-section-5m")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("patterns-matrix-all-section-5m")).getByTestId("matrix-row-IRCON"),
+      ).toBeInTheDocument(),
+    );
+  });
+
   test("switching All back to a single timeframe restores the single matrix without refetching that timeframe", async () => {
     mockPerTf();
     const [all, setAll] = createSignal(true);

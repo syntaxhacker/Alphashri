@@ -340,7 +340,9 @@ describe("PatternFullscreenView", () => {
     expect(screen.getByTestId("chart-empty-note")).toHaveTextContent(
       "no candles for QUINTEGRA 1D in session 2026-11-15",
     );
-    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("no_data");
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent(
+      "No chart data for this symbol.",
+    );
   });
 
   test("keeps the collapsible pivot list in the panel", () => {
@@ -842,6 +844,41 @@ describe("PatternFullscreenView full-chart page link", () => {
     expect(screen.getByRole("link", { name: "Open full chart page" })).toHaveAttribute(
       "href",
       "/chart/AAPL?market=usa",
+    );
+  });
+
+  test("the modal chart-page link preserves a non-default timeframe", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        symbol="IRCON"
+        hit={HIT}
+        candles={[]}
+        timeframe="15m"
+      />
+    ));
+    expect(screen.getByRole("link", { name: "Open full chart page" })).toHaveAttribute(
+      "href",
+      "/chart/IRCON?tf=15m",
+    );
+  });
+
+  test("the modal chart-page link preserves timeframe alongside the US market marker", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        symbol="AAPL"
+        market="usa"
+        hit={null}
+        candles={[]}
+        timeframe="5m"
+      />
+    ));
+    expect(screen.getByRole("link", { name: "Open full chart page" })).toHaveAttribute(
+      "href",
+      "/chart/AAPL?market=usa&tf=5m",
     );
   });
 

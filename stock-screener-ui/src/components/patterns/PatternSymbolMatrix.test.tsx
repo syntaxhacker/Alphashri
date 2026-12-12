@@ -284,6 +284,54 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[7]).toHaveTextContent("—");
   });
 
+  test("crafted row: symbol+name, grouped LTP, signed change, TF glyph/chip and formatted score/pos", () => {
+    const hit = makeHit({
+      id: 987654,
+      symbol: "ZZPRO",
+      name: "Zzprobe Distinctive Co Ltd",
+      timeframe: "15m",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      direction: "bearish",
+      status: "forming",
+      confidence: 87.346,
+      range_pos: 68.4,
+      base_days: 97,
+    });
+    const row = makeRow({
+      symbol: "ZZPRO",
+      name: "Zzprobe Distinctive Co Ltd",
+      ltp: 2345.6789,
+      day_change_pct: -3.4567,
+      hits: [hit],
+      best: hit,
+      hit_count: 1,
+      timeframes: {
+        "15m": makeCell({
+          direction: "bearish",
+          status: "forming",
+          confidence: 87.346,
+          patterns: ["Consolidation"],
+          best_id: 987654,
+        }),
+      },
+    });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["15m"]} onSelect={vi.fn()} />);
+    const rowEl = screen.getByTestId("patterns-matrix-row-ZZPRO");
+    expect(within(rowEl).getByText("ZZPRO")).toBeInTheDocument();
+    expect(within(rowEl).getByText("Zzprobe Distinctive Co Ltd")).toBeInTheDocument();
+    const cells = within(rowEl).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("₹2,345.68");
+    expect(cells[2]).toHaveTextContent("-3.46%");
+    expect(cells[3]).toHaveTextContent("▼");
+    expect(cells[4]).toHaveTextContent("87.3");
+    expect(cells[5]).toHaveTextContent("68%");
+    expect(cells[6]).toHaveTextContent("Consolidation 15m");
+    expect(rowEl.textContent).not.toContain("2345.6789");
+    expect(rowEl.textContent).not.toContain("87.346");
+    expect(rowEl.textContent).not.toContain("-3.4567");
+  });
+
   test("keeps a glyph column for a selected timeframe with no cells in any row", () => {
     const { rowA } = fixtureRows();
     render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "15m", "1D"]} onSelect={vi.fn()} />);
@@ -303,7 +351,7 @@ describe("PatternSymbolMatrix", () => {
 
     const table = screen.getByTestId("patterns-symbol-matrix");
     expect(within(table).getAllByText("15m").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("No symbols match the current filters.")).toBeInTheDocument();
+    expect(screen.getByText("No patterns match the current filters.")).toBeInTheDocument();
   });
 
   test("Pos % shows the real value only when the best hit is a base", () => {
@@ -416,6 +464,12 @@ describe("PatternSymbolMatrix", () => {
     expect(glyphStyle("patterns-matrix-row-AAA", "▲")).toContain("var(--ui-badge-positive-text)");
     expect(glyphStyle("patterns-matrix-row-AAA", "▼")).toContain("var(--ui-badge-negative-text)");
     expect(glyphStyle("patterns-matrix-row-CCC", "◆")).toContain("var(--ui-badge-muted-text)");
+
+    // The glyph is decorative for AT: direction rides sr-only text, never a
+    // bare ▲/▼/◆ announcement (and never aria-label on the generic span).
+    const glyphEl = within(screen.getByTestId("patterns-matrix-row-AAA")).getByText("▲");
+    expect(glyphEl).toHaveAttribute("aria-hidden", "true");
+    expect(glyphEl.parentElement?.querySelector(".sr-only")).toHaveTextContent("bullish");
   });
 
   test("matrix chips are keyboard-activatable", async () => {
@@ -526,7 +580,7 @@ describe("PatternSymbolMatrix", () => {
 
     expect(screen.queryByTestId("patterns-matrix-row-OUT")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-matrix-row-EMPTY")).not.toBeInTheDocument();
-    expect(screen.getByText("No symbols match the current filters.")).toBeInTheDocument();
+    expect(screen.getByText("No patterns match the current filters.")).toBeInTheDocument();
   });
 
   test("keeps only the latest pattern per timeframe", () => {

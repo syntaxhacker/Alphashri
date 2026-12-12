@@ -7,7 +7,7 @@ import { formatChartPrice } from "./chartFormat";
 import { formatMatrixPct, formatRangePos, formatScore, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit } from "./patternFormat";
 import { changeTextTone } from "./patternTone";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph } from "./symbolMatrix";
+import { directionGlyph, formatTfLabel } from "./symbolMatrix";
 import { ChartDataBadge } from "./ChartDataBadge";
 import { StatusBadge } from "./StatusBadge";
 
@@ -27,7 +27,8 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
       data-testid="patterns-narrow-results"
       role="region"
       aria-label="Pattern results"
-      class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-0.5"
+      tabIndex={0}
+      class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-0.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
     >
       <For each={props.hits}>
         {(hit) => {
@@ -51,8 +52,10 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 <Text size="xs" fw={700} class="shrink-0 font-mono tabular-nums">
                   {hit.symbol}
                 </Text>
-                <span title={String(hit.direction ?? "")} aria-label={String(hit.direction ?? "")} class="text-ui-micro font-bold text-fin-text-muted">
-                  {directionGlyph(hit.direction)}
+                <span title={String(hit.direction ?? "")} class="text-ui-micro font-bold text-fin-text-muted">
+                  {/* sr-only text, not aria-label: prohibited on a generic span. */}
+                  <span aria-hidden="true">{directionGlyph(hit.direction)}</span>
+                  <span class="sr-only">{String(hit.direction ?? "")}</span>
                 </span>
                 <Badge
                   data-testid={`patterns-narrow-pattern-${suffix()}`}
@@ -67,7 +70,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   className="min-w-0 truncate border-0 [&>span]:block [&>span]:w-full [&>span]:min-w-0 [&>span]:truncate"
                   style={{ "flex-shrink": 1, "min-width": 0 }}
                 >
-                  {hit.pattern_name}
+                  {`${hit.pattern_name} · ${formatTfLabel(hit.timeframe)}`}
                 </Badge>
                 <StatusBadge
                   status={hit.status}

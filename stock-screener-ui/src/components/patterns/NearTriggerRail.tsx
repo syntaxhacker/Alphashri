@@ -1,6 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import { Text } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { formatSignedPct1 } from "./patternFormat";
 
 export const NEAR_TRIGGER_MAX_PCT = 2;
@@ -71,7 +72,7 @@ export function NearTriggerRail(props: NearTriggerRailProps) {
             data-testid="near-trigger-count"
             className="font-mono tabular-nums"
           >
-            {qualifying().length}
+            {formatNumberIN(qualifying().length)}
           </Text>
         </span>
         <div
@@ -119,7 +120,7 @@ export function NearTriggerRail(props: NearTriggerRailProps) {
               data-testid="near-trigger-more"
               className="shrink-0 whitespace-nowrap px-1 text-xs text-fin-text-muted"
             >
-              {`+${hiddenCount()} more`}
+              {`+${formatNumberIN(hiddenCount())} more`}
             </span>
           </Show>
         </div>

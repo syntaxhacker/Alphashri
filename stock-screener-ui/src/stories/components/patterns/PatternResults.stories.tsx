@@ -153,7 +153,7 @@ export const SymbolMatrixAndFullscreenList: Story = {
               rows={[]}
               timeframes={STORY_MATRIX_TIMEFRAMES}
               loading
-              emptyMessage="No symbols match the current filters."
+              emptyMessage="No patterns match the current filters."
               onSelect={(hit) => setSelected(hitLabel(hit))}
             />
           </DemoPanel>

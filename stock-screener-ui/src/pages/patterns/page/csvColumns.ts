@@ -16,4 +16,18 @@ export const PATTERNS_CSV_COLUMNS: CsvColumn[] = [
   // them would be permanently blank.
   { key: "volume_confirmed", header: "Vol confirmed" },
   { key: "bars_ago", header: "Bars ago" },
+  // Visible List fields that exist on the wire (PatternHitDTO), appended so
+  // the existing column order is unchanged for current consumers.
+  { key: "breakout_score", header: "BO" },
+  { key: "to_52w_high", header: "52W gap %" },
+  { key: "range_pos", header: "Pos %" },
+  { key: "start_price", header: "Start price" },
+  { key: "end_price", header: "End price" },
+  { key: "pct_to_trigger", header: "To trigger" },
+];
+
+/** Matrix exports lead with Timeframe so flattened sections stay separable. */
+export const PATTERNS_MATRIX_CSV_COLUMNS: CsvColumn[] = [
+  { key: "timeframe", header: "Timeframe" },
+  ...PATTERNS_CSV_COLUMNS.filter((column) => column.key !== "timeframe"),
 ];

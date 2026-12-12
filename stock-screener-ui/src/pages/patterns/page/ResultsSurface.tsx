@@ -1,8 +1,8 @@
 import type { JSX } from "solid-js";
-import { Box, Button } from "@/ui";
+import { Box, Button, Text } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
-import type { PatternsPageModel } from "./usePatternsPage";
+import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
 
@@ -20,7 +20,14 @@ export type ResultsSurfaceModel = ResultsPlaceholderModel &
     | "filters"
     | "setFilter"
     | "resetFilters"
-  > & { matrixAllActive?: PatternsPageModel["matrixAllActive"] };
+  > & {
+    matrixAllActive?: PatternsPageModel["matrixAllActive"];
+    // Optional so existing model doubles/stories stay valid; the page model
+    // always provides them.
+    retryLoad?: PatternsPageModel["retryLoad"];
+    retryMatrix?: PatternsPageModel["retryMatrix"];
+    usaUnavailable?: PatternsPageModel["usaUnavailable"];
+  };
 
 export interface ResultsSurfaceProps {
   model: ResultsSurfaceModel;
@@ -32,14 +39,27 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
   const m = props.model;
   return (
     <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
-      <AppliedFilters
-        filters={m.filters()}
-        patterns={m.patterns()}
-        setFilter={m.setFilter}
-        resetFilters={m.resetFilters}
-      />
+      {!m.usaUnavailable?.() ? (
+        <AppliedFilters
+          filters={m.filters()}
+          patterns={m.patterns()}
+          setFilter={m.setFilter}
+          resetFilters={m.resetFilters}
+        />
+      ) : null}
 
-      {m.scanActive() && m.filteredLatest().length > 0 ? (
+      {m.usaUnavailable?.() ? (
+        // USA guard owns the surface outright: no error banner, placeholder
+        // scan CTA, or stale Indian rows may compete with the one guidance.
+        <Box
+          data-testid="patterns-usa-unavailable"
+          className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
+        >
+          <Text size="sm" c="dimmed">
+            {PATTERNS_USA_GUIDANCE}
+          </Text>
+        </Box>
+      ) : m.scanActive() && m.filteredLatest().length > 0 ? (
         <ScanProgress
           job={m.job()}
           scanning={m.scanning()}
@@ -51,14 +71,28 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
 
       {m.error() && m.hasRows() ? <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" /> : null}
 
-      {m.view() === "matrix" && m.matrixError() ? (
-        <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
+      {m.view() === "matrix" && !m.matrixAllActive?.() && m.matrixError() && m.hasRows() ? (
+        // Stale rows stay painted under the failure; the retry re-requests the
+        // matrix scope instead of leaving the banner as a dead end.
+        <Box data-testid="patterns-matrix-error-banner" className="flex items-center gap-2">
+          <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => m.retryMatrix?.()}
+            disabled={m.matrixLoading()}
+            data-testid="patterns-matrix-error-retry"
+          >
+            Retry
+          </Button>
+        </Box>
       ) : null}
 
-      {m.error() && !m.hasRows() ? (
-        // A failed scan has no rows to describe, so the generic zero-result
+      {m.usaUnavailable?.() ? null : m.error() && !m.hasRows() ? (
+        // A failed load has no rows to describe, so the generic zero-result
         // copy would claim the filters matched nothing. The failure owns the
-        // surface and offers the same scan action as its retry.
+        // surface; Retry refetches results (+ matrix scope), it does not start
+        // a new scan — the empty state keeps the Scan CTA for that.
         <Box
           data-testid="patterns-error-state"
           className="flex flex-col items-center justify-center gap-2"
@@ -67,9 +101,28 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           <Button
             size="xs"
             variant="filled"
-            onClick={m.scan}
+            onClick={() => m.retryLoad?.()}
             disabled={m.scanning()}
             data-testid="patterns-error-retry"
+          >
+            Retry
+          </Button>
+        </Box>
+      ) : m.view() === "matrix" && !m.matrixAllActive?.() && m.matrixError() && !m.hasRows() ? (
+        // Same ownership rule for the matrix endpoint: with no rows painted the
+        // error owns the surface. Showing the zero-result placeholder under
+        // this banner would claim the filters matched nothing.
+        <Box
+          data-testid="patterns-matrix-error-state"
+          className="flex flex-col items-center justify-center gap-2"
+        >
+          <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
+          <Button
+            size="xs"
+            variant="filled"
+            onClick={() => m.retryMatrix?.()}
+            disabled={m.matrixLoading()}
+            data-testid="patterns-matrix-error-retry"
           >
             Retry
           </Button>

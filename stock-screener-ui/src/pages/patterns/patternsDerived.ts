@@ -2,6 +2,7 @@ import { hitChangePct, hitLastPrice } from "@/components/patterns/patternFormat"
 import { matchSequence } from "@/components/patterns/sequenceMatch";
 import { selectLastN } from "@/components/patterns/selectLastN";
 import type { PatternMatrixRow } from "@/components/patterns/symbolMatrix";
+import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type {
   PatternFilters,
   PatternHitDTO,
@@ -182,6 +183,28 @@ export function stepIndex(length: number, current: number, delta: number): numbe
   if (length <= 0) return -1;
   if (current < 0) return delta > 0 ? 0 : length - 1;
   return (((current + delta) % length) + length) % length;
+}
+
+/**
+ * Merge a preset patch onto the staged draft as a complete filter state:
+ * keys the preset does not mention reset to defaults. The symbol scope is
+ * exempt (a preset must not silently empty a custom universe), and so is
+ * the results search `q` — it is not a rail control, so resetting it here
+ * would wipe a query the user cannot see while the filter modal is open.
+ * An explicit preset `q` (including "") still wins.
+ */
+export function mergePresetOntoFilters(
+  prev: PatternFilters,
+  patch: Partial<PatternFilters>,
+): PatternFilters {
+  const merged: PatternFilters = {
+    ...DEFAULT_PATTERN_FILTERS,
+    ...patch,
+    symbols: prev.symbols,
+    symbol: prev.symbol,
+  };
+  if (patch.q == null) merged.q = prev.q ?? "";
+  return merged;
 }
 
 export function sameFilters(a: PatternFilters, b: PatternFilters): boolean {

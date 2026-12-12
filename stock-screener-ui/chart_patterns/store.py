@@ -1043,6 +1043,26 @@ def _attach_52w_gaps(session, items: list) -> None:
             item["to_52w_high"] = gaps.get(str(item.get("symbol") or "").upper())
 
 
+def attach_52w_gaps(items: list) -> list:
+    """Attach ``to_52w_high`` to every item in one LevelBook query.
+
+    Public wrapper around :func:`_attach_52w_gaps` for bulk readers that
+    fetched rows per timeframe (e.g. ``/matrix`` across 11 TFs): the gap is
+    keyed by symbol only, so one attach over the union replaces one identical
+    LevelBook query per timeframe. Never raises.
+    """
+    if not items:
+        return items
+    session = _new_session()
+    try:
+        _attach_52w_gaps(session, items)
+    except Exception:
+        pass
+    finally:
+        session.close()
+    return items
+
+
 def _order_by(filters: dict):
     if filters.get("sort") == "newest":
         return (
@@ -1106,7 +1126,8 @@ def _deduped_base(session, base):
     )
 
 
-def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
+def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
+                  include_summary: bool = True, include_52w: bool = True):
     """Return ``(items, total, summary)`` for the given filters.
 
     ``limit=None`` fetches every matching row (no ``LIMIT`` clause) — used by
@@ -1126,6 +1147,14 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
     ``key_points``/``trigger_upper``/``trigger_lower``/``pct_to_trigger``/
     ``display_status`` (the last two stay ``None`` here — no ``last_close``
     enrichment has run yet; the API refreshes them once it attaches).
+
+    ``include_summary=False`` skips the status/direction, scanned-count and
+    pattern/family aggregate queries (each re-running the deduped base) and
+    returns only ``{"data_through", "patterns"}`` in the summary slot — for
+    bulk readers like ``/matrix`` that discard the aggregates. Likewise
+    ``include_52w=False`` skips the per-call LevelBook attach so a multi-
+    timeframe reader can attach 52W gaps once via :func:`attach_52w_gaps`.
+    Defaults preserve the historical full shape for every existing caller.
     """
     session = _new_session()
     try:
@@ -1146,9 +1175,17 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
             attach_derived_fields(dto)
             dto["source_sig"] = _payload_source_sig(payload)
             items.append(dto)
-        _attach_52w_gaps(session, items)
+        if include_52w:
+            _attach_52w_gaps(session, items)
 
-        summary = _summary_for(session, filters, base, total)
+        if include_summary:
+            summary = _summary_for(session, filters, base, total)
+        else:
+            try:
+                data_through = base.with_entities(func.max(PatternHit.end_date)).scalar()
+            except Exception:
+                data_through = None
+            summary = {"data_through": data_through, "patterns": total}
         return items, total, summary
     except Exception as exc:
         # Fail-soft keeps the page rendering, but "0 patterns found" from a

@@ -261,10 +261,18 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("chart-empty-retry")).toBeNull();
     routine.unmount();
 
+    const explicitNull = render(() => (
+      <PatternChartBody hit={null} candles={[]} chartError={null} onRetry={onRetry} />
+    ));
+    expect(screen.queryByTestId("chart-empty-reason")).toBeNull();
+    expect(screen.queryByTestId("chart-error-banner")).toBeNull();
+    expect(screen.queryByTestId("chart-empty-retry")).toBeNull();
+    explicitNull.unmount();
+
     render(() => (
       <PatternChartBody hit={null} candles={[]} chartError="fetch_timeout" onRetry={onRetry} />
     ));
-    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("fetch_timeout");
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("Chart request timed out.");
     fireEvent.click(screen.getByTestId("chart-empty-retry"));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -334,11 +342,11 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("patterns-chart-panel-column")).toBeInTheDocument();
   });
 
-  test("as-of banner renders the local datetime and is absent when null/empty", () => {
+  test("as-of banner renders the canonical IST datetime and is absent when null/empty", () => {
     const [asOf, setAsOf] = createSignal<string | null>("2026-09-26T14:30:00");
     render(() => <PatternChartBody hit={null} candles={[]} asOf={asOf()} />);
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
-      "Viewing as of 2026-09-26 14:30:00",
+      "Viewing as of 26 Sep, 14:30",
     );
     setAsOf(null);
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
@@ -358,13 +366,13 @@ describe("PatternChartBody", () => {
       />
     ));
     const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
-    expect(banner).toHaveTextContent("Loading as-of 2026-09-26 10:00");
+    expect(banner).toHaveTextContent("Loading as-of 26 Sep, 10:00");
     expect(banner).not.toHaveTextContent("Viewing as of");
     expect(banner.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
 
     setApplied("2026-09-26T10:00");
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
-      "Viewing as of 2026-09-26 10:00",
+      "Viewing as of 26 Sep, 10:00",
     );
   });
 
@@ -405,7 +413,7 @@ describe("PatternChartBody", () => {
       />
     ));
     const banner = screen.getByTestId("chart-error-banner");
-    expect(banner).toHaveTextContent("request_failed");
+    expect(banner).toHaveTextContent("Chart request failed.");
     expect(banner).toHaveTextContent("Could not refresh IRCON 1D.");
     // The painted frame stays: only the empty-candles state owns "No chart data".
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
@@ -540,7 +548,7 @@ describe("PatternChartBody", () => {
     expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
     expect(im.className).toContain("min-w-0");
     const oi = screen.getByTestId("patterns-oi-levels");
-    expect(oi).toHaveTextContent("OI · S 1350 · R 1400 · MP 1350");
+    expect(oi).toHaveTextContent("OI · S 1,350 · R 1,400 · MP 1,350");
     expect(oi.className).toContain("min-w-0");
   });
 

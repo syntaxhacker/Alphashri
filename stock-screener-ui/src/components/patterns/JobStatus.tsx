@@ -1,6 +1,8 @@
 import { createMemo } from "solid-js";
 import { Box, Progress, Text } from "@/ui";
 import type { JobDTO } from "@/types/chartPatterns";
+import { formatNumberIN } from "@/utils/ui-helpers";
+import { formatIstDateStamp } from "./datetime";
 
 export interface JobStatusProps {
   job: JobDTO | null;
@@ -10,8 +12,8 @@ export interface JobStatusProps {
 
 function failureNote(job: JobDTO): string {
   const bits: string[] = [];
-  if (job.failed > 0) bits.push(`${job.failed} failed`);
-  if (job.skipped > 0) bits.push(`${job.skipped} skipped`);
+  if (job.failed > 0) bits.push(`${formatNumberIN(job.failed)} failed`);
+  if (job.skipped > 0) bits.push(`${formatNumberIN(job.skipped)} skipped`);
   return bits.length > 0 ? ` (${bits.join(", ")})` : "";
 }
 
@@ -29,21 +31,24 @@ export function JobStatus(props: JobStatusProps) {
 
     let message = "Idle — no scan running";
     if (isQueued) {
-      message = position != null ? `Queued — position ${position}` : "Queued";
+      message = position != null ? `Queued — position ${formatNumberIN(position)}` : "Queued";
     } else if (isRunning) {
       const total = job?.total ?? 0;
       const done = job?.done ?? 0;
-      message = total > 0 ? `Scanning ${done}/${total}${job ? failureNote(job) : ""}` : "Scanning…";
+      message = total > 0 ? `Scanning ${formatNumberIN(done)}/${formatNumberIN(total)}${job ? failureNote(job) : ""}` : "Scanning…";
     } else if (status === "completed") {
       const base = job?.data_through
-        ? `Last scan complete · through ${job.data_through}`
+        ? `Last scan complete · through ${formatIstDateStamp(job.data_through)}`
         : "Last scan complete";
       // A reused scan finished without re-detecting: say so inline. The full
       // `patterns-scan-reused` notice lives next to Force refresh (PatternsPage)
       // and in ScanProgress, so this stays a text suffix (no duplicate testid).
       message = job?.reused ? `${base} · reused (data unchanged)` : base;
     } else if (status === "failed") {
-      message = `Scan failed${job?.error ? `: ${job.error}` : ""}`;
+      // Raw job errors are backend exception text; keep the same no-leak
+      // policy as PatternsErrorCopy (diagnostics stay in the console/log).
+      if (job?.error) console.error("[patterns] scan failed:", job.error);
+      message = "Scan failed";
     } else if (status === "cancelled") {
       message = "Scan cancelled";
     }

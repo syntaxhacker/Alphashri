@@ -90,7 +90,7 @@ describe("PatternFullscreenView as-of replay", () => {
         onAsOfChange={vi.fn()}
       />);
     const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
-    expect(banner).toHaveTextContent("Viewing as of 2026-09-30 14:30");
+    expect(banner).toHaveTextContent("Viewing as of 30 Sep, 14:30");
   });
 
   test("forwards appliedAsOf so a pending replay shows the loading form", () => {
@@ -106,7 +106,7 @@ describe("PatternFullscreenView as-of replay", () => {
         onAsOfChange={vi.fn()}
       />);
     const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
-    expect(banner).toHaveTextContent("Loading as-of 2026-09-30 14:30");
+    expect(banner).toHaveTextContent("Loading as-of 30 Sep, 14:30");
     expect(banner).not.toHaveTextContent("Viewing as of");
   });
 

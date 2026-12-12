@@ -2,6 +2,7 @@
 // Harness first: its vi.mock registrations must run before PatternsPage loads.
 import {
   fetchPatternImages,
+  fetchPatternMatrix,
   fetchSymbolChart,
   makeHit,
   makeProps,
@@ -65,6 +66,130 @@ describe("PatternsPage copy CSV", () => {
 
     const toast = await screen.findByTestId("patterns-copy-toast");
     expect(toast).toHaveTextContent("Copied 1 symbol");
+  });
+
+  // One matrix payload row carrying the given hits (slim server shape).
+  const matrixPayload = (tf: string, rows: Array<{ symbol: string; hits: unknown[] }>) => ({
+    universe: "nifty500",
+    timeframes: [tf],
+    rows: rows.map((row) => ({
+      symbol: row.symbol,
+      name: row.symbol,
+      ltp: 110,
+      day_change_pct: 1.25,
+      timeframes: {
+        [tf]: { direction: "bullish", status: "confirmed", count: row.hits.length, confidence: 80, patterns: [], best_id: (row.hits[0] as { id: number }).id },
+      },
+      hits: row.hits,
+      best: row.hits[0],
+      hit_count: row.hits.length,
+    })),
+    data_through: "2026-09-30",
+  });
+
+  test("Matrix view Copy CSV exports the matrix rows, not the list feed", async () => {
+    const feedTcs = makeHit({ id: 2, symbol: "TCS", timeframe: "1D" });
+    // The matrix payload carries IRCON only; TCS is in the list feed but is
+    // not a rendered matrix row, so it must not be exported from Matrix.
+    fetchPatternMatrix.mockResolvedValue(matrixPayload("1D", [{ symbol: "IRCON", hits: [makeHit()] }]));
+    r(() => (
+      <PatternsPage
+        {...makeProps({ defaultView: "matrix", results: [makeHit(), feedTcs], total: 2 })}
+      />
+    ));
+    expect(await screen.findByTestId("matrix-row-IRCON")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-overflow"));
+    fireEvent.click(await screen.findByTestId("patterns-copy-csv"));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = String(writeText.mock.calls[0][0]);
+    const [header, ...lines] = text.split("\n");
+    expect(header.split(",")[0]).toBe("Timeframe");
+    expect(lines).toHaveLength(1);
+    expect(text).toContain("IRCON");
+    expect(text).not.toContain("TCS");
+    expect(await screen.findByTestId("patterns-copy-toast")).toHaveTextContent("Copied 1 row");
+  });
+
+  test("Matrix-All Copy CSV flattens every section in order with Timeframe first", async () => {
+    const tfs = [
+      { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 },
+      { id: "15m", label: "15m", minutes: 15, native: true, source_tf: null, max_lookback_days: 90, min_bars: 60 },
+    ] as never;
+    const hit1d = makeHit({ id: 11, timeframe: "1D" });
+    const hit15Ircon = makeHit({ id: 12, symbol: "IRCON", timeframe: "15m" });
+    const hit15Tcs = makeHit({ id: 13, symbol: "TCS", timeframe: "15m" });
+    fetchPatternMatrix.mockImplementation((_universe: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      if (tf === "15m") {
+        return Promise.resolve(
+          matrixPayload("15m", [
+            { symbol: "IRCON", hits: [hit15Ircon] },
+            { symbol: "TCS", hits: [hit15Tcs] },
+          ]),
+        );
+      }
+      return Promise.resolve(matrixPayload(tf || "1D", [{ symbol: "IRCON", hits: [hit1d] }]));
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          timeframes: tfs,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          matrixAllTimeframes: true,
+          defaultView: "matrix",
+          results: [hit1d, hit15Tcs],
+          total: 2,
+        })}
+      />
+    ));
+    await screen.findByTestId("patterns-matrix-all-header-15m");
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-matrix-all-header-15m")).toHaveTextContent("2 patterns"),
+    );
+
+    fireEvent.click(screen.getByTestId("patterns-overflow"));
+    fireEvent.click(await screen.findByTestId("patterns-copy-csv"));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const text = String(writeText.mock.calls[0][0]);
+    const [header, ...lines] = text.split("\n");
+    expect(header.split(",")[0]).toBe("Timeframe");
+    // Section order follows the registry [1D, 15m]; IRCON appears once per section.
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("IRCON");
+    expect(lines[1]).toContain("IRCON");
+    expect(lines[2]).toContain("TCS");
+    expect(lines[0].split(",")[0]).toBe("1D");
+    expect(lines[1].split(",")[0]).toBe("15m");
+    expect(lines[2].split(",")[0]).toBe("15m");
+    expect(await screen.findByTestId("patterns-copy-toast")).toHaveTextContent("Copied 3 rows");
+
+    writeText.mockClear();
+    fireEvent.click(screen.getByTestId("patterns-overflow"));
+    fireEvent.click(await screen.findByTestId("patterns-copy-symbols"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    // Unique symbols in first-occurrence (section) order.
+    expect(String(writeText.mock.calls[0][0])).toBe("NSE:IRCON,NSE:TCS");
+    expect(await screen.findByTestId("patterns-copy-toast")).toHaveTextContent("Copied 2 symbols");
+  });
+
+  test("copy buttons follow the visible Matrix row count, not the list feed", async () => {
+    // Feed has a hit, but the matrix payload renders no rows: the visible
+    // set is empty, so Copy must be disabled in Matrix view.
+    fetchPatternMatrix.mockResolvedValue({
+      universe: "nifty500",
+      timeframes: ["1D"],
+      rows: [],
+      data_through: "2026-09-30",
+    });
+    r(() => <PatternsPage {...makeProps({ defaultView: "matrix" })} />);
+    fireEvent.click(screen.getByTestId("patterns-overflow"));
+    expect(await screen.findByTestId("patterns-copy-csv")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("patterns-copy-symbols")).toHaveAttribute("aria-disabled", "true");
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   test("copy buttons are disabled when there are no results", async () => {

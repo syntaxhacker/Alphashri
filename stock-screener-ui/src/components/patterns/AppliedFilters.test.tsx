@@ -39,12 +39,42 @@ describe("buildAppliedFilterChips", () => {
     expect(chips[0].label).toBe("Double Bottom");
   });
 
-  test("omits symbols and q (already shown inline in the toolbar)", () => {
+  test("omits symbols (scope shown inline) but chips the search query", () => {
     const chips = buildAppliedFilterChips(
       makeFilters({ symbols: ["BSE"], q: "foo", min_avg_volume_10d: null }),
       PATTERNS,
     );
-    expect(chips).toEqual([]);
+    expect(chips).toEqual([
+      expect.objectContaining({
+        id: "q:foo",
+        group: "Search",
+        label: '"foo"',
+        key: "q",
+        nextValue: "",
+      }),
+    ]);
+  });
+
+  test("whitespace-only q builds no search chip", () => {
+    expect(
+      buildAppliedFilterChips(makeFilters({ q: "   ", min_avg_volume_10d: null }), PATTERNS),
+    ).toEqual([]);
+  });
+
+  test("numeric chip values use Indian grouping for integers, raw decimals verbatim", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({
+        formed_within_bars: 1500,
+        min_rr: 1.5,
+        min_base_days: 1250,
+        min_avg_volume_10d: 1500,
+      }),
+      PATTERNS,
+    );
+    expect(chips.find((c) => c.id === "formed_within_bars")?.label).toBe("within 1,500 bars");
+    expect(chips.find((c) => c.id === "min_rr")?.label).toBe("≥ 1.5");
+    expect(chips.find((c) => c.id === "min_base_days")?.label).toBe("≥ 1,250d");
+    expect(chips.find((c) => c.id === "min_avg_volume_10d")?.label).toBe("10d vol ≥ 1,500K");
   });
 
   test("carries the next value for each active value", () => {
@@ -454,6 +484,25 @@ describe("AppliedFilters", () => {
       ) as Element,
     );
     expect(setFilter).toHaveBeenCalledWith("sort", "confidence");
+  });
+
+  test("renders the search chip with the query verbatim and removes it to an empty q", () => {
+    const setFilter = vi.fn();
+    render(() => (
+      <AppliedFilters
+        filters={makeFilters({ q: "bank nifty" })}
+        patterns={PATTERNS}
+        setFilter={setFilter}
+        resetFilters={vi.fn()}
+      />
+    ));
+    expect(screen.getByText('Search: "bank nifty"')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByTestId("patterns-applied-filter-q:bank nifty").querySelector(
+        "[data-testid$='-remove']",
+      ) as Element,
+    );
+    expect(setFilter).toHaveBeenCalledWith("q", "");
   });
 
   test("removing the In order chip toggles sequence off", () => {

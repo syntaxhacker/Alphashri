@@ -375,7 +375,7 @@ describe("SymbolLink dock intent prefetch (Lane C)", () => {
     expect(prefetch).toHaveBeenCalledTimes(2);
   });
 
-  test("a host onChartPrefetch prop and the dock prefetch both fire on intent", () => {
+  test("a host onChartPrefetch prop is authoritative: the global dock prefetch does not also fire", () => {
     const prefetch = vi.fn();
     const onChartPrefetch = vi.fn();
     r(
@@ -391,8 +391,12 @@ describe("SymbolLink dock intent prefetch (Lane C)", () => {
       </SymbolDockContext.Provider>,
     );
     fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledTimes(1);
     expect(onChartPrefetch).toHaveBeenCalledWith("SBIN");
-    expect(prefetch).toHaveBeenCalledWith("SBIN");
+    expect(prefetch).not.toHaveBeenCalled();
+    fireEvent.focus(screen.getByTestId("sym-chart"));
+    expect(onChartPrefetch).toHaveBeenCalledTimes(2);
+    expect(prefetch).not.toHaveBeenCalled();
   });
 
   test("a US market is forwarded to dock prefetch like the dock open call", () => {

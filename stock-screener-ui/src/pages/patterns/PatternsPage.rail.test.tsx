@@ -488,6 +488,20 @@ describe("PatternsPage rail-modal", () => {
     );
   });
 
+  test("Done with an unchanged draft closes the modal without applying (no refetch)", async () => {
+    const props = makeProps();
+    r(() => <PatternsPage {...props} />);
+    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    expect(await screen.findByTestId("patterns-filter-modal")).toBeInTheDocument();
+    // No edits staged: Done must only close — applyFilters is the store reload
+    // (results/stream + summary), so skipping it means zero refetches.
+    fireEvent.click(screen.getByTestId("patterns-filters-done"));
+    expect(props.applyFilters).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByTestId("patterns-filter-modal")).not.toBeInTheDocument(),
+    );
+  });
+
   test("Cmd/Ctrl+Enter applies the latest staged draft, not the draft captured at open", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);
@@ -590,6 +604,22 @@ describe("PatternsPage rail-modal", () => {
     r(() => <PatternsPage {...makeProps()} />);
     expect(await screen.findByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
     expect(screen.queryByTestId("near-trigger-rail")).not.toBeInTheDocument();
+  });
+
+  test("rail slot reserves its 32px height while results load, rail still absent", async () => {
+    r(() => <PatternsPage {...makeProps({ loading: true, results: [], total: 0 })} />);
+    const slot = await screen.findByTestId("near-trigger-rail-slot");
+    expect(slot).toHaveClass("min-h-8");
+    expect(slot).toHaveClass("flow-root");
+    expect(screen.queryByTestId("near-trigger-rail")).not.toBeInTheDocument();
+  });
+
+  test("rail slot drops the reservation when idle with no qualifying rail", async () => {
+    r(() => <PatternsPage {...makeProps()} />);
+    expect(await screen.findByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+    const slot = screen.getByTestId("near-trigger-rail-slot");
+    expect(slot).not.toHaveClass("min-h-8");
+    expect(slot).toHaveClass("flow-root");
   });
 
   test("a grid card's expand action opens the fullscreen modal on desktop", async () => {
