@@ -1,0 +1,62 @@
+{
+  "feature": "intraday-desk",
+  "route": "/home",
+  "head": "e2a35786458b4013c3f51735b1239b0c5ee02183",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "intraday-ready-1600.png": "d8271dd5217bb7f1ef168a2d50779644c98dbd24f8ae7af62e6af81c7a40db29",
+    "intraday-loading-1600.png": "14aebdf395ab66b6cff5ce2bafe5068c424db8c2b2b764e42d5f3faaec99c0c5",
+    "intraday-empty-1600.png": "cd3712c31525f258db0c900361d1525882218e9f664ccd493a6e3e1b13ff75f2",
+    "intraday-partial-error-1600.png": "deb07cadf548d8f0cdc52a7e974575b0b562e9a655b481942a27c9fb3ae37eda",
+    "intraday-error-1600.png": "3ea8b7b51b8d8d48a4d573c139a9469fcb17daabe6964c1ad5dcea4130bf4588",
+    "intraday-usa-1600.png": "a1247f0856cc91dc66e520b205c40654ca9986eb2801fc6db8e35a6f653601af"
+  },
+  "states": [
+    {
+      "id": "ready",
+      "files": {
+        "1600": "intraday-ready-1600.png"
+      },
+      "covers": "Home Desk (India), Intraday preset applied via the preset menu (home-preset-intraday): INTRADAY SETUP BOARD top-left and INTRADAY PATTERNS top-right populated from route-mocked 5m+15m matrix fixtures, INTRADAY SECTOR TAILWIND bottom-left from the mocked snapshot join, INTRADAY ALERTS bottom-right from mocked notifier events; no loading, error, or empty panes."
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "intraday-loading-1600.png"
+      },
+      "covers": "Home Desk (India), Intraday preset applied with matrix routes held by the mock handler: board and patterns panels show their loading states while window chrome (titles/buttons) stays usable; captured before the held responses were released."
+    },
+    {
+      "id": "empty",
+      "files": {
+        "1600": "intraday-empty-1600.png"
+      },
+      "covers": "Home Desk (India), Intraday preset applied with route-mocked matrix returning zero hits on both timeframes: board shows the scan-needed empty copy, patterns and sector tailwind show their empty states, alerts still renders the mocked triggered events."
+    },
+    {
+      "id": "partial-error",
+      "files": {
+        "1600": "intraday-partial-error-1600.png"
+      },
+      "covers": "Home Desk (India), Intraday preset applied with the route-mocked 15m matrix returning 500 while 5m succeeds: board and patterns render from 5m; the setup board subtitle shows the single composed partial note ('15m unavailable — showing 5m only · 15m matrix down') FULLY visible with no truncation or duplication (panel-fix v2), and the sector tailwind header carries the window-chrome title once with no in-body title duplication (panel-fix v2)."
+    },
+    {
+      "id": "error",
+      "files": {
+        "1600": "intraday-error-1600.png"
+      },
+      "covers": "Home Desk (India), Intraday preset applied with both route-mocked matrix timeframes returning 500: board shows its error state with Retry visible (pre-retry capture)."
+    },
+    {
+      "id": "usa",
+      "files": {
+        "1600": "intraday-usa-1600.png"
+      },
+      "covers": "Home Desk: Intraday preset applied in India first (preset layout positions), THEN universe switched to USA (spec §13 scenario 9; no picker cascade): the per-market desk scope swaps to the USA Monitor seed desk (CATALYST RADAR / MARKET HEATMAP / SECTOR HEATMAP / SECTOR PERFORMANCE at seed positions, no overlaps) and the India Intraday tab/panels unmount; sector heatmap/performance populated in frame, market heatmap from the spec 2-row route-mocked US snapshot."
+    }
+  ],
+  "source": "Lane H RECAPTURE v2 (after panel fixes): /workspaces/codespaces-blank/.artifacts-pr658/capture-intraday-desk-v2.mjs (log: capture-intraday-desk-v2.log) against the running app at http://127.0.0.1:5173 (HTTP 200 pre-check before browser launch, nothing started by the script). Panel-fix gate before browser: polled main-tree signatures (tailwind CompactPanel + SectorPeriodMatrix carry no title prop, window chrome renders the title once; setup-board partial note composed/rendered once, break-words) — final: {\"attempt\":1,\"checks\":{\"tailwindNoCompactTitle\":true,\"tailwindMatrixNoTitleProp\":true,\"boardPartialNoteComposed\":true,\"boardPartialNoteRenderedOnce\":true,\"boardNoteBreakWordsNoTruncate\":true}}. CPU gate >=30% idle x3 consecutive before Chromium (final: {\"attempt\":3,\"idlePct\":76.5,\"streak\":3}). Night theme pinned (localStorage color-scheme=dark + colorScheme dark), 1600x1000. Route-mocked at the network boundary in the tests/e2e/intraday-desk.spec.ts style: chart-patterns/matrix 5m/15m fixtures (ready/empty/15m-500/both-500/held-loading per state), market/snapshot rows + aggregates (stream 404 -> poll; USA frame uses the spec 2-row US mock for the market heatmap, sector panels populated in frame), notifications/events typed fixtures + watchlist, in-memory user-configs (window.home etc.), chart-patterns catalog/results/jobs stubs, idle news/orderflow/ticker polls; live: app shell assets + real QA login through the UI form against the running backend. The Intraday preset was applied only via the UI preset menu in India in every frame; the USA frame then switches universe in place (no picker-add). Head is git rev-parse HEAD at capture time.",
+  "withheld_states": []
+}
