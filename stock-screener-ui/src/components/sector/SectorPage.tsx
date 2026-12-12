@@ -969,7 +969,6 @@ function SectorPageHeader(props: {
             onClick={props.onRefresh}
             loading={true}
             disabled={true}
-            title={!marketOpen() ? "Market is closed" : undefined}
             className="shrink-0"
             data-testid="sector-refresh-btn"
           >
@@ -977,6 +976,9 @@ function SectorPageHeader(props: {
           </Button>
         )}
       </Show>
+      {/* Settled (data, empty or error) always enables Refresh: on a closed
+          market it force-refetches the last available snapshot, so gating
+          it on market-open left the button disabled forever off-hours. */}
       <Show when={!props.loading}>
         <Button
           variant="light"
@@ -985,8 +987,6 @@ function SectorPageHeader(props: {
           leftSection={<IconRefresh size={12} />}
           onClick={props.onRefresh}
           loading={false}
-          disabled={!marketOpen()}
-          title={!marketOpen() ? "Market is closed" : undefined}
           className="shrink-0"
           data-testid="sector-refresh-btn"
         >
@@ -1411,20 +1411,41 @@ export function SectorPage() {
     const filter = stockSectorFilter();
     if (currentView !== "stock") return;
     const controller = new AbortController();
-    onCleanup(() => controller.abort());
+    let timedOut = false;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("Stock heatmap fetch timed out"));
+      }, SECTOR_FETCH_TIMEOUT_MS);
+    });
+    onCleanup(() => {
+      controller.abort();
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    });
     setHeatmapLoading(true);
     setHeatmapError(null);
-    fetchHeatmapData(undefined, undefined, filter || undefined, 500, controller.signal)
+    Promise.race([
+      fetchHeatmapData(undefined, undefined, filter || undefined, 500, controller.signal),
+      timeout,
+    ])
       .then((res) => {
-        if (controller.signal.aborted) return;
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        if (!timedOut && controller.signal.aborted) return;
         setHeatmapStocks(res.stocks);
         setHeatmapLoading(false);
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        if (!timedOut && controller.signal.aborted) return;
         setHeatmapStocks([]);
         setHeatmapError(
-          error instanceof Error ? error.message : "Stock heatmap is unavailable",
+          timedOut
+            ? "Stock heatmap fetch timed out"
+            : error instanceof Error
+              ? error.message
+              : "Stock heatmap is unavailable",
         );
         setHeatmapLoading(false);
       });
