@@ -402,6 +402,16 @@ async def search_symbols(
         src = "local"
 
     instruments = [] if src == "tv" and not fno else _current_instruments()
+
+    qq = q.strip() if isinstance(q, str) else ""
+    if not qq:
+        # An empty trimmed query matches every row via containment; mirror
+        # the TV branch's empty guard in the normal 200-empty shape.
+        resolved_source = (
+            "tv" if src == "tv" or (src == "auto" and not instruments) else "local"
+        )
+        return {"results": [], "query": "", "total": 0, "source": resolved_source}
+
     # The file fallback parses ~45 MB; keep it off the event loop on first hit.
     fno_symbols = (
         await asyncio.to_thread(_fno_underlyings, instruments)
