@@ -619,4 +619,40 @@ describe("home picker placement over existing windows", () => {
     const created = createWindowFor("sector.detail", 3, CANVAS, 1);
     expect(created).toMatchObject({ x: 56, y: 56 });
   });
+
+  it("(reopen-preset) reopening the closed Intraday board reuses its freed cell", () => {
+    // The live failure: Intraday preset at the measured desk size, board
+    // closed, then reopened from the picker. The cascade size (52%x82%) is
+    // taller than the freed cell, so the old search fell through to the
+    // beyond-right clamp and parked the window mostly off-canvas.
+    const canvas: CanvasSize = { w: 1538, h: 780 };
+    const intraday = PRESETS.find((preset) => preset.id === "intraday")!;
+    const cells = presetWindows(intraday, canvas);
+    const freed = cells.find((w) => w.type === "screener.intradayboard")!;
+    const existing = cells.filter((w) => w.type !== "screener.intradayboard");
+
+    const created = createWindowFor("screener.intradayboard", 4, canvas, 3, existing);
+
+    expect(created).not.toBeNull();
+    expect(created!.x).toBe(freed.x);
+    expect(created!.y).toBe(freed.y);
+    expect(created!.x + created!.w).toBeLessThanOrEqual(canvas.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(canvas.h);
+    for (const neighbour of existing) {
+      expect(overlaps(neighbour, created!), neighbour.type).toBe(false);
+    }
+    // Untouched preset cells keep their explicit rects.
+    expect(existing).toEqual(cells.filter((w) => w.type !== "screener.intradayboard"));
+  });
+
+  it("(maximized) a maximized neighbour counts as full-canvas, never its restore rect", () => {
+    const created = createWindowFor("sector.detail", 2, CANVAS, 1, [
+      existingWin({ x: 8, y: 8, w: 240, h: 120, maximized: true }),
+    ]);
+    expect(created).not.toBeNull();
+    // The full-canvas header strip stays clear and the rect stays on-canvas.
+    expect(created!.y).toBeGreaterThanOrEqual(28);
+    expect(created!.x + created!.w).toBeLessThanOrEqual(CANVAS.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(CANVAS.h);
+  });
 });

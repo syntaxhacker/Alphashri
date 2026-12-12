@@ -352,8 +352,12 @@ const rectsOverlap = (a: Rect, b: Rect): boolean =>
  * a grid scan of the canvas — first rect with zero overlap against every
  * existing rect wins. Only when the desk is too full for that does a
  * header-safe candidate (no overlap with any existing title-bar zone) win;
- * last resort is just past the right edge, clamped so a grab strip stays
- * reachable. Size is the cascade size throughout, never below the minimum.
+ * past that, a rect shrunk (never below the minimum, never above the cascade
+ * size) into the largest free anchored area — a reopened preset cell is
+ * smaller than the cascade size, and without this tier the search fell
+ * through to parking the window past the right edge. Only when no such rect
+ * exists either is the last resort just past the right edge, clamped so a
+ * grab strip stays reachable.
  */
 export function placementForNewWindow(
   existing: readonly Rect[],
@@ -413,6 +417,68 @@ export function placementForNewWindow(
   for (const candidate of candidates) {
     if (free(candidate, headers)) return candidate;
   }
+  // Fitted tier: from each anchor, grow right/down up to the cascade size,
+  // stopping at the first obstacle or the canvas edge; the largest such rect
+  // at or above the minimum size wins (ties keep the earlier anchor). This is
+  // what reuses a freed preset cell, whose bounds are its old neighbours.
+  const fittedAt = (x: number, y: number): Rect | null => {
+    if (x < 0 || y < 0 || x >= cw || y >= ch) return null;
+    if (obstacles.some((o) => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h)) return null;
+    const capH = Math.min(preferred.h, ch - y);
+    const widthForHeight = (h: number): number => {
+      let w = Math.min(preferred.w, cw - x);
+      for (const o of obstacles) {
+        if (o.x > x && o.y < y + h && y < o.y + o.h) w = Math.min(w, o.x - x);
+      }
+      return w;
+    };
+    // A maximal anchored rect's height is the cascade/canvas cap or some
+    // obstacle's top edge, so those are the only caps worth trying; width is
+    // then maximal for the cap, and height re-derives against that width.
+    const caps = new Set<number>([
+      capH,
+      ...obstacles.filter((o) => o.y > y).map((o) => o.y - y),
+    ]);
+    let best: Rect | null = null;
+    for (const cap of caps) {
+      const w = widthForHeight(cap);
+      if (w < DEFAULT_MIN_SIZE.w) continue;
+      let h = Math.min(cap, capH);
+      for (const o of obstacles) {
+        if (o.y > y && o.x < x + w && x < o.x + o.w) h = Math.min(h, o.y - y);
+      }
+      if (h < DEFAULT_MIN_SIZE.h) continue;
+      const rect: Rect = { x, y, w, h };
+      if (obstacles.some((o) => rectsOverlap(rect, o))) continue;
+      if (!best || rect.w * rect.h > best.w * best.h) best = rect;
+    }
+    return best;
+  };
+  const anchorPoints: Array<{ x: number; y: number }> = [
+    { x: preferred.x, y: preferred.y },
+    ...cascadeSteps.map((c) => ({ x: c.x, y: c.y })),
+    ...gridSteps.map((c) => ({ x: c.x, y: c.y })),
+  ];
+  const axisAnchors = (max: number, edges: number[]): number[] => {
+    const values = new Set<number>(edges.filter((v) => v >= 0 && v <= max));
+    for (let v = FIT_PADDING; v <= max; v += CASCADE_STEP) values.add(v);
+    return [...values].sort((a, b) => a - b);
+  };
+  const xs = axisAnchors(cw, obstacles.flatMap((o) => [o.x, o.x + o.w]));
+  const ys = axisAnchors(ch, obstacles.flatMap((o) => [o.y, o.y + o.h]));
+  for (const y of ys) {
+    for (const x of xs) anchorPoints.push({ x, y });
+  }
+  let fitted: Rect | null = null;
+  const seenAnchors = new Set<string>();
+  for (const anchor of anchorPoints) {
+    const key = `${anchor.x},${anchor.y}`;
+    if (seenAnchors.has(key)) continue;
+    seenAnchors.add(key);
+    const rect = fittedAt(anchor.x, anchor.y);
+    if (rect && (!fitted || rect.w * rect.h > fitted.w * fitted.h)) fitted = rect;
+  }
+  if (fitted) return fitted;
   const beyondRight = Math.max(cw, ...obstacles.map((r) => r.x + r.w)) + FIT_PADDING;
   return clampToCanvas(
     { x: beyondRight, y: last ? last.y : FIT_PADDING, w, h },
