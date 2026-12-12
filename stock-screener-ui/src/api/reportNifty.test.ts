@@ -541,6 +541,27 @@ describe("fetchNiftyTape (top-level summary + sparse rows)", () => {
     );
   });
 
+  test("200-empty absence envelope resolves quiet (no throw, available false)", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        date: "2026-12-12",
+        interval_sec: 60,
+        baseline_t: null,
+        rows: [],
+        available: false,
+        is_trading_day: false,
+        message: "no Nifty tape for 2026-12-12",
+      }),
+    } as unknown as Response);
+    const tape = await fetchNiftyTape("2026-12-12");
+    expect(tape.date).toBe("2026-12-12");
+    expect(tape.rows).toEqual([]);
+    expect(tape.available).toBe(false);
+    expect(tape.is_trading_day).toBe(false);
+    expect(tape.baseline_t).toBeUndefined();
+  });
+
   test("baseline_t passes through so the header can label ΔOI honestly", async () => {
     vi.mocked(fetchWithAuth).mockResolvedValueOnce({
       ok: true,

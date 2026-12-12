@@ -26,6 +26,8 @@ from api.reports_api.nifty import (
     record_nifty_tape_tick,
 )
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture()
 def _tmp_tape(tmp_path, monkeypatch):
@@ -389,18 +391,47 @@ class TestWriteSnapshot:
 
 
 class TestTapeEndpoint:
-    def test_404_on_missing_date(self, _tmp_tape):
-        with pytest.raises(HTTPException) as exc:
-            get_nifty_tape(date="1999-01-01")
-        assert exc.value.status_code == 404
-        assert exc.value.detail["is_trading_day"] is False
-        assert exc.value.detail["date"] == "1999-01-01"
+    # Contract change: absence is not an error. No tape for a date (incl. a
+    # non-trading day) is a 200 empty envelope in the success shape, so the
+    # browser never logs a 404 network error for the quiet no-tape state.
+    def test_no_tape_missing_date_is_200_empty(self, _tmp_tape):
+        resp = get_nifty_tape(date="1999-01-01")
+        assert resp.status_code == 200
+        out = json.loads(resp.body)
+        assert out == {
+            "date": "1999-01-01",
+            "interval_sec": 60,
+            "baseline_t": None,
+            "rows": [],
+            "available": False,
+            "is_trading_day": False,
+            "message": "no Nifty tape for 1999-01-01",
+        }
 
-    def test_404_on_empty_file(self, _tmp_tape):
+    def test_no_tape_empty_file_is_200_empty(self, _tmp_tape):
         (nifty.TAPE_DIR / "2026-10-13.jsonl").write_text("\n")
-        with pytest.raises(HTTPException) as exc:
-            get_nifty_tape(date="2026-10-13")
-        assert exc.value.status_code == 404
+        resp = get_nifty_tape(date="2026-10-13")
+        assert resp.status_code == 200
+        out = json.loads(resp.body)
+        assert out["rows"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        assert out["date"] == "2026-10-13"
+
+    def test_testclient_no_tape_is_200_empty(self, _tmp_tape):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(nifty.router)
+        with TestClient(app) as client:
+            res = client.get("/api/reports/nifty/tape?date=1999-01-01")
+        assert res.status_code == 200
+        out = res.json()
+        assert out["rows"] == []
+        assert out["available"] is False
+        assert out["is_trading_day"] is False
+        assert out["date"] == "1999-01-01"
 
     def test_bad_date_400(self, _tmp_tape):
         with pytest.raises(HTTPException) as exc:
@@ -414,7 +445,10 @@ class TestTapeEndpoint:
             await record_nifty_tape_tick(now=_ist(9, 16))
         resp = get_nifty_tape(date="2026-10-13")
         assert resp.media_type == "application/json"
+        assert resp.status_code == 200
         out = json.loads(resp.body)
+        # With-data shape is unchanged by the absence contract.
+        assert "available" not in out
         assert out["date"] == "2026-10-13"
         assert out["interval_sec"] == 60
         assert len(out["rows"]) == 2
