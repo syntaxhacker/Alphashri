@@ -57,6 +57,19 @@ describe("report window panel registry", () => {
     expect(createReportWindowFor("removed.panel").title).toBe("removed.panel");
   });
 
+  it("places a reopened window in the freed quadrant instead of cascading over a neighbour", () => {
+    const canvas = { w: 1280, h: 800 };
+    const existing = [
+      { id: "a-1", type: "chain", title: "A", x: 8, y: 488, w: 626, h: 304, z: 1 },
+      { id: "b-2", type: "walls", title: "B", x: 652, y: 8, w: 620, h: 462, z: 2 },
+      { id: "c-3", type: "flow", title: "C", x: 652, y: 488, w: 620, h: 304, z: 3 },
+    ];
+    const win = createReportWindowFor("analytics", 4, canvas, 3, existing);
+    expect(win).toMatchObject({ x: 8, y: 8, w: 644, h: 480 });
+    expect(win.x + win.w).toBeLessThanOrEqual(canvas.w);
+    expect(win.y + win.h).toBeLessThanOrEqual(canvas.h);
+  });
+
   it("declares which panels need the live report store in the context bag", () => {
     for (const key of REPORT_STORE_PANEL_KEYS) {
       expect(reportPanelNeedsStore(key), key).toBe(true);

@@ -252,8 +252,35 @@ describe("window layout — placementForNewWindow", () => {
     expect(placed.y).toBeGreaterThanOrEqual(8 + TITLE_BAR_H);
   });
 
-  it("(fallback) a desk with no header-safe slot clamps beyond the right edge", () => {
-    const blockers = [8, 70, 132].map((y) => ({ x: 0, y, w: CANVAS.w, h: TITLE_BAR_H }));
+  it("(fitted) a cascade size that fits nowhere shrinks into the freed quadrant, on-canvas", () => {
+    // Three preset quadrants remain after the top-left panel closes. The
+    // cascade size (666x656 on this canvas) is taller than the freed cell, so
+    // no full-size candidate is free — shrinking into the cell beats the
+    // beyond-right clamp, which parked the reopened window 60px from the edge.
+    const neighbours = [
+      { x: 8, y: 488, w: 626, h: 304 },
+      { x: 652, y: 8, w: 620, h: 462 },
+      { x: 652, y: 488, w: 620, h: 304 },
+    ];
+    const placed = placementForNewWindow(neighbours, CANVAS, 3);
+    expect(placed).toMatchObject({ x: 8, y: 8, w: 644, h: 480 });
+    for (const neighbour of neighbours) {
+      expect(overlapsRect(placed, neighbour)).toBe(false);
+      expect(overlapsRect(placed, headerOf(neighbour))).toBe(false);
+    }
+    expect(placed.x + placed.w).toBeLessThanOrEqual(CANVAS.w);
+    expect(placed.y + placed.h).toBeLessThanOrEqual(CANVAS.h);
+  });
+
+  it("(fallback) only a desk with no fitted slot either clamps beyond the right edge", () => {
+    // Full-width header strips every 62px: every 656px-tall cascade rect
+    // crosses one, and every gap between strips is under the minimum height.
+    const blockers = Array.from({ length: 13 }, (_, i) => ({
+      x: 0,
+      y: i * 62,
+      w: CANVAS.w,
+      h: TITLE_BAR_H,
+    }));
     const placed = placementForNewWindow(blockers, CANVAS, 0);
     expect(placed.x).toBe(CANVAS.w - MIN_VISIBLE_X);
     expect(placed.w).toBeGreaterThanOrEqual(DEFAULT_MIN_SIZE.w);
