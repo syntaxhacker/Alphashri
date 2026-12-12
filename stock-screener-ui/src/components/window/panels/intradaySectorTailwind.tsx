@@ -12,6 +12,7 @@ import {
 } from "solid-js";
 import { RouterContext, useNavigate } from "@solidjs/router";
 import { ActionIcon, Box, Button, Loader, Text } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { CompactPanel } from "../../common/compact";
 import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import type { MarketRow, MarketUniverse } from "@/types/marketScreener";
@@ -190,7 +191,7 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
               data-testid="intraday-sector-tailwind-refresh"
               onClick={() => props.onRefresh()}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} aria-hidden="true" />
             </ActionIcon>
           </Box>
         }

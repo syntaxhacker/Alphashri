@@ -660,7 +660,12 @@ describe("alerts.intraday — render", () => {
     await screen.findByTestId("intraday-alerts-triggered-row-1");
     fireEvent.click(screen.getByTestId("intraday-alerts-tab-watching"));
     await screen.findByTestId("intraday-alerts-watching-row-item-1:rule-1");
-    fireEvent.click(screen.getByTestId("intraday-alerts-refresh"));
+    const refreshBtn = screen.getByTestId("intraday-alerts-refresh");
+    expect(refreshBtn.querySelector("svg")).not.toBeNull();
+    expect(refreshBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refreshBtn).not.toHaveTextContent("⟳");
+    expect(refreshBtn.textContent?.trim()).toBe("");
+    fireEvent.click(refreshBtn);
     await waitFor(() => {
       expect(ctl.fetchWatchlist.mock.calls.length).toBeGreaterThan(1);
     });

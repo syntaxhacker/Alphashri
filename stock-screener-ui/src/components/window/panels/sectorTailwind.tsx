@@ -12,6 +12,7 @@ import {
 } from "solid-js";
 import { RouterContext, useNavigate } from "@solidjs/router";
 import { ActionIcon, Box, Loader, Text } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { CompactPanel } from "../../common/compact";
 import { fetchRotationOverview } from "@/api/rotation";
 import { dedupeInFlight } from "@/api/requestDedupe";
@@ -281,7 +282,7 @@ function SectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> }) {
               data-testid="sector-tailwind-refresh"
               onClick={refreshAll}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} aria-hidden="true" />
             </ActionIcon>
           </Box>
         }
