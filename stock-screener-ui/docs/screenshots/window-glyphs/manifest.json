@@ -1,0 +1,19 @@
+{
+  "feature": "window-glyphs",
+  "route": "/home",
+  "head": "ddef5c89f4ab64d40025e709df477e801b0fc08a",
+  "viewports": [1600],
+  "capture": "Live app at http://127.0.0.1:5173 (main tree, which carries the fix uncommitted; the five touched files are byte-identical between main tree and this worktree after transplant, verified with diff -q). Playwright headless Chromium, night theme (app default), 1600x1000 viewport, qa@test.com login, Home Desk view on the Main layout. Real backend data: market snapshot 3,607 stocks / 368 ETFs, options chain loaded (Spot 25,921.8). No route mocking. The active Main layout tab's close x, both windows' title-bar chrome (popout/minimise/maximise/close), and the market-heatmap refresh control all render as decorative SVG strokes with empty text content at capture (probe-verified in the capture log).",
+  "sha256": {
+    "window-glyphs-home-desk-1600.png": "9ad1dc95d1aa26fe4d7241b35438295fc50f3a7fa9ad4ca86468a17909e53e1f"
+  },
+  "states": [
+    {
+      "id": "home-desk-loaded",
+      "files": {
+        "1600": "window-glyphs-home-desk-1600.png"
+      },
+      "covers": "Home Desk (Main layout) at 1600x1000: OPTIONS CHAIN and MARKET HEATMAP windows with SVG title-bar chrome, heatmap refresh SVG at the toolbar right edge, and the active Main layout tab's SVG close x."
+    }
+  ]
+}

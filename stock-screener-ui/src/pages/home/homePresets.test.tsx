@@ -325,7 +325,10 @@ describe("HOME layout presets — chrome", () => {
     expect(screen.getByTestId("home-layout-tab-macro-close")).toBeInTheDocument();
     expect(blankClose.tagName).toBe("BUTTON");
     expect(blankClose).toHaveAttribute("aria-label", "Close Blank layout");
-    expect(blankClose).toHaveTextContent("×");
+    // Decorative SVG, not a text glyph: a one-char text node is what axe's
+    // label-content-name-mismatch cannot judge (permanent incomplete).
+    expect(blankClose.querySelector("svg")).not.toBeNull();
+    expect(blankClose).toHaveTextContent("");
     // Inactive × rests hidden until hover/focus; the active tab's × stays visible.
     expect(blankClose.className).toContain("opacity-0");
     expect(blankClose.className).toContain("group-hover:opacity-100");

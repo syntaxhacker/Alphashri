@@ -61,6 +61,30 @@ const HANDLE_CLASS: Record<ResizeDir, string> = {
 };
 
 /**
+ * Decorative chrome glyph as SVG, never a text node: axe's
+ * label-content-name-mismatch reads the visible text and a one-character
+ * glyph is not human-interpretable, so text glyphs left those buttons
+ * permanently "incomplete" despite a correct aria-label.
+ */
+function chromeGlyph(path: string) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  );
+}
+
+/**
  * One absolutely positioned frame. Geometry is rendered from `geometryOf`, so a
  * maximized window keeps its restore rect in state and never loses it on a drag
  * or a save. Pointer capture is paired with window listeners because jsdom-style
@@ -227,7 +251,7 @@ export function Window(props: WindowProps) {
   const titleButton = (
     testId: string,
     label: () => string,
-    glyph: string,
+    iconPath: string,
     onClick: () => void,
     danger = false,
   ) => (
@@ -242,7 +266,7 @@ export function Window(props: WindowProps) {
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onClick}
     >
-      <span aria-hidden="true" class="text-ui-micro">{glyph}</span>
+      {chromeGlyph(iconPath)}
     </button>
   );
 
@@ -268,25 +292,25 @@ export function Window(props: WindowProps) {
     titleButton(
       `window-popout-${props.state.id}`,
       () => `Pop out ${props.state.title}`,
-      "↗",
+      "M7 17L17 7M9 7h9v9",
       () => props.onPopOut(props.state.id),
     ),
     titleButton(
       `window-minimize-${props.state.id}`,
       () => props.state.minimized ? `Restore ${props.state.title}` : `Minimize ${props.state.title}`,
-      "−",
+      "M5 12h14",
       () => props.onMinimize(props.state.id),
     ),
     titleButton(
       `window-maximize-${props.state.id}`,
       () => props.state.maximized ? `Restore down ${props.state.title}` : `Maximize ${props.state.title}`,
-      "□",
+      "M5 5h14v14H5z",
       () => props.onMaximize(props.state.id),
     ),
     titleButton(
       `window-close-${props.state.id}`,
       () => `Close ${props.state.title}`,
-      "×",
+      "M6 6l12 12M18 6L6 18",
       () => props.onClose(props.state.id),
       true,
     ),
