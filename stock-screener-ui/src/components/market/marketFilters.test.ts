@@ -554,6 +554,63 @@ describe("buildMarketFilterChips", () => {
     expect(countActiveMarketFilters(filters({ sectors: ["IT", "Pharma"] }))).toBe(2);
   });
 
+  // Spotlight dimensions: applied client-side via the panel, but they live on
+  // MarketFilterState, so they must chip/count/remove exactly like sectors.
+  test("one chip per selected theme, none when themes are inactive", () => {
+    expect(buildMarketFilterChips(filters({ themes: ["AI picks", "Banks"] }))).toEqual([
+      { key: "theme:AI picks", label: "Theme: AI picks" },
+      { key: "theme:Banks", label: "Theme: Banks" },
+    ]);
+    expect(countActiveMarketFilters(filters({ themes: ["AI picks", "Banks"] }))).toBe(2);
+    for (const inactive of [undefined, []] as const) {
+      const keys = buildMarketFilterChips(filters({ themes: inactive })).map((c) => c.key);
+      expect(keys.some((k) => k.startsWith("theme:"))).toBe(false);
+    }
+  });
+
+  test("an indexId renders one chip carrying the raw id, none while inactive", () => {
+    expect(buildMarketFilterChips(filters({ indexId: "nifty50" }))).toEqual([
+      { key: "index:nifty50", label: "Index: nifty50" },
+    ]);
+    expect(countActiveMarketFilters(filters({ indexId: "nifty50" }))).toBe(1);
+    for (const inactive of [undefined, null, ""] as const) {
+      const keys = buildMarketFilterChips(filters({ indexId: inactive })).map((c) => c.key);
+      expect(keys.some((k) => k.startsWith("index:"))).toBe(false);
+    }
+  });
+
+  test("theme and index chips sit with the sector chips and count as active filters", () => {
+    const f = filters({ sectors: ["IT"], themes: ["Banks"], indexId: "nifty50" });
+    expect(buildMarketFilterChips(f).map((c) => c.key)).toEqual([
+      "sector:IT",
+      "theme:Banks",
+      "index:nifty50",
+    ]);
+    expect(countActiveMarketFilters(f)).toBe(3);
+  });
+
+  test("removing a theme chip clears only that theme; removing the index chip clears indexId", () => {
+    const f = filters({ sectors: ["IT"], themes: ["AI picks", "Banks"], indexId: "nifty50" });
+
+    const withoutTheme = clearMarketFilterChip(f, "theme:AI picks");
+    expect(withoutTheme.themes).toEqual(["Banks"]);
+    expect(withoutTheme.sectors).toEqual(["IT"]);
+    expect(withoutTheme.indexId).toBe("nifty50");
+    expect(buildMarketFilterChips(withoutTheme).map((c) => c.key)).toEqual([
+      "sector:IT",
+      "theme:Banks",
+      "index:nifty50",
+    ]);
+
+    const withoutIndex = clearMarketFilterChip(f, "index:nifty50");
+    expect(withoutIndex.indexId).toBeNull();
+    expect(withoutIndex.themes).toEqual(["AI picks", "Banks"]);
+    expect(buildMarketFilterChips(withoutIndex).some((c) => c.key.startsWith("index:"))).toBe(false);
+
+    // A stale/unknown theme key is a no-op, not a corrupt state.
+    expect(clearMarketFilterChip(f, "theme:Retired").themes).toEqual(["AI picks", "Banks"]);
+  });
+
   test("one-sided ranges and sort exclusion", () => {
     const chips = buildMarketFilterChips(
       filters({ priceMin: 10, dayChangeMax: -2, rsiMax: 80, sort: "rsi_desc" }),
