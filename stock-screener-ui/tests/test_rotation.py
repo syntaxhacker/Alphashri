@@ -19,6 +19,9 @@ from api.rotation import (
 )
 from api.tv import PERFORMANCE_FIELDS
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 def _frame() -> pd.DataFrame:
     return pd.DataFrame(
