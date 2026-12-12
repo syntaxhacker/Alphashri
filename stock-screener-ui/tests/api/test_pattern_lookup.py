@@ -18,6 +18,8 @@ from chart_patterns import candles, store
 from chart_patterns import engine as engine_mod
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 PATH = "/api/chart-patterns/patterns/lookup"
 
 _ERROR = "lookup must never touch this path"
@@ -286,6 +288,49 @@ def test_lookup_rejects_unknown_universe(lookup_client):
     assert resp.status_code == 422
     assert "unknown universe" in resp.json()["detail"]
 
+
+def test_lookup_accepts_usa_universe_with_bare_symbols(lookup_client):
+    """The Market table sends its market universe verbatim; for USA that is
+    ``us`` with bare tickers. No USA scan exists, so the answer is an empty
+    200 (a dash in the column), never the 422 that flooded the console."""
+    resp = lookup_client.post(
+        PATH,
+        json={
+            "symbols": ["AAPL", "MSFT", "NVDA", "BRKB"],
+            "timeframe": "1D",
+            "universe": "us",
+        },
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "stored"
+    assert body["items"] == []
+    assert body["data_through"] is None
+
+
+def test_lookup_usa_scope_returns_only_us_job_hits(lookup_client):
+    """Scoped, not unscoped: a same-ticker India hit must not surface on a
+    USA row, and a hit stored under a ``us`` job must be returned."""
+    _seed(
+        [_hit("AAPL", 1, pattern_id="bull_flag", pattern_name="Bull Flag")],
+        universe="all_equity",
+        job_id="cpj_india",
+    )
+    _seed(
+        [_hit("AAPL", 2, pattern_id="cup_handle", pattern_name="Cup & Handle")],
+        universe="us",
+        job_id="cpj_us",
+    )
+
+    resp = lookup_client.post(
+        PATH, json={"symbols": ["AAPL"], "timeframe": "1D", "universe": "us"}
+    )
+
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert [item["symbol"] for item in items] == ["AAPL"]
+    assert [p["pattern_id"] for p in items[0]["patterns"]] == ["cup_handle"]
 
 
 def test_lookup_rejects_more_than_500_symbols(lookup_client):
