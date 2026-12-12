@@ -4,6 +4,8 @@ import pytest
 
 from chart_patterns import tv_prefilter
 
+pytestmark = pytest.mark.unit
+
 
 def _tv_df(rows):
     return pd.DataFrame(rows, columns=[
@@ -54,6 +56,13 @@ class _FakeQuery:
 def fake_tv(monkeypatch):
     import tradingview_screener
 
+    # api.tv.get_scanner_data requires cookies before the fake Query runs;
+    # stub that seam so the fixture is hermetic without env cookies.
+    import api.tv.client as tv_client
+
+    jar = {"sessionid": "test-session", "sessionid_sign": "test-sign"}
+    monkeypatch.setattr(tv_client, "get_tv_cookies", lambda: jar)
+    monkeypatch.setattr(tv_client, "refresh_tv_cookies", lambda: jar)
     _FakeQuery.frame = None
     _FakeQuery.last_tickers = ()
     _FakeQuery.raise_on_fetch = False
