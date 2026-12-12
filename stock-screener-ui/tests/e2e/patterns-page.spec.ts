@@ -578,12 +578,23 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
     await expect(page.getByTestId("patterns-matrix-all")).toBeVisible();
 
-    // One column per mocked registry timeframe (the 11-rung ladder), no
-    // stacked per-timeframe sections.
-    for (const tf of TF_IDS) {
-      await expect(page.getByTestId(`patterns-tfcol-${tf}`), tf).toBeVisible();
+    // Only 1D+5m carry hits in the mocks: zero-hit TF columns are hidden by
+    // default behind the toggle (9 hidden), visible order stays reverse
+    // registry (higher first: 1D before 5m); no stacked sections. Fetches
+    // below stay in registry order (data layer unchanged).
+    await expect(page.getByTestId("patterns-tfcol-1D")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-5m")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcolumns-toggle-empty")).toContainText("Show empty TFs (9)");
+    for (const tf of TF_IDS.filter((tf) => tf !== "1D" && tf !== "5m")) {
+      await expect(page.getByTestId(`patterns-tfcol-${tf}`), tf).toHaveCount(0);
     }
-    await expect(page.locator('[data-testid^="patterns-tfcol-"]:not([data-testid^="patterns-tfcol-row-"]):not([data-testid^="patterns-tfcell-"])')).toHaveCount(TF_IDS.length);
+    await expect
+      .poll(() =>
+        page.locator('th[data-testid^="patterns-tfcol-"]').evaluateAll((els) =>
+          els.map((el) => el.getAttribute("data-testid")),
+        ),
+      )
+      .toEqual(["patterns-tfcol-1D", "patterns-tfcol-5m"]);
     await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(0);
 
     // Union rows: IRCON/TCS appear on 1D+5m, INFY only on 1D.
@@ -591,9 +602,25 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
     await expect(page.getByTestId("patterns-tfcell-IRCON-1D")).toContainText("Falling Wedge");
     await expect(page.getByTestId("patterns-tfcell-TCS-5m")).toContainText("Double Bottom");
-    // A timeframe with no hits for the symbol shows the empty dash, not a chip.
-    await expect(page.getByTestId("patterns-tfcell-IRCON-15m")).toContainText("·");
+    // A visible timeframe with no hits for the symbol shows the empty dash.
     await expect(page.getByTestId("patterns-tfcell-INFY-5m")).toContainText("·");
+
+    // Toggle reveals all 11 columns in reverse registry order (1M first).
+    await page.getByTestId("patterns-tfcolumns-toggle-empty").click();
+    await expect(page.getByTestId("patterns-tfcolumns-toggle-empty")).toContainText("Hide empty TFs");
+    for (const tf of TF_IDS) {
+      await expect(page.getByTestId(`patterns-tfcol-${tf}`), tf).toBeVisible();
+    }
+    await expect
+      .poll(() =>
+        page.locator('th[data-testid^="patterns-tfcol-"]').evaluateAll((els) =>
+          els.map((el) => el.getAttribute("data-testid")),
+        ),
+      )
+      .toEqual([...TF_IDS].reverse().map((tf) => `patterns-tfcol-${tf}`));
+    await expect(page.locator('[data-testid^="patterns-tfcol-"]:not([data-testid^="patterns-tfcol-row-"]):not([data-testid^="patterns-tfcell-"])')).toHaveCount(TF_IDS.length);
+    // Hidden-TF cell now renders its empty dash, not a chip.
+    await expect(page.getByTestId("patterns-tfcell-IRCON-15m")).toContainText("·");
 
     // All mode fetches each registry TF separately (single-TF requests).
     await expect
@@ -712,6 +739,10 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(page.getByTestId("patterns-tfcol-1D")).toBeVisible();
     await expect(page.getByTestId("patterns-tfcol-5m")).toContainText("5m");
     await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    // Visible-set default (only 1D+5m populated); reveal shows all 11.
+    await expect(page.getByTestId("patterns-tfcolumns-toggle-empty")).toContainText("Show empty TFs (9)");
+    await expect(page.locator('th[data-testid^="patterns-tfcol-"]')).toHaveCount(2);
+    await page.getByTestId("patterns-tfcolumns-toggle-empty").click();
     await expect(page.locator('[data-testid^="patterns-tfcol-"]:not([data-testid^="patterns-tfcol-row-"]):not([data-testid^="patterns-tfcell-"])')).toHaveCount(TF_IDS.length);
     await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(0);
   });

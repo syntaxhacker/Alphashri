@@ -1,6 +1,6 @@
-import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { TextInput } from "@/ui";
-import { IconSearch } from "@/ui/icons";
+import { IconSearch, IconX } from "@/ui/icons";
 import type { PatternFilters } from "@/types/chartPatterns";
 import { usePatternsNarrow } from "./narrowLayout";
 
@@ -100,6 +100,20 @@ export function ResultsSearch(props: ResultsSearchProps) {
       size="xs"
       w={narrow() ? undefined : 190}
       leftSection={<IconSearch size={14} />}
+      rightSection={
+        <Show when={value().length > 0}>
+          <button
+            type="button"
+            aria-label="Clear search"
+            data-testid="patterns-results-search-clear"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setValue("")}
+          >
+            <IconX size={12} />
+          </button>
+        </Show>
+      }
       value={value()}
       onChange={setValue}
       onFocus={() => setFocused(true)}

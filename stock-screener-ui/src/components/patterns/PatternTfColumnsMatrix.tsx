@@ -8,6 +8,7 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { formatTfLabel } from "./symbolMatrix";
 import { directionGlyph, textToneChartColor } from "./patternTone";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 
 /** One timeframe's matrix payload (the derived section shape from usePatternsPage). */
@@ -21,7 +22,7 @@ export interface PatternTfColumnsSection {
 }
 
 export interface PatternTfColumnsMatrixProps {
-  /** Per-timeframe sections in registry order; each becomes one column. */
+  /** Per-timeframe sections in registry order; displayed reversed (higher timeframes first), each becomes one column. */
   sections: PatternTfColumnsSection[];
   /** Chip click opens that hit (its timeframe is the column's timeframe). */
   onSelect: (hit: PatternHitDTO) => void;
@@ -40,7 +41,7 @@ interface UnionRow {
   rowByTf: Map<string, PatternMatrixRow>;
 }
 
-/** Union symbols across sections in first-appearance order (sections, then rows). */
+/** Union symbols across sections in first-appearance order (sections as passed, then rows). */
 export function buildTfColumnsUnion(sections: PatternTfColumnsSection[]): UnionRow[] {
   const bySymbol = new Map<string, UnionRow>();
   const order: string[] = [];
@@ -63,6 +64,32 @@ export function buildTfColumnsUnion(sections: PatternTfColumnsSection[]): UnionR
 function cellHits(row: PatternMatrixRow | undefined, tf: string): PatternHitDTO[] {
   if (!row) return [];
   return (row.hits ?? []).filter((hit) => hit.timeframe === tf || !hit.timeframe);
+}
+
+/** Daily-and-above timeframes; every other rung is intraday. */
+const DAILY_TIMEFRAMES = new Set(["1D", "1W", "1M", "6M", "1Y"]);
+
+export function isDailyTimeframe(tf: string): boolean {
+  return DAILY_TIMEFRAMES.has(tf.trim().toUpperCase());
+}
+
+/** Symbols with at least one hit in this section (the header count + emptiness rule). */
+export function sectionHitSymbolCount(section: PatternTfColumnsSection): number {
+  let count = 0;
+  for (const row of section.rows ?? []) {
+    if (cellHits(row, section.timeframe).length > 0) count += 1;
+  }
+  return count;
+}
+
+/**
+ * A section is "empty" only when it loaded cleanly with zero hits: errored
+ * columns stay visible (their failure is the dash cells + error strip) and
+ * loading columns stay visible (their hits have not arrived yet), so neither
+ * flickers in or out of the matrix.
+ */
+export function isEmptyTfSection(section: PatternTfColumnsSection): boolean {
+  return !section.error && !section.loading && sectionHitSymbolCount(section) === 0;
 }
 
 function HitChip(props: { hit: PatternHitDTO; onSelect: (hit: PatternHitDTO) => void }) {
@@ -122,15 +149,34 @@ function SectionErrorRow(props: {
 
 /**
  * Matrix-All as ONE matrix: rows are the union of symbols across every
- * timeframe section, columns are the timeframes in registry order, and each
- * cell stacks that symbol's pattern chips on that timeframe.
+ * timeframe section, columns are the timeframes in reverse registry order
+ * (higher timeframes first: 1M … 1m), and each cell stacks that symbol's
+ * pattern chips on that timeframe. Reversal is display-only here — the data
+ * layer keeps registry order — so union rows and the error strip follow the
+ * reversed columns too.
  */
 export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
-  const unionRows = createMemo(() => buildTfColumnsUnion(props.sections));
-  const errorSections = createMemo(() => props.sections.filter((section) => section.error));
+  const displaySections = createMemo(() => [...props.sections].reverse());
+  const unionRows = createMemo(() => buildTfColumnsUnion(displaySections()));
+  const errorSections = createMemo(() => displaySections().filter((section) => section.error));
   const anyLoading = createMemo(() => props.sections.some((section) => section.loading));
   const allFailed = createMemo(
     () => props.sections.length > 0 && props.sections.every((section) => section.error),
+  );
+  // Session-only (like the Show-more row window): which empty TFs are shown
+  // is a viewing preference for this mount, never persisted.
+  const [showEmptyTfs, setShowEmptyTfs] = createSignal(false);
+  const hitCounts = createMemo(
+    () => new Map(displaySections().map((section) => [section.timeframe, sectionHitSymbolCount(section)])),
+  );
+  const hiddenSections = createMemo(() => displaySections().filter(isEmptyTfSection));
+  const visibleSections = createMemo(() =>
+    showEmptyTfs() ? displaySections() : displaySections().filter((section) => !isEmptyTfSection(section)),
+  );
+  // Daily/intraday divider sits on the first intraday column of the *visible*
+  // sequence, so it stays correct whether or not the daily columns are hidden.
+  const dividerTimeframe = createMemo(
+    () => visibleSections().find((section) => !isDailyTimeframe(section.timeframe))?.timeframe,
   );
   const [windowSize, setWindowSize] = createSignal(TF_COLUMNS_ROW_CAP);
   const visibleRows = createMemo(() => unionRows().slice(0, windowSize()));
@@ -145,6 +191,26 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
         </For>
       </Box>
     </Show>
+  );
+
+  const toolbarRow = () => (
+    <Box className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1">
+      <Text size="xs" c="dimmed" data-testid="patterns-tfcolumns-legend">
+        {`${directionGlyph("bullish").glyph} Bullish · ${directionGlyph("bearish").glyph} Bearish · ${directionGlyph("neutral").glyph} Neutral · · no pattern on that timeframe`}
+      </Text>
+      <Show when={hiddenSections().length > 0}>
+        <Button
+          size="xs"
+          variant="outline"
+          data-testid="patterns-tfcolumns-toggle-empty"
+          aria-pressed={showEmptyTfs()}
+          aria-expanded={showEmptyTfs()}
+          onClick={() => setShowEmptyTfs((value) => !value)}
+        >
+          {showEmptyTfs() ? "Hide empty TFs" : `Show empty TFs (${formatNumberIN(hiddenSections().length)})`}
+        </Button>
+      </Show>
+    </Box>
   );
 
   const body = () => {
@@ -187,6 +253,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
     return (
       <Box className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {errorStrip()}
+        {toolbarRow()}
         <div
           data-testid="patterns-tfcolumns-scroll"
           role="region"
@@ -203,17 +270,22 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                 >
                   Symbol
                 </th>
-                <For each={props.sections}>
-                  {(section) => (
-                    <th
-                      scope="col"
-                      data-testid={`patterns-tfcol-${section.timeframe}`}
-                      title={section.error ? `${section.label ?? formatTfLabel(section.timeframe)} failed` : undefined}
-                      className="sticky top-0 z-10 min-w-24 border-b border-l border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text"
-                    >
-                      {section.label ?? formatTfLabel(section.timeframe)}
-                    </th>
-                  )}
+                <For each={visibleSections()}>
+                  {(section) => {
+                    const isDivider = () => dividerTimeframe() === section.timeframe;
+                    const label = section.label ?? formatTfLabel(section.timeframe);
+                    return (
+                      <th
+                        scope="col"
+                        data-testid={`patterns-tfcol-${section.timeframe}`}
+                        data-tf-group-start={isDivider() ? "true" : undefined}
+                        title={section.error ? `${label} failed` : undefined}
+                        className={`sticky top-0 z-10 min-w-24 border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
+                      >
+                        {section.error ? label : `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`}
+                      </th>
+                    );
+                  }}
                 </For>
               </tr>
             </thead>
@@ -242,13 +314,15 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                         </span>
                       </Show>
                     </td>
-                    <For each={props.sections}>
+                    <For each={visibleSections()}>
                       {(section) => {
                         const hits = () => cellHits(row.rowByTf.get(section.timeframe), section.timeframe);
+                        const isDivider = () => dividerTimeframe() === section.timeframe;
                         return (
                           <td
                             data-testid={`patterns-tfcell-${row.symbol}-${section.timeframe}`}
-                            className="border-b border-l border-fin-border px-1 py-1 text-center align-top"
+                            data-tf-group-start={isDivider() ? "true" : undefined}
+                            className={`border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
                           >
                             <Show
                               when={!section.error}
@@ -261,8 +335,11 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                               <Show
                                 when={hits().length > 0}
                                 fallback={
-                                  <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
-                                    {section.loading ? "…" : "·"}
+                                  <span>
+                                    <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
+                                      {section.loading ? "…" : "·"}
+                                    </span>
+                                    <span class="sr-only">no pattern on this timeframe</span>
                                   </span>
                                 }
                               >

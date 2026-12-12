@@ -979,7 +979,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   const showPanel = () => props.hit || props.emptyState;
   // Docked/fill layouts reserve the panel column while the chart or pattern
   // detection is still pending: the reserved column carries the identical
-  // flex basis as the loaded panel (34% docked), so the hit panel swaps in
+  // flex basis as the loaded panel (32% docked), so the hit panel swaps in
   // at the same rect instead of shrinking the chart on arrival. When
   // detection settles with no hit the slot collapses exactly once. The
   // reserved slot is a silent placeholder (symbol/frame only, never a
@@ -1099,14 +1099,15 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           />
         </Box>
 
-        {/* Docked: the panel keeps its 38% share so the IM/OI stat lines stay
-            fully visible; the chart column's flex-1 (basis 0) stops the
-            chart's auto basis from shrinking the panel below them. */}
+        {/* Docked: the panel keeps a 32% share (chart takes the rest); the
+            IM/OI stat lines sit above the panel's scroll fold, and the chart
+            column's flex-1 (basis 0) stops the chart's auto basis from
+            shrinking the panel below them. */}
         <Show when={showPanel()}>
           <Box
             data-testid="patterns-chart-panel-column"
             className={`min-h-0 min-w-0 ${
-              docked() ? "flex-[0_1_38%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+              docked() ? "flex-[0_1_32%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
             <Show when={props.hit} fallback={props.emptyState}>
@@ -1135,7 +1136,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           <Box
             data-testid="dock-panel-identity"
             className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-4 py-4 ${
-              docked() ? "flex-[0_1_38%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+              docked() ? "flex-[0_1_32%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
             <Show when={identitySymbol()}>

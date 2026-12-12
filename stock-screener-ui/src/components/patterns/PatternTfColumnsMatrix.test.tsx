@@ -55,12 +55,78 @@ function section(timeframe: string, rows: PatternMatrixRow[], extra: Partial<Pat
 describe("PatternTfColumnsMatrix", () => {
   afterEach(() => cleanup());
 
-  test("union order is first-appearance across sections then rows", () => {
+  test("union order is first-appearance across (reversed display) sections then rows", () => {
+    // The component passes its reversed display sections here, so symbols
+    // with higher-timeframe hits surface first.
     const sections = [
-      section("5m", [makeRow("BBB", [makeHit({ symbol: "BBB" })]), makeRow("AAA", [makeHit({ symbol: "AAA" })])]),
       section("1D", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })]), makeRow("CCC", [makeHit({ symbol: "CCC", timeframe: "1D" })])]),
+      section("5m", [makeRow("BBB", [makeHit({ symbol: "BBB" })]), makeRow("AAA", [makeHit({ symbol: "AAA" })])]),
     ];
-    expect(buildTfColumnsUnion(sections).map((r) => r.symbol)).toEqual(["BBB", "AAA", "CCC"]);
+    expect(buildTfColumnsUnion(sections).map((r) => r.symbol)).toEqual(["AAA", "CCC", "BBB"]);
+  });
+
+  test("columns render in reverse registry order (1M first, 1m last) after the sticky Symbol column", () => {
+    const row = (tf: string) => makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: tf })]);
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("1m", [row("1m")]),
+          section("5m", [row("5m")]),
+          section("1D", [row("1D")]),
+          section("1W", [row("1W")]),
+          section("1M", [row("1M")]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers[0]).toHaveTextContent("Symbol");
+    expect(headers.slice(1).map((h) => h.getAttribute("data-testid"))).toEqual([
+      "patterns-tfcol-1M",
+      "patterns-tfcol-1W",
+      "patterns-tfcol-1D",
+      "patterns-tfcol-5m",
+      "patterns-tfcol-1m",
+    ]);
+  });
+
+  test("union rows follow reversed sections (higher-timeframe symbols first) and cells still map by timeframe key", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("5m", [makeRow("BBB", [makeHit({ symbol: "BBB" })]), makeRow("AAA", [makeHit({ symbol: "AAA" })])]),
+          section("1D", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })]), makeRow("CCC", [makeHit({ symbol: "CCC", timeframe: "1D" })])]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.queryAllByTestId(/^patterns-tfcol-row-/).map((el) => el.getAttribute("data-testid"))).toEqual([
+      "patterns-tfcol-row-AAA",
+      "patterns-tfcol-row-CCC",
+      "patterns-tfcol-row-BBB",
+    ]);
+    // Data mapping by timeframe key is unchanged by the display reversal.
+    expect(within(screen.getByTestId("patterns-tfcell-AAA-1D")).getByRole("button")).toBeInTheDocument();
+    expect(within(screen.getByTestId("patterns-tfcell-BBB-5m")).getByRole("button")).toBeInTheDocument();
+  });
+
+  test("error strip order follows the reversed columns", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("1m", [], { error: "1m boom" }),
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA" })])]),
+          section("1M", [], { error: "1M boom" }),
+        ]}
+        onSelect={vi.fn()}
+        onRetrySection={vi.fn()}
+      />
+    ));
+    expect(
+      [...document.querySelectorAll('[data-testid^="patterns-matrix-all-error-"]')].map((el) =>
+        el.getAttribute("data-testid"),
+      ),
+    ).toEqual(["patterns-matrix-all-error-1M", "patterns-matrix-all-error-1m"]);
   });
 
   test("renders TF column headers and stacked chips per symbol×TF cell, empty cells dashed", () => {
@@ -80,7 +146,9 @@ describe("PatternTfColumnsMatrix", () => {
 
     expect(screen.getByTestId("patterns-tfcol-5m")).toHaveTextContent("5m");
     expect(screen.getByTestId("patterns-tfcol-1D")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-tfcol-15m")).toBeInTheDocument();
+    // 15m has zero hits across the union: hidden by default, toggle reveals it.
+    expect(screen.queryByTestId("patterns-tfcol-15m")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcolumns-toggle-empty")).toHaveTextContent("Show empty TFs (1)");
     // One matrix, no stacked section headers.
     expect(screen.queryAllByTestId(/^patterns-matrix-all-section-/)).toHaveLength(0);
 
@@ -91,6 +159,9 @@ describe("PatternTfColumnsMatrix", () => {
     expect(cell5m).toHaveTextContent("Falling Wedge");
     // Direction glyph + sr-only label, full name in title/aria.
     expect(within(cell5m).getAllByRole("button")[0]).toHaveAttribute("aria-label", expect.stringContaining("Double Bottom"));
+
+    fireEvent.click(screen.getByTestId("patterns-tfcolumns-toggle-empty"));
+    expect(screen.getByTestId("patterns-tfcol-15m")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-tfcell-AAA-15m")).toHaveTextContent("·");
     expect(within(screen.getByTestId("patterns-tfcell-AAA-15m")).queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByTestId("patterns-tfcol-row-AAA")).toHaveTextContent("AAA Corp");
@@ -179,6 +250,123 @@ describe("PatternTfColumnsMatrix", () => {
     expect(screen.getByTestId("patterns-matrix-all-errors")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-matrix-all-error-5m")).toBeInTheDocument();
     expect(screen.queryByTestId("patterns-tfcol-5m")).not.toBeInTheDocument();
+  });
+
+  test("visible headers carry the per-TF symbol-with-hits count", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+          section("1D", [
+            makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })]),
+            makeRow("BBB", [makeHit({ symbol: "BBB", timeframe: "1D" })]),
+          ]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-tfcol-1D")).toHaveTextContent("1D · 2");
+    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveTextContent("5m · 1");
+  });
+
+  test("zero-hit TF column is absent by default; toggle reveals it, chip click still works, toggle re-hides", () => {
+    const onSelect = vi.fn();
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("15m", []),
+          section("1D", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })])]),
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+        ]}
+        onSelect={onSelect}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-tfcol-15m")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcell-AAA-15m")).not.toBeInTheDocument();
+    const toggle = screen.getByTestId("patterns-tfcolumns-toggle-empty");
+    expect(toggle).toHaveTextContent("Show empty TFs (1)");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("patterns-tfcol-15m")).toBeInTheDocument();
+    expect(toggle).toHaveTextContent("Hide empty TFs");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    // The revealed empty column shows the dash cell (no chip to click there);
+    // a populated chip still selects after the toggle.
+    expect(screen.getByTestId("patterns-tfcell-AAA-15m")).toHaveTextContent("·");
+    fireEvent.click(within(screen.getByTestId("patterns-tfcell-AAA-5m")).getByRole("button"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("patterns-tfcol-15m")).not.toBeInTheDocument();
+  });
+
+  test("no toggle when every column is populated; legend explains glyphs and the empty dot", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+          section("1D", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })])]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-tfcolumns-toggle-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcolumns-legend")).toHaveTextContent("Bullish");
+    expect(screen.getByTestId("patterns-tfcolumns-legend")).toHaveTextContent("no pattern on that timeframe");
+  });
+
+  test("daily/intraday divider lands on the first intraday column (header and cells)", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+          section("1D", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })])]),
+          section("1W", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1W" })])]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    // Reversed visible order is 1W, 1D, 5m — divider on 5m only.
+    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveAttribute("data-tf-group-start", "true");
+    expect(screen.getByTestId("patterns-tfcol-5m").className).toContain("border-l-2");
+    expect(screen.getByTestId("patterns-tfcol-1D")).not.toHaveAttribute("data-tf-group-start");
+    expect(screen.getByTestId("patterns-tfcell-AAA-5m")).toHaveAttribute("data-tf-group-start", "true");
+    expect(screen.getByTestId("patterns-tfcell-AAA-1D")).not.toHaveAttribute("data-tf-group-start");
+  });
+
+  test("divider moves to the first visible intraday column when daily columns are hidden", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("15m", []),
+          section("1D", []),
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-tfcolumns-toggle-empty")).toHaveTextContent("Show empty TFs (2)");
+    expect(screen.getByTestId("patterns-tfcol-5m")).toHaveAttribute("data-tf-group-start", "true");
+    expect(screen.getByTestId("patterns-tfcell-AAA-5m")).toHaveAttribute("data-tf-group-start", "true");
+  });
+
+  test("errored column stays visible by default and carries no hit count", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("5m", [], { error: "boom" }),
+          section("1D", [makeRow("AAA", [makeHit({ timeframe: "1D" })])]),
+        ]}
+        onSelect={vi.fn()}
+        onRetrySection={vi.fn()}
+      />
+    ));
+    const header = screen.getByTestId("patterns-tfcol-5m");
+    expect(header).toBeInTheDocument();
+    expect(header).toHaveTextContent("5m");
+    expect(header.textContent).not.toContain("· 0");
+    expect(screen.queryByTestId("patterns-tfcolumns-toggle-empty")).not.toBeInTheDocument();
   });
 
   test("mounted rows are capped at the window and Show more extends it", () => {
