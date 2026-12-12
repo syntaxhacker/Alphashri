@@ -210,6 +210,25 @@ describe("sectorTailwind — pure quadrant mapping and spec", () => {
 });
 
 describe("sectorTailwind panel", () => {
+  it("renders the panel title zero times in the body — the window chrome (spec title) is the single title", async () => {
+    renderPanel();
+    await screen.findByTestId("sector-tailwind-value-alpha-1D");
+
+    // Bare panel renders have no window chrome, so the body must carry no
+    // title leaf at all; the chrome renders SECTOR_TAILWIND_PANEL.title once.
+    const titleLeaves = screen.queryAllByText(
+      (_content, el) =>
+        !!el &&
+        el.childElementCount === 0 &&
+        (el.textContent ?? "").trim().toLowerCase() === "sector tailwind",
+    );
+    expect(titleLeaves).toHaveLength(0);
+    expect(SECTOR_TAILWIND_PANEL.title).toBe("SECTOR TAILWIND");
+    // Description/counter/footer survive the title removal.
+    expect(screen.getByTestId("sector-tailwind-count")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-tailwind-note-text")).toBeInTheDocument();
+  });
+
   it("renders the snapshot matrix with per-period extents and a quadrant chip on matched rows only", async () => {
     renderPanel();
 
