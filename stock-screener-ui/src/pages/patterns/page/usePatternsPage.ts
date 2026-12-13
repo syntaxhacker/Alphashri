@@ -213,8 +213,9 @@ export function usePatternsPage(props: PatternsPageProps) {
       else setInternalMembers(indexId);
     };
   const [internalMatrixAll, setInternalMatrixAll] = createSignal(false);
-  // Matrix-only All selection (container/URL or internal); a legacy "all"
-  // inside the concrete selection also activates it, never as a concrete TF.
+  // All-timeframes selection (container/URL or internal), rendered in place
+  // in any view; a legacy "all" inside the concrete selection also activates
+  // it, never as a concrete TF.
   const matrixAllTimeframes = createMemo(
     () =>
       (props.matrixAllTimeframes ?? internalMatrixAll()) ||
@@ -224,7 +225,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (props.setMatrixAllTimeframes) props.setMatrixAllTimeframes(next);
     else setInternalMatrixAll(next);
   };
-  const matrixAllActive = createMemo(() => view() === "matrix" && matrixAllTimeframes());
+  const matrixAllActive = createMemo(() => matrixAllTimeframes());
   const allRegistryTimeframes = createMemo(() => {
     const source = timeframes().length > 0 ? timeframes() : FALLBACK_TIMEFRAMES;
     return [...new Set(source.map((tf) => tf.id))].filter((id) => id !== ALL_TIMEFRAMES_VALUE);
@@ -252,7 +253,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     retryFailedSections,
   } = usePatternMatrixAll(
       () => universe(),
-      () => !usaUnavailable() && view() === "matrix" && matrixAllTimeframes(),
+      () => !usaUnavailable() && matrixAllTimeframes(),
       () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
       () => allRegistryTimeframes(),
       matrixCache,
@@ -360,7 +361,13 @@ export function usePatternsPage(props: PatternsPageProps) {
     retryMatrix();
     retryFailedSections();
   };
-  const hasRows = createMemo(() => view() === "matrix" ? filteredMatrixRows().length > 0 : filteredLatest().length > 0);
+  const hasRows = createMemo(() =>
+    matrixAllActive()
+      ? filteredMatrixRows().length > 0
+      : view() === "matrix"
+        ? filteredMatrixRows().length > 0
+        : filteredLatest().length > 0,
+  );
   const emptyCustom = createMemo(() => universe() === customUniverse() && customSymbolCount() === 0);
   const [internalTab, setInternalTab] = createSignal<"scan" | "watch">("scan");
   const activeTab = createMemo(() => props.tab ?? internalTab());
@@ -472,7 +479,11 @@ export function usePatternsPage(props: PatternsPageProps) {
   );
   const refreshing = createMemo(() =>
     !usaUnavailable() &&
-    (view() === "matrix" ? (matrixAllActive() ? matrixAllLoading() : matrixLoading()) : loading()),
+    (matrixAllActive()
+      ? matrixAllLoading()
+      : view() === "matrix"
+        ? matrixLoading()
+        : loading()),
   );
   const [showRefresh, setShowRefresh] = createSignal(false);
   createEffect(() => {

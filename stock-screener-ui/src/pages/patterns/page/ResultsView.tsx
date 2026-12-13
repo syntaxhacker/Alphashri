@@ -63,14 +63,16 @@ export function ResultsView(props: { model: ResultsViewModel }) {
   // rows are only *stale* when there are painted rows to keep; an empty first
   // load has nothing previous to show. Matrix rows are the painted list there.
   const paintedCount = () =>
-    m.view() === "matrix" ? m.filteredMatrixRows().length : m.filteredLatest().length;
+    m.matrixAllActive?.() || m.view() === "matrix"
+      ? m.filteredMatrixRows().length
+      : m.filteredLatest().length;
   const staleResults = () => m.showRefresh() && paintedCount() > 0;
   // Persistent polite announcement of the visible result count: the scan
   // progress live region unmounts when idle, so filter/view changes would
   // otherwise be silent to screen readers. ScanStats' "In view" cell is
   // static text with no live semantics.
   const resultCountLabel = () => {
-    if (m.view() === "matrix" && m.matrixAllActive?.()) {
+    if (m.matrixAllActive?.()) {
       const total = (m.matrixAllSections?.() ?? []).reduce((sum, s) => sum + s.count, 0);
       return `${total} ${total === 1 ? "pattern" : "patterns"} across all timeframes`;
     }
@@ -101,7 +103,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
   // The matrix is symbol-keyed, so each row contributes its best hit to the
   // phone list; the list/grid views already carry one hit per row/card.
   const narrowHits = () =>
-    m.view() === "matrix"
+    m.matrixAllActive?.() || m.view() === "matrix"
       ? m.filteredMatrixRows().flatMap((row) => (row.best ? [row.best] : []))
       : m.filteredLatest();
   // Snapshot the hit order at chart open: streaming appends must not renumber
@@ -146,7 +148,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
         <Show
           when={narrow()}
           fallback={
-            m.view() === "matrix" && m.matrixAllActive?.() ? (
+            m.matrixAllActive?.() ? (
           <Box
             data-testid="patterns-matrix-all"
             role="region"
