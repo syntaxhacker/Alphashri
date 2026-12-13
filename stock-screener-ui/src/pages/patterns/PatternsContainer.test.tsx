@@ -293,24 +293,22 @@ describe("PatternsContainer", () => {
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all"));
   });
 
-  test("selecting All from List switches the view to Matrix and serializes tf=all without a view param", async () => {
+  test("selecting All from List keeps the List view and serializes tf=all with view=list", async () => {
     const state = makeState();
     mockGetState.mockReturnValue(state);
     renderContainer("/patterns?view=list");
     await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("list"));
 
-    // The toolbar's All handler: flip the matrix flag and switch the view.
+    // The toolbar's All handler: flip only the All flag, never the view.
     const props = pagePropsCapture.current as unknown as {
       setMatrixAllTimeframes: (value: boolean) => void;
-      setView: (view: "matrix" | "list" | "grid") => void;
     };
     props.setMatrixAllTimeframes(true);
-    props.setView("matrix");
 
-    await waitFor(() => expect(screen.getByTestId("view-probe")).toHaveTextContent("matrix"));
+    expect(screen.getByTestId("view-probe")).toHaveTextContent("list");
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all"));
-    expect(navCalls.at(-1)?.to).not.toContain("view=list");
+    expect(navCalls.at(-1)?.to).toContain("view=list");
     // The concrete store selection still carries no "all" sentinel.
     expect(mockSelectTimeframes).not.toHaveBeenCalledWith(["all"]);
   });
@@ -357,6 +355,7 @@ describe("PatternsContainer", () => {
     );
     harness.listeners.forEach((cb) => cb());
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all%2C5m"));
+    expect(navCalls.at(-1)?.to).toContain("view=list");
   });
 
   test("popstate to a param-less URL resets view, tab, index group and timeframe to defaults", async () => {

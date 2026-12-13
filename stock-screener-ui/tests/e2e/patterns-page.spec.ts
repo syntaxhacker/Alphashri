@@ -533,7 +533,7 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(page.locator('[data-testid^="patterns-matrix-row-"]')).toHaveCount(3);
     await expect(page.getByTestId("patterns-list")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "List" }).click();
+    await page.getByRole("button", { name: "List", exact: true }).click();
     await expect(page.getByTestId("patterns-list")).toBeVisible();
     await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
     await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(3);
@@ -630,6 +630,36 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
       })
       .toBe(true);
     await expect(page.getByTestId("patterns-matrix-error")).toHaveCount(0);
+  });
+
+  test("4b. List → All stays in List: TF-columns in place, List toggle pressed, URL view=list; concrete pick returns List rows", async ({ page }) => {
+    await page.goto("/patterns?view=list");
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+    await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await toggleTimeframeOption(page, "all");
+
+    // All renders in place: the view signal and its URL param are untouched.
+    await expect(page).toHaveURL(/tf=all/);
+    await expect(page).toHaveURL(/view=list/);
+    await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Matrix", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
+    await expect(page.getByTestId("patterns-matrix-all")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-1D")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-5m")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(0);
+
+    // A concrete pick exits All and returns to the List surface.
+    await toggleTimeframeOption(page, "1D");
+
+    await expect(page).not.toHaveURL(/tf=all/);
+    await expect(page).toHaveURL(/view=list/);
+    await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("patterns-tfcol-1D")).toHaveCount(0);
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(3);
   });
 
   test("5. TF dropdown switch updates rows and URL (add 5m, then remove the 1D primary)", async ({ page }) => {

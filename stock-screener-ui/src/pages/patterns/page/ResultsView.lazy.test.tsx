@@ -8,8 +8,12 @@ vi.mock("@/components/patterns/narrowLayout", () => ({
   usePatternsNarrow: () => () => false,
 }));
 
-vi.mock("@/components/patterns/PatternGrid", () => ({ PatternGrid: () => null }));
-vi.mock("@/components/patterns/PatternListView", () => ({ PatternListView: () => null }));
+vi.mock("@/components/patterns/PatternGrid", () => ({
+  PatternGrid: () => <div data-testid="mock-grid" />,
+}));
+vi.mock("@/components/patterns/PatternListView", () => ({
+  PatternListView: () => <div data-testid="mock-list" />,
+}));
 vi.mock("@/components/patterns/PatternNarrowResults", () => ({ PatternNarrowResults: () => null }));
 vi.mock("@/components/patterns/PatternFullscreenView", () => ({ PatternFullscreenView: () => null }));
 vi.mock("@/components/patterns/PatternSymbolMatrix", () => ({
@@ -52,7 +56,7 @@ function section(timeframe: string, rows: unknown[], extra: Record<string, unkno
   } as never;
 }
 
-function makeModel(sections: unknown[]): ResultsViewModel {
+function makeModel(sections: unknown[], overrides: Partial<ResultsViewModel> = {}): ResultsViewModel {
   return {
     view: () => "matrix",
     filters: () => ({ sort: "confidence" }),
@@ -81,6 +85,7 @@ function makeModel(sections: unknown[]): ResultsViewModel {
     changeFullscreenAsOf: vi.fn(),
     matrixAllActive: () => true,
     matrixAllSections: () => sections,
+    ...overrides,
   } as unknown as ResultsViewModel;
 }
 
@@ -112,6 +117,48 @@ describe("ResultsView matrix-All TF columns", () => {
     expect(
       within(screen.getByTestId("patterns-tfcell-BBB-1D")).getByRole("button"),
     ).toBeInTheDocument();
+  });
+
+  test("All active in List view renders TF-columns in place, not the list surface", () => {
+    render(() => (
+      <ResultsView
+        model={makeModel([section("5m", [makeRow("AAA", "5m")])], {
+          view: () => "list",
+        })}
+      />
+    ));
+
+    expect(screen.getByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    expect(screen.queryByTestId("mock-list")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mock-grid")).not.toBeInTheDocument();
+  });
+
+  test("All active in Grid view renders TF-columns in place, not the grid surface", () => {
+    render(() => (
+      <ResultsView
+        model={makeModel([section("5m", [makeRow("AAA", "5m")])], {
+          view: () => "grid",
+        })}
+      />
+    ));
+
+    expect(screen.getByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    expect(screen.queryByTestId("mock-grid")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mock-list")).not.toBeInTheDocument();
+  });
+
+  test("a concrete pick in List view (All inactive) returns the list surface", () => {
+    render(() => (
+      <ResultsView
+        model={makeModel([section("5m", [makeRow("AAA", "5m")])], {
+          view: () => "list",
+          matrixAllActive: () => false,
+        })}
+      />
+    ));
+
+    expect(screen.getByTestId("mock-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcol-5m")).not.toBeInTheDocument();
   });
 
   test("empty sections render the existing empty copy without a matrix", () => {

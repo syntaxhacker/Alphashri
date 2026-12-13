@@ -214,8 +214,9 @@ export function PatternsContainer() {
   const [view, setView] = createSignal<"matrix" | "list" | "grid">("matrix");
   const [indexGroup, setIndexGroup] = createSignal<IndexGroup>("all");
   const [members, setMembers] = createSignal<string | null>(null);
-  // Matrix-only "All timeframes" (like view/tab, kept out of the chart-pattern
-  // store so List/Grid keep their concrete primary timeframe untouched).
+  // "All timeframes" (like view/tab, kept out of the chart-pattern store so
+  // the concrete primary timeframe stays untouched underneath; the TF-columns
+  // matrix renders in place in whatever view is selected).
   const [matrixAllTimeframes, setMatrixAllTimeframes] = createSignal(false);
 
   const navigate = useNavigate();

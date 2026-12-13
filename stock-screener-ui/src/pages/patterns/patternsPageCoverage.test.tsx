@@ -52,16 +52,14 @@ describe("PatternsPage coverage: multi-timeframe hint", () => {
     expect(screen.getByTestId("patterns-multi-tf-hint")).toHaveTextContent("List/Grid: 1D only");
   });
 
-  test("a remembered matrix All selection outside Matrix view also shows the hint", () => {
+  test("an All selection in List view shows no hint (TF-columns render in place)", () => {
     r(() => (
       <PatternsPage {...makeProps({ defaultView: "list", matrixAllTimeframes: true })} />
     ));
-    expect(screen.getByTestId("patterns-multi-tf-hint")).toHaveTextContent(
-      "List/Grid: 1D · Matrix: All timeframes",
-    );
+    expect(screen.queryByTestId("patterns-multi-tf-hint")).not.toBeInTheDocument();
   });
 
-  test("multi-timeframe selection plus remembered All names both surfaces", () => {
+  test("multi-timeframe selection plus All shows no hint (All renders in place)", () => {
     r(() => (
       <PatternsPage
         {...makeProps({
@@ -71,9 +69,7 @@ describe("PatternsPage coverage: multi-timeframe hint", () => {
         })}
       />
     ));
-    expect(screen.getByTestId("patterns-multi-tf-hint")).toHaveTextContent(
-      "List/Grid: 1D only · Matrix: All timeframes",
-    );
+    expect(screen.queryByTestId("patterns-multi-tf-hint")).not.toBeInTheDocument();
   });
 
   test("a single concrete timeframe in List view shows no multi-timeframe hint", () => {

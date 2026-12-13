@@ -12,7 +12,7 @@ export interface TimeframeSelectProps {
   timeframes: TFSpec[];
   value: string[];
   onChange: (value: string[]) => void;
-  /** Offer "All timeframes"; the caller's handler switches to Matrix, the only view with All-sections. */
+  /** Offer "All timeframes"; the caller's handler renders the TF-columns matrix in place in the current view. */
   allowAll?: boolean;
   /** Timeframe restored when All toggles off (the caller's primary); falls back to the default when absent/unknown. */
   fallbackTimeframe?: string;
@@ -60,10 +60,9 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
 
   // Branch on the sentinel, not allActive(): every concrete TF ticked also
   // reads as "all active" for display, but its All-row click must still emit
-  // the sentinel (callers switch to Matrix), not collapse to one timeframe.
-  // Entering All is a terminal view switch (callers flip to the Matrix-All
-  // TF-columns view), so it closes the menu — otherwise the open dropdown
-  // covers the columns it just switched to. Concrete rows (and toggling All
+  // the sentinel (callers render TF-columns in place), not collapse to one
+  // timeframe. Entering All closes the menu — otherwise the open dropdown
+  // covers the columns it just revealed. Concrete rows (and toggling All
   // back off) stay open for additive picks.
   const [menuOpen, setMenuOpen] = createSignal(false);
   const toggleAll = () => {
