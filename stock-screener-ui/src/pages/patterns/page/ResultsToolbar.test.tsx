@@ -257,7 +257,7 @@ describe("ResultsToolbar All timeframes from any view", () => {
     expect(setSelected).not.toHaveBeenCalled();
   });
 
-  test("in List view All is offered and selecting it switches to Matrix with All active", () => {
+  test("in List view All is offered and selecting it sets All in place without switching view", () => {
     const setMatrixAllTimeframes = vi.fn();
     const setSelected = vi.fn();
     const changeView = vi.fn();
@@ -266,23 +266,21 @@ describe("ResultsToolbar All timeframes from any view", () => {
         {...props()}
         view={() => "list"}
         changeView={changeView}
-        // Matrix remembers All from an earlier visit / tf=all URL.
-        matrixAllTimeframes={() => true}
+        matrixAllTimeframes={() => false}
         setMatrixAllTimeframes={setMatrixAllTimeframes}
         setSelectedTimeframes={setSelected}
       />
     ));
     const select = screen.getByTestId("timeframe-select");
     expect(select).toHaveAttribute("data-allow-all", "true");
-    // List keeps the single primary selection even while matrix remembers All.
     expect(select).toHaveAttribute("data-value", "1D");
     fireEvent.click(select);
     expect(setMatrixAllTimeframes).toHaveBeenCalledWith(true);
-    expect(changeView).toHaveBeenCalledWith("matrix");
+    expect(changeView).not.toHaveBeenCalled();
     expect(setSelected).not.toHaveBeenCalled();
   });
 
-  test("in Grid view All is offered and selecting it switches to Matrix with All active", () => {
+  test("in Grid view All is offered and selecting it sets All in place without switching view", () => {
     const setMatrixAllTimeframes = vi.fn();
     const setSelected = vi.fn();
     const changeView = vi.fn();
@@ -301,8 +299,30 @@ describe("ResultsToolbar All timeframes from any view", () => {
     expect(select).toHaveAttribute("data-value", "1D");
     fireEvent.click(select);
     expect(setMatrixAllTimeframes).toHaveBeenCalledWith(true);
-    expect(changeView).toHaveBeenCalledWith("matrix");
+    expect(changeView).not.toHaveBeenCalled();
     expect(setSelected).not.toHaveBeenCalled();
+  });
+
+  test("All already active in List view shows the All value and a concrete pick exits All in place", () => {
+    const setMatrixAllTimeframes = vi.fn();
+    const setSelected = vi.fn();
+    const changeView = vi.fn();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "list"}
+        changeView={changeView}
+        matrixAllTimeframes={() => true}
+        setMatrixAllTimeframes={setMatrixAllTimeframes}
+        setSelectedTimeframes={setSelected}
+      />
+    ));
+    const select = screen.getByTestId("timeframe-select");
+    expect(select).toHaveAttribute("data-value", "all");
+    fireEvent.click(select);
+    expect(setMatrixAllTimeframes).toHaveBeenCalledWith(false);
+    expect(changeView).not.toHaveBeenCalled();
+    expect(setSelected).toHaveBeenCalledWith(["5m"]);
   });
 
   test("leaving All in matrix view clears the flag and applies the concrete selection", () => {
