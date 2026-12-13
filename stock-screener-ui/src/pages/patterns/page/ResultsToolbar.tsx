@@ -1,4 +1,4 @@
-import { batch, Show } from "solid-js";
+import { Show } from "solid-js";
 import {
   Box,
   Button,
@@ -37,7 +37,7 @@ export interface ResultsToolbarProps {
   timeframes: () => TFSpec[];
   timeframe: () => string;
   tfSelection: () => string[];
-  /** All-timeframes selection remembered for Matrix; absent on older test doubles (treated false). */
+  /** All-timeframes selection (TF-columns render in place in any view); absent on older test doubles (treated false). */
   matrixAllTimeframes?: () => boolean;
   setMatrixAllTimeframes?: (value: boolean) => void;
   setTimeframe: (value: string) => void;
@@ -88,20 +88,17 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         allowAll
         fallbackTimeframe={props.timeframe()}
         value={
-          props.view() === "matrix" && props.matrixAllTimeframes?.()
+          props.matrixAllTimeframes?.()
             ? ["all"]
             : props.tfSelection()
         }
         onChange={(next) => {
-          // "All" sections exist only in Matrix, so picking All from List/Grid
-          // switches the view there; it flips only the matrix flag and never
-          // enters the concrete scan/results timeframe selection, so List/Grid
-          // keep their primary TF underneath (shown by the multi-TF hint).
+          // Picking All flips only the flag: the TF-columns matrix renders in
+          // place in the current view (view signal/URL untouched), and the
+          // concrete scan/results selection keeps its primary underneath for
+          // when a concrete pick exits All back to that view's normal surface.
           if (next.includes("all")) {
-            batch(() => {
-              props.setMatrixAllTimeframes?.(true);
-              if (props.view() !== "matrix") props.changeView("matrix");
-            });
+            props.setMatrixAllTimeframes?.(true);
             return;
           }
           props.setMatrixAllTimeframes?.(false);
@@ -149,8 +146,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
   const multiTfHint = () => (
     <Show
       when={
-        props.tfSelection().length > 1 ||
-        (!!props.matrixAllTimeframes?.() && props.view() !== "matrix")
+        props.tfSelection().length > 1 && !props.matrixAllTimeframes?.()
       }
     >
       <Text
@@ -159,11 +155,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         style={{ ...typeStyle("micro"), "white-space": "nowrap" }}
         data-testid="patterns-multi-tf-hint"
       >
-        {`List/Grid: ${props.timeframe()}${props.tfSelection().length > 1 ? " only" : ""}${
-          !!props.matrixAllTimeframes?.() && props.view() !== "matrix"
-            ? " · Matrix: All timeframes"
-            : ""
-        }`}
+        {`List/Grid: ${props.timeframe()} only`}
       </Text>
     </Show>
   );

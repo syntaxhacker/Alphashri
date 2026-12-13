@@ -212,6 +212,108 @@ describe("PatternsPage matrix All timeframes", () => {
     );
   });
 
+  test("All active in List view renders the TF-columns matrix in place instead of list rows", async () => {
+    mockPerTf();
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "list",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [makeHit(), makeHit({ id: 7, timeframe: "5m" })],
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    expect(await screen.findByTestId("patterns-tfcol-1D")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("patterns-list-row-IRCON-falling_wedge")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-symbol-matrix")).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(3));
+  });
+
+  test("All active in Grid view renders the TF-columns matrix in place instead of cards", async () => {
+    mockPerTf();
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "grid",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [makeHit(), makeHit({ id: 7, timeframe: "5m" })],
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("patterns-card-IRCON-falling_wedge")).not.toBeInTheDocument();
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(3));
+  });
+
+  test("a restrictive search in List view with All active keeps the existing empty copy", async () => {
+    mockPerTf();
+    const base = makeProps({});
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "list",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [],
+          filters: { ...base.filters, q: "ZZZZZ" },
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-matrix-all-empty")).toHaveTextContent(
+      "No patterns match the current filters.",
+    );
+    expect(screen.queryByTestId("patterns-tfcol-5m")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-list-row-IRCON-falling_wedge")).not.toBeInTheDocument();
+  });
+
+  test("exiting All from List view returns to the List rows", async () => {
+    mockPerTf();
+    const [all, setAll] = createSignal(true);
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "list",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [makeHit()],
+          matrixAllTimeframes: all(),
+          setMatrixAllTimeframes: setAll,
+        } as never)}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-tfcol-1D")).toBeInTheDocument();
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(3));
+
+    setAll(false);
+
+    expect(await screen.findByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcol-1D")).not.toBeInTheDocument();
+  });
+
   test("switching All back to a single timeframe restores the single matrix without refetching that timeframe", async () => {
     mockPerTf();
     const [all, setAll] = createSignal(true);
