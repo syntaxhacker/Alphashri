@@ -28,7 +28,12 @@ const ctl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
   refresh: vi.fn(),
   dockOpen: vi.fn(),
+  triggerScan: vi.fn(),
   settingsPatches: [] as Record<string, unknown>[],
+}));
+
+vi.mock("@/state/chartPatterns", () => ({
+  triggerScan: ctl.triggerScan,
 }));
 
 vi.mock("./marketSnapshotHub", async () => {
@@ -165,6 +170,46 @@ function mockReadyBoth() {
   });
 }
 
+/** Matrix refetches that stay pending until the test settles them. */
+function deferredMatrixGate() {
+  const pending: Array<{
+    tf: IntradayTf;
+    resolve: (value: PatternMatrixResponse) => void;
+  }> = [];
+  fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+    const tf = (opts?.timeframes?.[0] ?? "5m") as IntradayTf;
+    return new Promise<PatternMatrixResponse>((resolve) => {
+      pending.push({ tf, resolve });
+    });
+  });
+  return {
+    pending,
+    resolveAll(rowsFor: (tf: IntradayTf) => PatternMatrixRow[] = () => []) {
+      for (const entry of pending.splice(0)) entry.resolve(payloadFor(entry.tf, rowsFor(entry.tf)));
+    },
+  };
+}
+
+/** Scan triggers that stay pending until the test settles them. */
+function deferredScanGate() {
+  const pending: Array<{
+    resolve: (value: void | PromiseLike<void>) => void;
+    reject: (reason?: unknown) => void;
+  }> = [];
+  ctl.triggerScan.mockImplementation(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject });
+      }),
+  );
+  return {
+    pending,
+    rejectAll(reason: unknown) {
+      for (const entry of pending.splice(0)) entry.reject(reason);
+    },
+  };
+}
+
 const snapshotBoth: MarketRow = {
   symbol: "BOTH",
   name: "Both Snapshot Co",
@@ -212,6 +257,8 @@ function renderPanel(opts: {
 
 beforeEach(() => {
   fetchPatternMatrix.mockReset();
+  ctl.triggerScan.mockReset();
+  ctl.triggerScan.mockResolvedValue(undefined);
   __resetIntradayMatrixCacheForTests();
   ctl.setRows([]);
   ctl.refresh.mockClear();
@@ -237,6 +284,8 @@ describe("patterns.intraday — ready state", () => {
     ctl.setRows([snapshotBoth]);
     renderPanel();
     const both5 = await screen.findByTestId("intraday-patterns-row-BOTH-5m");
+    // Populated state: no inline scan trigger.
+    expect(screen.queryByTestId("intraday-patterns-scan-now")).not.toBeInTheDocument();
 
     expect(within(both5).getByTestId("intraday-patterns-symbol-BOTH-5m")).toHaveTextContent("BOTH");
     expect(within(both5).getByTestId("intraday-patterns-name-BOTH-5m")).toHaveTextContent("BOTH Ltd");
@@ -398,12 +447,116 @@ describe("patterns.intraday — loading / empty / error states", () => {
     mockPerTf();
     renderPanel();
     expect(await screen.findByTestId("intraday-patterns-empty")).toHaveTextContent(
-      "No 5m/15m pattern hits stored for NIFTY 500 yet",
+      "No 5m/15m pattern hits stored for NIFTY 500 yet.",
+    );
+    expect(screen.getByTestId("intraday-patterns-empty")).not.toHaveTextContent("Patterns page");
+    // Inline scan is the primary empty-state action; refresh stays secondary.
+    const scanNow = screen.getByTestId("intraday-patterns-scan-now");
+    expect(scanNow).toHaveTextContent("Scan 5m & 15m now");
+    expect(scanNow).not.toBeDisabled();
+    expect(scanNow).not.toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("intraday-patterns-empty-refresh")).toHaveTextContent(
+      "Refresh matrix",
     );
     const before = fetchPatternMatrix.mock.calls.length;
+    // Clear the just-loaded unstamped entry so the refresh refetches instead
+    // of being answered inside the matrix cache's 5s grace window.
+    __resetIntradayMatrixCacheForTests();
     fireEvent.click(screen.getByTestId("intraday-patterns-empty-refresh"));
     await waitFor(() => {
       expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it("Refresh matrix disables with Refreshing…/aria-busy while the refetch is in flight, then re-enables", async () => {
+    mockPerTf();
+    renderPanel();
+    const emptyRefresh = await screen.findByTestId("intraday-patterns-empty-refresh");
+    const headerRefresh = screen.getByTestId("intraday-patterns-refresh");
+    expect(emptyRefresh).not.toBeDisabled();
+    expect(headerRefresh).not.toBeDisabled();
+
+    // Clear the shared cache so the refetch reaches the gated fetch instead of
+    // replaying the initial unstamped entry inside its 5s grace window.
+    __resetIntradayMatrixCacheForTests();
+    const gate = deferredMatrixGate();
+    fireEvent.click(emptyRefresh);
+    await waitFor(() => {
+      expect(emptyRefresh).toBeDisabled();
+    });
+    expect(emptyRefresh).toHaveTextContent("Refreshing…");
+    expect(emptyRefresh).toHaveAttribute("aria-busy", "true");
+    expect(headerRefresh).toBeDisabled();
+    expect(headerRefresh).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => {
+      expect(gate.pending.map((entry) => entry.tf).sort()).toEqual(["15m", "5m"]);
+    });
+
+    gate.resolveAll();
+    await waitFor(() => {
+      expect(emptyRefresh).not.toBeDisabled();
+    });
+    expect(emptyRefresh).toHaveTextContent("Refresh matrix");
+    expect(emptyRefresh).not.toHaveAttribute("aria-busy", "true");
+    expect(headerRefresh).not.toBeDisabled();
+    expect(headerRefresh).not.toHaveAttribute("aria-busy", "true");
+
+    // The header icon button shows the same busy state when it drives the refetch.
+    __resetIntradayMatrixCacheForTests();
+    const headerGate = deferredMatrixGate();
+    fireEvent.click(headerRefresh);
+    await waitFor(() => {
+      expect(headerRefresh).toBeDisabled();
+    });
+    expect(headerRefresh).toHaveAttribute("aria-busy", "true");
+    expect(emptyRefresh).toBeDisabled();
+    expect(emptyRefresh).toHaveTextContent("Refreshing…");
+    await waitFor(() => {
+      expect(headerGate.pending.map((entry) => entry.tf).sort()).toEqual(["15m", "5m"]);
+    });
+    headerGate.resolveAll();
+    await waitFor(() => {
+      expect(headerRefresh).not.toBeDisabled();
+    });
+    expect(headerRefresh).not.toHaveAttribute("aria-busy", "true");
+    expect(emptyRefresh).not.toBeDisabled();
+  });
+
+  it("Scan now disables with Scanning…/aria-busy in flight, then shows the scan error for retry", async () => {
+    mockPerTf();
+    const gate = deferredScanGate();
+    renderPanel();
+    const scanNow = await screen.findByTestId("intraday-patterns-scan-now");
+    // Clear the unstamped entry so the post-scan refresh refetches (5s grace).
+    __resetIntradayMatrixCacheForTests();
+
+    fireEvent.click(scanNow);
+    await waitFor(() => {
+      expect(scanNow).toBeDisabled();
+    });
+    expect(scanNow).toHaveTextContent("Scanning…");
+    expect(scanNow).toHaveAttribute("aria-busy", "true");
+    expect(ctl.triggerScan).toHaveBeenCalledTimes(2);
+    expect(ctl.triggerScan.mock.calls).toEqual([
+      [false, { universe: "nifty500", timeframe: "5m" }],
+      [false, { universe: "nifty500", timeframe: "15m" }],
+    ]);
+
+    gate.rejectAll(new Error("scan boom"));
+    const scanError = await screen.findByTestId("intraday-patterns-scan-error");
+    expect(scanError).toHaveTextContent("scan boom");
+    expect(scanError).toHaveAttribute("role", "alert");
+    // Re-query: the post-scan refresh flips through the loading fallback,
+    // which recreates the empty-state button node.
+    await waitFor(() => {
+      expect(screen.getByTestId("intraday-patterns-scan-now")).not.toBeDisabled();
+    });
+    const scanNowRetry = screen.getByTestId("intraday-patterns-scan-now");
+    expect(scanNowRetry).toHaveTextContent("Scan 5m & 15m now");
+    expect(scanNowRetry).not.toHaveAttribute("aria-busy", "true");
+    // A rejected trigger still refreshes the stored matrix (partial hits may exist).
+    await waitFor(() => {
+      expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(2);
     });
   });
 
@@ -443,7 +596,9 @@ describe("patterns.intraday — loading / empty / error states", () => {
     expect(await screen.findByTestId("intraday-patterns-unavailable")).toHaveTextContent(
       "available for India (NIFTY 500) only",
     );
+    expect(screen.queryByTestId("intraday-patterns-scan-now")).not.toBeInTheDocument();
     expect(fetchPatternMatrix).not.toHaveBeenCalled();
+    expect(ctl.triggerScan).not.toHaveBeenCalled();
   });
 
   it("malformed hit fields fail closed: Score dash, bars-ago time, no NaN text", async () => {

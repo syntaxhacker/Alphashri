@@ -75,6 +75,8 @@ export function IntradayPatternsView(props: {
   universeLabel: string;
   /** Full-panel loading: a TF is pending and no hits have landed yet. */
   loading: boolean;
+  /** True while a matrix refetch is in flight (refresh buttons busy). Falls back to `loading` when omitted. */
+  refreshing?: boolean;
   /** TFs still fetching; their hits join the list when they settle. */
   pendingTfs: readonly IntradayTf[];
   /** Both TFs failed (full-panel error); a single-TF failure is section copy. */
@@ -84,6 +86,12 @@ export function IntradayPatternsView(props: {
   dataThrough: string | null;
   unavailable: boolean;
   onRefresh: () => void;
+  /** Inline scan trigger for the no-hits empty state; omitted ⇒ no scan button (stories). */
+  onScanNow?: () => void;
+  /** True while an inline scan trigger is in flight (scan button busy/disabled). */
+  scanning?: boolean;
+  /** Inline scan-trigger failure, rendered under the empty-state actions. */
+  scanError?: string | null;
   onOpen: (row: IntradayPatternRow) => void;
 }) {
   const activeFilterLabel = () =>
@@ -110,6 +118,7 @@ export function IntradayPatternsView(props: {
     props.error === null && props.pendingTfs.length > 0
       ? `Loading ${props.pendingTfs.join(" · ")}…`
       : null;
+  const isRefreshing = () => props.refreshing ?? props.loading;
 
   return (
     <Box data-testid="intraday-patterns-panel" className="flex h-full min-h-0 min-w-0 flex-col">
@@ -138,6 +147,7 @@ export function IntradayPatternsView(props: {
               aria-label="Refresh intraday patterns"
               title="Refresh intraday patterns"
               data-testid="intraday-patterns-refresh"
+              loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >
               <IconRefresh size={14} aria-hidden="true" />
@@ -207,14 +217,38 @@ export function IntradayPatternsView(props: {
                               Top-1000 hits truncated — stored hits only.
                             </Text>
                           </Show>
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            data-testid="intraday-patterns-empty-refresh"
-                            onClick={() => props.onRefresh()}
-                          >
-                            Refresh matrix
-                          </Button>
+                          <Box className="flex items-center gap-2">
+                            <Show when={props.onScanNow}>
+                              <Button
+                                size="xs"
+                                variant="filled"
+                                data-testid="intraday-patterns-scan-now"
+                                disabled={props.scanning ?? false}
+                                loading={props.scanning ?? false}
+                                onClick={() => props.onScanNow?.()}
+                              >
+                                {props.scanning ? "Scanning…" : "Scan 5m & 15m now"}
+                              </Button>
+                            </Show>
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              data-testid="intraday-patterns-empty-refresh"
+                              loading={isRefreshing()}
+                              onClick={() => props.onRefresh()}
+                            >
+                              {isRefreshing() ? "Refreshing…" : "Refresh matrix"}
+                            </Button>
+                          </Box>
+                          <Show when={props.scanError}>
+                            {(error) => (
+                              <Box role="alert" data-testid="intraday-patterns-scan-error">
+                                <Text size="xs" c="error">
+                                  {error()}
+                                </Text>
+                              </Box>
+                            )}
+                          </Show>
                         </Box>
                       }
                     >
@@ -331,6 +365,7 @@ export function IntradayPatternsView(props: {
                     variant="light"
                     color="error"
                     data-testid="intraday-patterns-error-retry"
+                    loading={isRefreshing()}
                     onClick={() => props.onRefresh()}
                   >
                     Retry
@@ -439,8 +474,16 @@ function IntradayPatternsPanel(props: {
   const pendingTfs = createMemo<IntradayTf[]>(() =>
     INTRADAY_TFS.filter((tf) => matrix.data().byTf[tf].loading),
   );
+  // A refetch after both TFs settled (even empty) keeps the current state
+  // mounted so its Refresh button can show busy, instead of the full spinner.
+  const hasSettled = createMemo(() =>
+    INTRADAY_TFS.every((tf) => {
+      const section = matrix.data().byTf[tf];
+      return section.data !== null || section.error !== null;
+    }),
+  );
   const showLoading = createMemo(
-    () => isIndia() && pendingTfs().length > 0 && allRows().length === 0,
+    () => isIndia() && pendingTfs().length > 0 && allRows().length === 0 && !hasSettled(),
   );
   const refresh = () => {
     matrix.refresh();
@@ -456,6 +499,7 @@ function IntradayPatternsPanel(props: {
       onFilterChange={chooseFilter}
       universeLabel={isIndia() ? "NIFTY 500" : descriptor().label}
       loading={showLoading()}
+      refreshing={isIndia() && matrix.loading()}
       pendingTfs={pendingTfs()}
       error={fullError()}
       sectionErrors={matrix.data().errors}
@@ -463,6 +507,9 @@ function IntradayPatternsPanel(props: {
       dataThrough={matrix.data().dataThrough}
       unavailable={!isIndia()}
       onRefresh={refresh}
+      onScanNow={() => void matrix.scanNow()}
+      scanning={matrix.scanning()}
+      scanError={matrix.scanError()}
       onOpen={(row) =>
         dock.open(row.symbol, "chart", row.exchange ?? descriptor().chartMarket)
       }
