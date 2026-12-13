@@ -15,6 +15,11 @@ vi.mock("@/api/chartPatterns", () => ({
   fetchPatternMatrix: (...args: unknown[]) => fetchPatternMatrix(...args),
 }));
 
+const triggerScan = vi.hoisted(() => vi.fn());
+vi.mock("@/state/chartPatterns", () => ({
+  triggerScan: (...args: unknown[]) => triggerScan(...args),
+}));
+
 import {
   buildIntradayMatrixData,
   INTRADAY_NO_HITS_COPY,
@@ -24,7 +29,10 @@ import {
   type IntradayMatrixData,
   type IntradayTf,
 } from "./useIntradayMatrix";
-import type { PatternMatrixSectionState } from "@/pages/patterns/patternMatrix";
+import {
+  createPatternMatrixCache,
+  type PatternMatrixSectionState,
+} from "@/pages/patterns/patternMatrix";
 
 function makeHit(over: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -118,6 +126,8 @@ function deferred<T>() {
 
 beforeEach(() => {
   fetchPatternMatrix.mockReset();
+  triggerScan.mockReset();
+  triggerScan.mockResolvedValue(undefined);
   __resetIntradayMatrixCacheForTests();
 });
 
@@ -234,7 +244,7 @@ describe("buildIntradayMatrixData — merge semantics", () => {
   });
 
   it("exports the one shared no-hits copy", () => {
-    expect(INTRADAY_NO_HITS_COPY).toContain("No 5m/15m pattern hits stored for NIFTY 500 yet");
+    expect(INTRADAY_NO_HITS_COPY).toBe("No 5m/15m pattern hits stored for NIFTY 500 yet.");
   });
 });
 
@@ -316,10 +326,108 @@ describe("useIntradayMatrix", () => {
       expect(latest?.byTf["5m"].status).toBe("ready");
     });
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+    // The just-loaded unstamped entry would answer a refresh inside the 5s
+    // grace (patternMatrix cache); clear it so the refresh must refetch.
+    __resetIntradayMatrixCacheForTests();
     refreshFn?.();
     await waitFor(() => {
       expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
     });
+  });
+
+  it("scanNow triggers both TFs non-forced at the accessor universe, then refreshes after settle", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    let captured: ReturnType<typeof useIntradayMatrix> | null = null;
+    let latest: IntradayMatrixData | null = null;
+    const Probe = () => {
+      const matrix = useIntradayMatrix(() => "nifty500", () => true, { cache });
+      captured = matrix;
+      createEffect(() => {
+        latest = matrix.data();
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await waitFor(() => {
+      expect(latest?.byTf["5m"].status).toBe("ready");
+    });
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+    expect(captured?.scanning()).toBe(false);
+    expect(captured?.scanError()).toBeNull();
+    // Age the initial entries past the 5s unstamped grace so the post-scan
+    // refresh refetches instead of reusing the just-loaded promise.
+    for (const entry of cache.values()) entry.createdAt = Date.now() - 6_000;
+
+    const gate = deferred<undefined>();
+    triggerScan.mockImplementation(() => gate.promise);
+    const scanPromise = captured!.scanNow();
+    expect(captured?.scanning()).toBe(true);
+    expect(triggerScan).toHaveBeenCalledTimes(2);
+    expect(triggerScan.mock.calls).toEqual([
+      [false, { universe: "nifty500", timeframe: "5m" }],
+      [false, { universe: "nifty500", timeframe: "15m" }],
+    ]);
+    // No refresh until both triggers settle.
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+
+    gate.resolve(undefined);
+    await scanPromise;
+    expect(captured?.scanning()).toBe(false);
+    expect(captured?.scanError()).toBeNull();
+    await waitFor(() => {
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  it("scanNow rejection sets scanError to the first failure and still refreshes", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    let captured: ReturnType<typeof useIntradayMatrix> | null = null;
+    let latest: IntradayMatrixData | null = null;
+    const Probe = () => {
+      const matrix = useIntradayMatrix(() => "nifty500", () => true, { cache });
+      captured = matrix;
+      createEffect(() => {
+        latest = matrix.data();
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await waitFor(() => {
+      expect(latest?.byTf["5m"].status).toBe("ready");
+    });
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+    // Age the initial entries past the 5s unstamped grace (see above).
+    for (const entry of cache.values()) entry.createdAt = Date.now() - 6_000;
+
+    triggerScan.mockImplementation((_force: boolean, overrides: { timeframe: string }) =>
+      overrides.timeframe === "5m"
+        ? Promise.reject(new Error("scan boom"))
+        : Promise.resolve(undefined),
+    );
+    await captured!.scanNow();
+    expect(captured?.scanning()).toBe(false);
+    expect(captured?.scanError()).toBe("scan boom");
+    await waitFor(() => {
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  it("scanNow is a no-op while disabled (USA seam)", async () => {
+    mockPerTf();
+    let captured: ReturnType<typeof useIntradayMatrix> | null = null;
+    const Probe = () => {
+      const matrix = useIntradayMatrix(() => "nifty500", () => false);
+      captured = matrix;
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await captured!.scanNow();
+    expect(triggerScan).not.toHaveBeenCalled();
+    expect(captured?.scanning()).toBe(false);
+    expect(captured?.scanError()).toBeNull();
+    expect(fetchPatternMatrix).not.toHaveBeenCalled();
   });
 
   it("stale race: a late response for the previous universe never overwrites the new one", async () => {

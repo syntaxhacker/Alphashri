@@ -21,7 +21,7 @@ export const INTRADAY_UNIVERSE = "nifty500";
 
 /** One copy source for every intraday panel's no-scan-yet state (spec §10). */
 export const INTRADAY_NO_HITS_COPY =
-  "No 5m/15m pattern hits stored for NIFTY 500 yet — run a scan from the Patterns page, then refresh.";
+  "No 5m/15m pattern hits stored for NIFTY 500 yet.";
 
 /** USA-desk state: no pattern universe exists for the US market yet (spec §5, §8.4). */
 export const INTRADAY_UNAVAILABLE_COPY =
