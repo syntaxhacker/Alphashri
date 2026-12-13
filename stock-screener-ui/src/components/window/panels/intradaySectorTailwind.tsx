@@ -133,6 +133,8 @@ export interface IntradaySectorTailwindViewProps {
   rows: SectorPeriodRow[];
   description: string;
   loading: boolean;
+  /** True while a matrix refetch is in flight (refresh buttons busy). Falls back to `loading` when omitted. */
+  refreshing?: boolean;
   /** Both TFs failed (full-panel error copy); a single-TF failure is a banner. */
   error: string | null;
   sectionErrors: Record<IntradayTf, string | null>;
@@ -141,6 +143,12 @@ export interface IntradaySectorTailwindViewProps {
   snapshotError: string | null;
   unavailable: boolean;
   onRefresh: () => void;
+  /** Inline scan trigger for the no-hits empty state; omitted ⇒ no scan button (stories). */
+  onScanNow?: () => void;
+  /** True while an inline scan trigger is in flight (scan button busy/disabled). */
+  scanning?: boolean;
+  /** Inline scan-trigger failure, rendered under the empty-state actions. */
+  scanError?: string | null;
   /**
    * Row drill wired by the wrapper (Router navigation to the market
    * screener). Omitted by stories/bare renders, where rows stay inert.
@@ -150,6 +158,7 @@ export interface IntradaySectorTailwindViewProps {
 
 export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProps) {
   const hitStocks = createMemo(() => props.rows.reduce((sum, row) => sum + row.n, 0));
+  const isRefreshing = () => props.refreshing ?? props.loading;
   const failedTfs = () => INTRADAY_TFS.filter((tf) => props.sectionErrors[tf] !== null);
   const showError = createMemo(() => props.error !== null && props.rows.length === 0);
   const showLoading = createMemo(() => props.loading && props.rows.length === 0 && !showError());
@@ -189,6 +198,7 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
               aria-label="Refresh intraday sector tailwind"
               title="Refresh intraday sector tailwind"
               data-testid="intraday-sector-tailwind-refresh"
+              loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >
               <IconRefresh size={14} aria-hidden="true" />
@@ -250,6 +260,7 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
                     variant="light"
                     color="error"
                     data-testid="intraday-sector-tailwind-error-retry"
+                    loading={isRefreshing()}
                     onClick={() => props.onRefresh()}
                   >
                     Retry
@@ -290,9 +301,10 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
                         size="xs"
                         variant="subtle"
                         data-testid="intraday-sector-tailwind-snapshot-required-refresh"
+                        loading={isRefreshing()}
                         onClick={() => props.onRefresh()}
                       >
-                        Refresh
+                        {isRefreshing() ? "Refreshing…" : "Refresh"}
                       </Button>
                     </Box>
                   }
@@ -307,14 +319,38 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
                         <Text size="xs" c="dimmed">
                           {INTRADAY_NO_HITS_COPY}
                         </Text>
-                        <Button
-                          size="xs"
-                          variant="subtle"
-                          data-testid="intraday-sector-tailwind-empty-refresh"
-                          onClick={() => props.onRefresh()}
-                        >
-                          Refresh matrix
-                        </Button>
+                        <Box className="flex items-center gap-2">
+                          <Show when={props.onScanNow}>
+                            <Button
+                              size="xs"
+                              variant="filled"
+                              data-testid="intraday-sector-tailwind-scan-now"
+                              disabled={props.scanning ?? false}
+                              loading={props.scanning ?? false}
+                              onClick={() => props.onScanNow?.()}
+                            >
+                              {props.scanning ? "Scanning…" : "Scan 5m & 15m now"}
+                            </Button>
+                          </Show>
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            data-testid="intraday-sector-tailwind-empty-refresh"
+                            loading={isRefreshing()}
+                            onClick={() => props.onRefresh()}
+                          >
+                            {isRefreshing() ? "Refreshing…" : "Refresh matrix"}
+                          </Button>
+                        </Box>
+                        <Show when={props.scanError}>
+                          {(error) => (
+                            <Box role="alert" data-testid="intraday-sector-tailwind-scan-error">
+                              <Text size="xs" c="error">
+                                {error()}
+                              </Text>
+                            </Box>
+                          )}
+                        </Show>
                       </Box>
                     }
                   >
@@ -428,8 +464,16 @@ function IntradaySectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> })
   const snapshotRequired = createMemo(
     () => matrix.data().poolSize > 0 && rows().length === 0 && fullError() === null,
   );
+  // A refetch after both TFs settled (even empty) keeps the current state
+  // mounted so its Refresh button can show busy, instead of the full spinner.
+  const hasSettled = createMemo(() =>
+    INTRADAY_TFS.every((tf) => {
+      const section = matrix.data().byTf[tf];
+      return section.data !== null || section.error !== null;
+    }),
+  );
   const showLoading = createMemo(
-    () => isIndia() && matrix.data().loading && matrix.data().poolSize === 0,
+    () => isIndia() && matrix.data().loading && matrix.data().poolSize === 0 && !hasSettled(),
   );
   const refresh = () => {
     matrix.refresh();
@@ -441,12 +485,16 @@ function IntradaySectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> })
       rows={rows()}
       description={`${descriptor().benchmarkLabel} · ${descriptor().label}`}
       loading={showLoading()}
+      refreshing={isIndia() && matrix.loading()}
       error={fullError()}
       sectionErrors={matrix.data().errors}
       snapshotRequired={snapshotRequired()}
       snapshotError={snapshotError()}
       unavailable={!isIndia()}
       onRefresh={refresh}
+      onScanNow={() => void matrix.scanNow()}
+      scanning={matrix.scanning()}
+      scanError={matrix.scanError()}
       onSelectSector={onSelectSector}
     />
   );

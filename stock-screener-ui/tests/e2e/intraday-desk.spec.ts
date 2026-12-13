@@ -28,7 +28,7 @@ import { setupNewsMocks } from "./helpers/newsHelpers";
  */
 
 type Tf = "5m" | "15m";
-type MatrixMode = "ready" | "empty" | "oneTfError15" | "bothErrorThenReady" | "delayed";
+type MatrixMode = "ready" | "empty" | "oneTfError15" | "bothErrorThenReady" | "delayed" | "emptyDelayed";
 
 interface DeskControl {
   mode: MatrixMode;
@@ -38,24 +38,31 @@ interface DeskControl {
   watchlistRequests: string[];
   gate: Promise<void>;
   releaseGate: () => void;
+  /** Replace the gate with a fresh pending hold (delayed modes await it). */
+  armGate: () => void;
   /** While true in bothErrorThenReady mode every matrix request 500s. */
   failBoth: boolean;
 }
 
 function freshControl(): DeskControl {
-  let releaseGate!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseGate = resolve;
-  });
-  return {
+  const ctl: DeskControl = {
     mode: "ready",
     matrixRequests: [],
     eventRequests: [],
     watchlistRequests: [],
-    gate,
-    releaseGate,
+    gate: Promise.resolve(),
+    releaseGate: () => {},
+    armGate: () => {
+      ctl.gate = new Promise<void>((resolve) => {
+        ctl.releaseGate = resolve;
+      });
+    },
     failBoth: false,
   };
+  // The initial gate starts pending so `delayed` holds the first load (4a);
+  // armGate() re-arms a fresh hold for later refetch phases (13).
+  ctl.armGate();
+  return ctl;
 }
 
 /* ------------------------------------------------------------------ */
@@ -291,7 +298,7 @@ async function mockIntradayMatrix(page: Page, ctl: DeskControl) {
     const url = new URL(route.request().url());
     ctl.matrixRequests.push(url.href);
     const tf = (url.searchParams.get("timeframes") ?? "").split(",")[0].trim() as Tf;
-    if (ctl.mode === "delayed") await ctl.gate;
+    if (ctl.mode === "delayed" || ctl.mode === "emptyDelayed") await ctl.gate;
     if (ctl.mode === "bothErrorThenReady" && ctl.failBoth) {
       await route.fulfill({
         status: 500,
@@ -308,7 +315,7 @@ async function mockIntradayMatrix(page: Page, ctl: DeskControl) {
       });
       return;
     }
-    const rows = ctl.mode === "empty" ? [] : tf === "15m" ? ROWS_15M : ROWS_5M;
+    const rows = ctl.mode === "empty" || ctl.mode === "emptyDelayed" ? [] : tf === "15m" ? ROWS_15M : ROWS_5M;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -734,10 +741,14 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
       "No 5m/15m pattern hits stored for NIFTY 500 yet",
     );
     await expect(page.getByTestId("intraday-setup-empty-refresh")).toBeVisible();
+    await expect(page.getByTestId("intraday-setup-scan-now")).toBeVisible();
+    await expect(page.getByTestId("intraday-setup-scan-now")).toContainText("Scan 5m & 15m now");
     await expect(page.getByTestId("intraday-patterns-empty")).toContainText(
       "No 5m/15m pattern hits stored for NIFTY 500 yet",
     );
+    await expect(page.getByTestId("intraday-patterns-scan-now")).toBeVisible();
     await expect(page.getByTestId("intraday-sector-tailwind-empty")).toBeVisible();
+    await expect(page.getByTestId("intraday-sector-tailwind-scan-now")).toBeVisible();
     await expect(page.getByTestId("intraday-alerts-triggered-row-101")).toBeVisible();
   });
 
@@ -972,5 +983,96 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
     const reopenedId = await newestWindowId(page, "screener.intradayboard");
     await expect(win(page, reopenedId)).toHaveAttribute("aria-label", "INTRADAY SETUP BOARD");
     await expect(boardRow(page, "ALPHA")).toBeVisible();
+  });
+
+  test("13. refresh feedback: header + empty Refresh busy/disabled while refetch in flight; request fires", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await applyIntradayPreset(page);
+    await expect(boardRow(page, "ALPHA")).toBeVisible();
+    await expect.poll(() => control.matrixRequests.length).toBeGreaterThanOrEqual(2);
+
+    // Phase A: header refresh in the ready state with the refetch held open.
+    // The shared matrix cache replays the initial unstamped entry for clicks
+    // inside its 5s grace window (no network request fires); the bounded
+    // poll consumes that window and the retry clicks past it.
+    const header = page.getByTestId("intraday-setup-refresh");
+    await expect(header).not.toBeDisabled();
+    const before = control.matrixRequests.length;
+    // Wait out the matrix cache's 5s unstamped grace (the initial entries
+    // were created before the board row became visible) so the header
+    // refetch below issues a real network request held open by the gate,
+    // instead of replaying the cached initial promise.
+    const graceStart = Date.now();
+    await expect
+      .poll(() => Date.now() - graceStart, { timeout: 10_000 })
+      .toBeGreaterThan(5_500);
+    control.armGate();
+    control.mode = "delayed";
+    await header.click();
+    await expect(header).toBeDisabled();
+    await expect(header).toHaveAttribute("aria-busy", "true");
+    try {
+      await expect
+        .poll(() => control.matrixRequests.length, { timeout: 6000 })
+        .toBeGreaterThan(before);
+    } catch {
+      control.releaseGate();
+      await expect(header).not.toBeDisabled();
+      control.armGate();
+      await header.click();
+      await expect(header).toBeDisabled();
+      await expect(header).toHaveAttribute("aria-busy", "true");
+      await expect.poll(() => control.matrixRequests.length).toBeGreaterThan(before);
+    }
+    // Still held open by the gate: busy state with the spinner swapped in.
+    await expect(header).toBeDisabled();
+    await expect(header).toHaveAttribute("aria-busy", "true");
+    await expect(header.locator(".animate-spin")).toBeVisible();
+    control.releaseGate();
+    await expect(header).not.toBeDisabled();
+    await expect(header).not.toHaveAttribute("aria-busy", "true");
+    await expect(boardRow(page, "ALPHA")).toBeVisible();
+
+    // Phase B: drive the desk to the no-hits empty state. Panels refresh
+    // independently over the shared matrix cache, so reload with the empty
+    // mock armed (route mocks persist across reload) — every panel then
+    // fetches the empty matrix on a fresh cache.
+    control.mode = "emptyDelayed";
+    control.releaseGate();
+    await page.reload();
+    await expect(page.getByTestId("home-page")).toBeVisible();
+    await page.getByTestId("home-view-desk").click();
+    // The mocked user-config restores the saved Intraday tab on reload.
+    await expect(windows(page)).toHaveCount(4);
+    await expect(page.getByTestId("intraday-setup-empty")).toBeVisible();
+    await expect(page.getByTestId("intraday-setup-scan-now")).toBeVisible();
+    await expect(page.getByTestId("intraday-patterns-scan-now")).toBeVisible();
+    await expect(page.getByTestId("intraday-sector-tailwind-scan-now")).toBeVisible();
+    // Wait out the 5s unstamped grace for the reload's initial entries so
+    // the held empty-state refetch below issues a real request (Phase A).
+    const graceStartB = Date.now();
+    await expect
+      .poll(() => Date.now() - graceStartB, { timeout: 10_000 })
+      .toBeGreaterThan(5_500);
+
+    // Empty-state Refresh with the refetch held open: button busy, request fires.
+    const emptyRefresh = page.getByTestId("intraday-setup-empty-refresh");
+    await expect(emptyRefresh).toBeEnabled();
+    await expect(emptyRefresh).toContainText("Refresh matrix");
+    const beforeEmptyRefresh = control.matrixRequests.length;
+    control.armGate();
+    await emptyRefresh.click();
+    await expect(emptyRefresh).toBeDisabled();
+    await expect(emptyRefresh).toHaveAttribute("aria-busy", "true");
+    await expect(emptyRefresh).toContainText("Refreshing…");
+    await expect(header).toBeDisabled();
+    await expect.poll(() => control.matrixRequests.length).toBeGreaterThan(beforeEmptyRefresh);
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-refresh-feedback.png" });
+    control.releaseGate();
+    await expect(emptyRefresh).not.toBeDisabled();
+    await expect(emptyRefresh).toContainText("Refresh matrix");
+    await expect(header).not.toBeDisabled();
   });
 });

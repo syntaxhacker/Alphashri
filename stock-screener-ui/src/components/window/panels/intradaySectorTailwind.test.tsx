@@ -25,6 +25,11 @@ const ctl = vi.hoisted(() => ({
   setHubError: null as unknown as (error: Error | null) => void,
   refresh: vi.fn(),
   dockOpen: vi.fn(),
+  triggerScan: vi.fn(),
+}));
+
+vi.mock("@/state/chartPatterns", () => ({
+  triggerScan: ctl.triggerScan,
 }));
 
 vi.mock("./marketSnapshotHub", async () => {
@@ -407,6 +412,46 @@ function mockReadySectors() {
   ]);
 }
 
+/** Matrix refetches that stay pending until the test settles them. */
+function deferredMatrixGate() {
+  const pending: Array<{
+    tf: IntradayTf;
+    resolve: (value: PatternMatrixResponse) => void;
+  }> = [];
+  fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+    const tf = (opts?.timeframes?.[0] ?? "5m") as IntradayTf;
+    return new Promise<PatternMatrixResponse>((resolve) => {
+      pending.push({ tf, resolve });
+    });
+  });
+  return {
+    pending,
+    resolveAll(rowsFor: (tf: IntradayTf) => PatternMatrixRow[] = () => []) {
+      for (const entry of pending.splice(0)) entry.resolve(payloadFor(entry.tf, rowsFor(entry.tf)));
+    },
+  };
+}
+
+/** Scan triggers that stay pending until the test settles them. */
+function deferredScanGate() {
+  const pending: Array<{
+    resolve: (value: void | PromiseLike<void>) => void;
+    reject: (reason?: unknown) => void;
+  }> = [];
+  ctl.triggerScan.mockImplementation(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject });
+      }),
+  );
+  return {
+    pending,
+    rejectAll(reason: unknown) {
+      for (const entry of pending.splice(0)) entry.reject(reason);
+    },
+  };
+}
+
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
 
 function renderPanel(ctx: Accessor<DockPanelContext> = CTX) {
@@ -436,6 +481,8 @@ const rowOrder = () =>
 
 beforeEach(() => {
   fetchPatternMatrix.mockReset();
+  ctl.triggerScan.mockReset();
+  ctl.triggerScan.mockResolvedValue(undefined);
   __resetIntradayMatrixCacheForTests();
   ctl.setRows([]);
   ctl.setHubError(null);
@@ -465,6 +512,8 @@ describe("sector.intradaytailwind — ready state", () => {
     expect(await screen.findByTestId("intraday-sector-tailwind-value-banks-1D")).toHaveTextContent(
       "+4.00%",
     );
+    // Populated state: no inline scan trigger.
+    expect(screen.queryByTestId("intraday-sector-tailwind-scan-now")).not.toBeInTheDocument();
     expect(screen.getByTestId("intraday-sector-tailwind-value-energy-1D")).toHaveTextContent(
       "+3.00%",
     );
@@ -595,6 +644,9 @@ describe("sector.intradaytailwind — ready state", () => {
     expect(refreshBtn.textContent?.trim()).toBe("");
 
     const before = fetchPatternMatrix.mock.calls.length;
+    // Clear the just-loaded unstamped entry so the refresh refetches instead
+    // of being answered inside the matrix cache's 5s grace window.
+    __resetIntradayMatrixCacheForTests();
     fireEvent.click(refreshBtn);
     await waitFor(() => {
       expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(before);
@@ -659,12 +711,156 @@ describe("sector.intradaytailwind — partial / error / loading / empty states",
     mockPerTf();
     renderPanel();
     expect(await screen.findByTestId("intraday-sector-tailwind-empty")).toHaveTextContent(
-      "No 5m/15m pattern hits stored for NIFTY 500 yet",
+      "No 5m/15m pattern hits stored for NIFTY 500 yet.",
+    );
+    expect(screen.getByTestId("intraday-sector-tailwind-empty")).not.toHaveTextContent(
+      "Patterns page",
+    );
+    // Inline scan is the primary empty-state action; refresh stays secondary.
+    const scanNow = screen.getByTestId("intraday-sector-tailwind-scan-now");
+    expect(scanNow).toHaveTextContent("Scan 5m & 15m now");
+    expect(scanNow).not.toBeDisabled();
+    expect(scanNow).not.toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("intraday-sector-tailwind-empty-refresh")).toHaveTextContent(
+      "Refresh matrix",
     );
     const before = fetchPatternMatrix.mock.calls.length;
+    // Clear the just-loaded unstamped entry so the refresh refetches instead
+    // of being answered inside the matrix cache's 5s grace window.
+    __resetIntradayMatrixCacheForTests();
     fireEvent.click(screen.getByTestId("intraday-sector-tailwind-empty-refresh"));
     await waitFor(() => {
       expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it("Refresh matrix disables with Refreshing…/aria-busy while the refetch is in flight, then re-enables", async () => {
+    mockPerTf();
+    renderPanel();
+    const emptyRefresh = await screen.findByTestId("intraday-sector-tailwind-empty-refresh");
+    const headerRefresh = screen.getByTestId("intraday-sector-tailwind-refresh");
+    expect(emptyRefresh).not.toBeDisabled();
+    expect(headerRefresh).not.toBeDisabled();
+
+    // Clear the shared cache so the refetch reaches the gated fetch instead of
+    // replaying the initial unstamped entry inside its 5s grace window.
+    __resetIntradayMatrixCacheForTests();
+    const gate = deferredMatrixGate();
+    fireEvent.click(emptyRefresh);
+    await waitFor(() => {
+      expect(emptyRefresh).toBeDisabled();
+    });
+    expect(emptyRefresh).toHaveTextContent("Refreshing…");
+    expect(emptyRefresh).toHaveAttribute("aria-busy", "true");
+    expect(headerRefresh).toBeDisabled();
+    expect(headerRefresh).toHaveAttribute("aria-busy", "true");
+    await waitFor(() => {
+      expect(gate.pending.map((entry) => entry.tf).sort()).toEqual(["15m", "5m"]);
+    });
+
+    gate.resolveAll();
+    await waitFor(() => {
+      expect(emptyRefresh).not.toBeDisabled();
+    });
+    expect(emptyRefresh).toHaveTextContent("Refresh matrix");
+    expect(emptyRefresh).not.toHaveAttribute("aria-busy", "true");
+    expect(headerRefresh).not.toBeDisabled();
+    expect(headerRefresh).not.toHaveAttribute("aria-busy", "true");
+
+    // The header icon button shows the same busy state when it drives the refetch.
+    __resetIntradayMatrixCacheForTests();
+    const headerGate = deferredMatrixGate();
+    fireEvent.click(headerRefresh);
+    await waitFor(() => {
+      expect(headerRefresh).toBeDisabled();
+    });
+    expect(headerRefresh).toHaveAttribute("aria-busy", "true");
+    expect(emptyRefresh).toBeDisabled();
+    expect(emptyRefresh).toHaveTextContent("Refreshing…");
+    await waitFor(() => {
+      expect(headerGate.pending.map((entry) => entry.tf).sort()).toEqual(["15m", "5m"]);
+    });
+    headerGate.resolveAll();
+    await waitFor(() => {
+      expect(headerRefresh).not.toBeDisabled();
+    });
+    expect(headerRefresh).not.toHaveAttribute("aria-busy", "true");
+    expect(emptyRefresh).not.toBeDisabled();
+  });
+
+  it("snapshot-required Refresh disables with Refreshing…/aria-busy in flight, then re-enables", async () => {
+    mockPerTf({
+      "5m": () =>
+        Promise.resolve(payloadFor("5m", [matrixRow("AAA", "5m", { day_change_pct: 3 })])),
+      "15m": () => Promise.resolve(payloadFor("15m", [])),
+    });
+    ctl.setRows([]);
+    renderPanel();
+    const refresh = await screen.findByTestId("intraday-sector-tailwind-snapshot-required-refresh");
+    const headerRefresh = screen.getByTestId("intraday-sector-tailwind-refresh");
+
+    // Clear the shared cache so the refetch reaches the gated fetch instead of
+    // replaying the initial unstamped entry inside its 5s grace window.
+    __resetIntradayMatrixCacheForTests();
+    const gate = deferredMatrixGate();
+    fireEvent.click(refresh);
+    await waitFor(() => {
+      expect(refresh).toBeDisabled();
+    });
+    expect(refresh).toHaveTextContent("Refreshing…");
+    expect(refresh).toHaveAttribute("aria-busy", "true");
+    expect(headerRefresh).toBeDisabled();
+    expect(headerRefresh).toHaveAttribute("aria-busy", "true");
+
+    await waitFor(() => {
+      expect(gate.pending.map((entry) => entry.tf).sort()).toEqual(["15m", "5m"]);
+    });
+    gate.resolveAll((tf) =>
+      tf === "5m" ? [matrixRow("AAA", "5m", { day_change_pct: 3 })] : [],
+    );
+    await waitFor(() => {
+      expect(refresh).not.toBeDisabled();
+    });
+    expect(refresh).toHaveTextContent("Refresh");
+    expect(refresh).not.toHaveAttribute("aria-busy", "true");
+    expect(headerRefresh).not.toBeDisabled();
+  });
+
+  it("Scan now disables with Scanning…/aria-busy in flight, then shows the scan error for retry", async () => {
+    mockPerTf();
+    const gate = deferredScanGate();
+    renderPanel();
+    const scanNow = await screen.findByTestId("intraday-sector-tailwind-scan-now");
+    // Clear the unstamped entry so the post-scan refresh refetches (5s grace).
+    __resetIntradayMatrixCacheForTests();
+
+    fireEvent.click(scanNow);
+    await waitFor(() => {
+      expect(scanNow).toBeDisabled();
+    });
+    expect(scanNow).toHaveTextContent("Scanning…");
+    expect(scanNow).toHaveAttribute("aria-busy", "true");
+    expect(ctl.triggerScan).toHaveBeenCalledTimes(2);
+    expect(ctl.triggerScan.mock.calls).toEqual([
+      [false, { universe: "nifty500", timeframe: "5m" }],
+      [false, { universe: "nifty500", timeframe: "15m" }],
+    ]);
+
+    gate.rejectAll(new Error("scan boom"));
+    const scanError = await screen.findByTestId("intraday-sector-tailwind-scan-error");
+    expect(scanError).toHaveTextContent("scan boom");
+    expect(scanError).toHaveAttribute("role", "alert");
+    // Re-query: the post-scan refresh flips through the loading fallback,
+    // which recreates the empty-state button node.
+    await waitFor(() => {
+      expect(screen.getByTestId("intraday-sector-tailwind-scan-now")).not.toBeDisabled();
+    });
+    const scanNowRetry = screen.getByTestId("intraday-sector-tailwind-scan-now");
+    expect(scanNowRetry).toHaveTextContent("Scan 5m & 15m now");
+    expect(scanNowRetry).not.toHaveAttribute("aria-busy", "true");
+    // A rejected trigger still refreshes the stored matrix (partial hits may exist).
+    await waitFor(() => {
+      expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(2);
     });
   });
 
@@ -710,6 +906,8 @@ describe("sector.intradaytailwind — partial / error / loading / empty states",
     expect(await screen.findByTestId("intraday-sector-tailwind-unavailable")).toHaveTextContent(
       "available for India (NIFTY 500) only",
     );
+    expect(screen.queryByTestId("intraday-sector-tailwind-scan-now")).not.toBeInTheDocument();
     expect(fetchPatternMatrix).not.toHaveBeenCalled();
+    expect(ctl.triggerScan).not.toHaveBeenCalled();
   });
 });

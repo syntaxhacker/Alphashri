@@ -4,6 +4,7 @@ import {
   usePatternMatrixAll,
   type PatternMatrixCache,
 } from "@/pages/patterns/patternMatrix";
+import { triggerScan } from "@/state/chartPatterns";
 import type { MarketRow } from "@/types/marketScreener";
 import {
   buildIntradayMatrixData,
@@ -44,6 +45,15 @@ export interface UseIntradayMatrixResult {
   loading: Accessor<boolean>;
   /** Bump the refresh key: both TFs refetch through the shared cache. */
   refresh: () => void;
+  /**
+   * Trigger a non-forced scan for both TFs at the current universe, then
+   * refresh the stored matrix. No-op (resolves) while disabled.
+   */
+  scanNow: () => Promise<void>;
+  /** True while `scanNow`'s scan triggers are in flight. */
+  scanning: Accessor<boolean>;
+  /** First scan-trigger failure message from the last `scanNow`, else null. */
+  scanError: Accessor<string | null>;
 }
 
 /**
@@ -91,10 +101,44 @@ export function useIntradayMatrix(
   const byTf = createMemo(() => data().byTf);
   const loading = createMemo(() => data().loading);
 
+  const [scanning, setScanning] = createSignal(false);
+  const [scanError, setScanError] = createSignal<string | null>(null);
+
+  const refresh = (): void => {
+    setRefreshCounter((n) => n + 1);
+  };
+
+  const scanNow = async (): Promise<void> => {
+    if (!enabled()) return;
+    setScanning(true);
+    setScanError(null);
+    const currentUniverse = universe();
+    const results = await Promise.allSettled(
+      INTRADAY_TFS.map((tf) => triggerScan(false, { universe: currentUniverse, timeframe: tf })),
+    );
+    const firstRejected = results.find((result) => result.status === "rejected");
+    if (firstRejected?.status === "rejected") {
+      const reason: unknown = firstRejected.reason;
+      setScanError(
+        reason instanceof Error && reason.message
+          ? reason.message
+          : reason != null && String(reason) !== ""
+            ? String(reason)
+            : "Scan failed",
+      );
+    }
+    // Refresh even when a trigger rejected: a surviving TF may have stored hits.
+    refresh();
+    setScanning(false);
+  };
+
   return {
     data,
     byTf,
     loading,
-    refresh: () => setRefreshCounter((n) => n + 1),
+    refresh,
+    scanNow,
+    scanning,
+    scanError,
   };
 }

@@ -80,6 +80,8 @@ export function IntradaySetupBoardView(props: {
   poolSize: number;
   universeLabel: string;
   loading: boolean;
+  /** True while a matrix refetch is in flight (refresh buttons busy). Falls back to `loading` when omitted. */
+  refreshing?: boolean;
   /** Both TFs failed (full-panel error); a single-TF failure is section copy. */
   error: string | null;
   sectionErrors: Record<IntradayTf, string | null>;
@@ -87,6 +89,12 @@ export function IntradaySetupBoardView(props: {
   dataThrough: string | null;
   unavailable: boolean;
   onRefresh: () => void;
+  /** Inline scan trigger for the no-hits empty state; omitted ⇒ no scan button (stories). */
+  onScanNow?: () => void;
+  /** True while an inline scan trigger is in flight (scan button busy/disabled). */
+  scanning?: boolean;
+  /** Inline scan-trigger failure, rendered under the empty-state actions. */
+  scanError?: string | null;
   onOpen: (candidate: IntradayBoardCandidate) => void;
 }) {
   const activeFilterLabel = () =>
@@ -109,6 +117,7 @@ export function IntradaySetupBoardView(props: {
       text: `${tf} unavailable — showing ${showing} only${detail ? ` · ${detail}` : ""}`,
     };
   };
+  const isRefreshing = () => props.refreshing ?? props.loading;
 
   return (
     <Box data-testid="intraday-setup-panel" className="flex h-full min-h-0 min-w-0 flex-col">
@@ -141,6 +150,7 @@ export function IntradaySetupBoardView(props: {
               aria-label="Refresh intraday matrix"
               title="Refresh intraday matrix"
               data-testid="intraday-setup-refresh"
+              loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >
               <IconRefresh size={14} aria-hidden="true" />
@@ -198,14 +208,38 @@ export function IntradaySetupBoardView(props: {
                               Top-1000 hits truncated — stored hits only.
                             </Text>
                           </Show>
-                          <Button
-                            size="xs"
-                            variant="subtle"
-                            data-testid="intraday-setup-empty-refresh"
-                            onClick={() => props.onRefresh()}
-                          >
-                            Refresh matrix
-                          </Button>
+                          <Box className="flex items-center gap-2">
+                            <Show when={props.onScanNow}>
+                              <Button
+                                size="xs"
+                                variant="filled"
+                                data-testid="intraday-setup-scan-now"
+                                disabled={props.scanning ?? false}
+                                loading={props.scanning ?? false}
+                                onClick={() => props.onScanNow?.()}
+                              >
+                                {props.scanning ? "Scanning…" : "Scan 5m & 15m now"}
+                              </Button>
+                            </Show>
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              data-testid="intraday-setup-empty-refresh"
+                              loading={isRefreshing()}
+                              onClick={() => props.onRefresh()}
+                            >
+                              {isRefreshing() ? "Refreshing…" : "Refresh matrix"}
+                            </Button>
+                          </Box>
+                          <Show when={props.scanError}>
+                            {(error) => (
+                              <Box role="alert" data-testid="intraday-setup-scan-error">
+                                <Text size="xs" c="error">
+                                  {error()}
+                                </Text>
+                              </Box>
+                            )}
+                          </Show>
                         </Box>
                       }
                     >
@@ -223,9 +257,10 @@ export function IntradaySetupBoardView(props: {
                               size="xs"
                               variant="subtle"
                               data-testid="intraday-setup-board-empty-refresh"
+                              loading={isRefreshing()}
                               onClick={() => props.onRefresh()}
                             >
-                              Refresh matrix
+                              {isRefreshing() ? "Refreshing…" : "Refresh matrix"}
                             </Button>
                           </Box>
                         }
@@ -362,6 +397,7 @@ export function IntradaySetupBoardView(props: {
                     variant="light"
                     color="error"
                     data-testid="intraday-setup-error-retry"
+                    loading={isRefreshing()}
                     onClick={() => props.onRefresh()}
                   >
                     Retry
@@ -470,8 +506,16 @@ function IntradaySetupBoardPanel(props: {
     }
     return null;
   });
+  // A refetch after both TFs settled (even empty) keeps the current state
+  // mounted so its Refresh button can show busy, instead of the full spinner.
+  const hasSettled = createMemo(() =>
+    INTRADAY_TFS.every((tf) => {
+      const section = matrix.data().byTf[tf];
+      return section.data !== null || section.error !== null;
+    }),
+  );
   const showLoading = createMemo(
-    () => isIndia() && matrix.data().loading && matrix.data().poolSize === 0,
+    () => isIndia() && matrix.data().loading && matrix.data().poolSize === 0 && !hasSettled(),
   );
   const refresh = () => {
     matrix.refresh();
@@ -488,12 +532,16 @@ function IntradaySetupBoardPanel(props: {
       poolSize={matrix.data().poolSize}
       universeLabel={isIndia() ? "NIFTY 500" : descriptor().label}
       loading={showLoading()}
+      refreshing={isIndia() && matrix.loading()}
       error={fullError()}
       sectionErrors={matrix.data().errors}
       truncated={matrix.data().truncated}
       dataThrough={matrix.data().dataThrough}
       unavailable={!isIndia()}
       onRefresh={refresh}
+      onScanNow={() => void matrix.scanNow()}
+      scanning={matrix.scanning()}
+      scanError={matrix.scanError()}
       onOpen={(candidate) =>
         dock.open(
           candidate.symbol,
