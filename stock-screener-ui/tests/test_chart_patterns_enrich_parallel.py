@@ -10,7 +10,10 @@ only falls back to ``arm`` + ``live`` on a miss.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
+import time
 
 import numpy as np
 import pandas as pd
@@ -107,10 +110,8 @@ def test_enrich_fetches_concurrently(monkeypatch):
     direct evidence of concurrency (unlike an elapsed-time bound, which flakes
     on a loaded 2-CPU host even when the fetches do overlap).
     """
-    # On 2-CPU hosts max_workers() is 1 by design (leave two cores free), so
-    # force a multi-worker bound: this test targets the fetch fan-out, not how
-    # many workers this machine may use.
-    monkeypatch.setattr(cp_api, "_parallel_max_workers", lambda: 4)
+    # The batch pool bound is the fixed stream bound (8), independent of CPU
+    # count, so no bound needs forcing for this overlap proof.
     n = 6
     lock = threading.Lock()
     barrier = threading.Barrier(2, timeout=5)
@@ -163,6 +164,88 @@ def test_enrich_dedupes_keys_and_preserves_order(monkeypatch):
     assert {lb for _, _, lb in calls} == {config.READ_LOOKBACK_BARS}
     # Duplicate items share the single fetched frame.
     assert out[0]["last_close"] == out[2]["last_close"]
+
+
+def _make_df_seeded(symbol: str, n: int = 80) -> pd.DataFrame:
+    idx = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
+    offset = float(sum(ord(c) for c in symbol) % 97)
+    base = 100.0 + offset + np.linspace(0.0, 30.0, n)
+    return pd.DataFrame(
+        {"open": base, "high": base + 1.0, "low": base - 1.0, "close": base, "volume": 1000.0},
+        index=idx,
+    )
+
+
+def test_enrich_batch_payload_identical_and_one_fetch_per_key(monkeypatch):
+    """Payload-equality fixture + fetch counts for the cold-batch fan-out.
+
+    The digest below was captured from the pre-fix code path (same fake
+    fetcher, same items): the batch pool bound must change scheduling only,
+    never a single payload byte, and each distinct (symbol, timeframe) key —
+    including a derived TF and a cross-item duplicate — is fetched once.
+    """
+    calls: list = []
+
+    def _fetch(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe, kwargs.get("lookback_bars")))
+        return _make_df_seeded(symbol)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
+    cp_api._enrichment_cache.clear()
+
+    items = [
+        _hit("AAA"),
+        _hit("BBB"),
+        _hit("AAA"),
+        dict(_hit("AAA"), timeframe="2h"),
+        dict(_hit("CCC"), timeframe="15m"),
+        {"pattern_id": "falling_wedge"},
+    ]
+    out = cp_api._enrich_with_candles(items, "1D")
+
+    assert sorted((s, t) for s, t, _ in calls) == [
+        ("AAA", "1D"), ("AAA", "2h"), ("BBB", "1D"), ("CCC", "15m"),
+    ]
+    assert {lb for _, _, lb in calls} == {config.READ_LOOKBACK_BARS}
+    assert [it.get("symbol") for it in out] == ["AAA", "BBB", "AAA", "AAA", "CCC", None]
+    # Duplicate (symbol, timeframe) items share the one fetched frame.
+    assert out[0]["candles"] == out[2]["candles"]
+    assert out[0]["last_close"] == out[2]["last_close"]
+    canon = json.dumps(out, sort_keys=True, default=str)
+    assert hashlib.sha256(canon.encode()).hexdigest() == (
+        "26fd056d3b2b6cacd730931b67c6c65a3250da7ccfef1992a564c0926a0f70d9"
+    )
+
+
+def test_enrich_batch_fetches_overlap_at_stream_pool_bound(monkeypatch):
+    """Cold fetches are I/O-bound: the batch pool must overlap them at the
+    stream path's bound (8), not at the CPU-bound ``max_workers()`` (2 on a
+    4-core host). No worker bound is monkeypatched here — that is the point.
+    """
+    lock = threading.Lock()
+    state = {"in_flight": 0, "peak": 0, "calls": 0}
+
+    def _fetch(symbol, timeframe, **kwargs):
+        with lock:
+            state["in_flight"] += 1
+            state["peak"] = max(state["peak"], state["in_flight"])
+            state["calls"] += 1
+        try:
+            time.sleep(0.25)
+        finally:
+            with lock:
+                state["in_flight"] -= 1
+        return _make_df(80)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
+
+    items = [_hit(f"SYM{i:02d}") for i in range(16)]
+    out = cp_api._enrich_with_candles(items, "1D")
+
+    assert state["calls"] == 16
+    assert state["peak"] >= cp_api._STREAM_POOL_WORKERS
+    assert [it["symbol"] for it in out] == [f"SYM{i:02d}" for i in range(16)]
+    assert all(it["candles"] for it in out)
 
 
 def test_enrich_fetch_error_isolates_item(monkeypatch):

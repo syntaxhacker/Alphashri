@@ -37,7 +37,6 @@ from chart_patterns import levels as levels_mod
 from chart_patterns import scan as scan_mod
 from chart_patterns import watch as watch_mod
 from chart_patterns.tags import tags_for
-from chart_patterns.parallel import max_workers as _parallel_max_workers
 from chart_patterns._ist_date import ist_session_dates as _ist_session_dates_from_index
 
 import config as root_config
@@ -2238,8 +2237,12 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     # ~0.5-3s under contention, so a 24-card page takes 20-40s); threads
     # overlap the I/O waits while pandas work stays on this thread below.
     # ``run_symbols`` does not fit (its worker takes a bare symbol, but each
-    # key also carries its own timeframe), so only ``max_workers()`` is
-    # reused for the pool bound.
+    # key also carries its own timeframe). The bound is the stream path's
+    # fixed ``_STREAM_POOL_WORKERS``, not ``parallel.max_workers()``: that
+    # bound (cpus-2) is sized for CPU-bound process fan-out, while these
+    # fetches are I/O-bound (disk-cache reads / upstream feed waits) and the
+    # candles layer is already exercised at this concurrency in-process by
+    # the SSE worker. Scheduling only — keys, order and payload unchanged.
     ordered_keys = _distinct_fetch_keys(items, default_timeframe)
     cache: dict = {}
     # Caller-prefetched frames (same symbol/timeframe/lookback) skip the
@@ -2257,10 +2260,7 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     if len(fetch_keys) == 1:
         cache[fetch_keys[0]] = _fetch_one(fetch_keys[0])
     elif fetch_keys:
-        try:
-            workers = max(1, min(int(_parallel_max_workers()), len(fetch_keys)))
-        except Exception:
-            workers = min(8, len(fetch_keys))
+        workers = max(1, min(int(_STREAM_POOL_WORKERS), len(fetch_keys)))
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for key, df in zip(fetch_keys, pool.map(_fetch_one, fetch_keys)):
@@ -2932,8 +2932,9 @@ def _stream_max_items() -> int:
     return max(1000, int(config.RESULTS_MAX_LIMIT))
 
 
-#: Bounded fan-out for per-item enrichment workers (mirrors the batch path's
-#: ``max_workers()`` bound; never exceeds the item count).
+#: Bounded fan-out for enrichment fetch workers, shared by the batch path
+#: (``_enrich_with_candles``) and the SSE stream worker; never exceeds the
+#: key/item count. Fixed (not CPU-derived): candle fetches are I/O-bound.
 _STREAM_POOL_WORKERS = 8
 
 #: SSE keep-alive: the drain emits ``event: heartbeat`` after this many idle
