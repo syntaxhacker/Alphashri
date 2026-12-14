@@ -207,7 +207,14 @@ start_frontend() {
 
 stop_bots() {
   echo "  Stopping running bots..."
-  if ! curl -s -X POST "http://localhost:${API_PORT}/api/bots/internal/stop-all" > /dev/null 2>&1; then
+  # Internal stop-all is admin-gated; mint a QA bearer like start_bots does.
+  # curl -f makes an auth/API failure fall through to the pgrep kill below.
+  local token
+  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+  if [ -z "$token" ] || ! curl -sf -X POST -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/internal/stop-all" > /dev/null 2>&1; then
     local bot_pids
     bot_pids="$(pgrep -f "runner_cli.py" 2>/dev/null || true)"
     if [ -n "$bot_pids" ]; then
