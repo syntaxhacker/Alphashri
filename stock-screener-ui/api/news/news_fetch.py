@@ -10,6 +10,17 @@ from api.news.news_poller import _get_module_vars
 
 router = APIRouter(tags=["news"])
 
+# Matches news_ssrf.BLOCKED_ERROR_PREFIX: the fetcher raises SsrfBlockedError
+# and fetch_article_content surfaces it as this error-string prefix.
+_SSRF_BLOCKED_PREFIX = "Blocked URL:"
+
+
+def _raise_for_fetch_error(article):
+    detail = article.get('error') if isinstance(article, dict) else None
+    if isinstance(detail, str) and detail.startswith(_SSRF_BLOCKED_PREFIX):
+        raise HTTPException(status_code=400, detail=detail)
+    raise HTTPException(status_code=500, detail=detail)
+
 
 def _resolve(name):
     _main = sys.modules.get('api_server_fastapi')
@@ -46,7 +57,7 @@ async def get_news_article(url: str = Query(..., description="Article URL to fet
     try:
         article = await asyncio.to_thread(fetch_article_content, url)
         if 'error' in article:
-            raise HTTPException(status_code=500, detail=article['error'])
+            _raise_for_fetch_error(article)
 
         analysis_data = None
         sentiment = None
@@ -154,7 +165,7 @@ async def analyze_news(url: str = Query(..., description="URL of the news articl
         article_data = await asyncio.to_thread(fetch_article_content, url)
 
         if 'error' in article_data:
-             raise HTTPException(status_code=500, detail=article_data['error'])
+             _raise_for_fetch_error(article_data)
 
         headline = article_data.get('headline', '')
         content = article_data.get('description', '')
