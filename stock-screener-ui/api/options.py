@@ -5,7 +5,7 @@ Provides secure proxy to Upstox Options API with caching and error handling.
 Includes server-side quantitative analysis (Expected Move, Max Pain, Sentiment).
 """
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 import asyncio
@@ -20,6 +20,7 @@ from pathlib import Path
 
 import config
 from api._bounded_cache import BoundedTTLCache
+from api.auth import get_current_user
 from api.fyers_options import resolve_fyers_option_symbol
 from api.options_snapshots import (
     mark_captured,
@@ -1109,7 +1110,7 @@ async def get_spot_history(underlying: str):
 
 
 @router.get("/positions")
-async def get_option_positions():
+async def get_option_positions(_user=Depends(get_current_user)):
     """Get user's open option positions from portfolio."""
     try:
         data = await fetch_upstox("/portfolio/short-term-positions")

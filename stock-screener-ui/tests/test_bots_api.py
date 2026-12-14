@@ -1530,3 +1530,65 @@ class TestProcessManagement:
         with patch('api.bots_api.bots_router._bot_processes', {1: {1: mock_process}}):
             stop_bot_process(user_id=1, bot_id=1)
             mock_process.terminate.assert_called_once()
+
+
+class TestInternalStopAllAuth:
+    """POST /api/bots/internal/stop-all stops every user's bots: admin-only."""
+
+    def _set_user(self, client, user):
+        from api.auth import get_current_user
+
+        client.app.dependency_overrides[get_current_user] = lambda: user
+
+    def test_unauthenticated_stop_all_is_rejected(self, client):
+        from api.auth import get_current_user
+
+        override = client.app.dependency_overrides.pop(get_current_user, None)
+        try:
+            with patch("api.bots_api.bots_router.stop_bot_process") as mock_stop:
+                resp = client.post("/api/bots/internal/stop-all")
+            assert resp.status_code == 401
+            mock_stop.assert_not_called()
+        finally:
+            if override is not None:
+                client.app.dependency_overrides[get_current_user] = override
+
+    def test_non_admin_stop_all_is_forbidden(self, client):
+        from types import SimpleNamespace
+
+        self._set_user(client, SimpleNamespace(id=2, is_admin=False))
+        with patch("api.bots_api.bots_router.stop_bot_process") as mock_stop:
+            resp = client.post("/api/bots/internal/stop-all")
+        assert resp.status_code == 403
+        mock_stop.assert_not_called()
+
+    def test_admin_stop_all_stops_every_registered_bot(self, client):
+        from types import SimpleNamespace
+
+        from api.bots_api import bots_router
+
+        self._set_user(client, SimpleNamespace(id=1, is_admin=True))
+        with patch.dict(bots_router._bot_processes, {7: {3: object()}}, clear=True), patch(
+            "api.bots_api.bots_router.stop_bot_process"
+        ) as mock_stop:
+            resp = client.post("/api/bots/internal/stop-all")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "stopped": 1,
+            "bots": [{"user_id": 7, "bot_id": 3}],
+        }
+        mock_stop.assert_called_once_with(7, 3)
+
+    def test_admin_stop_all_with_no_running_bots_is_empty_ok(self, client):
+        from types import SimpleNamespace
+
+        from api.bots_api import bots_router
+
+        self._set_user(client, SimpleNamespace(id=1, is_admin=True))
+        with patch.dict(bots_router._bot_processes, {}, clear=True), patch(
+            "api.bots_api.bots_router.stop_bot_process"
+        ) as mock_stop:
+            resp = client.post("/api/bots/internal/stop-all")
+        assert resp.status_code == 200
+        assert resp.json() == {"stopped": 0, "bots": []}
+        mock_stop.assert_not_called()
