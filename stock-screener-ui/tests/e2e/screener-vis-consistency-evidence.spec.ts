@@ -520,6 +520,10 @@ for (const viewport of VIEWPORTS) {
       const consoleErrors = collectConsoleErrors(page, ["Failed to load resource", "status of 500"]);
       await enterVis(page);
       await selectVis(page, "trend", "trend-alignment-view");
+      // #779: Trend Alignment defaults to Chart; trend-row exists only in Table.
+      const tableToggle = page.getByTestId("trend-view-toggle").getByRole("button", { name: "Table" });
+      await tableToggle.click();
+      await expect(tableToggle).toHaveAttribute("aria-pressed", "true");
       const row = page.locator('[data-testid="trend-row"][data-symbol="NSE:RELIANCE"]');
       await expect(row).toBeVisible();
       await expect(row).toHaveAttribute("data-symbol", "NSE:RELIANCE");
