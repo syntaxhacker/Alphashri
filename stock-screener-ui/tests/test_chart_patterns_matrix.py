@@ -300,6 +300,57 @@ def test_matrix_empty_store(matrix_client, monkeypatch):
     assert body["data_through"] is None
 
 
+def test_matrix_per_tf_store_failure_surfaces_error(matrix_client, monkeypatch):
+    """One timeframe's store failure degrades only that timeframe: the 200
+    keeps the healthy rows + data_through and names the failed timeframe in
+    `errors`, so the client can tell a DB fault from "no patterns"."""
+    def fake_query(filters, limit=100, offset=0, **_lite):
+        if filters.get("timeframe") == "5m":
+            raise RuntimeError("db down")
+        return [_hit("AAA", "1D", 1, 80.0, 70.0)], 1, {
+            "data_through": "2026-09-26", "patterns": 1,
+        }
+
+    monkeypatch.setattr(cp_api.store, "query_results", fake_query)
+
+    resp = _get(matrix_client, ["1D", "5m"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["errors"] == {"5m": "unavailable"}
+    assert [row["symbol"] for row in body["rows"]] == ["AAA"]
+    assert set(body["rows"][0]["timeframes"]) == {"1D"}
+    assert body["rows"][0]["timeframes"]["1D"]["count"] == 1
+    assert body["data_through"] == "2026-09-26"
+    assert body["truncated"] is False
+
+
+def test_matrix_all_tf_store_failures_surface_errors_for_all(matrix_client, monkeypatch):
+    def fake_query(filters, limit=100, offset=0, **_lite):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(cp_api.store, "query_results", fake_query)
+
+    resp = _get(matrix_client, ["1D", "5m", "15m"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["rows"] == []
+    assert set(body["errors"]) == {"1D", "5m", "15m"}
+    assert set(body["errors"].values()) == {"unavailable"}
+    assert body["data_through"] is None
+
+
+def test_matrix_healthy_payload_has_no_errors_key(matrix_client, monkeypatch):
+    """Success path is unchanged: no `errors` key on a healthy payload."""
+    _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    assert "errors" not in resp.json()
+
+
 def test_matrix_one_query_per_timeframe(matrix_client, monkeypatch):
     calls = _fake_store(
         monkeypatch,

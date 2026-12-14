@@ -2049,7 +2049,7 @@ def detect_pattern_transitions(
                     title=f"{symbol} {pattern_name} failed",
                     body=(
                         f"{symbol} {pattern_name} ({timeframe}) went "
-                        f"{prev_status} -> failed in job {curr_job_id}."
+                        f"{prev_status} -> failed."
                     ),
                     payload={
                         "identity_hash": ident,
@@ -2145,8 +2145,7 @@ def detect_pattern_transitions(
                     title=f"{symbol} {pattern_name} vanished",
                     body=(
                         f"{symbol} {pattern_name} ({timeframe}) was confirmed "
-                        f"in job {prev_state.get('job_id')} and is absent from "
-                        f"job {curr_job_id} at >=95% coverage."
+                        f"earlier and is no longer detected in the latest scan."
                     ),
                     payload={
                         "identity_hash": ident,

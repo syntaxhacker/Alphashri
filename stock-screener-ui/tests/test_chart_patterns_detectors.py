@@ -21,6 +21,8 @@ from chart_patterns.detectors.common import (
     score_quality,
 )
 
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=400, freq="D", tz="UTC")
 
 

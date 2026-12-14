@@ -10,6 +10,8 @@ from sqlalchemy.orm import sessionmaker
 from api.levels_api.service import PATTERN_TIMEFRAMES, load_pattern_matrix
 from db.models.chart_patterns import PatternComputeJob, PatternHit
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def session_factory(test_engine, monkeypatch):

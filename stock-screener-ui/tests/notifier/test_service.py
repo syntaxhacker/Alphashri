@@ -693,6 +693,22 @@ def test_tick_pattern_detectors_skips_reused_scan_job(session):
     assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
 
 
+def test_pattern_job_is_reuse_ignores_legacy_int_count():
+    """Legacy params stored the per-symbol reuse *count* (int) under ``reused``.
+
+    Mirrors ``chart_patterns/jobs.py::_overlay_persisted_extras``: only a
+    strict ``True`` (whole-scan short-circuit) or a ``reused_from`` source
+    job counts as a reuse.
+    """
+    is_reuse = notifier_service._pattern_job_is_reuse
+    job = lambda params: SimpleNamespace(params_json=json.dumps(params))  # noqa: E731
+    assert is_reuse(job({"reused": True})) is True
+    assert is_reuse(job({"reused_from": "job1"})) is True
+    assert is_reuse(job({"reused": 3})) is False
+    assert is_reuse(job({"reused": 0})) is False
+    assert is_reuse(job({})) is False
+
+
 def test_tick_eod_reconcile_after_16_once_per_day(session):
     refs = {
         "RELIANCE": {

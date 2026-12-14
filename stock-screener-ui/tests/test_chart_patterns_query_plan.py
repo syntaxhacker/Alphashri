@@ -7,7 +7,10 @@ indexes (mirrored by alembic) must remove both.
 """
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import inspect, text
+
+pytestmark = pytest.mark.unit
 
 _HIT_QUERIES = (
     # job-scoped page (results with an explicit job id)

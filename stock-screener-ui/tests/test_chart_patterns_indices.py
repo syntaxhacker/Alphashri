@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
 import market_data.market_data  # noqa: F401 - adds the repo root to sys.path
 
 from chart_patterns.indices import INDEX_KEYS, INDIAN_INDICES
+
+pytestmark = pytest.mark.unit
 
 
 def test_index_keys_cover_broad_sector_and_bse_indices():
