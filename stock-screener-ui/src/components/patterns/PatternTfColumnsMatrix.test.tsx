@@ -668,4 +668,144 @@ describe("PatternTfColumnsMatrix", () => {
     fireEvent.click(screen.getByTestId("patterns-tfcol-show-more"));
     expect(screen.queryAllByTestId(/^patterns-tfcol-row-/)).toHaveLength(TF_COLUMNS_ROW_CAP + 5);
   });
+
+  test("cell overflow caps at 4 chips plus a non-clickable +N naming the hidden patterns", () => {
+    const onSelect = vi.fn();
+    const names = ["Alpha Pattern", "Bravo Pattern", "Charlie Pattern", "Delta Pattern", "Echo Pattern", "Foxtrot Pattern"];
+    const hits = names.map((pattern_name, i) => makeHit({ id: 400 + i, symbol: "AAA", timeframe: "5m", pattern_name }));
+    render(() => <PatternTfColumnsMatrix sections={[section("5m", [makeRow("AAA", hits)])]} onSelect={onSelect} />);
+    const cell = screen.getByTestId("patterns-tfcell-AAA-5m");
+    const chips = within(cell).getAllByRole("button");
+    expect(chips).toHaveLength(4);
+    expect(chips.map((chip) => chip.textContent)).toEqual(expect.arrayContaining(names.slice(0, 4).map((n) => expect.stringContaining(n))));
+    // Visible chips keep their canonical title/aria under the cap.
+    expect(chips[3]).toHaveAttribute("title", "Delta Pattern — CONFIRMED");
+    expect(chips[3]).toHaveAttribute("aria-label", expect.stringContaining("Delta Pattern"));
+    // Hidden patterns are capped out of the visible text.
+    expect(cell.textContent).not.toContain("Echo Pattern");
+    expect(cell.textContent).not.toContain("Foxtrot Pattern");
+    const overflow = within(cell).getByText("+2");
+    expect(overflow.tagName).toBe("SPAN");
+    expect(overflow).toHaveAttribute("title", expect.stringContaining("+2 more"));
+    expect(overflow).toHaveAttribute("title", expect.stringContaining("Echo Pattern"));
+    expect(overflow).toHaveAttribute("title", expect.stringContaining("Foxtrot Pattern"));
+    expect(overflow).toHaveAttribute("aria-label", expect.stringContaining("+2 more"));
+    expect(overflow).toHaveAttribute("aria-label", expect.stringContaining("Echo Pattern"));
+    fireEvent.click(overflow);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  test("loading-but-empty section stays visible with ellipsis header and loading cells while other sections render", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("15m", [], { loading: true }),
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+          section("1D", [
+            makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })]),
+            makeRow("BBB", [makeHit({ symbol: "BBB", timeframe: "1D" })]),
+          ]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    // Hide-empty must not hide the loading column (and no other column is empty).
+    const header = screen.getByTestId("patterns-tfcol-15m");
+    expect(header).toHaveTextContent("15m · …");
+    expect(header.textContent).not.toContain("· 0");
+    expect(screen.queryByTestId("patterns-tfcolumns-toggle-empty")).not.toBeInTheDocument();
+    // Loading cells show the ellipsis placeholder, not the settled empty dot,
+    // and must not claim "no pattern" while the hits are still pending.
+    const loadingCell = screen.getByTestId("patterns-tfcell-AAA-15m");
+    expect(loadingCell).toHaveTextContent("…");
+    expect(loadingCell.textContent).not.toContain("no pattern on this timeframe");
+    expect(loadingCell.textContent?.toLowerCase()).toContain("loading");
+    // Settled empty cells keep the dot + no-pattern sr text.
+    const emptyCell = screen.getByTestId("patterns-tfcell-BBB-5m");
+    expect(emptyCell).toHaveTextContent("·");
+    expect(emptyCell).toHaveTextContent("no pattern on this timeframe");
+    // Populated sections render normally alongside the loading column.
+    expect(within(screen.getByTestId("patterns-tfcell-AAA-5m")).getByRole("button")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcol-1D")).toHaveTextContent("1D · 2");
+  });
+
+  test("activeSymbol highlights only the matching row (data-active + tinted background); no active symbol highlights none", () => {
+    const sections = [
+      section("5m", [
+        makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })]),
+        makeRow("BBB", [makeHit({ symbol: "BBB", timeframe: "5m" })]),
+      ]),
+    ];
+    const { unmount } = render(() => <PatternTfColumnsMatrix sections={sections} onSelect={vi.fn()} activeSymbol="BBB" />);
+    const activeRow = screen.getByTestId("patterns-tfcol-row-BBB");
+    expect(activeRow).toHaveAttribute("data-active", "true");
+    const activeStyle = activeRow.getAttribute("style") ?? "";
+    expect(activeStyle).toMatch(/background/);
+    expect(activeStyle).toMatch(/217,\s*144,\s*42/);
+    expect(activeStyle).toMatch(/0\.12/);
+    const inactiveRow = screen.getByTestId("patterns-tfcol-row-AAA");
+    expect(inactiveRow).not.toHaveAttribute("data-active");
+    expect(inactiveRow.getAttribute("style") ?? "").not.toMatch(/217,\s*144,\s*42/);
+    unmount();
+
+    render(() => <PatternTfColumnsMatrix sections={sections} onSelect={vi.fn()} activeSymbol={null} />);
+    expect(screen.queryAllByTestId(/^patterns-tfcol-row-/).every((row) => !row.hasAttribute("data-active"))).toBe(true);
+  });
+
+  test("all-daily visible set marks no divider anywhere", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("1D", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D" })])]),
+          section("1W", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1W" })])]),
+          section("1M", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1M" })])]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-tfcol-row-AAA")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-tf-group-start]")).toHaveLength(0);
+    for (const tf of ["1M", "1W", "1D"]) {
+      expect(screen.getByTestId(`patterns-tfcol-${tf}`)).not.toHaveAttribute("title", "Intraday timeframes follow");
+      expect(screen.getByTestId(`patterns-tfcell-AAA-${tf}`)).not.toHaveAttribute("data-tf-group-start");
+    }
+  });
+
+  test("intraday-only set renders without a divider marker or crash", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("1m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1m" })])]),
+          section("5m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "5m" })])]),
+          section("15m", [makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "15m" })])]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-tfcol-row-AAA")).toBeInTheDocument();
+    for (const tf of ["15m", "5m", "1m"]) {
+      expect(screen.getByTestId(`patterns-tfcol-${tf}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`patterns-tfcol-${tf}`)).not.toHaveAttribute("title", "Intraday timeframes follow");
+    }
+    expect(document.querySelectorAll("[data-tf-group-start]")).toHaveLength(0);
+  });
+
+  test("Show more clicked twice extends the window twice, updates the count, and disappears at the end", () => {
+    const total = TF_COLUMNS_ROW_CAP * 2 + 10;
+    const rows = Array.from({ length: total }, (_, i) => makeRow(`S${i}`, [makeHit({ id: 200 + i, symbol: `S${i}` })]));
+    render(() => <PatternTfColumnsMatrix sections={[section("5m", rows)]} onSelect={vi.fn()} />);
+    expect(screen.queryAllByTestId(/^patterns-tfcol-row-/)).toHaveLength(TF_COLUMNS_ROW_CAP);
+    expect(screen.getByTestId("patterns-tfcol-show-more")).toHaveTextContent(`Show more rows (${total - TF_COLUMNS_ROW_CAP} more)`);
+    expect(screen.getByText(`${TF_COLUMNS_ROW_CAP} of ${total} symbols`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-tfcol-show-more"));
+    expect(screen.queryAllByTestId(/^patterns-tfcol-row-/)).toHaveLength(TF_COLUMNS_ROW_CAP * 2);
+    expect(screen.getByTestId("patterns-tfcol-show-more")).toHaveTextContent("Show more rows (10 more)");
+    expect(screen.getByText(`${TF_COLUMNS_ROW_CAP * 2} of ${total} symbols`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-tfcol-show-more"));
+    expect(screen.queryAllByTestId(/^patterns-tfcol-row-/)).toHaveLength(total);
+    expect(screen.queryByTestId("patterns-tfcol-show-more")).not.toBeInTheDocument();
+    expect(screen.queryByText(`${total} of ${total} symbols`)).not.toBeInTheDocument();
+  });
 });

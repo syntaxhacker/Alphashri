@@ -81,7 +81,10 @@ function cellHits(row: PatternMatrixRow | undefined, tf: string): PatternMatrixH
 const DAILY_TIMEFRAMES = new Set(["1D", "1W", "1M", "6M", "1Y"]);
 
 export function isDailyTimeframe(tf: string): boolean {
-  return DAILY_TIMEFRAMES.has(tf.trim().toUpperCase());
+  const normalized = tf.trim();
+  // "1m"/"6m" are intraday minutes; "1M"/"6M" are daily months — case decides.
+  if (normalized.endsWith("m")) return false;
+  return DAILY_TIMEFRAMES.has(normalized.toUpperCase());
 }
 
 /** Symbols with at least one hit in this section (the header count + emptiness rule). */
@@ -191,9 +194,11 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
   );
   // Daily/intraday divider sits on the first intraday column of the *visible*
   // sequence, so it stays correct whether or not the daily columns are hidden.
-  const dividerTimeframe = createMemo(
-    () => visibleSections().find((section) => !isDailyTimeframe(section.timeframe))?.timeframe,
-  );
+  // With no daily section at all there is no boundary to mark.
+  const dividerTimeframe = createMemo(() => {
+    if (!displaySections().some((section) => isDailyTimeframe(section.timeframe))) return undefined;
+    return visibleSections().find((section) => !isDailyTimeframe(section.timeframe))?.timeframe;
+  });
   const [windowSize, setWindowSize] = createSignal(TF_COLUMNS_ROW_CAP);
   const visibleRows = createMemo(() => unionRows().slice(0, windowSize()));
   const remaining = createMemo(() => unionRows().length - visibleRows().length);
@@ -487,6 +492,13 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                     <For each={visibleSections()}>
                       {(section) => {
                         const hits = () => cellHits(row.rowByTf.get(section.timeframe), section.timeframe);
+                        const overflowLabel = () =>
+                          hits().length > MAX_CHIPS_PER_CELL
+                            ? `+${hits().length - MAX_CHIPS_PER_CELL} more: ${hits()
+                                .slice(MAX_CHIPS_PER_CELL)
+                                .map((hit) => hit.pattern_name)
+                                .join(", ")}`
+                            : undefined;
                         const isDivider = () => dividerTimeframe() === section.timeframe;
                         return (
                           <td
@@ -509,7 +521,9 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                                     <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
                                       {section.loading ? "…" : "·"}
                                     </span>
-                                    <span class="sr-only">no pattern on this timeframe</span>
+                                    <span class="sr-only">
+                                      {section.loading ? "loading patterns on this timeframe" : "no pattern on this timeframe"}
+                                    </span>
                                   </span>
                                 }
                               >
@@ -518,7 +532,11 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                                     {(hit) => <HitChip hit={hit} onSelect={props.onSelect} />}
                                   </For>
                                   <Show when={hits().length > MAX_CHIPS_PER_CELL}>
-                                    <span className="text-ui-micro leading-none text-fin-text-muted">
+                                    <span
+                                      className="text-ui-micro leading-none text-fin-text-muted"
+                                      title={overflowLabel()}
+                                      aria-label={overflowLabel()}
+                                    >
                                       {`+${hits().length - MAX_CHIPS_PER_CELL}`}
                                     </span>
                                   </Show>
