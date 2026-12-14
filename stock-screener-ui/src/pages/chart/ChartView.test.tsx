@@ -15,6 +15,7 @@ import ChartView, { levelBookFreshness } from "./ChartView";
 import type { LevelBookLevel } from "@/types/levels";
 import { fetchSymbolChart, fetchTimeframes } from "@/api/chartPatterns";
 import { fetchLevelBook } from "@/api/levels";
+import { resetChartPatternsState, setUniverse } from "@/state/chartPatterns";
 
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: vi.fn(),
@@ -263,6 +264,7 @@ describe("ChartView (pattern workspace)", () => {
     // resetAllMocks (not clearAllMocks) also drops queued mockResolvedValueOnce
     // values so a test that never reaches its fallback cannot leak into another.
     vi.resetAllMocks();
+    resetChartPatternsState();
     vi.mocked(fetchTimeframes).mockResolvedValue(TIMEFRAMES);
     vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload());
   });
@@ -351,6 +353,39 @@ describe("ChartView (pattern workspace)", () => {
 
   it("loads stored hits first with detection off", async () => {
     renderPage();
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", STORED_OPTIONS),
+    );
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  // F1: a chart page reached from a universe-scoped list must read that
+  // universe's stored copy, not the newest copy across universes.
+  it("sends the route universe on the stored-first fetch", async () => {
+    renderPage("/chart/TEST?universe=all_equity");
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", {
+        detectPatterns: false,
+        universe: "all_equity",
+      }),
+    );
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the active patterns-store universe when the route carries none", async () => {
+    setUniverse("nifty500");
+    renderPage();
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", {
+        detectPatterns: false,
+        universe: "nifty500",
+      }),
+    );
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a custom route universe as unscoped, matching the list", async () => {
+    renderPage("/chart/TEST?universe=custom");
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", STORED_OPTIONS),
     );

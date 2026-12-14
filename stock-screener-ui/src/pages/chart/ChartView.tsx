@@ -33,6 +33,7 @@ import {
 } from "@/utils/chart/time";
 import { formatAgeLong } from "@/utils/ui-helpers";
 import { shortMonthName } from "@/utils/istChartTime";
+import { getChartPatternsState, patternUniverseScope } from "@/state/chartPatterns";
 
 /**
  * Session key from a LevelBook snapshot and whether it predates the current
@@ -400,6 +401,7 @@ function useSymbolPatternChartSolid(args: {
   asOf: () => string | null;
   fromDate: () => string | null;
   market: () => ChartMarket;
+  universe: () => string | null;
 }) {
   const [state, setState] = createSignal<ChartLoaderState>({
     symbol: args.symbol(),
@@ -464,10 +466,12 @@ function useSymbolPatternChartSolid(args: {
     const asOf = args.asOf();
     const fromDate = args.fromDate();
     const market = args.market();
+    const universe = market === "usa" ? null : args.universe();
     const baseOptions = {
       ...(asOf ? { asOf } : {}),
       ...(fromDate ? { fromDate } : {}),
       ...(refresh ? { refresh: true } : {}),
+      ...(universe ? { universe } : {}),
     };
 
     const applyChart = (
@@ -574,6 +578,7 @@ function useSymbolPatternChartSolid(args: {
         asOf,
         fromDate,
         market: market === "usa" ? "usa" : undefined,
+        universe,
       });
       if (seed && (seed.candles?.length ?? 0) > 0) applyChart(seed, market);
     }
@@ -636,6 +641,7 @@ function useSymbolPatternChartSolid(args: {
     args.asOf();
     args.fromDate();
     args.market();
+    args.universe();
     load();
   });
 
@@ -733,6 +739,14 @@ const ChartView = () => {
     asOf: () => (isUS() ? null : asOf()),
     fromDate: () => (isUS() ? null : fromDate()),
     market,
+    // Stored hits resolve within the route universe when given, else the
+    // active patterns-store universe (the dock/list scope). Residual: a
+    // context-less deep link on a fresh session has neither and stays
+    // unscoped (newest-row) — no list row exists for it to contradict.
+    universe: () =>
+      patternUniverseScope(
+        firstParam(searchParams.universe) || getChartPatternsState().universe,
+      ),
   });
 
   // The fullscreen refresh must bypass the candle cache *and* recompute the
