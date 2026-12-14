@@ -66,6 +66,8 @@ export const VIS_MODES: VisModeSpec[] = [
   { mode: "rsiadx", label: "RSI × ADX", slug: "rsi-adx", rootTestId: "rsi-adx-view", primaryTestId: "rsi-adx-canvas", legendTestId: "rsi-adx-legend", expectCount: false },
   { mode: "trend", label: "Trend alignment", slug: "trend", rootTestId: "trend-alignment-view", primaryTestId: "trend-scroll", legendTestId: "trend-legend", expectCount: true },
   { mode: "relvol", label: "Relative volume", slug: "relvol", rootTestId: "relvol-view", primaryTestId: "relvol-list", legendTestId: "relvol-legend", expectCount: true },
+  // race-count reads "top N · pool N", not a "showing X of Y" count, so expectCount stays false.
+  { mode: "race", label: "Bar race", slug: "race", rootTestId: "race-view", primaryTestId: "race-canvas", legendTestId: "race-legend", expectCount: false },
   { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-note", expectCount: false },
   { mode: "corrmatrix", label: "Correlation", slug: "corrmatrix", rootTestId: "correlation-matrix-view", primaryTestId: "correlation-scroll", legendTestId: "correlation-legend", expectCount: false },
   { mode: "connections", label: "Connections", slug: "connections", rootTestId: "connections-view", primaryTestId: "connections-sankey", legendTestId: "connections-kind-legend", expectCount: false },
@@ -138,7 +140,7 @@ const SHARED_PANEL_STATES: MockedState[] = [
 
 /**
  * Every capture that is not reachable from the live backend. The manifest must
- * mark these `mock: true`; all twelve mode captures use real market/snapshot and
+ * mark these `mock: true`; all thirteen mode captures use real market/snapshot and
  * real sector/groups data.
  */
 export const MOCKED_STATES: MockedState[] = [

@@ -143,12 +143,17 @@ not written to `payload_json`, and need no migration.
   deliberately **no `end_price` fallback** (a stale stored price must never
   read as distance to a live trigger). Positive = price above the trigger.
 - `display_status` — base hits only (`pattern_id == "consolidation"` or
-  `base_days > 0`, the FE `isBaseHit` port): `"armed"` (below the trigger,
-  inside the box: `>= trigger_lower`, or no lower edge), `"breakout"` (`>=`
-  trigger and `<= +5%` above it), `"extended"` (`> +5%` above it), `"invalid"`
-  (below `trigger_lower`). `null` for non-base hits and whenever a positive
-  `last_close`/`trigger_upper` is unavailable. The frontend formats
-  label/tone only — it never re-derives the value.
+  `base_days > 0`, the FE `isBaseHit` port) **whose raw `status` is not
+  `"failed"`**: `"armed"` (below the trigger, inside the box:
+  `>= trigger_lower`, or no lower edge), `"breakout"` (`>=` trigger and
+  `<= +5%` above it), `"extended"` (`> +5%` above it), `"invalid"` (below
+  `trigger_lower`). `null` for non-base hits, for raw-`failed` hits
+  (regardless of geometry — no `armed`/`breakout`/`extended`/`invalid`, so
+  the frontend falls back to the raw `FAILED` pill and the setup filter
+  never selects a failed setup), and whenever a positive
+  `last_close`/`trigger_upper` is unavailable. `pct_to_trigger` is still
+  derived for failed hits. The frontend formats label/tone only — it never
+  re-derives the value.
 
 ---
 

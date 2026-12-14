@@ -2,8 +2,10 @@
  * Real-browser axe + keyboard audit for the Patterns route across all four
  * result views (Matrix, List, Grid, Matrix-All) at 1600.
  *
- * Gated behind PATTERNS_A11Y=1 (mirrors APP_A11Y in app-a11y.spec.ts, whose
- * patterns route only audits the default Matrix view). Run with:
+ * Gated behind PATTERNS_A11Y=1 or CI (mirrors APP_A11Y in app-a11y.spec.ts,
+ * whose patterns route only audits the default Matrix view). GitHub Actions
+ * sets CI automatically, and every test title carries @smoke, so the
+ * PR-to-develop smoke job picks this audit up; locally run with:
  * `PATTERNS_A11Y=1 npx playwright test tests/e2e/patterns-a11y.spec.ts --workers=1`
  *
  * Same shared mocks as patterns-evidence.spec.ts / app-a11y.spec.ts, and the
@@ -27,7 +29,7 @@ import {
   setupPatternEvidenceMocks,
 } from "../mocks/patternEvidence";
 
-const A11Y = process.env.PATTERNS_A11Y === "1";
+const A11Y = process.env.PATTERNS_A11Y === "1" || Boolean(process.env.CI);
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const DOCUMENTED_INCOMPLETE = new Set(["color-contrast"]);
 
@@ -163,8 +165,8 @@ async function tabProbe(page: Page, maxStops = 40): Promise<TabStop[]> {
 }
 
 for (const view of ["matrix", "list", "grid", "matrixAll"] as const) {
-  test(`patterns axe: ${view} @1600`, async ({ page }) => {
-    test.skip(!A11Y, "set PATTERNS_A11Y=1 to run the patterns axe audit");
+  test(`patterns axe: ${view} @1600 @smoke`, async ({ page }) => {
+    test.skip(!A11Y, "set PATTERNS_A11Y=1 (or run under CI) to run the patterns axe audit");
     await setupPatterns(page);
 
     if (view === "list") {
@@ -201,10 +203,10 @@ for (const view of ["matrix", "list", "grid", "matrixAll"] as const) {
   });
 }
 
-test("patterns keyboard: tab order, focus-visible, Esc, aria-pressed, live regions", async ({
+test("patterns keyboard: tab order, focus-visible, Esc, aria-pressed, live regions @smoke", async ({
   page,
 }) => {
-  test.skip(!A11Y, "set PATTERNS_A11Y=1 to run the patterns keyboard probe");
+  test.skip(!A11Y, "set PATTERNS_A11Y=1 (or run under CI) to run the patterns keyboard probe");
   await setupPatterns(page);
 
   const report: Record<string, unknown> = {};

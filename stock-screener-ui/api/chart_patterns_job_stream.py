@@ -112,11 +112,18 @@ def status_payload(job: Mapping[str, Any]) -> dict:
     # Reuse markers ride along so the client can tell a fresh-scan completion
     # (results changed, reload) from a backend reuse short-circuit (hits
     # unchanged — the visible load already read them, reload would duplicate).
-    if job.get("reused"):
+    # Top-level ``reused`` is a strict bool (short-circuit only); the
+    # per-symbol reuse count rides as ``reused_hits`` and must never read as
+    # the short-circuit flag. Legacy persisted jobs may carry an int under
+    # ``reused`` — anything but ``True`` (without ``reused_from``) is not a
+    # short-circuit.
+    if job.get("reused") is True or job.get("reused_from"):
         payload["reused"] = True
         for key in ("reused_from", "reused_age_sec", "reused_finished_at"):
             if job.get(key) is not None:
                 payload[key] = job[key]
+    if job.get("reused_hits") is not None:
+        payload["reused_hits"] = _coerce_int(job.get("reused_hits"))
     return payload
 
 

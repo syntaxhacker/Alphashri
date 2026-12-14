@@ -176,6 +176,8 @@ def _breakout_score_expr():
 # by ``to_dict``); nothing new is persisted. ``pct_to_trigger`` and
 # ``display_status`` use only the enrichment ``last_close`` — never the stored
 # ``end_price``, which is a different bar's price and would read as current.
+# ``display_status`` is additionally suppressed (None) for raw ``failed``
+# hits so a dead setup never presents as armed/breakout/extended/invalid.
 
 
 def _pivot_time(value) -> float:
@@ -451,6 +453,10 @@ def is_base_hit(dto) -> bool:
 
 
 def _display_status_with(dto, upper, lower) -> Optional[str]:
+    # A raw-failed pattern never reads as a live setup (armed/breakout/…):
+    # suppressing to None lets consumers fall back to the raw FAILED status.
+    if str(dto.get("status") or "").strip().lower() == "failed":
+        return None
     if not is_base_hit(dto):
         return None
     last_close = _finite_or_none(dto.get("last_close"))
@@ -468,7 +474,7 @@ def _display_status_with(dto, upper, lower) -> Optional[str]:
 
 
 def display_status_for_hit(dto) -> Optional[str]:
-    """Setup state for base hits only; ``None`` for non-bases / no live close."""
+    """Setup state for non-failed base hits; ``None`` otherwise / no live close."""
     if not isinstance(dto, dict):
         return None
     upper, lower = trigger_levels(dto)
@@ -698,7 +704,9 @@ def delete_hits_for(
 
     ``symbols`` scopes the delete to those symbols. Custom scans all share
     ``universe="custom"``, so without it a scan of one symbol set would delete
-    another set's results. Returns rows deleted.
+    another set's results. Returns rows deleted. Raises on DB failure (after
+    rollback + error log) so callers can surface it instead of silently
+    leaving a partial supersede behind.
     """
     session = _new_session()
     try:
@@ -720,7 +728,35 @@ def delete_hits_for(
         return int(deleted or 0)
     except Exception:
         session.rollback()
-        return 0
+        logger.error(
+            "delete_hits_for failed universe=%s timeframe=%s keep_job_id=%s",
+            universe, timeframe, keep_job_id, exc_info=True,
+        )
+        raise
+    finally:
+        session.close()
+
+
+def delete_hits_for_job(job_id: str) -> int:
+    """Delete only the hits flushed for ``job_id``. Returns rows deleted.
+
+    Cancel cleanup: a cancelled job's partial hits must not compete with the
+    previous completed job's rows. Raises on DB failure (after rollback +
+    error log); the caller logs/surfaces it in job provenance.
+    """
+    session = _new_session()
+    try:
+        deleted = (
+            session.query(PatternHit)
+            .filter(PatternHit.job_id == job_id)
+            .delete(synchronize_session=False)
+        )
+        session.commit()
+        return int(deleted or 0)
+    except Exception:
+        session.rollback()
+        logger.error("delete_hits_for_job failed job_id=%s", job_id, exc_info=True)
+        raise
     finally:
         session.close()
 
@@ -887,13 +923,59 @@ def _normalize_date_bound(value, *, upper: bool) -> Optional[str]:
     return f"{date_part} 23:59:59" if upper else date_part
 
 
+def _resolve_reused_alias(session, query, job_id) -> str:
+    """Follow ``reused_from`` params links to the job that owns the hits.
+
+    A whole-scan short-circuit job completes with ``reused=True`` and writes
+    no hit rows of its own; its hits live under ``reused_from``. Aliasing
+    here makes ``?job_id=<reused>`` return those hits instead of zero. The
+    chain is followed (a reused job can itself point at an earlier reused
+    job) with a seen-set guard. Any lookup failure keeps the requested id.
+    """
+    current = str(job_id)
+    seen = {current}
+    sess = session
+    if sess is None:
+        try:
+            sess = query.session
+        except Exception:
+            sess = None
+    if sess is None:
+        return current
+    for _ in range(16):
+        try:
+            row = (
+                sess.query(PatternComputeJob.params_json)
+                .filter(PatternComputeJob.id == current)
+                .first()
+            )
+        except Exception:
+            return current
+        if row is None:
+            return current
+        nxt = _parse_params(row[0]).get("reused_from")
+        if not nxt or str(nxt) == current or str(nxt) in seen:
+            return current
+        seen.add(str(nxt))
+        current = str(nxt)
+    return current
+
+
 def _apply_filters(query, filters: dict, session=None):
-    join_job = bool(filters.get("universe")) 
+    requested_job_id = filters.get("job_id")
+    # Unscoped reads (no explicit job) must never surface hits from
+    # queued/running/failed/cancelled jobs: a cancelled job's flushed rows
+    # would otherwise shadow the previous completed scan in dedupe. An
+    # explicit job_id is an exact scope and keeps its rows regardless.
+    join_job = bool(filters.get("universe")) or not requested_job_id
     if join_job:
         query = query.join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
 
-    if filters.get("job_id"):
-        query = query.filter(PatternHit.job_id == filters["job_id"])
+    if requested_job_id:
+        effective_job_id = _resolve_reused_alias(session, query, requested_job_id)
+        query = query.filter(PatternHit.job_id == effective_job_id)
+    elif join_job:
+        query = query.filter(PatternComputeJob.status == "completed")
     if filters.get("universe"):
         query = query.filter(PatternComputeJob.universe == filters["universe"])
     if filters.get("timeframe"):
@@ -1066,7 +1148,7 @@ def attach_52w_gaps(items: list) -> list:
 def _order_by(filters: dict):
     if filters.get("sort") == "newest":
         return (
-            PatternHit.bars_ago.asc(),
+            PatternHit.bars_ago.asc().nullslast(),
             PatternHit.confidence.desc().nullslast(),
             PatternHit.id.desc(),
         )
@@ -1188,11 +1270,12 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
             summary = {"data_through": data_through, "patterns": total}
         return items, total, summary
     except Exception as exc:
-        # Fail-soft keeps the page rendering, but "0 patterns found" from a
-        # broken DB is indistinguishable from a real empty result without a
-        # log line. Keep the shape, make the failure observable.
+        # A broken DB must not masquerade as "0 patterns found": propagate so
+        # the API layer can answer 503 instead of an honest-looking empty 200.
+        # Bulk callers that degrade per-section (matrix) or per-consumer
+        # (watch.arm) catch this themselves.
         logger.warning("pattern results query failed filters=%s error=%s", filters, exc)
-        return [], 0, _empty_summary()
+        raise
     finally:
         session.close()
 
@@ -1341,6 +1424,46 @@ def _last_scan_at_many(session, universe, tf_ids) -> dict:
         return {}
 
 
+def _lookup_activity_stamp(session, universe, timeframe, symbols) -> tuple:
+    """Monotonic activity stamp for the ``/patterns/lookup`` cache key.
+
+    Returns ``(max_hit_id, latest_job_activity)`` scoped to the requested
+    universe/timeframe (and symbols for the hit id). Unlike the completed-scan
+    stamp, this moves on *any* activity: a running scan inserting hits bumps
+    ``max_hit_id`` (autoincrement only grows), and any-status job rows move
+    the coalesced ``finished/started/created`` stamp. A stamp failure yields
+    ``(None, None)`` — the caller keeps its TTL backstop, never a wrong hit.
+    """
+    try:
+        hit_q = session.query(func.max(PatternHit.id)).filter(
+            PatternHit.timeframe == timeframe
+        )
+        syms = [str(s).upper() for s in (symbols or []) if s]
+        if syms:
+            hit_q = hit_q.filter(PatternHit.symbol.in_(syms))
+        if universe:
+            hit_q = hit_q.join(
+                PatternComputeJob, PatternComputeJob.id == PatternHit.job_id
+            ).filter(PatternComputeJob.universe == universe)
+        max_hit_id = hit_q.scalar()
+
+        job_q = session.query(
+            func.max(
+                func.coalesce(
+                    PatternComputeJob.finished_at,
+                    PatternComputeJob.started_at,
+                    PatternComputeJob.created_at,
+                )
+            )
+        ).filter(PatternComputeJob.timeframe == timeframe)
+        if universe:
+            job_q = job_q.filter(PatternComputeJob.universe == universe)
+        job_stamp = _utc_stamp(job_q.scalar())
+        return (max_hit_id, job_stamp)
+    except Exception:
+        return (None, None)
+
+
 def _scanned_count(session, filters: dict, base) -> int:
     try:
         if filters.get("job_id"):
@@ -1420,7 +1543,7 @@ def compute_summary(filters: dict) -> dict:
         return _summary_for(session, filters, base, total)
     except Exception as exc:
         logger.warning("pattern summary query failed filters=%s error=%s", filters, exc)
-        return _empty_summary()
+        raise
     finally:
         session.close()
 
@@ -1430,13 +1553,30 @@ def get_symbol_detail(
     timeframe: Optional[str] = None,
     limit: Optional[int] = None,
     non_overlapping: bool = False,
+    universe: Optional[str] = None,
 ) -> dict:
     session = _new_session()
     symbol_u = str(symbol).upper()
     try:
-        q = session.query(PatternHit).filter(PatternHit.symbol == symbol_u)
+        # Symbol detail is an unscoped read: only completed jobs' hits count,
+        # so a cancelled/running job's flushed rows cannot shadow the last
+        # completed scan for this symbol.
+        q = (
+            session.query(PatternHit)
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternHit.symbol == symbol_u,
+                PatternComputeJob.status == "completed",
+            )
+        )
         if timeframe:
             q = q.filter(PatternHit.timeframe == timeframe)
+        if universe:
+            # Universe lives on the job, not the hit. Scoping here makes the
+            # chart path dedupe within the caller's universe — the same row
+            # /results shows — instead of the newest row across universes.
+            # The job join above already covers this filter (completed-only).
+            q = q.filter(PatternComputeJob.universe == universe)
         # A symbol can belong to several scanned universes (e.g. nifty50 and
         # nifty500), so the same detection is stored once per job. Keep only the
         # newest row per pattern identity (start_date, not end_date — a pattern
@@ -1474,11 +1614,19 @@ def get_symbol_detail(
         }
         if limit:
             patterns = select_last_n(patterns, limit, non_overlapping)
-        all_tf_rows = (
+        tf_q = (
             session.query(func.distinct(PatternHit.timeframe))
-            .filter(PatternHit.symbol == symbol_u)
-            .all()
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternHit.symbol == symbol_u,
+                PatternComputeJob.status == "completed",
+            )
         )
+        if universe:
+            # Same universe scope as the patterns query above, so the
+            # timeframe list cannot advertise timeframes from other universes.
+            tf_q = tf_q.filter(PatternComputeJob.universe == universe)
+        all_tf_rows = tf_q.all()
         timeframes = sorted({r[0] for r in all_tf_rows if r[0]})
         name = next((p.get("name") for p in patterns if p.get("name")), None)
         return {
@@ -1492,15 +1640,7 @@ def get_symbol_detail(
         }
     except Exception as exc:
         logger.warning("symbol detail query failed symbol=%s error=%s", symbol_u, exc)
-        return {
-            "symbol": symbol_u,
-            "name": None,
-            "timeframe": timeframe,
-            "counts": {"confirmed": 0, "forming": 0},
-            "timeframes": [],
-            "patterns_total": 0,
-            "patterns": [],
-        }
+        raise
     finally:
         session.close()
 

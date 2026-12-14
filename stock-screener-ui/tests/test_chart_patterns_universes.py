@@ -8,6 +8,8 @@ import pytest
 
 from chart_patterns import universes
 
+pytestmark = pytest.mark.unit
+
 FIXTURE = [
     {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "RELIANCE"},
     {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "TCS"},

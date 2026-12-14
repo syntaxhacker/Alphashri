@@ -20,6 +20,8 @@ import api.chart_patterns as cp_api
 from api.chart_patterns import router
 from trading.timezone import IST
 
+pytestmark = pytest.mark.unit
+
 SYMBOL = "POWERMECH"
 CACHED_SESSION = "2026-11-13"
 LIVE_SESSION = "2026-11-16"

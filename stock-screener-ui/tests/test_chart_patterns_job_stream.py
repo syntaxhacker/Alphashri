@@ -159,6 +159,35 @@ def test_status_payload_carries_reuse_markers():
     assert payload["reused_finished_at"] == "2026-12-12T10:00:00+00:00"
 
 
+def test_status_payload_per_symbol_reuse_count_is_not_short_circuit():
+    """Normal completion with reused_hits=2 must not emit ``reused``."""
+    payload = job_stream.status_payload({
+        "job_id": "cpj_4", "status": "completed", "done": 10, "total": 10,
+        "reused_hits": 2,
+    })
+    assert payload.get("reused") is not True
+    assert "reused" not in payload
+    assert payload["reused_hits"] == 2
+
+
+def test_status_payload_legacy_int_reused_is_not_short_circuit():
+    """Legacy persisted jobs carried the count as an int under ``reused``."""
+    payload = job_stream.status_payload({
+        "job_id": "cpj_5", "status": "completed", "done": 10, "total": 10,
+        "reused": 2,
+    })
+    assert "reused" not in payload
+
+
+def test_status_payload_reused_from_alone_marks_short_circuit():
+    payload = job_stream.status_payload({
+        "job_id": "cpj_6", "status": "completed", "done": 10, "total": 10,
+        "reused_from": "cpj_0",
+    })
+    assert payload["reused"] is True
+    assert payload["reused_from"] == "cpj_0"
+
+
 # --------------------------------------------------------------------------- #
 # Registry / publisher (unit)
 # --------------------------------------------------------------------------- #

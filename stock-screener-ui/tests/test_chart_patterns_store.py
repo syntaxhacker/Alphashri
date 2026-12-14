@@ -194,6 +194,70 @@ def test_delete_hits_for_no_matching_jobs_is_noop(cp_store):
     assert total == 1
 
 
+def test_unscoped_read_excludes_non_completed_job_hits(cp_store):
+    """Cancelled/running/failed hits never shadow the completed scan."""
+    store.save_job({"job_id": "cpj_done", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_done", [_hit()])  # AAA falling_wedge, confidence 78.4
+    store.save_job({"job_id": "cpj_cancelled", "universe": "nifty50", "timeframe": "1D", "status": "cancelled"})
+    store.save_hits("cpj_cancelled", [_hit(confidence=99.0)])
+    store.save_job({"job_id": "cpj_failed", "universe": "nifty50", "timeframe": "1D", "status": "failed"})
+    store.save_hits("cpj_failed", [_hit("ZZZ", confidence=98.0)])
+    store.save_job({"job_id": "cpj_running", "universe": "nifty50", "timeframe": "1D", "status": "running"})
+    store.save_hits("cpj_running", [_hit("YYY", confidence=97.0)])
+
+    items, total, summary = store.query_results({})
+
+    assert total == 1
+    assert items[0]["job_id"] == "cpj_done"
+    assert summary["patterns"] == 1
+    # Explicit job scope still returns that job's own rows.
+    _, total_cancelled, _ = store.query_results({"job_id": "cpj_cancelled"})
+    assert total_cancelled == 1
+
+
+def test_symbol_detail_excludes_non_completed_job_hits(cp_store):
+    store.save_job({"job_id": "cpj_sd_done", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_sd_done", [_hit("AAA", confidence=50.0)])
+    store.save_job({"job_id": "cpj_sd_cancelled", "universe": "nifty50", "timeframe": "1D", "status": "cancelled"})
+    store.save_hits("cpj_sd_cancelled", [_hit("AAA", confidence=99.0)])
+
+    detail = store.get_symbol_detail("AAA", "1D")
+
+    assert detail["patterns_total"] == 1
+    assert detail["patterns"][0]["job_id"] == "cpj_sd_done"
+    assert detail["patterns"][0]["confidence"] == 50.0
+
+
+def test_reused_job_id_aliases_to_reused_from_hits(cp_store):
+    """?job_id=<short-circuit job> returns the hits it reused, not zero."""
+    store.save_job({"job_id": "cpj_alias_prev", "universe": "nifty50", "timeframe": "1D", "status": "completed", "total": 1, "done": 1})
+    store.save_hits("cpj_alias_prev", [_hit()])
+    store.save_job({
+        "job_id": "cpj_alias_reused", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed", "total": 1, "done": 1,
+        "params": {"reused": True, "reused_from": "cpj_alias_prev"},
+    })
+
+    items, total, _ = store.query_results({"job_id": "cpj_alias_reused"})
+
+    assert total == 1
+    assert items[0]["job_id"] == "cpj_alias_prev"
+
+
+def test_delete_hits_for_job_only_deletes_that_job(cp_store):
+    store.save_job({"job_id": "cpj_del_keep", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_del_keep", [_hit("AAA")])
+    store.save_job({"job_id": "cpj_del_me", "universe": "nifty50", "timeframe": "1D", "status": "cancelled"})
+    store.save_hits("cpj_del_me", [_hit("BBB")])
+
+    assert store.delete_hits_for_job("cpj_del_me") == 1
+
+    _, total_keep, _ = store.query_results({"job_id": "cpj_del_keep"})
+    _, total_me, _ = store.query_results({"job_id": "cpj_del_me"})
+    assert total_keep == 1
+    assert total_me == 0
+
+
 def test_latest_completed_job_returns_newest(cp_store):
     store.save_job({
         "job_id": "cpj_old_c", "universe": "nifty50", "timeframe": "1D",
@@ -716,9 +780,10 @@ def test_summary_query_count_guard(cp_store, test_db_engine):
     finally:
         event.remove(test_db_engine, "before_cursor_execute", _count)
 
-    # total count + one GROUP BY + one UNION ALL + scanned; a regression to
-    # per-status/direction/max/per-column queries would run ~9 here.
-    assert len(statements) <= 4
+    # total count + one GROUP BY + one UNION ALL + scanned + the explicit
+    # job_id reused_from alias lookup; a regression to per-status/direction/
+    # max/per-column queries would run ~9 here.
+    assert len(statements) <= 5
     assert summary["patterns"] == 1
     assert summary["confirmed"] == 1
 
@@ -909,7 +974,41 @@ def test_symbol_detail_counts_are_pre_limit(cp_store):
     assert detail["counts"] == {"confirmed": 2, "forming": 1}
 
 
-def test_symbol_detail_error_dict_has_patterns_total(cp_store, monkeypatch):
+def test_symbol_detail_universe_scopes_dedupe_to_results_row(cp_store):
+    """Same identity stored per universe: a scoped detail returns that
+    universe's row (the /results row), unscoped keeps the newest overall."""
+    store.save_job({"job_id": "cpj_ud50", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_job({"job_id": "cpj_ud100", "universe": "nifty100", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_ud50", [_hit("AAA", confidence=55.1, pivots=[{"price": 1.0}])])
+    store.save_hits("cpj_ud100", [_hit("AAA", confidence=55.1, pivots=[{"price": 2.0}])])
+
+    scoped = store.get_symbol_detail("AAA", "1D", universe="nifty50")
+    assert scoped["patterns_total"] == 1
+    assert scoped["patterns"][0]["job_id"] == "cpj_ud50"
+    assert scoped["patterns"][0]["pivots"] == [{"price": 1.0}]
+
+    # Cross-check against the universe-scoped /results row for the symbol.
+    items, total, _ = store.query_results({"universe": "nifty50", "timeframe": "1D", "symbol": "AAA"})
+    assert total == 1
+    assert scoped["patterns"][0]["id"] == items[0]["id"]
+
+    unscoped = store.get_symbol_detail("AAA", "1D")
+    assert unscoped["patterns_total"] == 1
+    assert unscoped["patterns"][0]["job_id"] == "cpj_ud100"
+
+
+def test_symbol_detail_unknown_universe_returns_no_patterns(cp_store):
+    store.save_job({"job_id": "cpj_uu50", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_uu50", [_hit("AAA")])
+
+    detail = store.get_symbol_detail("AAA", "1D", universe="nifty500")
+
+    assert detail["patterns"] == []
+    assert detail["patterns_total"] == 0
+
+
+def test_symbol_detail_raises_on_payload_failure(cp_store, monkeypatch):
+    """Fail-loud contract: store raises; API callers map to 503/empty."""
     store.save_job({"job_id": "cpj_err", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
     store.save_hits("cpj_err", [_hit("AAA")])
 
@@ -917,10 +1016,8 @@ def test_symbol_detail_error_dict_has_patterns_total(cp_store, monkeypatch):
         raise RuntimeError("payload boom")
 
     monkeypatch.setattr(store, "_payload_dict", boom)
-    detail = store.get_symbol_detail("AAA", "1D")
-
-    assert detail["patterns"] == []
-    assert detail["patterns_total"] == 0
+    with pytest.raises(RuntimeError, match="payload boom"):
+        store.get_symbol_detail("AAA", "1D")
 
 
 def test_hit_to_dict_coerces_payload_shapes():
@@ -1113,6 +1210,28 @@ def test_display_status_transitions_for_base_hit(last_close, expected):
     assert dto["display_status"] == expected
 
 
+@pytest.mark.parametrize(
+    "last_close",
+    [90.0, 120.0, 130.0, 140.0],  # invalid / armed / breakout / extended geometry
+)
+def test_display_status_none_for_raw_failed_at_any_geometry(last_close):
+    # Raw failed must never present as a live setup; pct geometry still derives.
+    dto = store.attach_derived_fields(
+        _derived_hit(status="failed", last_close=last_close)
+    )
+    assert dto["display_status"] is None
+    assert dto["pct_to_trigger"] == pytest.approx(
+        ((last_close - 130.0) / 130.0) * 100.0
+    )
+    # Non-failed raw statuses keep the geometric derivation.
+    assert store.display_status_for_hit(
+        _derived_hit(status="forming", last_close=120.0)
+    ) == "armed"
+    assert store.display_status_for_hit(
+        _derived_hit(status="FAILED", last_close=120.0)
+    ) is None
+
+
 def test_display_status_none_for_non_base_and_missing_close():
     # Non-base hits never get a setup state, even with a live close.
     wedge = _derived_hit(
@@ -1140,3 +1259,60 @@ def test_symbol_detail_attaches_derived_fields(cp_store):
     assert pattern["trigger_upper"] == 254.2  # pivot fallback: highest high
     assert pattern["pct_to_trigger"] is None
     assert pattern["display_status"] is None
+
+
+def test_newest_sort_places_null_bars_ago_last(cp_store):
+    """NULL bars_ago must not win ``sort=newest`` (SQLite asc puts NULLs first)."""
+    store.save_job({"job_id": "cpj_newest_null", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_newest_null", [
+        _hit("OLD", bars_ago=50, confidence=99.0),
+        _hit("NULLCO", bars_ago=None, confidence=100.0),
+        _hit("FRESH", bars_ago=1, confidence=10.0),
+        _hit("MID", bars_ago=5, confidence=50.0),
+    ])
+
+    items, total, _ = store.query_results({"job_id": "cpj_newest_null", "sort": "newest"})
+
+    assert total == 4
+    assert [i["symbol"] for i in items] == ["FRESH", "MID", "OLD", "NULLCO"]
+    assert [i["bars_ago"] for i in items] == [1, 5, 50, None]
+
+
+def test_store_reads_propagate_db_failure_instead_of_empty(cp_store):
+    """A broken DB is a 503 upstream, never a fake empty result set."""
+    from sqlalchemy import create_engine
+
+    store.set_session_factory(sessionmaker(bind=create_engine("sqlite://")))
+    with pytest.raises(Exception):
+        store.query_results({})
+    with pytest.raises(Exception):
+        store.compute_summary({})
+    with pytest.raises(Exception):
+        store.get_symbol_detail("AAA", "1D")
+
+
+def test_lookup_activity_stamp_is_monotonic_and_any_status(cp_store):
+    store.save_job({"job_id": "cpj_act1", "universe": "nifty50", "timeframe": "1D",
+                    "status": "completed", "finished_at": "2026-11-16T09:00:00"})
+    store.save_hits("cpj_act1", [_hit("AAA")])
+
+    session = store._new_session()
+    try:
+        first = store._lookup_activity_stamp(session, "nifty50", "1D", ["AAA"])
+    finally:
+        session.close()
+    assert first[0] is not None and first[1] is not None
+
+    # A still-running job inserting more hits moves the stamp even though no
+    # job has completed since the first read.
+    store.save_job({"job_id": "cpj_act2", "universe": "nifty50", "timeframe": "1D",
+                    "status": "running", "started_at": "2026-11-16T11:00:00"})
+    store.save_hits("cpj_act2", [_hit("AAA", pattern_id="rectangle")])
+
+    session = store._new_session()
+    try:
+        second = store._lookup_activity_stamp(session, "nifty50", "1D", ["AAA"])
+    finally:
+        session.close()
+    assert second[0] > first[0]
+    assert second[1] > first[1]
