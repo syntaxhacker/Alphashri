@@ -668,10 +668,12 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(listRow1d).toBeVisible();
     await expect(page.getByTestId("patterns-list-row-IRCON-ascending_triangle-201")).toHaveCount(0);
 
-    // Add 5m: multi-select keeps 1D as primary, URL gains both TFs.
+    // Add 5m: multi-select keeps 1D as primary, URL gains both TFs, and the
+    // summary leads with the primary ("1D, 5m") even though the URL lists
+    // registry order — List/Grid scan the 1D primary.
     await toggleTimeframeOption(page, "5m");
     await expect(page).toHaveURL(/tf=5m%2C1D|tf=5m,1D/);
-    await expect(page.getByTestId("patterns-timeframe-select")).toContainText(/5m,\s*1D/);
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText(/1D,\s*5m/);
     await expect(listRow1d).toBeVisible();
 
     // Remove 1D: the primary switches to 5m, rows reload for 5m, URL is tf=5m.
@@ -704,15 +706,32 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
 
     await expect(page.getByTestId("patterns-empty")).toBeVisible();
     await expect(page.getByTestId("patterns-empty")).toContainText("No patterns match the current filters.");
-    await expect(page.getByTestId("patterns-empty-scan")).toBeVisible();
+    // Search-caused empty: the query, not a missing scan, is the cause — a
+    // re-scan cannot widen a search, so Clear search is the primary action
+    // and no Scan CTA is offered (the no-filter empty keeps the Scan CTA;
+    // pinned in PatternsPage.emptyChips.test.tsx).
+    await expect(page.getByTestId("patterns-empty-detail")).toContainText(
+      'No patterns match "zzzznope" in the current results.',
+    );
+    await expect(page.getByTestId("patterns-empty-clear-search")).toBeVisible();
+    await expect(page.getByTestId("patterns-empty-scan")).toHaveCount(0);
     await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(0);
+
+    // Clearing the search restores the rows without any scan.
+    await page.getByTestId("patterns-empty-clear-search").click();
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+    await expect(page).not.toHaveURL(/q=zzzznope/);
   });
 
   test("8. results failure shows the error state and Retry recovers rows", async ({ page }) => {
     // Fail the first load cycle only (stream + plain fallback = 2 requests).
-    // Scan POSTs always fail, so neither the auto-scan after the failed load
-    // nor any scan completion can recover the page — recovery must come from
-    // the Retry button's refetch (results + summary) succeeding.
+    // A failed load owns the error surface: maybeAutoScan must not auto-scan
+    // over it (a scan start patches `error: null` and would erase the error
+    // + Retry before they can be seen — pinned in chartPatterns.test.ts,
+    // "a failed results load does not auto-scan over the error surface").
+    // Recovery is the Retry button's refetch (results + summary) succeeding.
+    // scanAlwaysFails stays as a tripwire: any scan POST that did fire over
+    // the error surface would be counted below and fail the test.
     state.resultsFailuresRemaining = 2;
     state.scanAlwaysFails = true;
     await page.goto("/patterns?view=list");
@@ -722,8 +741,10 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await expect(page.getByTestId("patterns-error-retry")).toBeVisible();
     await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(0);
 
-    // Let the (failing) auto-scan settle before clicking Retry.
-    await expect.poll(() => state.scanAttempts).toBeGreaterThanOrEqual(1);
+    // No auto-scan fired over the error surface. The error state being
+    // painted means the failed load — and the maybeAutoScan check trailing
+    // it — already settled, so the count is stable here.
+    expect(state.scanAttempts).toBe(0);
 
     await page.getByTestId("patterns-error-retry").click();
 
@@ -1042,5 +1063,169 @@ test.describe("Patterns page TF-columns probe gaps", () => {
     expect(csv).toContain("Double Bottom");
     expect(csv).toContain("Falling Wedge");
     await expect(page.getByTestId("patterns-copy-toast")).toContainText("Copied 5 rows");
+  });
+});
+
+/**
+ * Audit C9/C12/C14: the scan-again full loop over the jobs/stream SSE, the
+ * lazy PatternFullscreenView chunk, and null bars_ago freshness rendering.
+ * Contracts pinned to the shipped code: ScanCacheChip testids
+ * `patterns-scan-fresh` ("Fresh") / `patterns-scan-reused` ("Cached · …")
+ * (ScanProgress.tsx, shown only for a completed, non-scanning job), and
+ * PatternFreshnessDot's `data-freshness` bucket plus its sr-only sentence
+ * (patternFormat.ts: null bars_ago → "unknown" / "formation time unknown"
+ * and the "—" age label).
+ */
+test.describe("Audit C9 C12 C14 patterns scan loop lazy dock null freshness", () => {
+  const state: MockState = {
+    matrixRequests: [],
+    scanAttempts: 0,
+    resultsFailuresRemaining: 0,
+    scanAlwaysFails: false,
+  };
+
+  test.beforeEach(async ({ page }) => {
+    state.matrixRequests = [];
+    state.scanAttempts = 0;
+    state.resultsFailuresRemaining = 0;
+    state.scanAlwaysFails = false;
+    await page.route(
+      new RegExp(String.raw`(?:localhost|127\.0\.0\.1):(?:5173|8765|5197)/api/`),
+      (route) => route.fulfill(json({})),
+    );
+    await setupApiMocks(page);
+    await loginAsTestUser(page);
+    await setupPatternsPageMocks(page, state);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  });
+
+  test("C9. Scan again full loop: fresh completion refetches results and shows Fresh; reused completion shows Cached without a duplicate reload", async ({ page }) => {
+    let resultsRequests = 0;
+    let scanPosts = 0;
+    let streamCalls = 0;
+    // Both the plain `/results` fetch and its `/results/stream` sibling
+    // count as a results reload.
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.includes("/chart-patterns/results")) {
+        resultsRequests += 1;
+      }
+    });
+    // Registered after the harness handlers, so these win for this test.
+    await page.route(apiRoute("chart-patterns/scan"), async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.fulfill(json(completedJob));
+        return;
+      }
+      scanPosts += 1;
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          job_id: `cpj_audit${scanPosts}`,
+          status: "running",
+          queue_position: 0,
+          queue_size: 1,
+        }),
+      });
+    });
+    await page.route(apiRoute("chart-patterns/jobs/stream"), async (route) => {
+      streamCalls += 1;
+      const jobId = new URL(route.request().url()).searchParams.get("job_id") ?? "";
+      // First streamed job completes fresh (no `reused` marker); the second
+      // reuses the first job's results (`reused: true`, 720s old).
+      const frame =
+        streamCalls === 1
+          ? { job_id: jobId, status: "completed", queue_position: null, done: 500, total: 500 }
+          : {
+              job_id: jobId,
+              status: "completed",
+              queue_position: null,
+              done: 500,
+              total: 500,
+              reused: true,
+              reused_from: "cpj_audit1",
+              reused_age_sec: 720,
+              reused_finished_at: null,
+            };
+      const body = [
+        `event: connected\ndata: ${JSON.stringify({ job_id: jobId, status: "running" })}\n\n`,
+        `event: status\ndata: ${JSON.stringify(frame)}\n\n`,
+      ].join("");
+      await route.fulfill({ status: 200, contentType: "text/event-stream", body });
+    });
+
+    await page.goto("/patterns?view=list");
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+    // No completed job is known yet (the jobs list mock is empty), so the
+    // cache chip is not rendered before the first scan.
+    await expect(page.getByTestId("patterns-scan-status")).toHaveCount(0);
+    const initialResults = resultsRequests;
+
+    await page.getByTestId("patterns-scan-again").click();
+    await expect.poll(() => scanPosts).toBe(1);
+    await expect(page.getByTestId("patterns-scan-fresh")).toHaveText("Fresh");
+    await expect.poll(() => resultsRequests).toBeGreaterThan(initialResults);
+    const afterFreshResults = resultsRequests;
+
+    await page.getByTestId("patterns-scan-again").click();
+    await expect.poll(() => scanPosts).toBe(2);
+    await expect(page.getByTestId("patterns-scan-reused")).toHaveText("Cached · 12 min ago");
+    await expect(page.getByTestId("patterns-scan-fresh")).toHaveCount(0);
+    // The Cached chip only mounts once the reused terminal job is patched,
+    // which is after the reload decision, so the count must be stable here.
+    await expect.poll(() => resultsRequests).toBe(afterFreshResults);
+    expect(streamCalls).toBe(2);
+  });
+
+  test("C14. Lazy dock chunk: PatternFullscreenView is not requested before the first chip click and is requested on click", async ({ page }) => {
+    const requestedUrls: string[] = [];
+    page.on("request", (request) => requestedUrls.push(request.url()));
+
+    await page.goto("/patterns?view=list&tf=all");
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    await expect(page.getByTestId("patterns-chart-dock")).toHaveCount(0);
+    // In the dev server the lazy module is served under its source path, so
+    // the request URL carries the component name (the built chunk name does
+    // too). Neither dock surface mounts it before a hit is opened.
+    expect(requestedUrls.filter((url) => url.includes("PatternFullscreenView"))).toHaveLength(0);
+
+    await page.getByTestId("patterns-tfcell-IRCON-5m").getByRole("button").first().click();
+
+    await expect(page.getByTestId("patterns-chart-dock")).toBeVisible();
+    await expect(page.getByTestId("patterns-chart-dock")).toContainText("IRCON");
+    await expect.poll(() => requestedUrls.some((url) => url.includes("PatternFullscreenView"))).toBe(true);
+  });
+
+  test("C12. Null bars_ago: List row shows unknown freshness, em-dash age and formation-time-unknown sr text", async ({ page }) => {
+    const nullAgeHit = {
+      ...makeHit({
+        id: 101, symbol: "IRCON", name: "IRCON International Ltd.", timeframe: "1D",
+        pattern_id: "falling_wedge", pattern_name: "Falling Wedge", family: "reversal",
+        direction: "bullish", confidence: 55,
+      }),
+      bars_ago: null as unknown as number,
+    };
+    // Same override-after-harness shape as test 16: both the plain fetch
+    // and its SSE sibling serve the single null-bars_ago hit.
+    await page.route(apiRoute("chart-patterns/results"), async (route) => {
+      const items = [nullAgeHit];
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/stream")) {
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: resultsStreamBody(items) });
+        return;
+      }
+      await route.fulfill(json({ items, total: items.length, summary: summaryFor(items), data_through: DATA_THROUGH }));
+    });
+
+    await page.goto("/patterns?view=list");
+
+    const row = page.getByTestId("patterns-list-row-IRCON-falling_wedge-101");
+    await expect(row).toBeVisible();
+    const dot = page.getByTestId("patterns-list-freshness-IRCON");
+    await expect(dot).toHaveAttribute("data-freshness", "unknown");
+    await expect(dot).toContainText("formation time unknown");
+    await expect(dot.locator(".sr-only")).toHaveText("formation time unknown");
+    // The Age cell is the em-dash label with the unavailable tooltip.
+    await expect(row.locator('[title="Pattern age unavailable"]')).toHaveText("—");
   });
 });

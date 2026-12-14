@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import type { IndiaTreeNode } from "@/config/indianMarketTree";
 import { TreeSelect, type TreeSelectProps } from "./TreeSelect";
 
@@ -211,6 +212,41 @@ describe("TreeSelect", () => {
     expect(screen.getByTestId("tree-panel")).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByTestId("tree-panel")).not.toBeInTheDocument();
+  });
+
+  it("leaf picks with a conditional lazy value getter emit no outside-root warnings", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      // Mirrors ConnectionsView: value is a conditional expression over a signal,
+      // which the compiler wraps in a memo created on every getter read.
+      const [sourceId, setSourceId] = createSignal("sector-it");
+      const onChange = vi.fn((next: string[]) => setSourceId(next[next.length - 1] ?? ""));
+      render(() => (
+        <TreeSelect
+          tree={TREE}
+          value={sourceId() ? [sourceId()] : []}
+          onChange={onChange}
+          testId="tree"
+        />
+      ));
+      openPanel();
+      fireEvent.click(screen.getByTestId("tree-leaf-sector-banks"));
+      expect(onChange).toHaveBeenCalledWith(["sector-it", "sector-banks"]);
+      fireEvent.click(screen.getByTestId("tree-toggle-group-sectors"));
+      fireEvent.click(screen.getByTestId("tree-toggle-group-sectors"));
+      fireEvent.click(screen.getByTestId("tree-leaf-sector-banks"));
+      expect(onChange).toHaveBeenCalledWith([]);
+      fireEvent.click(screen.getByTestId("tree-leaf-sector-it"));
+      expect(onChange).toHaveBeenCalledWith(["sector-it"]);
+      fireEvent.click(screen.getByTestId("tree-chip-remove-sector-it"));
+      expect(onChange).toHaveBeenCalledWith([]);
+      const outsideRoot = warn.mock.calls.filter((c) =>
+        String(c[0] ?? "").includes("computations created outside"),
+      );
+      expect(outsideRoot).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("click-outside closes while a mousedown inside the panel does not", () => {
