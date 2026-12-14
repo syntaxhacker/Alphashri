@@ -5110,6 +5110,12 @@ def _matrix_timeframes(requested) -> list[str]:
         for tf in requested:
             key = str(tf or "").strip()
             if not key:
+                # Explicit blank token(s) (`?timeframes=`) are named-but-
+                # invalid, like an unknown id: blank-only must 422 below
+                # rather than return [] columns. Absent param (None/[])
+                # never reaches here and keeps the default-all path.
+                if key not in unknown:
+                    unknown.append(key)
                 continue
             if key in valid:
                 if key not in out:
