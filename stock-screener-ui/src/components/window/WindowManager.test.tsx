@@ -304,12 +304,15 @@ describe("WindowManager — recovery, lock, keyboard", () => {
     expect(rect("a").w).toBe(300);
   });
 
-  it("pop-out opens a real standalone window instead of shipping a dead control", () => {
+  it("pop-out snapshot opens a standalone snapshot window instead of shipping a dead control", () => {
     const open = vi.fn().mockReturnValue(null);
     vi.stubGlobal("open", open);
     renderDesk([win()]);
 
-    fireEvent.click(screen.getByTestId("window-popout-a"));
+    const popout = screen.getByTestId("window-popout-a");
+    expect(popout).toHaveAttribute("aria-label", "Pop out snapshot CHART");
+    expect(popout).toHaveAttribute("title", "Pop out snapshot CHART");
+    fireEvent.click(popout);
 
     expect(open).toHaveBeenCalledTimes(1);
     expect(String(open.mock.calls[0][0])).toMatch(/blob:|data:text\/html/);

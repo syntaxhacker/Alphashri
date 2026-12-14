@@ -291,7 +291,7 @@ export function Window(props: WindowProps) {
   const titleButtons = untrack(() => [
     titleButton(
       `window-popout-${props.state.id}`,
-      () => `Pop out ${props.state.title}`,
+      () => `Pop out snapshot ${props.state.title}`,
       "M7 17L17 7M9 7h9v9",
       () => props.onPopOut(props.state.id),
     ),
