@@ -82,6 +82,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
             selectSymbols={vm.selectSymbols}
             scan={vm.scan}
             scanning={vm.scanning}
+            scanDisabled={vm.usaUnavailable}
             job={vm.job}
             queuePosition={vm.queuePosition}
             error={toolbarError}
@@ -114,10 +115,15 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 copyCsv={vm.handleCopyCsv}
                 copySymbols={vm.handleCopySymbols}
                 resultCount={() =>
-                  vm.view() === "matrix" ? vm.filteredMatrixRows().length : vm.filteredLatest().length
+                  vm.matrixAllActive()
+                    ? vm.matrixAllSections().reduce((sum, section) => sum + section.count, 0)
+                    : vm.view() === "matrix"
+                      ? vm.filteredMatrixRows().length
+                      : vm.filteredLatest().length
                 }
                 rawResultCount={() => vm.results().length}
                 scanning={vm.scanning}
+                scanDisabled={vm.usaUnavailable}
                 emptyCustom={vm.emptyCustom}
                 forceRefresh={vm.forceRefresh}
                 copyMsg={vm.copyMsg}

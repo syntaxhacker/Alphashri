@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, fireEvent } from "@solidjs/testing-library";
+import { cleanup, render, screen, fireEvent, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
   const { typeSize } = await import("@/ui/typography");
@@ -32,6 +33,72 @@ describe("TimeframeSelect", () => {
   test("joins a two-timeframe summary with comma-space", () => {
     render(() => <TimeframeSelect timeframes={TFS} value={["5m", "1D"]} onChange={vi.fn()} />);
     expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent("Timeframe · 1D, 5m");
+  });
+
+  // The live ladder sorts 15m before 1D, so registry order reads "15m, 1D"
+  // even though List/Grid scan the 1D primary — the summary must lead with
+  // the primary so the button never implies the last-ticked TF is in front.
+  test("summarises a two-timeframe selection primary-first, not in registry order", () => {
+    render(() => (
+      <TimeframeSelect
+        timeframes={FALLBACK_TIMEFRAMES}
+        value={["15m", "1D"]}
+        primaryTimeframe="1D"
+        onChange={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent("Timeframe · 1D, 15m");
+
+    cleanup();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={["5m", "15m"]} primaryTimeframe="15m" onChange={vi.fn()} />
+    ));
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveTextContent("Timeframe · 15m, 5m");
+  });
+
+  test("primary summary and menu tag follow the primary when it changes", async () => {
+    const [primary, setPrimary] = createSignal("1D");
+    render(() => (
+      <TimeframeSelect
+        timeframes={TFS}
+        value={["1D", "15m"]}
+        primaryTimeframe={primary()}
+        onChange={vi.fn()}
+        allowAll
+      />
+    ));
+    const trigger = screen.getByTestId("patterns-timeframe-select");
+    expect(trigger).toHaveTextContent("Timeframe · 1D, 15m");
+    fireEvent.click(trigger);
+
+    const row1d = screen.getByTestId("patterns-timeframe-option-1D");
+    // The tag is visual only: the row's accessible name stays the bare label.
+    expect(row1d).toHaveAttribute("aria-label", "1D");
+    expect(within(row1d).getByTestId("patterns-timeframe-primary-tag")).toHaveTextContent(
+      "· primary for List/Grid",
+    );
+    expect(
+      within(screen.getByTestId("patterns-timeframe-option-15m")).queryByTestId(
+        "patterns-timeframe-primary-tag",
+      ),
+    ).toBeNull();
+
+    setPrimary("15m");
+    expect(trigger).toHaveTextContent("Timeframe · 15m, 1D");
+    expect(
+      within(screen.getByTestId("patterns-timeframe-option-15m")).getByTestId(
+        "patterns-timeframe-primary-tag",
+      ),
+    ).toHaveTextContent("· primary for List/Grid");
+    expect(within(row1d).queryByTestId("patterns-timeframe-primary-tag")).toBeNull();
+  });
+
+  test("a single-timeframe selection shows no primary tag (no ambiguity to resolve)", async () => {
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={["1D"]} primaryTimeframe="1D" onChange={vi.fn()} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    expect(screen.queryByTestId("patterns-timeframe-primary-tag")).toBeNull();
   });
 
   test("toggles a timeframe on in catalog order", async () => {
@@ -93,6 +160,21 @@ describe("TimeframeSelect", () => {
     ));
     fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
     expect(screen.getByTestId("patterns-timeframe-option-all")).toHaveTextContent("All timeframes");
+  });
+
+  test("menu subtext explains additive concrete picks and the All sentinel (allowAll only)", async () => {
+    render(() => <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    expect(screen.queryByTestId("patterns-timeframe-multi-hint")).toBeNull();
+
+    cleanup();
+    render(() => (
+      <TimeframeSelect timeframes={TFS} value={["1D"]} onChange={vi.fn()} allowAll />
+    ));
+    fireEvent.click(screen.getByTestId("patterns-timeframe-select"));
+    const hint = screen.getByTestId("patterns-timeframe-multi-hint");
+    expect(hint).toHaveTextContent("One or more · All shows every timeframe in place");
+    expect(screen.getByTestId("patterns-timeframe-option-all")).toContainElement(hint);
   });
 
   test("clicking All timeframes emits the all sentinel alone", async () => {

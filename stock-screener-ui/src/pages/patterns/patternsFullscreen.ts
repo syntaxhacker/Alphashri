@@ -12,6 +12,7 @@ import type {
   ChartCandle,
   ChartIndicators,
   PatternHitDTO,
+  PatternMatrixHitDTO,
   PatternOverlay,
   SRZone,
 } from "@/types/chartPatterns";
@@ -59,11 +60,14 @@ export function fullscreenChartCacheKey(
     asOf?: string | null;
     fromDate?: string | null;
     market?: ChartMarket | null;
+    universe?: string | null;
   },
 ): string {
   const lookback = options.lookbackBars ?? "d";
   const marketSuffix = options.market ? `|${options.market}` : "";
-  return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}${marketSuffix}`;
+  // Universe-scoped stored hits must never join/seed from an unscoped frame.
+  const universeSuffix = options.universe ? `|u:${options.universe}` : "";
+  return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}${marketSuffix}${universeSuffix}`;
 }
 
 type CachedSymbolChart = { chart: SymbolChartPayload; ts: number };
@@ -270,6 +274,8 @@ export interface PrefetchSymbolChartOptions {
   market?: ChartMarket;
   /** True when the host's next open would run live detection (the page). */
   detectPatterns?: boolean;
+  /** Stored-hit universe scope; absent warms the unscoped (newest-row) frame. */
+  universe?: string;
 }
 
 /**
@@ -286,10 +292,12 @@ export function prefetchSymbolChart(
   const cacheOptions = {
     ...(lookbackBars != null ? { lookbackBars } : {}),
     ...(options.market ? { market: options.market } : {}),
+    ...(options.universe ? { universe: options.universe } : {}),
   };
   const fetchOptions = {
     ...(lookbackBars != null ? { lookbackBars } : {}),
     ...(options.market ? { market: options.market } : {}),
+    ...(options.universe ? { universe: options.universe } : {}),
   };
   const tasks: Promise<unknown>[] = [];
 
@@ -499,6 +507,14 @@ export interface UsePatternFullscreenArgs {
    * always live-only). The page keeps false so every open runs phase 2.
    */
   storedFirst?: boolean;
+  /**
+   * Stored-hit universe scope (the page's current universe). When set, chart
+   * fetches ask the backend for that universe's stored rows so a symbol-chart
+   * open resolves to the same DB row the universe-scoped list showed, not the
+   * newest row across universes. Absent (global dock, chart page) keeps the
+   * unscoped newest-row behaviour. Read live on every load, like timeframe.
+   */
+  universe?: Readable<string | null>;
 }
 
 /**
@@ -507,6 +523,36 @@ export interface UsePatternFullscreenArgs {
  * re-export keeps the page/hook surface (`usePatternFullscreenSolid`) stable.
  */
 export const fullscreenHitIdentity = fullscreenHitKey;
+
+/**
+ * Merge a re-fetched stored hit over the clicked list hit. Fetched nulls are
+ * absence, not a newer reading (an unenriched `/hit` carries no frame close,
+ * so its derived fields are null) — they must not erase the enriched values
+ * the list row showed, or the dock pill/change flips away from the list.
+ * Empty fetched arrays likewise never erase a non-empty clicked array.
+ * Every defined fetched value (including 0/false) wins.
+ */
+export function mergeFetchedHit(
+  clicked: PatternHitDTO,
+  fetched: PatternHitDTO | null | undefined,
+): PatternHitDTO {
+  if (!fetched) return clicked;
+  const merged: PatternHitDTO = { ...clicked };
+  const target = merged as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(fetched)) {
+    if (value === null || value === undefined) continue;
+    if (
+      Array.isArray(value) &&
+      value.length === 0 &&
+      Array.isArray(target[key]) &&
+      (target[key] as unknown[]).length > 0
+    ) {
+      continue;
+    }
+    target[key] = value;
+  }
+  return merged;
+}
 
 /**
  * Fullscreen pattern-chart state machine, shared by the Patterns page and the
@@ -519,6 +565,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   // timeframe/lookback are live toolbar state.
   const readTimeframe = () => readArg(args.timeframe);
   const readLookbackBars = () => (args.lookbackBars === undefined ? null : readArg(args.lookbackBars));
+  const readUniverse = (): string | null => {
+    if (args.universe === undefined) return null;
+    const value = readArg(args.universe);
+    return value ? value : null;
+  };
   const readDetectByDefault = () => args.detectPatternsByDefault ?? true;
   const storedFirst = args.storedFirst === true;
   // Monotonic request token: rapid successive opens must not let a stale
@@ -553,9 +604,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate?: string | null;
       market?: ChartMarket;
       lookbackBars?: number | null;
+      universe?: string | null;
     } = {},
   ): string =>
-    `${symbol}|${tf}|${opts.asOf ?? ""}|${opts.fromDate ?? ""}|${opts.market ?? ""}|${opts.lookbackBars ?? "d"}`;
+    `${symbol}|${tf}|${opts.asOf ?? ""}|${opts.fromDate ?? ""}|${opts.market ?? ""}|${opts.lookbackBars ?? "d"}|${opts.universe ?? ""}`;
 
   const supersedeLoad = (nextSignature: string | null, forceAbort = false): void => {
     const sameFrame =
@@ -589,10 +641,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   const resolveHit = (hits: PatternHitDTO[]): PatternHitDTO | null => {
     const picked = selectedHit;
     if (picked) {
-      // Render the object from the fresh payload, not the stale pick: the old
-      // object can carry a previous frame's close_bar_date.
+      // Fresh payload values win, but its nulls (chart hits carry no dated
+      // close pair) must not erase the pick's enrichment — mergeFetchedHit.
+      // A newer payload close_bar_date is non-null, so it still wins.
       const match = hits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(picked));
-      if (match) return match;
+      if (match) return mergeFetchedHit(picked, match);
     }
     return newestHit(hits);
   };
@@ -641,7 +694,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     return [...byKey.values()];
   };
 
-  const openFromCard = (hit: PatternHitDTO) => {
+  const openFromCard = (incomingHit: PatternHitDTO | PatternMatrixHitDTO) => {
+    // A slim matrix hit only seeds identity/loading state: stored hits are
+    // replaced by the full hit fetched by id below (fetchPatternHit), and
+    // the full-only fields a slim hit lacks are read optionally downstream
+    // (notes/pivots/key_points/trendlines). Enriched matrix hits also carry
+    // candles at runtime, so the first-tick candle seed below still applies.
+    const hit = incomingHit as PatternHitDTO;
     const identity = fullscreenHitIdentity(hit);
     const current = fullscreen();
     // A click on the hit that is already open (typically an unpinned hover
@@ -660,13 +719,15 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     // Hits carry no market (pattern scans are India-scoped); keep the open
     // frame's market only when the card reopens that same symbol.
     const market = current?.symbol === hit.symbol ? current.market : undefined;
+    const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       ...(lookbackBars != null ? { lookbackBars } : {}),
       ...(market ? { market } : {}),
+      ...(universe ? { universe } : {}),
     };
     // Same symbol+timeframe card opens pin the preview's joined fetch; any
     // frame change aborts the previous lifecycle's requests.
-    supersedeLoad(signatureFor(hit.symbol, hit.timeframe, { market, lookbackBars }));
+    supersedeLoad(signatureFor(hit.symbol, hit.timeframe, { market, lookbackBars, universe }));
     const cachePhase = stored ? "l" : "p";
     const cacheKey = fullscreenChartCacheKey(hit.symbol, hit.timeframe, cachePhase, cacheOptions);
     const alternateKey = fullscreenChartCacheKey(
@@ -724,7 +785,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         if (chartRequest !== token) return;
         const fetched = chart.hits ?? [];
         const resolved = stored
-          ? (full ?? hit)
+          ? mergeFetchedHit(hit, full)
           : (newestHit(mergeHits(hit, fetched)) ?? hit);
         setFullscreen((prev) =>
           prev && prev.hit && fullscreenHitIdentity(prev.hit) === identity
@@ -818,6 +879,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate?: string;
       refresh?: boolean;
       market?: ChartMarket;
+      universe?: string | null;
     },
     preserveCurrentHit = false,
     clearCandlesOnError = false,
@@ -828,6 +890,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       ...(extra.fromDate ? { fromDate: extra.fromDate } : {}),
       ...(extra.refresh ? { refresh: true } : {}),
       ...(extra.market ? { market: extra.market } : {}),
+      ...(extra.universe && extra.market !== "usa" ? { universe: extra.universe } : {}),
     };
 
     const applyCandles = (chart: SymbolChartPayload) => {
@@ -883,13 +946,14 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         const indicators = indicatorsFitCandles(chart.indicators ?? null, candles.length)
           ? chart.indicators ?? null
           : null;
-        // Preserve the selection identity, but take the object from the new
-        // hits array — the old object carries a stale `close_bar_date` (null),
-        // which would make the panel fall back to the chart close instead of
-        // the refreshed hit's own dated pair.
-        const matches = current
+        // Preserve the selection identity from the new payload, merged over
+        // the current hit: payload nulls (chart hits carry no dated close
+        // pair) must not erase the current enrichment, while a refreshed
+        // non-null close_bar_date still wins.
+        const match = current
           ? hits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(current))
           : undefined;
+        const matches = current && match ? mergeFetchedHit(current, match) : match;
         return {
           ...prev,
           ...staleFields(chart),
@@ -1043,11 +1107,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const sameFrame =
       !!current && current.symbol === symbol && current.timeframe === tf && current.market === market;
     const lookbackBars = readLookbackBars();
+    const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       lookbackBars,
       asOf: replay?.asOf ?? undefined,
       fromDate: replay?.fromDate ?? undefined,
       market,
+      universe: universe ?? undefined,
     };
     // Pinning the previewed frame (same signature) keeps its joined fetch;
     // a refresh or any frame change aborts the previous lifecycle.
@@ -1057,6 +1123,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         fromDate: replay?.fromDate ?? null,
         market,
         lookbackBars,
+        universe,
       }),
       refresh,
     );
@@ -1124,6 +1191,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate: replay?.fromDate ?? undefined,
       refresh,
       market,
+      universe,
     }, true);
     // Historical (as-of) frames never poll; live frames poll at 15s only while
     // the NSE cash session is open. US frames have no India quote to poll.
@@ -1187,13 +1255,15 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       : null;
     const detectPatterns = current.detectPatterns !== false;
     const lookbackBars = readLookbackBars();
+    const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
       market,
+      universe: universe ?? undefined,
     };
-    supersedeLoad(signatureFor(symbol, tf, { asOf, fromDate, market, lookbackBars }));
+    supersedeLoad(signatureFor(symbol, tf, { asOf, fromDate, market, lookbackBars, universe }));
     const cached =
       readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
       readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "l", cacheOptions));
@@ -1235,6 +1305,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
       market,
+      universe,
     }, false, true);
     if (asOf == null && market !== "usa") startLivePoll(symbol, token);
   };
@@ -1248,9 +1319,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const previousAsOf = current.asOf;
     const previousFromDate = current.fromDate;
     const lookbackBars = readLookbackBars();
+    const universe = current.market === "usa" ? null : readUniverse();
     let pollStarted = false;
     supersedeLoad(
-      signatureFor(symbol, tf, { asOf, fromDate, market: current.market, lookbackBars }),
+      signatureFor(symbol, tf, { asOf, fromDate, market: current.market, lookbackBars, universe }),
     );
     stopLivePoll();
     setFullscreen((prev) =>
@@ -1270,6 +1342,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       detectPatterns: true,
       ...(lookbackBars != null ? { lookbackBars } : {}),
       ...(current.market ? { market: current.market } : {}),
+      ...(universe ? { universe } : {}),
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
       signal: directChartSignal(),
@@ -1282,6 +1355,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
               asOf,
               fromDate,
               market: current.market,
+              universe: universe ?? undefined,
             }),
             chart,
           );
@@ -1388,15 +1462,18 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     supersedeLoad(null);
   });
 
-  const prefetchForHost = (symbol: string, market?: ChartMarket, timeframeOverride?: string) =>
-    prefetchSymbolChart(symbol, {
+  const prefetchForHost = (symbol: string, market?: ChartMarket, timeframeOverride?: string) => {
+    const universe = market === "usa" ? null : readUniverse();
+    return prefetchSymbolChart(symbol, {
       // A host section scoped to one timeframe (Matrix-All) warms that frame,
       // not the page primary: the click that follows joins this exact fetch.
       timeframe: timeframeOverride ?? readTimeframe(),
       lookbackBars: readLookbackBars(),
       detectPatterns: readDetectByDefault(),
       ...(market ? { market } : {}),
+      ...(universe ? { universe } : {}),
     });
+  };
 
   return {
     fullscreen,

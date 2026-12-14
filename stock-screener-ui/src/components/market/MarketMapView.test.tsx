@@ -777,12 +777,13 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all thirteen modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers all fourteen modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
       "themes",
       "flow",
       "range52",
+      "proximity52",
       "sector52",
       "rsiadx",
       "trend",
@@ -798,6 +799,7 @@ describe("visualization registry", () => {
       "Themes",
       "Money flow",
       "52W range",
+      "52W proximity",
       "Sector 52W",
       "RSI × ADX",
       "Trend alignment",
@@ -811,6 +813,9 @@ describe("visualization registry", () => {
     const defaultMode: VisMode = VIS_OPTIONS[0]!.value;
     expect(defaultMode).toBe("heatmap");
     expect(normalizeVis("swing")).toBe("swing");
+    expect(normalizeVis("proximity52")).toBe("proximity52");
+    expect(VIS_DATA_SCOPE.proximity52).toBe("universe");
+    expect(VIS_RENDERERS.proximity52).toBeTypeOf("function");
   });
 
   test("every registered viz has a renderer, including all seven new views", () => {
@@ -819,6 +824,7 @@ describe("visualization registry", () => {
     }
     for (const mode of [
       "range52",
+      "proximity52",
       "sector52",
       "rsiadx",
       "trend",

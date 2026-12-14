@@ -20,6 +20,7 @@ vi.mock("@/components/patterns/TimeframeSelect", () => ({
       data-testid="timeframe-select"
       data-allow-all={String(!!props.allowAll)}
       data-fallback-timeframe={props.fallbackTimeframe ?? ""}
+      data-primary-timeframe={props.primaryTimeframe ?? ""}
       data-value={((props.value ?? []) as string[]).join(",")}
       onClick={() =>
         props.onChange?.(((props.value ?? []) as string[]).includes("all") ? ["5m"] : ["all"])
@@ -38,6 +39,10 @@ vi.mock("@/components/patterns/ReplayScanControl", () => ({
 }));
 
 import { ResultsToolbar, type ResultsToolbarProps } from "./ResultsToolbar";
+import type { TFSpec } from "@/types/chartPatterns";
+
+const spec = (id: string): TFSpec =>
+  ({ id, label: id, minutes: 0, native: true, source_tf: null, max_lookback_days: 0, min_bars: 0 }) as TFSpec;
 
 function props(): ResultsToolbarProps {
   const noop = vi.fn();
@@ -188,12 +193,11 @@ describe("ResultsToolbar narrow layout", () => {
 
   test("overflow menu target carries the accessible name for its fallback trigger button", () => {
     render(() => <ResultsToolbar {...props()} />);
-    // In the real UI, MenuTarget wraps the icon in a fallback <button> when it
-    // cannot adopt the ActionIcon child; that wrapper must not be nameless.
-    // The @/ui mock swaps MenuTarget for a div and drops aria-label, so pin
-    // the forwarded target identity here and the trigger's name; the real
-    // fallback button's name is verified by the AX re-probe.
+    // The wrapper carries no aria-label of its own (R12: the native trigger
+    // button below owns "More actions" — a wrapper label duplicated it on the
+    // fallback button MenuTarget renders in the real UI).
     expect(screen.getByTestId("patterns-overflow-target")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-overflow-target")).not.toHaveAttribute("aria-label");
     expect(screen.getAllByRole("button", { name: "More actions" })).toHaveLength(1);
     // The trigger must be a bare native <button> (MenuTarget enriches it
     // deterministically); an ActionIcon component child is what made the
@@ -220,12 +224,108 @@ describe("ResultsToolbar count formatting", () => {
     expect(screen.getByTestId("patterns-streaming")).toHaveTextContent(
       "loading more… 1,234 of 12,345",
     );
+    expect(screen.queryByTestId("patterns-showing-count")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-open-filters")).toHaveTextContent("Filters (1,234)");
+  });
+
+  test("settled paginated results keep a persistent Showing count with grouped numbers", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        rawResultCount={() => 1234}
+        total={() => 12345}
+      />
+    ));
+    expect(screen.getByTestId("patterns-showing-count")).toHaveTextContent(
+      "Showing 1,234 of 12,345",
+    );
+    expect(screen.queryByTestId("patterns-streaming")).not.toBeInTheDocument();
+  });
+
+  test("settled full load shows no Showing count", () => {
+    render(() => (
+      <ResultsToolbar {...props()} streaming={() => false} rawResultCount={() => 971} total={() => 971} />
+    ));
+    expect(screen.queryByTestId("patterns-showing-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-streaming")).not.toBeInTheDocument();
+  });
+
+  test("All mode suppresses the feed-based Showing count (headers/live region carry All counts)", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        matrixAllTimeframes={() => true}
+        rawResultCount={() => 0}
+        total={() => 42}
+      />
+    ));
+    // "Showing 0 of 42" would describe the gated primary feed, contradicting
+    // the TF-columns gate/headers: hidden while All is active.
+    expect(screen.queryByTestId("patterns-showing-count")).not.toBeInTheDocument();
   });
 
   test("formats the replay as-of stamp via the canonical IST stamp helper", () => {
     render(() => <ResultsToolbar {...props()} replayAsOf={() => "2026-09-30T14:30"} />);
     expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 30 Sep, 14:30");
+  });
+});
+
+describe("ResultsToolbar multi-timeframe hint", () => {
+  afterEach(() => cleanup());
+
+  test("a multi-concrete selection shows the primary-only hint in every view", () => {
+    for (const view of ["list", "grid", "matrix"] as const) {
+      render(() => (
+        <ResultsToolbar {...props()} view={() => view} tfSelection={() => ["15m", "1D"]} />
+      ));
+      expect(screen.getByTestId("patterns-multi-tf-hint")).toHaveTextContent("List/Grid: 1D only");
+      cleanup();
+    }
+  });
+
+  test("the hint and the forwarded primary name the store primary, not the first ticked TF", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "list"}
+        timeframe={() => "15m"}
+        tfSelection={() => ["15m", "1D"]}
+      />
+    ));
+    expect(screen.getByTestId("patterns-multi-tf-hint")).toHaveTextContent("List/Grid: 15m only");
+    expect(screen.getByTestId("timeframe-select")).toHaveAttribute("data-primary-timeframe", "15m");
+  });
+
+  test("the all sentinel and unknown ids do not count toward the concrete multi-selection", () => {
+    render(() => (
+      <ResultsToolbar {...props()} view={() => "list"} tfSelection={() => ["all", "1D"]} />
+    ));
+    expect(screen.queryByTestId("patterns-multi-tf-hint")).not.toBeInTheDocument();
+
+    cleanup();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "list"}
+        timeframes={() => [spec("1D"), spec("15m")]}
+        tfSelection={() => ["1D", "bogus"]}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-multi-tf-hint")).not.toBeInTheDocument();
+  });
+
+  test("All active suppresses the hint even with a multi-concrete selection underneath", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        view={() => "list"}
+        matrixAllTimeframes={() => true}
+        tfSelection={() => ["15m", "1D"]}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-multi-tf-hint")).not.toBeInTheDocument();
   });
 });
 

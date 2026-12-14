@@ -22,18 +22,22 @@ vi.mock("@/api/chartPatterns", () => ({
 // `beforeEach` reads the control handles.
 await import("./intradayPatterns");
 const { INTRADAY_PATTERNS_PANEL } = await import("./intradayPatterns");
-const { __resetIntradayMatrixCacheForTests } = await import("./useIntradayMatrix");
+const { __resetIntradayMatrixCacheForTests, INTRADAY_SCAN_ERROR_COPY } =
+  await import("./useIntradayMatrix");
 
 const ctl = vi.hoisted(() => ({
   setRows: null as unknown as (rows: MarketRow[]) => void,
   refresh: vi.fn(),
   dockOpen: vi.fn(),
   triggerScan: vi.fn(),
+  pollJob: vi.fn(),
   settingsPatches: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/state/chartPatterns", () => ({
   triggerScan: ctl.triggerScan,
+  getChartPatternsState: () => ({ error: null, job: null }),
+  pollJob: ctl.pollJob,
 }));
 
 vi.mock("./marketSnapshotHub", async () => {
@@ -259,6 +263,8 @@ beforeEach(() => {
   fetchPatternMatrix.mockReset();
   ctl.triggerScan.mockReset();
   ctl.triggerScan.mockResolvedValue(undefined);
+  ctl.pollJob.mockReset();
+  ctl.pollJob.mockResolvedValue(undefined);
   __resetIntradayMatrixCacheForTests();
   ctl.setRows([]);
   ctl.refresh.mockClear();
@@ -523,6 +529,7 @@ describe("patterns.intraday — loading / empty / error states", () => {
   });
 
   it("Scan now disables with Scanning…/aria-busy in flight, then shows the scan error for retry", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockPerTf();
     const gate = deferredScanGate();
     renderPanel();
@@ -536,7 +543,16 @@ describe("patterns.intraday — loading / empty / error states", () => {
     });
     expect(scanNow).toHaveTextContent("Scanning…");
     expect(scanNow).toHaveAttribute("aria-busy", "true");
-    expect(ctl.triggerScan).toHaveBeenCalledTimes(2);
+    // Sequential: only the 5m trigger is in flight until it settles.
+    expect(ctl.triggerScan).toHaveBeenCalledTimes(1);
+    expect(ctl.triggerScan.mock.calls).toEqual([
+      [false, { universe: "nifty500", timeframe: "5m" }],
+    ]);
+
+    gate.rejectAll(new Error("scan boom"));
+    await waitFor(() => {
+      expect(ctl.triggerScan).toHaveBeenCalledTimes(2);
+    });
     expect(ctl.triggerScan.mock.calls).toEqual([
       [false, { universe: "nifty500", timeframe: "5m" }],
       [false, { universe: "nifty500", timeframe: "15m" }],
@@ -544,7 +560,11 @@ describe("patterns.intraday — loading / empty / error states", () => {
 
     gate.rejectAll(new Error("scan boom"));
     const scanError = await screen.findByTestId("intraday-patterns-scan-error");
-    expect(scanError).toHaveTextContent("scan boom");
+    expect(scanError).toHaveTextContent(INTRADAY_SCAN_ERROR_COPY);
+    expect(scanError.textContent).not.toContain("scan boom");
+    expect(document.body.textContent).not.toContain("scan boom");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[intraday]"), "scan boom");
+    errorSpy.mockRestore();
     expect(scanError).toHaveAttribute("role", "alert");
     // Re-query: the post-scan refresh flips through the loading fallback,
     // which recreates the empty-state button node.
@@ -599,6 +619,14 @@ describe("patterns.intraday — loading / empty / error states", () => {
     expect(screen.queryByTestId("intraday-patterns-scan-now")).not.toBeInTheDocument();
     expect(fetchPatternMatrix).not.toHaveBeenCalled();
     expect(ctl.triggerScan).not.toHaveBeenCalled();
+    const refresh = screen.getByTestId("intraday-patterns-refresh");
+    expect(refresh).toBeDisabled();
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    for (const id of ["all", "5m", "15m"] as const) {
+      const chip = screen.getByTestId(`intraday-patterns-filter-${id}`);
+      expect(chip, `chip ${id}`).toBeDisabled();
+      expect(chip, `chip ${id}`).toHaveAttribute("aria-disabled", "true");
+    }
   });
 
   it("malformed hit fields fail closed: Score dash, bars-ago time, no NaN text", async () => {

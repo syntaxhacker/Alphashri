@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { ResultsView, type ResultsViewModel } from "./ResultsView";
 
 vi.mock("@/components/patterns/narrowLayout", () => ({
@@ -147,6 +148,26 @@ describe("ResultsView matrix-All TF columns", () => {
     expect(screen.queryByTestId("mock-list")).not.toBeInTheDocument();
   });
 
+  test("switching to Grid lazy-mounts the grid surface inside its scroll region", async () => {
+    const [view, setView] = createSignal<"matrix" | "list" | "grid">("matrix");
+    render(() => (
+      <ResultsView
+        model={makeModel([], { view, matrixAllActive: () => false, fullscreen: () => null })}
+      />
+    ));
+
+    expect(screen.queryByTestId("mock-grid")).not.toBeInTheDocument();
+    setView("grid");
+
+    // The lazy grid chunk resolves asynchronously; its scroll region (with
+    // the dock-open attr) is mounted outside the Suspense boundary.
+    expect(await screen.findByTestId("mock-grid")).toBeInTheDocument();
+    const region = screen.getByTestId("patterns-grid-scroll-region");
+    expect(region).toContainElement(screen.getByTestId("mock-grid"));
+    expect(region).toHaveAttribute("data-dock-open", "false");
+    expect(screen.queryByTestId("mock-matrix")).not.toBeInTheDocument();
+  });
+
   test("a concrete pick in List view (All inactive) returns the list surface", () => {
     render(() => (
       <ResultsView
@@ -168,6 +189,23 @@ describe("ResultsView matrix-All TF columns", () => {
       "No patterns match the current filters.",
     );
     expect(screen.queryByTestId("patterns-tfcol-15m")).not.toBeInTheDocument();
+  });
+
+  test("restrictive empty sections offer Clear-all wired to the page resetFilters", () => {
+    const resetFilters = vi.fn();
+    render(() => (
+      <ResultsView
+        model={makeModel([section("15m", [])], {
+          restrictiveFilters: () => true,
+          resetFilters,
+        })}
+      />
+    ));
+
+    const empty = screen.getByTestId("patterns-matrix-all-empty");
+    expect(empty).toHaveTextContent("Filters are hiding every timeframe.");
+    fireEvent.click(screen.getByTestId("patterns-matrix-all-empty-clear-all"));
+    expect(resetFilters).toHaveBeenCalledTimes(1);
   });
 
   test("loading sections render the skeleton, not a blank matrix", () => {

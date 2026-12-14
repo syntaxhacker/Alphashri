@@ -74,6 +74,18 @@ vi.mock("@/components/patterns/PatternGrid", () => ({
 }));
 
 vi.mock("@/components/patterns/PatternListView", () => ({
+  // Faithful seed mapping (mirrors the real export) so the page-level
+  // list-sorting hook resolves under this mock.
+  sortingFor: (sort?: string) =>
+    sort === "newest"
+      ? [{ id: "bars_ago", desc: false }]
+      : sort === "range_pos"
+        ? [{ id: "range_pos", desc: true }]
+        : sort === "breakout"
+          ? [{ id: "breakout_score", desc: true }]
+          : sort === "distance"
+            ? []
+            : [{ id: "confidence", desc: true }],
   PatternListView: (props: any) => (
     <div data-testid="patterns-list">
       <For each={props.hits as any[]}>
@@ -267,6 +279,15 @@ describe("PatternsPage fullscreen state wiring", () => {
         expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
       );
       expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
+      // Modal Escape hands focus back into the remounted dock — its expand
+      // control when mounted, else the shell outside the Suspense boundary
+      // (the modal's own restore target was unmounted by maximizing) — and
+      // the dock focus arming must not steal it anywhere else.
+      const collapseTargets = [
+        screen.getByTestId("patterns-chart-expand"),
+        screen.getByTestId("patterns-chart-dock-shell"),
+      ];
+      await waitFor(() => expect(collapseTargets).toContain(document.activeElement));
     } finally {
       vi.unstubAllGlobals();
     }
@@ -349,7 +370,7 @@ describe("PatternsPage fullscreen state wiring", () => {
       );
 
       fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-      fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+      fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
 
       expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
       expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument();

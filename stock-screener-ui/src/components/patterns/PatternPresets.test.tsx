@@ -32,6 +32,19 @@ describe("PatternPresets", () => {
   });
   afterEach(() => cleanup());
 
+  test("preset selects carry accessible names (axe select-name)", async () => {
+    render(() => <PatternPresets {...makeProps()} />);
+    expect(screen.getByRole("combobox", { name: "Presets" })).toBeInTheDocument();
+
+    cleanup();
+    localStorage.setItem(
+      PATTERN_PRESETS_STORAGE_KEY,
+      JSON.stringify([{ id: "p1", name: "Old", filters: FILTERS }]),
+    );
+    render(() => <PatternPresets {...makeProps()} />);
+    expect(screen.getByRole("combobox", { name: "Saved presets" })).toBeInTheDocument();
+  });
+
   test("applies a built-in preset through applyFilters", async () => {
     const props = makeProps();
     render(() => <PatternPresets {...props} />);
@@ -194,6 +207,50 @@ describe("PatternPresets", () => {
     render(() => <PatternPresets {...props} />);
     fireEvent.change(within(screen.getByTestId("patterns-preset-select-input")).getByRole("combobox"), { target: { value: "builtin:bullish_setups" } });
     expect(props.applyFilters).toHaveBeenCalledWith({ direction: ["bullish"] });
+  });
+
+  test("shows a staged-preset chip naming the preset just applied", async () => {
+    const props = makeProps();
+    render(() => <PatternPresets {...props} />);
+    expect(screen.queryByTestId("patterns-preset-staged-chip")).not.toBeInTheDocument();
+
+    fireEvent.change(within(screen.getByTestId("patterns-preset-select-input")).getByRole("combobox"), { target: { value: "builtin:bullish_setups" } });
+
+    // The real select is controlled `value=""` (snaps back to the placeholder
+    // action); the mock keeps the DOM value, so the chip carries the name here.
+    expect(screen.getByTestId("patterns-preset-staged-chip")).toHaveTextContent("Preset: Bullish ×");
+  });
+
+  test("clearing the staged chip reverts to the pre-preset draft snapshot", async () => {
+    const before: PatternFilters = { ...FILTERS, direction: ["bearish"], symbols: ["RELIANCE"], symbol: "TCS" };
+    const props = makeProps({ filters: before });
+    render(() => <PatternPresets {...props} />);
+    fireEvent.change(within(screen.getByTestId("patterns-preset-select-input")).getByRole("combobox"), { target: { value: "builtin:bullish_setups" } });
+    expect(props.applyFilters).toHaveBeenLastCalledWith({ direction: ["bullish"] });
+
+    fireEvent.click(screen.getByTestId("patterns-preset-staged-chip"));
+
+    // Snapshot excludes symbol scope, exactly like a saved preset.
+    const expected = { ...FILTERS, direction: ["bearish"] };
+    delete (expected as Partial<PatternFilters>).symbols;
+    delete (expected as Partial<PatternFilters>).symbol;
+    expect(props.applyFilters).toHaveBeenLastCalledWith(expected);
+    expect(screen.queryByTestId("patterns-preset-staged-chip")).not.toBeInTheDocument();
+  });
+
+  test("applying a saved preset stages its name on the chip", async () => {
+    const savedFilters: PatternFilters = { ...FILTERS, direction: ["bullish"] };
+    localStorage.setItem(
+      PATTERN_PRESETS_STORAGE_KEY,
+      JSON.stringify([{ id: "p1", name: "Bulls", filters: savedFilters }]),
+    );
+    const props = makeProps();
+    render(() => <PatternPresets {...props} />);
+
+    fireEvent.click(screen.getByTestId("patterns-preset-apply-p1"));
+
+    expect(props.applyFilters).toHaveBeenCalledWith(savedFilters);
+    expect(screen.getByTestId("patterns-preset-staged-chip")).toHaveTextContent("Preset: Bulls ×");
   });
 
   test("applies the latest_formed built-in preset payload", async () => {

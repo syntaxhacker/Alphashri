@@ -26,10 +26,13 @@ const ctl = vi.hoisted(() => ({
   refresh: vi.fn(),
   dockOpen: vi.fn(),
   triggerScan: vi.fn(),
+  pollJob: vi.fn(),
 }));
 
 vi.mock("@/state/chartPatterns", () => ({
   triggerScan: ctl.triggerScan,
+  getChartPatternsState: () => ({ error: null, job: null }),
+  pollJob: ctl.pollJob,
 }));
 
 vi.mock("./marketSnapshotHub", async () => {
@@ -77,7 +80,8 @@ vi.mock("../../common/symbolDockContext", () => ({
 await import("./intradaySectorTailwind");
 const { INTRADAY_TAILWIND_PANEL, intradaySectorRows } =
   await import("./intradaySectorTailwind");
-const { __resetIntradayMatrixCacheForTests } = await import("./useIntradayMatrix");
+const { __resetIntradayMatrixCacheForTests, INTRADAY_SCAN_ERROR_COPY } =
+  await import("./useIntradayMatrix");
 
 function makeHit(over: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -483,6 +487,8 @@ beforeEach(() => {
   fetchPatternMatrix.mockReset();
   ctl.triggerScan.mockReset();
   ctl.triggerScan.mockResolvedValue(undefined);
+  ctl.pollJob.mockReset();
+  ctl.pollJob.mockResolvedValue(undefined);
   __resetIntradayMatrixCacheForTests();
   ctl.setRows([]);
   ctl.setHubError(null);
@@ -827,6 +833,7 @@ describe("sector.intradaytailwind — partial / error / loading / empty states",
   });
 
   it("Scan now disables with Scanning…/aria-busy in flight, then shows the scan error for retry", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockPerTf();
     const gate = deferredScanGate();
     renderPanel();
@@ -840,7 +847,16 @@ describe("sector.intradaytailwind — partial / error / loading / empty states",
     });
     expect(scanNow).toHaveTextContent("Scanning…");
     expect(scanNow).toHaveAttribute("aria-busy", "true");
-    expect(ctl.triggerScan).toHaveBeenCalledTimes(2);
+    // Sequential: only the 5m trigger is in flight until it settles.
+    expect(ctl.triggerScan).toHaveBeenCalledTimes(1);
+    expect(ctl.triggerScan.mock.calls).toEqual([
+      [false, { universe: "nifty500", timeframe: "5m" }],
+    ]);
+
+    gate.rejectAll(new Error("scan boom"));
+    await waitFor(() => {
+      expect(ctl.triggerScan).toHaveBeenCalledTimes(2);
+    });
     expect(ctl.triggerScan.mock.calls).toEqual([
       [false, { universe: "nifty500", timeframe: "5m" }],
       [false, { universe: "nifty500", timeframe: "15m" }],
@@ -848,7 +864,11 @@ describe("sector.intradaytailwind — partial / error / loading / empty states",
 
     gate.rejectAll(new Error("scan boom"));
     const scanError = await screen.findByTestId("intraday-sector-tailwind-scan-error");
-    expect(scanError).toHaveTextContent("scan boom");
+    expect(scanError).toHaveTextContent(INTRADAY_SCAN_ERROR_COPY);
+    expect(scanError.textContent).not.toContain("scan boom");
+    expect(document.body.textContent).not.toContain("scan boom");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[intraday]"), "scan boom");
+    errorSpy.mockRestore();
     expect(scanError).toHaveAttribute("role", "alert");
     // Re-query: the post-scan refresh flips through the loading fallback,
     // which recreates the empty-state button node.
@@ -909,5 +929,8 @@ describe("sector.intradaytailwind — partial / error / loading / empty states",
     expect(screen.queryByTestId("intraday-sector-tailwind-scan-now")).not.toBeInTheDocument();
     expect(fetchPatternMatrix).not.toHaveBeenCalled();
     expect(ctl.triggerScan).not.toHaveBeenCalled();
+    const refresh = screen.getByTestId("intraday-sector-tailwind-refresh");
+    expect(refresh).toBeDisabled();
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
   });
 });

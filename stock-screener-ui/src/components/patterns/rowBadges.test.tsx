@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
 import { createSignal } from "solid-js";
 import { cleanup, render, screen } from "@solidjs/testing-library";
-import { PatternTags, fullDate, hasTag, rowTags, shortIstDate } from "./rowBadges";
+import { DirectionGlyph, PatternTags, fullDate, hasTag, rowTags, shortIstDate } from "./rowBadges";
 
 
 describe("rowTags / hasTag", () => {
@@ -68,6 +68,32 @@ describe("fullDate", () => {
     expect(fullDate(undefined)).toBeNull();
     expect(fullDate("not-a-date")).toBe("not-a-date");
   });
+});
+
+describe("DirectionGlyph", () => {
+  afterEach(() => cleanup());
+
+  test.each([
+    ["bullish", "▲", "Bullish", "var(--ui-badge-positive-text)"],
+    ["bearish", "▼", "Bearish", "var(--ui-badge-negative-text)"],
+    ["neutral", "◆", "Neutral", "var(--ui-badge-muted-text)"],
+    ["sideways", "◆", "Unknown", "var(--ui-badge-muted-text)"],
+    [null, "◆", "Unknown", "var(--ui-badge-muted-text)"],
+  ] as Array<[string | null, string, string, string]>)(
+    "renders %s as aria-hidden %s with canonical sr/title %s in badge ink",
+    (direction, glyph, label, ink) => {
+      const { container } = render(() => <DirectionGlyph direction={direction} />);
+      const glyphEl = screen.getByText(glyph);
+      expect(glyphEl).toHaveAttribute("aria-hidden", "true");
+      const root = glyphEl.parentElement!;
+      expect(root).not.toHaveAttribute("aria-label");
+      expect(root.getAttribute("title")).toBe(label);
+      expect(root.querySelector(".sr-only")).toHaveTextContent(label);
+      expect(root.getAttribute("style") ?? "").toContain(ink);
+      if (direction) expect(container.textContent).not.toContain(direction);
+      cleanup();
+    },
+  );
 });
 
 describe("PatternTags", () => {

@@ -11,18 +11,39 @@ import type {
 import type { MarketRow } from "@/types/marketScreener";
 
 const fetchPatternMatrix = vi.hoisted(() => vi.fn());
-vi.mock("@/api/chartPatterns", () => ({
-  fetchPatternMatrix: (...args: unknown[]) => fetchPatternMatrix(...args),
-}));
-
-const triggerScan = vi.hoisted(() => vi.fn());
-vi.mock("@/state/chartPatterns", () => ({
-  triggerScan: (...args: unknown[]) => triggerScan(...args),
-}));
+const startScan = vi.hoisted(() => vi.fn());
+const streamJobStatus = vi.hoisted(() => vi.fn());
+const fetchJob = vi.hoisted(() => vi.fn());
+const fetchResults = vi.hoisted(() => vi.fn());
+const fetchSummary = vi.hoisted(() => vi.fn());
+const streamResults = vi.hoisted(() => vi.fn());
+// Only the API boundary is mocked: scanNow must work against the real
+// chartPatterns store, whose triggerScan never rejects (failures land in
+// state.error) and whose pollJob supersedes any previously tracked job.
+vi.mock("@/api/chartPatterns", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/chartPatterns")>();
+  return {
+    ...actual,
+    fetchPatternMatrix: (...args: unknown[]) => fetchPatternMatrix(...args),
+    startScan: (...args: unknown[]) => startScan(...args),
+    streamJobStatus: (...args: unknown[]) => streamJobStatus(...args),
+    fetchJob: (...args: unknown[]) => fetchJob(...args),
+    fetchResults: (...args: unknown[]) => fetchResults(...args),
+    fetchSummary: (...args: unknown[]) => fetchSummary(...args),
+    streamResults: (...args: unknown[]) => streamResults(...args),
+    fetchActiveJobs: vi.fn().mockResolvedValue([]),
+    fetchTimeframes: vi.fn().mockResolvedValue([]),
+    fetchUniverses: vi.fn().mockResolvedValue({ universes: [], default: "" }),
+    fetchPatternCatalog: vi.fn().mockResolvedValue({ families: [], patterns: [] }),
+    fetchSymbolDetail: vi.fn(),
+    fetchSymbolChart: vi.fn(),
+  };
+});
 
 import {
   buildIntradayMatrixData,
   INTRADAY_NO_HITS_COPY,
+  INTRADAY_SCAN_ERROR_COPY,
   latestHitForTimeframe,
   useIntradayMatrix,
   __resetIntradayMatrixCacheForTests,
@@ -33,6 +54,7 @@ import {
   createPatternMatrixCache,
   type PatternMatrixSectionState,
 } from "@/pages/patterns/patternMatrix";
+import { resetChartPatternsState } from "@/state/chartPatterns";
 
 function makeHit(over: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -124,14 +146,69 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+const SUMMARY = {
+  scanned: 500,
+  patterns: 0,
+  in_view: 0,
+  confirmed: 0,
+  forming: 0,
+  bullish: 0,
+  bearish: 0,
+  data_through: "2026-09-30",
+};
+
 beforeEach(() => {
   fetchPatternMatrix.mockReset();
-  triggerScan.mockReset();
-  triggerScan.mockResolvedValue(undefined);
+  startScan.mockReset();
+  streamJobStatus.mockReset();
+  fetchJob.mockReset();
+  fetchResults.mockReset();
+  fetchSummary.mockReset();
+  streamResults.mockReset();
+  startScan.mockImplementation(async (req: { timeframe: string }) => ({
+    job_id: `job-${req.timeframe}`,
+    status: "queued",
+    queue_position: null,
+    queue_size: 1,
+  }));
+  streamJobStatus.mockImplementation(
+    async (
+      id: string,
+      handlers: { onStatus?: (frame: Record<string, unknown>) => void } = {},
+    ) => {
+      handlers.onStatus?.({ job_id: id, status: "completed", done: 500, total: 500 });
+    },
+  );
+  fetchJob.mockImplementation(async (id: string) => ({
+    job_id: id,
+    universe: "nifty500",
+    timeframe: "5m",
+    status: "completed",
+    total: 500,
+    done: 500,
+    failed: 0,
+    skipped: 0,
+    queue_position: null,
+    started_at: null,
+    finished_at: null,
+    data_through: null,
+    error: null,
+  }));
+  fetchResults.mockResolvedValue({ items: [], total: 0, summary: SUMMARY, data_through: null });
+  fetchSummary.mockResolvedValue(SUMMARY);
+  streamResults.mockImplementation(
+    async (_query: unknown, handlers: { onError?: (error: Error) => void } = {}) => {
+      handlers.onError?.(new Error("stream unavailable"));
+    },
+  );
+  resetChartPatternsState();
   __resetIntradayMatrixCacheForTests();
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetChartPatternsState();
+});
 
 describe("buildIntradayMatrixData — merge semantics", () => {
   const section = (
@@ -326,16 +403,15 @@ describe("useIntradayMatrix", () => {
       expect(latest?.byTf["5m"].status).toBe("ready");
     });
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
-    // The just-loaded unstamped entry would answer a refresh inside the 5s
-    // grace (patternMatrix cache); clear it so the refresh must refetch.
-    __resetIntradayMatrixCacheForTests();
+    // No manual cache clear: refresh() must evict the just-loaded unstamped
+    // entry itself, so it refetches even inside the cache grace window.
     refreshFn?.();
     await waitFor(() => {
       expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
     });
   });
 
-  it("scanNow triggers both TFs non-forced at the accessor universe, then refreshes after settle", async () => {
+  it("scanNow awaits each TF's job sequentially, then refreshes after both settle (real store)", async () => {
     mockPerTf();
     const cache = createPatternMatrixCache();
     let captured: ReturnType<typeof useIntradayMatrix> | null = null;
@@ -355,23 +431,59 @@ describe("useIntradayMatrix", () => {
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
     expect(captured?.scanning()).toBe(false);
     expect(captured?.scanError()).toBeNull();
-    // Age the initial entries past the 5s unstamped grace so the post-scan
-    // refresh refetches instead of reusing the just-loaded promise.
-    for (const entry of cache.values()) entry.createdAt = Date.now() - 6_000;
 
-    const gate = deferred<undefined>();
-    triggerScan.mockImplementation(() => gate.promise);
+    // Hold each job's stream open until the test emits its terminal frame.
+    const gates: Array<{ id: string; complete: () => void }> = [];
+    streamJobStatus.mockImplementation(
+      (
+        id: string,
+        handlers: { onStatus?: (frame: Record<string, unknown>) => void } = {},
+      ) =>
+        new Promise<void>((resolve) => {
+          gates.push({
+            id,
+            complete: () => {
+              handlers.onStatus?.({ job_id: id, status: "completed", done: 500, total: 500 });
+              resolve();
+            },
+          });
+        }),
+    );
+
     const scanPromise = captured!.scanNow();
     expect(captured?.scanning()).toBe(true);
-    expect(triggerScan).toHaveBeenCalledTimes(2);
-    expect(triggerScan.mock.calls).toEqual([
-      [false, { universe: "nifty500", timeframe: "5m" }],
-      [false, { universe: "nifty500", timeframe: "15m" }],
+    // Only the 5m POST is in flight: the 15m trigger must wait for the 5m
+    // job to settle (a parallel trigger would stopPolling-supersede it).
+    await waitFor(() => {
+      expect(gates.map((gate) => gate.id)).toEqual(["job-5m"]);
+    });
+    expect(startScan.mock.calls.map((call: unknown[]) => (call[0] as { timeframe: string }).timeframe)).toEqual([
+      "5m",
     ]);
-    // No refresh until both triggers settle.
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
 
-    gate.resolve(undefined);
+    gates[0].complete();
+    await waitFor(() => {
+      expect(gates.map((gate) => gate.id)).toEqual(["job-5m", "job-15m"]);
+    });
+    expect(
+      startScan.mock.calls.map(
+        (call: unknown[]) =>
+          ({
+            universe: (call[0] as { universe: string }).universe,
+            timeframe: (call[0] as { timeframe: string }).timeframe,
+            force: (call[0] as { force?: boolean }).force,
+          }) as unknown,
+      ),
+    ).toEqual([
+      { universe: "nifty500", timeframe: "5m", force: false },
+      { universe: "nifty500", timeframe: "15m", force: false },
+    ]);
+    // Still no refresh until the 15m job settles.
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+    expect(captured?.scanning()).toBe(true);
+
+    gates[1].complete();
     await scanPromise;
     expect(captured?.scanning()).toBe(false);
     expect(captured?.scanError()).toBeNull();
@@ -380,7 +492,115 @@ describe("useIntradayMatrix", () => {
     });
   });
 
-  it("scanNow rejection sets scanError to the first failure and still refreshes", async () => {
+  it("scanNow on A broadcasts to B sharing the cache: B refetches, populates, mirrors scanning", async () => {
+    const cache = createPatternMatrixCache();
+    let matrixCalls = 0;
+    fetchPatternMatrix.mockImplementation(
+      (_universe: string, opts: { timeframes?: string[] }) => {
+        matrixCalls++;
+        void _universe;
+        const tf = (opts?.timeframes?.[0] ?? "") as IntradayTf;
+        // Empty before the scan, hits after it: B populating proves the
+        // broadcast refetch, not just a cache replay.
+        const rows = matrixCalls > 2 ? [matrixRow("AAA", tf)] : [];
+        return Promise.resolve(payloadFor(tf, rows));
+      },
+    );
+    let a: ReturnType<typeof useIntradayMatrix> | null = null;
+    let b: ReturnType<typeof useIntradayMatrix> | null = null;
+    let latestA: IntradayMatrixData | null = null;
+    let latestB: IntradayMatrixData | null = null;
+    const ProbeA = () => {
+      const matrix = useIntradayMatrix(() => "nifty500", () => true, { cache });
+      a = matrix;
+      createEffect(() => {
+        latestA = matrix.data();
+      });
+      return <div data-testid="probe-a" />;
+    };
+    const ProbeB = () => {
+      const matrix = useIntradayMatrix(() => "nifty500", () => true, { cache });
+      b = matrix;
+      createEffect(() => {
+        latestB = matrix.data();
+      });
+      return <div data-testid="probe-b" />;
+    };
+    render(() => (
+      <>
+        <ProbeA />
+        <ProbeB />
+      </>
+    ));
+    await waitFor(() => {
+      expect(latestA?.byTf["5m"].status).toBe("ready");
+      expect(latestB?.byTf["5m"].status).toBe("ready");
+    });
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+    expect(latestB?.poolSize).toBe(0);
+    expect(a?.scanning()).toBe(false);
+    expect(b?.scanning()).toBe(false);
+
+    const gates: Array<{ id: string; complete: () => void }> = [];
+    streamJobStatus.mockImplementation(
+      (
+        id: string,
+        handlers: { onStatus?: (frame: Record<string, unknown>) => void } = {},
+      ) =>
+        new Promise<void>((resolve) => {
+          gates.push({
+            id,
+            complete: () => {
+              handlers.onStatus?.({ job_id: id, status: "completed", done: 500, total: 500 });
+              resolve();
+            },
+          });
+        }),
+    );
+
+    const scanPromise = a!.scanNow();
+    // Shared scanning: B mirrors A during the scan (its button disables).
+    expect(a?.scanning()).toBe(true);
+    expect(b?.scanning()).toBe(true);
+    // A second trigger from the sibling panel is a no-op while A scans.
+    await b!.scanNow();
+    await waitFor(() => {
+      expect(gates.map((gate) => gate.id)).toEqual(["job-5m"]);
+    });
+    expect(startScan.mock.calls.map((call: unknown[]) => (call[0] as { timeframe: string }).timeframe)).toEqual([
+      "5m",
+    ]);
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+
+    gates[0].complete();
+    await waitFor(() => {
+      expect(gates.map((gate) => gate.id)).toEqual(["job-5m", "job-15m"]);
+    });
+    expect(b?.scanning()).toBe(true);
+
+    gates[1].complete();
+    await scanPromise;
+    expect(a?.scanning()).toBe(false);
+    expect(b?.scanning()).toBe(false);
+    // Broadcast: one shared refetch (2 TFs) populates BOTH panels.
+    await waitFor(() => {
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
+    });
+    await waitFor(() => {
+      expect(latestA?.poolSize).toBe(1);
+      expect(latestB?.poolSize).toBe(1);
+    });
+    expect(latestB?.bySymbol.get("AAA")?.has5m).toBe(true);
+    expect(latestB?.bySymbol.get("AAA")?.has15m).toBe(true);
+
+    // Explicit refresh on B broadcasts the same way (evict + shared bump).
+    b!.refresh();
+    await waitFor(() => {
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(6);
+    });
+  });
+
+  it("scanNow surfaces a POST 500 recorded in store state.error and still refreshes (real store)", async () => {
     mockPerTf();
     const cache = createPatternMatrixCache();
     let captured: ReturnType<typeof useIntradayMatrix> | null = null;
@@ -398,17 +618,72 @@ describe("useIntradayMatrix", () => {
       expect(latest?.byTf["5m"].status).toBe("ready");
     });
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
-    // Age the initial entries past the 5s unstamped grace (see above).
-    for (const entry of cache.values()) entry.createdAt = Date.now() - 6_000;
 
-    triggerScan.mockImplementation((_force: boolean, overrides: { timeframe: string }) =>
-      overrides.timeframe === "5m"
-        ? Promise.reject(new Error("scan boom"))
-        : Promise.resolve(undefined),
-    );
+    // The real store catches the POST failure into state.error and resolves.
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    startScan.mockImplementation(async (req: { timeframe: string }) => {
+      if (req.timeframe === "5m") throw new Error("Pattern scan failed (500)");
+      return { job_id: "job-15m", status: "queued", queue_position: null, queue_size: 1 };
+    });
     await captured!.scanNow();
     expect(captured?.scanning()).toBe(false);
-    expect(captured?.scanError()).toBe("scan boom");
+    // Raw backend text is console-only; the stored scanError is generic copy.
+    expect(INTRADAY_SCAN_ERROR_COPY).toBe("Scan failed — try again.");
+    expect(captured?.scanError()).toBe(INTRADAY_SCAN_ERROR_COPY);
+    expect(captured?.scanError()).not.toContain("Pattern scan failed (500)");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[intraday]"), "Pattern scan failed (500)");
+    errorSpy.mockRestore();
+    expect(startScan.mock.calls.map((call: unknown[]) => (call[0] as { timeframe: string }).timeframe)).toEqual([
+      "5m",
+      "15m",
+    ]);
+    await waitFor(() => {
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  it("scanNow surfaces a terminally failed job's error and still runs the next TF (real store)", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    let captured: ReturnType<typeof useIntradayMatrix> | null = null;
+    let latest: IntradayMatrixData | null = null;
+    const Probe = () => {
+      const matrix = useIntradayMatrix(() => "nifty500", () => true, { cache });
+      captured = matrix;
+      createEffect(() => {
+        latest = matrix.data();
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await waitFor(() => {
+      expect(latest?.byTf["5m"].status).toBe("ready");
+    });
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+
+    streamJobStatus.mockImplementation(
+      async (
+        id: string,
+        handlers: { onStatus?: (frame: Record<string, unknown>) => void } = {},
+      ) => {
+        if (id === "job-5m") {
+          handlers.onStatus?.({ job_id: id, status: "failed", done: 10, total: 500, error: "detector exploded" });
+        } else {
+          handlers.onStatus?.({ job_id: id, status: "completed", done: 500, total: 500 });
+        }
+      },
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await captured!.scanNow();
+    expect(captured?.scanning()).toBe(false);
+    expect(captured?.scanError()).toBe(INTRADAY_SCAN_ERROR_COPY);
+    expect(captured?.scanError()).not.toContain("detector exploded");
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("[intraday]"), "detector exploded");
+    errorSpy.mockRestore();
+    expect(startScan.mock.calls.map((call: unknown[]) => (call[0] as { timeframe: string }).timeframe)).toEqual([
+      "5m",
+      "15m",
+    ]);
     await waitFor(() => {
       expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
     });
@@ -424,7 +699,7 @@ describe("useIntradayMatrix", () => {
     };
     render(() => <Probe />);
     await captured!.scanNow();
-    expect(triggerScan).not.toHaveBeenCalled();
+    expect(startScan).not.toHaveBeenCalled();
     expect(captured?.scanning()).toBe(false);
     expect(captured?.scanError()).toBeNull();
     expect(fetchPatternMatrix).not.toHaveBeenCalled();

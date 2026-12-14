@@ -29,6 +29,7 @@ import { SymbolLink } from "@/components/common/SymbolLink";
 import { IconCheck, IconCopy } from "@/components/common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { PatternTags, fullDate, hasTag, rowTags, shortIstDate } from "./rowBadges";
+import { StatusBadge } from "./StatusBadge";
 import { formatFixed2, formatGroupedFixed2 } from "./patternFormat";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { PATTERNS_NARROW_QUERY } from "./narrowLayout";
@@ -419,11 +420,16 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
     meta: { align: "center" },
     cell: (ctx) => {
       const status = String(ctxGet(ctx) ?? "");
-      return (
-        <Badge color="default" size="xs" data-testid={`watch-status-${status || "unknown"}`}>
-          {status || "—"}
-        </Badge>
-      );
+      // A missing status stays an honest dash (missing-value contract); a
+      // reported one renders through the canonical StatusBadge.
+      if (!status) {
+        return (
+          <Badge color="default" size="xs" data-testid="watch-status-unknown">
+            —
+          </Badge>
+        );
+      }
+      return <StatusBadge status={status} size="xs" data-testid={`watch-status-${status}`} />;
     },
   },
 ];

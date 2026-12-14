@@ -88,6 +88,59 @@ export function sankeyNodeGap(plotHeight: number, maxColumnNodes: number): numbe
   return Math.min(16, Math.max(6, Math.floor((height - nodes * SANKEY_MIN_BAR) / nodes)));
 }
 
+/**
+ * Minimum centre-to-centre spacing for two-line right-hand Sankey labels.
+ * Measured live at 1600px: each text line is ~16px tall on a ~17px pitch, so
+ * a two-line label box is ~33px; centres must clear that box plus a visible
+ * gap (44px) or neighbouring labels read as one continuous block. ECharts'
+ * sankey view ignores the series `labelLayout.hideOverlap` knob, so the
+ * builder has to declutter itself from the layout it is about to hand over.
+ */
+export const SANKEY_RIGHT_LABEL_MIN_SPACING_PX = 44;
+
+/**
+ * Which right-column labels survive at a given plot height, in node order.
+ * Centres replay the Sankey column stack (bars proportional to flow, joined
+ * by `nodeGap`); candidates are taken largest-flow first and kept only when
+ * their centre clears every kept label by the spacing above, so a dense
+ * column thins to the biggest flows instead of piling up. Tooltip, click
+ * drill and node data are unaffected — only the painted label goes away.
+ */
+export function sankeyRightLabelVisibility(
+  values: readonly number[],
+  plotHeight: number,
+  nodeGap: number,
+): boolean[] {
+  const visible = values.map(() => true);
+  if (values.length <= 1 || !Number.isFinite(plotHeight) || plotHeight <= 0) {
+    return visible;
+  }
+  const total = values.reduce((sum, value) => sum + Math.max(0, value), 0);
+  if (!(total > 0)) return visible;
+  const gap = Number.isFinite(nodeGap) && nodeGap > 0 ? nodeGap : 0;
+  const barScale = Math.max(0, plotHeight - gap * (values.length - 1)) / total;
+  const centers: number[] = [];
+  let cursor = 0;
+  for (const value of values) {
+    const barHeight = Math.max(0, value) * barScale;
+    centers.push(cursor + barHeight / 2);
+    cursor += barHeight + gap;
+  }
+  const byFlowDesc = values
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => b.value - a.value || a.index - b.index);
+  const keptCenters: number[] = [];
+  for (const candidate of byFlowDesc) {
+    const center = centers[candidate.index]!;
+    if (keptCenters.every((kept) => Math.abs(kept - center) >= SANKEY_RIGHT_LABEL_MIN_SPACING_PX)) {
+      keptCenters.push(center);
+    } else {
+      visible[candidate.index] = false;
+    }
+  }
+  return visible;
+}
+
 export type DrillSelection = { title: string; symbols: string[] };
 
 type LoadPhase =
@@ -281,7 +334,9 @@ interface SankeyDatum {
   kind?: ConnectionKind | null;
   sharedValue: number;
   itemStyle: { color: string };
-  label: { position: "left" | "right"; color: string };
+  label: { position: "left" | "right"; color: string; show?: boolean };
+  /** False when the right-hand label was decluttered away (see sankeyRightLabelVisibility). */
+  labelVisible?: boolean;
   drillTitle: string;
   drillSymbols: string[];
   collapsedLabels?: string[];
@@ -320,8 +375,10 @@ const KIND_BLOCK_ORDER: Record<ConnectionKind, number> = { index: 0, sector: 1, 
  * block (indices, sectors, themes), value-desc within a block (id tiebreak),
  * which is also the node/link array order (no ECharts sort knobs). Groups
  * below `minFlowPct` of the source total collapse into one Other node last.
- * A bare number ≤10 reads as minFlowPct, a larger number as plotHeight, so
- * the old plotHeight-only call still works.
+ * Right-hand labels whose centres would collide at the plot height are
+ * suppressed largest-flow-first (sankeyRightLabelVisibility); the left
+ * source label always shows. A bare number ≤10 reads as minFlowPct, a larger
+ * number as plotHeight, so the old plotHeight-only call still works.
  */
 export function buildConnectionsSankey(
   graph: MarketConnectionsResponse,
@@ -398,7 +455,8 @@ export function buildConnectionsSankey(
       kind: source.kind,
       sharedValue: sourceTotal,
       itemStyle: { color: KIND_COLORS[source.kind] },
-      label: { position: "left", color: VIZ_TEXT },
+      label: { position: "left", color: VIZ_TEXT, show: true },
+      labelVisible: true,
       drillTitle: source.label,
       drillSymbols: sortedSymbols(sourceMembers),
     },
@@ -461,6 +519,22 @@ export function buildConnectionsSankey(
     });
   }
 
+  const nodeGap = sankeyNodeGap(plotHeight, Math.max(1, nodes.length - 1));
+  // Right-hand labels only: at ~37 groups the two-line labels pile onto each
+  // other (the sankey view ignores labelLayout.hideOverlap). Keep the labels
+  // whose centres clear the spacing at this plot height, largest flow first;
+  // the source (left) label, node data, tooltips and drill stay untouched.
+  const rightVisibility = sankeyRightLabelVisibility(
+    nodes.slice(1).map((datum) => datum.sharedValue),
+    plotHeight,
+    nodeGap,
+  );
+  nodes.slice(1).forEach((datum, index) => {
+    const show = rightVisibility[index] ?? true;
+    datum.label = { ...datum.label, show };
+    datum.labelVisible = show;
+  });
+
   const left = sankeySideMargin(
     [source.label, formatSharedValue(sourceTotal, weightMode)],
     120,
@@ -470,7 +544,6 @@ export function buildConnectionsSankey(
       .slice(1)
       .flatMap((datum) => [datum.displayLabel, formatSharedValue(datum.sharedValue, weightMode)]),
   );
-  const nodeGap = sankeyNodeGap(plotHeight, Math.max(1, nodes.length - 1));
   const option = {
     tooltip: {
       trigger: "item",
@@ -504,6 +577,10 @@ export function buildConnectionsSankey(
         type: "sankey",
         // Host resizes synchronously after the lazy first paint; animated labels then truncate permanently.
         animation: false,
+        // No relaxation passes: the builder replays the proportional column
+        // stack to declutter right labels, and ECharts' relax iterations
+        // would shift nodes off those centres and re-collide kept labels.
+        layoutIterations: 0,
         left,
         right,
         top: SANKEY_MARGIN_Y,
@@ -517,9 +594,10 @@ export function buildConnectionsSankey(
           color: VIZ_TEXT,
           fontSize: typeSize("micro"),
           formatter: (params: {
-            data?: { displayLabel?: string; sharedValue?: number };
+            data?: { displayLabel?: string; sharedValue?: number; labelVisible?: boolean };
             name?: string;
           }) => {
+            if (params.data?.labelVisible === false) return "";
             const label = params.data?.displayLabel ?? params.name ?? "";
             const shared = params.data?.sharedValue;
             return typeof shared === "number"

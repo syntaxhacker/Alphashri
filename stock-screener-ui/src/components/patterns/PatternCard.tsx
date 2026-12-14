@@ -21,11 +21,11 @@ import {
   patternAgeLabel,
   patternAgeTooltip,
 } from "./patternFormat";
-import { changeTextTone, directionGlyph } from "./patternTone";
+import { changeTextTone } from "./patternTone";
 import { formatTfLabel } from "./symbolMatrix";
 import { QualityBadge } from "./QualityBadge";
 import { StatusBadge } from "./StatusBadge";
-import { hasTag } from "./rowBadges";
+import { DirectionGlyph, hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
 import { ChartDataBadge } from "./ChartDataBadge";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
@@ -66,7 +66,6 @@ export function PatternCard(props: PatternCardProps) {
 
   const lastPrice = createMemo(() => hitLastPrice(hit()));
   const changePct = createMemo(() => hitChangePct(hit()));
-  const direction = createMemo(() => directionGlyph(hit().direction));
   const baseDays = createMemo(() => hit().base_days ?? 0);
   // Trigger levels and % to trigger are backend-computed (`trigger_upper` /
   // `trigger_lower` / `pct_to_trigger`); the card only formats them.
@@ -128,21 +127,12 @@ export function PatternCard(props: PatternCardProps) {
             </Box>
             <Box className="flex min-w-0 items-center justify-between gap-1">
               <Box className="flex min-w-0 items-center gap-1">
-                <Text
-                  component="span"
+                <DirectionGlyph
+                  direction={hit().direction}
                   data-testid={`patterns-card-direction-${hit().symbol}`}
-                  title={direction().label}
-                  c={direction().tone}
-                  fw={700}
-                  size="xs"
-                  className="shrink-0"
+                  className="shrink-0 font-bold"
                   style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
-                >
-                  {/* aria-label is prohibited on a generic span (axe
-                      aria-prohibited-attr); sr-only text carries the label. */}
-                  <span aria-hidden="true">{direction().glyph}</span>
-                  <span class="sr-only">{direction().label}</span>
-                </Text>
+                />
                 <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
                 <Text
                   size="xs"
@@ -174,9 +164,7 @@ export function PatternCard(props: PatternCardProps) {
               status={hit().status}
               display={display()}
               size="xs"
-              uppercase
               tooltip={display().tooltip}
-              style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
               data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
             />
             <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">

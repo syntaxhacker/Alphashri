@@ -258,6 +258,9 @@ describe("Modal keyboard containment", () => {
     const close = screen.getByLabelText("close");
     expect(close).toHaveAttribute("type", "button");
     expect(close.className).not.toContain("focus:outline-none");
+    // The × glyph is decorative (CloseButton/Alert precedent): the accessible
+    // name is "close", so the glyph itself stays out of the a11y tree.
+    expect(close.querySelector("[aria-hidden='true']")).toHaveTextContent("×");
   });
 });
 

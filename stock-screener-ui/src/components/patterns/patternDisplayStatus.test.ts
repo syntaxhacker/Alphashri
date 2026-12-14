@@ -60,7 +60,7 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
 
   test("raw-status vocabulary in display_status keeps the raw tone", () => {
     expect(setup("failed", "failed")).toMatchObject({ label: "FAILED", tone: "error" });
-    expect(setup("marginal", "marginal")).toMatchObject({ label: "MARGINAL", tone: "neutral" });
+    expect(setup("marginal", "marginal")).toMatchObject({ label: "MARGINAL", tone: "warning" });
   });
 
   describe("missing display_status → raw status fallback", () => {
@@ -73,7 +73,7 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
         "error",
         "Crossed the boundary then closed back — pattern invalidated",
       ],
-      ["marginal", "MARGINAL", "neutral", "Low-confidence detection"],
+      ["marginal", "MARGINAL", "warning", "Low-confidence detection"],
     ] as const)("raw %s → %s (%s)", (rawStatus, label, tone, tooltip) => {
       const s = patternDisplayStatus({ displayStatus: null, rawStatus });
       expect(s.label).toBe(label);
@@ -152,6 +152,14 @@ describe("backend-field consumption in state/chartPatterns", () => {
       notes: "",
       ...overrides,
     }) as PatternHitDTO;
+
+  test("raw failed with suppressed display_status shows FAILED and fails the armed filter", () => {
+    const failed = hit({ status: "failed", display_status: null });
+    expect(displayStatusForHit(failed).label).toBe("FAILED");
+    expect(
+      passesResultFilters(failed, { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(false);
+  });
 
   test("display_statuses filter matches the backend display_status field", () => {
     const armed = hit({ display_status: "armed" });
