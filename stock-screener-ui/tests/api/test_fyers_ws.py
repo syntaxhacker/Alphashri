@@ -23,6 +23,8 @@ from tests.helpers.broker_hub import FakeAdapter as _FakeAdapter
 
 _TOKEN, _ = create_access_token(999)
 
+pytestmark = pytest.mark.unit
+
 
 class FakeAdapter(_FakeAdapter):
     """Hub double identified as the Fyers adapter."""
