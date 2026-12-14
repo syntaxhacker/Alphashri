@@ -506,8 +506,8 @@ def start_bot_process(user_id: int, bot_id: int, test_mode: bool = False, live_t
 
 
 @router.get("/internal/status", include_in_schema=False)
-async def bots_internal_status():
-    """Return running bot count. No auth required — for start.sh status."""
+async def bots_internal_status(_admin=Depends(_require_admin)):
+    """Return running bot count. Admin-only — for start.sh status."""
     with _bot_processes_lock:
         snapshot = {
             uid: {bid: proc for bid, proc in bots.items()}
