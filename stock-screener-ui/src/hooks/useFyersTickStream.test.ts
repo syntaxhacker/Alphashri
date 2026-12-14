@@ -168,14 +168,21 @@ describe("useFyersTickStream", () => {
     expect(hook.result.current.lastTick("SENSEX")?.ltp).toBe(81_000);
   });
 
-  test("no token in the URL and no auth/subscribe messages are sent", async () => {
-    mount(["NIFTY"]);
-    await flush();
-    const ws = FakeWebSocket.instances[0];
-    expect(ws.url).toBe(buildFyersTicksUrl("http://localhost:8765", "NIFTY"));
-    expect(ws.url).not.toContain("token");
-    ws.open();
-    expect(ws.sent).toEqual([]);
+  test("the access token is sent as the token query param and no auth/subscribe messages are sent", async () => {
+    localStorage.setItem("alphashri_token", "jwt-x");
+    try {
+      mount(["NIFTY"]);
+      await flush();
+      const ws = FakeWebSocket.instances[0];
+      expect(buildFyersTicksUrl("http://localhost:8765", "NIFTY", "jwt-x")).toBe(
+        "ws://localhost:8765/ws/fyers/ticks?symbol=NIFTY&token=jwt-x",
+      );
+      expect(ws.url).toContain("token=jwt-x");
+      ws.open();
+      expect(ws.sent).toEqual([]);
+    } finally {
+      localStorage.removeItem("alphashri_token");
+    }
   });
 
   test("connecting, market_open and error statuses are surfaced, not ignored", async () => {

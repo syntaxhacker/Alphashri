@@ -10358,6 +10358,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Symbol Sentiment
       tags:
       - news
