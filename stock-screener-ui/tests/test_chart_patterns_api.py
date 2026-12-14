@@ -2822,6 +2822,39 @@ def test_get_hit_non_integer_id_422(cp_client):
     assert any("hit_id" in err.get("loc", []) for err in detail)
 
 
+def test_get_hit_requires_auth(cp_client, test_db_engine, monkeypatch):
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    monkeypatch.setattr("db.database.SessionLocal", factory)
+    hit_id = _seed_hit_row()
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
+
+    override = cp_client.app.dependency_overrides.pop(get_current_user, None)
+    try:
+        unauth = cp_client.get(f"/api/chart-patterns/hit/{hit_id}")
+        assert unauth.status_code == 401
+    finally:
+        if override is not None:
+            cp_client.app.dependency_overrides[get_current_user] = override
+
+    auth = cp_client.get(f"/api/chart-patterns/hit/{hit_id}")
+    assert auth.status_code == 200
+    row = auth.json()
+    assert row["id"] == hit_id
+    assert row["symbol"] == "IRCON"
+    assert row["job_id"] == "cpj_hit"
+    assert row["pattern_id"] == "falling_wedge"
+    # Same payload shape as before the gate (incl. the risk fields /hit
+    # intentionally returns to the authenticated dock).
+    assert row["breakout_level"] == pytest.approx(112.6)
+    assert row["target"] == pytest.approx(129.6)
+    assert row["stop"] == pytest.approx(102.5)
+    assert row["rr"] == pytest.approx(1.7)
+
+    missing = cp_client.get("/api/chart-patterns/hit/999999")
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Pattern hit not found"
+
+
 # ---------------------------------------------------------------------------
 # /results consolidation filters (base_days / range_pct) — store-level filters
 # exist in test_chart_patterns_consolidation.py; this pins the endpoint contract.

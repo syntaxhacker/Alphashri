@@ -6191,6 +6191,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Backtest Details
       tags:
       - backtest
@@ -6203,6 +6205,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Progress
       tags:
       - backtest
@@ -7300,6 +7304,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Hit
       tags:
       - chart-patterns
@@ -8802,6 +8808,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Compute Correlation
       tags:
       - correlation
@@ -8935,6 +8943,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Refresh Cache
       tags:
       - heatmap
@@ -9080,6 +9090,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Debug Instruments
       tags:
       - symbols
@@ -9972,6 +9984,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Analyze News
       tags:
       - news
@@ -10000,6 +10014,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get News Article
       tags:
       - news
@@ -11515,6 +11531,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Option Positions
       tags:
       - options
@@ -12057,6 +12075,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Paper Bot Status
       tags:
       - Paper Trading
@@ -12241,6 +12261,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Strategy Config Endpoint
       tags:
       - Paper Trading
@@ -12369,6 +12391,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Health Check
       tags:
       - Paper Trading
@@ -12533,6 +12557,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Risk Config
       tags:
       - Paper Trading
@@ -12578,6 +12604,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Validate Trade
       tags:
       - Paper Trading
@@ -12658,6 +12686,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Signals
       tags:
       - Paper Trading
@@ -13153,6 +13183,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run Replay
       tags:
       - replay
@@ -13459,6 +13491,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Nifty Bursts
       tags:
       - reports-nifty
@@ -13584,6 +13618,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Desk Trades
       tags:
       - reports-nifty
@@ -15131,6 +15167,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run the screener scan
       tags:
       - screener
@@ -16044,6 +16082,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run Strategy Runner
       tags:
       - strategy-runner

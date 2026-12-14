@@ -11,9 +11,10 @@ from typing import Literal, Optional
 
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from api.auth import get_current_user
 from config import IST
 from api.upstox_token import get_upstox_token
 from api.utils import (
@@ -307,7 +308,7 @@ def _reorder_cached_payload(
 # ===== Endpoint =====
 
 @router.post("/", response_model=CorrelationResponse)
-async def compute_correlation(body: CorrelationRequest) -> CorrelationResponse:
+async def compute_correlation(body: CorrelationRequest, user=Depends(get_current_user)) -> CorrelationResponse:
     timeframe = body.timeframe
     period = body.period
     period_unit = body.period_unit

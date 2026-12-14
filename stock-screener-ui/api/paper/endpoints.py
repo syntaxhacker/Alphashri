@@ -72,7 +72,7 @@ from .chart_utils import format_candles_for_chart, calc_hold_duration
 # the event loop (and do not queue behind the default executor that the TV scans
 # saturate).
 @router.get("/signals")
-def get_signals():
+def get_signals(user: "User" = Depends(get_current_user)):
     """Get current ORB signals from screener."""
     try:
         sys.path.insert(0, str(Path(__file__).parent.parent.parent / 'scanners'))
@@ -137,7 +137,7 @@ def create_signal(
 
 
 @router.get("/risk/config")
-def get_risk_config():
+def get_risk_config(user: "User" = Depends(get_current_user)):
     """Get risk management configuration."""
     risk_manager = get_risk_manager()
     return risk_manager.get_config()
@@ -149,9 +149,10 @@ def validate_trade(
     stop_loss: float,
     take_profit: float,
     side: str = "BUY",
+    user: "User" = Depends(get_current_user),
 ):
     """Validate a potential trade."""
-    trader = get_paper_trader()
+    trader = get_paper_trader(_get_user_id(user))
     risk_manager = get_risk_manager()
     portfolio = trader.get_portfolio_status()
 
@@ -170,7 +171,7 @@ def validate_trade(
 
 
 @router.get("/health")
-def health_check():
+def health_check(user: "User" = Depends(get_current_user)):
     """Health check endpoint."""
     trader = get_paper_trader()
     return {
@@ -969,6 +970,7 @@ def get_paper_chart(
 def get_strategy_config_endpoint(
     name: Optional[str] = None,
     strategy_id: Optional[int] = None,
+    user: "User" = Depends(get_current_user),
 ):
     """Get strategy configuration from database."""
     try:
