@@ -140,6 +140,12 @@ def clients(monkeypatch):
     app = FastAPI()
     for router in (sector.router, rotation.router, heatmap.router):
         app.include_router(router)
+    # POST /api/heatmap/refresh is auth-gated; sector/rotation reads stay public.
+    from types import SimpleNamespace
+
+    from api.auth import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, is_admin=False)
     with TestClient(app) as client:
         yield client, scanner
 

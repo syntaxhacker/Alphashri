@@ -1341,6 +1341,7 @@ async def delete_screener(
 
 @app.get("/api/screener", tags=["screener"], summary="Run the screener scan")
 async def get_screener_data(
+    user: User = Depends(get_current_user),
     provider: str = Query(default='upstox'),
     mode: str = Query(default='intraday'),
     screener: str = Query(default='trending'),
