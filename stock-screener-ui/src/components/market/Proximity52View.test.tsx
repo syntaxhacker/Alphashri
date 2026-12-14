@@ -14,6 +14,7 @@ import {
   PROXIMITY52_PATH_LIMIT,
   PROXIMITY52_PATH_LOOKBACK_BARS,
   Proximity52View,
+  applyProximity52PathBasis,
   buildProximity52Option,
   buildProximity52PathEntry,
   buildProximity52Points,
@@ -444,6 +445,60 @@ describe("Proximity52 20-day path — gap series math", () => {
     expect([5, 10, 20, 7].map(proximity52GhostAlpha)).toEqual([0.5, 0.35, 0.2, 0.2]);
   });
 
+  test("path entry carries the latest-candle gap on the ghost basis (prior-252, own high excluded)", () => {
+    // Break day: prior high 100, today's high 110 / close 105. The ghost basis
+    // excludes today's own high, so the gap is above the prior high (+5% signed).
+    const candles = Array.from({ length: 300 }, () => ({ h: 100, c: 100 }));
+    candles[299] = { h: 110, c: 105 };
+    const entry = buildProximity52PathEntry("BREAK", candles)!;
+    const ghostBasis = proximity52GapAt(candles, candles.length - 1)!;
+    expect(entry.currentGap).toMatchObject({
+      signedGap: ghostBasis.signedGap,
+      gapBelow: ghostBasis.gapBelow,
+      trailingHigh: ghostBasis.trailingHigh,
+      close: ghostBasis.close,
+    });
+    expect(entry.currentGap!.signedGap).toBeCloseTo(5);
+    expect(entry.currentGap!.trailingHigh).toBe(100);
+  });
+
+  test("applyProximity52PathBasis: fetched main gap == ghost-basis gap; unfetched keep snapshot gap", () => {
+    const candles = Array.from({ length: 300 }, () => ({ h: 100, c: 100 }));
+    candles[299] = { h: 110, c: 105 };
+    const entry = buildProximity52PathEntry("BREAK", candles)!;
+    const ghostBasis = proximity52GapAt(candles, candles.length - 1)!;
+    // Snapshot (TV incl-today) gap is compressed below the high; close 104 is
+    // the snapshot leg, so equality with the candle gap also proves the
+    // fetched main tuple (close/high/gap) comes from the candle series.
+    const { points } = buildProximity52Points([
+      row("BREAK", { to52wHighPct: -5.45, change: 5, close: 104, high52w: 110 }),
+      row("FAR", { to52wHighPct: -20, change: -2 }),
+    ]);
+    const aligned = applyProximity52PathBasis(
+      points,
+      new Map([["BREAK", entry]]),
+    );
+    const breakPoint = aligned.find((p) => p.sym === "BREAK")!;
+    expect(breakPoint.signedGap).toBeCloseTo(ghostBasis.signedGap);
+    expect(breakPoint.gapBelow).toBeCloseTo(ghostBasis.gapBelow);
+    expect(breakPoint.value[0]).toBeCloseTo(ghostBasis.signedGap);
+    expect(breakPoint.band).toBe("atHigh");
+    expect(breakPoint.high52w).toBe(100);
+    expect(breakPoint.close).toBe(105);
+    // Unfetched points are untouched (snapshot basis, same instance).
+    expect(aligned.find((p) => p.sym === "FAR")).toBe(points[1]);
+    expect(aligned.find((p) => p.sym === "FAR")!.signedGap).toBe(-20);
+
+    // The option builder applies the same alignment when given pathBySym.
+    const option = buildProximity52Option(points, false, {
+      ghosts: entry.ghosts,
+      pathBySym: new Map([["BREAK", entry]]),
+    }) as any;
+    const plotted = option.series[0].data.find((p: any) => p.sym === "BREAK");
+    expect(plotted.value[0]).toBeCloseTo(ghostBasis.signedGap);
+    expect(plotted.high52w).toBe(100);
+  });
+
   test("insufficient or invalid candles yield no entry (point-only fallback)", () => {
     expect(buildProximity52PathEntry("X", [])).toBeNull();
     expect(buildProximity52PathEntry("X", [{ h: 100, c: 90 }])).toBeNull();
@@ -500,8 +555,11 @@ describe("Proximity52 20-day path — gap series math", () => {
       entry.ghosts.map((g) => g.value),
     );
     const near1 = withGhosts.series[0].data.find((p: any) => p.sym === "NEAR1");
+    // Main point is recomputed on the ghost basis: last candle close 90 vs
+    // prior high 100 → signed gap −10 (gapBelow 10), not the snapshot −1.
+    expect(near1.value[0]).toBeCloseTo(-10);
     const tip = withGhosts.tooltip.formatter({ data: near1 });
-    expect(tip).toContain("5d ago gap +5.00% → now +1.00%");
+    expect(tip).toContain("5d ago gap +5.00% → now +10.00%");
     expect(tip).toContain("trailing 252d high before that session");
     expect(tip).not.toContain("available high");
 
@@ -532,7 +590,6 @@ describe("Proximity52View — 20-day path toggle", () => {
   test("on: fetches ≤10% names at 300 bars, paints ghosts, off/on reuses the cache", async () => {
     renderView(ROWS);
     await vi.waitFor(() => expect(captured.option).toBeTruthy());
-    const mainBefore = chartPoints().map((p) => p.value);
     const toggle = screen.getByTestId("proximity52-path-toggle");
 
     fireEvent.click(toggle);
@@ -556,7 +613,15 @@ describe("Proximity52View — 20-day path toggle", () => {
     const ghosts = captured.option.series[2].data as any[];
     expect(ghosts).toHaveLength(12);
     expect(ghosts.filter((g) => g.sym === "NEAR1").map((g) => g.value[0])).toEqual([-5, -20, -1]);
-    expect(chartPoints().map((p) => p.value)).toEqual(mainBefore);
+    // Fetched mains move to the ghost basis (last candle 90 vs prior high 100
+    // → −10); FAR was never fetched (gap gate) and keeps its snapshot −20.
+    expect(chartPoints().map((p) => p.value)).toEqual([
+      [-10, 1.5],
+      [-10, 2],
+      [-10, -0.5],
+      [-10, 0.5],
+      [-20, -2],
+    ]);
 
     const tip = captured.option.tooltip.formatter({
       data: chartPoints().find((p) => p.sym === "NEAR1"),
