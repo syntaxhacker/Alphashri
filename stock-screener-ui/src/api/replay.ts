@@ -25,8 +25,7 @@ export function runReplay(
 
   (async () => {
     try {
-      // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
-      const response = await fetch(`${API_BASE}/api/replay/run`, {
+      const response = await fetchWithAuth(`${API_BASE}/api/replay/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(config),

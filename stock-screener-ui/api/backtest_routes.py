@@ -322,13 +322,13 @@ async def list_history(current_user=Depends(get_current_user)):
 
 
 @router.get("/history/{uuid}")
-async def get_backtest_details(uuid: str):
+async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)):
     from cache.redis_client import cache_get, cache_set
-    _bd_key = f"backtest:detail:{uuid}"
+    _bd_key = f"backtest:detail:{current_user.id}:{uuid}"
     _cached = cache_get(_bd_key)
     if _cached is not None:
         return _cached
-    details = get_backtest_history_details(uuid)
+    details = get_backtest_history_details(uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
     result = _sanitize_for_json(details)
@@ -338,10 +338,10 @@ async def get_backtest_details(uuid: str):
 
 @router.delete("/history/{uuid}")
 async def delete_backtest(uuid: str, current_user=Depends(get_current_user)):
-    success = delete_backtest_history(uuid)
+    success = delete_backtest_history(uuid, current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="Backtest not found or could not be deleted")
     from cache.redis_client import cache_delete
-    cache_delete(f"backtest:detail:{uuid}")
+    cache_delete(f"backtest:detail:{current_user.id}:{uuid}")
     cache_delete(f"backtest:{current_user.id}:history:list")
     return {'status': 'success'}

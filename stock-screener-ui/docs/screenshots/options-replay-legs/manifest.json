@@ -1,7 +1,7 @@
 {
   "feature": "options-replay-legs",
   "route": "/options/replay/8",
-  "head": "856b6c1d2c890d4d2b6f6d0b8b131cdf3e715e23",
+  "head": "adfb7e84668de4fb27f10f8d9f2142b018480718",
   "viewports": [1600, 390],
   "sha256": {
     "options-replay-legs-playing-1600.png": "57b1c5179a502adf218a627f235f0f99acf29e68c9c10459670327c3e089e8bb",
