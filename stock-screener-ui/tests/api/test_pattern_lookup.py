@@ -6,6 +6,8 @@ table unusable. Tests seed ``PatternHit`` rows exactly like a completed scan
 does (``store.save_job`` + ``store.save_hits``) and never mock the store, so the
 real query path (symbol filter, timeframe filter, dedupe) is exercised.
 """
+import logging
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -536,6 +538,43 @@ def test_lookup_fetches_all_rows_before_capping(lookup_client):
     assert set(items) == {"AAA", "ZZZ"}
     assert items["AAA"]["count"] == 45
     assert items["ZZZ"]["count"] == 1
+
+
+def test_lookup_store_failure_logs_warning_and_is_not_cached(
+    lookup_client, monkeypatch, caplog
+):
+    """A store exception degrades to a pinned empty 200 (the Market column
+    shows a dash, never a 500), but it is logged at WARNING and the failed
+    payload is NOT cached: the next request retries the store instead of
+    serving the transient failure for the lookup TTL."""
+    _seed([_hit("RELIANCE", 1)])
+    real_query = store.query_results
+    boom_calls = []
+
+    def _boom(filters, **kwargs):
+        boom_calls.append(dict(filters))
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(store, "query_results", _boom)
+    with caplog.at_level(logging.WARNING, logger="api.chart_patterns"):
+        resp = _post(lookup_client, ["RELIANCE"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["items"] == []
+    assert body["data_through"] is None
+    assert body["source"] == "stored"
+    assert body["timeframe"] == "1D"
+    assert "patterns lookup store query failed" in caplog.text
+    assert "db down" in caplog.text
+    assert "timeframe=1D" in caplog.text
+
+    monkeypatch.setattr(store, "query_results", real_query)
+    retry = _post(lookup_client, ["RELIANCE"])
+
+    assert retry.status_code == 200
+    assert [item["symbol"] for item in retry.json()["items"]] == ["RELIANCE"]
+    assert len(boom_calls) == 1
 
 
 def test_lookup_name_falls_back_to_pattern_id_never_company(lookup_client):
