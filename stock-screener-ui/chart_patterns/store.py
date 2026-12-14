@@ -12,7 +12,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import case, func, literal, or_
+from sqlalchemy import case, exists, func, literal, or_
 
 from trading.week52.math import rounded_gap_pct_to_52w_high
 
@@ -961,22 +961,27 @@ def _resolve_reused_alias(session, query, job_id) -> str:
     return current
 
 
-def _apply_filters(query, filters: dict, session=None):
+def _apply_filters(query, filters: dict, session=None, *, for_dedupe=False):
     requested_job_id = filters.get("job_id")
     # Unscoped reads (no explicit job) must never surface hits from
     # queued/running/failed/cancelled jobs: a cancelled job's flushed rows
     # would otherwise shadow the previous completed scan in dedupe. An
     # explicit job_id is an exact scope and keeps its rows regardless.
-    join_job = bool(filters.get("universe")) or not requested_job_id
+    # for_dedupe skips the jobs JOIN: _deduped_base applies the same job
+    # predicates as an EXISTS so the hits scan can walk the dedupe covering
+    # index in GROUP BY order instead of temp-sorting per deduped read.
+    join_job = (
+        bool(filters.get("universe")) or not requested_job_id
+    ) and not for_dedupe
     if join_job:
         query = query.join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
 
-    if requested_job_id:
+    if requested_job_id and not for_dedupe:
         effective_job_id = _resolve_reused_alias(session, query, requested_job_id)
         query = query.filter(PatternHit.job_id == effective_job_id)
     elif join_job:
         query = query.filter(PatternComputeJob.status == "completed")
-    if filters.get("universe"):
+    if filters.get("universe") and not for_dedupe:
         query = query.filter(PatternComputeJob.universe == filters["universe"])
     if filters.get("timeframe"):
         query = query.filter(PatternHit.timeframe == filters["timeframe"])
@@ -1167,8 +1172,8 @@ def _order_by(filters: dict):
     return (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
 
 
-def _deduped_base(session, base):
-    """Restrict ``base`` to the newest row per pattern identity.
+def _deduped_base(session, filters):
+    """Restrict hits to the newest row per pattern identity.
 
     Identity is ``(symbol, timeframe, pattern_id, start_date)`` and newest is the
     largest autoincrement ``id`` (later jobs insert later rows). ``end_date`` is
@@ -1178,12 +1183,37 @@ def _deduped_base(session, base):
     Rows with a NULL/empty ``start_date`` have no identity to collapse on:
     every such row passes through untouched (SQL's GROUP BY would otherwise
     lump all NULLs into one group and silently drop distinct hits).
+
+    The completed/universe job predicates (applied before grouping, exactly
+    as the joined base did) ride in an EXISTS on the jobs PK: a plain JOIN
+    lets SQLite drive from the jobs table and temp-sort the GROUP BY on
+    every deduped read, while the EXISTS form walks
+    ``ix_ph_dedupe_identity`` in identity order. An explicit ``job_id``
+    never dedupes (see :func:`_needs_dedupe`); that legacy joined grouping
+    is kept only so a direct caller still gets the historical shape.
     """
+    if filters.get("job_id"):
+        base = _apply_filters(session.query(PatternHit), filters, session)
+        job_predicates = ()
+    else:
+        base = _apply_filters(
+            session.query(PatternHit), filters, session, for_dedupe=True
+        )
+        job_conditions = [
+            PatternComputeJob.id == PatternHit.job_id,
+            PatternComputeJob.status == "completed",
+        ]
+        if filters.get("universe"):
+            job_conditions.append(
+                PatternComputeJob.universe == filters["universe"]
+            )
+        job_predicates = (exists().where(*job_conditions),)
     ids_subq = (
         base.with_entities(func.max(PatternHit.id))
         .filter(
             PatternHit.start_date.isnot(None),
             PatternHit.start_date != "",
+            *job_predicates,
         )
         .group_by(
             PatternHit.symbol,
@@ -1199,7 +1229,8 @@ def _deduped_base(session, base):
             or_(
                 PatternHit.start_date.is_(None),
                 PatternHit.start_date == "",
-            )
+            ),
+            *job_predicates,
         )
         .subquery()
     )
@@ -1242,7 +1273,7 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
     try:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
-            base = _deduped_base(session, base)
+            base = _deduped_base(session, filters)
         order_by = _order_by(filters)
         total = base.count()
         query = base.order_by(*order_by).offset(max(0, int(offset)))
@@ -1538,7 +1569,7 @@ def compute_summary(filters: dict) -> dict:
     try:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
-            base = _deduped_base(session, base)
+            base = _deduped_base(session, filters)
         total = base.count()
         return _summary_for(session, filters, base, total)
     except Exception as exc:
