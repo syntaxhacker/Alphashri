@@ -506,10 +506,9 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
       const bars = await page.locator('[data-testid="market-flow-sr-list"] [data-sector]').count();
       expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
       await expect(page.getByTestId("market-flow-bars").locator("canvas")).toBeVisible();
-      await expect(page.getByTestId("market-flow-summary")).toBeVisible();
-      await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
-      await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
-      await expect(page.getByTestId("market-flow-count")).toHaveText(/\d+ sectors · \d+ stocks/);
+      // #680: Money Flow is chart-only — no summary/top-inflows/outflows DOM.
+      // Count label is the net/in/out/sector form (MarketFlowView contract).
+      await expect(page.getByTestId("market-flow-count")).toHaveText(/Net .+ · \d+ in \/ \d+ out · \d+ sectors/);
       break;
     }
     case "range52": {

@@ -33,6 +33,7 @@ export {
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
+  IconCopy,
   IconRefresh,
   IconTable,
   IconUsers,
@@ -78,7 +79,6 @@ function makeIcon(paths: string[]) {
   };
 }
 
-export const IconCopy = makeIcon(["M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666","M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"]);
 export const IconCheck = makeIcon(["M5 12l5 5l10 -10"]);
 export const IconTrendingUp = makeIcon(["M3 17l6 -6l4 4l8 -8","M14 7l7 0l0 7"]);
 export const IconChartDots = makeIcon(["M3 3v18h18","M7 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0","M17 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0","M12 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0","M10.16 10.62l2.34 2.88","M15.088 13.328l2.837 -4.586"]);
