@@ -36,6 +36,7 @@ import { contrastRatio } from "@/utils/contrast";
 import { loadEchartsMini } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl } from "@/config/logos";
+import { fetchSymbolChart } from "@/api/chartPatterns";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
@@ -103,6 +104,165 @@ export function proximity52CapOf(row: MarketRow): number | null {
   const usdB = finite(row?.marketCapUsdB);
   if (usdB !== null && usdB > 0) return usdB * USD_B_TO_CR;
   return null;
+}
+
+/**
+ * Optional 20-day path (default off): ghosts at −5/−10/−20 sessions for the
+ * nearest names. 300 daily bars leave ≥252 bars before the −20 session, so
+ * each ghost's trailing high is a true 252-session high; shorter series fall
+ * back to the available window and say so (see `shortHistory`).
+ */
+export const PROXIMITY52_PATH_LOOKBACK_BARS = 300;
+export const PROXIMITY52_PATH_LIMIT = 120;
+export const PROXIMITY52_PATH_MAX_GAP_BELOW = 10;
+export const PROXIMITY52_PATH_WINDOW = 252;
+export const PROXIMITY52_PATH_AGES = [5, 10, 20] as const;
+export type Proximity52PathAge = (typeof PROXIMITY52_PATH_AGES)[number];
+export const PROXIMITY52_GHOST_SIZE = 6;
+export const PROXIMITY52_GHOST_ALPHA: Record<Proximity52PathAge, number> = {
+  5: 0.5,
+  10: 0.35,
+  20: 0.2,
+};
+
+export function proximity52GhostAlpha(age: number): number {
+  return PROXIMITY52_GHOST_ALPHA[age as Proximity52PathAge] ?? 0.2;
+}
+
+export interface Proximity52CandleLike {
+  h: number;
+  c: number;
+}
+
+export interface Proximity52GapAt {
+  signedGap: number;
+  gapBelow: number;
+  change: number | null;
+  trailingHigh: number;
+  historyBars: number;
+  shortHistory: boolean;
+}
+
+/** Max high over the `window` bars strictly before `index` (available window if fewer). */
+export function proximity52TrailingHighBefore(
+  candles: readonly Proximity52CandleLike[],
+  index: number,
+  window = PROXIMITY52_PATH_WINDOW,
+): number | null {
+  if (!Number.isFinite(index) || index <= 0) return null;
+  const from = Math.max(0, Math.floor(index) - window);
+  let max: number | null = null;
+  for (let i = from; i < Math.min(index, candles.length); i += 1) {
+    const high = candles[i]?.h;
+    if (isFiniteNumber(high) && high > 0) max = max === null ? high : Math.max(max, high);
+  }
+  return max;
+}
+
+/** Gap vs the trailing high before session `index`, plus that session's close-to-close %. */
+export function proximity52GapAt(
+  candles: readonly Proximity52CandleLike[],
+  index: number,
+): Proximity52GapAt | null {
+  const candle = candles[index];
+  if (!candle || !isFiniteNumber(candle.c) || candle.c <= 0) return null;
+  const trailingHigh = proximity52TrailingHighBefore(candles, index);
+  if (trailingHigh === null || trailingHigh <= 0) return null;
+  const prevClose = index > 0 ? candles[index - 1]?.c : null;
+  const gapBelow = ((trailingHigh - candle.c) / trailingHigh) * 100;
+  const historyBars = Math.max(0, Math.min(index, PROXIMITY52_PATH_WINDOW));
+  return {
+    signedGap: gapBelow === 0 ? 0 : -gapBelow,
+    gapBelow,
+    change:
+      isFiniteNumber(prevClose) && prevClose > 0
+        ? ((candle.c - prevClose!) / prevClose!) * 100
+        : null,
+    trailingHigh,
+    historyBars,
+    shortHistory: historyBars < PROXIMITY52_PATH_WINDOW,
+  };
+}
+
+export interface Proximity52GhostPoint {
+  name: string;
+  sym: string;
+  symbol: string;
+  symbolSize: number;
+  value: [number, number];
+  signedGap: number;
+  gapBelow: number;
+  change: number;
+  age: Proximity52PathAge;
+  historyBars: number;
+  shortHistory: boolean;
+  itemStyle: { color: string; opacity: number };
+}
+
+export interface Proximity52PathEntry {
+  sym: string;
+  ghosts: Proximity52GhostPoint[];
+  /** % below the trailing high 5 sessions ago (tooltip arrow), when computable. */
+  gap5Below: number | null;
+  shortHistory: boolean;
+}
+
+/** Ghosts + 5d-ago gap for one symbol from its daily candles (chronological). */
+export function buildProximity52PathEntry(
+  sym: string,
+  candles: readonly Proximity52CandleLike[] | null | undefined,
+): Proximity52PathEntry | null {
+  const clean = (candles ?? []).filter(
+    (candle) => candle && isFiniteNumber(candle.h) && candle.h > 0 && isFiniteNumber(candle.c) && candle.c > 0,
+  );
+  if (clean.length < 2) return null;
+  const ghostFor = (age: Proximity52PathAge): Proximity52GhostPoint | null => {
+    const gap = proximity52GapAt(clean, clean.length - 1 - age);
+    if (!gap || gap.change === null) return null;
+    return {
+      name: sym,
+      sym,
+      symbol: "circle",
+      symbolSize: PROXIMITY52_GHOST_SIZE,
+      value: [gap.signedGap, gap.change],
+      signedGap: gap.signedGap,
+      gapBelow: gap.gapBelow,
+      change: gap.change,
+      age,
+      historyBars: gap.historyBars,
+      shortHistory: gap.shortHistory,
+      itemStyle: { color: proximity52BandColor(gap.signedGap), opacity: proximity52GhostAlpha(age) },
+    };
+  };
+  const ghosts = PROXIMITY52_PATH_AGES.flatMap((age) => {
+    const ghost = ghostFor(age);
+    return ghost ? [ghost] : [];
+  });
+  const gap5 = proximity52GapAt(clean, clean.length - 1 - 5);
+  if (ghosts.length === 0 && !gap5) return null;
+  return {
+    sym,
+    ghosts,
+    gap5Below: gap5?.gapBelow ?? null,
+    shortHistory: ghosts.some((ghost) => ghost.shortHistory) || (gap5?.shortHistory ?? false),
+  };
+}
+
+/** Nearest names by gap-below (at/above-high first), capped for the candle fetch fan-out. */
+export function selectProximity52PathPoints(
+  points: readonly Proximity52Point[],
+  limit = PROXIMITY52_PATH_LIMIT,
+  maxGapBelow = PROXIMITY52_PATH_MAX_GAP_BELOW,
+): Proximity52Point[] {
+  return [...points]
+    .filter((point) => isFiniteNumber(point?.gapBelow) && point.gapBelow <= maxGapBelow)
+    .sort(
+      (a, b) =>
+        a.gapBelow - b.gapBelow ||
+        Math.abs(b.change) - Math.abs(a.change) ||
+        a.sym.localeCompare(b.sym),
+    )
+    .slice(0, Math.max(0, limit));
 }
 
 export const PROXIMITY52_FIXED_SIZE = 10;
@@ -315,8 +475,17 @@ const formatPrice = (value: number | null): string =>
  * circle coloured by proximity band; series 2 is the logo overlay for the
  * PROXIMITY52_LOGO_LIMIT largest caps with a valid logoid (RSI×ADX tiers).
  */
-export function buildProximity52Option(points: Proximity52Point[], narrow = false) {
+export function buildProximity52Option(
+  points: Proximity52Point[],
+  narrow = false,
+  path?: {
+    ghosts?: readonly Proximity52GhostPoint[];
+    pathBySym?: ReadonlyMap<string, Proximity52PathEntry>;
+  },
+) {
   const data = points ?? [];
+  const ghosts = path?.ghosts ?? [];
+  const pathBySym = path?.pathBySym;
   const logoSizeForRank = (rankIndex: number): number => {
     if (narrow) {
       if (rankIndex < PROXIMITY52_LOGO_LARGE_LIMIT) return PROXIMITY52_LOGO_SIZE_LARGE_NARROW;
@@ -344,16 +513,11 @@ export function buildProximity52Option(points: Proximity52Point[], narrow = fals
     if (!href) return [];
     return [{ ...point, symbol: "image://" + href, symbolSize: logoSizeForRank(rankIndex) }];
   });
-  const [xMin, xMax] = proximity52AxisExtent(
-    data.map((point) => point.signedGap),
-    PROXIMITY52_X_AXIS_STEP,
-  );
-  const [xWindowLo, xWindowHi] = proximity52InitialXWindow(
-    data.map((point) => point.signedGap),
-    [xMin, xMax],
-  );
+  const plotGaps = [...data.map((point) => point.signedGap), ...ghosts.map((ghost) => ghost.signedGap)];
+  const [xMin, xMax] = proximity52AxisExtent(plotGaps, PROXIMITY52_X_AXIS_STEP);
+  const [xWindowLo, xWindowHi] = proximity52InitialXWindow(plotGaps, [xMin, xMax]);
   const [yMin, yMax] = proximity52AxisExtent(
-    data.map((point) => point.change),
+    [...data.map((point) => point.change), ...ghosts.map((ghost) => ghost.change)],
     1,
   );
   const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
@@ -423,12 +587,21 @@ export function buildProximity52Option(points: Proximity52Point[], narrow = fals
       textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
       formatter: (params: { data?: Proximity52Point }) => {
         const point = params?.data;
-        if (!point) return "";
-        return (
+        if (!point || typeof point.signedGap !== "number") return "";
+        let text =
           `<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
           `<br/>52W high gap ${formatSignedPct(point.signedGap)} · 1D ${formatSignedPct(point.change)}` +
-          `<br/>Close ${formatPrice(point.close)} · 52W high ${formatPrice(point.high52w)}`
-        );
+          `<br/>Close ${formatPrice(point.close)} · 52W high ${formatPrice(point.high52w)}`;
+        const path = pathBySym?.get(point.sym);
+        if (path && isFiniteNumber(path.gap5Below)) {
+          text +=
+            `<br/>5d ago gap ${formatSignedPct(path.gap5Below!)} → now ${formatSignedPct(point.gapBelow)}` +
+            ` (% below)`;
+          text += path.shortHistory
+            ? `<br/>Ghost gap vs trailing available high (<252 bars before that session)`
+            : `<br/>Ghost gap vs trailing 252d high before that session`;
+        }
+        return text;
       },
     },
     xAxis: {
@@ -492,6 +665,23 @@ export function buildProximity52Option(points: Proximity52Point[], narrow = fals
         label: { show: false },
         emphasis: { scale: 1.25 },
       },
+      // Ghosts only when the path is on and fetches landed; omitting the
+      // series keeps the OFF option identical to the pre-path chart.
+      ...(ghosts.length > 0
+        ? [
+            {
+              id: "proximity52-ghosts",
+              type: "scatter",
+              data: [...ghosts],
+              silent: true,
+              symbolSize: PROXIMITY52_GHOST_SIZE,
+              z: 1,
+              clip: false,
+              label: { show: false },
+              emphasis: { disabled: true },
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -580,6 +770,64 @@ export function Proximity52View(props: VisRenderProps) {
   };
 
   const built = createMemo(() => buildProximity52Points(props.rows ?? EMPTY));
+
+  // 20-day path: default off; candles are fetched only while it is on and
+  // cached per symbol+lookback so re-toggling never refetches.
+  const [pathOn, setPathOn] = createSignal(false);
+  const [pathLoading, setPathLoading] = createSignal(false);
+  const [pathBySym, setPathBySym] = createSignal<ReadonlyMap<string, Proximity52PathEntry>>(
+    new Map(),
+  );
+  const pathSelection = createMemo(() => selectProximity52PathPoints(built().points));
+  const pathCache = new Map<string, Promise<Proximity52PathEntry | null>>();
+  let pathFetchSeq = 0;
+  onCleanup(() => {
+    pathFetchSeq += 1;
+  });
+
+  const loadPathEntry = (
+    point: Proximity52Point,
+    market: "usa" | undefined,
+  ): Promise<Proximity52PathEntry | null> => {
+    const cacheKey = `${point.sym}|${PROXIMITY52_PATH_LOOKBACK_BARS}|${market ?? "india"}`;
+    const cached = pathCache.get(cacheKey);
+    if (cached) return cached;
+    const pending = (async (): Promise<Proximity52PathEntry | null> => {
+      try {
+        const payload = await fetchSymbolChart(point.sym, "1D", {
+          lookbackBars: PROXIMITY52_PATH_LOOKBACK_BARS,
+          ...(market ? { market } : {}),
+        });
+        return buildProximity52PathEntry(point.sym, payload?.candles ?? []);
+      } catch {
+        return null;
+      }
+    })();
+    pathCache.set(cacheKey, pending);
+    return pending;
+  };
+
+  createEffect(() => {
+    if (!pathOn()) return;
+    const selected = pathSelection();
+    const market = props.currency === "USD" ? ("usa" as const) : undefined;
+    const seq = (pathFetchSeq += 1);
+    setPathLoading(true);
+    void Promise.allSettled(selected.map((point) => loadPathEntry(point, market))).then(
+      (results) => {
+        if (seq !== pathFetchSeq || !pathOn()) return;
+        const next = new Map<string, Proximity52PathEntry>();
+        for (const result of results) {
+          if (result.status === "fulfilled" && result.value) {
+            next.set(result.value.sym, result.value);
+          }
+        }
+        setPathBySym(next);
+        setPathLoading(false);
+      },
+    );
+  });
+
   // Poll ticks arrive as fresh arrays; cache the option by a value signature
   // (Trend/RSI×ADX precedent) so identical polls do not re-run setOption.
   let optionCache: { signature: string; option: ReturnType<typeof buildProximity52Option> } | null =
@@ -587,15 +835,26 @@ export function Proximity52View(props: VisRenderProps) {
   const chartOption = createMemo(() => {
     const points = built().points;
     const isNarrow = narrow();
+    const on = pathOn();
+    const entries = on ? [...pathBySym().values()] : [];
+    const ghosts = entries.flatMap((entry) => entry.ghosts);
     const signature =
       points
         .map(
           (point) =>
             `${point.sym}|${point.company}|${point.logoid ?? ""}|${point.signedGap}|${point.change}|${point.cap ?? ""}|${point.close ?? ""}|${point.high52w ?? ""}`,
         )
-        .join("\n") + `|${isNarrow ? "narrow" : "wide"}`;
+        .join("\n") +
+      `|${isNarrow ? "narrow" : "wide"}|${on ? "path" : "nopath"}` +
+      ghosts
+        .map((ghost) => `|${ghost.sym}|${ghost.age}|${ghost.value[0]}|${ghost.value[1]}`)
+        .join("") +
+      entries.map((entry) => `|5d:${entry.sym}:${entry.gap5Below ?? ""}:${entry.shortHistory}`).join("");
     if (optionCache && optionCache.signature === signature) return optionCache.option;
-    const option = buildProximity52Option(points, isNarrow);
+    const option = buildProximity52Option(points, isNarrow, {
+      ghosts: on ? ghosts : [],
+      pathBySym: on ? pathBySym() : undefined,
+    });
     optionCache = { signature, option };
     return option;
   });
@@ -613,6 +872,21 @@ export function Proximity52View(props: VisRenderProps) {
           0 = at 52W high · right edge
         </Text>
         <Box className="flex-1 min-w-0" />
+        <button
+          type="button"
+          data-testid="proximity52-path-toggle"
+          aria-pressed={pathOn()}
+          title="Ghosts: where the nearest names sat 5, 10 and 20 sessions ago"
+          onClick={() => setPathOn((on) => !on)}
+          className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-fin border px-2 text-ui-micro font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+          style={{
+            "border-color": pathOn() ? VIZ_UP : VIZ_GRID,
+            "background-color": pathOn() ? alpha(VIZ_UP, 0.18) : VIZ_PANEL,
+            color: pathOn() ? VIZ_TEXT : VIZ_MUTED,
+          }}
+        >
+          20-day path
+        </button>
         <Text
           span
           size="xs"
@@ -669,6 +943,18 @@ export function Proximity52View(props: VisRenderProps) {
             data-testid="proximity52-excluded"
           >
             excluded {built().excludedCount} · ETF or missing gap/1D change
+          </Text>
+        </Show>
+        <Show when={pathOn()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            className="min-w-0 truncate"
+            data-testid="proximity52-path-note"
+          >
+            {pathLoading()
+              ? `Ghosts: position 5/10/20 sessions ago · fetching ${pathSelection().length} nearest names…`
+              : `Ghosts: position 5/10/20 sessions ago · fetched for ${pathBySym().size} nearest names · vs trailing 252d high (available window if <252 bars)`}
           </Text>
         </Show>
         <Box className="flex-1 min-w-0" />
