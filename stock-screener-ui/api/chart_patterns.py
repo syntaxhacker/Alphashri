@@ -3190,6 +3190,68 @@ def get_index_members(index_id: str):
     return _json_response(payload)
 
 
+def _enrich_hit_within_budget(payload) -> None:
+    """Bound one hit's candle enrichment by the chart fetch budget, fail-soft.
+
+    Sync twin of :func:`_fetch_chart_frame`: ``get_hit`` is a sync endpoint,
+    so the single-key fetch runs on a daemon thread joined for at most
+    ``_CHART_FETCH_TIMEOUT_SEC`` (8s default, ``CHART_FETCH_TIMEOUT_SEC`` env;
+    <=0 disables the cap, as on the chart path). The fetch is
+    ``_fetch_candles_retry`` exactly as ``_enrich_with_candles(for_cards=True)``
+    runs it (``READ_LOOKBACK_BARS`` lookback, failure logging), and the frame
+    is attached with the same ``_finalize_item`` call its phase-2 makes
+    (``lookback_bars=None``, ``CARD_MAX_BARS``), so the success payload is
+    unchanged. Only the fetch is off-thread: finalizing on the request thread
+    means a timed-out worker — which, like the chart path's abandoned
+    threadpool fetch, cannot be cancelled — never mutates the payload after
+    the fail-soft response is built; its late result is discarded. On timeout
+    the None-frame finalize supplies the empty markers (``candles=[]``,
+    ``last_close``/``day_change_pct``/``close_bar_date`` None) and the chart
+    timeout markers (``error="fetch_timeout"``/``note``) are added; stored
+    risk fields (stop/target/rr) are untouched either way.
+    """
+    key = _item_fetch_key(payload, payload.get("timeframe"))
+    budget = _CHART_FETCH_TIMEOUT_SEC
+    frame = None
+    timed_out = False
+    if key is not None and budget > 0:
+        sink: list = []
+
+        def _fetch() -> None:
+            try:
+                sink.append(_fetch_candles_retry(
+                    key[0], key[1], config.READ_LOOKBACK_BARS, log_failure=True,
+                ))
+            except Exception:  # noqa: BLE001 - retry helper is fail-soft; never propagate
+                sink.append(None)
+
+        worker = threading.Thread(target=_fetch, daemon=True, name="hit-enrich-fetch")
+        worker.start()
+        worker.join(budget)
+        if worker.is_alive():
+            timed_out = True
+            _chart_logger.warning(
+                "hit enrich: candle fetch for %s %s fetch_timeout after %.0fs; "
+                "serving stored hit without candles",
+                key[0], key[1], budget,
+            )
+        elif sink:
+            frame = sink[0]
+    elif key is not None:
+        frame = _fetch_candles_retry(
+            key[0], key[1], config.READ_LOOKBACK_BARS, log_failure=True,
+        )
+    _finalize_item(
+        payload, frame, key=key, lookback_bars=None, max_bars=config.CARD_MAX_BARS,
+    )
+    if timed_out:
+        payload["error"] = "fetch_timeout"
+        payload["note"] = (
+            f"candle fetch for {key[0]} {key[1]} exceeded "
+            f"{_CHART_FETCH_TIMEOUT_SEC:.0f}s and was aborted"
+        )
+
+
 @router.get("/hit/{hit_id}")
 def get_hit(
     hit_id: int,
@@ -3207,9 +3269,11 @@ def get_hit(
     # Enrich like a one-item /results page: _finalize_item attaches the frame
     # close/day-change and refreshes the derived trigger fields from it, so
     # the dock shows the same values as the clicked list row (derived fields
-    # alone leave pct/display None without a frame close). Sync endpoint —
-    # FastAPI runs it in a threadpool, off the event loop.
-    _enrich_with_candles([payload], payload.get("timeframe"), for_cards=True)
+    # alone leave pct/display None without a frame close). Bounded by the
+    # chart fetch budget above — a saturated upstream queue used to hold this
+    # click for ~30s (see _enrich_hit_within_budget). Sync endpoint — FastAPI
+    # runs it in a threadpool, off the event loop.
+    _enrich_hit_within_budget(payload)
     return _json_response(payload)
 
 
