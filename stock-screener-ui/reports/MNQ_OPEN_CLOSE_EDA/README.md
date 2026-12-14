@@ -1,17 +1,17 @@
 # MNQ hourly-candle minutes EDA — first/last minutes of every hour
 
 Primary question (§H, all hourly candles): inside **every 1-hour candle** —
-all ET clock hours, overnight electronic hours plus the 09:30–16:00 ET
-regular session — do the **first few minutes** and **last few minutes** of the
-hour produce outsized points movement and volume vs that hour's own middle
-minutes (15–44)? And does the edge-move direction align with the
-higher-timeframe (rest-of-hour) direction?
+the entire market from evening open to next-day close, divided into sessions
+(evening 18:00–24:00, overnight 00:00–07:00, Europe + US premarket
+07:00–09:30, US day session 09:30–16:00, after-hours tail 16:00–17:00; RTH
+is one session of the five) — do the **first few minutes** and **last few
+minutes** of the hour produce outsized points movement and volume vs that
+hour's own middle minutes (15–44)? And does the edge-move direction align
+with the bigger picture (rest of the hour) direction?
 
-Boundary question (session edges, §§A–G): the 9:30 ET open and 16:00 ET close
-are boundary special cases of the same pattern — do the first few minutes
-after the open and the last few minutes before the close produce outsized
-movement vs the middle of the day, and does that direction continue into the
-rest of the day? Hour 9 (partial 09:30–09:59, its available "MID" straddles
+Boundary cases (session open/close): the 9:30 ET open and 16:00 ET close
+are extreme boundary cases of the same pattern, noted inside §H and in one
+Verdict bullet — the report no longer has separate session-edge sections. Hour 9 (partial 09:30–09:59, its available "MID" straddles
 the open) is excluded from every hourly headline; pooling it into the
 baseline biases the pooled first-5 range ratio down by 8.9% (see Hour 9
 below).
@@ -58,6 +58,12 @@ post-open hour and the 15:00 close hour).
   1.93×). 17 ET has no bars at all and 16 ET has only :00–:14. So hot
   starts / quiet ends are a property of the clock hour in this feed, not
   only of the cash session.
+- **By session (full Globex day):** evening first-5 points 1.32× the middle
+  (minute 0: 1.67×, reopen-led), overnight 1.24× (minute 0: 1.48×),
+  premarket 1.09× (minute 0: 1.39×), US day session 1.16× (minute 0: 1.39×);
+  last 5 minutes stay below the middle in every session (0.86×–0.96×
+  points). The after-hours tail (16:00–17:00) has no middle to compare
+  with: Dukascopy bars end 16:14 and 17:00 ET has no bars.
 - **Hour 9 is excluded from every headline:** hour 9 is only 09:30–09:59
   (partial), and its available “middle” (minutes 30–44) straddles the open
   spike. Adding those minutes biases the first-5 points ratio by −8.9%
@@ -75,19 +81,16 @@ post-open hour and the 15:00 close hour).
   ~39–42% — the hot start is mostly back-and-forth range, not travel in
   one direction.
 
-## Session-boundary findings (open/close, §§A–G)
+## Boundary cases (session open/close — short note only)
 
-- First 1 minute averages 57.9 points of range vs 14.8 at lunch (~3.9×); first 5 min run
-  2.75× the middle (10:30–15:00) points/min on 99.6% of days, 1.49× the volume/min.
-- First 15 min hold 8.34% of the day's points travelled in 3.85% of the time (2.17× the even share).
-- The close spike is specific to **15:50–16:00**: 1.51× the 15:00–15:40 quiet stretch
-  points/min (higher on 91.9% of days), but ~1.0× the broad middle.
-- Bigger-picture alignment (no overlap): first-5-min direction continues into the rest of the day
-  59.5% of the time (95% CI 53.3–65.4%); first-15-min and first-1H continuation ≈ coin flip
-  (51–52%); last 15 min continues the earlier day direction only 42.1% (tends to fade).
-  The 64.8% first-15 vs full-day agreement overlaps, so it is arithmetic, not prediction.
-- Move size nudges the odds: large opening pushes continue ~59% vs ~40% for small ones;
-  large closing moves fade the day ~64% of the time.
+The 9:30 open is the extreme version of the hot-start pattern: first minute
+57.9 points vs 14.8 at lunch (~3.9×), first 5 min 2.75× the day's middle
+(10:30–15:00) points/min on 99.6% of days. The close spikes only in its last
+10 min: 1.51× the 15:00–15:40 quiet stretch (higher on 91.9% of days), but
+~1.0× the broad middle. Hourly boundary spikes are in §H above (15:59 close
+1.98×, 18:00 reopen 1.93×, hour-9 partial excluded). Earlier session charts
+(share-of-day, session HTF, move-size thirds) were removed from the report;
+their tables remain in `data/` (see Files).
 
 ## Timing — ET first, IST alongside for summer and winter clocks
 
@@ -147,7 +150,7 @@ winter on the ET date), so label bars by ET date first, IST date-time second.
 - `data/bucket_profile_5m.csv` — mean vol/range per 5-min bucket
 - `data/minute_profile_1m.csv` — mean vol/range per minute-from-open
 - `data/daily_with_moves.csv` — per-day window aggregates and signed moves
-- `data/share_vs_uniform.csv`, `data/htf_probabilities.csv`, `data/conditional_tertiles.csv` — §§C–G summary tables
+- `data/share_vs_uniform.csv`, `data/htf_probabilities.csv`, `data/conditional_tertiles.csv` — earlier session summary tables (kept in `data/`, no longer charted in the report)
 - `data/minute_of_hour_profile.csv` — §H averages by minute within the hour (full 10–15 and core 11–14, 60 rows)
 - `data/hourly_candle_stats.csv` — per-ET-hour averages for all 24 ET hours (middle level, first-5/last-5/minute-0/minute-59 ratios, bar/date counts, status flags)
 - `data/within_hour_per_day_paired.csv` — each-day-against-itself ratios vs the middle (full 240d / core 247d, first/last windows × tick volume/points)
@@ -158,6 +161,7 @@ winter on the ET date), so label bars by ET date first, IST date-time second.
 - `data/dst_split_within.csv` — summer/winter split (within-hour, open/close, fixed-UTC-offset check)
 - `data/abs_block_moves.csv` — absolute net block moves in points (first-5 / middle blocks / last-5)
 - `data/hour9_partial.csv` — hour-9 partial-hour segment averages and the if-included bias figure
+- `data/session_divided_within_hour.csv` — per-session pooled ratios (evening/overnight/premarket/RTH/after-hours: minute-0, first-5, last-5, minute-59 vs the middle, for points and tick volume, with bar/candle counts)
 
 ## Reproduce
 
