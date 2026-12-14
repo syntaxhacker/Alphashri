@@ -2324,23 +2324,34 @@ describe("typed API errors", () => {
 describe("results load timeout bounds", () => {
   const hit = { id: 1, symbol: "IRCON", pattern_id: "falling_wedge", confidence: 90 } as never;
 
-  it("held stream with no frame times out into the error state without the GET fallback", async () => {
+  it("held stream with no frame falls back to GET /results once on a cold load (tfleg sole-1D probe)", async () => {
     // Ignores the abort signal entirely: only the raced idle bound can settle.
+    // Live repro: cold sole-1D stream sent headers/meta, then no item for
+    // >15s under load; the client aborted (~20s) and hard-failed with no
+    // /results fallback, while a non-timeout stream error fell back fine.
     mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
 
     const pending = loadResults();
     await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
     await pending;
 
     const state = getChartPatternsState();
-    expect(state.error).toBe("Pattern results timed out");
-    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBeNull();
+    expect(state.apiError).toBeNull();
     expect(state.loading).toBe(false);
     expect(state.streaming).toBe(false);
-    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(state.total).toBe(1);
   });
 
-  it("meta/item reset the idle bound, then silence times out after landing buffered items", async () => {
+  it("meta/item then silence falls back to GET /results, replacing partial items with the full payload", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -2349,6 +2360,17 @@ describe("results load timeout bounds", () => {
       handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
       handlers.onItem?.(hit);
       await gate;
+    });
+    // Mirror the switch-path onError behaviour: buffered items land, then the
+    // fallback payload replaces them wholesale (never a partial merge).
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [
+        hit,
+        { id: 2, symbol: "TCS", pattern_id: "flag", confidence: 80 } as never,
+      ],
+      total: 2,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
     });
 
     const pending = loadResults();
@@ -2362,13 +2384,78 @@ describe("results load timeout bounds", () => {
     await pending;
 
     const state = getChartPatternsState();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBeNull();
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON", "TCS"]);
+    expect(state.total).toBe(2);
+    release();
+  });
+
+  it("cold loadCatalog trailing load falls back to GET /results when the stream times out pre-first-payload", async () => {
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date().toISOString(),
+    });
+    mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    const pending = loadCatalog();
+    await flush();
+    await flush();
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
+    await pending;
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBeNull();
+    expect(state.streaming).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+  });
+
+  it("stream idle timeout whose GET fallback also fails surfaces the fallback error and stays retryable", async () => {
+    mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+    mocked.fetchResults.mockRejectedValueOnce(
+      new ApiError("Pattern results timed out", 0, null, "timeout"),
+    );
+
+    const pending = loadResults();
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
+    await pending;
+    await flush();
+
+    let state = getChartPatternsState();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
     expect(state.error).toBe("Pattern results timed out");
     expect(state.apiError).toMatchObject({ kind: "timeout" });
     expect(state.loading).toBe(false);
     expect(state.streaming).toBe(false);
-    expect(state.results).toHaveLength(1);
-    expect(mocked.fetchResults).not.toHaveBeenCalled();
-    release();
+
+    // The in-flight signature was cleared, so an immediate Retry refetches.
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      handlers.onError?.(new Error("stream unavailable"));
+    });
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+    await loadResults();
+    await flush();
+
+    state = getChartPatternsState();
+    expect(state.error).toBeNull();
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(2);
   });
 
   it("slow-but-progressing stream (frames every 10s, 30s total) succeeds without timing out", async () => {
