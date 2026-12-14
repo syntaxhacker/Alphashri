@@ -3,8 +3,9 @@ import hashlib as _hashlib
 import sys
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.auth import get_current_user
 from api.news.news_poller import _get_module_vars
 
 router = APIRouter(tags=["news"])
@@ -25,7 +26,8 @@ def _resolve(name):
 
 
 @router.get("/api/news/article")
-async def get_news_article(url: str = Query(..., description="Article URL to fetch")):
+async def get_news_article(url: str = Query(..., description="Article URL to fetch"),
+                           _user=Depends(get_current_user)):
     _news_available = _resolve('_news_available')
     _llm_available = _resolve('_llm_available')
     fetch_article_content = _resolve('fetch_article_content')
@@ -131,7 +133,8 @@ async def get_news_article(url: str = Query(..., description="Article URL to fet
 
 
 @router.get("/api/news/analyze")
-async def analyze_news(url: str = Query(..., description="URL of the news article to analyze")):
+async def analyze_news(url: str = Query(..., description="URL of the news article to analyze"),
+                       _user=Depends(get_current_user)):
     _news_available = _resolve('_news_available')
     _llm_available = _resolve('_llm_available')
     fetch_article_content = _resolve('fetch_article_content')
