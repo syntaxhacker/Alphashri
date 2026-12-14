@@ -4,13 +4,46 @@ News API module for fetching financial news from multiple sources.
 Uses an Aggregator to combine and standardize news formats.
 """
 
+import os
 import re
+import sys
 import json
 import hashlib
 from datetime import datetime
 from typing import List, Dict, Optional, Tuple
+from urllib.parse import urljoin
 import concurrent.futures
 from scrapling.fetchers import Fetcher
+
+_here = os.path.dirname(os.path.abspath(__file__))
+if _here not in sys.path:
+    sys.path.insert(0, _here)
+from news_ssrf import (  # noqa: E402
+    FETCH_TIMEOUT_SEC,
+    MAX_REDIRECTS,
+    MAX_RESPONSE_BYTES,
+    REDIRECT_STATUSES,
+    SsrfBlockedError,
+    check_response_policy,
+    header_value,
+    validate_public_url,
+)
+
+
+def _merge_cookies(existing, new):
+    """Best-effort cookie carry-over across manually followed redirects."""
+    merged = dict(existing) if isinstance(existing, dict) else {}
+    try:
+        if isinstance(new, dict):
+            merged.update(new)
+        elif isinstance(new, (list, tuple)):
+            for jar in new:
+                if isinstance(jar, dict):
+                    merged.update(jar)
+    except Exception:
+        return existing
+    return merged or existing
+
 
 class BaseNewsScraper:
     source_id: str = "base"
@@ -20,12 +53,66 @@ class BaseNewsScraper:
     def _generate_id(self, url: str) -> str:
         return hashlib.md5(url.encode()).hexdigest()[:12]
 
-    def _fetch_page(self, url: str):
-        try:
-            return Fetcher.get(url, impersonate='chrome')
-        except Exception as e:
-            print(f"Error fetching {url}: {e}")
-            return None
+    def _fetch_page(self, url: str, *, fetcher=None, resolver=None, max_bytes=None,
+                    timeout=None, max_redirects=None):
+        """Fetch ``url`` under the SSRF policy; redirects are followed manually.
+
+        Manual hops let every redirect target be re-validated (scheme/host/IP)
+        before it is fetched. ``fetcher``/``resolver`` are injectable for tests;
+        production defaults are scrapling's Fetcher and system DNS.
+        Raises ``SsrfBlockedError`` on policy rejection; returns ``None`` on
+        transport failure or redirect exhaustion (existing caller contract).
+        """
+        fetch = fetcher if fetcher is not None else Fetcher.get
+        limit_bytes = MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
+        timeout_sec = FETCH_TIMEOUT_SEC if timeout is None else timeout
+        redirect_limit = MAX_REDIRECTS if max_redirects is None else max_redirects
+        current_url = url
+        redirects = 0
+        cookies = None
+        while True:
+            validate_public_url(current_url, resolver=resolver)
+            kwargs = {
+                'impersonate': 'chrome',
+                'timeout': timeout_sec,
+                'follow_redirects': False,
+            }
+            if cookies:
+                kwargs['cookies'] = cookies
+            try:
+                page = fetch(current_url, **kwargs)
+            except SsrfBlockedError:
+                raise
+            except Exception as e:
+                print(f"Error fetching {current_url}: {e}")
+                return None
+            if page is None:
+                return None
+
+            status = getattr(page, 'status', None)
+            try:
+                status_int = int(status) if status is not None else 200
+            except (TypeError, ValueError):
+                status_int = 200
+            if status_int in REDIRECT_STATUSES:
+                location = header_value(getattr(page, 'headers', None), 'Location')
+                if isinstance(location, bytes):
+                    location = location.decode('utf-8', 'ignore')
+                if location:
+                    if redirects >= redirect_limit:
+                        print(f"Error fetching {url}: too many redirects")
+                        return None
+                    redirects += 1
+                    cookies = _merge_cookies(cookies, getattr(page, 'cookies', None))
+                    current_url = urljoin(current_url, str(location))
+                    continue
+
+            # Backstop if a transport ever follows redirects internally.
+            final_url = getattr(page, 'url', None)
+            if final_url and final_url != current_url:
+                validate_public_url(str(final_url), resolver=resolver)
+            check_response_policy(page, max_bytes=limit_bytes)
+            return page
 
     def _parse_date_generic(self, date_str: str) -> Optional[datetime]:
         if not date_str:
@@ -116,7 +203,11 @@ class BaseNewsScraper:
         return title.strip(), article_text, published_at, []
 
     def fetch_latest_news(self, limit: int = 25) -> List[Dict]:
-        page = self._fetch_page(self.base_url)
+        try:
+            page = self._fetch_page(self.base_url)
+        except SsrfBlockedError as e:
+            print(f"Blocked fetch of {self.base_url}: {e}")
+            return []
         if not page:
             return []
             
@@ -167,7 +258,20 @@ class BaseNewsScraper:
         return news_items
 
     def fetch_article_content(self, url: str) -> Dict:
-        page = self._fetch_page(url)
+        try:
+            page = self._fetch_page(url)
+        except SsrfBlockedError as e:
+            return {
+                'id': self._generate_id(url),
+                'error': str(e),
+                'headline': '',
+                'description': '',
+                'source': self.source_id,
+                'sourceUrl': url,
+                'publishedAt': datetime.now().isoformat(),
+                'fetchedAt': datetime.now().isoformat(),
+                'symbols': [],
+            }
         if not page:
              return {
                 'id': self._generate_id(url),
