@@ -19,7 +19,7 @@ import type {
 import { fetchPatternHit, fetchSymbolChart } from "@/api/chartPatterns";
 import type { ChartMarket } from "@/utils/chart/time";
 import { fetchQuotes } from "@/api/marketScreener";
-import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
+import { DEFAULT_TIMEFRAME, patternUniverseScope } from "@/state/chartPatterns";
 import { isMarketOpenNow } from "@/state/holidays";
 import {
   fullscreenHitKey,
@@ -150,6 +150,7 @@ export interface GetCachedSymbolChartOptions {
   asOf?: string | null;
   fromDate?: string | null;
   market?: ChartMarket | null;
+  universe?: string | null;
 }
 
 /**
@@ -169,6 +170,7 @@ export function getCachedSymbolChart(
     asOf: options.asOf ?? null,
     fromDate: options.fromDate ?? null,
     market: options.market ?? undefined,
+    universe: options.universe ?? undefined,
   };
   for (const phase of ["p", "l"] as const) {
     const chart = readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, phase, cacheOptions));
@@ -511,8 +513,11 @@ export interface UsePatternFullscreenArgs {
    * Stored-hit universe scope (the page's current universe). When set, chart
    * fetches ask the backend for that universe's stored rows so a symbol-chart
    * open resolves to the same DB row the universe-scoped list showed, not the
-   * newest row across universes. Absent (global dock, chart page) keeps the
-   * unscoped newest-row behaviour. Read live on every load, like timeframe.
+   * newest row across universes. Absent keeps the unscoped newest-row
+   * behaviour — the truly context-less global open (the global dock and the
+   * chart page read the patterns store/route instead; see their call sites).
+   * `custom` and USA-alias values resolve to unscoped via
+   * `patternUniverseScope`, matching the list. Read live on every load.
    */
   universe?: Readable<string | null>;
 }
@@ -567,8 +572,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   const readLookbackBars = () => (args.lookbackBars === undefined ? null : readArg(args.lookbackBars));
   const readUniverse = (): string | null => {
     if (args.universe === undefined) return null;
-    const value = readArg(args.universe);
-    return value ? value : null;
+    return patternUniverseScope(readArg(args.universe));
   };
   const readDetectByDefault = () => args.detectPatternsByDefault ?? true;
   const storedFirst = args.storedFirst === true;
