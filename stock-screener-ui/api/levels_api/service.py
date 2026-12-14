@@ -13,9 +13,11 @@ recomputing anything.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Optional
 
 from sqlalchemy import func
@@ -149,6 +151,120 @@ def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
     empty.
     """
     return _load_week52(symbol)
+
+
+#: Dated artifact written by ``scripts/compute_band_labels.py`` and served
+#: read-only by ``GET /api/levels/week52/bands``. The file is the source of
+#: truth (no DB table, no Redis key), mirroring the sync-asset fallback rule.
+BAND_LABELS_ARTIFACT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "reports"
+    / "refresh_assets"
+    / "band-labels.json"
+)
+#: A cache session more than this many trading sessions behind the last
+#: completed session makes the artifact stale (the design's cache-lag bound).
+MAX_BAND_CACHE_LAG_SESSIONS = 5
+BAND_LABELS_SCHEMA_VERSION = 1
+
+
+def _last_completed_session_iso() -> Optional[str]:
+    try:
+        from trading.calendar import last_completed_session
+
+        return last_completed_session().isoformat()
+    except Exception as exc:  # calendar failure must not 500 the endpoint
+        logger.warning("band-labels staleness check unavailable: %s", exc)
+        return None
+
+
+def _trading_sessions_between(start_iso: Optional[str], end_iso: Optional[str]) -> Optional[int]:
+    """Trading sessions in (start, end]; None when either date is unusable."""
+    if not start_iso or not end_iso:
+        return None
+    try:
+        start = date.fromisoformat(str(start_iso)[:10])
+        end = date.fromisoformat(str(end_iso)[:10])
+    except ValueError:
+        return None
+    if end <= start:
+        return 0
+    from trading.calendar import is_trading_day
+
+    count = 0
+    cursor = start
+    # Bounded walk: anything beyond ~3 years of sessions is stale by fiat.
+    for _ in range(1200):
+        cursor += timedelta(days=1)
+        if cursor > end:
+            break
+        if is_trading_day(cursor):
+            count += 1
+    return count
+
+
+def _unavailable_bands_payload(
+    reason: str,
+    artifact: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    artifact = artifact or {}
+    return {
+        "schemaVersion": BAND_LABELS_SCHEMA_VERSION,
+        "available": False,
+        "reason": reason,
+        "basis": artifact.get("basis"),
+        "generatedAt": artifact.get("generatedAt"),
+        "asOfCache": artifact.get("asOfCache"),
+        "asOfOutcomesComplete": artifact.get("asOfOutcomesComplete"),
+        "window": artifact.get("window") or {"sessions": 0, "from": None, "to": None},
+        "universe": artifact.get("universe") or {"source": "lb500-cache"},
+        "bands": (artifact.get("bands") or []) if reason != "stale_cache" else [],
+        "crashTier": artifact.get("crashTier") or {"available": False, "bands": {}, "near5": None},
+        "regime": artifact.get("regime") or {"available": False},
+    }
+
+
+def load_week52_bands(
+    artifact_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Serve the latest band-labels artifact; never raises on artifact problems.
+
+    Missing, unreadable, or stale-beyond-threshold artifacts return a 200
+    ``available: False`` payload with a ``reason`` -- labels simply do not
+    render. A stale artifact (cache session > 5 trading sessions behind the
+    last completed session) drops its bands rather than presenting old rates
+    as current. The outcome-complete date is always ~20 sessions behind the
+    cache date by construction; both ship in the payload.
+    """
+    path = Path(artifact_path) if artifact_path is not None else BAND_LABELS_ARTIFACT_PATH
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return _unavailable_bands_payload("artifact_missing")
+    except OSError as exc:
+        logger.warning("band-labels artifact unreadable: %s", exc)
+        return _unavailable_bands_payload("artifact_unreadable")
+    try:
+        artifact = json.loads(raw)
+    except ValueError as exc:
+        logger.warning("band-labels artifact corrupt: %s", exc)
+        return _unavailable_bands_payload("artifact_unreadable")
+    if (
+        not isinstance(artifact, dict)
+        or artifact.get("schemaVersion") != BAND_LABELS_SCHEMA_VERSION
+    ):
+        return _unavailable_bands_payload("artifact_invalid")
+    if artifact.get("available") is not True:
+        reason = str(artifact.get("reason") or "artifact_unavailable")
+        return _unavailable_bands_payload(reason, artifact)
+    lag = _trading_sessions_between(
+        artifact.get("asOfCache"), _last_completed_session_iso()
+    )
+    if lag is not None and lag > MAX_BAND_CACHE_LAG_SESSIONS:
+        return _unavailable_bands_payload("stale_cache", artifact)
+    if lag is None and not artifact.get("asOfCache"):
+        return _unavailable_bands_payload("artifact_invalid", artifact)
+    return artifact
 
 
 def _pct(value: float) -> float:
