@@ -3133,7 +3133,11 @@ def get_index_members(index_id: str):
 
 
 @router.get("/hit/{hit_id}")
-def get_hit(hit_id: int, db: Session = Depends(get_db)):
+def get_hit(
+    hit_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     from db.models.chart_patterns import PatternHit
 
     row = db.query(PatternHit).filter(PatternHit.id == hit_id).first()
