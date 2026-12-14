@@ -2855,6 +2855,87 @@ def test_get_hit_requires_auth(cp_client, test_db_engine, monkeypatch):
     assert missing.json()["detail"] == "Pattern hit not found"
 
 
+def test_get_hit_slow_enrichment_fails_soft_within_budget(
+    cp_client, test_db_engine, monkeypatch, caplog
+):
+    """A hung candle fetch is bounded by the chart budget (`_CHART_FETCH_TIMEOUT_SEC`).
+
+    Regression for the 30.2s hit spot-check (hit-latency diagnosis fix #1):
+    `/hit/{id}` enriched via the unbounded retry path, so a saturated
+    rate-limit queue could hold one dock click for ~30s. On budget exhaustion
+    the stored payload comes back fail-soft — the `_finalize_item` None-frame
+    markers (``candles=[]``, ``last_close``/``day_change_pct``/
+    ``close_bar_date`` null) plus the chart timeout markers
+    (``error="fetch_timeout"``/``note``) — with the stored risk fields intact.
+    """
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    monkeypatch.setattr("db.database.SessionLocal", factory)
+    hit_id = _seed_hit_row()
+    release = threading.Event()
+
+    def _blocked(symbol, timeframe, **kwargs):
+        # Long enough to blow the 1s budget below; released by the test's
+        # finally so the orphaned worker thread can finish and exit.
+        release.wait(3)
+        return _make_df(80)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _blocked)
+    monkeypatch.setattr(cp_api, "_CHART_FETCH_TIMEOUT_SEC", 1.0)
+
+    started = _time.monotonic()
+    try:
+        with caplog.at_level(logging.WARNING, logger="api.chart_patterns"):
+            resp = cp_client.get(f"/api/chart-patterns/hit/{hit_id}")
+    finally:
+        release.set()
+    elapsed = _time.monotonic() - started
+
+    assert resp.status_code == 200
+    # Generous slack over the 1s budget: completion + shape, not tight ms.
+    assert elapsed < 5, f"hit enrichment was not bounded: {elapsed:.1f}s"
+    row = resp.json()
+    assert row["id"] == hit_id
+    assert row["symbol"] == "IRCON"
+    assert row["candles"] == []
+    assert row["last_close"] is None
+    assert row["day_change_pct"] is None
+    assert row["close_bar_date"] is None
+    assert row["error"] == "fetch_timeout"
+    assert "exceeded" in row["note"] and "1s" in row["note"]
+    # Stored risk fields survive the fail-soft (they are DB columns, not
+    # enrichment-derived).
+    assert row["breakout_level"] == pytest.approx(112.6)
+    assert row["target"] == pytest.approx(129.6)
+    assert row["stop"] == pytest.approx(102.5)
+    assert row["rr"] == pytest.approx(1.7)
+    joined = [rec.getMessage() for rec in caplog.records]
+    assert any("hit enrich" in m and "fetch_timeout" in m for m in joined), joined
+
+
+def test_get_hit_fast_enrichment_unchanged_within_budget(
+    cp_client, test_db_engine, monkeypatch
+):
+    """Fast enrichment keeps the exact enriched shape: candles + closes, and
+    no timeout markers leak onto the success path."""
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+    monkeypatch.setattr("db.database.SessionLocal", factory)
+    hit_id = _seed_hit_row()
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", lambda *a, **k: _make_df(80))
+
+    resp = cp_client.get(f"/api/chart-patterns/hit/{hit_id}")
+    assert resp.status_code == 200
+    row = resp.json()
+    assert row["id"] == hit_id
+    assert row["candles"], "enriched hit carries the frame window"
+    assert row["candles"][-1]["c"] == pytest.approx(130.0)
+    assert row["last_close"] == pytest.approx(130.0)
+    assert "error" not in row
+    assert "note" not in row
+    assert row["target"] == pytest.approx(129.6)
+    assert row["stop"] == pytest.approx(102.5)
+    assert row["rr"] == pytest.approx(1.7)
+
+
 # ---------------------------------------------------------------------------
 # /results consolidation filters (base_days / range_pct) — store-level filters
 # exist in test_chart_patterns_consolidation.py; this pins the endpoint contract.
