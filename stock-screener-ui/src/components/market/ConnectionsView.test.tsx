@@ -4,6 +4,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-li
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import type { MarketConnectionsResponse } from "@/api/marketConnections";
+import { TYPE_SCALE } from "@/ui";
 import {
   buildConnectionsMatrix,
   buildConnectionsSankey,
@@ -735,6 +736,11 @@ describe("ConnectionsView builders", () => {
     expect(series.emphasis).toEqual({ focus: "adjacency" });
     expect(series.lineStyle).toMatchObject({ color: "gradient", opacity: 0.45 });
     expect(series.labelLayout).toEqual({ hideOverlap: true });
+    // Two-line labels need an explicit line pitch from the type scale: at the
+    // ECharts default the name/value lines strike through each other (measured
+    // ~8px pitch at 12px font in the regression-smoke capture).
+    expect(series.label.lineHeight).toBe(TYPE_SCALE.micro.lineHeight);
+    expect(series.label.lineHeight).toBeGreaterThan(series.label.fontSize);
     // Labels outside with the shared value on the second line.
     const energy = nodes.find((node) => node.displayLabel === "Energy")!;
     expect(energy.label.position).toBe("right");
