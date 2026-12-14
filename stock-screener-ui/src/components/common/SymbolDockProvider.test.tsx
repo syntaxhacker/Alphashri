@@ -420,6 +420,131 @@ describe("SymbolDockProvider stale badge", () => {
 
 });
 
+describe("SymbolDockProvider focus management", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // fireEvent.click does not focus like a real browser click / Enter keypress,
+  // so focus the opener first — that is the state `open()` captures.
+  test("explicit open moves focus into the dock; Escape closes and restores focus to the opener", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const opener = screen.getByTestId("open-ircon");
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+
+    await fireEvent.click(opener);
+
+    await waitFor(() => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"));
+    const dock = screen.getByTestId("symbol-dock");
+    expect(dock).toHaveAttribute("tabindex", "-1");
+    await waitFor(() => expect(document.activeElement).toBe(dock));
+
+    await fireEvent.keyDown(dock, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(opener);
+  });
+
+  test("close() from inside the dock restores focus, but never yanks focus from elsewhere on the page", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const opener = screen.getByTestId("open-ircon");
+    opener.focus();
+    await fireEvent.click(opener);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("symbol-dock")));
+
+    await fireEvent.click(screen.getByTestId("close-dock"));
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(opener);
+
+    // Reopen, move focus outside the dock, then Escape: the dock closes but
+    // focus stays where the user put it.
+    opener.focus();
+    await fireEvent.click(opener);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("symbol-dock")));
+    const elsewhere = screen.getByTestId("close-dock");
+    elsewhere.focus();
+    await fireEvent.keyDown(elsewhere, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  test("options-mode open also lands focus in the dock container, and close restores it", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const opener = screen.getByTestId("open-options");
+    opener.focus();
+    await fireEvent.click(opener);
+
+    const dock = await screen.findByTestId("symbol-dock");
+    expect(dock).toHaveAttribute("data-mode", "options");
+    await waitFor(() => expect(document.activeElement).toBe(dock));
+
+    await fireEvent.click(screen.getByTestId("close-dock"));
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("SymbolDockProvider preview focus", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  test("hover preview opens the dock without moving focus", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const trigger = screen.getByTestId("preview-ircon");
+    trigger.focus();
+    fireEvent.mouseEnter(trigger, { relatedTarget: null });
+    vi.advanceTimersByTime(300);
+
+    await waitFor(() => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"));
+    expect(screen.getByTestId("symbol-dock")).toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
 describe("SymbolDockProvider detection-as-of chip", () => {
   beforeEach(() => {
     __resetFullscreen();
@@ -650,8 +775,10 @@ describe("dock wrapper flex sizing", () => {
       resolve(process.cwd(), "src/components/common/SymbolDockProvider.tsx"),
       "utf8",
     );
+    // No closing quote: the two symbol-dock wrappers append focus-visible
+    // ring classes after this shared flex prefix.
     const wrapperClass =
-      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"';
+      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface';
     expect(source.split(wrapperClass).length - 1).toBe(3);
     expect(source).not.toContain("h-full");
   });
@@ -723,8 +850,10 @@ describe("dock sheet height + rail width (audit fixes)", () => {
   });
 
   test("the non-sheet dock wrappers are unchanged: flex-1 min-h-0, no h-full", () => {
+    // No closing quote: the two symbol-dock wrappers append focus-visible
+    // ring classes after this shared flex prefix.
     const wrapperClass =
-      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"';
+      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface';
     expect(source().split(wrapperClass).length - 1).toBe(3);
     expect(source()).not.toContain("h-full");
   });

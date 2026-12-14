@@ -512,6 +512,12 @@ export interface UICheckboxProps extends UIBaseProps {
   label?: JSX.Element;
   /** Accessible name for an icon-only checkbox (no visible label). */
   "aria-label"?: string;
+  /** Tab stop of the native input; a decorative copy inside a labelled row passes -1 (the row owns focus). */
+  tabIndex?: number;
+  /** Hide the native input from assistive tech when a surrounding control carries the name/state (e.g. a menuitemcheckbox row). */
+  "aria-hidden"?: boolean | "true" | "false";
+  /** Make the native input inert: out of tab order, the accessibility tree, and hit-testing, so clicks land on the surrounding row (a decorative copy of its state). */
+  inert?: boolean;
   name?: string;
   checked?: boolean;
   defaultChecked?: boolean;

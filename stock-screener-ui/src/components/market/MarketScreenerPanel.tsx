@@ -69,6 +69,7 @@ import {
 import { usePatternSummary } from "./usePatternSummary";
 import { alpha, PRIMARY } from "@/ui/palette";
 import { MarketFilterRail } from "./MarketFilterRail";
+import { VisEchartsPreload } from "./VisEchartsPreload";
 import {
   MARKET_VIEW_OPTIONS,
   VIS_DATA_SCOPE,
@@ -2994,6 +2995,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               </Box>
             </Show>
           </Box>
+          {/* Vis-only idle ECharts preload: mounted the moment Vis is selected
+              (even while the snapshot skeleton shows, so the chunk fetch
+              overlaps the snapshot wait on a deep link), never on Table. */}
+          <Show when={viewMode() === "vis"}>
+            <VisEchartsPreload />
+          </Show>
           {sectionsActive() ? (
             <SectionsView
               market={universe() === "us" ? "america" : "india"}

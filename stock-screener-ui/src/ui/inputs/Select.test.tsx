@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { Select } from "./Select";
 import { ToolbarRow } from "../layout/ToolbarRow";
@@ -417,6 +417,25 @@ describe("Select — controlled value follows the signal", () => {
     setData(["x", "b", "y"]);
     await waitFor(() => expect(select.value).toBe("b"));
     expect(select.selectedIndex).toBe(1);
+  });
+
+  test("(f) a value arriving together with its brand-new option selects it", async () => {
+    // The Filters-modal shape: one signal change moves both the value and
+    // the option list, and the value's option did not exist before. The
+    // sync effect can run before the new <option> node reaches the DOM, so
+    // it must re-apply after insertion or the browser falls back to option 0.
+    const [value, setValue] = createSignal("a");
+    const [data, setData] = createSignal(["a", "b"]);
+    render(() => <Select data={data()} value={value()} data-testid="joint-value" />);
+    const select = native("joint-value");
+    expect(select.value).toBe("a");
+
+    batch(() => {
+      setData(["a", "b", "c-new"]);
+      setValue("c-new");
+    });
+    await waitFor(() => expect(select.value).toBe("c-new"));
+    expect(select.selectedIndex).toBe(2);
   });
 });
 

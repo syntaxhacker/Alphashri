@@ -104,6 +104,8 @@ describe("ChartIndicatorsMenu", () => {
     // token contained in the accessible name (axe WCAG 2.5.3).
     expect(compact.textContent).toBe("1");
     expect(compact).toHaveAttribute("aria-label", "Indicators 1 active");
+    // Icon+count pose: native title carries the same count as the accessible name.
+    expect(compact).toHaveAttribute("title", "Indicators 1 active");
     expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
   });
 

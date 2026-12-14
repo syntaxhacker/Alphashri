@@ -373,9 +373,40 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
   });
 
-  test("renders a neutral no-candles marker by symbol when the best hit lacks candles", () => {
+  test("slim matrix hit without candle info renders its cell and makes no missing-candles claim", () => {
+    // Slim whitelist hits never carry `candles`, so their candle state is
+    // unknown — the cell renders (with its chip) and no marker claims otherwise.
     const { rowA } = fixtureRows();
-    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    const onSelect = vi.fn();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D"]} onSelect={onSelect} />);
+    expect(screen.getByTestId("patterns-matrix-row-AAA")).toBeInTheDocument();
+    expect(screen.getByText("Double Bottom 5m")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-matrix-no-chart-AAA")).not.toBeInTheDocument();
+  });
+
+  test("pure slim hit (no candles/trendlines keys) renders its chip and selects by identity fields", () => {
+    const { trendlines: _trendlines, notes: _notes, ...slimHit } = makeHit({
+      id: 71,
+      symbol: "SLIM",
+      timeframe: "5m",
+      pattern_id: "double_bottom",
+      pattern_name: "Double Bottom",
+    });
+    const row = makeRow({ symbol: "SLIM", hits: [slimHit], best: slimHit, hit_count: 1 });
+    const onSelect = vi.fn();
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["5m"]} onSelect={onSelect} />);
+    fireEvent.click(screen.getByText("Double Bottom 5m"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    const selected = onSelect.mock.calls[0][0];
+    expect(selected).toMatchObject({ id: 71, symbol: "SLIM", timeframe: "5m", pattern_id: "double_bottom" });
+    expect("candles" in selected).toBe(false);
+    expect("trendlines" in selected).toBe(false);
+  });
+
+  test("renders a neutral no-candles marker by symbol when the enriched best hit carries empty candles", () => {
+    const hit = makeHit({ id: 40, symbol: "AAA", candles: [] });
+    const row = makeRow({ symbol: "AAA", hits: [hit], best: hit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["1D"]} onSelect={vi.fn()} />);
     const marker = screen.getByTestId("patterns-matrix-no-chart-AAA");
     expect(marker).toHaveTextContent("No candles");
     expect(marker.getAttribute("title")).toMatch(/No candle data/);
@@ -460,7 +491,7 @@ describe("PatternSymbolMatrix", () => {
     // the badge-text ink: the raw NEGATIVE anchor is 4.48:1 on the
     // PRIMARY@12% active-row tint, badge text clears AA there and on SURFACE.
     const glyphStyle = (rowTestId: string, glyph: string) =>
-      within(screen.getByTestId(rowTestId)).getByText(glyph).getAttribute("style") ?? "";
+      within(screen.getByTestId(rowTestId)).getByText(glyph).parentElement?.getAttribute("style") ?? "";
     expect(glyphStyle("patterns-matrix-row-AAA", "▲")).toContain("var(--ui-badge-positive-text)");
     expect(glyphStyle("patterns-matrix-row-AAA", "▼")).toContain("var(--ui-badge-negative-text)");
     expect(glyphStyle("patterns-matrix-row-CCC", "◆")).toContain("var(--ui-badge-muted-text)");
@@ -469,7 +500,16 @@ describe("PatternSymbolMatrix", () => {
     // bare ▲/▼/◆ announcement (and never aria-label on the generic span).
     const glyphEl = within(screen.getByTestId("patterns-matrix-row-AAA")).getByText("▲");
     expect(glyphEl).toHaveAttribute("aria-hidden", "true");
-    expect(glyphEl.parentElement?.querySelector(".sr-only")).toHaveTextContent("bullish");
+    expect(glyphEl.parentElement?.querySelector(".sr-only")).toHaveTextContent("Bullish");
+    // Chip titles carry the canonical display-status label, not the raw status.
+    expect(screen.getByRole("button", { name: "Open Double Bottom 5m chart" })).toHaveAttribute(
+      "title",
+      "Double Bottom 5m — CONFIRMED",
+    );
+    expect(screen.getByRole("button", { name: "Open Head and Shoulders 1D chart" })).toHaveAttribute(
+      "title",
+      "Head and Shoulders 1D — FORMING",
+    );
   });
 
   test("matrix chips are keyboard-activatable", async () => {
@@ -494,6 +534,56 @@ describe("PatternSymbolMatrix", () => {
     fireEvent.click(screen.getByTestId("patterns-matrix-row-BBB"));
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(rowB.best);
+  });
+
+  test("multi-TF row: backend best wins on a conviction tie, chips cover both TFs, click and emitted order carry it", () => {
+    const onSelect = vi.fn();
+    const feedHit = makeHit({
+      id: 1206, symbol: "TECHM", timeframe: "1D", pattern_id: "falling_wedge",
+      pattern_name: "Falling Wedge", confidence: 80, bars_ago: 1,
+    });
+    const backendBest = makeHit({
+      id: 1299, symbol: "TECHM", timeframe: "15m", pattern_id: "consolidation",
+      pattern_name: "Consolidation", confidence: 80, bars_ago: 1, range_pos: 44,
+    });
+    const row = makeRow({
+      symbol: "TECHM",
+      hits: [feedHit, backendBest],
+      best: backendBest,
+      hit_count: 2,
+      timeframes: {
+        "15m": makeCell({ confidence: 80, patterns: ["Consolidation"], best_id: 1299 }),
+        "1D": makeCell({ confidence: 80, patterns: ["Falling Wedge"], best_id: 1206 }),
+      },
+    });
+    let emitted: PatternMatrixRow[] = [];
+    render(() => (
+      <PatternSymbolMatrix
+        rows={[row]}
+        timeframes={["15m", "1D"]}
+        onSelect={onSelect}
+        onRowsChange={(next) => { emitted = next; }}
+      />
+    ));
+
+    const rowEl = screen.getByTestId("patterns-matrix-row-TECHM");
+    // Chips for every TF cell, not only the primary-TF feed hit.
+    expect(within(rowEl).getByText("Consolidation 15m")).toBeInTheDocument();
+    expect(within(rowEl).getByText("Falling Wedge 1D")).toBeInTheDocument();
+    // Score/Pos come from the backend best (15m consolidation), and the
+    // emitted (post-sort) row the dock stepper reads carries the same best.
+    const cells = within(rowEl).getAllByRole("cell");
+    expect(cells[5]).toHaveTextContent("80.0");
+    expect(cells[6]).toHaveTextContent("44%");
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].best?.id).toBe(1299);
+
+    fireEvent.click(rowEl);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(backendBest);
+
+    fireEvent.click(within(rowEl).getByText("Consolidation 15m"));
+    expect(onSelect).toHaveBeenLastCalledWith(backendBest);
   });
 
   test("orders multi-hit rows by best conviction and selects that best hit", () => {

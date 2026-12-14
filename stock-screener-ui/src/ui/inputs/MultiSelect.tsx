@@ -510,7 +510,9 @@ export function MultiSelect(props: UIMultiSelectProps) {
             role="combobox"
             aria-label={known["aria-label"]}
             aria-expanded={open()}
-            aria-controls={listboxId()}
+            // The listbox mounts only while open, so advertising its id while
+            // closed is a dangling IDREF (axe aria-valid-attr-value).
+            aria-controls={open() ? listboxId() : undefined}
             aria-activedescendant={activeDescendant()}
             aria-autocomplete="list"
             aria-haspopup="listbox"

@@ -1,4 +1,4 @@
-import type { PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { formatScore } from "@/components/patterns/patternFormat";
 import { directionGlyph } from "@/components/patterns/patternTone";
 import { TZ_IST } from "@/config/constants";
@@ -62,7 +62,7 @@ export interface IntradayPatternRow {
   timeLabel: string;
   /** Snapshot-join exchange for the dock open; null fails over to the desk market. */
   exchange: string | null;
-  hit: PatternHitDTO;
+  hit: PatternMatrixHitDTO;
 }
 
 /** The panel-owned slice of the window bag: only the TF view filter persists. */
@@ -104,7 +104,7 @@ const usableBars = (value: number | null | undefined): number | null => {
  * renders a fabricated midnight.
  */
 export function intradayPatternTimeLabel(
-  hit: Pick<PatternHitDTO, "end_date" | "bars_ago">,
+  hit: Pick<PatternMatrixHitDTO, "end_date" | "bars_ago">,
 ): string {
   const raw = textOrNull(hit.end_date);
   if (raw !== null && /[T ]\d{1,2}:\d{2}/.test(raw)) {
@@ -150,7 +150,7 @@ export function flattenIntradayHits(
   for (const merged of data?.symbols ?? []) {
     const symbol = textOrNull(merged?.symbol);
     if (symbol === null) continue;
-    const effectiveHit = (tf: IntradayTf): PatternHitDTO | null => {
+    const effectiveHit = (tf: IntradayTf): PatternMatrixHitDTO | null => {
       const section = merged.byTf?.[tf];
       if (!section) return null;
       return section.latestHit ?? rankIntradayHit(section.hits ?? []);

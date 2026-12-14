@@ -98,6 +98,18 @@ describe("ResultsView dock focus return", () => {
       expect(document.activeElement).toBe(screen.getByTestId("patterns-chart-expand")),
     );
   });
+
+  test("dock shell is a programmatically focusable container with a focus-visible-only ring", async () => {
+    render(() => <ResultsView model={makeModel()} />);
+
+    const shell = await screen.findByTestId("patterns-chart-dock-shell");
+    expect(shell).toHaveAttribute("tabindex", "-1");
+    // Keyboard opens land here via focus(); a mouse open must not flash a ring.
+    expect(shell.className).toContain("focus-visible:outline-2");
+    expect(shell.className).toContain("focus-visible:outline-fin-primary");
+    shell.focus();
+    expect(document.activeElement).toBe(shell);
+  });
 });
 
 function hitFixture(symbol: string) {
@@ -224,6 +236,145 @@ describe("ResultsView result-count live region", () => {
     ));
     expect(await screen.findByTestId("patterns-result-count-live")).toHaveTextContent(
       "1 symbol with patterns",
+    );
+  });
+
+  test("search narrowing announces the filtered count, and clearing restores it", async () => {
+    const hit = (id: number, symbol: string) =>
+      ({ id, symbol, timeframe: "1D" }) as never;
+    const [latest, setLatest] = createSignal<Array<never>>([
+      hit(1, "IRCON"),
+      hit(2, "TCS"),
+      hit(3, "INFY"),
+    ]);
+    const [tf] = createSignal("1D");
+    render(() => (
+      <ResultsView model={makeModel({ filteredLatest: latest, timeframe: tf })} />
+    ));
+    const live = await screen.findByTestId("patterns-result-count-live");
+    expect(live).toHaveTextContent("3 patterns in view (grid, 1D)");
+
+    // Search commits q=TCS and the feed reloads narrowed to one hit.
+    setLatest([hit(2, "TCS")]);
+    await waitFor(() => expect(live).toHaveTextContent("1 pattern in view (grid, 1D)"));
+
+    setLatest([hit(1, "IRCON"), hit(2, "TCS"), hit(3, "INFY")]);
+    await waitFor(() => expect(live).toHaveTextContent("3 patterns in view (grid, 1D)"));
+  });
+
+  test("timeframe switch mutates the announcement even when the count is unchanged", async () => {
+    const hits = [
+      { id: 1, symbol: "IRCON", timeframe: "1D" },
+      { id: 2, symbol: "TCS", timeframe: "1D" },
+      { id: 3, symbol: "INFY", timeframe: "1D" },
+    ] as never[];
+    const [tf, setTf] = createSignal("1D");
+    const [visible, setVisible] = createSignal<string[]>(["1D"]);
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          filteredLatest: () => hits,
+          timeframe: tf,
+          matrixVisibleTimeframes: visible,
+        })}
+      />
+    ));
+    const live = await screen.findByTestId("patterns-result-count-live");
+    expect(live).toHaveTextContent("3 patterns in view (grid, 1D)");
+
+    // Widening the TF selection (keyboard pick) mutates at the same count.
+    setVisible(["1D", "15m"]);
+    await waitFor(() => expect(live).toHaveTextContent("3 patterns in view (grid, 1D + 15m)"));
+
+    setTf("15m");
+    setVisible(["15m"]);
+    await waitFor(() => expect(live).toHaveTextContent("3 patterns in view (grid, 15m)"));
+  });
+
+  test("view switch mutates the announcement at the same count", async () => {
+    const hits = [
+      { id: 1, symbol: "IRCON", timeframe: "1D" },
+      { id: 2, symbol: "TCS", timeframe: "1D" },
+    ] as never[];
+    const rows = [
+      { symbol: "IRCON", best: null },
+      { symbol: "TCS", best: null },
+    ] as never[];
+    const [view, setView] = createSignal<"grid" | "list" | "matrix">("grid");
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          view,
+          timeframe: () => "1D",
+          filteredLatest: () => hits,
+          filteredMatrixRows: () => rows,
+          matrixVisibleTimeframes: () => ["1D"],
+        })}
+      />
+    ));
+    const live = await screen.findByTestId("patterns-result-count-live");
+    expect(live).toHaveTextContent("2 patterns in view (grid, 1D)");
+
+    setView("list");
+    await waitFor(() => expect(live).toHaveTextContent("2 patterns in view (list, 1D)"));
+
+    setView("matrix");
+    await waitFor(() => expect(live).toHaveTextContent("2 symbols with patterns (1D)"));
+  });
+
+  test("matrix timeframe selection is part of the announcement", async () => {
+    const rows = [
+      { symbol: "IRCON", best: null },
+      { symbol: "TCS", best: null },
+    ] as never[];
+    const [tfs, setTfs] = createSignal<string[]>(["1D"]);
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          view: () => "matrix",
+          filteredMatrixRows: () => rows,
+          matrixVisibleTimeframes: tfs,
+        })}
+      />
+    ));
+    const live = await screen.findByTestId("patterns-result-count-live");
+    expect(live).toHaveTextContent("2 symbols with patterns (1D)");
+
+    setTfs(["5m", "1D"]);
+    await waitFor(() => expect(live).toHaveTextContent("2 symbols with patterns (5m + 1D)"));
+  });
+
+  test("all-timeframes announces the displayed union of symbols, respecting search narrowing", async () => {
+    const row = (symbol: string, hitCount: number) =>
+      ({ symbol, name: symbol, hits: [], best: null, hit_count: hitCount }) as never;
+    const section = (timeframe: string, rows: unknown[], count: number) =>
+      ({ timeframe, label: timeframe, rows, count, loading: false, error: null }) as never;
+    const [sections, setSections] = createSignal<Array<never>>([
+      section("5m", [row("AAA", 2)], 2),
+      section("1D", [row("AAA", 1), row("BBB", 1)], 2),
+    ]);
+    render(() => (
+      <ResultsView
+        model={makeModel({
+          matrixAllActive: () => true,
+          matrixAllSections: sections,
+        })}
+      />
+    ));
+    const live = await screen.findByTestId("patterns-result-count-live");
+    // Σ section counts would announce 4; the surface paints 2 union rows.
+    expect(live).toHaveTextContent("2 symbols with patterns across all timeframes");
+
+    // Search narrows every section to BBB only.
+    setSections([section("5m", [], 0), section("1D", [row("BBB", 1)], 1)]);
+    await waitFor(() =>
+      expect(live).toHaveTextContent("1 symbol with patterns across all timeframes"),
+    );
+
+    // Restrictive gate with an empty feed empties every section.
+    setSections([section("5m", [], 0), section("1D", [], 0)]);
+    await waitFor(() =>
+      expect(live).toHaveTextContent("0 symbols with patterns across all timeframes"),
     );
   });
 });

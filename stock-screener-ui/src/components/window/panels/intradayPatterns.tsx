@@ -61,8 +61,8 @@ export {
 
 const chipClass = (active: boolean): string =>
   active
-    ? "rounded-sm border border-fin-border bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro font-bold text-fin-text"
-    : "rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text";
+    ? "rounded-sm border border-fin-border bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro font-bold text-fin-text disabled:cursor-not-allowed disabled:opacity-50"
+    : "rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fin-text-muted";
 
 export function IntradayPatternsView(props: {
   /** Capped, filtered rows actually rendered (DOM bound ≤60). */
@@ -130,6 +130,8 @@ export function IntradayPatternsView(props: {
                 type="button"
                 data-testid={`intraday-patterns-filter-${option.id}`}
                 aria-pressed={props.filter === option.id}
+                disabled={props.unavailable}
+                aria-disabled={props.unavailable || undefined}
                 onClick={() => props.onFilterChange(option.id)}
                 class={chipClass(props.filter === option.id)}
               >
@@ -147,6 +149,8 @@ export function IntradayPatternsView(props: {
               aria-label="Refresh intraday patterns"
               title="Refresh intraday patterns"
               data-testid="intraday-patterns-refresh"
+              disabled={props.unavailable}
+              aria-disabled={props.unavailable || undefined}
               loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >

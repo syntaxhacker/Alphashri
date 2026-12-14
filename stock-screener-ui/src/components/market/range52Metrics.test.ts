@@ -18,10 +18,16 @@ import {
   filterByDateWindow,
   filterByPosBin,
   filterByTouchDate,
+  filterAtLevelToday,
   filterByTouchWindow,
+  filterDistanceRows,
   filterTouchRows,
   formatPlainDate,
+  gapChipText,
+  gapChipTitle,
   hasTouchData,
+  isAtLevelToday,
+  isNewHighToday,
   latestTouch,
   latestTouchText,
   posBinIndex,
@@ -39,10 +45,13 @@ import {
   quadrantLegendEntries,
   quadrantLabelBoxes,
   quadrantLabelPlacements,
+  newHighBadgeTitle,
   quadrantPointNumbers,
+  range52SortLabel,
   selectedTouchStatement,
   sideLastTouchDate,
   sortByTouchThenDistance,
+  sortRange52EntriesByMode,
   touchDateBuckets,
   touchLine,
   type Range52TouchWindow,
@@ -1402,6 +1411,169 @@ describe("posBinIndex / filterByPosBin / posHistogram", () => {
     expect(hist.bins).toEqual([2, 1, 0, 0, 0, 0, 0, 0, 0, 1]);
     expect(hist.total).toBe(4);
     expect(posHistogram([])).toEqual({ bins: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], median: null, total: 0 });
+  });
+});
+
+describe("gapChipText / gapChipTitle (fast-glance chip)", () => {
+  test("high side reads '<gap>% to high' with a full below-level tooltip", () => {
+    // 119.04 vs 120 = 0.8% below the high.
+    const row = makeRow({ close: 119.04, high52w: 120 });
+    expect(gapChipText(row, "high")).toBe("0.8% to high");
+    expect(gapChipTitle(row, "high")).toBe("0.8% below 52-week high of ₹120");
+  });
+
+  test("a close above the high keeps the magnitude chip; the title carries direction", () => {
+    const row = makeRow({ close: 124, high52w: 120 });
+    expect(gapChipText(row, "high")).toBe("3.3% to high");
+    expect(gapChipTitle(row, "high")).toBe("3.3% above 52-week high of ₹120");
+  });
+
+  test("at-level rows read 0.0% on both sides, never -0.0%", () => {
+    expect(gapChipText(makeRow({ close: 120, high52w: 120 }), "high")).toBe("0.0% to high");
+    expect(gapChipTitle(makeRow({ close: 120, high52w: 120 }), "high")).toBe(
+      "0.0% at 52-week high of ₹120",
+    );
+    expect(gapChipText(makeRow({ close: 80, low52w: 80 }), "low")).toBe("0.0% above low");
+    expect(gapChipTitle(makeRow({ close: 80, low52w: 80 }), "low")).toBe(
+      "0.0% at 52-week low of ₹80",
+    );
+  });
+
+  test("low side reads above/below the low by signed direction", () => {
+    expect(gapChipText(makeRow(), "low")).toBe("25.0% above low");
+    expect(gapChipTitle(makeRow(), "low")).toBe("25.0% above 52-week low of ₹80");
+    const under = makeRow({ close: 76, low52w: 80 });
+    expect(gapChipText(under, "low")).toBe("5.0% below low");
+    expect(gapChipTitle(under, "low")).toBe("5.0% below 52-week low of ₹80");
+  });
+
+  test("missing distance reads n/a with an honest title", () => {
+    const bare = makeRow({ close: null, high52w: null, low52w: null });
+    expect(gapChipText(bare, "high")).toBe("n/a");
+    expect(gapChipTitle(bare, "high")).toBe("No 52-week distance");
+  });
+});
+
+describe("isAtLevelToday / filterAtLevelToday (snapshot-session badge + At-high preset)", () => {
+  // Fake as-of far from any wall-clock today: passing proves the predicate
+  // is as-of-relative, not IST-today-relative.
+  const asOf = "2026-12-11";
+  const rows = [
+    makeRow({ symbol: "TODAY_FAR", close: 100, high52w: 120, highLastTouch: "2026-12-11" }),
+    makeRow({ symbol: "GAP0_OLD", close: 120, high52w: 120, highLastTouch: "2026-01-01" }),
+    makeRow({ symbol: "GAP004", close: 119.96, high52w: 120, highLastTouch: "2026-01-01" }),
+    makeRow({ symbol: "YEST", close: 119, high52w: 120, highLastTouch: "2026-12-10" }),
+    makeRow({ symbol: "OLD_FAR", close: 100, high52w: 120, highLastTouch: "2026-01-01" }),
+    makeRow({ symbol: "NOTOUCH", close: 119, high52w: 120, highLastTouch: null }),
+  ];
+
+  test("touched on the as-of date OR gap rounds to 0.0%", () => {
+    expect(rows.map((r) => [r.symbol, isNewHighToday(r, asOf)])).toEqual([
+      ["TODAY_FAR", true],
+      ["GAP0_OLD", true],
+      ["GAP004", true],
+      ["YEST", false],
+      ["OLD_FAR", false],
+      ["NOTOUCH", false],
+    ]);
+    expect(filterAtLevelToday(rows, "high", asOf).map((r) => r.symbol)).toEqual([
+      "TODAY_FAR",
+      "GAP0_OLD",
+      "GAP004",
+    ]);
+  });
+
+  test("without an as-of date only the 0.0% gap qualifies (days_ago ignored)", () => {
+    const legacy = makeRow({
+      symbol: "LEGACY",
+      close: 100,
+      high52w: 120,
+      highDaysAgo: 0,
+      highLastTouch: "2026-12-11",
+    });
+    expect(isAtLevelToday(legacy, "high", null)).toBe(false);
+    expect(isAtLevelToday(makeRow({ close: 120, high52w: 120, highLastTouch: null }), "high", null)).toBe(true);
+  });
+
+  test("the reference is the supplied snapshot date, however old", () => {
+    const row = makeRow({ close: 100, high52w: 120, highLastTouch: "2025-01-06" });
+    expect(isAtLevelToday(row, "high", "2025-01-06")).toBe(true);
+    expect(isAtLevelToday(row, "high", "2025-01-07")).toBe(false);
+  });
+
+  test("low side is the symmetric predicate on the low touch/gap", () => {
+    const lowToday = makeRow({ close: 100, low52w: 80, lowLastTouch: "2026-12-11", highLastTouch: "2026-01-01" });
+    expect(isAtLevelToday(lowToday, "low", asOf)).toBe(true);
+    expect(isAtLevelToday(lowToday, "high", asOf)).toBe(false);
+    expect(isAtLevelToday(makeRow({ close: 80, low52w: 80, lowLastTouch: "2026-01-01" }), "low", asOf)).toBe(true);
+    expect(filterAtLevelToday([lowToday], "low", asOf).map((r) => r.symbol)).toEqual(["TEST"]);
+  });
+
+  test("badge title names the actual touch date for touch-driven rows", () => {
+    expect(newHighBadgeTitle(rows[0]!, asOf)).toBe(
+      "New high today · touched the 52-week high on 11 Dec (snapshot date)",
+    );
+    expect(newHighBadgeTitle(rows[1]!, asOf)).toBe("New high today · at the 52-week high (0.0% gap)");
+  });
+
+  test("row display precomputes gap chip + badge for the item", () => {
+    const display = range52RowDisplay(
+      makeRow({ close: 119.04, high52w: 120, highLastTouch: "2026-12-11" }),
+      "high",
+      asOf,
+    );
+    expect(display.gapText).toBe("0.8% to high");
+    expect(display.gapTitle).toBe("0.8% below 52-week high of ₹120");
+    expect(display.showNewHighBadge).toBe(true);
+    expect(display.newHighBadgeTitle).toContain("11 Dec");
+    const stale = range52RowDisplay(
+      makeRow({ close: 100, high52w: 120, highLastTouch: "2026-01-01" }),
+      "high",
+      asOf,
+    );
+    expect(stale.showNewHighBadge).toBe(false);
+  });
+});
+
+describe("sortRange52EntriesByMode (closest default vs recent)", () => {
+  const rows = [
+    makeRow({ symbol: "NEW_FAR", highLastTouch: "2026-12-11", close: 100, high52w: 120, low52w: 80 }),
+    makeRow({ symbol: "NEWEST_OLD", highLastTouch: "2026-11-01", close: 119, high52w: 120, low52w: 80 }),
+    makeRow({ symbol: "MID", highLastTouch: "2026-12-10", close: 115, high52w: 120, low52w: 80 }),
+  ];
+
+  test("closest sorts gap ascending regardless of touch date (high and low)", () => {
+    expect(
+      sortRange52EntriesByMode(range52SortEntries(rows, "high"), "closest").map((e) => e.symbol),
+    ).toEqual(["NEWEST_OLD", "MID", "NEW_FAR"]);
+    expect(
+      sortRange52EntriesByMode(range52SortEntries(rows, "low"), "closest").map((e) => e.symbol),
+    ).toEqual(["NEW_FAR", "MID", "NEWEST_OLD"]);
+  });
+
+  test("recent sorts touch date descending, distance as tiebreak", () => {
+    expect(
+      sortRange52EntriesByMode(range52SortEntries(rows, "high"), "recent").map((e) => e.symbol),
+    ).toEqual(["NEW_FAR", "MID", "NEWEST_OLD"]);
+  });
+
+  test("labels name the selected side for the closest mode", () => {
+    expect(range52SortLabel("closest", "high")).toBe("Closest to high");
+    expect(range52SortLabel("closest", "low")).toBe("Closest to low");
+    expect(range52SortLabel("recent", "high")).toBe("Most recently touched");
+  });
+});
+
+describe("distance filter ≤3% (preset backing)", () => {
+  test("the 3% threshold is inclusive and excludes unknown distances", () => {
+    // Shipped distances keep the boundary exact (geometry floats would not).
+    const rows = [
+      makeRow({ symbol: "IN", to52wHighPct: -2.9 }),
+      makeRow({ symbol: "EDGE", to52wHighPct: -3 }),
+      makeRow({ symbol: "OUT", to52wHighPct: -3.1 }),
+      makeRow({ symbol: "NONE", close: null, high52w: null, low52w: null }),
+    ];
+    expect(filterDistanceRows(rows, "3", "high").map((r) => r.symbol)).toEqual(["IN", "EDGE"]);
   });
 });
 

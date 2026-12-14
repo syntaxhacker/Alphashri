@@ -20,6 +20,7 @@ import {
   prioritizeCompactChips,
   resolveCloseSeries,
 } from "./PatternChartBody";
+import { displayStatusForHit } from "./patternDisplayStatus";
 import {
   __resetChartIndicatorPrefsForTests,
   chartIndicatorPrefs,
@@ -39,6 +40,8 @@ vi.mock("./PatternTradingViewChart", () => ({
     <div
       data-testid="pattern-tv-stub"
       data-hit-symbol={props.hit?.symbol ?? "null"}
+      data-hit-status={props.hit?.status ?? "null"}
+      data-hit-display-status={props.hit?.display_status ?? "null"}
       data-candle-count={String(props.candles.length)}
       data-market={props.market ?? "unset"}
       data-timeframe={props.timeframe ?? "unset"}
@@ -395,16 +398,34 @@ describe("PatternChartBody", () => {
     expect(screen.getByText(/1D · just formed · 2d/)).toBeInTheDocument();
     expect(screen.getByTestId("patterns-panel-age")).toHaveAttribute(
       "title",
-      "Pattern completed 26 Sep 2026 — 2 1D bars before the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — 2 1D days before the latest scanned bar",
     );
     
-    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("Confirmed");
+    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
     expect(screen.getByTestId("patterns-quality-strong")).toBeInTheDocument();
     expect(screen.getByText("₹120.00")).toBeInTheDocument();
     expect(screen.getByText("+2.50%")).toBeInTheDocument();
     expect(screen.getByText("Breakout above ₹112.60 on volume")).toBeInTheDocument();
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
     expect(screen.queryByText("No chart data")).toBeNull();
+  });
+
+  // Parity: the chart overlay pill (real badge proven in
+  // PatternTradingViewChart.test) and this panel badge both read
+  // displayStatusForHit(hit).label for the same forwarded hit — a failed hit
+  // must never read FORMING on the chart beside FAILED in the panel.
+  test("panel status label is the canonical display label for the forwarded hit", () => {
+    const failedHit: PatternHitDTO = { ...HIT, status: "failed", display_status: null, bars_ago: 8 };
+    const partialCandles = [...CANDLES.slice(0, -1), { ...CANDLES[CANDLES.length - 1]!, is_partial: true }];
+    render(() => <PatternChartBody hit={failedHit} candles={partialCandles} />);
+
+    const canonical = displayStatusForHit(failedHit).label;
+    expect(canonical).toBe("FAILED");
+    expect(screen.getByTestId("patterns-status-failed")).toHaveTextContent(canonical);
+    expect(screen.getByTestId("patterns-panel-age")).toHaveTextContent("1D · failed · 8d");
+    const stub = screen.getByTestId("pattern-tv-stub");
+    expect(stub).toHaveAttribute("data-hit-status", "failed");
+    expect(stub).toHaveAttribute("data-hit-display-status", "null");
   });
 
   test("painted candles keep the chart and surface a chart error banner", () => {

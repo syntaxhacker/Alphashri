@@ -8,7 +8,7 @@ import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
 import { DEFAULT_PATTERN_FILTERS, hasRestrictiveFilter, normalizeSearchQuery } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
-import type { PatternFilters, PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { getSharedPatternMatrixCache, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
 import {
   fullscreenDedupeKey,
@@ -23,15 +23,18 @@ import {
   sequenceHits,
   stepIndex,
   summarizeDisplay,
+  summarizeMatrixAllDisplay,
   usedMatrixTimeframes,
 } from "../patternsDerived";
 import { PATTERNS_CSV_COLUMNS, PATTERNS_MATRIX_CSV_COLUMNS } from "./csvColumns";
+import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
+import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
 import type { PatternsPageProps, ViewMode } from "./types";
 import { normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 
 /** Single calm copy for the USA guard (no scan/filter error can compete with it). */
 export const PATTERNS_USA_GUIDANCE =
-  "Patterns scanning covers Indian listings only — switch the universe to India to see patterns.";
+  "Patterns scanning covers Indian listings only — switch the home market to India to see patterns.";
 
 /** True for the USA spellings of the home market (`us`/`usa`/`america`, any case). */
 export function isUsaPatternUniverse(value: unknown): boolean {
@@ -125,6 +128,8 @@ export function usePatternsPage(props: PatternsPageProps) {
     // next card open and as-of fetch.
     timeframe: () => timeframe(),
     lookbackBars: () => lookbackBars(),
+    // Stored hits resolve within this universe (the /results row), not newest overall.
+    universe: () => universe(),
     // Universe/timeframe/chart-option identity only — filter edits (search,
     // direction…) must not close the open chart. Changing the lookback produces
     // a different payload, so it is a scope change.
@@ -144,12 +149,70 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (!fullscreen()) setChartMaximized(false);
   });
 
-  const closeChart = () => batch(() => {
-    setChartMaximized(false);
-    closeFullscreen();
-  });
-  const openChartHit = (hit: PatternHitDTO | null) => {
+  // Focus management for explicit dock opens, mirroring SymbolDockProvider:
+  // Enter/click on a card/chip asks for the dock, so focus moves into its
+  // shell instead of staying on the opener behind it; hover/prefetch never
+  // arm this. The opener is remembered so Esc/close returns focus to it, but
+  // only when focus is still in (or was dropped by) the dock. The maximized
+  // modal owns its own focus (and ResultsView refocuses the expand control
+  // on collapse), so an armed focus is dropped there, never carried across.
+  let dockOpener: HTMLElement | null = null;
+  let dockFocusPending = false;
+  const captureDockOpener = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (
+      active &&
+      active !== document.body &&
+      document.body.contains(active) &&
+      !(typeof active.closest === "function" &&
+        active.closest('[data-testid="patterns-chart-dock-shell"]'))
+    ) {
+      dockOpener = active;
+    }
+  };
+  const focusDockContainer = (): boolean => {
+    const el = document.querySelector<HTMLElement>('[data-testid="patterns-chart-dock-shell"]');
+    if (el) el.focus({ preventScroll: true });
+    // A not-yet-connected container silently drops focus; only report success
+    // once focus actually landed so the pending flag survives for a retry.
+    return Boolean(el) && document.activeElement === el;
+  };
+  // Arm the post-open focus: the retry effect below covers later dock-state
+  // changes, this microtask covers the render flush right after the open.
+  const armDockFocus = () => {
+    captureDockOpener();
+    dockFocusPending = true;
+    queueMicrotask(() => {
+      if (dockFocusPending && focusDockContainer()) dockFocusPending = false;
+    });
+  };
+  const restoreDockFocus = () => {
+    const opener = dockOpener;
+    dockOpener = null;
+    dockFocusPending = false;
+    if (!opener?.isConnected) return;
+    const active = document.activeElement as HTMLElement | null;
+    const inDock =
+      active && typeof active.closest === "function"
+        ? active.closest('[data-testid="patterns-chart-dock-shell"]')
+        : null;
+    if (!active || active === document.body || inDock || !document.body.contains(active)) {
+      opener.focus({ preventScroll: true });
+    }
+  };
+
+  const closeChart = () => {
+    // Restore first: the batch below flushes the hidden-dock effect, which
+    // clears the captured opener — restoring after it would find it gone.
+    restoreDockFocus();
+    batch(() => {
+      setChartMaximized(false);
+      closeFullscreen();
+    });
+  };
+  const openChartHit = (hit: PatternHitDTO | PatternMatrixHitDTO | null) => {
       if (!hit || usaUnavailable()) return;
+      armDockFocus();
       openFromCard(hit);
     };
   // Entering the USA guard (incl. a mid-session home switch) closes any
@@ -159,6 +222,7 @@ export function usePatternsPage(props: PatternsPageProps) {
   createEffect(() => {
     if (!usaUnavailable()) return;
     if (fullscreen()) {
+      restoreDockFocus();
       batch(() => {
         setChartMaximized(false);
         closeFullscreen();
@@ -196,6 +260,17 @@ export function usePatternsPage(props: PatternsPageProps) {
   });
   const [internalView, setInternalView] = createSignal<ViewMode>(props.defaultView ?? "matrix");
   const view = createMemo(() => props.view ?? internalView());
+  // Header sort lifted above the results surface: a timeframe switch that
+  // passes through the empty/loading placeholder remounts the list table,
+  // and an unlifted sort would silently reset to the rail seed there.
+  const {
+    sorting: listSorting,
+    onSortingChange: setListSorting,
+    reseedSorting: reseedListSorting,
+  } = usePatternListSorting(
+    () => filters().sort,
+    () => view(),
+  );
   const changeView = (next: ViewMode) => {
       if (props.setView) props.setView(next);
       else setInternalView(next);
@@ -250,7 +325,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     sections: matrixAllRawSections,
     loading: matrixAllLoading,
     retrySection: retryMatrixSection,
-    retryFailedSections,
+    retryFailedSections: retryFailedMatrixSections,
   } = usePatternMatrixAll(
       () => universe(),
       () => !usaUnavailable() && matrixAllTimeframes(),
@@ -272,30 +347,57 @@ export function usePatternsPage(props: PatternsPageProps) {
   const sequencedResults = createMemo(() =>
     usaUnavailable() ? [] : sequenceHits(results(), sequenceArgs()),
   );
+  // The empty-feed gate for All sections, shared with the TF-columns empty
+  // recovery row: sequence-only narrowing counts even though
+  // `hasRestrictiveFilter` alone would miss it.
+  const restrictiveFilters = createMemo(
+    () => hasRestrictiveFilter(filters()) || filters().sequence === true,
+  );
 
   // The matrix endpoint ignores the filters (it returns the whole universe), so
   // narrow its rows to the filtered/sequenced symbols and show their hits.
   const matrixRows = createMemo(() =>
-    buildMatrixRows(matrixData()?.rows ?? [], sequencedResults(), historyN()),
+    buildMatrixRows(matrixData()?.rows ?? [], sequencedResults(), historyN(), tfSelection()),
   );
   const latestResults = createMemo(() => lastNHitsPerTimeframe(sequencedResults(), historyN()));
   const activeIndexGroup = createMemo((): IndexGroup => universe() === "indices" ? indexGroup() : "all");
   // One column per registry timeframe in All mode (rendered as a single
-  // TF-columns matrix). The primary
-  // timeframe reuses the enriched/filtered results feed exactly like the
-  // single-TF matrix; other timeframes have no results feed, so their rows
-  // come from that timeframe's own matrix payload, narrowed to the symbols
-  // the filtered feed keeps (existing matrix narrowing).
+  // TF-columns matrix). The primary timeframe reuses the enriched/filtered
+  // results feed exactly like the single-TF matrix; other timeframes have no
+  // results feed, so their rows come from that timeframe's own matrix
+  // payload, unioned across sections by the TF-columns component.
+  //
+  // The matrix endpoint accepts no filter params (universe/limit/timeframes
+  // only), so secondary sections cannot honour the pattern-level filters
+  // (direction/status/pattern_id/min_*, sequence, …): with a non-empty feed
+  // they show the full payload, filtered only by the symbol-level search
+  // below. That is the pre-existing approximation, widened on purpose —
+  // the old feed∩payload narrowing silently dropped symbols whose hits
+  // exist only on secondary timeframes (no primary-TF hit puts them in the
+  // feed), so a 15m-only symbol vanished from every column and the header
+  // counts fell short of the payload counts. Search (`q`) is per-symbol —
+  // symbol/name substring, case-insensitive, the same predicate the backend
+  // applies to /results — so it is re-applied here to the payload hits: a
+  // secondary-only symbol matching `q` stays visible, one that does not
+  // stays hidden. Pattern-level filters remain unapplied to secondary
+  // payload hits (the primary column still uses the filtered feed); closing
+  // that gap needs filter support on the matrix endpoint, not a narrower
+  // symbol union.
+  //
+  // The empty-feed gate is unchanged: an empty filtered feed under
+  // restrictive filters (incl. sequence-only) keeps every section empty —
+  // falling back to payload hits would show patterns the active
+  // search/filters just excluded. With no restrictive filter the payload is
+  // the true set and stays browsable. Sequence is the one pattern-level
+  // filter also applied to secondary payloads (symbol-level): a sequenced
+  // subset must not leak unsequenced symbols through other columns.
   const matrixAllSections = createMemo(() => {
     if (usaUnavailable()) return [];
     const feed = sequencedResults();
-    const feedSymbols = new Set(feed.map((hit) => hit.symbol));
-    // The matrix endpoint takes no filter params, so its payloads are the
-    // unfiltered universe. An empty filtered feed under restrictive filters
-    // (incl. sequence-only) must stay empty — falling back to payload hits
-    // would show patterns the active search/filters just excluded. With no
-    // restrictive filter the payload is the true set and stays browsable.
-    const restrictive = hasRestrictiveFilter(filters()) || filters().sequence === true;
+    const restrictive = restrictiveFilters();
+    const sequencedSymbols =
+      filters().sequence === true ? new Set(feed.map((hit) => hit.symbol)) : null;
+    const q = normalizeSearchQuery(filters().q).toLowerCase();
     return matrixAllRawSections().map((section) => {
       const tf = section.timeframe;
       const payloadRows = section.data?.rows ?? [];
@@ -303,14 +405,31 @@ export function usePatternsPage(props: PatternsPageProps) {
         .flatMap((row) => row.hits ?? [])
         .filter((hit) => hit.timeframe === tf);
       const feedHits = feed.filter((hit) => hit.timeframe === tf);
-      const sectionHits =
+      const nameBySymbol = new Map<string, string | null>();
+      for (const row of payloadRows) {
+        if (!nameBySymbol.has(row.symbol)) nameBySymbol.set(row.symbol, row.name ?? null);
+      }
+      const qVisiblePayloadHits =
+        q === ""
+          ? payloadHits
+          : payloadHits.filter((hit) => {
+              const name = hit.name ?? nameBySymbol.get(hit.symbol) ?? null;
+              return (
+                hit.symbol.toLowerCase().includes(q) ||
+                (name ?? "").toLowerCase().includes(q)
+              );
+            });
+      const visiblePayloadHits = sequencedSymbols
+        ? qVisiblePayloadHits.filter((hit) => sequencedSymbols.has(hit.symbol))
+        : qVisiblePayloadHits;
+      const sectionHits: Array<PatternHitDTO | PatternMatrixHitDTO> =
         tf === timeframe() && feedHits.length > 0
           ? feedHits
           : feed.length === 0 && restrictive
             ? []
-            : payloadHits.filter((hit) => feed.length === 0 || feedSymbols.has(hit.symbol));
+            : visiblePayloadHits;
       const rows = filterByIndexGroup(
-        buildMatrixRows(payloadRows, sectionHits, historyN()),
+        buildMatrixRows(payloadRows, sectionHits, historyN(), [tf]),
         activeIndexGroup(),
       );
       return {
@@ -328,11 +447,26 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (matrixAllActive()) return matrixAllSections().flatMap((section) => section.rows);
     return filterByIndexGroup(matrixRows(), activeIndexGroup());
   });
-  const displaySummary = createMemo(() =>
-    usaUnavailable()
-      ? null
-      : summarizeDisplay(summary(), filteredLatest(), resultCount(), total()),
-  );
+  const displaySummary = createMemo(() => {
+    if (usaUnavailable()) return null;
+    const baseDisplay = summarizeDisplay(summary(), filteredLatest(), resultCount(), total());
+    if (!matrixAllActive()) return baseDisplay;
+    // Stats honesty in All mode: whenever the TF-columns sections carry
+    // visible hits, the header derives from those sections (union-symbol
+    // counts — see `summarizeMatrixAllDisplay`) instead of recounting the
+    // primary-TF feed beside live multi-TF column headers, on the success
+    // path as much as when the feed errored/absent. Sections with no hits
+    // (e.g. the restrictive empty-feed gate) keep the existing summary.
+    const sections = matrixAllSections();
+    const hasSectionHits = sections.some((section) =>
+      section.rows.some((row) => (row.hits?.length ?? 0) > 0),
+    );
+    if (!hasSectionHits) return baseDisplay;
+    const fallbackDataThrough =
+      matrixAllRawSections().find((section) => section.data?.data_through)?.data
+        ?.data_through ?? null;
+    return summarizeMatrixAllDisplay(summary(), sections, fallbackDataThrough) ?? baseDisplay;
+  });
   const matrixTimeframes = createMemo(() => usedMatrixTimeframes(matrixData()));
   // Merged-mode glyph columns: every selected TF keeps a column even when it
   // has zero cells in the payload (rendered blank), so a selection is never
@@ -359,7 +493,7 @@ export function usePatternsPage(props: PatternsPageProps) {
   const retryLoad = (): void => {
     refresh();
     retryMatrix();
-    retryFailedSections();
+    retryFailedMatrixSections();
   };
   const hasRows = createMemo(() =>
     matrixAllActive()
@@ -377,13 +511,38 @@ export function usePatternsPage(props: PatternsPageProps) {
       else setInternalTab(value);
     };
   const [draftFilters, setDraftFilters] = createSignal<PatternFilters>(filters());
+  // Sort is seeded from the lifted header sort, not copied from the rail:
+  // header clicks are table-local (never `filters.sort`), so a rail copy
+  // would show "Confidence" while Age▼ is painted behind the modal. The
+  // seed is a rail key where the header maps exactly, else a `__header__:`
+  // pseudo value naming the column+direction (resolved back to the rail
+  // sort on Apply — it never reaches `filters.sort`/URL).
+  const [draftSortTouched, setDraftSortTouched] = createSignal(false);
+  const [draftSortSeed, setDraftSortSeed] = createSignal<string | undefined>(undefined);
+  let wasFiltersOpen = false;
   createEffect(() => {
-    if (filtersOpen()) setDraftFilters(filters());
+    const open = filtersOpen();
+    const entering = open && !wasFiltersOpen;
+    wasFiltersOpen = open;
+    if (!entering) return;
+    setDraftSortTouched(false);
+    const seed = sortOptionForSorting(listSorting()).value;
+    setDraftSortSeed(seed);
+    setDraftFilters({
+      ...filters(),
+      sort: seed as PatternFilters["sort"],
+    });
+  });
+  const withResolvedSort = (draft: PatternFilters): PatternFilters => ({
+    ...draft,
+    sort: resolvedRailSort(draft.sort, filters().sort, draftSortTouched()) as PatternFilters["sort"],
   });
   const setDraftFilter = (key: string, value: unknown): void => {
+    if (key === "sort") setDraftSortTouched(true);
     setDraftFilters((prev) => ({ ...prev, [key]: value }) as PatternFilters);
   };
   const resetDraft = (): void => {
+    setDraftSortTouched(true);
     setDraftFilters(DEFAULT_PATTERN_FILTERS);
   };
   const applyDraftPreset = (patch: Partial<PatternFilters>): void => {
@@ -391,13 +550,22 @@ export function usePatternsPage(props: PatternsPageProps) {
     // not mention are reset (matching the rail's documented contract) instead
     // of inheriting whatever was staged before. The symbol scope — and the
     // results search `q`, invisible inside this modal — are exempt.
+    setDraftSortTouched(true);
     setDraftFilters((prev) => mergePresetOntoFilters(prev, patch));
   };
   // An unchanged draft (post-preset-merge) must not reload: applyFilters refetches
   // results + summary, so Done on an untouched modal would be a wasted round-trip.
   const applyDraftFilters = (draft: PatternFilters): void => {
-    if (!sameFilters({ ...draft, q: normalizeSearchQuery(draft.q) }, filters())) {
-      applyFilters(draft);
+    const resolved = withResolvedSort(draft);
+    // An explicit Sort pick that differs from the seeded display must
+    // reseed the header even when it re-selects the current rail key: the
+    // rail string is unchanged then, so the hook's rail-change effect alone
+    // would leave the diverged header sort painted.
+    if (draftSortTouched() && draft.sort !== draftSortSeed()) {
+      reseedListSorting(resolved.sort);
+    }
+    if (!sameFilters({ ...resolved, q: normalizeSearchQuery(resolved.q) }, filters())) {
+      applyFilters(resolved);
     }
   };
   const applyDraft = (): void => batch(() => {
@@ -405,6 +573,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     setFiltersOpen(false);
   });
   const cancelDraft = (): void => batch(() => {
+    setDraftSortTouched(false);
     setDraftFilters(filters());
     setFiltersOpen(false);
   });
@@ -471,8 +640,10 @@ export function usePatternsPage(props: PatternsPageProps) {
   const activeChips = createMemo(() => buildAppliedFilterChips(filters(), patterns()));
   const activeFilterCount = createMemo(() => activeChips().length);
   const activeFilterGroups = createMemo(() => Array.from(new Set(activeChips().map((chip) => chip.group))));
-  const draftDirty = createMemo(() => !sameFilters(draftFilters(), filters()));
-  const draftChipCount = createMemo(() => buildAppliedFilterChips(draftFilters(), patterns()).length);
+  const draftDirty = createMemo(() => !sameFilters(withResolvedSort(draftFilters()), filters()));
+  const draftChipCount = createMemo(() =>
+    buildAppliedFilterChips(withResolvedSort(draftFilters()), patterns()).length,
+  );
   const scanActive = createMemo(() =>
     !usaUnavailable() &&
     (scanning() || job()?.status === "running" || job()?.status === "queued"),
@@ -502,18 +673,21 @@ export function usePatternsPage(props: PatternsPageProps) {
 
   const { copyMsg, copyFailed, copyRows, copySymbols } = useCopyFeedback();
   // Export what you see: List/Grid export the hit list; Matrix flattens the
-  // rendered rows' hits (Matrix-All: every section, in section order).
-  const exportHits = (): PatternHitDTO[] => {
-    if (view() !== "matrix") return filteredLatest();
+  // rendered rows' hits. All renders the TF-columns matrix in any view, so
+  // its section-flattened export (Timeframe first) wins over the view gate.
+  const exportHits = (): Array<PatternHitDTO | PatternMatrixHitDTO> => {
     if (matrixAllActive()) {
       return matrixAllSections().flatMap((section) => section.rows.flatMap((row) => row.hits));
     }
+    if (view() !== "matrix") return filteredLatest();
     return filteredMatrixRows().flatMap((row) => row.hits);
   };
   const handleCopyCsv = (): void => {
     void copyRows(
       exportHits(),
-      view() === "matrix" ? PATTERNS_MATRIX_CSV_COLUMNS : PATTERNS_CSV_COLUMNS,
+      matrixAllActive() || view() === "matrix"
+        ? PATTERNS_MATRIX_CSV_COLUMNS
+        : PATTERNS_CSV_COLUMNS,
     );
   };
   const handleCopySymbols = (): void => {
@@ -543,12 +717,14 @@ export function usePatternsPage(props: PatternsPageProps) {
   const [listOrder, setListOrder] = createSignal<PatternHitDTO[] | null>(null);
   const [matrixOrder, setMatrixOrder] = createSignal<PatternMatrixRow[] | null>(null);
   const dockSequence = createMemo(() => {
+    // All renders in any view: step the union of section bests, so a
+    // secondary-TF chip hit is in the sequence the stepper walks.
+    if (matrixAllActive()) {
+      return matrixAllSections().flatMap((section) =>
+        section.rows.flatMap((row) => (row.best ? [row.best] : [])),
+      );
+    }
     if (view() === "matrix") {
-      if (matrixAllActive()) {
-        return matrixAllSections().flatMap((section) =>
-          section.rows.flatMap((row) => (row.best ? [row.best] : [])),
-        );
-      }
       return (matrixOrder() ?? filteredMatrixRows()).flatMap((row) =>
         row.best ? [row.best] : [],
       );
@@ -570,8 +746,29 @@ export function usePatternsPage(props: PatternsPageProps) {
   // TF-aware so a Matrix-All section icon opens its own section frame
   // instead of silently falling back to the page primary timeframe.
   const openSymbolPinned = (symbol: string, timeframe?: string) => {
-      if (!usaUnavailable()) openFromSymbol(symbol, timeframe);
+      if (!usaUnavailable()) {
+        armDockFocus();
+        openFromSymbol(symbol, timeframe);
+      }
     };
+
+  // Land focus in the dock shell once an explicit open has rendered it.
+  // Keeping the pending flag while the shell is unmounted lets the next
+  // dock-state change retry; a maximized/non-scan/mobile chart is the
+  // modal's, so the armed focus is dropped there instead of being carried
+  // back to the dock on collapse. A settled hidden dock clears the opener
+  // so a later external close cannot restore focus to a stale element.
+  createEffect(() => {
+    const dockVisible =
+      isDesktop() && activeTab() === "scan" && !!fullscreen() && !chartMaximized();
+    if (dockVisible) {
+      if (dockFocusPending && focusDockContainer()) dockFocusPending = false;
+    } else if (!dockFocusPending) {
+      if (!fullscreen()) dockOpener = null;
+    } else if (chartMaximized() || activeTab() !== "scan" || !isDesktop()) {
+      dockFocusPending = false;
+    }
+  });
 
   createEffect(() => {
     if (!isDesktop() || !fullscreen() || filtersOpen() || activeTab() !== "scan") return;
@@ -632,6 +829,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     // including Scan → Watch and Watch → Scan, so a watch chart cannot survive
     // into the Scan dock.
     if (!fullscreen()) return;
+    restoreDockFocus();
     batch(() => {
       setChartMaximized(false);
       closeFullscreen();
@@ -713,6 +911,9 @@ export function usePatternsPage(props: PatternsPageProps) {
     retryMatrixSection: (...args: Parameters<typeof retryMatrixSection>) => {
       if (!usaUnavailable()) retryMatrixSection(...args);
     },
+    retryFailedSections: () => {
+      if (!usaUnavailable()) retryFailedMatrixSections();
+    },
     matrixAllTimeframes,
     setMatrixAllTimeframes,
     matrixAllActive,
@@ -720,8 +921,11 @@ export function usePatternsPage(props: PatternsPageProps) {
     matrixAllLoading: () => (usaUnavailable() ? false : matrixAllLoading()),
     filteredLatest,
     filteredMatrixRows,
+    listSorting,
+    setListSorting,
     matrixVisibleTimeframes,
     displaySummary,
+    restrictiveFilters,
     hasRows,
     emptyCustom,
     fullscreen,
@@ -730,7 +934,10 @@ export function usePatternsPage(props: PatternsPageProps) {
     setChartMaximized,
     openChartHit,
     openFromCard: (...args: Parameters<typeof openFromCard>) => {
-      if (!usaUnavailable()) openFromCard(...args);
+      if (!usaUnavailable()) {
+        armDockFocus();
+        openFromCard(...args);
+      }
     },
     openFromSymbol: (...args: Parameters<typeof openFromSymbol>) => {
       if (!usaUnavailable()) openFromSymbol(...args);

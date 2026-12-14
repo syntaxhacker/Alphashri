@@ -1,6 +1,6 @@
 import type {
-  PatternHitDTO,
   PatternMatrixCell,
+  PatternMatrixHitDTO,
   PatternMatrixResponse,
   PatternMatrixRow,
 } from "@/types/chartPatterns";
@@ -48,9 +48,9 @@ export interface IntradaySymbolTf {
   row: PatternMatrixRow | null;
   cell: PatternMatrixCell | null;
   /** Latest hit for this TF: the cell's `best_id` slim hit, else the rank winner. */
-  latestHit: PatternHitDTO | null;
+  latestHit: PatternMatrixHitDTO | null;
   /** Every slim hit in the row carrying this timeframe. */
-  hits: PatternHitDTO[];
+  hits: PatternMatrixHitDTO[];
 }
 
 export interface IntradayMergedSymbol {
@@ -67,7 +67,7 @@ export interface IntradayMergedSymbol {
   has5m: boolean;
   has15m: boolean;
   /** Best latest hit across TFs: confidence desc, then `bars_ago` asc (spec §3.1). */
-  bestHit: PatternHitDTO | null;
+  bestHit: PatternMatrixHitDTO | null;
   bestTf: IntradayTf | null;
   /** Snapshot join by symbol; null on a miss (expected for renamed/non-NSE tickers). */
   snapshot: MarketRow | null;
@@ -103,7 +103,7 @@ function responseTruncated(data: PatternMatrixResponse | null): boolean {
 }
 
 /** Rank key shared with the backend: confidence desc, then `bars_ago` asc (nulls last). */
-function compareHitsForBest(a: PatternHitDTO, b: PatternHitDTO): number {
+function compareHitsForBest(a: PatternMatrixHitDTO, b: PatternMatrixHitDTO): number {
   const confA = finiteOrNull(a.confidence) ?? -Infinity;
   const confB = finiteOrNull(b.confidence) ?? -Infinity;
   if (confB !== confA) return confB - confA;
@@ -114,8 +114,8 @@ function compareHitsForBest(a: PatternHitDTO, b: PatternHitDTO): number {
 }
 
 /** The rank-winning hit, or null for an empty list. */
-export function rankIntradayHit(hits: readonly PatternHitDTO[]): PatternHitDTO | null {
-  let best: PatternHitDTO | null = null;
+export function rankIntradayHit(hits: readonly PatternMatrixHitDTO[]): PatternMatrixHitDTO | null {
+  let best: PatternMatrixHitDTO | null = null;
   for (const hit of hits) {
     if (!hit) continue;
     if (best === null || compareHitsForBest(hit, best) < 0) best = hit;
@@ -127,7 +127,7 @@ export function rankIntradayHit(hits: readonly PatternHitDTO[]): PatternHitDTO |
 export function hitsForTimeframe(
   row: PatternMatrixRow,
   timeframe: IntradayTf,
-): PatternHitDTO[] {
+): PatternMatrixHitDTO[] {
   const hits = Array.isArray(row.hits) ? row.hits : [];
   return hits.filter((hit) => hit != null && hit.timeframe === timeframe);
 }
@@ -139,7 +139,7 @@ export function hitsForTimeframe(
 export function latestHitForTimeframe(
   row: PatternMatrixRow,
   timeframe: IntradayTf,
-): PatternHitDTO | null {
+): PatternMatrixHitDTO | null {
   const hits = hitsForTimeframe(row, timeframe);
   if (hits.length === 0) return null;
   const cell = row.timeframes?.[timeframe] ?? null;
@@ -301,7 +301,7 @@ export function buildIntradayMatrixData(
         const hit = acc.byTf[tf].latestHit;
         return hit ? [{ tf, hit }] : [];
       });
-      let bestHit: PatternHitDTO | null = null;
+      let bestHit: PatternMatrixHitDTO | null = null;
       let bestTf: IntradayTf | null = null;
       for (const candidate of candidates) {
         if (bestHit === null || compareHitsForBest(candidate.hit, bestHit) < 0) {

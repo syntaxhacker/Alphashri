@@ -41,6 +41,7 @@ vi.mock("@/state/chartPatterns", () => ({
   setLookbackBars: vi.fn(),
   resetFilters: vi.fn(),
   applyFilters: vi.fn(),
+  batchSelectionLoads: vi.fn((fn: () => void) => fn()),
   triggerScan: vi.fn(),
   refresh: vi.fn(),
   forceRefresh: vi.fn(),

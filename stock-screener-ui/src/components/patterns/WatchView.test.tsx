@@ -147,6 +147,7 @@ describe("WatchView", () => {
     expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument();
     expect(screen.getByTestId("watch-row-INFY")).toBeInTheDocument();
 
+    expect(screen.getByTestId("watch-status-confirmed")).toHaveTextContent("CONFIRMED");
     expect(screen.getByTestId("watch-state-armed")).toHaveTextContent("armed");
     expect(screen.getByTestId("watch-state-triggered")).toHaveTextContent("triggered");
     expect(screen.getByTestId("watch-state-invalidated")).toHaveTextContent("invalidated");

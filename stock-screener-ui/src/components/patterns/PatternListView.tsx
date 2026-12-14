@@ -1,10 +1,9 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Text } from "@/ui";
-import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { alpha, PRIMARY } from "@/ui/palette";
-import type { TableColumnDef } from "@/components/common/TanStackTable";
+import type { SortEntry, TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
-import { BadgeCell, NumCell, TextCell } from "@/components/common";
+import { NumCell, TextCell } from "@/components/common";
 import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
@@ -15,12 +14,14 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph, directionTone, formatTfLabel } from "./symbolMatrix";
-import { qualityBadgeTone, qualityInfo, qualityLabel, titleCase } from "./patternTone";
+import { StatusBadge } from "./StatusBadge";
+import { formatTfLabel } from "./symbolMatrix";
+import { qualityBadgeTone, qualityInfo, qualityLabel } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
 import { formatOneDecimal, formatRangePos, formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
-import { PatternTags, hasTag, rowTags } from "./rowBadges";
+import { DirectionGlyph, PatternTags, hasTag, rowTags } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { sortingFor } from "./patternListSort";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternListViewProps {
@@ -28,6 +29,12 @@ export interface PatternListViewProps {
   onSelect: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   sort?: string;
+  /**
+   * Controlled header sort, lifted by the page so it survives the remounts a
+   * timeframe switch can cause. Absent = uncontrolled, seeded from `sort`.
+   */
+  sorting?: SortEntry[];
+  onSortingChange?: (next: SortEntry[]) => void;
   activeHit?: PatternHitDTO | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onOrderChange?: (hits: PatternHitDTO[]) => void;
@@ -35,23 +42,15 @@ export interface PatternListViewProps {
   onChartPrefetch?: (symbol: string) => void;
 }
 
-function sortingFor(sort?: string): { id: string; desc: boolean }[] {
-  if (sort === "newest") return [{ id: "bars_ago", desc: false }];
-  if (sort === "range_pos") return [{ id: "range_pos", desc: true }];
-  if (sort === "breakout") return [{ id: "breakout_score", desc: true }];
-  // `distance` is client-ordered by absolute distance in `sortStreamedHits`;
-  // seed no header sort so the table keeps that order.
-  if (sort === "distance") return [];
-  return [{ id: "confidence", desc: true }];
-}
+{}
 
 /**
  * Responsive tiers measured from this table's own column widths. Through the
- * Status column the wide layout sums 216+210+70+52+44+148=740px, so a 678px
+ * Status column the wide layout sums 216+198+70+52+44+148=728px, so a 678px
  * desk panel clipped Status mid-badge. Hiding BO+DIR (`size: 0` — the table
  * treats size-0 as a non-declared spacer: no header/cell renders, but the
  * column stays in `props.columns` so its sort key keeps resolving) drops that
- * to 644px. Below 658px Symbol/Pattern/Status shrink (through-Status 530px)
+ * to 632px. Below 658px Symbol/Pattern/Status shrink (through-Status 530px)
  * and below 560px again (464px), so Symbol+Pattern+Score+Status fit the
  * resting frame at any container ≥480px; trailing columns stay sideways-
  * scrollable. `undefined` width (jsdom / no ResizeObserver) stays `wide`.
@@ -78,8 +77,11 @@ const PATTERN_LIST_TIER_SIZES: Record<
   PatternListLayoutTier,
   { symbol: number; pattern: number; score: number; breakout: number; direction: number; status: number }
 > = {
-  wide: { symbol: 216, pattern: 210, score: 70, breakout: 52, direction: 44, status: 148 },
-  narrow: { symbol: 216, pattern: 210, score: 70, breakout: 0, direction: 0, status: 148 },
+  // Pattern 198 (was 210): the 12px funds the Age column widening below and
+  // the wide/narrow through-Status sums shrink with it; names truncate with
+  // the full name in the title (the compact tiers already rely on that).
+  wide: { symbol: 216, pattern: 198, score: 70, breakout: 52, direction: 44, status: 148 },
+  narrow: { symbol: 216, pattern: 198, score: 70, breakout: 0, direction: 0, status: 148 },
   compact: { symbol: 200, pattern: 164, score: 70, breakout: 0, direction: 0, status: 96 },
   micro: { symbol: 176, pattern: 128, score: 64, breakout: 0, direction: 0, status: 96 },
 };
@@ -90,45 +92,24 @@ function gapPct(value: number): string {
 
 function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
   const display = () => displayStatusForHit(props.hit);
-  const label = () => titleCase(display().label);
   const badge = (
-    <BadgeCell
-      label={label()}
-      color={display().tone === "neutral" ? "default" : display().tone}
+    <StatusBadge
+      status={props.hit.status}
+      display={display()}
       // Compact badges can ellipsise, so the title carries the full label.
-      title={props.compact ? `${label()}: ${display().tooltip}` : display().tooltip}
-      testId={`patterns-status-${String(props.hit.status ?? "").toLowerCase() || "unknown"}`}
+      title={props.compact ? `${display().label}: ${display().tooltip}` : display().tooltip}
     />
   );
-  if (!props.compact) return badge;
-  // Let the pill shrink into its cell instead of spilling past it: BadgeCell's
-  // badge is shrink-0/nowrap, so the wrapper opts the badge and its text span
-  // back into min-w-0/truncate.
+  if (!props.compact) {
+    return <Box className="flex items-center justify-center">{badge}</Box>;
+  }
+  // Let the pill shrink into its cell instead of spilling past it: the badge
+  // is shrink-0/nowrap, so the wrapper opts the badge and its text span back
+  // into min-w-0/truncate.
   return (
-    <Box className="flex min-w-0 max-w-full items-center justify-center overflow-hidden [&>div]:min-w-0 [&>div]:max-w-full [&>div>span]:min-w-0 [&>div>span]:max-w-full [&>div>span]:shrink [&>div>span>span]:min-w-0 [&>div>span>span]:truncate">
+    <Box className="flex min-w-0 max-w-full items-center justify-center overflow-hidden [&>span]:min-w-0 [&>span]:max-w-full [&>span]:shrink [&>span>span]:min-w-0 [&>span>span]:max-w-full [&>span>span]:shrink [&>span>span]:truncate">
       {badge}
     </Box>
-  );
-}
-
-/** Compact direction glyph: ▲ bullish / ▼ bearish / ◆ otherwise (value kept in title + sr-only text). */
-function DirectionGlyph(props: { direction: string | null | undefined }) {
-  const raw = () => String(props.direction ?? "—").toLowerCase();
-  return (
-    <Text
-      fw={700}
-      // Badge ink, not the raw anchor: NEGATIVE on the PRIMARY@12% active-row
-      // tint is 4.48:1, badge text clears it (contrast.test.ts).
-      style={{ color: componentTokenVar(`ui-badge-${badgeTone(directionTone(props.direction))}-text`) }}
-      title={raw()}
-      truncate
-      className="block w-full min-w-0 text-center"
-    >
-      {/* aria-label is prohibited on a generic element (axe
-          aria-prohibited-attr); sr-only text carries the value instead. */}
-      <span aria-hidden="true">{directionGlyph(props.direction)}</span>
-      <span class="sr-only">{raw()}</span>
-    </Text>
   );
 }
 
@@ -332,7 +313,12 @@ export function PatternListView(props: PatternListViewProps) {
       accessorKey: "direction",
       size: sizes.direction,
       meta: { align: "center" },
-      cell: (ctx) => <DirectionGlyph direction={ctx.row.original.direction} />,
+      cell: (ctx) => (
+        <DirectionGlyph
+          direction={ctx.row.original.direction}
+          className="block w-full min-w-0 text-center font-bold truncate"
+        />
+      ),
     },
     {
       id: "status",
@@ -399,11 +385,15 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "bars_ago",
-      // 156 = dense padding (12) + worst realistic bucket label at 12px mono
-      // ("just formed · 2 bars" / "123 bars ago" ≈ 144px). At 120 the final
-      // glyph hard-clipped against Price with no ellipsis. `truncate` keeps
-      // any longer label a clean ellipsis, with the date/clock in the title.
-      size: 156,
+      // 168 = dense padding (12) + widest bucket label at 12px mono
+      // ("forming · 99 bars ago" 21ch ≈152px; "formed 129 bars ago" 19ch
+      // ≈137px; "failed · 129 bars" 17ch ≈123px — failed drops "ago").
+      // Measured live at 156: 20ch labels rendered 145px into a 144px
+      // content box and clipped to "failed · 33 bars a…". Funded by the
+      // Pattern column's 210→198 shrink above, so total width is unchanged.
+      // `truncate` keeps any longer label a clean ellipsis, with the
+      // date/clock in the title.
+      size: 168,
       meta: { align: "right" },
       cell: (ctx) => (
         <Text
@@ -477,7 +467,13 @@ export function PatternListView(props: PatternListViewProps) {
           fillContainer
           stickyHeader
           // Sort keys match the server ordering (confidence desc / bars_ago asc /
-          // range_pos desc / breakout_score desc).
+          // range_pos desc / breakout_score desc). Controlled when the page
+          // lifts the sort (`sorting`); otherwise seeded once from `sort`.
+          // Header clicks toggle desc↔asc only — never clear to no-sort —
+          // for both the controlled (lifted-hook guard) and uncontrolled paths.
+          enableSortingRemoval={false}
+          sorting={props.sorting}
+          onSortingChange={props.onSortingChange}
           initialState={{ sorting: sortingFor(props.sort) }}
           onRowClick={props.onSelect}
           onSortedRowsChange={props.onOrderChange}

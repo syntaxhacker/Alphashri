@@ -1,6 +1,10 @@
 export const LOOKBACK_OPTIONS: number[] = [60, 120, 250, 500, 1000];
+/** Backend scan bounds (`chart_patterns/config.py: LOOKBACK_MIN/MAX`). */
+export const LOOKBACK_MIN_BARS = 60;
+export const LOOKBACK_MAX_BARS = 5000;
+/** Fetch-window ceiling (days) the backend derives per-TF caps from. */
+export const LOOKBACK_WINDOW_DAYS = 3650;
 export const MINI_CHART_HEIGHT = 88;
-export const CHART_MAX_BARS = 2000;
 
 /** Legend name for the swing-pivot marker toggle (single on/off entry). */
 export const PIVOT_LEGEND_NAME = "Pivots";
@@ -32,6 +36,72 @@ export const FALLBACK_TIMEFRAMES: TFSpec[] = [
   { id: "1W", label: "1W", minutes: 10080, native: true, source_tf: null, max_lookback_days: 1825, min_bars: 52 },
   { id: "1M", label: "1M", minutes: 43200, native: true, source_tf: null, max_lookback_days: 3650, min_bars: 24 },
 ];
+
+/** Builtin minutes by id: fallback ladder plus resampled-only 3m/2h (backend registry). */
+const BUILTIN_TF_MINUTES: Record<string, number> = {
+  ...Object.fromEntries(FALLBACK_TIMEFRAMES.map((tf) => [tf.id, tf.minutes])),
+  "3m": 3,
+  "2h": 120,
+};
+
+/** Bar length in minutes for a TF id/spec; catalog wins, then the builtin map. */
+export function lookbackMinutesForTimeframe(
+  timeframe: string | TFSpec | null | undefined,
+  catalog?: TFSpec[],
+): number | null {
+  if (timeframe == null) return null;
+  if (typeof timeframe !== "string") {
+    return Number.isFinite(timeframe.minutes) && timeframe.minutes > 0 ? timeframe.minutes : null;
+  }
+  const fromCatalog = catalog?.find((tf) => tf.id === timeframe)?.minutes;
+  if (typeof fromCatalog === "number" && Number.isFinite(fromCatalog) && fromCatalog > 0) {
+    return fromCatalog;
+  }
+  return BUILTIN_TF_MINUTES[timeframe] ?? null;
+}
+
+/**
+ * Per-TF lookback ceiling mirroring backend `_achievable_bars` +
+ * `_lookback_max_for_timeframe` (`api/chart_patterns.py`): bars achievable in
+ * the 3650d window (monthly 1/30/day, weekly 1/7, daily 5/7, intraday
+ * 375/minutes), clamped to [60, 5000]. Unknown TFs fall back to the global
+ * cap (backend `_timeframe_minutes` unknown → 5m → 5000).
+ */
+export function lookbackCapForMinutes(minutes: number | null | undefined): number {
+  if (minutes == null || !Number.isFinite(minutes) || minutes <= 0) return LOOKBACK_MAX_BARS;
+  const perDay =
+    minutes >= 43200 ? 1 / 30 : minutes >= 10080 ? 1 / 7 : minutes >= 1440 ? 5 / 7 : 375 / minutes;
+  const cap = Math.floor(LOOKBACK_WINDOW_DAYS * perDay);
+  return Math.min(LOOKBACK_MAX_BARS, Math.max(LOOKBACK_MIN_BARS, cap));
+}
+
+export function lookbackCapForTimeframe(
+  timeframe: string | TFSpec | null | undefined,
+  catalog?: TFSpec[],
+): number {
+  return lookbackCapForMinutes(lookbackMinutesForTimeframe(timeframe, catalog));
+}
+
+/** Ladder options the backend accepts for the timeframe (≤ per-TF cap). */
+export function lookbackOptionsForTimeframe(
+  timeframe: string | TFSpec | null | undefined,
+  catalog?: TFSpec[],
+): number[] {
+  const cap = lookbackCapForTimeframe(timeframe, catalog);
+  return LOOKBACK_OPTIONS.filter((n) => n <= cap);
+}
+
+/** Largest ladder option within cap when `value` exceeds it; null/non-finite → null. */
+export function clampLookbackBars(
+  value: number | null | undefined,
+  timeframe: string | TFSpec | null | undefined,
+  catalog?: TFSpec[],
+): number | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  if (value <= lookbackCapForTimeframe(timeframe, catalog)) return value;
+  const allowed = lookbackOptionsForTimeframe(timeframe, catalog);
+  return allowed.length > 0 ? allowed[allowed.length - 1] : LOOKBACK_MIN_BARS;
+}
 
 export const PATTERN_SERIES_COLORS: string[] = PATTERN_LINE_COLORS;
 

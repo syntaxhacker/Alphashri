@@ -15,17 +15,12 @@ export const PATTERN_MATRIX_CACHE_MS = 60_000;
 
 export interface PatternMatrixCacheEntry {
   expiresAt: number;
-  /** Fetch start; bounds the unstamped-entry grace window below. */
+  /** Fetch start (kept for diagnostics; staleness is the stamp + TTL). */
   createdAt: number;
+  /** Refresh stamp the fetch started under (null = pre-summary fetch). */
+  stampAtCreation: string | null;
   promise: Promise<PatternMatrixResponse>;
 }
-
-/**
- * An unstamped (pre-summary) entry may answer a stamped request only while
- * the initial-load race is plausible; after that a new stamp means a scan
- * completed and the entry must not shadow it (the 60s TTL still applies).
- */
-const MATRIX_UNSTAMPED_GRACE_MS = 5_000;
 
 export type PatternMatrixCache = Map<string, PatternMatrixCacheEntry>;
 
@@ -51,8 +46,9 @@ export function __resetPatternMatrixCacheForTests(): void {
   sharedPatternMatrixCache.clear();
 }
 
-function matrixCacheKey(universe: string, refreshKey: string | null, timeframe: string): string {
-  return `${universe}|${refreshKey ?? ""}|${timeframe}`;
+/** One entry per (universe, timeframe); the stamp lives on the entry. */
+function matrixCacheKey(universe: string, timeframe: string): string {
+  return `${universe}|${timeframe}`;
 }
 
 /**
@@ -73,46 +69,64 @@ export function evictPatternMatrixCache(
   }
 }
 
+/**
+ * Backend per-timeframe failure carried on a 200 payload (`errors[tf]`):
+ * the store read for that timeframe degraded to no rows. Mapped to the
+ * same section-error shape as a rejected fetch so the existing error
+ * strip / Retry owns it instead of an empty, toggle-hidden column.
+ */
+export function matrixPayloadError(response: PatternMatrixResponse, timeframe: string): string | null {
+  const detail = response.errors?.[timeframe];
+  return typeof detail === "string" && detail ? `${timeframe}: ${detail}` : null;
+}
+
+/** Every per-timeframe failure on a (merged) payload, TF-qualified; null when healthy. */
+export function matrixPayloadErrors(response: PatternMatrixResponse): string | null {
+  const parts = Object.entries(response.errors ?? {})
+    .filter(([, detail]) => typeof detail === "string" && detail)
+    .map(([tf, detail]) => `${tf}: ${detail}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export function fetchMatrixForTimeframe(
   cache: PatternMatrixCache,
   universe: string,
   timeframe: string,
   refreshKey: string | null = null,
 ): Promise<PatternMatrixResponse> {
-  const key = matrixCacheKey(universe, refreshKey, timeframe);
+  const key = matrixCacheKey(universe, timeframe);
+  const now = Date.now();
   const hit = cache.get(key);
-  if (hit && hit.expiresAt > Date.now()) return hit.promise;
-  // Initial-load ambiguity: the first fetch can start before the summary
-  // lands (refreshKey null) and the summary's stamp arrives moments later —
-  // the second fetch must reuse the first instead of re-requesting the same
-  // URL. Only the null-stamped entry is interchangeable; two distinct
-  // non-null stamps still invalidate (a completed scan changed the data).
-  if (refreshKey == null) {
-    for (const [candidateKey, candidate] of cache) {
-      if (!candidateKey.endsWith(`|${timeframe}`)) continue;
-      if (!candidateKey.startsWith(`${universe}|`)) continue;
-      if (candidate.expiresAt > Date.now()) return candidate.promise;
-    }
-  } else {
-    const unstamped = cache.get(matrixCacheKey(universe, null, timeframe));
-    if (
-      unstamped &&
-      unstamped.expiresAt > Date.now() &&
-      Date.now() - unstamped.createdAt < MATRIX_UNSTAMPED_GRACE_MS
-    ) {
-      return unstamped.promise;
+  if (hit && hit.expiresAt > now) {
+    // Stamp-aware join: an unexpired entry answers when either side is
+    // unstamped (the pre-summary initial-load race — expiry-bounded, not
+    // grace-bounded, so a slow summary landing never refetches) or when
+    // both stamps agree. Two distinct non-null stamps mean a scan landed
+    // in between, so the entry is stale and replaced below. The shared
+    // cache is additionally evicted on fresh scan completion (see the
+    // store's finishTerminalJob), which covers the unstamped-join case.
+    if (refreshKey == null || hit.stampAtCreation == null || hit.stampAtCreation === refreshKey) {
+      return hit.promise;
     }
   }
   const promise = fetchPatternMatrix(universe, { limit: 1000, timeframes: [timeframe] });
   const entry: PatternMatrixCacheEntry = {
-    expiresAt: Date.now() + PATTERN_MATRIX_CACHE_MS,
-    createdAt: Date.now(),
+    expiresAt: now + PATTERN_MATRIX_CACHE_MS,
+    createdAt: now,
+    stampAtCreation: refreshKey,
     promise,
   };
   cache.set(key, entry);
-  promise.catch(() => {
-    if (cache.get(key) === entry) cache.delete(key);
-  });
+  // Failures are never cached: a rejection, or a 200 whose payload carries
+  // this timeframe in `errors`, evicts so the next mount/retry re-requests.
+  promise.then(
+    (response) => {
+      if (matrixPayloadError(response, timeframe) && cache.get(key) === entry) cache.delete(key);
+    },
+    () => {
+      if (cache.get(key) === entry) cache.delete(key);
+    },
+  );
   return promise;
 }
 
@@ -138,9 +152,13 @@ export async function fetchMatrixAll(
   );
   return timeframes.map((tf, index) => {
     const result = settled[index];
-    return result.status === "fulfilled"
-      ? { timeframe: tf, data: result.value, error: null }
-      : { timeframe: tf, data: null, error: matrixErrorMessage(result.reason) };
+    if (result.status === "fulfilled") {
+      const payloadError = matrixPayloadError(result.value, tf);
+      return payloadError
+        ? { timeframe: tf, data: null, error: payloadError }
+        : { timeframe: tf, data: result.value, error: null };
+    }
+    return { timeframe: tf, data: null, error: matrixErrorMessage(result.reason) };
   });
 }
 
@@ -189,7 +207,10 @@ export function usePatternMatrix(
     const timer = window.setTimeout(() => {
       // A single-TF request goes through the shared per-TF cache so the All
       // view can reuse it (and vice versa); multi-TF selections keep the
-      // existing merged endpoint call unchanged.
+      // existing merged endpoint call unchanged. RC2b deferred: splitting a
+      // merged response into per-TF cache entries is not yet proven
+      // equivalent to the backend's per-TF payloads (ltp/best/hit_count),
+      // so multi-TF returns still refetch the merged call.
       const request =
         idsList.length === 1
           ? fetchMatrixForTimeframe(cache, u, idsList[0], refresh)
@@ -198,6 +219,10 @@ export function usePatternMatrix(
         .then((response) => {
           if (token !== myToken) return;
           setData(response);
+          // A 200 can still carry per-TF backend failures: keep the healthy
+          // rows painted and surface the failures on the error signal.
+          const payloadError = matrixPayloadErrors(response);
+          if (payloadError) setError(payloadError);
         })
         .catch((err: unknown) => {
           if (token !== myToken) return;
@@ -282,7 +307,13 @@ export function usePatternMatrixAll(
       };
       for (const tf of tfs) {
         fetchMatrixForTimeframe(cache, u, tf, refresh)
-          .then((response) => settleOne(tf, { data: response, error: null }))
+          .then((response) => {
+            const payloadError = matrixPayloadError(response, tf);
+            settleOne(
+              tf,
+              payloadError ? { data: null, error: payloadError } : { data: response, error: null },
+            );
+          })
           .catch((err: unknown) => settleOne(tf, { data: null, error: matrixErrorMessage(err) }));
       }
     }, 120);
@@ -313,7 +344,10 @@ export function usePatternMatrixAll(
       if (!sections().some((s) => s.loading)) setLoading(false);
     };
     fetchMatrixForTimeframe(cache, u, tf, refresh)
-      .then((response) => settleRetry({ data: response, error: null }))
+      .then((response) => {
+        const payloadError = matrixPayloadError(response, tf);
+        settleRetry(payloadError ? { data: null, error: payloadError } : { data: response, error: null });
+      })
       .catch((err: unknown) => settleRetry({ data: null, error: matrixErrorMessage(err) }));
   };
 

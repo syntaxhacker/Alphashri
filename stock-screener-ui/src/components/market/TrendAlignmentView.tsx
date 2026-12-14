@@ -25,7 +25,7 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
-import { loadEcharts } from "@/utils/loadEcharts";
+import { loadEchartsMini } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
@@ -652,7 +652,7 @@ function TrendScatterCanvas(props: {
     if (chartEl && chartEl.clientWidth > 0) {
       props.onWidthChange?.(chartEl.clientWidth);
     }
-    void loadEcharts().then((lib) => {
+    void loadEchartsMini().then((lib) => {
       if (disposed || !lib || !chartEl) return;
       chart = lib.init(chartEl, undefined, { renderer: "canvas" });
       chart.setOption(props.option);

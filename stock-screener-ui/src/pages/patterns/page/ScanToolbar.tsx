@@ -13,6 +13,8 @@ export interface ScanToolbarProps {
   selectSymbols: (symbols: string[]) => void;
   scan: () => void;
   scanning: () => boolean;
+  /** Externally disabled (e.g. the USA guard); absent on older callers. */
+  scanDisabled?: () => boolean;
   job: () => JobDTO | null;
   queuePosition: () => number | null;
   error: () => string | null;
@@ -33,6 +35,7 @@ export function ScanToolbar(props: ScanToolbarProps) {
       onPasteSymbols={props.selectSymbols}
       scan={props.scan}
       scanning={props.scanning()}
+      scanDisabled={props.scanDisabled?.()}
       job={props.job()}
       queuePosition={props.queuePosition()}
       error={props.error()}

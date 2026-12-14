@@ -1,4 +1,4 @@
-import type { PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { formatSignedPct1, isBaseHit } from "@/components/patterns/patternFormat";
 import { isRecord } from "@/utils/isRecord";
 import type {
@@ -30,7 +30,7 @@ export interface IntradayCriterionResult {
 }
 
 export interface IntradayCriterionInput {
-  bestHit: PatternHitDTO | null;
+  bestHit: PatternMatrixHitDTO | null;
   /** Resolved day change (matrix first, snapshot fallback already applied). */
   dayChangePct: number | null;
   has5m: boolean;
@@ -42,7 +42,7 @@ export interface IntradayBoardCandidate {
   /** Matrix name ?? snapshot name; null when neither has one. */
   name: string | null;
   merged: IntradayMergedSymbol;
-  bestHit: PatternHitDTO | null;
+  bestHit: PatternMatrixHitDTO | null;
   bestTf: IntradayTf | null;
   bestConfidence: number | null;
   hitCount: number;

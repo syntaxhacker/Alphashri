@@ -1,8 +1,13 @@
 /**
- * Central modular ECharts registration. Loaded only via the dynamic
+ * Full modular ECharts registration. Loaded only via the dynamic
  * `import("./echartsRegistration")` in `loadEcharts`, so Vite keeps this
- * (and the modular echarts pieces it pulls in) in a lazy chunk instead of
+ * (and the modular echarts pieces it pulls in) in lazy chunks instead of
  * the entry bundle. Replaces the former full `import("echarts")`.
+ * The mini/preview/trend consumers use the minimal sibling registration in
+ * `echartsRegistrationMini` instead; this full set is the superset that
+ * treemap/payoff/RRG-class and generic-host consumers need. `use()` dedupes
+ * installers by identity, so registering this after the mini set on the same
+ * core namespace only adds the missing pieces.
  *
  * Registration list is the inventory of features actually used by option
  * builders repo-wide (series `type:` literals + top-level option keys):

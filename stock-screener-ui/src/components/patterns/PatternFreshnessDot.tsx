@@ -11,6 +11,7 @@ const BUCKET_COLOR: Record<PatternFreshnessBucket, string> = {
   recent: WARNING,
   stale: TEXT_MUTED,
   unknown: TEXT_MUTED,
+  failed: TEXT_MUTED,
 };
 
 type FreshnessHit = Pick<PatternHitDTO, "bars_ago" | "timeframe" | "end_date"> & {
@@ -20,8 +21,9 @@ type FreshnessHit = Pick<PatternHitDTO, "bars_ago" | "timeframe" | "end_date"> &
 
 /**
  * 8px freshness dot before the pattern name: green ≤2 bars, amber 3–15,
- * muted >15. Decorative (`aria-hidden`); the bucket sentence rides sr-only
- * text so the colour is never the only carrier of the value.
+ * muted >15 (and for raw-`failed` hits at any age). Decorative
+ * (`aria-hidden`); the bucket sentence rides sr-only text so the colour is
+ * never the only carrier of the value.
  */
 export function PatternFreshnessDot(props: { hit: FreshnessHit; testId?: string }) {
   const bucket = () => patternFreshnessBucket(props.hit);

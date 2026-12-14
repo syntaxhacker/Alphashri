@@ -48,6 +48,7 @@ import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
 import { ThemeBoard } from "./ThemeBoard";
 import { Range52View } from "./Range52View";
+import { Proximity52View } from "./Proximity52View";
 import { Sector52BreadthView } from "./Sector52BreadthView";
 import { RsiAdxScatterView } from "./RsiAdxScatterView";
 import { SwingScatterView } from "./SwingScatterView";
@@ -131,6 +132,7 @@ export const VIS_OPTIONS = [
   { value: "themes", label: "Themes" },
   { value: "flow", label: "Money flow" },
   { value: "range52", label: "52W range" },
+  { value: "proximity52", label: "52W proximity" },
   { value: "sector52", label: "Sector 52W" },
   { value: "rsiadx", label: "RSI × ADX" },
   { value: "trend", label: "Trend alignment" },
@@ -219,6 +221,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
   range52: (props) => <Range52View {...props} />,
+  proximity52: (props) => <Proximity52View {...props} />,
   sector52: (props) => <Sector52BreadthView {...props} />,
   rsiadx: (props) => <RsiAdxScatterView {...props} />,
   trend: (props) => <TrendAlignmentView {...props} />,

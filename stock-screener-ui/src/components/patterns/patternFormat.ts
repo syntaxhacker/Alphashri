@@ -1,8 +1,11 @@
 
 import { formatPercentage } from "@/utils/ui-helpers";
 import { currencyFor } from "@/config/currency";
-import type { PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { formatChartTimestamp } from "./datetime";
+
+/** One copy source for every patterns surface's no-results state (mirrors `INTRADAY_NO_HITS_COPY`). */
+export const PATTERNS_EMPTY_COPY = "No patterns match the current filters.";
 
 function isFiniteNumber(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value);
@@ -47,14 +50,18 @@ export function formatSignedPct1(value: number | null | undefined): string {
 }
 
 export function hitLastPrice(
-  hit: Pick<PatternHitDTO, "last_close" | "end_price">,
+  hit: { last_close?: number | null; end_price?: number | null },
 ): number | null {
   return hit.last_close ?? hit.end_price ?? null;
 }
 
-/** True for consolidation boxes: range_pct/range_pos only describe a base. */
+/**
+ * True for consolidation boxes: range_pct/range_pos only describe a base.
+ * Slim matrix hits carry `pattern_id` but no `base_days`, so the id check is
+ * their signal; full hits keep the reported-base-days signal as well.
+ */
 export function isBaseHit(
-  hit: Pick<PatternHitDTO, "pattern_id" | "base_days"> | null | undefined,
+  hit: { pattern_id?: string | null; base_days?: number | null } | null | undefined,
 ): boolean {
   return hit?.pattern_id === "consolidation" || (hit?.base_days ?? 0) > 0;
 }
@@ -67,6 +74,17 @@ export function hitMissingCandles(
 }
 
 /**
+ * Missing-candles claim honest about slim hits: only a hit that actually
+ * carries candle info (full/enriched) can be missing candles. A slim matrix
+ * hit carries none by whitelist, so its candle state is unknown, not missing.
+ */
+export function hitKnownMissingCandles(
+  hit: PatternHitDTO | PatternMatrixHitDTO | null | undefined,
+): boolean {
+  return hit != null && "candles" in hit && hitMissingCandles(hit);
+}
+
+/**
  * The day's move, or null when the backend did not report one.
  *
  * `day_change_pct` is the only truthful source: a pattern-window move
@@ -74,9 +92,9 @@ export function hitMissingCandles(
  * day change. Missing values are null, never a fabricated `0`.
  */
 export function hitChangePct(
-  hit: Pick<PatternHitDTO, "day_change_pct">,
+  hit: PatternHitDTO | PatternMatrixHitDTO | { day_change_pct?: number | null },
 ): number | null {
-  const value = hit.day_change_pct;
+  const value = "day_change_pct" in hit ? hit.day_change_pct : null;
   return value != null && Number.isFinite(value) ? value : null;
 }
 
@@ -118,6 +136,21 @@ export function isStillFormingHit(hit: {
   return display === "" || display === "forming";
 }
 
+/**
+ * Raw `failed` with no backend setup state overriding it. A base hit whose
+ * `display_status` is a setup state (`armed|breakout|extended|invalid`) shows
+ * that setup in its pill (e.g. FORMED · WAITING), so its age reads as a
+ * formed base like a raw-`forming` armed hit — never as a failed pattern.
+ */
+export function isFailedHit(hit: {
+  status?: PatternHitDTO["status"] | string | null;
+  display_status?: string | null;
+}): boolean {
+  if (String(hit.status ?? "").trim().toLowerCase() !== "failed") return false;
+  const display = String(hit.display_status ?? "").trim().toLowerCase();
+  return display !== "armed" && display !== "breakout" && display !== "extended" && display !== "invalid";
+}
+
 /** Compact visible age unit (no "ago"): `2d` / `2w` / `2 bars`. */
 function ageUnit(bars: number, timeframe: string | null | undefined): string {
   const tf = String(timeframe ?? "").trim().toUpperCase();
@@ -126,18 +159,30 @@ function ageUnit(bars: number, timeframe: string | null | undefined): string {
   return `${bars} bar${bars === 1 ? "" : "s"}`;
 }
 
-/** Spelled-out age unit for screen-reader freshness text. */
-function ageUnitWords(bars: number, timeframe: string | null | undefined): string {
+/** Spelled-out age unit noun (no count): `day(s)` / `week(s)` / `bar(s)`. */
+function ageUnitNoun(bars: number, timeframe: string | null | undefined): string {
   const tf = String(timeframe ?? "").trim().toUpperCase();
-  if (tf === "1D") return `${bars} day${bars === 1 ? "" : "s"}`;
-  if (tf === "1W") return `${bars} week${bars === 1 ? "" : "s"}`;
-  return `${bars} bar${bars === 1 ? "" : "s"}`;
+  if (tf === "1D") return `day${bars === 1 ? "" : "s"}`;
+  if (tf === "1W") return `week${bars === 1 ? "" : "s"}`;
+  return `bar${bars === 1 ? "" : "s"}`;
 }
 
-export type PatternFreshnessBucket = "fresh" | "recent" | "stale" | "unknown";
+/** Spelled-out age unit for screen-reader freshness text. */
+function ageUnitWords(bars: number, timeframe: string | null | undefined): string {
+  return `${bars} ${ageUnitNoun(bars, timeframe)}`;
+}
 
-/** Freshness buckets: ≤2 bars fresh, 3–15 recent, >15 stale, unusable unknown. */
-export function patternFreshnessBucket(hit: Pick<PatternAgeInput, "bars_ago">): PatternFreshnessBucket {
+export type PatternFreshnessBucket = "fresh" | "recent" | "stale" | "unknown" | "failed";
+
+/**
+ * Freshness buckets: ≤2 bars fresh, 3–15 recent, >15 stale, unusable unknown.
+ * A raw-`failed` hit is always the muted `failed` bucket, however fresh its
+ * last bar is — failure, not age, is the salient fact.
+ */
+export function patternFreshnessBucket(
+  hit: Pick<PatternAgeInput, "bars_ago" | "status">,
+): PatternFreshnessBucket {
+  if (isFailedHit(hit)) return "failed";
   const bars = hit.bars_ago;
   if (!isUsableBars(bars)) return "unknown";
   if (bars <= 2) return "fresh";
@@ -148,6 +193,10 @@ export function patternFreshnessBucket(hit: Pick<PatternAgeInput, "bars_ago">): 
 /** Screen-reader freshness sentence paired with the decorative freshness dot. */
 export function patternFreshnessText(hit: PatternAgeInput): string {
   const bars = hit.bars_ago;
+  if (isFailedHit(hit)) {
+    if (!isUsableBars(bars)) return "failed, formation time unknown";
+    return bars === 0 ? "failed just now" : `failed ${ageUnitWords(bars, hit.timeframe)} ago`;
+  }
   if (!isUsableBars(bars)) return "formation time unknown";
   if (isStillFormingHit(hit)) {
     return bars === 0 ? "forming now" : `forming, last bar ${ageUnitWords(bars, hit.timeframe)} ago`;
@@ -187,12 +236,21 @@ function ageAnchor(hit: PatternAgeInput): { anchor: string | null; formatted: st
 export function patternAgeLabel(hit: PatternAgeInput): string {
   const bars = hit.bars_ago;
   if (!isUsableBars(bars)) return "—";
+  if (isFailedHit(hit)) {
+    const unit = ageUnit(bars, hit.timeframe);
+    // No "ago": failure already reads as past, and dropping it keeps the
+    // longest intraday label ("failed · 129 bars", 17ch) inside the list
+    // Age cell where "failed · 33 bars ago" clipped (measured live).
+    return bars === 0 ? "failed · just now" : `failed · ${unit}`;
+  }
   if (bars === 0) return isStillFormingHit(hit) ? "forming now" : "just formed";
   const unit = ageUnit(bars, hit.timeframe);
   if (bars <= 2) {
     return isStillFormingHit(hit) ? `forming · ${unit}` : `just formed · ${unit}`;
   }
-  return `${unit} ago`;
+  // >2 bars keeps the verb symmetric with the ≤2 buckets so a still-forming
+  // row never reads like a formed one in the Age column alone.
+  return isStillFormingHit(hit) ? `forming · ${unit} ago` : `formed ${unit} ago`;
 }
 
 /** Full explanation for the age label's tooltip (carries the date/clock anchor). */
@@ -202,7 +260,17 @@ export function patternAgeTooltip(hit: PatternAgeInput): string {
   const { formatted } = ageAnchor(hit);
   if (!formatted) return "Pattern age unavailable";
   const timeframe = String(hit.timeframe ?? "").trim();
-  const gap = `${bars} ${timeframe} bar${bars === 1 ? "" : "s"} before the latest scanned bar`;
+  // The gap unit follows the visible label's unit (1D days, 1W weeks,
+  // intraday bars) instead of always saying "bars".
+  const noun = ageUnitNoun(bars, hit.timeframe);
+  const gap = timeframe
+    ? `${bars} ${timeframe} ${noun} before the latest scanned bar`
+    : `${bars} ${noun} before the latest scanned bar`;
+  if (isFailedHit(hit)) {
+    return bars === 0
+      ? `Pattern failed — last bar ${formatted}, the latest scanned bar`
+      : `Pattern failed — last bar ${formatted} — ${gap}`;
+  }
   if (isStillFormingHit(hit)) {
     return bars === 0
       ? `Still forming — last bar ${formatted}, the latest scanned bar`

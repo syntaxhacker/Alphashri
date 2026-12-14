@@ -406,6 +406,25 @@ const chipClass = (active: boolean): string =>
     ? "rounded-sm border border-fin-border bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro font-bold text-fin-text"
     : "rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text";
 
+function TriggeredRowBody(props: { row: IntradayTriggeredRow }) {
+  const row = props.row;
+  return (
+    <>
+      <span className="shrink-0 font-mono text-ui-micro tabular-nums text-fin-text-muted" data-testid={`intraday-alerts-triggered-time-${row.id}`}>
+        {row.timeLabel}
+      </span>
+      <span className="shrink-0 text-ui-micro font-bold text-fin-text">{row.symbol ?? "—"}</span>
+      <span className="min-w-0 flex-1 truncate text-ui-micro text-fin-text">{row.title}</span>
+      <span className="shrink-0 rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-ui-micro text-fin-text-muted">
+        {row.severity}
+      </span>
+      <Show when={!row.read}>
+        <span aria-hidden="true" className="shrink-0 text-ui-micro text-fin-text" data-testid={`intraday-alerts-triggered-unread-${row.id}`}>●</span>
+      </Show>
+    </>
+  );
+}
+
 export function IntradayAlertsView(props: {
   tab: IntradayAlertsTab;
   onTabChange: (tab: IntradayAlertsTab) => void;
@@ -424,6 +443,7 @@ export function IntradayAlertsView(props: {
 }) {
   const triggeredVisible = () => props.triggeredRows.length > 0;
   const watchingVisible = () => props.watchingRows.length > 0;
+  const isRefreshing = () => props.triggeredLoading || props.watchingLoading;
   const typeEmptyText = () =>
     props.typeFilter === "watch"
       ? "No watch alerts triggered today"
@@ -456,6 +476,7 @@ export function IntradayAlertsView(props: {
               aria-label="Refresh alerts"
               title="Refresh alerts"
               data-testid="intraday-alerts-refresh"
+              loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >
               <IconRefresh size={14} aria-hidden="true" />
@@ -521,30 +542,28 @@ export function IntradayAlertsView(props: {
               >
                 <Box data-testid="intraday-alerts-triggered-list" role="list" aria-label="Alerts triggered today" className="min-h-0 flex-1 overflow-y-auto pb-2">
                   <For each={props.triggeredRows}>
-                    {(row) => (
-                      <button
-                        type="button"
-                        role="listitem"
-                        data-testid={`intraday-alerts-triggered-row-${row.id}`}
-                        aria-label={row.symbol === null ? row.title : `Open ${row.symbol} chart`}
-                        className="flex w-full items-center gap-2 border-b border-fin-border px-2 py-1.5 text-left hover:bg-fin-surface-alt"
-                        onClick={() => {
-                          if (row.symbol !== null) props.onOpen(row.symbol, row.market);
-                        }}
-                      >
-                        <span className="shrink-0 font-mono text-ui-micro tabular-nums text-fin-text-muted" data-testid={`intraday-alerts-triggered-time-${row.id}`}>
-                          {row.timeLabel}
-                        </span>
-                        <span className="shrink-0 text-ui-micro font-bold text-fin-text">{row.symbol ?? "—"}</span>
-                        <span className="min-w-0 flex-1 truncate text-ui-micro text-fin-text">{row.title}</span>
-                        <span className="shrink-0 rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-ui-micro text-fin-text-muted">
-                          {row.severity}
-                        </span>
-                        <Show when={!row.read}>
-                          <span aria-hidden="true" className="shrink-0 text-ui-micro text-fin-text" data-testid={`intraday-alerts-triggered-unread-${row.id}`}>●</span>
-                        </Show>
-                      </button>
-                    )}
+                    {(row) =>
+                      row.symbol === null ? (
+                        <div
+                          role="listitem"
+                          data-testid={`intraday-alerts-triggered-row-${row.id}`}
+                          className="flex w-full items-center gap-2 border-b border-fin-border px-2 py-1.5 text-left"
+                        >
+                          <TriggeredRowBody row={row} />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          role="listitem"
+                          data-testid={`intraday-alerts-triggered-row-${row.id}`}
+                          aria-label={`Open ${row.symbol} chart`}
+                          className="flex w-full items-center gap-2 border-b border-fin-border px-2 py-1.5 text-left hover:bg-fin-surface-alt"
+                          onClick={() => props.onOpen(row.symbol as string, row.market)}
+                        >
+                          <TriggeredRowBody row={row} />
+                        </button>
+                      )
+                    }
                   </For>
                 </Box>
                 <Box className="shrink-0 border-t border-fin-border px-2 py-1">

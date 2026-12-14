@@ -14,6 +14,7 @@ vi.mock("@/ui", async () => {
         type="button"
         data-testid={props["data-testid"]}
         aria-label={props["aria-label"]}
+        title={props.title}
         aria-pressed={props["aria-pressed"]}
         aria-busy={props.loading ? "true" : undefined}
         disabled={Boolean(props.loading || props.disabled)}
@@ -1084,6 +1085,93 @@ function renderDockWithNoSymbol(mode: "chart" | "options") {
     </SymbolDockContext.Provider>
   ));
 }
+
+describe("PatternFullscreenView dock header tooltips", () => {
+  afterEach(() => cleanup());
+
+  test("every icon-only dock header control carries a title matching its tooltip copy", () => {
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{
+          preview: vi.fn(),
+          endPreview: vi.fn(),
+          open: vi.fn(),
+          close: vi.fn(),
+          pinned: false,
+          mode: () => "chart",
+          symbol: () => "IRCON",
+          setOutlet: vi.fn(),
+        }}
+      >
+        <PatternFullscreenView
+          opened
+          docked
+          onClose={vi.fn()}
+          onPrev={vi.fn()}
+          onNext={vi.fn()}
+          positionLabel="1 / 3"
+          onRefresh={vi.fn()}
+          onPin={vi.fn()}
+          pinned={false}
+          onMaximize={vi.fn()}
+          asOf="2026-09-20T15:30"
+          onLive={vi.fn()}
+          hit={null}
+          symbol="IRCON"
+          candles={[]}
+          timeframe="1D"
+          timeframes={[]}
+          onTimeframeChange={vi.fn()}
+        />
+      </SymbolDockContext.Provider>
+    ));
+
+    const expectNamed = (testId: string, title: string, ariaLabel: string) => {
+      const el = screen.getByTestId(testId);
+      expect(el, testId).toHaveAttribute("title", title);
+      expect(el, testId).toHaveAttribute("aria-label", ariaLabel);
+    };
+
+    expectNamed("dock-option-chain", "Open option chain", "Open option chain");
+    expectNamed("patterns-chart-prev", "Previous pattern (↑)", "Previous pattern");
+    expectNamed("patterns-chart-next", "Next pattern (↓)", "Next pattern");
+    expectNamed("patterns-dock-refresh", "Refresh chart data", "Refresh chart data");
+    expectNamed("patterns-dock-tv", "View IRCON on TradingView", "Open IRCON on TradingView");
+    expectNamed("patterns-dock-copy", "Copy IRCON", "Copy IRCON");
+    expectNamed("patterns-chart-pin", "Pin chart", "Pin chart");
+    expectNamed("patterns-chart-expand", "Expand to full screen", "Expand chart");
+    expectNamed("patterns-chart-close", "Close preview", "Close chart preview");
+    expect(screen.getByTestId("patterns-chart-live")).toHaveAttribute("title", "Return to live data");
+
+    // The indicators trigger is icon+count in compact pose; its native title
+    // must carry the same dynamic count as its accessible name.
+    const indicators = screen.getByTestId("patterns-chart-indicators-trigger");
+    expect(indicators.getAttribute("title")).toBe(indicators.getAttribute("aria-label"));
+    expect(indicators.getAttribute("title")).toMatch(/^Indicators \d+ active$/);
+
+    // The timeframe control shows its value as text (not icon-only) and is
+    // named by aria-label; the native Select stub carries no title contract.
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveAttribute("aria-label", "Timeframe");
+  });
+
+  test("pinned dock control title follows the pinned state", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        onPin={vi.fn()}
+        pinned
+        hit={null}
+        symbol="IRCON"
+        candles={[]}
+      />
+    ));
+    const pin = screen.getByTestId("patterns-chart-pin");
+    expect(pin).toHaveAttribute("title", "Chart pinned");
+    expect(pin).toHaveAttribute("aria-label", "Chart pinned");
+  });
+});
 
 describe("PatternFullscreenView levelbook failure", () => {
   beforeEach(() => vi.clearAllMocks());
