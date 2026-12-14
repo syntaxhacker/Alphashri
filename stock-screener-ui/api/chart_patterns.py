@@ -5428,6 +5428,7 @@ def lookup_patterns(
         return JSONResponse(content=cached)
     summary: dict = {}
     items: list = []
+    store_failed = False
     if symbols:
         filters = {"symbol": symbols, "timeframe": timeframe, "sort": "confidence"}
         if universe:
@@ -5444,8 +5445,18 @@ def lookup_patterns(
                 filters, limit=None, offset=0,
                 include_summary=False, include_52w=False,
             )
-        except Exception:
+        except Exception as exc:
+            # Pinned degradation: the Market column shows a dash via an
+            # empty 200, never a 500 — but the failure is logged and the
+            # payload is not cached, so a transient store fault retries on
+            # the next request instead of serving empty for the TTL.
+            _chart_logger.warning(
+                "patterns lookup store query failed timeframe=%s universe=%s "
+                "symbols=%d error=%s",
+                timeframe, universe, len(symbols), exc,
+            )
             items, summary = [], {}
+            store_failed = True
     if not isinstance(summary, dict):
         summary = {}
     payload = _sanitize_for_json({
@@ -5455,5 +5466,6 @@ def lookup_patterns(
         "data_through": summary.get("data_through"),
         "items": _lookup_items(items, list(scope)),
     })
-    _read_cache_put(_lookup_cache, cached_key, payload, ttl=_LOOKUP_CACHE_TTL_SEC)
+    if not store_failed:
+        _read_cache_put(_lookup_cache, cached_key, payload, ttl=_LOOKUP_CACHE_TTL_SEC)
     return JSONResponse(content=payload)
