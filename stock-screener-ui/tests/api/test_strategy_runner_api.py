@@ -1,6 +1,7 @@
-"""Tests for strategy_runner_api — auth not required, 404 handling, health."""
+"""Tests for strategy_runner_api — auth gate, 404 handling, health."""
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -9,13 +10,18 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
+from api.auth import get_current_user
 from api_server_fastapi import app
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
 def client():
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1)
     with TestClient(app) as c:
         yield c
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 class TestStrategyRunnerApi:
@@ -59,6 +65,32 @@ class TestStrategyRunnerApi:
                 data = r.json()
                 assert "summary" in data
                 assert data["summary"]["total_trades"] == 0
+
+    def test_run_requires_auth(self, client):
+        """Unauthenticated strategy-runner run must 401 before any bot lookup."""
+        override = client.app.dependency_overrides.pop(get_current_user, None)
+        try:
+            with patch("api.strategy_runner_api.SessionLocal") as mock_session:
+                r = client.post("/api/strategy-runner/run", json={
+                    "bot_uuids": ["00000000-0000-0000-0000-000000000000"],
+                    "date": "2026-01-01",
+                    "symbols": ["RELIANCE"],
+                })
+                assert r.status_code == 401
+                mock_session.assert_not_called()
+        finally:
+            if override is not None:
+                client.app.dependency_overrides[get_current_user] = override
+
+    def test_run_requires_auth_before_body_validation(self, client):
+        """Unauthenticated run with an invalid body must still 401, not 422."""
+        override = client.app.dependency_overrides.pop(get_current_user, None)
+        try:
+            r = client.post("/api/strategy-runner/run", json={"date": "2026-01-01"})
+            assert r.status_code == 401
+        finally:
+            if override is not None:
+                client.app.dependency_overrides[get_current_user] = override
 
     def test_no_hardcoded_secrets(self):
         text = Path(ROOT / "api" / "strategy_runner_api.py").read_text()

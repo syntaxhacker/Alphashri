@@ -36,6 +36,18 @@ describe("runStrategyRunner", () => {
     expect(JSON.parse(opts.body as string)).toEqual(config);
   });
 
+  it("sends the bearer token to /api/strategy-runner/run", async () => {
+    localStorage.setItem("alphashri_token", "test-token");
+    try {
+      mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) } as Response);
+      await runStrategyRunner(config as any);
+      const [, opts] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect((opts.headers as Record<string, string>)["Authorization"]).toBe("Bearer test-token");
+    } finally {
+      localStorage.removeItem("alphashri_token");
+    }
+  });
+
   it("throws error envelope on non-ok response", async () => {
     mockFetch.mockResolvedValue({ ok: false, status: 500 } as Response);
     await expect(runStrategyRunner(config as any)).rejects.toThrow("Strategy runner failed: 500");
