@@ -10,7 +10,8 @@
     "tfcols-recovered-1600.png": "3ca54384fe79757e4085ffb978d1eb33c235ce8413a4b2011f3c7dba412e4234",
     "intraday-desk-1600.png": "2e17e881dd324ba327488cf90bd74c6730c76b5f7b591a3b6e1c3def7e31dbe0",
     "proximity52-1600.png": "2806abdb2d8aa110098859150a6ac0723e63233b5a89a0f7f58821602443e08a",
-    "range52-high-default-1600.png": "c9f5eba86bf56fcc938d5a334ff7c2a40f280a1424a7240517fcb1967ef01f9f"
+    "range52-high-default-1600.png": "c9f5eba86bf56fcc938d5a334ff7c2a40f280a1424a7240517fcb1967ef01f9f",
+    "proximity52-path-on-1600.png": "17e64b2be20edcb6b6f98b2be1ca12a53773ab86d4d09d99966f961d0903b02f"
   },
   "states": [
     {
@@ -51,6 +52,14 @@
         "1600": "range52-high-default-1600.png"
       },
       "covers": "Screener Visualizations > 52W range, High side, default view: preset chips (At high today / Within 1% / Within 3% / All), Closest-to-high session-default sort, histogram with median marker, per-row gap chips (0.0% to high) and New high today badges. Badge 'today' = LevelBook bulk as-of session date (11 Dec snapshot), not the calendar day.",
+      "mock": false
+    },
+    {
+      "id": "proximity52-path-on",
+      "files": {
+        "1600": "proximity52-path-on-1600.png"
+      },
+      "covers": "Screener Visualizations > 52W proximity with 20-day path ON (graded B+): toggle pressed, ghost points at -5/-10/-20 sessions for the 32 nearest fetched names, footer note vs trailing 252d high (available window if <252 bars). Caveats: Y axis expands when ghosts are on (to include ghost changes) and the footer wraps to a second line.",
       "mock": false
     }
   ],
