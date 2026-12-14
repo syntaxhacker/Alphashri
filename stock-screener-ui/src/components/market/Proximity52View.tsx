@@ -17,6 +17,14 @@
  * axis inversion of the shipped field. (The raw bulk
  * `distance_to_high_pct` carries the opposite, positive-below sign; this
  * view reads MarketRow fields only, never the bulk payload.)
+ *
+ * Exception — 20-day path on: mains for symbols whose candles were fetched
+ * are recomputed on the ghosts' basis (latest candle close vs the 252-session
+ * high strictly before it), so a trajectory's endpoint and its ghosts share
+ * one basis instead of mixing the snapshot's incl-today TV high with candle
+ * prior-252 gaps. Mains without fetched candles keep the snapshot gap; the
+ * footer says so. TV's own 52-week window is not pinned in code, which is why
+ * the candle basis — not a residue of it — is the aligned one.
  * Reference: https://observablehq.com/@d3/gallery (Scatterplot).
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
@@ -138,6 +146,7 @@ export interface Proximity52GapAt {
   signedGap: number;
   gapBelow: number;
   change: number | null;
+  close: number;
   trailingHigh: number;
   historyBars: number;
   shortHistory: boolean;
@@ -178,6 +187,7 @@ export function proximity52GapAt(
       isFiniteNumber(prevClose) && prevClose > 0
         ? ((candle.c - prevClose!) / prevClose!) * 100
         : null,
+    close: candle.c,
     trailingHigh,
     historyBars,
     shortHistory: historyBars < PROXIMITY52_PATH_WINDOW,
@@ -202,6 +212,8 @@ export interface Proximity52GhostPoint {
 export interface Proximity52PathEntry {
   sym: string;
   ghosts: Proximity52GhostPoint[];
+  /** Latest-candle gap on the ghost basis (prior-252 before the last candle). */
+  currentGap: Proximity52GapAt | null;
   /** % below the trailing high 5 sessions ago (tooltip arrow), when computable. */
   gap5Below: number | null;
   shortHistory: boolean;
@@ -239,13 +251,46 @@ export function buildProximity52PathEntry(
     return ghost ? [ghost] : [];
   });
   const gap5 = proximity52GapAt(clean, clean.length - 1 - 5);
-  if (ghosts.length === 0 && !gap5) return null;
+  const currentGap = proximity52GapAt(clean, clean.length - 1);
+  if (ghosts.length === 0 && !gap5 && !currentGap) return null;
   return {
     sym,
     ghosts,
+    currentGap,
     gap5Below: gap5?.gapBelow ?? null,
-    shortHistory: ghosts.some((ghost) => ghost.shortHistory) || (gap5?.shortHistory ?? false),
+    shortHistory:
+      ghosts.some((ghost) => ghost.shortHistory) ||
+      (gap5?.shortHistory ?? false) ||
+      (currentGap?.shortHistory ?? false),
   };
+}
+
+/**
+ * Recompute fetched mains on the ghost basis. The whole tuple (close, high,
+ * gap) comes from the candle series so the endpoint shares one adjustment
+ * regime with its ghosts; y stays the snapshot 1D change. Points without a
+ * path entry keep their snapshot (TV-basis) gap untouched.
+ */
+export function applyProximity52PathBasis(
+  points: readonly Proximity52Point[],
+  pathBySym: ReadonlyMap<string, Proximity52PathEntry> | null | undefined,
+): Proximity52Point[] {
+  return points.map((point) => {
+    const current = pathBySym?.get(point.sym)?.currentGap;
+    if (!current || !isFiniteNumber(current.signedGap) || !(current.trailingHigh > 0)) {
+      return point;
+    }
+    return {
+      ...point,
+      value: [current.signedGap, point.change] as [number, number],
+      signedGap: current.signedGap,
+      gapBelow: current.gapBelow,
+      band: proximity52Band(current.signedGap),
+      close: current.close,
+      high52w: current.trailingHigh,
+      itemStyle: { color: proximity52BandColor(current.signedGap) },
+    };
+  });
 }
 
 /** Nearest names by gap-below (at/above-high first), capped for the candle fetch fan-out. */
@@ -483,9 +528,11 @@ export function buildProximity52Option(
     pathBySym?: ReadonlyMap<string, Proximity52PathEntry>;
   },
 ) {
-  const data = points ?? [];
   const ghosts = path?.ghosts ?? [];
   const pathBySym = path?.pathBySym;
+  // With a path map supplied, fetched mains are aligned to the ghost basis
+  // before ranking/axes/tooltips read them; without one, points are verbatim.
+  const data = pathBySym ? applyProximity52PathBasis(points ?? [], pathBySym) : (points ?? []);
   const logoSizeForRank = (rankIndex: number): number => {
     if (narrow) {
       if (rankIndex < PROXIMITY52_LOGO_LARGE_LIMIT) return PROXIMITY52_LOGO_SIZE_LARGE_NARROW;
@@ -598,8 +645,8 @@ export function buildProximity52Option(
             `<br/>5d ago gap ${formatSignedPct(path.gap5Below!)} → now ${formatSignedPct(point.gapBelow)}` +
             ` (% below)`;
           text += path.shortHistory
-            ? `<br/>Ghost gap vs trailing available high (<252 bars before that session)`
-            : `<br/>Ghost gap vs trailing 252d high before that session`;
+            ? `<br/>Ghost and main gaps vs trailing available high (<252 bars before that session)`
+            : `<br/>Ghost and main gaps vs trailing 252d high before that session`;
         }
         return text;
       },
@@ -849,7 +896,12 @@ export function Proximity52View(props: VisRenderProps) {
       ghosts
         .map((ghost) => `|${ghost.sym}|${ghost.age}|${ghost.value[0]}|${ghost.value[1]}`)
         .join("") +
-      entries.map((entry) => `|5d:${entry.sym}:${entry.gap5Below ?? ""}:${entry.shortHistory}`).join("");
+      entries
+        .map(
+          (entry) =>
+            `|5d:${entry.sym}:${entry.gap5Below ?? ""}:${entry.currentGap?.signedGap ?? ""}:${entry.shortHistory}`,
+        )
+        .join("");
     if (optionCache && optionCache.signature === signature) return optionCache.option;
     const option = buildProximity52Option(points, isNarrow, {
       ghosts: on ? ghosts : [],
@@ -954,7 +1006,7 @@ export function Proximity52View(props: VisRenderProps) {
           >
             {pathLoading()
               ? `Ghosts: position 5/10/20 sessions ago · fetching ${pathSelection().length} nearest names…`
-              : `Ghosts: position 5/10/20 sessions ago · fetched for ${pathBySym().size} nearest names · vs trailing 252d high (available window if <252 bars)`}
+              : `Ghosts: position 5/10/20 sessions ago · fetched for ${pathBySym().size} nearest names · fetched mains+ghosts vs 252d-prior high (avail. if <252); others snapshot`}
           </Text>
         </Show>
         <Box className="flex-1 min-w-0" />

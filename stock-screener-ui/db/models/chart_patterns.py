@@ -116,6 +116,18 @@ class PatternHit(Base):
         # index backwards instead of building a temp B-tree for every page.
         Index("ix_ph_job_tf_conf", "job_id", "timeframe", "confidence", "id"),
         Index("ix_ph_tf_conf", "timeframe", "confidence", "id"),
+        # Dedupe GROUP BY (MAX(id) per symbol/timeframe/pattern/start_date,
+        # store._deduped_base): identity columns in query order, then id;
+        # job_id trails so the EXISTS job predicate stays covering.
+        Index(
+            "ix_ph_dedupe_identity",
+            "symbol",
+            "timeframe",
+            "pattern_id",
+            "start_date",
+            "id",
+            "job_id",
+        ),
     )
 
     def to_dict(self, payload=None) -> dict:

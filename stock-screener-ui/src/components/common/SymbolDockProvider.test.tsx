@@ -200,6 +200,7 @@ vi.mock("@/state/optionsDock", async (importOriginal) => {
 import { __resetFullscreen } from "@/utils/patterns/fullscreenKey";
 import { __resetFullscreenChartCacheForTests } from "@/hooks/usePatternFullscreenSolid";
 import { fetchSymbolChart } from "../../api/chartPatterns";
+import { resetChartPatternsState, setUniverse } from "@/state/chartPatterns";
 
 const mockedFetchSymbolChart = vi.mocked(fetchSymbolChart);
 
@@ -418,6 +419,65 @@ describe("SymbolDockProvider stale badge", () => {
     expect(mockRefreshSymbolChart).toHaveBeenCalledTimes(1);
   });
 
+});
+
+// F1: the app-wide dock reads the active patterns universe from the shared
+// chartPatterns store (the same state the Patterns list is scoped by), so a
+// dock opened over a universe-scoped surface cannot show another universe's
+// newest copy. F2: `custom` stays unscoped, mirroring the list.
+describe("SymbolDockProvider universe scope", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetChartPatternsState();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("dock open fetches with the active patterns universe from the store", async () => {
+    setUniverse("all_equity");
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(mockedFetchSymbolChart).toHaveBeenCalled();
+    for (const [, , opts] of mockedFetchSymbolChart.mock.calls) {
+      expect(opts).toMatchObject({ universe: "all_equity" });
+    }
+  });
+
+  test("a custom store universe stays unscoped, matching the list", async () => {
+    setUniverse("custom");
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(mockedFetchSymbolChart).toHaveBeenCalled();
+    for (const [, , opts] of mockedFetchSymbolChart.mock.calls) {
+      expect(opts).not.toHaveProperty("universe");
+    }
+  });
 });
 
 describe("SymbolDockProvider focus management", () => {
