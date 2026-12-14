@@ -336,9 +336,10 @@ vi.mock("@/components/market/surfacedRows", () => ({
 const echartsStub = vi.hoisted(() => ({
   chart: { setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn(), on: vi.fn() },
 }));
-vi.mock("../../utils/loadEcharts", () => ({
-  loadEcharts: vi.fn(async () => ({ init: vi.fn(() => echartsStub.chart) })),
-}));
+vi.mock("../../utils/loadEcharts", () => {
+  const load = vi.fn(async () => ({ init: vi.fn(() => echartsStub.chart) }));
+  return { loadEcharts: load, loadEchartsMini: load };
+});
 
 // V1 owns the real ThemeBoard. Stub it here so this suite asserts the wiring
 // (option registered, renderer mounted, props/controls handed over) without
