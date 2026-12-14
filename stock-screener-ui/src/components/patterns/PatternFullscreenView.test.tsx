@@ -1154,6 +1154,64 @@ describe("PatternFullscreenView dock header tooltips", () => {
     expect(screen.getByTestId("patterns-timeframe-select")).toHaveAttribute("aria-label", "Timeframe");
   });
 
+  test("dock TV/Copy titles and copy value follow in-dock next navigation without remount", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    // Simulate Next: the dock stays mounted while its symbol moves TRENT -> TATACONSUM.
+    const [symbol, setSymbol] = createSignal("TRENT");
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{
+          preview: vi.fn(),
+          endPreview: vi.fn(),
+          open: vi.fn(),
+          close: vi.fn(),
+          pinned: false,
+          mode: () => "chart",
+          symbol: () => symbol(),
+          setOutlet: vi.fn(),
+        }}
+      >
+        <PatternFullscreenView
+          opened
+          docked
+          onClose={vi.fn()}
+          onPrev={vi.fn()}
+          onNext={vi.fn()}
+          positionLabel="1 / 3"
+          onRefresh={vi.fn()}
+          hit={null}
+          symbol={symbol()}
+          candles={[]}
+          timeframe="1D"
+          timeframes={[]}
+          onTimeframeChange={vi.fn()}
+        />
+      </SymbolDockContext.Provider>
+    ));
+
+    expect(screen.getByTestId("patterns-dock-tv")).toHaveAttribute(
+      "title",
+      "View TRENT on TradingView",
+    );
+    expect(screen.getByTestId("patterns-dock-copy")).toHaveAttribute("title", "Copy TRENT");
+
+    setSymbol("TATACONSUM");
+
+    const tv = screen.getByTestId("patterns-dock-tv");
+    expect(tv).toHaveAttribute("title", "View TATACONSUM on TradingView");
+    expect(tv).toHaveAttribute("aria-label", "Open TATACONSUM on TradingView");
+    expect(tv.getAttribute("title")).not.toContain("TRENT");
+    const copy = screen.getByTestId("patterns-dock-copy");
+    expect(copy).toHaveAttribute("title", "Copy TATACONSUM");
+    expect(copy).toHaveAttribute("aria-label", "Copy TATACONSUM");
+    expect(copy.getAttribute("title")).not.toContain("TRENT");
+
+    await fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith("TATACONSUM");
+    vi.unstubAllGlobals();
+  });
+
   test("pinned dock control title follows the pinned state", () => {
     render(() => (
       <PatternFullscreenView
