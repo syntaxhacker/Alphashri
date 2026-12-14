@@ -17,6 +17,7 @@ import {
   Text,
   TextInput,
   ToolbarRow,
+  TYPE_SCALE,
   typeSize,
 } from "@/ui";
 import {
@@ -90,11 +91,12 @@ export function sankeyNodeGap(plotHeight: number, maxColumnNodes: number): numbe
 
 /**
  * Minimum centre-to-centre spacing for two-line right-hand Sankey labels.
- * Measured live at 1600px: each text line is ~16px tall on a ~17px pitch, so
- * a two-line label box is ~33px; centres must clear that box plus a visible
- * gap (44px) or neighbouring labels read as one continuous block. ECharts'
- * sankey view ignores the series `labelLayout.hideOverlap` knob, so the
- * builder has to declutter itself from the layout it is about to hand over.
+ * The series label now carries the micro type scale's 16px lineHeight, so a
+ * two-line box is ~28px (12px glyphs on a 16px pitch); centres must clear
+ * that box plus a visible gap (44px) or neighbouring labels read as one
+ * continuous block. ECharts' sankey view ignores the series
+ * `labelLayout.hideOverlap` knob, so the builder has to declutter itself
+ * from the layout it is about to hand over.
  */
 export const SANKEY_RIGHT_LABEL_MIN_SPACING_PX = 44;
 
@@ -593,6 +595,10 @@ export function buildConnectionsSankey(
           show: true,
           color: VIZ_TEXT,
           fontSize: typeSize("micro"),
+          // Explicit pitch from the type scale: the ECharts default renders
+          // the formatter's two lines ~8px apart at 12px, so the name strikes
+          // through the value on the source and every right-hand label.
+          lineHeight: TYPE_SCALE.micro.lineHeight,
           formatter: (params: {
             data?: { displayLabel?: string; sharedValue?: number; labelVisible?: boolean };
             name?: string;
