@@ -10,6 +10,7 @@ import {
   loadResults,
   setFilters,
   sortStreamedHits,
+  mergeStreamedHits,
   subscribe,
   DEFAULT_PATTERN_FILTERS,
 } from "./chartPatterns";
@@ -289,6 +290,22 @@ describe("incremental stream ordering", () => {
       sortStreamedHits(asHits(batches.flat()), "distance"),
     );
     expect(tracker.lengths.filter((len) => len > 0).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("sorts null bars_ago last (unknown age, not freshest) for newest, in sort and merge", () => {
+    // Highest confidence deliberately: under the old `?? 0` bug the unknown-age
+    // hit tied at 0 and won the confidence tie-break, landing first.
+    const unknown = makeHit(1, "UNKNOWN", 99, { bars_ago: null });
+    const fresh = makeHit(2, "FRESH", 10, { bars_ago: 0 });
+    const three = makeHit(3, "THREE", 50, { bars_ago: 3 });
+    const expected = ["FRESH", "THREE", "UNKNOWN"];
+    expect(sortStreamedHits(asHits([unknown, three, fresh]), "newest").map((h) => h.symbol)).toEqual(expected);
+    expect(
+      mergeStreamedHits(asHits([fresh]), asHits([unknown, three]), "newest").map((h) => h.symbol),
+    ).toEqual(expected);
+    expect(
+      mergeStreamedHits(asHits([fresh, three]), asHits([unknown]), "newest").map((h) => h.symbol),
+    ).toEqual(expected);
   });
 
   it("a same-query reload replaces on the first batch, then merges the rest", async () => {

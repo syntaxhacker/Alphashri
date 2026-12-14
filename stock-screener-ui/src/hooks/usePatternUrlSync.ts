@@ -24,7 +24,7 @@
 
 import type { PatternFilters } from "../types/chartPatterns";
 import type { IndexGroup } from "../config/indexGroups";
-import { TIMEFRAME_ORDER } from "../config/patterns";
+import { TIMEFRAME_ORDER, LOOKBACK_OPTIONS, clampLookbackBars } from "../config/patterns";
 
 /** Parsed URL: active selection plus a partial filter patch (defaults omitted). */
 export interface ParsedPatternParams {
@@ -52,7 +52,7 @@ function numberOrNull(value: string | null): number | null {
 }
 
 /** The lookback ladder the selector offers (`Auto` is null). */
-const LOOKBACK_OPTIONS = new Set([60, 120, 250, 500, 1000]);
+const LOOKBACK_OPTION_SET = new Set<number>(LOOKBACK_OPTIONS);
 
 /**
  * Canonical timeframe ids (`TIMEFRAME_ORDER` is every id the detector can
@@ -212,7 +212,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
     const n = Number.parseInt(rawLookback, 10);
     // Only the selector's ladder is valid; anything else means Auto (null), so
     // an off-ladder bookmark cannot force a backend-rejected lookback scan.
-    if (LOOKBACK_OPTIONS.has(n)) lookback = n;
+    if (LOOKBACK_OPTION_SET.has(n)) lookback = n;
   }
 
   const timeframes: string[] = [];
@@ -227,6 +227,9 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   // any concrete ids alongside it as the fallback selection.
   const matrixAllTimeframes = timeframes.includes("all");
   const concreteTimeframes = timeframes.filter((tf) => tf !== "all");
+  // A saved/bookmarked over-cap lookback (e.g. 1000 on 1M) clamps to the
+  // largest option the parsed primary allows, so hydration never 422s.
+  if (lookback != null) lookback = clampLookbackBars(lookback, concreteTimeframes[0] ?? null);
 
   const rawView = params.get("view")?.trim().toLowerCase();
   const view: "matrix" | "list" | "grid" | null =

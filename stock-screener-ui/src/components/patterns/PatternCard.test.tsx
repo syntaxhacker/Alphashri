@@ -127,6 +127,23 @@ describe("PatternCard", () => {
     expect(dot).toHaveTextContent("formed 2 days ago");
   });
 
+  test("a fresh raw-failed hit reads failed with a muted dot, matching list/dock", () => {
+    render(() => <PatternCard hit={{ ...HIT, status: "failed" }} />);
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("failed · 2d");
+    expect(screen.getByTestId("patterns-card-age-IRCON")).not.toHaveTextContent("just formed");
+    const dot = screen.getByTestId("patterns-card-freshness-IRCON");
+    expect(dot).toHaveAttribute("data-freshness", "failed");
+    expect(dot).toHaveTextContent("failed 2 days ago");
+  });
+
+  test("null bars_ago renders an unknown age, never fresh", () => {
+    render(() => <PatternCard hit={{ ...HIT, bars_ago: null }} />);
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("—");
+    const dot = screen.getByTestId("patterns-card-freshness-IRCON");
+    expect(dot).toHaveAttribute("data-freshness", "unknown");
+    expect(dot).toHaveTextContent("formation time unknown");
+  });
+
   test("missing or unknown quality renders — on the card, matching list/dock", () => {
     const view = render(() => <PatternCard hit={{ ...HIT, quality: null }} />);
     expect(view.getByTestId("patterns-quality-unknown")).toHaveTextContent("—");
@@ -451,7 +468,7 @@ describe("PatternCard missing coverage", () => {
     expect(bull).not.toHaveAttribute("aria-label");
     expect(bull.querySelector(".sr-only")).toHaveTextContent("Bullish");
     expect(bull.querySelector('[aria-hidden="true"]')).toHaveTextContent("▲");
-    expect(bull.className).toContain("text-fin-positive");
+    expect(bull.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-text)");
     bullish.unmount();
 
     const bearish = render(() => <PatternCard hit={{ ...HIT, direction: "bearish" }} />);
@@ -459,7 +476,7 @@ describe("PatternCard missing coverage", () => {
     expect(bear).toHaveTextContent("▼");
     expect(bear).toHaveAttribute("title", "Bearish");
     expect(bear.querySelector(".sr-only")).toHaveTextContent("Bearish");
-    expect(bear.className).toContain("text-fin-negative");
+    expect(bear.getAttribute("style") ?? "").toContain("var(--ui-badge-negative-text)");
     bearish.unmount();
 
     const neutral = render(() => <PatternCard hit={{ ...HIT, direction: "neutral" }} />);
@@ -467,7 +484,7 @@ describe("PatternCard missing coverage", () => {
     expect(flat).toHaveTextContent("◆");
     expect(flat).toHaveAttribute("title", "Neutral");
     expect(flat.querySelector(".sr-only")).toHaveTextContent("Neutral");
-    expect(flat.className).toContain("text-fin-text-muted");
+    expect(flat.getAttribute("style") ?? "").toContain("var(--ui-badge-muted-text)");
     neutral.unmount();
 
     const unknown = render(() => <PatternCard hit={{ ...HIT, direction: "sideways" }} />);
@@ -620,7 +637,7 @@ describe("PatternCard crafted-row field fidelity", () => {
     expect(screen.getByTestId("patterns-quality-textbook")).toHaveTextContent("Textbook");
     expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMED · WAITING");
     // Bucket text on the card; the IST bar time (04:05Z = 09:35) rides the tooltip.
-    expect(screen.getByTestId("patterns-card-age-ZZPRO")).toHaveTextContent("3 bars ago");
+    expect(screen.getByTestId("patterns-card-age-ZZPRO")).toHaveTextContent("formed 3 bars ago");
     expect(screen.getByTestId("patterns-card-age-ZZPRO")).not.toHaveTextContent("09:35");
     const dot = screen.getByTestId("patterns-card-freshness-ZZPRO");
     expect(dot).toHaveAttribute("data-freshness", "recent");

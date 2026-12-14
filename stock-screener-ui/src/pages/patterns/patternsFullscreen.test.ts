@@ -7,6 +7,7 @@ import type {
   ChartIndicators,
   ChartPayload,
   PatternHitDTO,
+  PatternMatrixHitDTO,
   PatternMatrixRow,
   SRZone,
 } from "@/types/chartPatterns";
@@ -16,6 +17,7 @@ import {
   fullscreenChartCacheKey,
   fullscreenHitIdentity,
   getCachedSymbolChart,
+  mergeFetchedHit,
   prefetchSymbolChart,
   usePatternFullscreen,
 } from "./patternsFullscreen";
@@ -138,6 +140,122 @@ const settled = (api: Api) =>
     expect(api.fullscreen()?.loading).toBe(false);
     expect(api.fullscreen()?.patternsLoading).toBe(false);
   });
+
+describe("mergeFetchedHit (stored-hit resolve)", () => {
+  const enrichedClick = (): PatternHitDTO => ({
+    ...makeHit(11, "2026-11-13"),
+    status: "forming",
+    last_close: 998,
+    day_change_pct: 0.81,
+    display_status: "armed",
+    pct_to_trigger: -0.2,
+    breakout_score: 81.2,
+    to_52w_high: -3.4,
+    trigger_upper: 1000,
+    trigger_lower: 975,
+    candles: candleSeries(3, 998),
+  });
+
+  test("null/undefined fetched hit keeps the clicked hit untouched", () => {
+    const clicked = enrichedClick();
+    expect(mergeFetchedHit(clicked, null)).toBe(clicked);
+    expect(mergeFetchedHit(clicked, undefined)).toBe(clicked);
+  });
+
+  test("fetched nulls do not clobber clicked enriched fields", () => {
+    const merged = mergeFetchedHit(enrichedClick(), {
+      ...makeHit(11, "2026-11-13"),
+      confidence: 55.5,
+      last_close: null,
+      day_change_pct: null,
+      display_status: null,
+      pct_to_trigger: null,
+      breakout_score: null,
+      to_52w_high: null,
+      trigger_upper: null,
+      trigger_lower: null,
+      candles: [],
+    });
+    // Defined fetched values win...
+    expect(merged.confidence).toBe(55.5);
+    // ...but the list values the dock must mirror survive the unenriched fetch.
+    expect(merged.last_close).toBe(998);
+    expect(merged.day_change_pct).toBe(0.81);
+    expect(merged.display_status).toBe("armed");
+    expect(merged.pct_to_trigger).toBe(-0.2);
+    expect(merged.breakout_score).toBe(81.2);
+    expect(merged.to_52w_high).toBe(-3.4);
+    expect(merged.trigger_upper).toBe(1000);
+    expect(merged.candles).toHaveLength(3);
+  });
+
+  test("defined falsy fetched values (0/false) still win over clicked", () => {
+    const merged = mergeFetchedHit(enrichedClick(), {
+      ...makeHit(11, "2026-11-13"),
+      breakout_score: 0,
+      volume_confirmed: false,
+    });
+    expect(merged.breakout_score).toBe(0);
+    expect(merged.volume_confirmed).toBe(false);
+  });
+});
+
+describe("usePatternFullscreen (page) stored-hit resolve keeps list enrichment", () => {
+  beforeEach(() => {
+    vi.mocked(fetchQuotes).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("opening a stored card keeps enriched pill/BO/change when /hit returns nulls", async () => {
+    const clicked: PatternHitDTO = {
+      ...makeHit(11, "2026-11-13"),
+      status: "forming",
+      last_close: 998,
+      day_change_pct: 0.81,
+      display_status: "armed",
+      pct_to_trigger: -0.2,
+      breakout_score: 81.2,
+      to_52w_high: -3.4,
+      trigger_upper: 1000,
+      trigger_lower: 975,
+      candles: candleSeries(3, 998),
+    };
+    // Older-backend shape: no frame enrichment, derived fields null.
+    vi.mocked(fetchPatternHit).mockResolvedValue({
+      ...makeHit(11, "2026-11-13"),
+      status: "forming",
+      confidence: 55.5,
+      last_close: null,
+      day_change_pct: null,
+      display_status: null,
+      pct_to_trigger: null,
+      breakout_score: null,
+      to_52w_high: null,
+      trigger_upper: null,
+      trigger_lower: null,
+      candles: [],
+    });
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload());
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(clicked);
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    const resolvedHit = api.fullscreen()?.hit;
+    expect(resolvedHit?.confidence).toBe(55.5);
+    expect(resolvedHit?.display_status).toBe("armed");
+    expect(resolvedHit?.pct_to_trigger).toBe(-0.2);
+    expect(resolvedHit?.breakout_score).toBe(81.2);
+    expect(resolvedHit?.day_change_pct).toBe(0.81);
+    expect(resolvedHit?.last_close).toBe(998);
+  });
+});
 
 describe("usePatternFullscreen (page) hit selection across reloads", () => {
   beforeEach(() => {
@@ -812,7 +930,7 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     vi.clearAllMocks();
   });
 
-  const matrixRowFor = (best: PatternHitDTO): PatternMatrixRow => ({
+  const matrixRowFor = (best: PatternMatrixHitDTO): PatternMatrixRow => ({
     symbol: best.symbol,
     name: null,
     ltp: null,
@@ -854,7 +972,8 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     const enriched = { ...slim, candles: candleSeries(3) };
     const row = matrixRowFor(slim);
     const clicked = buildMatrixRows([row], [enriched], 1)[0].best!;
-    expect(clicked.candles).toHaveLength(3);
+    // The enriched swap keeps the full runtime object behind the slim row type.
+    expect((clicked as PatternHitDTO).candles).toHaveLength(3);
 
     const pending = deferred<ChartPayload>();
     vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
@@ -876,12 +995,18 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     const row = matrixRowFor(slim);
     const clicked = buildMatrixRows([row], [other], 1)[0].best!;
     expect(clicked).toBe(slim);
-    expect(clicked.candles).toBeUndefined();
+    expect("candles" in clicked).toBe(false);
 
     vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
       ...chartPayload([slim]),
       candles: candleSeries(2),
     }));
+    // The slim hit carries only identity fields; the dock re-loads the full
+    // hit by id on open, so notes/trendlines come from that fetch.
+    vi.mocked(fetchPatternHit).mockResolvedValue({
+      ...makeHit(7, "2026-11-13"),
+      notes: "full hit notes",
+    });
 
     hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
     const api = hook.result.current;
@@ -893,6 +1018,8 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
 
     await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
     expect(api.fullscreen()?.candles).toHaveLength(2);
+    expect(fetchPatternHit).toHaveBeenCalledWith(7);
+    expect(api.fullscreen()?.hit?.notes).toBe("full hit notes");
   });
 
   test("matrix best-hit without candles paints the warm cache on the first tick", async () => {
@@ -1335,6 +1462,30 @@ describe("usePatternFullscreen market threading (dock US fetch)", () => {
     expect(api.fullscreen()?.market).toBeUndefined();
     expect(fetchOpts().length).toBeGreaterThan(0);
     for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("market");
+  });
+
+  test("a universe-scoped hook sends universe on every symbol-chart fetch phase", async () => {
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "nifty50" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ universe: "nifty50" });
+  });
+
+  test("an unscoped hook sends no universe opt (newest-row default unchanged)", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("universe");
   });
 
   test("refresh and timeframe change keep the usa market on state and fetch", async () => {

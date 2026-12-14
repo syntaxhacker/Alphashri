@@ -41,6 +41,7 @@ import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import { MARKET_TIME_ZONE, type ChartMarket } from "@/utils/chart/time";
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
 import type { ImpliedMove } from "@/hooks/useImpliedMove";
+import { displayStatusForHit, type DisplayTone } from "./patternDisplayStatus";
 
 export interface PatternTradingViewChartProps {
   hit: PatternHitDTO | null;
@@ -798,6 +799,21 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     });
   });
   const partialTime = createMemo(() => data().candles.find((c) => c.isPartial)?.time ?? null);
+  // The overlay pill must speak the same status word as the dock panel beside
+  // the chart: a hard-coded "Forming" for any partial last bar contradicted a
+  // FAILED panel on the same hit. Canonical label comes from the R1 registry;
+  // the partial bar itself stays faded, testid'd, and explained in the title.
+  const overlayStatus = createMemo(() => (props.hit ? displayStatusForHit(props.hit) : null));
+  const overlayToneColor = (tone: DisplayTone): string =>
+    tone === "success"
+      ? palette.POSITIVE
+      : tone === "error"
+        ? palette.NEGATIVE
+        : tone === "warning"
+          ? palette.WARNING
+          : tone === "info"
+            ? palette.PRIMARY
+            : palette.TEXT_MUTED;
   const hidden = () => props.hiddenNames ?? EMPTY_HIDDEN;
   const activeIndicatorCount = createMemo(
     () =>
@@ -2034,13 +2050,20 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           data-testid="patterns-tv-partial-badge"
           className="pointer-events-none absolute right-2 top-1 z-[4] rounded-fin border px-1.5 py-0.5 font-mono text-ui-micro font-semibold uppercase tracking-wide"
           style={{
-            color: palette.WARNING,
-            "border-color": withAlpha(palette.WARNING, 0.5),
+            color: overlayStatus() ? overlayToneColor(overlayStatus()!.tone) : palette.WARNING,
+            "border-color": withAlpha(
+              overlayStatus() ? overlayToneColor(overlayStatus()!.tone) : palette.WARNING,
+              0.5,
+            ),
             "background-color": withAlpha(palette.BG, 0.85),
           }}
-          title="The last candle is still forming"
+          title={
+            overlayStatus()
+              ? `${overlayStatus()!.tooltip} · The last candle is still forming`
+              : "The last candle is still forming"
+          }
         >
-          Forming
+          {overlayStatus()?.label ?? "Forming"}
         </span>
       </Show>
       <div ref={(el) => (containerEl = el)} className="relative min-h-0 w-full flex-1" />

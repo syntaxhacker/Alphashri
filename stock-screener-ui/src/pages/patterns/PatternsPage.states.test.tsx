@@ -48,6 +48,12 @@ function matrixPayload(tf: string) {
   };
 }
 
+function calledTfs(): string[][] {
+  return fetchPatternMatrix.mock.calls.map(
+    (c: unknown[]) => (c[1] as { timeframes?: string[] })?.timeframes ?? [],
+  );
+}
+
 describe("PatternsPage forced-failure states", () => {
   beforeEach(resetHarness);
   afterEach(() => cleanup());
@@ -124,6 +130,222 @@ describe("PatternsPage forced-failure states", () => {
     expect(
       within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
     ).toBeInTheDocument();
+  });
+
+  test("All mode: results-error Retry with no rows re-requests only the failed timeframe (5m) and the column recovers", async () => {
+    let fail5m = true;
+    fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      if (tf === "5m" && fail5m) return Promise.reject(new Error("5m boom"));
+      // 1D loads cleanly but empty, so there are no rows anywhere yet.
+      if (tf === "1D") {
+        return Promise.resolve({ universe: "nifty500", timeframes: ["1D"], rows: [], data_through: null });
+      }
+      return Promise.resolve(matrixPayload(tf));
+    });
+    const props = makeProps({
+      defaultView: "matrix",
+      timeframes: TFS,
+      timeframe: "1D",
+      selectedTimeframes: ["1D"],
+      results: [],
+      total: 0,
+      error: "Failed to load pattern results",
+      matrixAllTimeframes: true,
+    } as never);
+    r(() => <PatternsPage {...props} />);
+
+    // The results failure owns the surface (no rows to paint under it)...
+    expect(await screen.findByTestId("patterns-error-state")).toBeInTheDocument();
+    // ...once both timeframe fetches have been attempted and the 5m rejection
+    // has settled into its section (retryFailedSections reads section errors).
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(2));
+
+    const before = fetchPatternMatrix.mock.calls.length;
+    fail5m = false;
+    fireEvent.click(screen.getByTestId("patterns-error-retry"));
+
+    // The 5m column recovers; the healthy (empty) 1D column issues no refetch.
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("patterns-matrix-all-error-5m")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-tfcell-IRCON-1D")).not.toBeInTheDocument();
+    expect(calledTfs().slice(before)).toEqual([["5m"]]);
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test("All mode: results-error Retry with every timeframe failed re-requests all failed TFs and columns recover", async () => {
+    let fail = true;
+    fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      return fail ? Promise.reject(new Error(`${tf} boom`)) : Promise.resolve(matrixPayload(tf));
+    });
+    const props = makeProps({
+      defaultView: "matrix",
+      timeframes: TFS,
+      timeframe: "1D",
+      selectedTimeframes: ["1D"],
+      results: [],
+      total: 0,
+      error: "Failed to load pattern results",
+      matrixAllTimeframes: true,
+    } as never);
+    r(() => <PatternsPage {...props} />);
+
+    expect(await screen.findByTestId("patterns-error-state")).toBeInTheDocument();
+    await waitFor(() => expect(fetchPatternMatrix).toHaveBeenCalledTimes(2));
+
+    const before = fetchPatternMatrix.mock.calls.length;
+    fail = false;
+    fireEvent.click(screen.getByTestId("patterns-error-retry"));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("patterns-matrix-all-error-5m")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-matrix-all-error-1D")).not.toBeInTheDocument();
+    expect(calledTfs().slice(before).map((t) => t[0]).sort()).toEqual(["1D", "5m"]);
+  });
+
+  test("All mode with rows: results-error banner and the failed column's error coexist without blanking the matrix", async () => {
+    fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      if (tf === "5m") return Promise.reject(new Error("5m boom"));
+      return Promise.resolve(matrixPayload(tf));
+    });
+    const props = makeProps({
+      defaultView: "matrix",
+      timeframes: TFS,
+      timeframe: "1D",
+      selectedTimeframes: ["1D"],
+      results: [makeHit()],
+      total: 1,
+      error: "Failed to load pattern results",
+      matrixAllTimeframes: true,
+    } as never);
+    r(() => <PatternsPage {...props} />);
+
+    // Banner precedence with rows painted: once the healthy 1D column has
+    // settled (rows exist), the results error is a banner over the matrix —
+    // not the owning error-state — and the 5m failure keeps its own
+    // per-column error + retry. (Asserted after settle: at mount, before
+    // any rows land, the error-state legitimately owns the surface.)
+    expect(await screen.findByTestId("patterns-matrix-all-error-5m")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId("patterns-tfcell-IRCON-1D")).getByRole("button"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("patterns-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-error-state")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-matrix-all-retry-5m")).toBeInTheDocument();
+    // The banner over the live matrix carries Retry (same retryLoad handler
+    // as the no-rows error state): refresh + failed-section refetch.
+    const callsBefore = fetchPatternMatrix.mock.calls.length;
+    fireEvent.click(screen.getByTestId("patterns-error-retry"));
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(fetchPatternMatrix.mock.calls.length).toBeGreaterThan(callsBefore),
+    );
+    expect(screen.getByTestId("patterns-tfcell-IRCON-1D")).toBeInTheDocument();
+  });
+
+  test("All mode results error with live sections: stats derive from sections instead of feed zeroes", async () => {
+    fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      return Promise.resolve(matrixPayload(tf));
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [makeHit()],
+          total: 1,
+          error: "Failed to load pattern results",
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    await screen.findByTestId("patterns-tfcol-1D");
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-tfcol-5m")).toHaveTextContent("5m · 1"),
+    );
+    expect(screen.getByTestId("patterns-error-retry")).toBeInTheDocument();
+    // One visible hit per section (5m payload + 1D feed) but both are IRCON:
+    // All-mode header counts are union-SYMBOL counts, so the strip agrees
+    // with the one-row union instead of zeroing on the feed error.
+    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("1");
+    // Scan-level facts still come from the server summary.
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
+  });
+
+  test("All mode with an absent summary still derives stats from loaded sections", async () => {
+    fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      return Promise.resolve(matrixPayload(tf));
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [],
+          total: 0,
+          summary: null,
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    await screen.findByTestId("patterns-tfcol-1D");
+    // Same IRCON-on-both-TFs fixture: union-symbol counts (see above).
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1"),
+    );
+    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("1");
+  });
+
+  test("All mode results error with empty sections keeps the existing zero stats", async () => {
+    fetchPatternMatrix.mockImplementation((_u: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      return Promise.resolve({ universe: "nifty500", timeframes: [tf], rows: [], data_through: null });
+    });
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          defaultView: "matrix",
+          timeframes: TFS,
+          timeframe: "1D",
+          selectedTimeframes: ["1D"],
+          results: [],
+          total: 0,
+          error: "Failed to load pattern results",
+          matrixAllTimeframes: true,
+        } as never)}
+      />
+    ));
+
+    expect(await screen.findByTestId("patterns-error-state")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("0");
+    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("0");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("0");
   });
 
   test("results error-state Retry refetches (refresh) rather than starting a scan", async () => {

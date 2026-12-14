@@ -22,6 +22,8 @@ export interface UniverseBarProps {
   customSymbolCount?: number;
   scan: () => void;
   scanning: boolean;
+  /** Externally disabled (e.g. the USA guard): renders the scan action disabled. */
+  scanDisabled?: boolean;
   job: JobDTO | null;
   queuePosition: number | null;
   error: string | null;
@@ -165,7 +167,8 @@ export function UniverseBar(props: UniverseBarProps) {
   const showStatus = () =>
     props.scanning || (props.job != null && liveStatuses.has(props.job.status));
   const customActive = () => props.universe === customUniverse();
-  const scanDisabled = () => props.scanning || (customActive() && customSymbolCount() === 0);
+  const scanDisabled = () =>
+    props.scanDisabled || props.scanning || (customActive() && customSymbolCount() === 0);
   const scanLabel = () =>
     customActive() && customSymbolCount() > 0
       ? `Scan ${customSymbolCount()} symbol${customSymbolCount() === 1 ? "" : "s"}`
@@ -287,6 +290,7 @@ export function UniverseBar(props: UniverseBarProps) {
             type="button"
             onClick={() => props.scan()}
             disabled={scanDisabled()}
+            aria-disabled={scanDisabled() || undefined}
             data-testid="patterns-scan-again"
             className="inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin border-0 bg-fin-primary px-2 text-xs font-semibold text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >

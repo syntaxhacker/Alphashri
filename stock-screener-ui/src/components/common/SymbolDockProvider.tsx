@@ -131,6 +131,59 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
   const [optionsSymbol, setOptionsSymbol] = createSignal<string | null>(null);
   const [maximized, setMaximized] = createSignal(false);
 
+  // Focus management for explicit opens: `open()` is invoked by Enter/click
+  // (and programmatic surfaces like search/notifications) alike, and in every
+  // case the user just asked for the dock — so focus moves into it on open,
+  // instead of staying on the card behind it with dock controls deep in the
+  // Tab order. Hover `preview()` deliberately never captures or moves focus:
+  // mouse hover users keep their place. The opener is remembered so Esc /
+  // close-button returns focus to it, but only when focus is still in (or was
+  // dropped by) the dock — never yanking it from elsewhere on the page.
+  let dockOpener: HTMLElement | null = null;
+  let dockFocusPending = false;
+  const captureDockOpener = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (
+      active &&
+      active !== document.body &&
+      document.body.contains(active) &&
+      !(typeof active.closest === "function" &&
+        active.closest('[data-testid="symbol-dock"]'))
+    ) {
+      dockOpener = active;
+    }
+  };
+  const focusDockContainer = (): boolean => {
+    const el = document.querySelector<HTMLElement>('[data-testid="symbol-dock"]');
+    if (el) el.focus({ preventScroll: true });
+    // A not-yet-connected container silently drops focus; only report success
+    // once focus actually landed so the pending flag survives for a retry.
+    return Boolean(el) && document.activeElement === el;
+  };
+  // Arm the post-open focus: the effect below retries on later dock-state
+  // changes, this microtask covers the render flush right after `open()`.
+  const armDockFocus = () => {
+    captureDockOpener();
+    dockFocusPending = true;
+    queueMicrotask(() => {
+      if (dockFocusPending && focusDockContainer()) dockFocusPending = false;
+    });
+  };
+  const restoreDockFocus = () => {
+    const opener = dockOpener;
+    dockOpener = null;
+    dockFocusPending = false;
+    if (!opener?.isConnected) return;
+    const active = document.activeElement as HTMLElement | null;
+    const inDock =
+      active && typeof active.closest === "function"
+        ? active.closest('[data-testid="symbol-dock"]')
+        : null;
+    if (!active || active === document.body || inDock || !document.body.contains(active)) {
+      opener.focus({ preventScroll: true });
+    }
+  };
+
   // The Modal restores the dock while its Escape is still dispatching, and the
   // provider reattaches the dock listener in that same tick. Chromium drains
   // microtasks between listeners, so only a macrotask keeps the flag armed
@@ -213,6 +266,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       return;
     }
     if (nextMode === "options") {
+      armDockFocus();
       setMode("options");
       setOptionsSymbol(symbol);
       openOptionsDock(symbol, "options");
@@ -228,10 +282,14 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       navigate(`/chart/${encodeURIComponent(symbol)}`);
       return;
     }
+    armDockFocus();
     openFromSymbol(symbol, undefined, undefined, chartMarket);
   };
 
   const close = () => {
+    // Restore first: the teardown writes flush the hidden-dock effect, which
+    // clears the captured opener — restoring after them would find it gone.
+    restoreDockFocus();
     clearTimers();
     setMaximized(false);
     if (mode() === "options") {
@@ -351,6 +409,24 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     setMaximized(false);
   });
 
+  // Land focus in the dock container once an explicit open has rendered it.
+  // Keeping the pending flag if the container is not mounted yet lets the
+  // next dock-state change retry; previews never set it, so they never steal
+  // focus. A settled hidden dock clears the opener so a later preview-close
+  // cannot restore focus to a stale element.
+  createEffect(() => {
+    if (showDock()) {
+      if (dockFocusPending && focusDockContainer()) {
+        dockFocusPending = false;
+      }
+    } else if (!dockFocusPending) {
+      // Not while an explicit open is in flight: switching chart→options
+      // passes through a transient hidden frame (mode flips before the
+      // symbol lands) that must not discard the armed focus or the opener.
+      dockOpener = null;
+    }
+  });
+
   // The inline outlet is a flex item with `basis-[38%]`. Solid's Portal leaves
   // its unclassed wrapper <div> in the outlet after the dock closes, so `:empty`
   // never matches and the table cannot reclaim the width. Mirror the open state
@@ -421,10 +497,11 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       fallback={
         <Box
           data-testid="symbol-dock"
+          tabIndex={-1}
           onMouseEnter={cancelClose}
           onMouseLeave={endPreview}
           onMouseDown={pinFullscreen}
-          className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"
+          className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
         >
           <DockContent
             state={fullscreen()!}
@@ -441,7 +518,8 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       <Box
         data-testid="symbol-dock"
         data-mode="options"
-        className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"
+        tabIndex={-1}
+        className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
       >
         <ErrorBoundary label="Options" resetKey={optionsSymbol() ?? undefined}>
           <Suspense

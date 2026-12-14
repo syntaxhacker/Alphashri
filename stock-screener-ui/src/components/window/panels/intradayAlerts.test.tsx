@@ -541,6 +541,11 @@ function renderPanel(initialSettings?: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  // Pin the wall clock to the fixtures' IST day: the panel reads real
+  // `new Date()` for its today filter, so an unpinned date rots the suite
+  // the day after NOW. Only Date is faked — timers stay real for findBy.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
   __resetWatchlistStore();
   ctl.fetchEvents.mockReset();
   ctl.ackEvent.mockClear();
@@ -571,6 +576,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   __resetWatchlistStore();
 });
 
@@ -684,8 +690,45 @@ describe("alerts.intraday — render", () => {
     ctl.fetchEvents.mockImplementation(() => gate.promise);
     renderPanel();
     expect(await screen.findByTestId("intraday-alerts-triggered-loading")).toHaveTextContent("Loading today's alerts…");
+    const refreshBtn = screen.getByTestId("intraday-alerts-refresh");
+    expect(refreshBtn).toHaveAttribute("aria-busy", "true");
+    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn.querySelector("svg")).toBeNull();
     gate.resolve(eventsResponse([makeEvent({ id: 1 })]));
     expect(await screen.findByTestId("intraday-alerts-triggered-row-1")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("intraday-alerts-refresh")).not.toHaveAttribute("aria-busy", "true");
+    });
+    expect(screen.getByTestId("intraday-alerts-refresh")).not.toBeDisabled();
+  });
+
+  it("a triggered row with no symbol renders as a non-interactive row, not a button", async () => {
+    stubEventsByType({
+      watch_price_cross: [
+        makeEvent({ id: 1 }),
+        makeEvent({
+          id: 7,
+          symbol: null,
+          entity_kind: "feed",
+          entity_id: null,
+          title: "System notice",
+          payload: {},
+        }),
+      ],
+      watch_sma_cross: [],
+      price_move_spike: [],
+    });
+    renderPanel();
+    const noSymbol = await screen.findByTestId("intraday-alerts-triggered-row-7");
+    expect(noSymbol.tagName).toBe("DIV");
+    expect(noSymbol.className).not.toContain("hover:");
+    expect(noSymbol).toHaveTextContent("System notice");
+    expect(noSymbol).toHaveTextContent("—");
+    fireEvent.click(noSymbol);
+    expect(ctl.dockOpen).not.toHaveBeenCalled();
+    const withSymbol = screen.getByTestId("intraday-alerts-triggered-row-1");
+    expect(withSymbol.tagName).toBe("BUTTON");
+    expect(withSymbol.className).toContain("hover:");
   });
 
   it("triggered failure shows its error + retry, and watching still renders", async () => {

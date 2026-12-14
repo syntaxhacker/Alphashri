@@ -4,7 +4,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { screen } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
-import { loadEcharts } from "@/utils/loadEcharts";
+import { loadEchartsMini } from "@/utils/loadEcharts";
 import type { ChartPreviewData } from "../../../api/chartPreview";
 import type { ChartInstanceBox } from "./types";
 import { HoverPreview } from "./HoverPreview";
@@ -14,7 +14,10 @@ const h = vi.hoisted(() => {
   return { init: vi.fn(() => instance), instance };
 });
 
-vi.mock("@/utils/loadEcharts", () => ({ loadEcharts: vi.fn(async () => h) }));
+vi.mock("@/utils/loadEcharts", () => {
+  const load = vi.fn(async () => h);
+  return { loadEcharts: load, loadEchartsMini: load };
+});
 
 const candle = {
   time: "2025-10-24T09:15",
@@ -61,7 +64,7 @@ function props(overrides: Partial<Props> = {}): Props {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(loadEcharts).mockReset().mockResolvedValue(h);
+  vi.mocked(loadEchartsMini).mockReset().mockResolvedValue(h);
   setViewport(1024, 768);
 });
 
@@ -137,7 +140,7 @@ describe("HoverPreview", () => {
 
   test("a late ECharts load after the card is gone cannot create an orphan chart", async () => {
     let resolveLoad: ((value: unknown) => void) | undefined;
-    vi.mocked(loadEcharts).mockImplementationOnce(
+    vi.mocked(loadEchartsMini).mockImplementationOnce(
       () => new Promise((resolve) => { resolveLoad = resolve; }),
     );
 

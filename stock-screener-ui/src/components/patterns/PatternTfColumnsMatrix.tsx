@@ -3,13 +3,18 @@ import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Button, Text } from "@/ui";
 import * as palette from "@/ui/palette";
-import type { PatternHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
+import type { PatternMatrixHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { formatTfLabel } from "./symbolMatrix";
+import { displayStatusForHit } from "./patternDisplayStatus";
 import { directionGlyph, textToneChartColor } from "./patternTone";
+import { DirectionGlyph } from "./rowBadges";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
+import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
+import { PatternFreshnessDot } from "./PatternFreshnessDot";
+import { PatternChartSkeleton } from "./PatternSkeleton";
 
 /** One timeframe's matrix payload (the derived section shape from usePatternsPage). */
 export interface PatternTfColumnsSection {
@@ -25,8 +30,14 @@ export interface PatternTfColumnsMatrixProps {
   /** Per-timeframe sections in registry order; displayed reversed (higher timeframes first), each becomes one column. */
   sections: PatternTfColumnsSection[];
   /** Chip click opens that hit (its timeframe is the column's timeframe). */
-  onSelect: (hit: PatternHitDTO) => void;
+  onSelect: (hit: PatternMatrixHitDTO) => void;
   onRetrySection?: (timeframe: string) => void;
+  /** Bulk retry for every errored section; falls back to per-section retries. */
+  onRetryFailedSections?: () => void;
+  /** Restrictive filters are active: the empty union is filter-caused, so the empty state offers recovery. */
+  restrictiveEmpty?: boolean;
+  /** Clear-all handler for the restrictive empty state (toolbar/AppliedFilters reset); absent = no recovery row. */
+  onClearAllFilters?: () => void;
   activeSymbol?: string | null;
 }
 
@@ -61,7 +72,7 @@ export function buildTfColumnsUnion(sections: PatternTfColumnsSection[]): UnionR
   return order.map((symbol) => bySymbol.get(symbol)!);
 }
 
-function cellHits(row: PatternMatrixRow | undefined, tf: string): PatternHitDTO[] {
+function cellHits(row: PatternMatrixRow | undefined, tf: string): PatternMatrixHitDTO[] {
   if (!row) return [];
   return (row.hits ?? []).filter((hit) => hit.timeframe === tf || !hit.timeframe);
 }
@@ -92,31 +103,35 @@ export function isEmptyTfSection(section: PatternTfColumnsSection): boolean {
   return !section.error && !section.loading && sectionHitSymbolCount(section) === 0;
 }
 
-function HitChip(props: { hit: PatternHitDTO; onSelect: (hit: PatternHitDTO) => void }) {
+function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatrixHitDTO) => void }) {
   const hit = () => props.hit;
   const tone = () => directionGlyph(hit().direction).tone;
   const badge = () => badgeTone(tone());
-  const info = () => directionGlyph(hit().direction);
+  const isFailed = () => patternFreshnessBucket(hit()) === "failed";
   return (
     <button
       type="button"
+      data-tf-chip="true"
+      data-failed={isFailed() ? "true" : undefined}
       aria-label={`${hit().symbol} ${formatTfLabel(hit().timeframe || props.hit.timeframe)} ${hit().pattern_name}`}
       onClick={(event) => {
         event.stopPropagation();
         props.onSelect(hit());
       }}
-      title={`${hit().pattern_name} — ${String(hit().status ?? "")}`}
+      title={`${hit().pattern_name} — ${displayStatusForHit(hit()).label}`}
       className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
       style={{
-        "border-color": alpha(textToneChartColor(tone()), 0.45),
+        "border-color": isFailed() ? alpha(palette.ERROR, 0.65) : alpha(textToneChartColor(tone()), 0.45),
+        "border-style": isFailed() ? "dashed" : "solid",
         background: componentTokenVar(`ui-badge-${badge()}-wash`),
         color: componentTokenVar(`ui-badge-${badge()}-text`),
       }}
     >
-      <span class="sr-only">{info().label}</span>
-      <span aria-hidden="true" className="shrink-0 font-bold leading-none">
-        {info().glyph}
-      </span>
+      <PatternFreshnessDot hit={hit()} />
+      <DirectionGlyph
+        direction={hit().direction}
+        glyphClassName="shrink-0 font-bold leading-none"
+      />
       <span className="truncate">{hit().pattern_name}</span>
     </button>
   );
@@ -130,6 +145,7 @@ function SectionErrorRow(props: {
     <Box className="flex items-center gap-2">
       <PatternsErrorCopy
         detail={props.section.error}
+        label={props.section.label ?? formatTfLabel(props.section.timeframe)}
         data-testid={`patterns-matrix-all-error-${props.section.timeframe}`}
       />
       <Show when={props.onRetrySection}>
@@ -183,12 +199,33 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
   const remaining = createMemo(() => unionRows().length - visibleRows().length);
   const isActiveRow = (symbol: string) => !!props.activeSymbol && props.activeSymbol === symbol;
 
+  const hasRetrySurface = () => Boolean(props.onRetrySection || props.onRetryFailedSections);
+  const retryFailedSections = () => {
+    if (props.onRetryFailedSections) {
+      props.onRetryFailedSections();
+      return;
+    }
+    for (const section of errorSections()) props.onRetrySection?.(section.timeframe);
+  };
+
   const errorStrip = () => (
     <Show when={errorSections().length > 0}>
       <Box className="flex shrink-0 flex-col gap-1 px-1 py-1">
         <For each={errorSections()}>
           {(section) => <SectionErrorRow section={section} onRetrySection={props.onRetrySection} />}
         </For>
+        <Show when={hasRetrySurface()}>
+          <Box className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={retryFailedSections}
+              data-testid="patterns-tfcolumns-retry-failed"
+            >
+              {`Retry failed timeframes (${formatNumberIN(errorSections().length)})`}
+            </Button>
+          </Box>
+        </Show>
       </Box>
     </Show>
   );
@@ -196,7 +233,10 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
   const toolbarRow = () => (
     <Box className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1">
       <Text size="xs" c="dimmed" data-testid="patterns-tfcolumns-legend">
-        {`${directionGlyph("bullish").glyph} Bullish · ${directionGlyph("bearish").glyph} Bearish · ${directionGlyph("neutral").glyph} Neutral · · no pattern on that timeframe`}
+        {`${directionGlyph("bullish").glyph} Bullish · ${directionGlyph("bearish").glyph} Bearish · ${directionGlyph("neutral").glyph} Neutral · · no pattern on that timeframe · N = symbols with a hit on that TF · │ Daily | Intraday · `}
+        <span style={{ color: palette.POSITIVE }}>●</span> fresh{" "}
+        <span style={{ color: palette.WARNING }}>●</span> recent{" "}
+        <span style={{ color: palette.TEXT_MUTED }}>●</span> stale
       </Text>
       <Show when={hiddenSections().length > 0}>
         <Button
@@ -213,12 +253,107 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
     </Box>
   );
 
+  // Arrow-key grid navigation between chips (Tab order is unchanged): Left/
+  // Right move by column within the row, Up/Down by row within the column,
+  // each scanning past empty cells, which have no chip to land on. Up/Down
+  // first walk the stacked chips inside the current cell, then cross to the
+  // nearest populated cell in that column (first chip going down, last chip
+  // coming up — the spatially nearest one). Home/End jump to the row's
+  // first/last chip. Only acts when focus is on a chip; no wrap-around.
+  const onChipGridKeyDown = (event: KeyboardEvent) => {
+    const key = event.key;
+    if (
+      key !== "ArrowRight" &&
+      key !== "ArrowLeft" &&
+      key !== "ArrowDown" &&
+      key !== "ArrowUp" &&
+      key !== "Home" &&
+      key !== "End"
+    ) {
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const chip = (event.target as Element | null)?.closest?.<HTMLButtonElement>(
+      "button[data-tf-chip]",
+    );
+    const cell = chip?.closest("td");
+    const table = chip?.closest("table");
+    if (!chip || !cell || !table) return;
+    const rows = Array.from(table.querySelectorAll("tbody > tr"));
+    const rowEl = cell.parentElement;
+    const rowIndex = rowEl ? rows.indexOf(rowEl) : -1;
+    if (rowIndex < 0) return;
+    const cellsOf = (row: Element) =>
+      Array.from(row.children).filter((el) => el.tagName === "TD");
+    const chipsIn = (td: Element) =>
+      Array.from(td.querySelectorAll<HTMLButtonElement>("button[data-tf-chip]"));
+    const rowCells = cellsOf(rows[rowIndex]);
+    const colIndex = rowCells.indexOf(cell);
+    if (colIndex < 0) return;
+    const currentChips = chipsIn(cell);
+    const chipIndex = currentChips.indexOf(chip);
+    if (chipIndex < 0) return;
+    const cellAt = (r: number, c: number) => cellsOf(rows[r])?.[c];
+
+    let target: HTMLButtonElement | null = null;
+    if (key === "Home" || key === "End") {
+      const ordered = key === "Home" ? rowCells : [...rowCells].reverse();
+      for (const td of ordered) {
+        const chips = chipsIn(td);
+        if (chips.length > 0) {
+          target = key === "Home" ? chips[0] : chips[chips.length - 1];
+          break;
+        }
+      }
+    } else if (key === "ArrowRight" || key === "ArrowLeft") {
+      const step = key === "ArrowRight" ? 1 : -1;
+      for (let c = colIndex + step; c >= 0 && c < rowCells.length; c += step) {
+        const chips = chipsIn(rowCells[c]);
+        if (chips.length > 0) {
+          target = chips[Math.min(chipIndex, chips.length - 1)];
+          break;
+        }
+      }
+    } else if (key === "ArrowDown") {
+      if (chipIndex + 1 < currentChips.length) {
+        target = currentChips[chipIndex + 1];
+      } else {
+        for (let r = rowIndex + 1; r < rows.length; r += 1) {
+          const td = cellAt(r, colIndex);
+          const chips = td ? chipsIn(td) : [];
+          if (chips.length > 0) {
+            target = chips[0];
+            break;
+          }
+        }
+      }
+    } else {
+      if (chipIndex > 0) {
+        target = currentChips[chipIndex - 1];
+      } else {
+        for (let r = rowIndex - 1; r >= 0; r -= 1) {
+          const td = cellAt(r, colIndex);
+          const chips = td ? chipsIn(td) : [];
+          if (chips.length > 0) {
+            target = chips[chips.length - 1];
+            break;
+          }
+        }
+      }
+    }
+    if (target) {
+      event.preventDefault();
+      target.focus();
+    }
+  };
+
   const body = () => {
     if (allFailed()) {
       // No column can render: the per-section errors (with Retry) own the
       // surface instead of a blank matrix.
       return (
         <Box className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1" data-testid="patterns-matrix-all-errors">
+          {toolbarRow()}
           {errorStrip()}
         </Box>
       );
@@ -230,15 +365,38 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
             data-testid="patterns-matrix-all-loading"
             className="flex min-h-60 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-3"
           >
-            <Text size="xs" c="dimmed">
-              Loading patterns…
-            </Text>
-            <div className="min-h-0 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />
+            <PatternChartSkeleton />
           </Box>
         );
       }
       // Restrictive-filter gate (empty feed): sections carry no rows, so the
-      // existing empty copy owns the surface — never a blank matrix.
+      // existing empty copy owns the surface — never a blank matrix. Under
+      // restrictive filters the empty state also names the cause and offers
+      // the same Clear-all recovery as List/Grid; Scan stays in the toolbar.
+      if (props.restrictiveEmpty && props.onClearAllFilters) {
+        const onClearAllFilters = props.onClearAllFilters;
+        return (
+          <Box
+            data-testid="patterns-matrix-all-empty"
+            className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border px-2 py-3 text-center"
+          >
+            <Text size="xs" c="dimmed">
+              {PATTERNS_EMPTY_COPY}
+            </Text>
+            <Text size="xs" c="dimmed">
+              Filters are hiding every timeframe.
+            </Text>
+            <Button
+              size="xs"
+              variant="subtle"
+              onClick={() => onClearAllFilters()}
+              data-testid="patterns-matrix-all-empty-clear-all"
+            >
+              Clear all
+            </Button>
+          </Box>
+        );
+      }
       return (
         <Text
           size="xs"
@@ -246,7 +404,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
           data-testid="patterns-matrix-all-empty"
           className="rounded-fin border border-dashed border-fin-border px-2 py-3"
         >
-          No patterns match the current filters.
+          {PATTERNS_EMPTY_COPY}
         </Text>
       );
     }
@@ -257,8 +415,9 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
         <div
           data-testid="patterns-tfcolumns-scroll"
           role="region"
-          aria-label="All timeframes pattern matrix, scroll for more rows and columns"
+          aria-label="All timeframes pattern matrix, scroll for more rows and columns; arrow keys move between pattern chips"
           tabIndex={0}
+          onKeyDown={onChipGridKeyDown}
           className="min-h-0 min-w-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
         >
           <table className="min-w-full border-collapse text-ui-xs">
@@ -274,15 +433,26 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                   {(section) => {
                     const isDivider = () => dividerTimeframe() === section.timeframe;
                     const label = section.label ?? formatTfLabel(section.timeframe);
+                    const headerTitle = () =>
+                      [
+                        section.error ? `${label} failed` : null,
+                        isDivider() ? "Intraday timeframes follow" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || undefined;
                     return (
                       <th
                         scope="col"
                         data-testid={`patterns-tfcol-${section.timeframe}`}
                         data-tf-group-start={isDivider() ? "true" : undefined}
-                        title={section.error ? `${label} failed` : undefined}
+                        title={headerTitle()}
                         className={`sticky top-0 z-10 min-w-24 border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
                       >
-                        {section.error ? label : `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`}
+                        {section.error
+                          ? label
+                          : section.loading
+                            ? `${label} · …`
+                            : `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`}
                       </th>
                     );
                   }}

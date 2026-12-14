@@ -1,19 +1,22 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, SegmentedControl, Select, Text, ToolbarRow } from "@/ui";
-import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
+import { alpha, VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
 import { fetchWeek52Bulk, type Week52BulkResponse } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import { isFiniteNumber as finite } from "./vis/visScale";
 import {
+  DEFAULT_RANGE52_SORT_MODE,
   RANGE52_FILTERS,
+  RANGE52_PRESETS,
   RANGE52_SIDES,
   asOfCivilDate,
   atCloseWindowLabel,
   buildRange52QuadrantOption,
   dateWindowCounts,
   dateWindowForTouch,
+  filterAtLevelToday,
   filterByDateWindow,
   filterDistanceRows,
   filterTouchRows,
@@ -22,15 +25,18 @@ import {
   mergeRange52Rows,
   quadrantLegendEntries,
   range52SortEntries,
+  range52SortLabel,
   selectRange52Points,
-  sortRange52Entries,
+  sortRange52EntriesByMode,
   sideLastTouchDate,
   touchCoverage,
   type Range52DateWindow,
   type Range52Filter,
   type Range52Mode,
+  type Range52Preset,
   type Range52Side,
   type Range52SortEntry,
+  type Range52SortMode,
 } from "./range52Metrics";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, symbolLogoUrl } from "@/config/logos";
@@ -58,6 +64,10 @@ export const Range52View = (props: VisRenderProps) => {
   const [mode, setMode] = createSignal<Range52Mode>("range");
   const [side, setSide] = createSignal<Range52Side>("high");
   const [distance, setDistance] = createSignal<Range52Filter>("all");
+  // Session default sort: closest to the selected level first, until the
+  // user explicitly picks "Most recently touched" in the sort selector.
+  const [sortMode, setSortMode] = createSignal<Range52SortMode>(DEFAULT_RANGE52_SORT_MODE);
+  const [preset, setPreset] = createSignal<Range52Preset | null>("all");
   const [touchWindow, setTouchWindow] = createSignal<TouchWindowSelection>("all");
   const [pinnedPosBin, setPinnedPosBin] = createSignal<number | null>(null);
   const [cap, setCap] = createSignal(INITIAL_ROWS);
@@ -135,15 +145,30 @@ export const Range52View = (props: VisRenderProps) => {
     return filterByDateWindow(merged(), side(), touchWindow() as Range52DateWindow, asOf());
   });
 
-  const filtered = createMemo(() => filterDistanceRows(touchFiltered(), distance(), side()));
+  const filtered = createMemo(() => {
+    const byDistance = filterDistanceRows(touchFiltered(), distance(), side());
+    // At-high preset: snapshot-session touch (or 0.0% gap) on the high side.
+    // It sets distance to "all" itself, so no distance narrowing stacks here.
+    return preset() === "atHigh" && side() === "high"
+      ? filterAtLevelToday(byDistance, "high", asOf())
+      : byDistance;
+  });
   // Decorate once per (rows, side, window, distance) change: touch ordinal,
   // distance and position bin are precomputed per row, so pinning a histogram
   // bin below is a predicate over sortEntries — it never re-sorts or
   // re-derives from raw rows. The histogram itself always reads `filtered()`
   // so pinning a bin does not collapse the other bins to zero.
   const sortEntries = createMemo(() => range52SortEntries(filtered(), side(), asOf()));
+  // Legacy windows stay nearest-first even under the recent sort (their
+  // date grouping is a single bucket, so distance was always the order).
+  const effectiveSortMode = createMemo<Range52SortMode>(
+    () =>
+      sortMode() === "closest" || touchWindow() === "older30" || touchWindow() === "undated"
+        ? "closest"
+        : "recent",
+  );
   const sortedEntries = createMemo(() =>
-    sortRange52Entries(sortEntries(), touchWindow() === "older30" || touchWindow() === "undated"),
+    sortRange52EntriesByMode(sortEntries(), effectiveSortMode()),
   );
   const pinnedEntries = createMemo(() => {
     const bin = pinnedPosBin();
@@ -164,11 +189,45 @@ export const Range52View = (props: VisRenderProps) => {
 
   const resetCap = () => setCap(INITIAL_ROWS);
   const changeDistance = (value: string) => {
-    setDistance(value as Range52Filter);
+    const next = value as Range52Filter;
+    setDistance(next);
+    // Keep the preset chips honest: a manual distance picks the matching
+    // chip (or none) and always drops the at-high predicate.
+    setPreset(
+      next === "all"
+        ? "all"
+        : next === "1"
+          ? "within1"
+          : next === "3"
+            ? "within3"
+            : null,
+    );
     resetCap();
   };
   const changeSide = (value: string) => {
-    setSide(value as Range52Side);
+    const next = value as Range52Side;
+    setSide(next);
+    // Presets are high-side fast-glance shortcuts; the at-high predicate
+    // must not silently filter the low list.
+    if (next === "low" && preset() === "atHigh") setPreset(null);
+    resetCap();
+  };
+  const changeSort = (value: string) => {
+    setSortMode(value as Range52SortMode);
+    resetCap();
+  };
+  const applyPreset = (id: Range52Preset) => {
+    setSide("high");
+    setPreset(id);
+    if (id === "atHigh") {
+      // No distance narrowing stacks on the predicate, and a stale touch
+      // window (e.g. older30) must not hide today's touches.
+      setDistance("all");
+      setTouchWindow("all");
+    } else {
+      const option = RANGE52_PRESETS.find((entry) => entry.id === id);
+      if (option?.distance) setDistance(option.distance as Range52Filter);
+    }
     resetCap();
   };
   const changeWindow = (value: string) => {
@@ -230,13 +289,27 @@ export const Range52View = (props: VisRenderProps) => {
     ];
   });
 
-  // Group by the selected side's delivered touch DATE (newest first). The
-  // numeric days_ago is calendar days in one unit end-to-end, but the date is
-  // still the grouping key, and the header names it as the LAST-touch date —
-  // even when it equals the snapshot as-of date, because the snapshot close
-  // can be away from the level. Wall-clock "today" never appears.
+  // Recent sort groups by the selected side's delivered touch DATE (newest
+  // first). The numeric days_ago is calendar days in one unit end-to-end,
+  // but the date is still the grouping key, and the header names it as the
+  // LAST-touch date — even when it equals the snapshot as-of date, because
+  // the snapshot close can be away from the level. Wall-clock "today" never
+  // appears in headers (the row badge's "today" is the snapshot session).
+  // Closest sort is one flat group: date buckets would interleave the gap
+  // order and hide the nearest rows below newer-touch groups.
   const grouped = createMemo(() => {
     const sideName = side() === "high" ? "High" : "Low";
+    if (effectiveSortMode() === "closest") {
+      return visibleEntries().length === 0
+        ? []
+        : [
+            {
+              date: "closest",
+              title: side() === "high" ? "Closest to high first" : "Closest to low first",
+              rows: visibleEntries(),
+            },
+          ];
+    }
     const groups = new Map<string, Range52SortEntry[]>();
     for (const entry of visibleEntries()) {
       const key = entry.touchDate ?? "undated";
@@ -447,6 +520,44 @@ export const Range52View = (props: VisRenderProps) => {
         style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
         data-testid="range52-secondary-row"
       >
+        <Show when={side() === "high"}>
+          <Box
+            className="flex flex-shrink-0 flex-wrap items-center gap-1"
+            role="group"
+            aria-label="High presets"
+            data-testid="range52-presets"
+          >
+            <For each={RANGE52_PRESETS}>
+              {(option) => {
+                const isActive = () => preset() === option.id && side() === "high";
+                const optionTitle = () =>
+                  option.id === "atHigh"
+                    ? "Touched the 52-week high on the snapshot date, or closing at the high (0.0% gap)"
+                    : option.id === "all"
+                      ? "All distances to the 52-week high"
+                      : `Within ${option.id === "within1" ? "1%" : "3%"} of the 52-week high`;
+                return (
+                  <button
+                    type="button"
+                    class="inline-flex h-6 items-center whitespace-nowrap rounded-fin border px-2 text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                    style={{
+                      "border-color": isActive() ? VIZ_UP : VIZ_GRID,
+                      "background-color": isActive() ? alpha(VIZ_UP, 0.18) : VIZ_PANEL,
+                      color: isActive() ? VIZ_TEXT : VIZ_MUTED,
+                    }}
+                    aria-pressed={isActive()}
+                    aria-label={option.label}
+                    title={optionTitle()}
+                    data-testid={`range52-preset-${option.id}`}
+                    onClick={() => applyPreset(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              }}
+            </For>
+          </Box>
+        </Show>
         <Box className="min-w-0 flex-1" title="Distance to the 52-week level">
           <Select
             size="xs"
@@ -455,6 +566,21 @@ export const Range52View = (props: VisRenderProps) => {
             data={RANGE52_FILTERS.map((option) => ({ value: option.id, label: option.label }))}
             aria-label="Distance to 52-week level"
             data-testid="range52-nearness-select"
+          />
+        </Box>
+        <Box className="flex-shrink-0" title="Sort order for the range list">
+          <Select
+            size="xs"
+            h={24}
+            w={168}
+            value={sortMode()}
+            onChange={(value) => changeSort((value ?? DEFAULT_RANGE52_SORT_MODE) as string)}
+            data={[
+              { value: "closest", label: range52SortLabel("closest", side()) },
+              { value: "recent", label: range52SortLabel("recent", side()) },
+            ]}
+            aria-label="Sort 52-week range"
+            data-testid="range52-sort-select"
           />
         </Box>
         <Box className="flex-shrink-0">

@@ -46,8 +46,10 @@ describe("PatternsPage derivation-chain work", () => {
     };
     const view = r(() => <PatternsPage {...counted} />);
     expect(screen.getByTestId("patterns-page")).toBeInTheDocument();
-    // 4 = baseline memos (resultCount + sequencedResults) 2 + NearTriggerRail qualifying memo 2.
-    expect(counts.results).toBe(4);
+    // 20 = each derivation source read once per pass across the baseline memos
+    // (resultCount + sequencedResults), NearTriggerRail, and the sort-lift /
+    // hydration / showing consumers added by the follow-up lanes (was 4 before).
+    expect(counts.results).toBe(20);
     expect(counts.summary).toBeLessThanOrEqual(5);
     view.unmount();
   });

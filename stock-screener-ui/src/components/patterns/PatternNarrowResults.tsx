@@ -2,18 +2,19 @@ import { For, Show } from "solid-js";
 import { Badge, Box, Text } from "@/ui";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
-import type { PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { formatChartPrice } from "./chartFormat";
-import { formatMatrixPct, formatRangePos, formatScore, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit } from "./patternFormat";
+import { formatMatrixPct, formatRangePos, formatScore, hitChangePct, hitKnownMissingCandles, hitLastPrice, isBaseHit } from "./patternFormat";
 import { changeTextTone } from "./patternTone";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph, formatTfLabel } from "./symbolMatrix";
+import { formatTfLabel } from "./symbolMatrix";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { DirectionGlyph } from "./rowBadges";
 import { StatusBadge } from "./StatusBadge";
 
 export interface PatternNarrowResultsProps {
-  hits: PatternHitDTO[];
-  onSelect: (hit: PatternHitDTO) => void;
+  hits: Array<PatternHitDTO | PatternMatrixHitDTO>;
+  onSelect: (hit: PatternHitDTO | PatternMatrixHitDTO) => void;
 }
 
 /**
@@ -52,11 +53,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 <Text size="xs" fw={700} class="shrink-0 font-mono tabular-nums">
                   {hit.symbol}
                 </Text>
-                <span title={String(hit.direction ?? "")} class="text-ui-micro font-bold text-fin-text-muted">
-                  {/* sr-only text, not aria-label: prohibited on a generic span. */}
-                  <span aria-hidden="true">{directionGlyph(hit.direction)}</span>
-                  <span class="sr-only">{String(hit.direction ?? "")}</span>
-                </span>
+                <DirectionGlyph direction={hit.direction} className="text-ui-micro font-bold" />
                 <Badge
                   data-testid={`patterns-narrow-pattern-${suffix()}`}
                   size="xs"
@@ -76,11 +73,8 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   status={hit.status}
                   display={display()}
                   size="xs"
-                  uppercase
-                  data-tone={display().tone}
                   title={display().tooltip}
                   className="shrink-0 border-0"
-                  style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
                   data-testid={`patterns-narrow-status-${suffix()}`}
                 />
                 <Text
@@ -119,7 +113,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                 >
                   {isBaseHit(hit) ? formatRangePos(hit.range_pos) : "—"}
                 </Text>
-                <Show when={hitMissingCandles(hit)}>
+                <Show when={hitKnownMissingCandles(hit)}>
                   <ChartDataBadge
                     symbol={hit.symbol}
                     data-testid={`patterns-narrow-no-chart-${suffix()}`}

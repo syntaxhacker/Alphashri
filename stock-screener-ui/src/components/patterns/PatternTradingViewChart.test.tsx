@@ -1022,13 +1022,17 @@ describe("PatternTradingViewChart", () => {
     expect(mocks.createChart).toHaveBeenCalledTimes(1);
   });
 
-  it("fades a partial last candle and badges it as forming", () => {
+  it("fades a partial last candle and badges it with the canonical hit status", () => {
     const last = CANDLES[CANDLES.length - 1]!;
     const partial = [...CANDLES.slice(0, -1), { ...last, is_partial: true }];
     render(() => <PatternTradingViewChart hit={makeHit()} candles={partial} />);
 
     expect(screen.getByTestId("patterns-tv-chart")).toHaveAttribute("data-partial", "true");
-    expect(screen.getByTestId("patterns-tv-partial-badge")).toHaveTextContent(/forming/i);
+    // Overlay status word is the dock panel's canonical label (confirmed hit
+    // here), never a hard-coded "Forming" — partial-ness lives in the title.
+    const badge = screen.getByTestId("patterns-tv-partial-badge");
+    expect(badge).toHaveTextContent("CONFIRMED");
+    expect(badge).toHaveAttribute("title", expect.stringMatching(/still forming/));
 
     const candleData = mocks.createdSeries[0]?.setData.mock.calls[0]?.[0] as Array<{
       time: number;
@@ -1042,6 +1046,27 @@ describe("PatternTradingViewChart", () => {
     expect(faded[0]?.color).toMatch(/^rgba\(/);
     expect(faded[0]?.borderColor).toBe(faded[0]?.color);
     expect(faded[0]?.wickColor).toBe(faded[0]?.color);
+  });
+
+  it("overlay pill for a failed hit reads FAILED, matching the panel label", () => {
+    const last = CANDLES[CANDLES.length - 1]!;
+    const partial = [...CANDLES.slice(0, -1), { ...last, is_partial: true }];
+    render(() => (
+      <PatternTradingViewChart hit={{ ...makeHit(), status: "failed", display_status: null }} candles={partial} />
+    ));
+
+    const badge = screen.getByTestId("patterns-tv-partial-badge");
+    expect(badge).toHaveTextContent("FAILED");
+    expect(badge.textContent).not.toMatch(/forming/i);
+    expect(badge).toHaveAttribute("title", expect.stringMatching(/still forming/));
+  });
+
+  it("overlay pill without a hit still names the partial bar", () => {
+    const last = CANDLES[CANDLES.length - 1]!;
+    const partial = [...CANDLES.slice(0, -1), { ...last, is_partial: true }];
+    render(() => <PatternTradingViewChart hit={null} candles={partial} />);
+
+    expect(screen.getByTestId("patterns-tv-partial-badge")).toHaveTextContent(/forming/i);
   });
 
   it("leaves completed candles untouched and shows no badge", () => {

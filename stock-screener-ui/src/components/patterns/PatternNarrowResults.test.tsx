@@ -62,6 +62,7 @@ describe("PatternNarrowResults crafted row", () => {
     const glyph = screen.getByText("▼");
     expect(glyph).toHaveAttribute("aria-hidden", "true");
     expect(glyph.parentElement).not.toHaveAttribute("aria-label");
-    expect(glyph.parentElement?.querySelector(".sr-only")).toHaveTextContent("bearish");
+    expect(glyph.parentElement?.querySelector(".sr-only")).toHaveTextContent("Bearish");
+    expect(glyph.parentElement?.getAttribute("title")).toBe("Bearish");
   });
 });

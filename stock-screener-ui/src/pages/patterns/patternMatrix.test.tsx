@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { createEffect } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, waitFor } from "@solidjs/testing-library";
 
@@ -13,6 +13,7 @@ import {
   PATTERN_MATRIX_CACHE_MS,
   __resetPatternMatrixCacheForTests,
   createPatternMatrixCache,
+  evictPatternMatrixCache,
   fetchMatrixAll,
   fetchMatrixForTimeframe,
   usePatternMatrix,
@@ -26,6 +27,13 @@ function payloadFor(tf: string): PatternMatrixResponse {
     timeframes: [tf],
     rows: [],
     data_through: null,
+  } as PatternMatrixResponse;
+}
+
+function payloadWithError(tf: string): PatternMatrixResponse {
+  return {
+    ...payloadFor(tf),
+    errors: { [tf]: "unavailable" },
   } as PatternMatrixResponse;
 }
 
@@ -63,6 +71,30 @@ describe("fetchMatrixAll", () => {
     expect(failed?.data).toBeNull();
     expect(failed?.error).toContain("5m boom");
     expect(out.filter((s) => s.timeframe !== "5m").every((s) => s.data !== null && s.error === null)).toBe(true);
+  });
+
+  test("a 200 payload carrying errors[tf] marks only that section errored", async () => {
+    mockPerTf({ "5m": () => Promise.resolve(payloadWithError("5m")) });
+    const cache = createPatternMatrixCache();
+    const out = await fetchMatrixAll(cache, "nifty500", ["1D", "5m", "15m"], "rk1");
+    const failed = out.find((s) => s.timeframe === "5m");
+    expect(failed?.data).toBeNull();
+    expect(failed?.error).toContain("5m");
+    expect(failed?.error).toContain("unavailable");
+    expect(out.filter((s) => s.timeframe !== "5m").every((s) => s.data !== null && s.error === null)).toBe(true);
+  });
+
+  test("payload-error responses are not cached, so a retry re-requests", async () => {
+    fetchPatternMatrix
+      .mockResolvedValueOnce(payloadWithError("5m"))
+      .mockResolvedValue(payloadFor("5m"));
+    const cache = createPatternMatrixCache();
+    const first = await fetchMatrixAll(cache, "nifty500", ["5m"], "rk1");
+    expect(first[0]?.error).toContain("unavailable");
+    const second = await fetchMatrixAll(cache, "nifty500", ["5m"], "rk1");
+    expect(second[0]?.error).toBeNull();
+    expect(second[0]?.data).not.toBeNull();
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
   });
 
   test("reuses the per-timeframe cache within the same refresh key, refetches for a fresh cache", async () => {
@@ -125,6 +157,31 @@ describe("usePatternMatrix", () => {
     expect(fetchPatternMatrix).not.toHaveBeenCalled();
     expect(latest).toEqual({ loading: false, hasData: false, error: null });
   });
+
+  test("a payload error surfaces on the error signal while keeping the data", async () => {
+    mockPerTf({ "1D": () => Promise.resolve(payloadWithError("1D")) });
+    const cache = createPatternMatrixCache();
+    let latest: { loading: boolean; hasData: boolean; error: string | null } | null = null;
+    const Probe = () => {
+      const { data, loading, error } = usePatternMatrix(
+        () => "nifty500",
+        () => true,
+        () => "rk1",
+        () => ["1D"],
+        cache,
+      );
+      createEffect(() => {
+        latest = { loading: loading(), hasData: data() !== null, error: error() };
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await waitFor(() => {
+      expect(latest?.error).toContain("1D");
+      expect(latest?.error).toContain("unavailable");
+    });
+    expect(latest).toMatchObject({ loading: false, hasData: true });
+  });
 });
 
 describe("usePatternMatrixAll", () => {
@@ -160,6 +217,116 @@ describe("usePatternMatrixAll", () => {
     expect(latest.find((s) => s.timeframe === "1D")).toMatchObject({ hasData: true, error: null, loading: false });
     expect(latest.find((s) => s.timeframe === "5m")).toMatchObject({ hasData: false, loading: false });
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+  });
+
+  test("a fulfilled payload error marks only that section errored while the others load rows", async () => {
+    mockPerTf({ "5m": () => Promise.resolve(payloadWithError("5m")) });
+    const cache = createPatternMatrixCache();
+    let latest: Array<{ timeframe: string; error: string | null; loading: boolean; hasData: boolean }> = [];
+    const Probe = () => {
+      const { sections } = usePatternMatrixAll(
+        () => "nifty500",
+        () => true,
+        () => "rk1",
+        () => ["1D", "5m"],
+        cache,
+      );
+      createEffect(() => {
+        latest = sections().map((s) => ({
+          timeframe: s.timeframe,
+          error: s.error,
+          loading: s.loading,
+          hasData: s.data !== null,
+        }));
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await waitFor(() => {
+      expect(latest.find((s) => s.timeframe === "5m")?.error).toContain("unavailable");
+    });
+    expect(latest.find((s) => s.timeframe === "1D")).toMatchObject({ hasData: true, error: null, loading: false });
+    expect(latest.find((s) => s.timeframe === "5m")).toMatchObject({ hasData: false, loading: false });
+  });
+
+  test("retrySection resolving after a universe change lands nothing in the new scope and loading settles", async () => {
+    const cache = createPatternMatrixCache();
+    let resolveRetry!: (value: PatternMatrixResponse) => void;
+    let retryGate: Promise<PatternMatrixResponse> | null = null;
+    const payload = (universe: string, tf: string): PatternMatrixResponse =>
+      ({ ...payloadFor(tf), universe, data_through: universe }) as PatternMatrixResponse;
+    fetchPatternMatrix.mockImplementation((universe: string, opts: { timeframes?: string[] }) => {
+      const tf = opts?.timeframes?.[0] ?? "";
+      if (retryGate && universe === "nifty500" && tf === "5m") {
+        const gate = retryGate;
+        retryGate = null;
+        return gate;
+      }
+      return Promise.resolve(payload(universe, tf));
+    });
+
+    const [universeSig, setUniverseSig] = createSignal("nifty500");
+    let api: ReturnType<typeof usePatternMatrixAll> | null = null;
+    let globalLoading = true;
+    let latest: Array<{
+      timeframe: string;
+      universe: string | null;
+      error: string | null;
+      loading: boolean;
+    }> = [];
+    const Probe = () => {
+      api = usePatternMatrixAll(
+        () => universeSig(),
+        () => true,
+        () => "rk1",
+        () => ["1D", "5m"],
+        cache,
+      );
+      createEffect(() => {
+        globalLoading = api!.loading();
+        latest = api!.sections().map((s) => ({
+          timeframe: s.timeframe,
+          universe: s.data?.universe ?? null,
+          error: s.error,
+          loading: s.loading,
+        }));
+      });
+      return <div data-testid="probe" />;
+    };
+    render(() => <Probe />);
+    await waitFor(() => {
+      expect(globalLoading).toBe(false);
+      expect(latest.every((s) => s.universe === "nifty500" && !s.loading)).toBe(true);
+    });
+
+    // Start a section retry against the old universe and leave it in flight,
+    // then switch universe underneath it.
+    retryGate = new Promise<PatternMatrixResponse>((resolve) => {
+      resolveRetry = resolve;
+    });
+    api!.retrySection("5m");
+    await waitFor(() => {
+      expect(latest.find((s) => s.timeframe === "5m")?.loading).toBe(true);
+      expect(globalLoading).toBe(true);
+    });
+
+    setUniverseSig("nifty50");
+    await waitFor(() => {
+      expect(latest.every((s) => s.universe === "nifty50" && s.error === null && !s.loading)).toBe(true);
+      expect(globalLoading).toBe(false);
+    });
+
+    // The stale retry resolves late with the OLD scope's payload: it must not
+    // patch the new scope's sections, and loading must not stick on.
+    resolveRetry(payload("nifty500", "5m"));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(latest.find((s) => s.timeframe === "5m")).toMatchObject({
+      universe: "nifty50",
+      error: null,
+      loading: false,
+    });
+    expect(latest.every((s) => s.universe === "nifty50")).toBe(true);
+    expect(globalLoading).toBe(false);
   });
 });
 
@@ -241,5 +408,38 @@ describe("shared matrix cache (fetch-count guards)", () => {
     await fetchMatrixForTimeframe(scanCache, "nifty500", "1D", "rk1");
     await fetchMatrixForTimeframe(scanCache, "nifty500", "1D", "rk2");
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
+  });
+
+  test("null-stamped entry joins a stamped request long after creation, within TTL (RC2)", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    let now = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", null);
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
+
+      // Past the old 5s unstamped grace, still inside the 60s TTL: the
+      // stamp landing late (slow summary / view return) must join, not
+      // refetch the same TF payload.
+      now += 30_000;
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
+
+      // A null-stamped entry joins any stamp; explicit eviction (fresh
+      // scan completion) is what forces the next fetch...
+      evictPatternMatrixCache(cache, "nifty500", "1D");
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk2");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+
+      // ...after which the entry carries rk2, so a distinct stamp replaces
+      // it while the same stamp joins.
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk2");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk3");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(3);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

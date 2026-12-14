@@ -64,11 +64,13 @@ import {
   applyFilters,
   passesResultFilters,
   applyResultFilters,
+  batchSelectionLoads,
   loadCatalog,
   loadResults,
   loadSummary,
   loadActiveJobs,
   triggerScan,
+  RESULTS_STREAM_IDLE_TIMEOUT_MS,
   forceRefresh,
   pollJob,
   setScanning,
@@ -1354,6 +1356,52 @@ describe("pollJob", () => {
     expect(getChartPatternsState().scanning).toBe(false);
     expect(getChartPatternsState().error).toBe("connection lost");
   });
+
+  it("a late frame from a superseded job does not patch state or flip scanning", async () => {
+    setUniverse("nifty500");
+    setScanning(true);
+    setJob(makeJob({ job_id: "cpj_A", status: "running" }));
+
+    type Handlers = import("../api/chartPatterns").JobStreamHandlers;
+    const streams = new Map<string, { handlers: Handlers; release: () => void }>();
+    mocked.streamJobStatus.mockImplementation(async (id: unknown, handlers: Handlers = {}) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      streams.set(String(id), { handlers, release });
+      await gate;
+    });
+
+    const pollA = pollJob("cpj_A");
+    void pollA;
+    // A streams a running frame, then job B supersedes it (as a fresh scan
+    // would: state job/scanning repointed at B, pollJob(B) called).
+    streams.get("cpj_A")?.handlers.onStatus?.({ job_id: "cpj_A", status: "running", done: 5, total: 10 });
+    await flush();
+    expect(getChartPatternsState().job?.job_id).toBe("cpj_A");
+
+    setJob(makeJob({ job_id: "cpj_B", status: "running", done: 0 }));
+    setScanning(true);
+    const pollB = pollJob("cpj_B");
+    void pollB;
+    streams.get("cpj_B")?.handlers.onStatus?.({ job_id: "cpj_B", status: "running", done: 1, total: 10 });
+    await flush();
+    expect(getChartPatternsState().job?.job_id).toBe("cpj_B");
+    expect(getChartPatternsState().scanning).toBe(true);
+
+    // A's late terminal frame arrives after supersede: it must be ignored.
+    streams.get("cpj_A")?.handlers.onStatus?.({ job_id: "cpj_A", status: "completed", done: 10, total: 10 });
+    streams.get("cpj_A")?.release();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.job?.job_id).toBe("cpj_B");
+    expect(state.job?.status).toBe("running");
+    expect(state.scanning).toBe(true);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(mocked.fetchSummary).not.toHaveBeenCalled();
+
+    streams.get("cpj_B")?.release();
+  });
 });
 
 describe("triggerScan", () => {
@@ -1371,6 +1419,50 @@ describe("triggerScan", () => {
     release();
     await Promise.all([first, second]);
     expect(mocked.startScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent scans differing only in force do not join (two POSTs)", async () => {
+    setUniverse("nifty500");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let seq = 0;
+    mocked.startScan.mockImplementation(async () => {
+      await gate;
+      seq += 1;
+      return { job_id: `cpj_force_${seq}`, status: "queued", queue_position: null, queue_size: 1 };
+    });
+
+    const first = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    const second = triggerScan(true, { universe: "nifty500", timeframe: "1D" });
+    release();
+    await Promise.all([first, second]);
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(2);
+    expect(mocked.startScan.mock.calls[0][0]).toMatchObject({ force: false });
+    expect(mocked.startScan.mock.calls[1][0]).toMatchObject({ force: true });
+  });
+
+  it("concurrent custom-scope scans differing only in symbol order join (one POST, sorted key)", async () => {
+    selectSymbols(["SBIN", "TCS"]);
+    await flush();
+    mocked.startScan.mockClear();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.startScan.mockImplementation(async () => {
+      await gate;
+      return { job_id: "cpj_syms", status: "queued", queue_position: null, queue_size: 1 };
+    });
+
+    const first = triggerScan(true, { universe: CUSTOM_UNIVERSE, timeframe: "1D" });
+    // Same custom scope, symbols reordered: setFilters patches filters only
+    // (no reload/scan side effects), so the second call must join the first.
+    setFilters({ ...getChartPatternsState().filters, symbols: ["TCS", "SBIN"] });
+    const second = triggerScan(true, { universe: CUSTOM_UNIVERSE, timeframe: "1D" });
+    release();
+    await Promise.all([first, second]);
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan.mock.calls[0][0]).toMatchObject({ symbols: ["SBIN", "TCS"] });
   });
 
   it("starts a job and begins scanning", async () => {
@@ -1627,6 +1719,54 @@ describe("setLookbackBars lifecycle", () => {
   });
 });
 
+describe("lookback per-timeframe caps", () => {
+  it("clamps the lookback when switching the primary to 1M (single reload, clamped value on the wire)", async () => {
+    setUniverse("nifty500");
+    setLookbackBars(1000);
+    await flush();
+    expect(getChartPatternsState().lookbackBars).toBe(1000);
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    selectTimeframe("1M");
+    expect(getChartPatternsState().timeframe).toBe("1M");
+    expect(getChartPatternsState().lookbackBars).toBe(120);
+    await flush();
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ timeframe: "1M", lookback_bars: 120 }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ timeframe: "1M", lookback_bars: 120 }),
+    );
+  });
+
+  it("setLookbackBars clamps an over-cap value for the active timeframe (1W → 500)", async () => {
+    setUniverse("nifty500");
+    selectTimeframe("1W");
+    await flush();
+    setLookbackBars(1000);
+    expect(getChartPatternsState().lookbackBars).toBe(500);
+    await flush();
+    expect(mocked.startScan).toHaveBeenCalledWith(
+      expect.objectContaining({ timeframe: "1W", lookback_bars: 500 }),
+    );
+  });
+
+  it("setTimeframe clamps an over-cap lookback in the same patch", async () => {
+    setLookbackBars(1000);
+    await flush();
+    setTimeframe("1M");
+    expect(getChartPatternsState().lookbackBars).toBe(120);
+  });
+
+  it("leaves a within-cap lookback untouched on timeframe switch", async () => {
+    setUniverse("nifty500");
+    setLookbackBars(120);
+    await flush();
+    selectTimeframe("1M");
+    expect(getChartPatternsState().lookbackBars).toBe(120);
+  });
+});
+
 describe("hasRestrictiveFilter exhaustive", () => {
   it("flags every narrowing key and ignores ordering/default state", () => {
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, family: ["reversal"] })).toBe(true);
@@ -1754,11 +1894,21 @@ describe("resetChartPatternsState", () => {
 });
 
 describe("loadSymbolDetail extras", () => {
+  it("scopes detail + chart to the active universe when one is set", async () => {
+    mocked.fetchSymbolDetail.mockResolvedValue({ symbol: "ASIANPAINT" } as never);
+    mocked.fetchSymbolChart.mockResolvedValue({ symbol: "ASIANPAINT", timeframe: "1D", candles: [], overlays: [] });
+    setUniverse("nifty50");
+    await loadSymbolDetail("ASIANPAINT");
+    expect(mocked.fetchSymbolDetail).toHaveBeenCalledWith("ASIANPAINT", "1D", { universe: "nifty50" });
+    expect(mocked.fetchSymbolChart).toHaveBeenCalledWith("ASIANPAINT", "1D", { universe: "nifty50" });
+  });
+
   it("forwards an explicit timeframe to detail + chart", async () => {
     mocked.fetchSymbolDetail.mockResolvedValue({ symbol: "IRCON" } as never);
     mocked.fetchSymbolChart.mockResolvedValue({ symbol: "IRCON", timeframe: "15m", candles: [], overlays: [] });
     await loadSymbolDetail("IRCON", "15m");
-    expect(mocked.fetchSymbolDetail).toHaveBeenCalledWith("IRCON", "15m");
+    // No active universe in this case: detail stays unscoped (undefined opts).
+    expect(mocked.fetchSymbolDetail).toHaveBeenCalledWith("IRCON", "15m", undefined);
     expect(mocked.fetchSymbolChart).toHaveBeenCalledWith("IRCON", "15m", {});
   });
 
@@ -1973,6 +2123,134 @@ describe("query coalescing and same-query reload", () => {
   });
 });
 
+describe("hydration load coalescing", () => {
+  const TF_1D = {
+    id: "1D",
+    label: "1D",
+    minutes: 1440,
+    native: true,
+    source_tf: null,
+    max_lookback_days: 730,
+    min_bars: 60,
+  };
+
+  it("batchSelectionLoads fires one pair for the final query, not one per adopted field", async () => {
+    // Cold tf=all URL adoption (container): universe, timeframe and filters
+    // land in sequence; only the final query may hit the network.
+    batchSelectionLoads(() => {
+      selectUniverse("nifty50");
+      selectTimeframes(["5m"]);
+      applyFilters({ q: "bank" });
+    });
+    await flush();
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+    expect(mocked.streamResults.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", timeframe: "5m", q: "bank" }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchSummary.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", timeframe: "5m", q: "bank" }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("a lookback adopted inside the batch fires one pair plus one forced scan for the final scope", async () => {
+    mocked.fetchSummary.mockResolvedValue({ ...SUMMARY, last_scan_at: new Date().toISOString() });
+    batchSelectionLoads(() => {
+      selectUniverse("nifty50");
+      setLookbackBars(250);
+    });
+    await flush();
+    await flush();
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchSummary.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", lookback_bars: 250 }),
+    );
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", timeframe: "1D", force: true, lookback_bars: 250 }),
+    );
+  });
+
+  it("loadCatalog trailing loads skip when the same query settled during the catalog fetch (reload-list)", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [TF_1D];
+    });
+    const catalogPromise = loadCatalog();
+    // Hydration pair for the final query settles while the catalog is in flight.
+    batchSelectionLoads(() => selectUniverse("nifty50"));
+    await flush();
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    // Post-catalog trailing pair must not refetch the identical query.
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("loadCatalog trailing loads still fire when the catalog changes the effective query", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [TF_1D];
+    });
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    const catalogPromise = loadCatalog();
+    // Pre-catalog pair ran with no universe (null query); the catalog then
+    // assigns the default universe, so the trailing pair is a new query.
+    await loadSummary();
+    await loadResults();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
+    expect(mocked.fetchSummary.mock.calls[1][0]).toEqual(
+      expect.objectContaining({ universe: "nifty500", timeframe: "1D" }),
+    );
+    expect(mocked.streamResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("loadCatalog(force) trailing loads bypass the settled-skip (explicit retry)", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [TF_1D];
+    });
+    const catalogPromise = loadCatalog(true);
+    batchSelectionLoads(() => selectUniverse("nifty50"));
+    await flush();
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
+    expect(mocked.streamResults).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("filter actions vs re-entrant URL sync", () => {
   it("a stale applyFilters fired during a filter action's patch cannot revert the change", async () => {
     // The patterns URL sync re-parses the not-yet-written URL on a store
@@ -2040,5 +2318,151 @@ describe("typed API errors", () => {
     const state = getChartPatternsState();
     expect(state.apiError).toBeNull();
     expect(state.error).toBeNull();
+  });
+});
+
+describe("results load timeout bounds", () => {
+  const hit = { id: 1, symbol: "IRCON", pattern_id: "falling_wedge", confidence: 90 } as never;
+
+  it("held stream with no frame times out into the error state without the GET fallback", async () => {
+    // Ignores the abort signal entirely: only the raced idle bound can settle.
+    mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+
+    const pending = loadResults();
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
+    await pending;
+
+    const state = getChartPatternsState();
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+  });
+
+  it("meta/item reset the idle bound, then silence times out after landing buffered items", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
+      handlers.onItem?.(hit);
+      await gate;
+    });
+
+    const pending = loadResults();
+    await flush();
+    // One ms short of the bound since the last frame: still loading, item landed.
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS - 1);
+    expect(getChartPatternsState().error).toBeNull();
+    expect(getChartPatternsState().results).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+
+    const state = getChartPatternsState();
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+    expect(state.results).toHaveLength(1);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    release();
+  });
+
+  it("slow-but-progressing stream (frames every 10s, 30s total) succeeds without timing out", async () => {
+    let releaseItem!: () => void;
+    let releaseDone!: () => void;
+    const itemGate = new Promise<void>((resolve) => {
+      releaseItem = resolve;
+    });
+    const doneGate = new Promise<void>((resolve) => {
+      releaseDone = resolve;
+    });
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      await itemGate;
+      handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
+      handlers.onItem?.(hit);
+      await doneGate;
+      handlers.onDone?.();
+    });
+
+    const pending = loadResults();
+    await vi.advanceTimersByTimeAsync(10_000);
+    releaseItem();
+    await flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(getChartPatternsState().error).toBeNull();
+    expect(getChartPatternsState().results).toHaveLength(1);
+    expect(getChartPatternsState().streaming).toBe(true);
+
+    releaseDone();
+    await pending;
+
+    const state = getChartPatternsState();
+    expect(state.error).toBeNull();
+    expect(state.streaming).toBe(false);
+    expect(state.loading).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+  });
+
+  it("GET fallback timeout surfaces the timeout error and a retry load refetches successfully", async () => {
+    // Default stream mock errors immediately, so this load takes the GET fallback.
+    mocked.fetchResults.mockRejectedValueOnce(
+      new ApiError("Pattern results timed out", 0, null, "timeout"),
+    );
+
+    await loadResults();
+    await flush();
+
+    let state = getChartPatternsState();
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    await loadResults();
+    await flush();
+
+    state = getChartPatternsState();
+    expect(state.error).toBeNull();
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed results load does not auto-scan over the error surface", async () => {
+    mocked.fetchResults.mockRejectedValue(
+      new ApiError("Pattern results timed out", 0, null, "timeout"),
+    );
+
+    await loadCatalog();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("loadSummary surfaces a summary timeout with kind timeout", async () => {
+    mocked.fetchSummary.mockRejectedValueOnce(
+      new ApiError("Pattern summary timed out", 0, null, "timeout"),
+    );
+
+    await loadSummary();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.error).toBe("Pattern summary timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
   });
 });

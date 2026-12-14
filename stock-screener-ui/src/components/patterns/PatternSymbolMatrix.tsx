@@ -6,7 +6,7 @@ import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell } from "@/components/common";
-import type { PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
@@ -14,23 +14,22 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import {
-  directionGlyph,
-  directionTone,
   formatTfLabel,
   isFresherHit,
   matrixTfOrder,
   type MatrixCell,
   type PatternMatrixRow,
 } from "./symbolMatrix";
-import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitMissingCandles, isBaseHit } from "./patternFormat";
-import { changeTextTone, textToneChartColor } from "./patternTone";
-import { hasTag } from "./rowBadges";
+import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitKnownMissingCandles, isBaseHit, PATTERNS_EMPTY_COPY } from "./patternFormat";
+import { displayStatusForHit } from "./patternDisplayStatus";
+import { changeTextTone, directionGlyph, textToneChartColor } from "./patternTone";
+import { DirectionGlyph, hasTag } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
 
 export interface PatternSymbolMatrixProps {
   rows: PatternMatrixRow[];
   timeframes: string[];
-  onSelect: (hit: PatternHitDTO) => void;
+  onSelect: (hit: PatternMatrixHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   loading?: boolean;
   emptyMessage?: string;
@@ -48,7 +47,7 @@ const MIN_MATRIX_WIDTH = 720;
 const MIN_COLUMN_WIDTH = 76;
 
 interface PreparedChips {
-  shown: PatternHitDTO[];
+  shown: PatternMatrixHitDTO[];
   extra: number;
 }
 
@@ -57,7 +56,13 @@ const EMPTY_CHIPS: PreparedChips = { shown: [], extra: 0 };
 const STATUS_RANK: Record<string, number> = { confirmed: 0, forming: 1, failed: 2, marginal: 2 };
 const DIRECTION_RANK: Record<string, number> = { bullish: 0, bearish: 1, neutral: 2 };
 
-function compareConviction(a: PatternHitDTO, b: PatternHitDTO): number {
+/** Same logical hit: id wins when both carry one, else the matrix identity fields. */
+function sameMatrixHit(a: PatternMatrixHitDTO, b: PatternMatrixHitDTO): boolean {
+  if (a.id != null && b.id != null) return a.id === b.id;
+  return a.symbol === b.symbol && a.pattern_id === b.pattern_id && a.timeframe === b.timeframe;
+}
+
+function compareConviction(a: PatternMatrixHitDTO, b: PatternMatrixHitDTO): number {
   const confA = a.confidence ?? Number.NEGATIVE_INFINITY;
   const confB = b.confidence ?? Number.NEGATIVE_INFINITY;
   if (confA !== confB) return confB - confA;
@@ -68,7 +73,7 @@ function rank(map: Record<string, number>, value: unknown): number {
   return map[String(value ?? "").toLowerCase()] ?? 3;
 }
 
-function sortHits(hits: PatternHitDTO[]): PatternHitDTO[] {
+function sortHits(hits: PatternMatrixHitDTO[]): PatternMatrixHitDTO[] {
   // Decorate once: the original comparator recomputed lowercased ranks on every
   // pairwise comparison, which dominated rows with many chips.
   return hits
@@ -181,7 +186,7 @@ function SymbolCell(props: {
             iconSize={11}
           />
         </Show>
-        <Show when={hitMissingCandles(row().best)}>
+        <Show when={hitKnownMissingCandles(row().best)}>
           <ChartDataBadge
             symbol={row().symbol}
             data-testid={`patterns-matrix-no-chart-${row().symbol}`}
@@ -207,7 +212,6 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
       </Text>
     );
   }
-  const tone = () => directionTone(cell()!.direction);
   return (
     <span
       title={
@@ -217,16 +221,10 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
       }
       className="inline-flex items-center justify-center gap-[1px]"
     >
-      {/* Badge ink, not the raw anchor: NEGATIVE on the PRIMARY@12% active-row
-          tint is 4.48:1, badge text clears it (contrast.test.ts). */}
-      <span class="sr-only">{String(cell()!.direction ?? "")}</span>
-      <span
-        aria-hidden="true"
-        className="text-ui-micro font-bold leading-none"
-        style={{ color: componentTokenVar(`ui-badge-${badgeTone(tone())}-text`) }}
-      >
-        {directionGlyph(cell()!.direction)}
-      </span>
+      <DirectionGlyph
+        direction={cell()!.direction}
+        glyphClassName="text-ui-micro font-bold leading-none"
+      />
       <Show when={cell()!.count > 1}>
         <span className="text-ui-micro leading-none" style={{ color: palette.TEXT_MUTED }}>
           {cell()!.count}
@@ -236,10 +234,10 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
   );
 }
 
-function PatternChip(props: { hit: PatternHitDTO; onSelect: (hit: PatternHitDTO) => void }) {
+function PatternChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatrixHitDTO) => void }) {
   matrixStats.patternChipRenders += 1;
   const hit = () => props.hit;
-  const tone = () => directionTone(hit().direction);
+  const tone = () => directionGlyph(hit().direction).tone;
   // Badge text-on-wash pairing: the raw anchor ink on its own tint falls below
   // AA for 12px text, the tone's badge ink on its wash clears it on the row.
   const badge = () => badgeTone(tone());
@@ -258,7 +256,7 @@ function PatternChip(props: { hit: PatternHitDTO; onSelect: (hit: PatternHitDTO)
         event.stopPropagation();
         props.onSelect(hit());
       }}
-      title={`${label()} — ${String(hit().status ?? "")}`}
+      title={`${label()} — ${displayStatusForHit(hit()).label}`}
       className="inline-flex h-4 shrink-0 cursor-pointer select-none items-center whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
       style={{
         "border-color": alpha(textToneChartColor(tone()), 0.45),
@@ -284,10 +282,10 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
     PatternMatrixRow,
     { tfs: string[]; derived: PatternMatrixRow | null }
   >();
-  const chipsCache = new WeakMap<PatternHitDTO[], PatternHitDTO[]>();
+  const chipsCache = new WeakMap<PatternMatrixHitDTO[], PatternMatrixHitDTO[]>();
   const chipsByRow = new WeakMap<PatternMatrixRow, PreparedChips>();
 
-  const orderedChips = (hits: PatternHitDTO[]): PatternHitDTO[] => {
+  const orderedChips = (hits: PatternMatrixHitDTO[]): PatternMatrixHitDTO[] => {
     const cached = chipsCache.get(hits);
     if (cached) return cached;
     const ordered = sortHits(hits);
@@ -306,7 +304,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
       if (cached && cached.tfs === tfs) {
         derived = cached.derived;
       } else {
-        const byTimeframe = new Map<string, PatternHitDTO>();
+        const byTimeframe = new Map<string, PatternMatrixHitDTO>();
         for (const hit of row.hits) {
           if (!allowed.has(hit.timeframe)) continue;
           const prev = byTimeframe.get(hit.timeframe);
@@ -317,9 +315,19 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
           derived = null;
         } else {
           // Linear best-of preserves sort's stable first-on-tie without a second array.
-          let best: PatternHitDTO | null = null;
+          let best: PatternMatrixHitDTO | null = null;
           for (const hit of hits) {
             if (!best || compareConviction(hit, best) < 0) best = hit;
+          }
+          // One best policy: the row's backend best (buildMatrixRows already
+          // swapped in the enriched feed twin when one exists) wins whenever
+          // it is among the visible hits for the selected TFs, so the score,
+          // chips, row click and the emitted dock sequence all name the same
+          // hit. The recomputed best-of above stays the fallback when the
+          // backend best sits outside the selected TFs or was filtered out.
+          if (row.best && allowed.has(row.best.timeframe)) {
+            const backendBest = hits.find((hit) => sameMatrixHit(row.best!, hit));
+            if (backendBest) best = backendBest;
           }
           derived = { ...row, hits, best, hit_count: hits.length };
           const ordered = orderedChips(hits);
@@ -483,7 +491,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         dataTestId="patterns-symbol-matrix"
         dense
         loading={props.loading}
-        emptyMessage={props.emptyMessage ?? "No patterns match the current filters."}
+        emptyMessage={props.emptyMessage ?? PATTERNS_EMPTY_COPY}
         enableSorting
         stickyHeader
         fillContainer

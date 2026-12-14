@@ -40,12 +40,29 @@ import {
 import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
 import { normalizeHomeMarket } from "../config/homeMarket";
+import { clampLookbackBars } from "../config/patterns";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
+import {
+  evictPatternMatrixCache,
+  getSharedPatternMatrixCache,
+} from "../pages/patterns/patternMatrix";
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
 /** Coalesce streamed `onItem` appends into one store patch per flush window. */
 const STREAM_FLUSH_MS = 50;
+/**
+ * Silence bound for `/results/stream`: the timer starts at subscribe and is
+ * reset by every `meta`/`item` frame, so a slow-but-progressing stream (a
+ * frame at least every 15s) never trips it — total duration is unbounded,
+ * inter-frame silence is not. Mirrors the 15s fetch bound in
+ * `src/api/chartPatterns.ts` (`RESULTS_FETCH_TIMEOUT_MS`, #720 precedent).
+ * On expiry the stream is aborted and the load fails with a timeout error
+ * instead of falling through to `GET /results`: the same server/query just
+ * went silent for a full bound, and a second bound would double the wait
+ * before the error surface (and its Retry) appears.
+ */
+export const RESULTS_STREAM_IDLE_TIMEOUT_MS = 15_000;
 export const DEFAULT_TIMEFRAME = "1D";
 /** Reserved universe id for a hand-picked symbol scan (no preset universe). */
 export const CUSTOM_UNIVERSE = "custom";
@@ -197,6 +214,38 @@ const inFlightSummaries = new Map<string, Promise<void>>();
 const inFlightScans = new Map<string, Promise<void>>();
 let inFlightPoll: { jobId: string; promise: Promise<void> } | null = null;
 
+/**
+ * Last successful settle per loader, consulted ONLY by `loadCatalog`'s
+ * trailing pair: if the hydration pair for the identical query settled
+ * while the catalog fetch was in flight, the trailing load would refetch
+ * the same URL moments later (the summary endpoint settles faster than
+ * the registries; the stream usually still joins in-flight). This is
+ * bootstrap sequencing, not a loader cache — direct `loadResults` /
+ * `loadSummary` calls still always refetch after settle.
+ */
+let settleSeq = 0;
+let lastSettledResults: { key: string; seq: number } | null = null;
+let lastSettledSummary: { key: string; seq: number } | null = null;
+
+function recordResultsSettled(key: string): void {
+  settleSeq += 1;
+  lastSettledResults = { key, seq: settleSeq };
+}
+
+function recordSummarySettled(key: string): void {
+  settleSeq += 1;
+  lastSettledSummary = { key, seq: settleSeq };
+}
+
+/**
+ * Selection-batch state (see `batchSelectionLoads`): while a batch is open,
+ * reload-triggering setters record intent instead of fetching, and the
+ * outermost batch end fires one reload for the final query.
+ */
+let selectionBatchDepth = 0;
+let batchReloadPending = false;
+let batchLookbackScanPending = false;
+
 function joinInFlight(
   map: Map<string, Promise<void>>,
   key: string,
@@ -226,7 +275,7 @@ function comparatorForSort(sort: string | undefined): HitComparator {
   const byId = (a: PatternHitDTO, b: PatternHitDTO) => (b.id ?? 0) - (a.id ?? 0);
   if (sort === "newest") {
     return (a, b) =>
-      (a.bars_ago ?? 0) - (b.bars_ago ?? 0) ||
+      (a.bars_ago ?? Number.POSITIVE_INFINITY) - (b.bars_ago ?? Number.POSITIVE_INFINITY) ||
       (b.confidence ?? 0) - (a.confidence ?? 0) ||
       byId(a, b);
   }
@@ -355,11 +404,24 @@ export function setTimeframes(timeframes: TFSpec[]): void {
   patch({ timeframes });
 }
 
+function clampedLookbackFor(
+  timeframe: string,
+  bars: number | null,
+  catalog: TFSpec[] = state.timeframes,
+): number | null {
+  return clampLookbackBars(bars, timeframe, catalog);
+}
+
 export function setTimeframe(timeframe: string): void {
   // Minimum-one invariant: a blank primary would empty `selectedTimeframes`
   // and strip `timeframe` from every results/summary/matrix query.
   const resolved = timeframe?.trim() ? timeframe : DEFAULT_TIMEFRAME;
-  patch({ timeframe: resolved, selectedTimeframes: [resolved] });
+  patch({
+    timeframe: resolved,
+    selectedTimeframes: [resolved],
+    // An over-cap lookback for the new primary would 422; clamp in the same patch.
+    lookbackBars: clampedLookbackFor(resolved, state.lookbackBars),
+  });
 }
 
 export function setUniverse(universe: string): void {
@@ -368,9 +430,17 @@ export function setUniverse(universe: string): void {
 
 /** Set the lookback window (null = Auto) and force a re-scan of the scope. */
 export function setLookbackBars(bars: number | null): void {
-  if (bars === state.lookbackBars) return;
+  // Clamp to the active timeframe's backend cap so no caller (toolbar, URL
+  // hydration, saved config) can put an over-cap value on the wire.
+  const clamped = clampLookbackBars(bars, state.timeframe, state.timeframes);
+  if (clamped === state.lookbackBars) return;
   const { universe, timeframe } = state;
-  patch({ lookbackBars: bars, error: null });
+  patch({ lookbackBars: clamped, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    batchLookbackScanPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
   void triggerScan(true, { universe, timeframe });
@@ -417,6 +487,10 @@ export function setFilter<K extends keyof PatternFilters>(
 ): void {
   const nextValue = key === "q" ? normalizeSearchQuery(value) : value;
   patchFilterAction({ filters: { ...state.filters, [key]: nextValue }, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -424,6 +498,10 @@ export function setFilter<K extends keyof PatternFilters>(
 /** Clear all filters back to defaults and reload results/summary. */
 export function resetFilters(): void {
   patchFilterAction({ filters: { ...DEFAULT_PATTERN_FILTERS }, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -439,6 +517,10 @@ export function applyFilters(filters: Partial<PatternFilters>): void {
   const merged = { ...DEFAULT_PATTERN_FILTERS, ...filters };
   merged.q = normalizeSearchQuery(merged.q);
   patchFilterAction({ filters: merged, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -509,6 +591,7 @@ function baseQuery(): PatternsQuery {
 /** Load timeframe registry, universes and pattern catalog, then initial data.
  * `force` bypasses the API layer's registry cache (the Retry / admin-edit path). */
 export async function loadCatalog(force = false): Promise<void> {
+  const settleSeqAtStart = settleSeq;
   patch({ error: null });
   startLoading();
   try {
@@ -532,6 +615,8 @@ export async function loadCatalog(force = false): Promise<void> {
       timeframes,
       selectedTimeframes: selected.length > 0 ? selected : [primary],
       timeframe: primary,
+      // The catalog may have moved/validated the primary: clamp against it.
+      lookbackBars: clampedLookbackFor(primary, state.lookbackBars, timeframes),
       universes: universes.universes,
       defaultUniverse: universes.default || state.defaultUniverse,
       universe: state.universe || universes.default,
@@ -546,7 +631,24 @@ export async function loadCatalog(force = false): Promise<void> {
     finishLoading();
   }
 
-  await Promise.all([loadSummary(), loadResults({ offset: 0 }), loadActiveJobs()]);
+  // Skip a trailing loader whose identical query already settled during
+  // this catalog fetch (the hydration pair): refetching it here is the
+  // sequential duplicate the in-flight join cannot catch. A catalog patch
+  // that changed the effective query (default universe, validated primary)
+  // changes the key, so the trailing load still fires for the new query.
+  const summaryAlreadySettled =
+    !force &&
+    lastSettledSummary?.key === JSON.stringify(baseQuery()) &&
+    lastSettledSummary.seq > settleSeqAtStart;
+  const resultsAlreadySettled =
+    !force &&
+    lastSettledResults?.key === JSON.stringify(resolveResultsQuery({ offset: 0 })) &&
+    lastSettledResults.seq > settleSeqAtStart;
+  await Promise.all([
+    summaryAlreadySettled ? Promise.resolve() : loadSummary(),
+    resultsAlreadySettled ? Promise.resolve() : loadResults({ offset: 0 }),
+    loadActiveJobs(),
+  ]);
   maybeAutoScan();
 }
 
@@ -733,46 +835,100 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
     flushScheduled = false;
     flushPending();
   };
+  // Stream idle bound (see `RESULTS_STREAM_IDLE_TIMEOUT_MS`): raced against
+  // the stream promise because aborting alone never settles a stream
+  // implementation that ignores the signal. Once abandoned, late frames from
+  // the raced-out stream must not patch state (generation alone cannot tell —
+  // the fallback/error path below is still this generation).
+  let streamTimedOut = false;
+  let streamAbandoned = false;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let fireIdleTimeout: (() => void) | null = null;
+  const idleTimeout = new Promise<"timeout">((resolve) => {
+    fireIdleTimeout = () => resolve("timeout");
+  });
+  const armIdleTimer = (): void => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      streamTimedOut = true;
+      streamAbandoned = true;
+      controller.abort();
+      fireIdleTimeout?.();
+    }, RESULTS_STREAM_IDLE_TIMEOUT_MS);
+  };
+  const stopIdleTimer = (): void => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
   try {
     try {
-      await streamResults(query, {
-        signal: controller.signal,
-        onMeta: (meta) => {
-          if (generation !== resultsGeneration) return;
-          patch({
-            total: meta.total ?? 0,
-            summary: meta.summary ?? state.summary,
-            dataThrough: meta.data_through ?? state.dataThrough,
-          });
-          // Same-query reload whose stream reports nothing: the old results
-          // are stale, blank them now.
-          if (replaceOnFirstItem && (meta.total ?? 0) === 0) {
-            replaceOnFirstItem = false;
-            patch({ results: [] });
-          }
-        },
-        onItem: (item) => {
-          if (generation !== resultsGeneration) return;
-          if (!passesResultFilters(item, state.filters, timeframe)) return;
-          pendingItems.push(item);
-          scheduleFlush();
-        },
-        onDone: () => {
-          streamOk = true;
-          flushNow();
-          // Same-query reload with zero incoming items: nothing replaced the
-          // list, so clear the now-stale results.
-          if (replaceOnFirstItem) patch({ results: [] });
-        },
-        onError: () => {
-          streamFailed = true;
-          flushNow();
-        },
-      });
+      armIdleTimer();
+      const outcome = await Promise.race([
+        streamResults(query, {
+          signal: controller.signal,
+          onMeta: (meta) => {
+            if (generation !== resultsGeneration || streamAbandoned) return;
+            armIdleTimer();
+            patch({
+              total: meta.total ?? 0,
+              summary: meta.summary ?? state.summary,
+              dataThrough: meta.data_through ?? state.dataThrough,
+            });
+            // Same-query reload whose stream reports nothing: the old results
+            // are stale, blank them now.
+            if (replaceOnFirstItem && (meta.total ?? 0) === 0) {
+              replaceOnFirstItem = false;
+              patch({ results: [] });
+            }
+          },
+          onItem: (item) => {
+            if (generation !== resultsGeneration || streamAbandoned) return;
+            armIdleTimer();
+            if (!passesResultFilters(item, state.filters, timeframe)) return;
+            pendingItems.push(item);
+            scheduleFlush();
+          },
+          onDone: () => {
+            if (streamAbandoned) return;
+            streamOk = true;
+            flushNow();
+            // Same-query reload with zero incoming items: nothing replaced the
+            // list, so clear the now-stale results.
+            if (replaceOnFirstItem) patch({ results: [] });
+          },
+          onError: () => {
+            if (streamAbandoned) return;
+            streamFailed = true;
+            flushNow();
+          },
+        }).then(() => "stream" as const),
+        idleTimeout,
+      ]);
+      if (outcome === "timeout") streamFailed = true;
     } catch {
       streamFailed = true;
+    } finally {
+      stopIdleTimer();
     }
     if (generation !== resultsGeneration) return;
+    if (streamTimedOut) {
+      // Land any buffered items, then surface the timeout instead of the
+      // GET fallback (see `RESULTS_STREAM_IDLE_TIMEOUT_MS`). Clearing the
+      // in-flight signature keeps an immediate Retry loadable.
+      flushNow();
+      if (resultsStreamController === controller) resultsStreamController = null;
+      inFlightQuerySig = null;
+      patch({
+        streaming: false,
+        ...failurePatch(
+          new ApiError("Pattern results timed out", 0, null, "timeout"),
+          "Failed to load pattern results",
+        ),
+      });
+      return;
+    }
     if (streamOk && !streamFailed) {
       if (resultsStreamController === controller) resultsStreamController = null;
       inFlightQuerySig = null;
@@ -782,6 +938,7 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
         streaming: false,
         ...(hasClientResultFilter(state.filters, timeframe) ? { total: state.results.length } : {}),
       });
+      recordResultsSettled(sig);
       return;
     }
     // Aborted by a newer load: stay silent, the newer generation owns state
@@ -800,6 +957,7 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
         streaming: false,
       });
       inFlightQuerySig = null;
+      recordResultsSettled(sig);
     } catch (error) {
       if (generation !== resultsGeneration) return;
       if (isAbortError(error) || controller.signal.aborted) return;
@@ -832,6 +990,7 @@ async function loadSummaryImpl(query: PatternsQuery): Promise<void> {
     const summary = await fetchSummary(query);
     if (generation !== summaryGeneration) return;
     patch({ summary, dataThrough: summary.data_through ?? state.dataThrough });
+    recordSummarySettled(JSON.stringify(query));
   } catch (error) {
     if (generation !== summaryGeneration) return;
     if (isAbortError(error)) return;
@@ -942,6 +1101,10 @@ export function isUsaPatternUniverse(value: unknown): boolean {
  */
 function maybeAutoScan(): void {
   if (state.scanning) return;
+  // A just-failed load (e.g. results timeout) owns the surface: auto-scan
+  // would patch `error: null` at scan start and erase the error + Retry
+  // before they can be seen. Explicit user scans still clear it themselves.
+  if (state.error) return;
   const { universe, timeframe } = state;
   if (!universe || !timeframe) return;
   // USA-alias universes have no backend scan universe (pinned 422): never
@@ -1228,6 +1391,12 @@ function jobFromStatusFrame(frame: JobStatusFrame, jobId: string): JobDTO | null
   };
 }
 
+/** Fresh scan rewrote stored hits: drop the shared per-TF matrix entry so
+ *  the stamp-aware join cannot serve the pre-scan payload afterwards. */
+function evictMatrixForFreshScan(job: JobDTO): void {
+  evictPatternMatrixCache(getSharedPatternMatrixCache(), job.universe, job.timeframe);
+}
+
 async function finishTerminalJob(job: JobDTO): Promise<void> {
   patch({ job });
   stopPolling();
@@ -1239,6 +1408,7 @@ async function finishTerminalJob(job: JobDTO): Promise<void> {
   // results/summary already on screen are current — reloading would only
   // duplicate the fetches that preceded the scan. Fresh scans still reload.
   if (job.status === "completed" && !job.reused) {
+    evictMatrixForFreshScan(job);
     if (job.universe === state.universe && job.timeframe === state.timeframe) {
       await Promise.all([loadResults({ offset: 0 }), loadSummary()]);
     }
@@ -1264,6 +1434,7 @@ async function runPollLoop(jobId: string, token: number): Promise<void> {
           // different universe/timeframe while it ran, its payload belongs to
           // the old view — reloading it here would clobber the new combo.
           // A reused job changed no hits, so the visible load is already current.
+          if (!job.reused) evictMatrixForFreshScan(job);
           if (
             !job.reused &&
             job.universe === state.universe &&
@@ -1369,8 +1540,41 @@ export function forceRefresh(): void {
   void triggerScan(true, { refresh: true });
 }
 
+/**
+ * Run a multi-field selection adoption (URL hydration / popstate) with its
+ * loads deferred: setters inside still patch state immediately, but their
+ * per-setter reloads collapse into ONE pair for the final query at the end
+ * of the outermost batch — plus the lookback forced scan, if one was
+ * adopted. Intermediate queries never reach the network. Nested batches
+ * join the outer one.
+ */
+export function batchSelectionLoads(fn: () => void): void {
+  selectionBatchDepth += 1;
+  try {
+    fn();
+  } finally {
+    selectionBatchDepth -= 1;
+    if (selectionBatchDepth === 0) {
+      const reload = batchReloadPending;
+      const lookbackScan = batchLookbackScanPending;
+      batchReloadPending = false;
+      batchLookbackScanPending = false;
+      // Scan first so its POST lands before the reload pair's maybeAutoScan
+      // check (the same race the unbatched setters exposed).
+      if (lookbackScan) {
+        void triggerScan(true, { universe: state.universe, timeframe: state.timeframe });
+      }
+      if (reload) void reloadSelection({});
+    }
+  }
+}
+
 /** Reload results+summary for a new selection, then auto-scan if still empty. */
 async function reloadSelection(overrides: Partial<PatternsQuery>): Promise<void> {
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   await Promise.all([loadResults({ ...overrides, offset: 0 }), loadSummary(overrides)]);
   maybeAutoScan();
 }
@@ -1398,6 +1602,9 @@ export function selectTimeframes(next: string[]): void {
   patch({
     selectedTimeframes: resolved,
     timeframe: primary,
+    // Clamp in the same patch that moves the primary, so the reload below
+    // (and the one URL write) only ever carry a within-cap lookback.
+    lookbackBars: clampedLookbackFor(primary, state.lookbackBars),
     ...(primaryChanged
       ? { selectedSymbol: null, detail: null, detailChart: null, error: null }
       : {}),
@@ -1445,10 +1652,17 @@ export async function loadSymbolDetail(symbol: string, timeframe?: string): Prom
   const tf = timeframe ?? state.timeframe;
   patch({ selectedSymbol: symbol, detail: null, detailChart: null, error: null });
   startLoading();
-  const chartOpts = state.lookbackBars != null ? { lookbackBars: state.lookbackBars } : {};
+  // Mirror baseQuery: a custom symbol scope has no universe, so detail/chart
+  // stay unscoped (newest overall) instead of filtering to `custom` jobs.
+  const detailUniverse =
+    state.universe && state.universe !== CUSTOM_UNIVERSE ? state.universe : undefined;
+  const chartOpts = {
+    ...(state.lookbackBars != null ? { lookbackBars: state.lookbackBars } : {}),
+    ...(detailUniverse ? { universe: detailUniverse } : {}),
+  };
   try {
     const [detail, chart] = await Promise.all([
-      fetchSymbolDetail(symbol, tf),
+      fetchSymbolDetail(symbol, tf, detailUniverse ? { universe: detailUniverse } : undefined),
       fetchSymbolChart(symbol, tf, chartOpts),
     ]);
     if (state.selectedSymbol !== symbol) return;
@@ -1474,6 +1688,12 @@ export function resetChartPatternsState(): void {
   inFlightSummaries.clear();
   inFlightScans.clear();
   inFlightPoll = null;
+  settleSeq = 0;
+  lastSettledResults = null;
+  lastSettledSummary = null;
+  selectionBatchDepth = 0;
+  batchReloadPending = false;
+  batchLookbackScanPending = false;
   autoScanRequested.clear();
   catalogBootstrap = null;
   state = createInitialState();

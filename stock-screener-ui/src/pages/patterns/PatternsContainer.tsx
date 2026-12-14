@@ -13,6 +13,7 @@ import {
   setLookbackBars,
   resetFilters,
   applyFilters,
+  batchSelectionLoads,
   triggerScan,
   refresh,
   forceRefresh,
@@ -246,35 +247,40 @@ export function PatternsContainer() {
    * view/tab/timeframe alive for the next write to re-add.
    */
   function applyUrlState(p: ParsedPatternParams, resetMissing = false): void {
-    if (p.universe && p.universe !== universe()) selectUniverse(p.universe);
-    if (p.timeframes) {
-      if (!filterValuesEqual(selectedTimeframes() ?? [timeframe()], p.timeframes)) {
-        selectTimeframes(p.timeframes);
+    // One adoption, one reload: batched setters patch state immediately but
+    // defer their loads, so hydration/popstate fetches only the final query
+    // instead of one pair per adopted field.
+    batchSelectionLoads(() => {
+      if (p.universe && p.universe !== universe()) selectUniverse(p.universe);
+      if (p.timeframes) {
+        if (!filterValuesEqual(selectedTimeframes() ?? [timeframe()], p.timeframes)) {
+          selectTimeframes(p.timeframes);
+        }
+      } else if (p.timeframe) {
+        if (p.timeframe !== timeframe()) selectTimeframe(p.timeframe);
+      } else if (resetMissing) {
+        selectTimeframe(DEFAULT_TIMEFRAME);
       }
-    } else if (p.timeframe) {
-      if (p.timeframe !== timeframe()) selectTimeframe(p.timeframe);
-    } else if (resetMissing) {
-      selectTimeframe(DEFAULT_TIMEFRAME);
-    }
-    if ((p.lookback ?? null) !== (lookbackBars() ?? null)) setLookbackBars(p.lookback);
-    const nextTab = p.tab ?? (resetMissing ? "scan" : tab());
-    if (nextTab !== tab()) setTab(nextTab);
-    const nextView = p.view ?? (resetMissing ? "matrix" : view());
-    if (nextView !== view()) setView(nextView);
-    const nextIndexGroup = p.indexGroup ?? (resetMissing ? "all" : indexGroup());
-    if (nextIndexGroup !== indexGroup()) setIndexGroup(nextIndexGroup);
-    if (p.members !== (members() ?? null)) setMembers(p.members);
-    if ((p.matrixAllTimeframes ?? false) !== matrixAllTimeframes()) {
-      setMatrixAllTimeframes(p.matrixAllTimeframes ?? false);
-    }
-    const entries = Object.entries(p.filters);
-    if (entries.length > 0) {
-      const differs = entries.some(([key, value]) => {
-        const current = (filters() as unknown as Record<string, unknown>)[key];
-        return !filterValuesEqual(current, value);
-      });
-      if (differs) applyFilters(p.filters);
-    }
+      if ((p.lookback ?? null) !== (lookbackBars() ?? null)) setLookbackBars(p.lookback);
+      const nextTab = p.tab ?? (resetMissing ? "scan" : tab());
+      if (nextTab !== tab()) setTab(nextTab);
+      const nextView = p.view ?? (resetMissing ? "matrix" : view());
+      if (nextView !== view()) setView(nextView);
+      const nextIndexGroup = p.indexGroup ?? (resetMissing ? "all" : indexGroup());
+      if (nextIndexGroup !== indexGroup()) setIndexGroup(nextIndexGroup);
+      if (p.members !== (members() ?? null)) setMembers(p.members);
+      if ((p.matrixAllTimeframes ?? false) !== matrixAllTimeframes()) {
+        setMatrixAllTimeframes(p.matrixAllTimeframes ?? false);
+      }
+      const entries = Object.entries(p.filters);
+      if (entries.length > 0) {
+        const differs = entries.some(([key, value]) => {
+          const current = (filters() as unknown as Record<string, unknown>)[key];
+          return !filterValuesEqual(current, value);
+        });
+        if (differs) applyFilters(p.filters);
+      }
+    });
   }
 
   createEffect(() => {

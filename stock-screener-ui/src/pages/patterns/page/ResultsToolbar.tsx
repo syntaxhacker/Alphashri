@@ -59,6 +59,8 @@ export interface ResultsToolbarProps {
   resultCount: () => number;
   rawResultCount: () => number;
   scanning: () => boolean;
+  /** Externally disabled (e.g. the USA guard) — disables Force refresh; absent on older test doubles. */
+  scanDisabled?: () => boolean;
   emptyCustom: () => boolean;
   forceRefresh: () => void;
   copyMsg: () => string | null;
@@ -87,6 +89,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         timeframes={props.timeframes()}
         allowAll
         fallbackTimeframe={props.timeframe()}
+        primaryTimeframe={props.timeframe()}
         value={
           props.matrixAllTimeframes?.()
             ? ["all"]
@@ -106,7 +109,12 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           else props.setTimeframe(next[0] ?? props.timeframe());
         }}
       />
-      <LookbackSelect value={props.lookbackBars()} onChange={props.setLookbackBars} />
+      <LookbackSelect
+        value={props.lookbackBars()}
+        onChange={props.setLookbackBars}
+        timeframe={props.timeframe()}
+        timeframes={props.timeframes()}
+      />
     </>
   );
 
@@ -143,15 +151,22 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     />
   );
 
+  // Concrete = non-sentinel, catalogued ids (deduped): a stale/unknown id in
+  // the selection must not conjure the ambiguity hint on its own.
+  const concreteTfCount = () => {
+    const catalog = props.timeframes();
+    const known = catalog.length > 0 ? new Set(catalog.map((tf) => tf.id)) : null;
+    const concrete = props
+      .tfSelection()
+      .filter((id) => id !== "all" && (!known || known.has(id)));
+    return new Set(concrete).size;
+  };
+
   const multiTfHint = () => (
-    <Show
-      when={
-        props.tfSelection().length > 1 && !props.matrixAllTimeframes?.()
-      }
-    >
+    <Show when={concreteTfCount() > 1 && !props.matrixAllTimeframes?.()}>
       <Text
         size="xs"
-        c="dimmed"
+        fw={600}
         style={{ ...typeStyle("micro"), "white-space": "nowrap" }}
         data-testid="patterns-multi-tf-hint"
       >
@@ -209,7 +224,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
 
   const overflowMenu = () => (
     <Menu data-testid="patterns-overflow-menu">
-      <MenuTarget aria-label="More actions" data-testid="patterns-overflow-target">
+      <MenuTarget data-testid="patterns-overflow-target">
         {/* Bare native button (ActionIcon outline/sm classes verbatim): a
             component child is what made MenuTarget fall back to a second
             wrapper button around it in the live DOM. */}
@@ -232,7 +247,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         </MenuItem>
         <MenuItem
           onClick={props.forceRefresh}
-          disabled={props.scanning() || props.emptyCustom()}
+          disabled={props.scanning() || props.emptyCustom() || props.scanDisabled?.()}
           data-testid="patterns-force-refresh"
         >
           Force refresh
@@ -251,6 +266,20 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       <Show when={props.streaming() && props.rawResultCount() > 0}>
         <Text size="xs" c="dimmed" data-testid="patterns-streaming">
           {`loading more… ${formatNumberIN(props.rawResultCount())} of ${formatNumberIN(props.total())}`}
+        </Text>
+      </Show>
+      {/* In All mode raw/total describe the primary feed, not the visible
+          TF-columns union — the column headers and live region carry those
+          counts, so a feed-based Showing line would contradict them. */}
+      <Show
+        when={
+          !props.streaming() &&
+          !props.matrixAllTimeframes?.() &&
+          props.rawResultCount() < props.total()
+        }
+      >
+        <Text size="xs" c="dimmed" data-testid="patterns-showing-count">
+          {`Showing ${formatNumberIN(props.rawResultCount())} of ${formatNumberIN(props.total())}`}
         </Text>
       </Show>
     </>

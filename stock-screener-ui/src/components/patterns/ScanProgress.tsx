@@ -4,6 +4,13 @@ import type { JobDTO, ScanProvenance } from "@/types/chartPatterns";
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { formatIstDateStamp } from "./datetime";
 
+/**
+ * Fixed height of the banner variant (p-2 padding + border + one text line).
+ * ResultsSurface reserves exactly this while a scan is active, so the banner
+ * mounting when the first hits paint never pushes the results down.
+ */
+export const SCAN_PROGRESS_BANNER_HEIGHT_PX = 34;
+
 export interface ScanProgressProps {
   job: JobDTO | null;
   scanning: boolean;
@@ -241,6 +248,7 @@ export function ScanProgress(props: ScanProgressProps) {
       <Box
         data-testid="patterns-scan-progress"
         className="flex min-w-0 items-center gap-4 rounded-fin border border-fin-border bg-fin-surface p-2"
+        style={{ height: `${SCAN_PROGRESS_BANNER_HEIGHT_PX}px` }}
       >
         <LiveScanSummary text={liveText()} />
         <Text size="xs" fw={700} style={{ "white-space": "nowrap" }}>

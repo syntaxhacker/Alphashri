@@ -138,6 +138,18 @@ vi.mock("@/components/patterns/PatternGrid", () => ({
 // Dense list stub: mirrors the grid contract (row buttons + onSelect) so the
 // page tests stay deterministic without mounting the real TanStackTable.
 vi.mock("@/components/patterns/PatternListView", () => ({
+  // Faithful seed mapping (mirrors the real export) so the page-level
+  // list-sorting hook resolves under this mock.
+  sortingFor: (sort?: string) =>
+    sort === "newest"
+      ? [{ id: "bars_ago", desc: false }]
+      : sort === "range_pos"
+        ? [{ id: "range_pos", desc: true }]
+        : sort === "breakout"
+          ? [{ id: "breakout_score", desc: true }]
+          : sort === "distance"
+            ? []
+            : [{ id: "confidence", desc: true }],
   PatternListView: (props: any) => (
     <div data-testid="patterns-list">
       <For each={props.hits as any[]}>

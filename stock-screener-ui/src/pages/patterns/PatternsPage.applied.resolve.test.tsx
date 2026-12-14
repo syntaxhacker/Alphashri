@@ -30,7 +30,7 @@ describe("PatternsPage fullscreen hit resolution", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     await screen.findByTestId("patterns-fullscreen-modal");
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith(
@@ -67,7 +67,7 @@ describe("PatternsPage fullscreen hit resolution", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-ascending_channel"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-ascending_channel"));
     await screen.findByTestId("patterns-fullscreen-modal");
     await waitFor(() =>
       expect(screen.getByTestId("patterns-fullscreen-active-hit")).toHaveTextContent("Ascending Channel"),

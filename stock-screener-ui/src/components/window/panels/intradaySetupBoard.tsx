@@ -129,11 +129,13 @@ export function IntradaySetupBoardView(props: {
                 type="button"
                 data-testid={`intraday-setup-filter-${option.id}`}
                 aria-pressed={props.filter === option.id}
+                disabled={props.unavailable}
+                aria-disabled={props.unavailable || undefined}
                 onClick={() => props.onFilterChange(option.id)}
                 class={
                   props.filter === option.id
-                    ? "rounded-sm border border-fin-border bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro font-bold text-fin-text"
-                    : "rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text"
+                    ? "rounded-sm border border-fin-border bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro font-bold text-fin-text disabled:cursor-not-allowed disabled:opacity-50"
+                    : "rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fin-text-muted"
                 }
               >
                 {option.label} ({props.counts[option.id]})
@@ -150,6 +152,8 @@ export function IntradaySetupBoardView(props: {
               aria-label="Refresh intraday matrix"
               title="Refresh intraday matrix"
               data-testid="intraday-setup-refresh"
+              disabled={props.unavailable}
+              aria-disabled={props.unavailable || undefined}
               loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >
@@ -275,6 +279,18 @@ export function IntradaySetupBoardView(props: {
                               <Text size="xs" c="dimmed">
                                 No {activeFilterLabel()} setups right now.
                               </Text>
+                              <Text size="xs" c="dimmed">
+                                Clear the filter chip above to see all setups
+                              </Text>
+                              <Button
+                                size="xs"
+                                variant="subtle"
+                                data-testid="intraday-setup-filter-empty-refresh"
+                                loading={isRefreshing()}
+                                onClick={() => props.onRefresh()}
+                              >
+                                {isRefreshing() ? "Refreshing…" : "Refresh matrix"}
+                              </Button>
                             </Box>
                           }
                         >

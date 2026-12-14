@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box, Checkbox, Menu, MenuDropdown, MenuTarget, Text, typeSize } from "@/ui";
 import { IconChevronDown } from "@/ui/icons";
 import type { TFSpec } from "@/types/chartPatterns";
@@ -16,8 +16,19 @@ export interface TimeframeSelectProps {
   allowAll?: boolean;
   /** Timeframe restored when All toggles off (the caller's primary); falls back to the default when absent/unknown. */
   fallbackTimeframe?: string;
+  /**
+   * Primary timeframe (the store's scan/List/Grid TF): led first in the
+   * summary and tagged in the menu when several concrete TFs are selected,
+   * so registry/click order never implies a later tick drives the results.
+   * Defaults to `fallbackTimeframe` (the caller's primary) when absent.
+   */
+  primaryTimeframe?: string;
 }
 
+// Rows are the focusable menu items (roving tabindex owned by Menu); the ring
+// is inset because the dropdown scrolls and would clip an offset ring.
+const ROW_FOCUS =
+  "focus:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-fin-state-focus)]";
 const TF_MIN_WIDTH = { wide: 136, narrow: 120 };
 const TF_MAX_WIDTH = { wide: 210, narrow: 168 };
 
@@ -43,13 +54,28 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
     const concrete = ids().filter((id) => selected().includes(id));
     return concrete.length > 0 ? concrete : [DEFAULT_TIMEFRAME];
   };
+  // Display-only reorder: the primary leads the summary and carries the menu
+  // tag. Selection/emission order (registry order) is untouched.
+  const primaryId = createMemo(() => {
+    const candidate = props.primaryTimeframe ?? props.fallbackTimeframe;
+    return candidate && candidate !== ALL_TIMEFRAMES_VALUE && ordered().includes(candidate)
+      ? candidate
+      : undefined;
+  });
+  const displayOrdered = () => {
+    const base = ordered();
+    const primary = primaryId();
+    if (!primary || base.length <= 1) return base;
+    return [primary, ...base.filter((id) => id !== primary)];
+  };
+  const multiConcrete = () => !sentinelAll() && ordered().length > 1;
   const labels = createMemo(() => new Map(source().map((tf) => [tf.id, tf.label || tf.id])));
   const summary = () =>
     allActive()
       ? "All timeframes"
-      : ordered().length <= 2
-        ? ordered().map((id) => labels().get(id) ?? id).join(", ")
-        : `${ordered().length} timeframes`;
+      : displayOrdered().length <= 2
+        ? displayOrdered().map((id) => labels().get(id) ?? id).join(", ")
+        : `${displayOrdered().length} timeframes`;
 
   const fallbackSingle = () =>
     props.fallbackTimeframe && ids().includes(props.fallbackTimeframe)
@@ -65,10 +91,16 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
   // covers the columns it just revealed. Concrete rows (and toggling All
   // back off) stay open for additive picks.
   const [menuOpen, setMenuOpen] = createSignal(false);
+  let triggerEl: HTMLButtonElement | undefined;
   const toggleAll = () => {
     const enteringAll = !sentinelAll();
     props.onChange(enteringAll ? [ALL_TIMEFRAMES_VALUE] : [fallbackSingle()]);
-    if (enteringAll) setMenuOpen(false);
+    if (enteringAll) {
+      setMenuOpen(false);
+      // The focused row unmounts with the dropdown; without this, focus falls
+      // to <body> and keyboard users lose their place.
+      triggerEl?.focus();
+    }
   };
 
   const toggle = (id: string) => {
@@ -100,6 +132,7 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
             component child made MenuTarget fall back to a second wrapper
             button around it in the live DOM (nested-interactive). */}
         <button
+          ref={(el) => (triggerEl = el)}
           type="button"
           aria-label={`Timeframe · ${summary()} — select timeframes`}
           title="Timeframes used for pattern detection (select one or more)"
@@ -131,17 +164,37 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
           {props.allowAll ? (
             <Box
               data-testid={`patterns-timeframe-option-${ALL_TIMEFRAMES_VALUE}`}
+              role="menuitemcheckbox"
+              aria-checked={allActive()}
+              aria-label="All timeframes"
+              tabIndex={-1}
               onClick={toggleAll}
-              className="flex cursor-pointer items-center gap-1 px-1 py-[2px] transition-colors hover:bg-fin-surface-alt"
+              className={`flex cursor-pointer flex-col px-1 py-[2px] transition-colors hover:bg-fin-surface-alt ${ROW_FOCUS}`}
             >
-              <Checkbox
+              <Box className="flex items-center gap-1">
+                {/* Decorative copy of the row's check state: the row carries
+                    the name and checked state, so the input is inert — out of
+                    tab order, the accessibility tree, and hit-testing (axe
+                    nested-interactive otherwise flags it inside the row). */}
+                <Checkbox
+                  size="xs"
+                  checked={allActive()}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  inert
+                  onChange={toggleAll}
+                  onClick={(event) => event.stopPropagation()}
+                />
+                <Text size="xs">All timeframes</Text>
+              </Box>
+              <Text
                 size="xs"
-                checked={allActive()}
-                aria-label="All timeframes"
-                onChange={toggleAll}
-                onClick={(event) => event.stopPropagation()}
-              />
-              <Text size="xs">All timeframes</Text>
+                c="dimmed"
+                data-testid="patterns-timeframe-multi-hint"
+                className="whitespace-nowrap pl-7 leading-[1.2]"
+              >
+                One or more · All shows every timeframe in place
+              </Text>
             </Box>
           ) : null}
           <For each={source()}>
@@ -156,13 +209,19 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
               return (
                 <Box
                   data-testid={`patterns-timeframe-option-${tf.id}`}
+                  role="menuitemcheckbox"
+                  aria-checked={checked()}
+                  aria-label={tf.label || tf.id}
+                  tabIndex={-1}
                   onClick={() => toggle(tf.id)}
-                  className="flex cursor-pointer items-center gap-1 px-1 py-[2px] transition-colors hover:bg-fin-surface-alt"
+                  className={`flex cursor-pointer items-center gap-1 px-1 py-[2px] transition-colors hover:bg-fin-surface-alt ${ROW_FOCUS}`}
                 >
                   <Checkbox
                     size="xs"
                     checked={checked()}
-                    aria-label={tf.label || tf.id}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    inert
                     onChange={() => toggle(tf.id)}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -177,6 +236,16 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
                     }}
                   />
                   <Text size="xs">{tf.label || tf.id}</Text>
+                  <Show when={multiConcrete() && primaryId() === tf.id}>
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      data-testid="patterns-timeframe-primary-tag"
+                      className="whitespace-nowrap"
+                    >
+                      · primary for List/Grid
+                    </Text>
+                  </Show>
                 </Box>
               );
             }}

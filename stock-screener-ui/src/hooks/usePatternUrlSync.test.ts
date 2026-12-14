@@ -284,6 +284,13 @@ describe("parsePatternParams", () => {
     expect(parsePatternParams(new URLSearchParams("lookback=99999")).lookback).toBeNull();
     expect(parsePatternParams(new URLSearchParams("lookback=750")).lookback).toBeNull();
   });
+
+  it("clamps an over-cap saved lookback to the parsed timeframe's largest allowed option", () => {
+    expect(parsePatternParams(new URLSearchParams("tf=1M&lookback=1000")).lookback).toBe(120);
+    expect(parsePatternParams(new URLSearchParams("tf=1W&lookback=1000")).lookback).toBe(500);
+    expect(parsePatternParams(new URLSearchParams("tf=1M&lookback=120")).lookback).toBe(120);
+    expect(parsePatternParams(new URLSearchParams("tf=1D&lookback=1000")).lookback).toBe(1000);
+  });
 });
 
 describe("filterValuesEqual", () => {

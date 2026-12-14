@@ -68,6 +68,12 @@ describe("patternCatalog", () => {
       expect(entry.label).toBeTruthy();
       expect(entry.description.length).toBeGreaterThan(10);
     }
+    // Canonical tone per status lives here (marginal is warning, decided in
+    // the status/direction canonicalisation audit).
+    expect(STATUS_INFO.confirmed.tone).toBe("success");
+    expect(STATUS_INFO.forming.tone).toBe("info");
+    expect(STATUS_INFO.failed.tone).toBe("error");
+    expect(STATUS_INFO.marginal.tone).toBe("warning");
   });
 
   it("ships a last_30d preset scoping the formation window", () => {

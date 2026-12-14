@@ -39,8 +39,8 @@ const captured = vi.hoisted(() => ({
   clickHandler: null as ((params: any) => void) | null,
   actions: [] as any[],
 }));
-vi.mock("@/utils/loadEcharts", () => ({
-  loadEcharts: async () => ({
+vi.mock("@/utils/loadEcharts", () => {
+  const load = async () => ({
     init: () => ({
       setOption: (option: any) => {
         captured.option = option;
@@ -55,8 +55,9 @@ vi.mock("@/utils/loadEcharts", () => ({
       resize: () => {},
       dispose: () => {},
     }),
-  }),
-}));
+  });
+  return { loadEcharts: load, loadEchartsMini: load };
+});
 
 function row(symbol: string, overrides: Partial<MarketRow> = {}): MarketRow {
   return {

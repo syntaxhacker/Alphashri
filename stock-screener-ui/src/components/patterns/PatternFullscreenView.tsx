@@ -128,16 +128,19 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
   };
 
   const optionChainButton = showOptionChain ? (
-    <ActionIcon
-      variant="transparent"
-      size="xs"
-      aria-label="Open option chain"
-      data-testid="dock-option-chain"
-      onClick={openOptionChain}
-      className="text-fin-text-muted hover:text-fin-primary"
-    >
-      <IconChartArea size={12} />
-    </ActionIcon>
+    <Tooltip label="Open option chain">
+      <ActionIcon
+        variant="transparent"
+        size="xs"
+        aria-label="Open option chain"
+        title="Open option chain"
+        data-testid="dock-option-chain"
+        onClick={openOptionChain}
+        className="text-fin-text-muted hover:text-fin-primary"
+      >
+        <IconChartArea size={12} />
+      </ActionIcon>
+    </Tooltip>
   ) : null;
 
   const title = () => {
@@ -206,6 +209,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
             size="xs"
             variant="subtle"
             aria-label="Previous pattern"
+            title="Previous pattern (↑)"
             onClick={props.onPrev}
             data-testid="patterns-chart-prev"
           >
@@ -227,6 +231,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
             size="xs"
             variant="subtle"
             aria-label="Next pattern"
+            title="Next pattern (↓)"
             onClick={props.onNext}
             data-testid="patterns-chart-next"
           >
@@ -242,7 +247,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
         <ActionIcon
           size="xs"
           variant="subtle"
-          aria-label="Refresh pattern data"
+          aria-label="Refresh chart data"
+          title="Refresh chart data"
           loading={props.loading ?? false}
           onClick={() => {
             props.onRefresh?.();
@@ -362,6 +368,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
               <Button
                 size="xs"
                 variant="outline"
+                title="Return to live data"
                 onClick={props.onLive}
                 data-testid="patterns-chart-live"
                 className="mt-[2px] shrink-0"
@@ -376,6 +383,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
                 size="xs"
                 variant="subtle"
                 aria-label={props.pinned ? "Chart pinned" : "Pin chart"}
+                title={props.pinned ? "Chart pinned" : "Pin chart"}
                 aria-pressed={props.pinned ?? false}
                 onClick={props.onPin}
                 data-testid="patterns-chart-pin"
@@ -391,6 +399,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
                 size="xs"
                 variant="subtle"
                 aria-label="Expand chart"
+                title="Expand to full screen"
                 onClick={props.onMaximize}
                 data-testid="patterns-chart-expand"
                 className="mt-[2px]"
@@ -404,6 +413,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
               size="xs"
               variant="subtle"
               aria-label="Close chart preview"
+              title="Close preview"
               onClick={props.onClose}
               data-testid="patterns-chart-close"
               className="mt-[2px]"

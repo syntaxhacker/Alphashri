@@ -198,6 +198,8 @@ export function IntradaySectorTailwindView(props: IntradaySectorTailwindViewProp
               aria-label="Refresh intraday sector tailwind"
               title="Refresh intraday sector tailwind"
               data-testid="intraday-sector-tailwind-refresh"
+              disabled={props.unavailable}
+              aria-disabled={props.unavailable || undefined}
               loading={isRefreshing()}
               onClick={() => props.onRefresh()}
             >

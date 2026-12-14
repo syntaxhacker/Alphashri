@@ -241,7 +241,8 @@ export interface PatternHitDTO {
    * Real OHLCV window covering the pattern (enriched by the API for card
    * charts). Enriched paths always attach it — `[]` when no frame was
    * available (with `last_close`/`day_change_pct`/`close_bar_date` null);
-   * absent on non-enriched payloads (`/hit/{id}`, matrix slim hits).
+   * absent on non-enriched payloads (matrix slim hits). `/hit/{id}` is
+   * enriched like a one-item `/results` page.
    */
   candles?: ChartCandle[];
   /** Latest close for the symbol/timeframe (enriched). */
@@ -276,8 +277,8 @@ export interface PatternHitDTO {
  * `_matrix_slim` in `api/chart_patterns.py`). Fields outside this Pick
  * (e.g. `trendlines`, `notes`, `key_points`, enrichment candles/closes, risk
  * levels, `pivots`, `breakout_score`, `base_days`/`range_pct`) are absent on
- * the wire — never read them off a matrix hit. Consumers still typing matrix
- * hits as the full DTO migrate to this type (dup-lane follow-up).
+ * the wire — never read them off a matrix hit. Matrix-row consumers type
+ * hits as this slim DTO; the dock re-loads the full hit by id on open.
  */
 export type PatternMatrixHitDTO = Pick<
   PatternHitDTO,
@@ -307,6 +308,16 @@ export type PatternMatrixHitDTO = Pick<
   | "display_status"
 >;
 
+/**
+ * Client-only filters the server received but did not apply (echoed as
+ * `ignored_filters` on `/results` and `/summary`). Applied client-side in
+ * `passesResultFilters`; present here only so callers can surface the echo.
+ */
+export interface IgnoredFilters {
+  display_statuses?: string[];
+  min_confidence?: number;
+}
+
 /** Aggregate counts (`GET /summary`). */
 export interface PatternSummary {
   scanned: number;
@@ -326,6 +337,8 @@ export interface PatternSummary {
   pattern_counts?: Record<string, number>;
   /** Hit count per family across the whole filtered set (no page limit). */
   family_counts?: Record<string, number>;
+  /** Client-only filters supplied but not applied server-side (see {@link IgnoredFilters}). */
+  ignored_filters?: IgnoredFilters;
 }
 
 /**
@@ -669,8 +682,8 @@ export interface PatternMatrixRow {
   ltp: number | null;
   day_change_pct: number | null;
   timeframes: Record<string, PatternMatrixCell>;
-  hits: PatternHitDTO[];
-  best: PatternHitDTO | null;
+  hits: PatternMatrixHitDTO[];
+  best: PatternMatrixHitDTO | null;
   hit_count: number;
 }
 
@@ -689,4 +702,10 @@ export interface PatternMatrixResponse {
   timeframes: string[];
   rows: PatternMatrixRow[];
   data_through: string | null;
+  /**
+   * Per-timeframe backend failures (`{tf: "unavailable"}`), present only
+   * when a timeframe's store read failed and degraded to no rows — without
+   * it an empty section is indistinguishable from "no patterns".
+   */
+  errors?: Record<string, string>;
 }

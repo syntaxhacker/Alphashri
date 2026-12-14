@@ -15,6 +15,7 @@ import {
   newestHit,
   sortHitsNewest,
 } from "./FullscreenPatternList";
+import { PATTERNS_EMPTY_COPY } from "./patternFormat";
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -157,7 +158,7 @@ describe("FullscreenPatternList", () => {
   test("empty state", () => {
     render(() => <FullscreenPatternList hits={[]} activeKey={null} onSelect={vi.fn()} />);
     expect(screen.getByText("Patterns (0)")).toBeInTheDocument();
-    expect(screen.getByText("No patterns detected")).toBeInTheDocument();
+    expect(screen.getByText(PATTERNS_EMPTY_COPY)).toBeInTheDocument();
   });
 
   test("updates when the hits and activeKey props change", () => {

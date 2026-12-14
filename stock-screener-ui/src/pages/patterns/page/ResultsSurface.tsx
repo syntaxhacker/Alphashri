@@ -1,7 +1,7 @@
 import type { JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
-import { ScanProgress } from "@/components/patterns/ScanProgress";
+import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress } from "@/components/patterns/ScanProgress";
 import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
@@ -59,17 +59,49 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
             {PATTERNS_USA_GUIDANCE}
           </Text>
         </Box>
-      ) : m.scanActive() && m.filteredLatest().length > 0 ? (
-        <ScanProgress
-          job={m.job()}
-          scanning={m.scanning()}
-          universe={m.universe()}
-          timeframe={m.timeframe()}
-          variant="banner"
-        />
+      ) : m.scanActive() || !m.hasRows() ? (
+        // Reserve the banner's exact height from mount (no rows yet) through
+        // the scan: the banner itself only mounts once the first hits paint,
+        // and mounting it — or this slot — in-flow pushes the results down.
+        // The slot releases once rows are painted and the scan has ended.
+        <Box
+          data-testid="patterns-scan-progress-slot"
+          className="shrink-0"
+          style={{ "min-height": `${SCAN_PROGRESS_BANNER_HEIGHT_PX}px` }}
+        >
+          {m.scanActive() && m.filteredLatest().length > 0 ? (
+            <ScanProgress
+              job={m.job()}
+              scanning={m.scanning()}
+              universe={m.universe()}
+              timeframe={m.timeframe()}
+              variant="banner"
+            />
+          ) : null}
+        </Box>
       ) : null}
 
-      {m.error() && m.hasRows() ? <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" /> : null}
+      {m.error() && m.hasRows() ? (
+        m.matrixAllActive?.() ? (
+          // TF-columns banner over the live matrix: Retry refetches the
+          // failed results load (same handler as the no-rows error state)
+          // instead of leaving a full-width dead end above live columns.
+          <Box data-testid="patterns-error-banner" className="flex items-center gap-2">
+            <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => m.retryLoad?.()}
+              disabled={m.scanning()}
+              data-testid="patterns-error-retry"
+            >
+              Retry
+            </Button>
+          </Box>
+        ) : (
+          <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
+        )
+      ) : null}
 
       {m.view() === "matrix" && !m.matrixAllActive?.() && m.matrixError() && m.hasRows() ? (
         // Stale rows stay painted under the failure; the retry re-requests the
