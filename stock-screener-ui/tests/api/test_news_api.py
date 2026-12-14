@@ -20,6 +20,8 @@ import api_server_fastapi
 api_server_fastapi._news_available = True
 api_server_fastapi._llm_available = True
 
+pytestmark = pytest.mark.unit
+
 client = TestClient(app)
 
 

@@ -22,6 +22,8 @@ import api.news_charts as news_charts_module
 import api.brokers as brokers_module
 import importlib
 
+pytestmark = pytest.mark.unit
+
 market_router = importlib.import_module("api.market_screen.router")
 from api.reports_api import options_report
 
