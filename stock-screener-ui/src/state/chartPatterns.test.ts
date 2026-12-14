@@ -1362,9 +1362,7 @@ describe("pollJob", () => {
     setScanning(true);
     setJob(makeJob({ job_id: "cpj_A", status: "running" }));
 
-    type Handlers = {
-      onStatus?: (frame: { job_id: string; status: string; done: number; total: number }) => void;
-    };
+    type Handlers = import("../api/chartPatterns").JobStreamHandlers;
     const streams = new Map<string, { handlers: Handlers; release: () => void }>();
     mocked.streamJobStatus.mockImplementation(async (id: unknown, handlers: Handlers = {}) => {
       let release!: () => void;
