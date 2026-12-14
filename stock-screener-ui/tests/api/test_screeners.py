@@ -686,7 +686,7 @@ class TestProfileFilters:
             'buyer_interest_enhanced', stock_data,
             {'direction': 'both', 'min_score': '70', 'min_vol_surge': '1.0'})
 
-    def test_screener_endpoint_maps_rsi_range_params(self, client, monkeypatch):
+    def test_screener_endpoint_maps_rsi_range_params(self, auth_client, monkeypatch):
         """Config range params must reach _passes_profile_filters (route mapping)."""
         rows = [
             {'symbol': 'IN', 'rsi': 65, 'volume_m': 2.0},
@@ -711,7 +711,7 @@ class TestProfileFilters:
         monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
         monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
 
-        response = client.get('/api/screener', params={
+        response = auth_client.get('/api/screener', params={
             'screener': 'high_momentum', 'rsi_range_min': 60, 'rsi_range_max': 70,
         })
         assert response.status_code == 200
@@ -719,7 +719,7 @@ class TestProfileFilters:
         assert captured == {'min_rsi': 60.0, 'max_rsi': 70.0}
         assert [r['symbol'] for r in data['approaching']] == ['IN']
 
-    def test_screener_endpoint_accepts_scalar_filter_params(self, client, monkeypatch):
+    def test_screener_endpoint_accepts_scalar_filter_params(self, auth_client, monkeypatch):
         """Scalar profile keys honored by _passes must be accepted by the route."""
         captured = {}
 
@@ -733,7 +733,7 @@ class TestProfileFilters:
         monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
         monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
 
-        response = client.get('/api/screener', params={
+        response = auth_client.get('/api/screener', params={
             'screener': 'price_surge',
             'min_surge_pct': 7, 'min_move_pct': 2, 'max_pe': 20, 'min_roe': 9,
         })
@@ -1074,9 +1074,9 @@ class TestScreenerSWR:
             mock_api.create_from_config.side_effect = ValueError('No credentials')
             yield sample_result
 
-    def test_screener_response_has_cache_metadata(self, client, swr_fixtures, monkeypatch):
+    def test_screener_response_has_cache_metadata(self, auth_client, swr_fixtures, monkeypatch):
         """Response includes cache_status, served_from_cache, refreshing."""
-        response = client.get("/api/screener")
+        response = auth_client.get("/api/screener")
         assert response.status_code == 200
         data = response.json()
         assert 'cache_status' in data
@@ -1086,15 +1086,15 @@ class TestScreenerSWR:
         assert isinstance(data['served_from_cache'], bool)
         assert isinstance(data['refreshing'], bool)
 
-    def test_screener_has_x_cache_header(self, client, swr_fixtures, monkeypatch):
+    def test_screener_has_x_cache_header(self, auth_client, swr_fixtures, monkeypatch):
         """Response includes X-Cache header."""
-        response = client.get("/api/screener")
+        response = auth_client.get("/api/screener")
         assert 'x-cache' in response.headers
         assert response.headers['x-cache'] in ('fresh', 'stale', 'miss', 'coalesced')
 
-    def test_screener_cache_header_matches_body(self, client, swr_fixtures, monkeypatch):
+    def test_screener_cache_header_matches_body(self, auth_client, swr_fixtures, monkeypatch):
         """X-Cache header matches cache_status in body."""
-        response = client.get("/api/screener")
+        response = auth_client.get("/api/screener")
         data = response.json()
         assert response.headers['x-cache'] == data['cache_status']
 

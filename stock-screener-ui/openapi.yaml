@@ -6203,6 +6203,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Progress
       tags:
       - backtest
@@ -8937,6 +8939,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Refresh Cache
       tags:
       - heatmap
@@ -9082,6 +9086,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Debug Instruments
       tags:
       - symbols
@@ -12059,6 +12065,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Paper Bot Status
       tags:
       - Paper Trading
@@ -12243,6 +12251,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Strategy Config Endpoint
       tags:
       - Paper Trading
@@ -12371,6 +12381,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Health Check
       tags:
       - Paper Trading
@@ -12535,6 +12547,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Risk Config
       tags:
       - Paper Trading
@@ -12660,6 +12674,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Signals
       tags:
       - Paper Trading
@@ -13461,6 +13477,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Nifty Bursts
       tags:
       - reports-nifty
@@ -15133,6 +15151,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run the screener scan
       tags:
       - screener
