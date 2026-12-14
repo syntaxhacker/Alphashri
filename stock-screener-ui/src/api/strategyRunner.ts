@@ -1,10 +1,10 @@
 import type { StrategyRunnerConfig } from "../types/strategyRunner";
+import { fetchWithAuth } from "../state/auth";
 
 const API_BASE = "";
 
 export async function runStrategyRunner(config: StrategyRunnerConfig): Promise<any> {
-  // public endpoint (no bearerAuth in openapi.yaml) — raw fetch intentional
-  const response = await fetch(`${API_BASE}/api/strategy-runner/run`, {
+  const response = await fetchWithAuth(`${API_BASE}/api/strategy-runner/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(config),

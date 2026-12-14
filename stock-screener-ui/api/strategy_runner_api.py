@@ -3,9 +3,10 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
+from api.auth import get_current_user
 from trading.runner_core import MultiStrategyRunner
 from db.database import SessionLocal
 from db.models.bot import BotConfig
@@ -20,11 +21,15 @@ class StrategyRunnerRequest(BaseModel):
     symbols: list[str]
 
 
-def _run_one_bot(bot_uuid: str, date: str, end_date: str, symbols: list[str]) -> dict:
+def _run_one_bot(bot_uuid: str, date: str, end_date: str, symbols: list[str], user_id: int) -> dict:
     """Run replay for one bot in its own thread/DB session. Returns result dict."""
     db = SessionLocal()
     try:
-        bot_config = db.query(BotConfig).filter(BotConfig.uuid == bot_uuid).first()
+        bot_config = (
+            db.query(BotConfig)
+            .filter(BotConfig.uuid == bot_uuid, BotConfig.user_id == user_id)
+            .first()
+        )
         if not bot_config:
             return {"uuid": bot_uuid, "error": "Bot not found", "trades": 0, "trades_list": []}
         _ = bot_config.strategies  # eager-load
@@ -56,7 +61,7 @@ def _run_one_bot(bot_uuid: str, date: str, end_date: str, symbols: list[str]) ->
 
 
 @router.post("/run")
-def run_strategy_runner(request: Request, body: StrategyRunnerRequest):
+def run_strategy_runner(request: Request, body: StrategyRunnerRequest, user=Depends(get_current_user)):
     """Run bots in parallel (max 3), return combined JSON summary."""
     max_workers = min(3, len(body.bot_uuids))
     bots_result = []
@@ -64,7 +69,7 @@ def run_strategy_runner(request: Request, body: StrategyRunnerRequest):
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         fut_map = {
-            pool.submit(_run_one_bot, uid, body.date, body.end_date or "", body.symbols): uid
+            pool.submit(_run_one_bot, uid, body.date, body.end_date or "", body.symbols, user.id): uid
             for uid in body.bot_uuids
         }
         for fut in as_completed(fut_map):

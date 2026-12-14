@@ -200,14 +200,16 @@ def list_backtest_history(user_id: int) -> List[Dict]:
         db.close()
 
 
-def get_backtest_history_details(uuid: str) -> Optional[Dict]:
-    """Get full details of a saved backtest."""
+def get_backtest_history_details(uuid: str, user_id: int) -> Optional[Dict]:
+    """Get full details of a saved backtest owned by ``user_id``."""
     from db.database import SessionLocal
     from db.models import BacktestResult
 
     db = SessionLocal()
     try:
-        backtest = db.query(BacktestResult).filter(BacktestResult.uuid == uuid).first()
+        backtest = db.query(BacktestResult).filter(
+            BacktestResult.uuid == uuid, BacktestResult.user_id == user_id
+        ).first()
         if backtest:
             return backtest.to_dict(include_details=True)
         return None
@@ -215,14 +217,16 @@ def get_backtest_history_details(uuid: str) -> Optional[Dict]:
         db.close()
 
 
-def delete_backtest_history(uuid: str) -> bool:
-    """Delete a saved backtest."""
+def delete_backtest_history(uuid: str, user_id: int) -> bool:
+    """Delete a saved backtest owned by ``user_id``."""
     from db.database import SessionLocal
     from db.models import BacktestResult
 
     db = SessionLocal()
     try:
-        backtest = db.query(BacktestResult).filter(BacktestResult.uuid == uuid).first()
+        backtest = db.query(BacktestResult).filter(
+            BacktestResult.uuid == uuid, BacktestResult.user_id == user_id
+        ).first()
         if backtest:
             db.delete(backtest)
             db.commit()

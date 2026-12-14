@@ -79,7 +79,7 @@ def _get_dynamic_watchlist(force: bool = False) -> list[str]:
 
 
 @router.post("/run")
-async def run_replay(request: ReplayRequest):
+async def run_replay(request: ReplayRequest, user=Depends(get_current_user)):
     """Run replay using MultiStrategyRunner and stream events via SSE."""
     queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_event_loop()
@@ -98,7 +98,9 @@ async def run_replay(request: ReplayRequest):
 
             symbols = _load_symbols(request.symbols, force_refresh=request.refresh_cache)
             if request.bot_uuid:
-                bot_config = MultiStrategyRunner._load_bot_config_by_uuid(request.bot_uuid)
+                bot_config = MultiStrategyRunner._load_bot_config_by_uuid(
+                    request.bot_uuid, user_id=user.id
+                )
             else:
                 bot_config = MultiStrategyRunner._load_bot_config(1)
                 from trading.replay_utils import STRATEGY_FILTER_MAP
