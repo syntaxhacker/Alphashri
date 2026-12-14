@@ -1,4 +1,4 @@
-import { lazy, Show, Suspense, createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { lazy, Show, Suspense, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { Box, Loader, Text, Badge, Tooltip, Portal, useMediaQuery } from "@/ui";
 import { useLocation, useNavigate } from "@solidjs/router";
@@ -43,16 +43,15 @@ function loadPatternFullscreenChunk(): Promise<unknown> {
 }
 
 let patternFullscreenPreload: Promise<void> | null = null;
-let patternFullscreenIdleScheduled = false;
 let patternFullscreenLoader: () => Promise<unknown> = loadPatternFullscreenChunk;
 
 /**
- * Warm the lazy chart chunk once per session. Hover/focus intent (via the
- * dock context) and the provider's idle warm-up share this promise, and
- * `lazy()` resolves from the same module entry — so the first dock open no
- * longer pays the download behind Suspense. A failed load resets the
- * singleton (never wedges later intent) and is swallowed: prefetch callers
- * are fire-and-forget.
+ * Warm the lazy chart chunk once per session on hover/focus intent (via the
+ * dock context), sharing one promise with `lazy()`'s module entry — so a
+ * hovered symbol's first dock open skips the download behind Suspense. A
+ * failed load resets the singleton (never wedges later intent) and is
+ * swallowed: prefetch callers are fire-and-forget. Nothing warms the chunk
+ * on mount: sessions that never open a pattern dock must not pay for it.
  */
 export function preloadPatternFullscreen(): Promise<void> {
   if (!patternFullscreenPreload) {
@@ -66,13 +65,12 @@ export function preloadPatternFullscreen(): Promise<void> {
   return patternFullscreenPreload;
 }
 
-/** Test seam: swap the chunk loader and reset the singleton + idle flag. */
+/** Test seam: swap the chunk loader and reset the singleton. */
 export function __setPatternFullscreenLoaderForTests(
   loader: (() => Promise<unknown>) | null,
 ): void {
   patternFullscreenLoader = loader ?? loadPatternFullscreenChunk;
   patternFullscreenPreload = null;
-  patternFullscreenIdleScheduled = false;
 }
 
 /** App header height (matches `FIN_HEADER_H`). */
@@ -347,32 +345,6 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
   });
 
   const [outlet, setOutlet] = createSignal<HTMLElement | null>(null);
-
-  // Idle warm-up: download the chart chunk once per session after mount so
-  // even a first dock open with no prior hover skips the Suspense wait.
-  // Cancelled on an early unmount (the flag resets so a remount retries).
-  onMount(() => {
-    if (patternFullscreenIdleScheduled) return;
-    patternFullscreenIdleScheduled = true;
-    let fired = false;
-    const run = () => {
-      fired = true;
-      void preloadPatternFullscreen();
-    };
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(run, { timeout: 2500 });
-      onCleanup(() => {
-        window.cancelIdleCallback?.(id);
-        if (!fired) patternFullscreenIdleScheduled = false;
-      });
-      return;
-    }
-    const id = window.setTimeout(run, 1500);
-    onCleanup(() => {
-      window.clearTimeout(id);
-      if (!fired) patternFullscreenIdleScheduled = false;
-    });
-  });
 
   const [api, setApi] = createStore<SymbolDockApi>({
     preview,

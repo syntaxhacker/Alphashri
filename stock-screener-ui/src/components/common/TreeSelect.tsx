@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { IndiaTreeNode } from "@/config/indianMarketTree";
 
 export interface TreeSelectProps {
@@ -98,9 +98,13 @@ export function TreeSelect(props: TreeSelectProps) {
   });
 
   const toggleLeaf = (id: string) => {
-    props.onChange(
-      props.value.includes(id) ? props.value.filter((v) => v !== id) : [...props.value, id],
-    );
+    // Handler runs with Owner=null: reading props.value here invokes the parent's
+    // lazy getter, and conditional getters compile to a memo created on read —
+    // an ownerless computation that warns and leaks. selectedSet already holds
+    // the current value in an owned memo, so derive from it instead.
+    const current = [...selectedSet()];
+    const next = current.includes(id) ? current.filter((v) => v !== id) : [...current, id];
+    untrack(() => props.onChange(next));
   };
 
   const toggleGroup = (id: string) => {
@@ -306,7 +310,7 @@ export function TreeSelect(props: TreeSelectProps) {
                 type="button"
                 data-testid={`${tid()}-clear`}
                 disabled={props.value.length === 0}
-                onClick={() => props.onChange([])}
+                onClick={() => untrack(() => props.onChange([]))}
                 class="rounded-fin border border-fin-border-control bg-fin-surface px-2 py-0.5 text-ui-micro text-fin-text hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Clear
