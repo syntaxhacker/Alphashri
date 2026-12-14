@@ -290,12 +290,40 @@ class TestCorrelationEndpoint:
 
     @pytest.fixture
     def client(self):
+        from types import SimpleNamespace
+
         from fastapi.testclient import TestClient
+        from api.auth import get_current_user
         from api.correlation import router
         from fastapi import FastAPI
         app = FastAPI()
         app.include_router(router)
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1)
         return TestClient(app)
+
+    def test_endpoint_requires_auth(self):
+        """Unauthenticated correlation must 401 before handler validation."""
+        from fastapi.testclient import TestClient
+        from api.correlation import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        response = TestClient(app).post("/api/correlation/", json={"symbols": []})
+        assert response.status_code == 401
+
+    def test_endpoint_requires_auth_for_valid_body(self):
+        """Unauthenticated correlation with a valid body must 401, not 200/400."""
+        from fastapi.testclient import TestClient
+        from api.correlation import router
+        from fastapi import FastAPI
+
+        app = FastAPI()
+        app.include_router(router)
+        response = TestClient(app).post(
+            "/api/correlation/", json={"symbols": ["RELIANCE"], "period": -5}
+        )
+        assert response.status_code == 401
 
     def test_empty_symbols_returns_400(self, client):
         response = client.post("/api/correlation/", json={"symbols": []})

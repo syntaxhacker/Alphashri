@@ -149,9 +149,10 @@ def validate_trade(
     stop_loss: float,
     take_profit: float,
     side: str = "BUY",
+    user: "User" = Depends(get_current_user),
 ):
     """Validate a potential trade."""
-    trader = get_paper_trader()
+    trader = get_paper_trader(_get_user_id(user))
     risk_manager = get_risk_manager()
     portfolio = trader.get_portfolio_status()
 

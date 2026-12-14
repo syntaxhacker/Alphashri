@@ -6191,6 +6191,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Backtest Details
       tags:
       - backtest
@@ -8804,6 +8806,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Compute Correlation
       tags:
       - correlation
@@ -12586,6 +12590,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Validate Trade
       tags:
       - Paper Trading
@@ -13161,6 +13167,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run Replay
       tags:
       - replay
@@ -16054,6 +16062,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run Strategy Runner
       tags:
       - strategy-runner
