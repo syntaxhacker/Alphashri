@@ -153,6 +153,11 @@ _FALLBACK_UNIVERSES = [
 # "all_equity". Normalized in create_scan before validation/submit.
 _UNIVERSE_ALIASES = {"all": "all_equity"}
 
+#: Default scope for bare ``/results`` calls: the registry default the UI
+#: settles on after its catalog loads (mirrors the ``/universes`` payload).
+_DEFAULT_UNIVERSE = "nifty50"
+_DEFAULT_TIMEFRAME = "1D"
+
 _name_cache: Optional[dict] = None
 
 
@@ -168,13 +173,15 @@ _TS_CACHE_MAX = 8
 
 # Short-TTL read cache (stale-scan-safe)
 #
-# ``/summary`` and ``/matrix`` re-query the store on every UI poll, but the
-# underlying hit set only changes when a new scan completes. Entries are keyed
-# on the ``last_scan_at`` of the latest completed job for the requested
-# universe/timeframe(s), plus a 3-second TTL backstop: if a newer scan
-# finishes, the key changes and the recompute runs immediately, so no
+# ``/summary``, ``/matrix`` and ``/results`` re-query the store on every UI
+# poll, but the underlying hit set only changes when a new scan completes.
+# Entries are keyed on the ``last_scan_at`` of the latest completed job for the
+# requested universe/timeframe(s), plus a 3-second TTL backstop: if a newer
+# scan finishes, the key changes and the recompute runs immediately, so no
 # response can outlive the scan it was built from by more than the TTL.
-# ``/results`` is deliberately *not* cached (enrichment + fresh cards).
+# ``/results`` joins them on the same contract (its key also carries
+# limit/offset/lookback), bounding enriched ``last_close`` freshness to the
+# same 3s TTL instead of paying per-(symbol, timeframe) enrichment per poll.
 
 _READ_CACHE_TTL_SEC = 3.0
 #: Lookup answers are keyed on the scan stamp too, so a longer TTL is safe:
@@ -182,6 +189,7 @@ _READ_CACHE_TTL_SEC = 3.0
 _LOOKUP_CACHE_TTL_SEC = 30.0
 _summary_cache: dict = {}
 _matrix_cache: dict = {}
+_results_cache: dict = {}
 _lookup_cache: dict = {}
 #: Registry/catalog endpoints rebuild their payload from module state on every
 #: request. A short TTL removes that churn; the timeframes key carries the
@@ -259,6 +267,7 @@ def _clear_read_caches() -> None:
     with _read_cache_lock:
         _summary_cache.clear()
         _matrix_cache.clear()
+        _results_cache.clear()
         _lookup_cache.clear()
         _catalog_cache.clear()
     # The frame watermark drives the matrix cache key, so a reset must also
@@ -440,6 +449,37 @@ def _summary_cache_key(filters: dict):
     return (
         getattr(store, "_session_factory", None),
         _freeze_filters(filters),
+        stamps_component,
+    )
+
+
+def _results_cache_key(query):
+    """Stamp-keyed cache key for ``/results`` (mirrors ``_summary_cache_key``).
+
+    Frozen filters carry every store/client filter (including the
+    ``ignored_filters`` echo); limit/offset/lookback ride alongside because
+    they change the page or the enriched candles without touching the filters.
+    """
+    filters = query.filters
+    tf = filters.get("timeframe")
+    if tf:
+        stamps_component = _scan_stamps_for(filters.get("universe"), [tf]).get(tf)
+    elif filters.get("job_id"):
+        # A job_id pins one completed scan's hits, which never change; the
+        # 3s TTL remains the only freshness bound needed.
+        stamps_component = None
+    else:
+        # No timeframe and no job: the page spans every TF, so the key must
+        # carry every enabled TF's scan stamp (same rule as the summary).
+        enabled = sorted(_valid_timeframe_ids())
+        stamps = _scan_stamps_for(filters.get("universe"), enabled)
+        stamps_component = tuple((tf_id, stamps.get(tf_id)) for tf_id in enabled)
+    return (
+        getattr(store, "_session_factory", None),
+        _freeze_filters(filters),
+        query.limit,
+        query.offset,
+        query.lookback_bars,
         stamps_component,
     )
 
@@ -2338,7 +2378,7 @@ async def get_universes():
     cached = _read_cache_get(_catalog_cache, key)
     if cached is not None:
         return JSONResponse(content=cached)
-    payload = _sanitize_for_json({"universes": _universes_payload(), "default": "nifty50"})
+    payload = _sanitize_for_json({"universes": _universes_payload(), "default": _DEFAULT_UNIVERSE})
     _read_cache_put(_catalog_cache, key, payload, ttl=_CATALOG_CACHE_TTL_SEC)
     return JSONResponse(content=payload)
 
@@ -2820,6 +2860,16 @@ def _results_query(
     FastAPI hoists a dependency's query params in declaration order; both
     routes have no other query params.
     """
+    # Bare calls default to the registry/UI scope instead of fanning candle
+    # enrichment out over every timeframe (the 144s-cold tail). A job_id
+    # already pins one scan's universe/timeframe, so it suppresses both
+    # defaults; each side defaults independently, so a timeframe-scoped but
+    # universe-less call still gets the default universe.
+    if not job_id:
+        if not (isinstance(universe, str) and universe.strip()):
+            universe = _DEFAULT_UNIVERSE
+        if not (isinstance(timeframe, str) and timeframe.strip()):
+            timeframe = _DEFAULT_TIMEFRAME
     return _ResultsQuery(
         filters=_build_filters(
             job_id, universe, timeframe, family, direction, status, quality,
@@ -3078,6 +3128,10 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
 
 @router.get("/results")
 async def get_results(query: _ResultsQuery = Depends(_results_query)):
+    cache_key = _results_cache_key(query)
+    cached = _read_cache_get(_results_cache, cache_key)
+    if cached is not None:
+        return JSONResponse(content=cached)
     try:
         items, total, summary = store.query_results(
             query.filters, limit=query.limit, offset=query.offset,
@@ -3094,13 +3148,17 @@ async def get_results(query: _ResultsQuery = Depends(_results_query)):
     await run_in_threadpool(_enrich_with_candles, items, query.filters.get("timeframe"),
                             lookback_bars=query.lookback_bars, for_cards=True)
     _strip_risk_fields(items)
-    return _json_response({
+    # Sanitized payload is a fresh structure, so caching it cannot be mutated
+    # by later in-place enrichment; failures above never reach the cache.
+    payload = _sanitize_for_json({
         "items": items,
         "total": total,
         "summary": summary,
         "data_through": summary.get("data_through"),
         "ignored_filters": _ignored_filters(query.filters),
     })
+    _read_cache_put(_results_cache, cache_key, payload)
+    return JSONResponse(content=payload)
 
 
 @router.get("/index/{index_id}/members")

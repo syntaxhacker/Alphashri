@@ -9980,6 +9980,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Analyze News
       tags:
       - news
@@ -10008,6 +10010,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get News Article
       tags:
       - news
@@ -11523,6 +11527,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Option Positions
       tags:
       - options
@@ -13604,6 +13610,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Desk Trades
       tags:
       - reports-nifty
