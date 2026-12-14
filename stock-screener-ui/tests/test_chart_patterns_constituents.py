@@ -12,6 +12,8 @@ import pytest
 
 from chart_patterns import constituents as C
 
+pytestmark = pytest.mark.unit
+
 EXPECTED_KEYS = (
     "nifty50", "nifty100", "nifty200", "nifty500", "banknifty", "sensex",
 )

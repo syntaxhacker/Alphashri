@@ -5,6 +5,8 @@ import pytest
 
 from chart_patterns.detectors.common import fmt_date
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     "stamp, expected",

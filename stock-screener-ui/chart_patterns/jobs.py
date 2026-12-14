@@ -130,7 +130,7 @@ def _refresh_positions_locked() -> None:
 # places and this module overlays the params mirror back onto the top-level
 # DTO on read (which is what ``GET /jobs/{id}`` returns).
 _PERSISTED_EXTRA_FIELDS = (
-    "reused", "reused_from", "reused_age_sec", "reused_finished_at",
+    "reused", "reused_hits", "reused_from", "reused_age_sec", "reused_finished_at",
     "reused_signature", "scan_signature", "provenance",
 )
 
@@ -150,6 +150,14 @@ def _overlay_persisted_extras(job: Optional[dict]) -> Optional[dict]:
         return job
     for key in _PERSISTED_EXTRA_FIELDS:
         if job.get(key) is None and params.get(key) is not None:
+            # Top-level ``reused`` is a strict bool (whole-scan short-circuit
+            # only). Legacy persisted params carried the per-symbol count as
+            # an int under the same key; overlaying it would make a normal
+            # completion read as reused to truthiness-checking clients.
+            if key == "reused":
+                if params.get(key) is True or params.get("reused_from"):
+                    job[key] = True
+                continue
             job[key] = params[key]
     return job
 

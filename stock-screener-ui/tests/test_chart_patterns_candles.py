@@ -1,8 +1,9 @@
 """Tests for session-aware candle caching in chart_patterns/candles.py."""
 import json
+import logging
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -927,3 +928,241 @@ def test_lookback_window_beyond_default_still_fetches(cache_dir, monkeypatch):
     assert candles_mod.fetch_for_timeframe("AAA", "1D") is not None
     assert candles_mod.fetch_for_timeframe("AAA", "1D", lookback_bars=500) is not None
     assert calls == [("AAA", "1D"), ("AAA", "1D")]
+
+
+# ---------------------------------------------------------------------------
+# P2-4: partial daily frames must not poison lb{N} cache variants, the wider
+# write-through must obey the same guard, a from-bounded wider candidate must
+# actually cover the window start, and a short return must be logged.
+# ---------------------------------------------------------------------------
+
+_END = "2026-01-30"
+
+
+def _daily_ending(end: str, n: int, freq: str = "B") -> pd.DataFrame:
+    idx = pd.date_range(end=end, periods=n, freq=freq, tz="UTC")
+    base = [100.0 + i for i in range(n)]
+    return pd.DataFrame(
+        {"open": base, "high": [b + 1.0 for b in base],
+         "low": [b - 1.0 for b in base], "close": base,
+         "volume": [1000.0] * n},
+        index=idx,
+    )
+
+
+def _sparse_daily(dates) -> pd.DataFrame:
+    idx = pd.DatetimeIndex([f"{d} 00:00" for d in dates], tz="UTC")
+    base = [100.0 + i for i in range(len(dates))]
+    return pd.DataFrame(
+        {"open": base, "high": [b + 1.0 for b in base],
+         "low": [b - 1.0 for b in base], "close": base,
+         "volume": [1000.0] * len(dates)},
+        index=idx,
+    )
+
+
+def _lb_eff_from(to_date: date, minutes: int, lb: int) -> str:
+    return (to_date - timedelta(
+        days=candles_mod._lookback_days(minutes, lb)
+    )).isoformat()
+
+
+def test_partial_daily_lookback_frame_not_cached(cache_dir, monkeypatch):
+    """A transient 5-bar daily answer for lb500 is returned to the caller but
+    never written under the lb500 variant (it would otherwise be served as
+    current until its session pin ages out)."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        candles_mod, "_feed_frame",
+        lambda *a, **k: _daily_ending(_END, 5),
+    )
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+    )
+    assert out is not None and len(out) == 5
+    path = candles_mod._cache_path("1D", "AAA", _END, variant="lb500")
+    assert not path.exists()
+
+
+def test_sufficient_daily_lookback_frame_cached(cache_dir, monkeypatch):
+    """A daily frame carrying >=90% of the requested bars is cacheable."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        candles_mod, "_feed_frame",
+        lambda *a, **k: _daily_ending(_END, 500),
+    )
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+    )
+    assert out is not None and len(out) == 500
+    path = candles_mod._cache_path("1D", "AAA", _END, variant="lb500")
+    assert path.exists()
+
+
+def test_daily_lookback_frame_starting_at_window_start_cached(
+    cache_dir, monkeypatch,
+):
+    """Start coverage is the other cacheability leg: a sparse frame whose
+    first bar lands within tolerance of the requested window start covers
+    the window even when it carries far fewer than lb bars."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    end = date.fromisoformat(_END)
+    eff = date.fromisoformat(_lb_eff_from(end, 1440, 500))
+    first = (eff + timedelta(days=2)).isoformat()
+    frame = _sparse_daily([first, "2026-01-28", "2026-01-29", _END])
+    monkeypatch.setattr(candles_mod, "_feed_frame", lambda *a, **k: frame)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+    )
+    assert out is not None and len(out) == 4
+    path = candles_mod._cache_path("1D", "AAA", _END, variant="lb500")
+    assert path.exists()
+
+
+def test_poisoned_daily_lookback_cache_entry_is_not_served(
+    cache_dir, monkeypatch,
+):
+    """A pre-fix poisoned lb500 entry (5 bars, still session-fresh) must not
+    short-circuit the fetch: it fails the same cacheability guard on read."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    path = candles_mod._cache_path("1D", "AAA", _END, variant="lb500")
+    _write_entry(path, _daily_ending(_END, 5), 0.0, "2026-01-30")
+    calls: list = []
+
+    def _feed(*a, **k):
+        calls.append(a)
+        return _daily_ending(_END, 500)
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+    )
+    assert calls, "poisoned exact entry must miss to the feed"
+    assert out is not None and len(out) == 500
+
+
+def test_wider_write_through_partial_daily_not_cached(cache_dir, monkeypatch):
+    """The wider (default-entry) serve still returns its trimmed frame, but
+    the write-through to the lb variant obeys the daily partial guard."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    end = date.fromisoformat(_END)
+    eff = date.fromisoformat(_lb_eff_from(end, 1440, 250))
+    # lb250's window (525d) fits the 1D default (730d), so the wider serve
+    # applies. The default entry starts before the window (covering the
+    # start) but is sparse inside it: 5 recent bars only.
+    frame = _sparse_daily([
+        (eff - timedelta(days=5)).isoformat(),
+        "2026-01-26", "2026-01-27", "2026-01-28", "2026-01-29", _END,
+    ])
+    default_path = candles_mod._cache_path("1D", "AAA", _END)
+    _write_entry(default_path, frame, 0.0, "2026-01-30")
+
+    def _feed(*a, **k):  # pragma: no cover - must not be reached
+        raise AssertionError("wider serve must not call the feed")
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=250,
+    )
+    assert out is not None and len(out) == 5
+    lb_path = candles_mod._cache_path("1D", "AAA", _END, variant="lb250")
+    assert not lb_path.exists()
+
+
+def test_wider_from_part_without_coverage_misses_to_fetch(
+    cache_dir, monkeypatch,
+):
+    """With an explicit from-date the days-proxy check is skipped, so the
+    wider candidate must prove start coverage — a recent-only default-from
+    entry misses and the feed is used."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    cand_path = candles_mod._cache_path(
+        "1D", "AAA", _END, variant="from2024-01-01",
+    )
+    _write_entry(cand_path, _daily_ending(_END, 5), 0.0, "2026-01-30")
+    calls: list = []
+
+    def _feed(*a, **k):
+        calls.append(a)
+        return _daily_ending(_END, 500)
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+        from_date="2024-01-01",
+    )
+    assert calls, "uncovering wider candidate must miss to the feed"
+    assert out is not None and len(out) == 500
+
+
+def test_wider_from_part_with_coverage_served_no_fetch(cache_dir, monkeypatch):
+    """A default-from entry whose first bar precedes the requested start
+    covers the window and is served trimmed, with no feed call."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    cand_path = candles_mod._cache_path(
+        "1D", "AAA", _END, variant="from2024-01-01",
+    )
+    frame = _sparse_daily(["2023-12-29", "2026-01-29", _END])
+    _write_entry(cand_path, frame, 0.0, "2026-01-30")
+
+    def _feed(*a, **k):  # pragma: no cover - must not be reached
+        raise AssertionError("covering wider candidate must not call the feed")
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+        from_date="2024-01-01",
+    )
+    assert out is not None and len(out) == 2  # trimmed to the from-window
+
+
+def test_lookback_shortfall_is_logged(cache_dir, monkeypatch, caplog):
+    """Returning <50% of the requested lookback bars logs a warning."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    monkeypatch.setattr(
+        candles_mod, "_feed_frame",
+        lambda *a, **k: _daily_ending(_END, 5),
+    )
+    with caplog.at_level(logging.WARNING, logger="chart_patterns.candles"):
+        out = candles_mod.fetch_for_timeframe(
+            "AAA", "1D", as_of_date=_END, lookback_bars=500,
+        )
+    assert out is not None and len(out) == 5
+    assert "lookback shortfall" in caplog.text
+    assert "requested=500" in caplog.text and "returned=5" in caplog.text
+
+
+def test_length_clause_scales_to_achievable_1m_sessions():
+    """1M lb5000 can never return 5000 bars (the window caps at 3650 days,
+    ~122 monthly bars): the length leg scales to the achievable sessions,
+    so a complete capped frame is cacheable and a 5-bar stub is not."""
+    full = _daily_ending(_END, 120, freq="ME")
+    stub = _daily_ending(_END, 5, freq="ME")
+    eff = _lb_eff_from(date.fromisoformat(_END), 43200, 5000)
+    assert candles_mod._is_cacheable_frame(
+        full, minutes=43200, lookback_bars=5000, eff_from=eff,
+        window_days=3650,
+    )
+    assert not candles_mod._is_cacheable_frame(
+        stub, minutes=43200, lookback_bars=5000, eff_from=eff,
+        window_days=3650,
+    )
+
+
+def test_intraday_partial_guard_unchanged(cache_dir, monkeypatch):
+    """Intraday keeps the pre-existing min(lb, 60) write guard."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    idx = pd.date_range(f"{_END} 03:45", periods=8, freq="15min", tz="UTC")
+    base = [100.0] * 8
+    frame = pd.DataFrame(
+        {"open": base, "high": base, "low": base, "close": base,
+         "volume": [1000.0] * 8},
+        index=idx,
+    )
+    monkeypatch.setattr(candles_mod, "_feed_frame", lambda *a, **k: frame)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "15m", as_of_date=_END, lookback_bars=150,
+    )
+    assert out is not None and len(out) == 8
+    path = candles_mod._cache_path("15m", "AAA", _END, variant="lb150")
+    assert not path.exists()

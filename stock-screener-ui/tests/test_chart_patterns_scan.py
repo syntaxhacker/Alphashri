@@ -2713,6 +2713,255 @@ def test_cancel_during_flush_keeps_old_hits_and_skips_delete(cp_store, monkeypat
     assert delete_calls == []
     _items, total, _ = store.query_results({"job_id": "cpj_flush_prev"})
     assert total == 1
+    # P1-2: the cancelled job's flushed hit is deleted at finalize, and an
+    # unscoped read still returns the previous completed job's hit.
+    _, cancelled_total, _ = store.query_results({"job_id": "cpj_flush_new"})
+    assert cancelled_total == 0
+    items, total, _ = store.query_results({})
+    assert total == 1
+    assert items[0]["job_id"] == "cpj_flush_prev"
+    assert items[0]["symbol"] == "AAA"
+
+
+def test_final_flush_failure_fails_job_and_keeps_previous_hits(cp_store, monkeypatch):
+    """P1-5: a hit-flush failure finalizes FAILED, never supersedes."""
+    store.save_job({
+        "job_id": "cpj_ff_prev", "universe": "custom", "timeframe": "1D",
+        "status": "completed", "total": 1, "done": 1,
+    })
+    store.save_hits("cpj_ff_prev", [_hit("AAA").__dict__ | {"symbol": "AAA"}])
+    monkeypatch.setattr(
+        scan.candles, "fetch_for_timeframe",
+        lambda *a, **k: _make_df(80),
+    )
+    monkeypatch.setattr(
+        scan, "engine_mod",
+        SimpleNamespace(detect_patterns=lambda df, tf, s: [_hit(s)]),
+    )
+    delete_calls: list = []
+
+    def failing_save(entries):
+        raise RuntimeError("db write boom")
+
+    def recording_delete(*args, **kwargs):
+        delete_calls.append((args, kwargs))
+        return 0
+
+    monkeypatch.setattr(store, "save_hits_batch", failing_save)
+    monkeypatch.setattr(store, "delete_hits_for", recording_delete)
+    store.save_job({
+        "job_id": "cpj_ff_new", "universe": "custom", "timeframe": "1D",
+        "status": "queued", "params": {"symbols": ["AAA"], "force": True},
+    })
+
+    scan.run_job("cpj_ff_new")
+
+    row = store.get_job("cpj_ff_new")
+    assert row["status"] == "failed"
+    assert "flush" in (row["error"] or "")
+    assert delete_calls == []
+    prov = (jobs.get_job("cpj_ff_new") or {}).get("provenance") or {}
+    assert prov.get("hits_flush_failed") is True
+    items, total, _ = store.query_results({})
+    assert total == 1
+    assert items[0]["job_id"] == "cpj_ff_prev"
+
+
+def test_delete_failure_completes_with_provenance_flag(cp_store, monkeypatch):
+    """P1-5: supersede-delete failure completes + provenance flag, not silent."""
+    monkeypatch.setattr(
+        scan.candles, "fetch_for_timeframe",
+        lambda *a, **k: _make_df(80),
+    )
+    monkeypatch.setattr(
+        scan, "engine_mod",
+        SimpleNamespace(detect_patterns=lambda df, tf, s: [_hit(s)]),
+    )
+
+    def failing_delete(*args, **kwargs):
+        raise RuntimeError("delete boom")
+
+    monkeypatch.setattr(store, "delete_hits_for", failing_delete)
+    store.save_job({
+        "job_id": "cpj_delfail", "universe": "custom", "timeframe": "1D",
+        "status": "queued", "params": {"symbols": ["AAA"], "force": True},
+    })
+
+    scan.run_job("cpj_delfail")
+
+    row = store.get_job("cpj_delfail")
+    assert row["status"] == "completed"
+    prov = (jobs.get_job("cpj_delfail") or {}).get("provenance") or {}
+    assert prov.get("delete_failed") is True
+    assert "delete boom" in (prov.get("delete_error") or "")
+    # The failed delete is also mirrored into persisted params provenance.
+    assert row["params"]["provenance"]["delete_failed"] is True
+
+
+def test_normal_completion_reused_hits_not_bool_reused(cp_store, monkeypatch):
+    """P0-1: per-symbol reuse lands in reused_hits; top-level reused stays absent."""
+    _market_open(monkeypatch)
+    detect_calls: list = []
+
+    def fake_fetch(symbol, timeframe, as_of_date=None, api_client=None,
+                   lookback_bars=None, include_partial_today=None, partial_bar=None):
+        return _make_df(80)
+
+    def fake_detect(df, timeframe, symbol):
+        detect_calls.append(symbol)
+        return [_hit(symbol)]
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(scan, "engine_mod", SimpleNamespace(detect_patterns=fake_detect))
+    monkeypatch.setattr(scan, "universes_mod", SimpleNamespace(get_universe=lambda uid: ["AAA"]))
+    store.save_job({
+        "job_id": "cpj_rh_prev", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued", "params": {"force": True},
+    })
+    scan.run_job("cpj_rh_prev")
+    assert detect_calls == ["AAA"]
+
+    from datetime import datetime, timedelta, timezone
+
+    stale = (
+        datetime.now(timezone.utc) - timedelta(seconds=scan.SCAN_FRESH_SECONDS + 60)
+    ).isoformat()
+    store.update_job("cpj_rh_prev", finished_at=stale)
+    store.save_job({
+        "job_id": "cpj_rh_new", "universe": "nifty50", "timeframe": "1D",
+        "status": "queued",
+    })
+    scan.run_job("cpj_rh_new")
+
+    assert detect_calls == ["AAA"]  # second run reused the stored hit
+    row = store.get_job("cpj_rh_new")
+    assert row["status"] == "completed"
+    assert row["params"]["reused_hits"] == 1
+    assert row["params"].get("reused") is not True
+    dto = jobs.get_job("cpj_rh_new")
+    assert dto.get("reused_hits") == 1
+    assert dto.get("reused") is not True
+    assert int(dto["provenance"]["reused"]) == 1
+
+
+def test_legacy_int_reused_params_not_overlaid_as_bool(cp_store):
+    """P0-1 back-compat: old params reused=<int> must not become top-level True/int."""
+    store.save_job({
+        "job_id": "cpj_legacy_rh", "universe": "nifty50", "timeframe": "1D",
+        "status": "completed",
+        "params": {"reused": 2, "reused_hits": 2},
+    })
+    dto = jobs.get_job("cpj_legacy_rh")
+    assert dto.get("reused") is not True
+    assert "reused" not in dto or dto.get("reused") is None
+    assert dto.get("reused_hits") == 2
+
+
+def _period_frame(timeframe: str, n: int = 60):
+    if timeframe == "1W":
+        idx = pd.date_range(end="2026-01-19", periods=n, freq="W-MON", tz="UTC")
+    else:  # 1M month-start labels
+        idx = pd.date_range(end="2026-01-01", periods=n, freq="MS", tz="UTC")
+    base = np.linspace(100.0, 160.0, n)
+    return pd.DataFrame(
+        {
+            "open": base, "high": base + 1.0, "low": base - 1.0,
+            "close": base, "volume": np.full(n, 1000.0),
+        },
+        index=idx,
+    )
+
+
+def _run_period_symbol(cp_store, monkeypatch, timeframe, df, lcs, **kwargs):
+    seen: dict = {}
+
+    def fake_fetch(symbol, tf, **fetch_kwargs):
+        return df
+
+    def fake_detect(dframe, tf, symbol):
+        seen["len"] = len(dframe)
+        seen["last"] = str(dframe.index[-1].date()) if len(dframe) else None
+        return []
+
+    monkeypatch.setattr(scan.candles, "fetch_for_timeframe", fake_fetch)
+    monkeypatch.setattr(scan.candles, "_last_completed_session", lambda: lcs)
+    monkeypatch.setattr(scan, "engine_mod", SimpleNamespace(detect_patterns=fake_detect))
+    result = scan._process_symbol("AAA", timeframe, "cpj_period", **kwargs)
+    return result, seen
+
+
+def test_native_weekly_start_labelled_inprogress_bar_dropped(cp_store, monkeypatch):
+    """P2-7: Monday-labelled forming week is dropped mid-week."""
+    from datetime import date
+
+    df = _period_frame("1W", 60)  # last bar Mon 2026-01-19
+    assert str(df.index[-1].date()) == "2026-01-19"
+    result, seen = _run_period_symbol(
+        cp_store, monkeypatch, "1W", df, date(2026, 1, 21)  # Wed, week open
+    )
+    assert result["status"] == "empty"
+    assert seen["len"] == 59
+    assert seen["last"] == "2026-01-12"
+    assert result["data_through"] == "2026-01-12"
+
+
+def test_native_weekly_end_labelled_inprogress_bar_dropped(cp_store, monkeypatch):
+    """P2-7: Friday-labelled forming week is dropped before Friday closes."""
+    from datetime import date
+
+    idx = pd.date_range(end="2026-01-23", periods=60, freq="W-FRI", tz="UTC")
+    base = np.linspace(100.0, 160.0, 60)
+    df = pd.DataFrame(
+        {
+            "open": base, "high": base + 1.0, "low": base - 1.0,
+            "close": base, "volume": np.full(60, 1000.0),
+        },
+        index=idx,
+    )
+    assert str(df.index[-1].date()) == "2026-01-23"
+    result, seen = _run_period_symbol(
+        cp_store, monkeypatch, "1W", df, date(2026, 1, 21)  # Wed: label is future Fri
+    )
+    assert seen["len"] == 59
+    assert result["data_through"] == "2026-01-16"
+
+
+def test_native_weekly_closed_period_bar_kept(cp_store, monkeypatch):
+    """P2-7: once Friday's session completed, the weekly bar is detection input."""
+    from datetime import date
+
+    df = _period_frame("1W", 60)  # Mon-labelled, week of Fri 2026-01-23
+    result, seen = _run_period_symbol(
+        cp_store, monkeypatch, "1W", df, date(2026, 1, 23)  # Fri completed
+    )
+    assert seen["len"] == 60
+    assert result["data_through"] == "2026-01-19"
+
+
+def test_native_monthly_inprogress_bar_dropped(cp_store, monkeypatch):
+    """P2-7: month-start-labelled forming month is dropped mid-month."""
+    from datetime import date
+
+    df = _period_frame("1M", 60)  # last bar 2026-01-01
+    assert str(df.index[-1].date()) == "2026-01-01"
+    result, seen = _run_period_symbol(
+        cp_store, monkeypatch, "1M", df, date(2026, 1, 15)
+    )
+    assert seen["len"] == 59
+    assert result["data_through"] == "2025-12-01"
+
+
+def test_replay_keeps_period_bar(cp_store, monkeypatch):
+    """P2-7: as-of replays are pinned to their window, never now-based dropped."""
+    from datetime import date
+
+    df = _period_frame("1W", 60)
+    result, seen = _run_period_symbol(
+        cp_store, monkeypatch, "1W", df, date(2026, 1, 21),
+        as_of_date="2026-01-21",
+    )
+    assert result["status"] == "empty"
+    assert seen["len"] == 60
 
 
 def test_sequential_fallback_recomputes_remaining(cp_store, monkeypatch):

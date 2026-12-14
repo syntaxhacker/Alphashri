@@ -23,6 +23,8 @@ from chart_patterns import features as F
 from chart_patterns.detectors.common import DETECTORS, PATTERN_CATALOG, fmt_date
 from tests.helpers.chart_frames import INDEX as _INDEX, frame
 
+pytestmark = pytest.mark.unit
+
 REVERSAL = {
     "falling_wedge",
     "rising_wedge",

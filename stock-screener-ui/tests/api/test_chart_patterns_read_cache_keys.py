@@ -17,6 +17,8 @@ import api.chart_patterns as cp_api
 from api.auth import get_current_user
 from api.chart_patterns import router
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUser:
     id = 1
@@ -141,3 +143,65 @@ def test_summary_and_lookup_payloads_are_identical_across_key_changes(monkeypatc
 
     assert summary_1 == summary_2
     assert lookup_1 == lookup_2
+
+
+def test_summary_key_without_timeframe_carries_every_enabled_stamp(monkeypatch):
+    """No-TF summaries aggregate across TFs, so any TF's scan must move the key."""
+    stamps = {"1D": "t1", "15m": "t1", "1h": "t1"}
+    calls = []
+
+    def fake_stamps(universe, tf_ids):
+        calls.append((universe, tuple(tf_ids)))
+        return {tf: stamps.get(tf) for tf in tf_ids}
+
+    monkeypatch.setattr(cp_api, "_scan_stamps_for", fake_stamps)
+    monkeypatch.setattr(cp_api, "_valid_timeframe_ids", lambda: {"1D", "15m", "1h"})
+
+    before = cp_api._summary_cache_key({"universe": "nifty50"})
+    assert calls == [("nifty50", ("15m", "1D", "1h"))]
+
+    stamps["15m"] = "t2"
+    assert cp_api._summary_cache_key({"universe": "nifty50"}) != before
+
+
+def test_lookup_key_moves_on_activity_even_without_completed_scan(monkeypatch):
+    activity = [(10, "2026-11-16T09:00:00")]
+    monkeypatch.setattr(
+        cp_api, "_scan_stamps_for",
+        lambda universe, tf_ids: {tf: "2026-11-16T09:00:00" for tf in tf_ids},
+    )
+    monkeypatch.setattr(
+        cp_api, "_lookup_activity_stamp_for",
+        lambda universe, timeframe, scope: activity[0],
+    )
+
+    before = cp_api._lookup_cache_key("1D", "nifty50", ("AAA",))
+    activity[0] = (11, "2026-11-16T09:00:00")
+    assert cp_api._lookup_cache_key("1D", "nifty50", ("AAA",)) != before
+
+
+def test_frame_watermark_tracks_per_tf_timestamp_not_only_date():
+    def hourly(closes, end):
+        idx = pd.date_range(end=end, periods=len(closes), freq="h", tz="UTC")
+        return pd.DataFrame(
+            {
+                "open": closes,
+                "high": [c + 1 for c in closes],
+                "low": [c - 1 for c in closes],
+                "close": closes,
+                "volume": [1000.0] * len(closes),
+            },
+            index=idx,
+        )
+
+    cp_api._remember_frame(("KAYNES", "1h"), hourly([100.0, 101.0], "2026-11-16T08:45:00"), 101.0, 1.0)
+    before = cp_api._frame_watermark(["1h"])
+
+    # Same-date bar roll on another symbol advances the per-TF max timestamp.
+    cp_api._remember_frame(("INFY", "1h"), hourly([100.0, 102.0], "2026-11-16T09:45:00"), 102.0, 2.0)
+    rolled = cp_api._frame_watermark(["1h"])
+    assert rolled != before
+
+    # A same-timestamp frame with a different close/interior does not churn.
+    cp_api._remember_frame(("TCS", "1h"), hourly([200.0, 999.0], "2026-11-16T09:45:00"), 999.0, 9.0)
+    assert cp_api._frame_watermark(["1h"]) == rolled

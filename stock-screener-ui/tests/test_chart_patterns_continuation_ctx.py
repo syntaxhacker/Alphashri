@@ -21,6 +21,8 @@ from chart_patterns import features as F
 from chart_patterns.detectors import continuation as C
 from chart_patterns.detectors.common import get_swings
 
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=120, freq="D", tz="UTC")
 SWINGS_KEY = (2, 2)  # get_swings default left/right
 
