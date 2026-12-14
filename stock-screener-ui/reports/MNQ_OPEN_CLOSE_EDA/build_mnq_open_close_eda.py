@@ -496,6 +496,49 @@ ph_min59_rng_15 = float(_hrow(15)["min59_rng_x"])
 ph_first5_rng_18 = float(_hrow(18)["first5_rng_x"])
 
 
+# session-divided within-hour stats (Globex day by ET clock blocks)
+SESSION_DEFS = [
+    ("evening", "Evening open", "18:00–24:00 ET", 1080, 1440, None),
+    ("overnight", "Overnight", "00:00–07:00 ET", 0, 420, None),
+    ("premarket", "Europe + US premarket", "07:00–09:30 ET", 420, 570, None),
+    ("rth", "US day session (RTH)", "09:30–16:00 ET (full hours 10–15)", None, None, [10, 11, 12, 13, 14, 15]),
+    ("afterhours", "After-hours tail", "16:00–17:00 ET", 960, 1020, None),
+]
+session_rows = []
+session_by_key = {}
+for _key, _name, _range_lab, _lo, _hi, _hours in SESSION_DEFS:
+    if _hours is not None:
+        _frame = ah[ah["et_hour"].isin(_hours)]
+        _note = "full hours 10–15 only; hour 9 partial excluded"
+    else:
+        _frame = ah[(ah["mins"] >= _lo) & (ah["mins"] < _hi)]
+        _note = ("Dukascopy bars end 16:14; 17:00 ET has no bars" if _key == "afterhours"
+                 else "ET clock block on ET calendar date (after-midnight bars belong to the session opened prior evening)")
+    def _smean(sel, col, _f=_frame):
+        _s = _f.loc[sel, col]
+        return float(_s.mean()) if len(_s) else np.nan
+    _mid_rng = _smean(_win_mask(_frame, "MID"), "range1")
+    _mid_vol = _smean(_win_mask(_frame, "MID"), "volume")
+    def _sratio(mask, col, mid):
+        return _smean(mask, col) / mid if np.isfinite(mid) and mid else np.nan
+    _m0 = _frame["et_min"] == 0
+    _m59 = _frame["et_min"] == 59
+    _cells = _frame.groupby(["date_str", "et_hour"]).size()
+    _row = dict(session_key=_key, session=_name, et_range=_range_lab,
+                n_bars=int(len(_frame)), n_dates=int(_frame["date_str"].nunique()) if len(_frame) else 0,
+                n_hourly_candles_ge58=int((_cells >= 58).sum()) if len(_cells) else 0,
+                mid_rng=float(_mid_rng), mid_vol=float(_mid_vol),
+                min0_rng_x=_sratio(_m0, "range1", _mid_rng), min0_vol_x=_sratio(_m0, "volume", _mid_vol),
+                first5_rng_x=_sratio(_win_mask(_frame, "F5"), "range1", _mid_rng),
+                first5_vol_x=_sratio(_win_mask(_frame, "F5"), "volume", _mid_vol),
+                last5_rng_x=_sratio(_win_mask(_frame, "L5"), "range1", _mid_rng),
+                last5_vol_x=_sratio(_win_mask(_frame, "L5"), "volume", _mid_vol),
+                min59_rng_x=_sratio(_m59, "range1", _mid_rng), min59_vol_x=_sratio(_m59, "volume", _mid_vol),
+                note=_note)
+    session_rows.append(_row)
+    session_by_key[_key] = _row
+
+
 # hour-9 partial-hour audit (RTH 9:30-9:59 only) + inclusion bias
 _h9 = ah_rth[ah_rth["et_hour"] == 9]
 def _h9_pm(lo, hi, col):
@@ -684,96 +727,6 @@ def txt(x, y, s, size=11, fill=DIM, anchor="middle", weight="400", halo=False):
 TXT = 'font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace'
 
 
-def profile_svg():
-    Wd, Hd = 1180, 392
-    L, R, T = 56, 18, 30
-    pw = Wd - L - R
-    top_h, bot_h, gap = 132, 96, 58
-    top_y, bot_y = T, T + top_h + gap
-    ymax_r, ymax_v = 50.0, 0.10
-    X = lambda b: L + pw * b / 77
-    parts = [svg_open(Wd, Hd, "Intraday profile")]
-    parts.append(f'<defs><linearGradient id="pf" x1="0" y1="0" x2="0" y2="1">'
-                 f'<stop offset="0" stop-color="{AMBER}" stop-opacity=".38"/>'
-                 f'<stop offset="1" stop-color="{AMBER}" stop-opacity=".03"/></linearGradient></defs>')
-    # top: points
-    for gv in [0, 15, 30, 45]:
-        y = top_y + top_h - top_h * gv / ymax_r
-        parts.append(f'<line x1="{L}" y1="{y:.0f}" x2="{L+pw}" y2="{y:.0f}" stroke="{GRID}" stroke-width="1"/>')
-        parts.append(txt(L - 7, y + 4, gv, 10, MUTED, "end"))
-    pts = " ".join(f"{X(b):.1f},{top_y+top_h-top_h*v/ymax_r:.1f}" for b, v in enumerate(bucket.rng_rate))
-    parts.append(f'<path d="M{X(0):.1f},{top_y+top_h} L{pts} L{X(77):.1f},{top_y+top_h} Z" fill="url(#pf)"/>')
-    parts.append(f'<path d="M{pts}" fill="none" stroke="{AMBER}" stroke-width="2.2" stroke-linejoin="round"/>')
-    parts.append(txt(L, top_y - 12, "POINTS PER MINUTE (average 1-min high–low)", 11, AMBER, "start", "600"))
-    b0 = bucket.rng_rate.iloc[0]
-    parts.append(f'<circle cx="{X(0):.0f}" cy="{top_y+top_h-top_h*b0/ymax_r:.0f}" r="4" fill="{AMBER}"/>')
-    parts.append(txt(X(0) + 4, top_y + top_h - top_h * b0 / ymax_r - 8, f"9:30 · {b0:.1f}", 11, INK, "start", "600"))
-    b77 = bucket.rng_rate.iloc[77]
-    parts.append(txt(X(77), top_y + top_h - top_h * b77 / ymax_r - 8, f"15:55 · {b77:.1f}", 11, INK, "end", "600"))
-    # bottom: volume bars
-    bw = pw / 78 * 0.72
-    for b, v in enumerate(bucket.vol_rate):
-        h = bot_h * v / ymax_v
-        fill = AMBER if b < 3 else (RED if b >= 75 else BLUE)
-        parts.append(f'<rect x="{X(b)-bw/2:.1f}" y="{bot_y+bot_h-h:.1f}" width="{bw:.1f}" height="{h:.1f}" fill="{fill}" opacity=".85"/>')
-    for gv in [0, 0.05, 0.10]:
-        y = bot_y + bot_h - bot_h * gv / ymax_v
-        parts.append(txt(L - 7, y + 4, f"{gv:.2f}" if gv else "0", 10, MUTED, "end"))
-    parts.append(txt(L, bot_y - 28, "TICK VOLUME PER MINUTE (Dukascopy units, average)", 11, BLUE, "start", "600"))
-    parts.append(txt(L, bot_y - 12, "amber = first 15 min · red = last 15 min", 10, MUTED, "start"))
-    # x axis
-    for b in range(0, 78, 12):
-        parts.append(txt(X(b), bot_y + bot_h + 20, clock(b * 5), 10, MUTED))
-    parts.append(txt(X(77), bot_y + bot_h + 20, "16:00", 10, MUTED))
-    parts.append(f'<line x1="{L}" y1="{bot_y+bot_h}" x2="{L+pw}" y2="{bot_y+bot_h}" stroke="{GRID}"/>')
-    parts.append("</svg>")
-    return "".join(parts)
-
-
-def edge_svg():
-    Wd, Hd = 1180, 300
-    L, R, T, ph = 52, 14, 34, 200
-    pw = (Wd - L - R - 28) / 2
-    ymax = 65.0
-    parts = [svg_open(Wd, Hd, "Edge minutes")]
-    for panel, (lo_m, hi_m, title, sub) in enumerate([
-            (0, 20, "FIRST 20 MINUTES AFTER 9:30 OPEN", "average 1-min range, points"),
-            (370, 390, "LAST 20 MINUTES BEFORE 16:00 CLOSE", "15:50 onward highlighted")]):
-        x0 = L + panel * (pw + 28)
-        X = lambda i, x0=x0: x0 + pw * i / 19
-        for gv in [0, 20, 40, 60]:
-            y = T + ph - ph * gv / ymax
-            parts.append(f'<line x1="{x0}" y1="{y:.0f}" x2="{x0+pw}" y2="{y:.0f}" stroke="{GRID}"/>')
-            parts.append(txt(x0 - 6, y + 4, gv, 10, MUTED, "end"))
-        yl = T + ph - ph * LUNCH_RNG / ymax
-        parts.append(f'<line x1="{x0}" y1="{yl:.0f}" x2="{x0+pw}" y2="{yl:.0f}" stroke="{GREEN}" stroke-width="1.5" stroke-dasharray="5 4"/>')
-        parts.append(txt(x0 + pw, T + 14, f"lunch average {LUNCH_RNG:.1f}", 10, GREEN, "end"))
-        sub_df = minute_prof[(minute_prof.m >= lo_m) & (minute_prof.m < hi_m)]
-        bw = pw / 20 * 0.68
-        for i, (_, row) in enumerate(sub_df.iterrows()):
-            h = ph * row.rng / ymax
-            if panel == 0:
-                fill = AMBER
-            else:
-                m = int(row.m)
-                fill = RED if m >= 380 else (VIOLET if m >= 375 else BLUE)
-            parts.append(f'<rect x="{X(i)-bw/2:.1f}" y="{T+ph-h:.1f}" width="{bw:.1f}" height="{h:.1f}" fill="{fill}" opacity=".9"/>')
-        parts.append(txt(x0, T - 18, title, 11, INK, "start", "600"))
-        parts.append(txt(x0, T - 5, sub, 10, MUTED, "start"))
-        if panel == 0:
-            r0 = float(sub_df.iloc[0].rng)
-            parts.append(txt(X(0) + 2, T + ph - ph * r0 / ymax - 7, f"{r0:.1f}", 11, AMBER, "start", "600"))
-        else:
-            m380 = float(minute_prof.loc[minute_prof.m == 380, "rng"].iloc[0])
-            parts.append(txt(X(10), T + ph - ph * m380 / ymax - 7, f"15:50 · {m380:.1f}", 11, RED, "middle", "600"))
-        for i in [0, 5, 10, 15, 19]:
-            if (panel == 0 and i == 19) or (panel == 1 and i == 0):
-                continue  # inner-edge labels collide across the panel gap
-            parts.append(txt(X(i), T + ph + 18, clock(lo_m + i), 10, MUTED))
-    parts.append("</svg>")
-    return "".join(parts)
-
-
 def forest_svg(rows, xmax=4.6):
     Wd = 1180
     rh, T, B, L, R = 46, 34, 30, 430, 130
@@ -796,26 +749,6 @@ def forest_svg(rows, xmax=4.6):
         parts.append(f'<line x1="{X(hi):.0f}" y1="{y-6}" x2="{X(hi):.0f}" y2="{y+6}" stroke="{col}" stroke-width="2"/>')
         parts.append(f'<circle cx="{X(med):.0f}" cy="{y}" r="5.5" fill="{col}"/>')
         parts.append(txt(X(hi) + 10, y + 4, f"{med:.2f}×", 11, col, "start", "600", halo=True))
-    parts.append("</svg>")
-    return "".join(parts)
-
-
-def share_svg():
-    _win_plain = {"F5": "first 5 min", "F15": "first 15 min", "L15": "last 15 min", "L10": "last 10 min"}
-    rows = [(f"{_win_plain[r['window']]} {r['metric'].replace('pts travelled', 'points travelled')}", r["mean"] * 100, r["uniform"] * 100, r["mult"]) for r in share_rows]
-    Wd, rh, T, B, L, R = 1180, 44, 26, 34, 230, 170
-    Hd = T + rh * len(rows) + B
-    xmax = 10.0
-    X = lambda v: L + (Wd - L - R) * v / xmax
-    parts = [svg_open(Wd, Hd, "Share of day vs uniform")]
-    for i, (label, val, uni, mult) in enumerate(rows):
-        y = T + rh * i + rh / 2
-        col = AMBER if label.startswith("first") else RED
-        parts.append(txt(L - 12, y + 4, label, 11, INK, "end"))
-        parts.append(f'<rect x="{L}" y="{y-10}" width="{X(val)-L:.0f}" height="20" fill="{col}" opacity=".85"/>')
-        parts.append(f'<line x1="{X(uni):.0f}" y1="{y-14}" x2="{X(uni):.0f}" y2="{y+14}" stroke="{INK}" stroke-width="2.5"/>')
-        parts.append(txt(X(max(val, uni)) + 8, y + 4, f"{val:.2f}%  ({mult:.2f}× even share {uni:.2f}%)", 11, col, "start", "600"))
-    parts.append(txt(L, Hd - 8, "white tick = even share (minutes ÷ 390)", 10, MUTED, "start"))
     parts.append("</svg>")
     return "".join(parts)
 
@@ -844,85 +777,7 @@ def prob_svg(rows):
     return "".join(parts)
 
 
-def tertile_svg():
-    Wd, Hd = 1180, 340
-    L, R, T, ph = 56, 20, 36, 240
-    ymax = 80.0
-    groups = [("small", tert_open[0], tert_close[0]), ("mid", tert_open[1], tert_close[1]),
-              ("large", tert_open[2], tert_close[2])]
-    gw = (Wd - L - R) / 3
-    Y = lambda v: T + ph - ph * v / ymax
-    parts = [svg_open(Wd, Hd, "Continuation probability by opening-move size")]
-    for gv in [0, 25, 50, 75]:
-        y = Y(gv)
-        parts.append(f'<line x1="{L}" y1="{y:.0f}" x2="{Wd-R}" y2="{y:.0f}" stroke="{GRID}"/>')
-        parts.append(txt(L - 7, y + 4, f"{gv}%", 10, MUTED, "end"))
-    parts.append(f'<line x1="{L}" y1="{Y(50):.0f}" x2="{Wd-R}" y2="{Y(50):.0f}" stroke="{INK}" stroke-dasharray="6 4"/>')
-    for gi, (glabel, o, c) in enumerate(groups):
-        cx = L + gw * gi + gw / 2
-        for j, (r, col, dx) in enumerate([(o, AMBER, -42), (c, VIOLET, 42)]):
-            x = cx + dx
-            h = ph * r["p"] * 100 / ymax
-            parts.append(f'<rect x="{x-30}" y="{T+ph-h:.0f}" width="60" height="{h:.0f}" fill="{col}" opacity=".88"/>')
-            ylo, yhi = Y(r["lo"] * 100), Y(r["hi"] * 100)
-            parts.append(f'<line x1="{x}" y1="{yhi:.0f}" x2="{x}" y2="{ylo:.0f}" stroke="{INK}" stroke-width="2"/>')
-            parts.append(f'<line x1="{x-9}" y1="{yhi:.0f}" x2="{x+9}" y2="{yhi:.0f}" stroke="{INK}" stroke-width="2"/>')
-            parts.append(f'<line x1="{x-9}" y1="{ylo:.0f}" x2="{x+9}" y2="{ylo:.0f}" stroke="{INK}" stroke-width="2"/>')
-            parts.append(txt(x, T + ph - h + 17, f'{r["p"]*100:.1f}%', 11, "#0B0D11", "middle", "700"))
-        parts.append(txt(cx, T + ph + 20, f"{glabel} moves · average {o['mean_abs_pts']:.0f} points (open)", 11, INK, "middle", "600"))
-    parts.append(txt(L, T - 20, "amber = first 15 min continues into the rest of the day · violet = last 15 min continues the day's earlier direction", 11, MUTED, "start"))
-    parts.append("</svg>")
-    return "".join(parts)
 
-
-def scatter_svg():
-    Wd, Hd = 1180, 380
-    L, R, T, B = 64, 20, 24, 44
-    pw, ph = Wd - L - R, Hd - T - B
-    xs = np.abs(OF15); ys = np.abs(REM15)
-    xmax, ymax = 500.0, 1000.0
-    X = lambda v: L + pw * min(v, xmax) / xmax
-    Y = lambda v: T + ph - ph * min(v, ymax) / ymax
-    parts = [svg_open(Wd, Hd, "Opening move vs remainder move")]
-    for gv in [0, 100, 200, 300, 400, 500]:
-        parts.append(f'<line x1="{X(gv):.0f}" y1="{T}" x2="{X(gv):.0f}" y2="{T+ph}" stroke="{GRID}"/>')
-        parts.append(txt(X(gv), T + ph + 18, f"{gv:.0f}", 10, MUTED))
-    for gv in [0, 250, 500, 750, 1000]:
-        parts.append(f'<line x1="{L}" y1="{Y(gv):.0f}" x2="{L+pw}" y2="{Y(gv):.0f}" stroke="{GRID}"/>')
-        parts.append(txt(L - 7, Y(gv) + 4, f"{gv:.0f}", 10, MUTED, "end"))
-    parts.append(f'<line x1="{L}" y1="{Y(0):.0f}" x2="{X(xmax):.0f}" y2="{Y(xmax):.0f}" stroke="{MUTED}" stroke-dasharray="5 4"/>')
-    for xv, yv, a, b in zip(xs, ys, OF15, REM15):
-        if np.sign(a) == np.sign(b):
-            parts.append(f'<circle cx="{X(xv):.0f}" cy="{Y(yv):.0f}" r="3" fill="{GREEN}" opacity=".85"/>')
-        else:
-            cx, cy = X(xv), Y(yv)
-            parts.append(f'<polygon points="{cx:.0f},{cy-4.5:.0f} {cx-4:.0f},{cy+3.5:.0f} {cx+4:.0f},{cy+3.5:.0f}" fill="{RED}" opacity=".85"/>')
-    parts.append(txt(L + pw / 2, Hd - 6, "First-15 move size (points) — one dot per day, biggest days clipped", 11, MUTED, "middle"))
-    parts.append(txt(L + 8, T + 14, f"Rest of day after 9:45 (points) — green circles = same direction {np.mean(sgn(OF15)==sgn(REM15)):.1%} · red triangles = opposite", 11, GREEN, "start"))
-    parts.append("</svg>")
-    return "".join(parts)
-
-
-def argmax_svg():
-    Wd, Hd = 1180, 250
-    L, R, T, ph = 52, 16, 22, 160
-    pw = Wd - L - R
-    ymax = max(10, float(argmax_vol_counts.max()) * 1.15)
-    parts = [svg_open(Wd, Hd, "Where the biggest volume bucket lives")]
-    for gv in [0, ymax / 2, ymax]:
-        y = T + ph - ph * gv / ymax
-        parts.append(txt(L - 7, y + 4, f"{gv:.0f}", 10, MUTED, "end"))
-    bw = pw / 78 * 0.72
-    for b in range(78):
-        v = float(argmax_vol_counts.iloc[b])
-        h = ph * v / ymax
-        fill = AMBER if b == 0 else (BLUE if b < 3 else (RED if b >= 75 else "#6B7688"))
-        parts.append(f'<rect x="{L+pw*b/77-bw/2:.1f}" y="{T+ph-h:.1f}" width="{bw:.1f}" height="{max(h,0.5):.1f}" fill="{fill}"/>')
-    parts.append(txt(L, T + ph + 20, "9:30", 10, MUTED, "start"))
-    parts.append(txt(L + pw, T + ph + 20, "16:00", 10, MUTED, "end"))
-    parts.append(txt(L + pw / 2, T + ph + 20, "5-minute bucket of the day →", 10, MUTED, "middle"))
-    parts.append("</svg>")
-    return "".join(parts)
 
 
 def minute_of_hour_svg():
@@ -1106,47 +961,8 @@ li{margin:3px 0} li b{color:var(--text)}
 
 f1_1 = float(minute_prof.loc[minute_prof.m == 0, "rng"].iloc[0])
 f5r = stats["First 5 min vs middle (10:30–15:00)"]["rng"]
-f5v = stats["First 5 min vs middle (10:30–15:00)"]["vol"]
 l10_lull = stats["Last 10 min vs pre-close lull (15:00–15:40)"]["rng"]
-l15_mid = stats["Last 15 min vs middle"]["rng"]
 of5_p = dict(htf_rows)["First 5 min → rest of day same sign"]
-l15_p = dict(htf_rows)["Day-to-15:45 sign → last 15 min continues"]
-pm = minute_prof.loc[minute_prof.m == 380, "rng"].iloc[0]
-argmax_first15_vol = float(np.mean(daily["argmax_vol_bucket"] <= 2))
-
-def stat_table():
-    rows = ""
-    for label, w, b in comparisons:
-        s = stats[label]
-        rows += (f"<tr><td><b>{esc(label.replace('pre-close lull', 'quiet stretch'))}</b></td>"
-                 f"<td class='num'>{s['vol']['median']:.2f}×</td><td class='num'>{s['vol']['pgt']:.1%}</td>"
-                 f"<td class='num'><b>{s['rng']['median']:.2f}×</b></td><td class='num'>{s['rng']['pgt']:.1%}</td>"
-                 f"<td class='num'>{s['rng']['lo']:.2f}–{s['rng']['hi']:.2f}</td></tr>")
-    return rows
-
-
-def share_table():
-    rows = ""
-    for r in share_rows:
-        _win_plain = {"F5": "first 5 min", "F15": "first 15 min", "L15": "last 15 min", "L10": "last 10 min"}
-        rows += (f"<tr><td><b>{_win_plain[r['window']]}</b> {esc(r['metric'].replace('pts travelled', 'points travelled'))}</td>"
-                 f"<td class='num'>{r['mean']*100:.2f}%</td><td class='num'>{r['median']*100:.2f}%</td>"
-                 f"<td class='num'>{r['lo']*100:.2f}–{r['hi']*100:.2f}%</td>"
-                 f"<td class='num'>{r['uniform']*100:.2f}%</td><td class='num'><b>{r['mult']:.2f}×</b></td></tr>")
-    return rows
-
-
-def htf_table():
-    rows = ""
-    for label, r in htf_rows:
-        verdict = "above 50%" if r["lo"] > 0.5 else ("below 50%" if r["hi"] < 0.5 else "coin flip")
-        col = "var(--green)" if verdict == "above 50%" else ("var(--red)" if verdict == "below 50%" else "var(--muted)")
-        rows += (f"<tr><td><b>{esc(label)}</b></td><td class='num'>{r['k']}/{r['n']}</td>"
-                 f"<td class='num'><b>{r['p']*100:.1f}%</b></td>"
-                 f"<td class='num'>{r['lo']*100:.1f}–{r['hi']*100:.1f}%</td>"
-                 f"<td style='color:{col};font-family:var(--mono);font-size:11px'>{verdict.upper()}</td></tr>")
-    return rows
-
 
 def _fmt_x(v):
     return f"{v:.2f}×" if v is not None and np.isfinite(v) else "—"
@@ -1155,7 +971,7 @@ def _fmt_x(v):
 def paired_h_table():
     rows = ""
     for scope in ["full", "core"]:
-        for w in ["F1", "F5", "L5", "L1"]:
+        for w in ["F1", "F3", "F5", "L5", "L3", "L1"]:
             for m in ["rng", "vol"]:
                 s = paired_h[(scope, w, m)]
                 lab = "points" if m == "rng" else "tick volume"
@@ -1178,13 +994,40 @@ def per_hour_table():
 
 def all24_table():
     rows = ""
-    for h in range(24):
-        r = _hrow(h)
-        mid_s = f"{float(r['mid_rng']):.1f}" if float(r['n_bars']) and np.isfinite(float(r['mid_rng'])) else "—"
-        rows += (f"<tr><td><b>{h:02d}:00 ET</b></td><td class='num'>{r['n_dates']}</td>"
-                 f"<td class='num'>{mid_s}</td>"
-                 f"<td class='num'>{_fmt_x(float(r['first5_rng_x']))}</td><td class='num'>{_fmt_x(float(r['last5_rng_x']))}</td>"
-                 f"<td>{esc(str(r['status']).replace('close spillover', 'knock-on from the close'))}</td></tr>")
+    _groups = [("evening", "Evening open — 18:00–24:00 ET (prior evening)", [18, 19, 20, 21, 22, 23]),
+               ("overnight", "Overnight — 00:00–07:00 ET (same Globex session, after midnight)", [0, 1, 2, 3, 4, 5, 6]),
+               ("premarket", "Europe + US premarket — 07:00–09:30 ET", [7, 8, 9]),
+               ("rth", "US day session (RTH) — 09:30–16:00 ET", [10, 11, 12, 13, 14, 15]),
+               ("afterhours", "After-hours tail — 16:00–17:00 ET", [16, 17])]
+    for _key, _glabel, _hours in _groups:
+        rows += f"<tr><td colspan='6'><b>{esc(_glabel)}</b></td></tr>"
+        for h in _hours:
+            r = _hrow(h)
+            mid_s = f"{float(r['mid_rng']):.1f}" if float(r['n_bars']) and np.isfinite(float(r['mid_rng'])) else "—"
+            rows += (f"<tr><td><b>{h:02d}:00 ET</b></td><td class='num'>{r['n_dates']}</td>"
+                     f"<td class='num'>{mid_s}</td>"
+                     f"<td class='num'>{_fmt_x(float(r['first5_rng_x']))}</td><td class='num'>{_fmt_x(float(r['last5_rng_x']))}</td>"
+                     f"<td>{esc(str(r['status']).replace('close spillover', 'knock-on from the close'))}</td></tr>")
+        _s = session_by_key[_key]
+        _smid = f"{_s['mid_rng']:.1f}" if np.isfinite(_s['mid_rng']) else "—"
+        rows += (f"<tr><td><b>{esc(_s['session'])} subtotal</b></td><td class='num'>{_s['n_dates']}</td>"
+                 f"<td class='num'><b>{_smid}</b></td>"
+                 f"<td class='num'><b>{_fmt_x(_s['first5_rng_x'])}</b></td><td class='num'><b>{_fmt_x(_s['last5_rng_x'])}</b></td>"
+                 f"<td>pooled over all bars in session</td></tr>")
+    return rows
+
+
+def session_table():
+    rows = ""
+    for _s in session_rows:
+        _mid = f"{_s['mid_rng']:.1f}" if np.isfinite(_s['mid_rng']) else "—"
+        rows += (f"<tr><td><b>{esc(_s['session'])}</b><br>{esc(_s['et_range'])}</td>"
+                 f"<td class='num'>{_mid}</td>"
+                 f"<td class='num'>{_fmt_x(_s['min0_rng_x'])}</td><td class='num'>{_fmt_x(_s['min0_vol_x'])}</td>"
+                 f"<td class='num'><b>{_fmt_x(_s['first5_rng_x'])}</b></td><td class='num'>{_fmt_x(_s['first5_vol_x'])}</td>"
+                 f"<td class='num'>{_fmt_x(_s['last5_rng_x'])}</td><td class='num'>{_fmt_x(_s['last5_vol_x'])}</td>"
+                 f"<td class='num'>{_fmt_x(_s['min59_rng_x'])}</td>"
+                 f"<td class='num'>{_s['n_bars']}</td><td class='num'>{_s['n_hourly_candles_ge58']}</td></tr>")
     return rows
 
 
@@ -1210,25 +1053,6 @@ def ist_table():
     return rows
 
 
-# F1 (first single minute) is not in W: compute its paired ratio vs lunch on the fly
-f1a = np.array([rth[(rth.date == d) & (rth.m == 0)]["range1"].mean() for d in sorted(per_day)])
-f1b = np.array([per_day[d]["LUNCH"][1] for d in sorted(per_day)])
-f1r = f1a / f1b
-f1lo, f1hi = med_ci(f1r)
-forest_rows = [
-    ("first 1 min · points vs lunch", float(np.nanmedian(f1r)), float(f1lo), float(f1hi), AMBER),
-    ("first 5 min · points vs middle", f5r["median"], f5r["lo"], f5r["hi"], AMBER),
-    ("first 15 min · points vs middle", stats["First 15 min vs middle"]["rng"]["median"],
-     stats["First 15 min vs middle"]["rng"]["lo"], stats["First 15 min vs middle"]["rng"]["hi"], AMBER),
-    ("first 5 min · volume vs middle", f5v["median"], f5v["lo"], f5v["hi"], BLUE),
-    ("last 10 min · points vs quiet stretch", l10_lull["median"], l10_lull["lo"], l10_lull["hi"], RED),
-    ("last 10 min · points vs lunch", stats["Last 10 min vs lunch"]["rng"]["median"],
-     stats["Last 10 min vs lunch"]["rng"]["lo"], stats["Last 10 min vs lunch"]["rng"]["hi"], RED),
-    ("last 15 min · points vs middle", l15_mid["median"], l15_mid["lo"], l15_mid["hi"], RED),
-    ("last 15 min · volume vs middle", stats["Last 15 min vs middle"]["vol"]["median"],
-     stats["Last 15 min vs middle"]["vol"]["lo"], stats["Last 15 min vs middle"]["vol"]["hi"], BLUE),
-]
-
 html = f"""<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
@@ -1237,22 +1061,22 @@ html = f"""<!doctype html>
 <header class="top"><div class="top-in">
 <span class="brand">MNQ <span>hourly-candle minutes</span> EDA</span>
 <nav class="nav">
-<a href="#highlights">Highlights</a><a href="#hours">H · Hours</a><a href="#shape">A · Shape</a><a href="#edges">B · Edges</a>
-<a href="#paired">C · Paired</a><a href="#share">D · Share</a><a href="#htf">F · HTF</a>
-<a href="#cond">G · Size</a><a href="#verdict">Verdict</a><a href="#method">Method</a>
+<a href="#highlights">Highlights</a><a href="#hours">H · Hours</a><a href="#verdict">Verdict</a><a href="#method">Method</a>
 </nav><span class="badge">Dukascopy · {N} days</span></div></header>
 <main class="page">
 <div class="kicker">MNQ (Micro E-mini Nasdaq-100) · Dukascopy proxy · exploratory data analysis</div>
 <h1>Do the first and last minutes of every hour move the most?</h1>
-<p class="lede">Main question: inside <b>every 1-hour candle</b> (all ET clock hours — full day hours 10–15, core hours
-11–14 on their own, and the 24-hour overnight profile), do the <b>first minutes</b> and <b>last minutes</b> move more
+<p class="lede">Main question: inside <b>every 1-hour candle</b> — the entire market from evening open to
+next-day close, divided into sessions (evening 18:00–24:00, overnight 00:00–07:00, Europe + US premarket
+07:00–09:30, US day session 09:30–16:00, after-hours tail 16:00–17:00; core hours 11–14 isolate the US session) —
+do the <b>first minutes</b> and <b>last minutes</b> move more
 than the hour's middle (minutes 15–44, called MID below)? Short answer, averaged over all bars: minute 0 runs
 {_moh_x('full','min0','rng'):.2f}× / {_moh_x('core','min0','rng'):.2f}× the middle range (= 39% / 35% higher), and the
 first 5 minutes {_moh_x('full','first5','rng'):.2f}× / {_moh_x('core','first5','rng'):.2f}×. Endings are quiet: last
 5 minutes (core, each day compared with itself) {paired_h[('core','L5','rng')]['median']:.2f}× and minute 59 (core)
 {paired_h[('core','L1','rng')]['median']:.2f}×. The 9:30 open and 16:00 close are <b>boundary cases</b> of the same
-pattern (hour 9 is partial, so excluded from the headline; 15:55–15:59 close spike; 18:00 reopen) — §H is the main
-test, §§A–G cover the boundaries. Times: ET first, IST alongside, grouped by daylight-saving-aware ET
+pattern (hour 9 is partial, so excluded from the headline; 15:55–15:59 close spike; 18:00 reopen) — §H covers
+them inside the hourly test. Times: ET first, IST alongside, grouped by daylight-saving-aware ET
 (<code>America/New_York</code>; §H, Method). We also ask if edge moves point the same way as the bigger picture (the
 rest of the hour/day) — shown as chances, not certainties — on <b>{N} complete trading days ({D0} → {D1})</b>.</p>
 <div class="badges">
@@ -1263,16 +1087,16 @@ rest of the hour/day) — shown as chances, not certainties — on <b>{N} comple
 
 <section id="highlights">
 <div class="kpis">
+<div class="kpi"><div class="k">Minute-0 range</div><div class="v">{_moh_x('full','min0','rng'):.2f}×</div><div class="d">vs the hour's middle · core {_moh_x('core','min0','rng'):.2f}× (= +39%)</div></div>
 <div class="kpi"><div class="k">Hourly first-5 range</div><div class="v">{hr_f5_rng['median']:.2f}×</div><div class="d">vs the hour's middle · core {hr_f5_rng_core['median']:.2f}× (= +15%)</div></div>
 <div class="kpi"><div class="k">Hourly last-5 range</div><div class="v">{hr_l5_rng['median']:.2f}×</div><div class="d">vs the hour's middle · core {hr_l5_rng_core['median']:.2f}× (quiet end)</div></div>
-<div class="kpi amber"><div class="k">First 1 min range</div><div class="v">{f1_1:.1f} pts</div><div class="d">average range in the 9:30 minute vs {LUNCH_RNG:.1f} at lunch ({f1_1/LUNCH_RNG:.1f}×)</div></div>
-<div class="kpi amber"><div class="k">First 15 min share</div><div class="v">8.34%</div><div class="d">of the day's points travelled in 3.85% of the time (2.17× uniform)</div></div>
-<div class="kpi blue"><div class="k">Biggest 5-min bucket</div><div class="v">{argmax_first15_vol:.0%}</div><div class="d">of days have their top-volume 5-min bucket in the first 15 min</div></div>
-<div class="kpi"><div class="k">Last 10 min vs quiet stretch</div><div class="v">{l10_lull['median']:.2f}×</div><div class="d">points per minute vs 15:00–15:40 · higher on {l10_lull['pgt']:.0%} of days</div></div>
-<div class="kpi green"><div class="k">First-5 continues</div><div class="v">{of5_p['p']:.1%}</div><div class="d">first-5 direction continues into the rest of the day (95% range: {of5_p['lo']:.1%}–{of5_p['hi']:.1%})</div></div>
-<div class="kpi red"><div class="k">Last-15 continuation</div><div class="v">{l15_p['p']:.1%}</div><div class="d">last 15 min continues the prior day direction — i.e. close tends to fade the day</div></div>
+<div class="kpi"><div class="k">Core minute-59 range</div><div class="v">{paired_h[('core','L1','rng')]['median']:.2f}×</div><div class="d">core hours' last minute vs middle</div></div>
+<div class="kpi"><div class="k">First 5 → rest</div><div class="v">{htf_w_full['first5_rest']['p']:.1%}</div><div class="d">rest of hour same way · core {htf_w_core['first5_rest']['p']:.1%} (coin flip)</div></div>
+<div class="kpi"><div class="k">Hour → last 5 continues</div><div class="v">{htf_w_full['prior55_last5']['p']:.1%}</div><div class="d">continues · core {htf_w_core['prior55_last5']['p']:.1%} — tends to fade</div></div>
+<div class="kpi"><div class="k">Summer clocks first-5</div><div class="v">{dst_within[('EDT','F5','rng')]['median']:.2f}×</div><div class="d">winter also {dst_within[('EST','F5','rng')]['median']:.2f}× (both hold)</div></div>
+<div class="kpi"><div class="k">First-5 volume</div><div class="v">{_moh_x('full','first5','vol'):.2f}×</div><div class="d">core {_moh_x('core','first5','vol'):.2f}× · vol lags points</div></div>
 </div>
-<div class="callout"><b>Verdict in one line:</b> every hour starts hot and ends quiet. Minute 0 runs {_moh_x('full','min0','rng'):.2f}× full / {_moh_x('core','min0','rng'):.2f}× core the middle range (= 39% / 35% higher); the first 5 minutes run {_moh_x('full','first5','rng'):.2f}× / {_moh_x('core','first5','rng'):.2f}×, mainly in points (volume only {_moh_x('full','first5','vol'):.2f}× / {_moh_x('core','first5','vol'):.2f}×). The last 5 minutes run <i>below</i> the middle ({hr_l5_rng['median']:.2f}× full / {hr_l5_rng_core['median']:.2f}× core, each day compared with itself; core minute 59: {paired_h[('core','L1','rng')]['median']:.2f}×) — except at boundaries: the 15:59 close ({ph_min59_rng_15:.2f}×) and the 18:00 reopen (first 5: {ph_first5_rng_18:.2f}×). Inside the hour, first 5 minutes → rest is a coin flip ({htf_w_full['first5_rest']['p']:.1%}), and the hour so far → last 5 tends to fade ({htf_w_full['prior55_last5']['p']:.1%} full / {htf_w_core['prior55_last5']['p']:.1%} core). The session edges are the extreme case: the 9:30 open is enormous ({stats['First 5 min vs middle (10:30–15:00)']['rng']['pgt']:.1%} of days) and the close spikes only at <b>15:50–16:00</b>. <a href="#hours">§H · All hourly candles</a> (directly below) is the main test; §§A–G cover the boundaries.</div>
+<div class="callout"><b>Verdict in one line:</b> every hour starts hot and ends quiet. Minute 0 runs {_moh_x('full','min0','rng'):.2f}× full / {_moh_x('core','min0','rng'):.2f}× core the middle range (= 39% / 35% higher); the first 5 minutes run {_moh_x('full','first5','rng'):.2f}× / {_moh_x('core','first5','rng'):.2f}×, mainly in points (volume only {_moh_x('full','first5','vol'):.2f}× / {_moh_x('core','first5','vol'):.2f}×). The last 5 minutes run <i>below</i> the middle ({hr_l5_rng['median']:.2f}× full / {hr_l5_rng_core['median']:.2f}× core, each day compared with itself; core minute 59: {paired_h[('core','L1','rng')]['median']:.2f}×). Inside the hour, first 5 minutes → rest is a coin flip ({htf_w_full['first5_rest']['p']:.1%}), and the hour so far → last 5 tends to fade ({htf_w_full['prior55_last5']['p']:.1%} full / {htf_w_core['prior55_last5']['p']:.1%} core). By session across the full Globex day: evening (first 5: {session_by_key['evening']['first5_rng_x']:.2f}×), overnight ({session_by_key['overnight']['first5_rng_x']:.2f}×) and premarket ({session_by_key['premarket']['first5_rng_x']:.2f}×, minute 0: {session_by_key['premarket']['min0_rng_x']:.2f}×) starts run hot too, last minutes stay quiet in every session, and the after-hours tail has no middle to compare with (bars end 16:14; 17:00 dead). Boundaries only: the 15:59 close ({ph_min59_rng_15:.2f}×) and the 18:00 reopen (first 5: {ph_first5_rng_18:.2f}×) spike as expected, and partial hour 9 is excluded (§H).</div>
 </section>
 
 <h2 id="hours">H · All hourly candles — first/last minutes of every hour</h2>
@@ -1299,7 +1123,7 @@ Table: the other way of calculating it — pool all bars within each day first (
 {per_hour_svg()}
 <table><tr><th>ET hour</th><th class="num">first-5 volume ×middle</th><th class="num">first-5 points ×middle</th><th class="num">last-5 volume ×middle</th><th class="num">last-5 points ×middle</th><th class="num">middle (points/min)</th></tr>
 {per_hour_table()}</table>
-<p class="sub"><b>Hour 9 (partial, reported separately):</b> day hours start at 09:30, so hour 9 has no clock-hour first 5 minutes and no clean middle (minutes 30–44 <i>are</i> the open decay). Its open first 5 (09:30–09:34) averages {h9_open_f5_rng:.1f} points/min vs {h9_late_rng:.1f} at 09:45–09:59 ({h9_open_f5_rng/h9_late_rng:.2f}×) — that is the open effect already documented, not a clock-hour effect. Adding hour 9's available middle minutes to the full-hour headline would bias the first-5 points ratio by {h9_bias_rng_pct:.1f}% ({_incl_f5_rng:.3f}× vs {_excl_f5_rng:.3f}×), so hour 9 is excluded from every headline above.</p></div>
+<p class="sub"><b>Hour 9 (partial, reported separately):</b> day hours start at 09:30, so hour 9 has no clock-hour first 5 minutes and no clean middle (minutes 30–44 <i>are</i> the open decay). Its open first 5 (09:30–09:34) averages {h9_open_f5_rng:.1f} points/min vs {h9_late_rng:.1f} at 09:45–09:59 ({h9_open_f5_rng/h9_late_rng:.2f}×) — that is the 9:30 open effect itself, not a clock-hour effect. Adding hour 9's available middle minutes to the full-hour headline would bias the first-5 points ratio by {h9_bias_rng_pct:.1f}% ({_incl_f5_rng:.3f}× vs {_excl_f5_rng:.3f}×), so hour 9 is excluded from every headline above.</p></div>
 
 <div class="panel"><h3>Within-hour direction: starts do not continue; endings fade</h3>
 <p>Does the start predict the rest of the same hour? No. First 1 minute → rest of the hour goes the same way {htf_w_full['first1_rest']['p']:.1%} (full) / {htf_w_core['first1_rest']['p']:.1%} (core); first 5 minutes → rest: {htf_w_full['first5_rest']['p']:.1%} / {htf_w_core['first5_rest']['p']:.1%}. That is a coin flip (50%) — a hot start tells you nothing about the direction of the rest of its hour.
@@ -1310,10 +1134,16 @@ One trap to ignore: first 5 minutes vs the full hour agrees {htf_w_full['first5_
 <p class="sub"><b>Range travelled is not net travel:</b> the first 5 minutes' net move (in points, sign ignored) beats the average middle 5-minute block in only {abs_full['p_first_gt']:.1%} of full hourly candles ({abs_core['p_first_gt']:.1%} core; average {abs_full['first5_mean']:.1f} points vs {abs_full['midavg_mean']:.1f} for a middle block; typical difference {abs_full['first5_diff_median']:+.1f} points). So the hot start is mostly <i>back-and-forth range</i>, not travel in one direction. Last 5 minutes beat their middle block in only {abs_full['p_last_gt']:.1%} / {abs_core['p_last_gt']:.1%} of candles.</p></div>
 
 <div class="panel"><h3>All 24 ET hours: the hot-start pattern repeats overnight</h3>
-<p>Same pattern overnight. On the 247 dates used here, the first 5 minutes beat the middle in every overnight hour with enough bars to judge (“eligible” below), except 08:00 — its middle contains the 8:30 ET data-release minute. Last 5 minutes stay below the middle almost everywhere. So hot starts / quiet ends are a property of the clock hour in this feed, not just the cash session.
-Boundary cases are labelled, not hidden: 18:00 is the reopen after the daily break (first 5: {ph_first5_rng_18:.2f}× the middle), 15:00 last 5 is knock-on from the close (above), 17:00 ET has no bars at all (daily break) and 16:00 ET exists only at :00–:14. Hours 18–23 rest on 197 Mon–Thu evenings in this date set (Fridays end at 16:14 ET; Sunday-evening reopen bars sit outside the 247 ET dates) — the day count is printed per row.</p>
+<p>Rows are grouped by session in Globex order — evening open first (it belongs to the session opened the prior evening), then overnight, premarket and the US day session. Each session ends with a subtotal row pooled over all its bars. On the 247 dates used here, the first 5 minutes beat the middle in every overnight hour with enough bars to judge (“eligible” below), except 08:00 — its middle contains the 8:30 ET data-release minute. Last 5 minutes stay below the middle almost everywhere. So hot starts / quiet ends are a property of the clock hour in this feed, not just the cash session.
+Boundary cases are labelled, not hidden: 18:00 is the reopen after the daily break (first 5: {ph_first5_rng_18:.2f}× the middle), 15:00 last 5 is knock-on from the close (above), 17:00 ET has no bars at all (daily break) and 16:00 ET exists only at :00–:14. Hours 18–23 rest on 197 Mon–Thu evenings in this date set (Fridays end at 16:14 ET; Sunday-evening reopen bars sit outside the 247 ET dates) — the day count is printed per row. The hour-9 row sits in the premarket block but shows the full 09:00–09:59 clock hour for reference (09:30–09:59 is RTH).</p>
 <table><tr><th>ET hour</th><th class="num">days seen</th><th class="num">middle (points/min)</th><th class="num">first-5 points ×middle</th><th class="num">last-5 points ×middle</th><th>status</th></tr>
 {all24_table()}</table></div>
+
+<div class="panel"><h3>By session: evening, overnight, premarket, day, after-hours</h3>
+<p>The full Globex day runs from the 18:00 ET open one evening to the next day's close (Dukascopy bars end 16:14 ET). RTH is only one session in it. Pooled over all bars in each ET clock block, first minutes run hot in every session that trades all hour — evening, overnight, premarket and the US day session alike — and last minutes run quiet except at boundaries (18:00 reopen in the evening block, 15:55–15:59 close knock-on inside the US day block). The after-hours tail (16:00–17:00) has no middle to compare with: Dukascopy bars stop at 16:14 and 17:00 ET has no bars at all.</p>
+<table><tr><th>session (ET)</th><th class="num">middle points/min</th><th class="num">minute 0 · points ×middle</th><th class="num">minute 0 · volume ×middle</th><th class="num">first 5 · points ×middle</th><th class="num">first 5 · volume ×middle</th><th class="num">last 5 · points ×middle</th><th class="num">last 5 · volume ×middle</th><th class="num">minute 59 · points ×middle</th><th class="num">bars</th><th class="num">hourly candles (≥58 bars)</th></tr>
+{session_table()}</table>
+<p class="sub">US day session row uses full hours 10–15 (hour 9 partial excluded, as everywhere here). Premarket row uses 07:00–09:30 bars only (hour 9 in the table above shows the full 09:00–09:59 clock hour for reference). Numbers are in <code>data/session_divided_within_hour.csv</code>.</p></div>
 
 <div class="panel"><h3>DST split and IST mapping: ET-anchored bucketing is mandatory</h3>
 <p>Summer/winter clocks split by the <code>America/New_York</code> UTC offset for each ET date (zoneinfo; technical term: regime): <b>summer (EDT) {n_edt} days / winter (EST) {n_est} days</b>. The hot-start effect holds in both: first 5 minutes of each hour (per-day medians: summer {dst_within[('EDT','F5','rng')]['median']:.2f}× / winter {dst_within[('EST','F5','rng')]['median']:.2f}× the middle; last 5 below the middle in both). The 9:30 open effect also holds in both (first 5 vs the day's middle: summer {dst_open[('EDT','F5','rng')]['median']:.2f}× / winter {dst_open[('EST','F5','rng')]['median']:.2f}×).
@@ -1325,71 +1155,10 @@ Why bucket by ET clock, never by a fixed UTC offset? A fixed offset puts every w
 {ist_table()}</table>
 <p class="sub">ET clock hours start at IST :30 in summer and winter alike; hours starting at the 9:30 open start at IST :00. IST midnight falls mid-session (00:00 IST is 14:30 ET in summer / 13:30 ET in winter on the ET date), so label bars by ET date first, IST date-time second — never group by IST calendar date alone.</p></div>
 
-<h2 id="shape">A · Day shape: points and volume by minute</h2>
-<div class="panel"><h3>Average activity in each 5-minute bucket (247 days, averaged over all bars)</h3>
-<p>Points per minute fall steadily from the open to lunch, then rise into the close.
-Tick volume shows the same U-shape, only much shallower — Dukascopy tick volume understates how concentrated exchange volume is at the edges.
-§H above tested the same first/last-minutes pattern inside every hour; this is the day-shape context for that hourly test.</p>
-{profile_svg()}</div>
-
-<h2 id="edges">B · The edges, minute by minute</h2>
-<div class="panel"><h3>Left: the open decays. Right: the close re-accelerates at 15:50.</h3>
-<p>The 9:30 minute averages <b>{f1_1:.1f} points</b> of range. By minute 14 it is still 31.1 points — double the lunch average (green dashed line).
-At the close the spike is not spread over the last 15 minutes: it starts sharply at <b>15:50 ({pm:.1f} points)</b>, in the final 10 minutes when close-related orders arrive.</p>
-{edge_svg()}</div>
-
-<h2 id="paired">C · Each day against itself</h2>
-<div class="panel"><h3>Edge minutes vs baseline, day by day</h3>
-<p>For every day, measure points/minute and volume/minute in the edge window and in the baseline, divide one by the other, then take the middle value (median) over {N} days.
-95% CI = the range we expect the true value to lie in (we resample days many times to get it). If that range sits fully above 1.0, the edge minutes are busier on most days — not just on a few news days.</p>
-{forest_svg(forest_rows)}
-<table><tr><th>comparison</th><th class="num">volume: median ×baseline</th><th class="num">days with higher volume</th><th class="num">points: median ×baseline</th><th class="num">days with higher points</th><th class="num">points 95% CI</th></tr>
-{stat_table()}</table>
-<p class="sub">Baselines: <b>middle</b> = 10:30–15:00 ET · <b>lunch</b> = 12:00–14:00 · <b>quiet stretch (lull)</b> = 15:00–15:40. The open effects are overwhelming (p &lt; 1e−39, Wilcoxon signed-rank test). Treat close-vs-middle as no effect (p ≈ 0.8 for volume).</p></div>
-
-<h2 id="share">D · How much happens in the edge minutes?</h2>
-<div class="panel"><h3>How much of the day happens in the edge minutes?</h3>
-<p>If activity were spread evenly, 15 minutes would hold 15/390 = 3.85% of everything (this even split is called “uniform” below). The first 15 minutes hold
-<b>8.34% of all points travelled</b> (2.17× the even share) and 5.27% of tick volume (1.37×). The last 15 minutes hold almost exactly their even share — their spike only shows against the quiet stretch before them (panel C).</p>
-{share_svg()}
-<table><tr><th>window · measure</th><th class="num">average share</th><th class="num">median share</th><th class="num">95% CI</th><th class="num">even share (uniform)</th><th class="num">× even share</th></tr>
-{share_table()}</table></div>
-<div class="panel"><h3>Where does each day's single biggest 5-minute bucket sit?</h3>
-<p>On <b>{argmax_first15_vol:.1%}</b> of days the highest-volume 5-minute bucket is in the first 15 minutes (even guess: 3 of 78 buckets = 3.8%).
-In the last 15 minutes it happens on &lt;1% of days. The day is not symmetric — it is <b>front-loaded</b> (most action early).</p>
-{argmax_svg()}</div>
-
-<h2 id="htf">F · Does the edge move continue? (the bigger picture)</h2>
-<div class="callout red"><b>The overlap trap:</b> “first-15 direction matches day direction” scores {dict(htf_rows)['First 15 min vs full-day sign (overlaps — arithmetic)']['p']:.1%}
-— but the first 15 minutes are <i>inside</i> the day's move, so most of that is arithmetic, not prediction.
-The honest tests below compare a move with what comes <b>after</b> it (no overlap). 50% = coin flip.</div>
-<div class="panel"><h3>Chance the rest of the day goes the same way as the edge move</h3>
-{prob_svg(htf_rows)}
-<table><tr><th>test</th><th class="num">days agreeing</th><th class="num">chance</th><th class="num">95% CI</th><th>reading</th></tr>
-{htf_table()}</table>
-<p class="sub">Reading: only the <b>first 5 minutes</b> clearly continue ({of5_p['p']:.1%}, 95% CI excludes 50%).
-By 15 minutes it is a coin flip (51.4%). The last 15 minutes <i>fade</i> the day's earlier direction (continuation {l15_p['p']:.1%}).
-Direction before the open (premarket, previous day) does not predict the open ({dict(htf_rows)['Premarket 8:30–9:30 sign → first 15 min']['p']:.1%} / {dict(htf_rows)['Previous day sign → first 15 min']['p']:.1%}).</p></div>
-
-<h2 id="cond">G · Does move size change the odds?</h2>
-<div class="panel"><h3>Big opening moves continue more; big closing moves fade more</h3>
-<p>Split each move into thirds by size (small / mid / large moves; technical name: tertiles). A <b>small</b> first-15 move (average {tert_open[0]['mean_abs_pts']:.0f} points) is followed by the same direction only
-{tert_open[0]['p']:.1%} of the time — small opens tend to reverse. A <b>large</b> one (average {tert_open[2]['mean_abs_pts']:.0f} points) continues
-{tert_open[2]['p']:.1%}. At the close it flips: the largest last-15 moves continue the day only {tert_close[2]['p']:.1%} of the time.</p>
-{tertile_svg()}
-<p class="sub">95% CIs are wide here (about 82 days per third). Treat this as an odds update, not a rule: even “large open continues” is about 3-in-5, not 4-in-5.</p></div>
-<div class="panel"><h3>Each dot is one day: opening push vs what followed</h3>
-<p>Green circles = the rest of the day went the same way as the first 15 minutes; red triangles = opposite. There is no clean diagonal — how big the open was does not tell you the rest of the day (rank correlation ≈ +0.01, effectively none).</p>
-{scatter_svg()}</div>
-
 <h2 id="verdict">Verdict — how to use these probabilities</h2>
 <div class="panel"><ul>
 <li><b>Every hourly candle (§H): hot starts, quiet/fading endings.</b> First minutes run hot in <i>every</i> ET clock hour — first 5 minutes {hr_f5_rng['median']:.2f}× that hour's middle (full hours 10–15; core 11–14: {hr_f5_rng_core['median']:.2f}×; minute 0: {_moh_x('full','min0','rng'):.2f}× / {_moh_x('core','min0','rng'):.2f}×), overnight included. Last 5 minutes run <i>below</i> the middle ({hr_l5_rng['median']:.2f}× full, {hr_l5_rng_core['median']:.2f}× core; core minute 59: {_moh_x('core','min59','rng'):.2f}×) — except at boundaries (15:59 close {ph_min59_rng_15:.2f}× in hour 15; 18:00 reopen first 5: {ph_first5_rng_18:.2f}×). Inside the hour, first 5 → rest is a coin flip ({htf_w_full['first5_rest']['p']:.1%} full, flat by move size), and hour-so-far → last 5 fades ({htf_w_full['prior55_last5']['p']:.1%} full / {htf_w_core['prior55_last5']['p']:.1%} core, CIs below 50%). It is mostly range travelled, not net travel: first-5 net move beats a middle block in only {abs_full['p_first_gt']:.1%} of hours. Hour 9 is left out of these headlines (partial hour; bias {h9_bias_rng_pct:.1f}% if included).</li>
-<li><b>Session boundaries are the extreme case — the open is where the day starts fastest.</b> First 5 min: {f5r['median']:.2f}× the middle points/min on {f5r['pgt']:.1%} of days; first 1 min ≈ {f1_1/LUNCH_RNG:.1f}× lunch. Any sizing/risk model that assumes even activity all day will be wrong by 2–4× in the first minutes.</li>
-<li><b>Close minutes spike against the quiet stretch, not against the whole day.</b> Last 10 min = {l10_lull['median']:.2f}× the 15:00–15:40 points/min, but only ~1.0× the broad middle. The window to watch is 15:50–16:00, not the whole last hour.</li>
-<li><b>The bigger picture rarely confirms the open.</b> After the first 5 minutes, continuation is ≈ 51–52% — a coin flip in {N} days. The ~65% full-day agreement is arithmetic overlap, not predictive power.</li>
-<li><b>Move size nudges the odds, modestly.</b> Large opening pushes continue ~59% of the time vs ~40% for small ones; large closing moves fade the day ~64% of the time. Use these to update your base rates — do not trade them as signals without costs, slippage and out-of-sample tests.</li>
-<li><b>Times: ET first, IST alongside for summer and winter clocks.</b> 09:30 ET open = {ist_open_edt} IST (summer) / {ist_open_est} IST (winter); 16:00 ET close = {ist_close_edt} IST (summer) / {ist_close_est} IST (winter), next IST day both times. Grouping by ET clock (<code>America/New_York</code>; summer {n_edt} days / winter {n_est} days) holds in both settings. If we had used a fixed UTC offset instead, the open effect reverses in one setting ({cf_est_f5_rng:.2f}× on winter days). ET clock hours start at IST :30; 9:30-started hours start at IST :00.</li>
+<li><b>Boundary cases only (session open/close):</b> the 9:30 open is the extreme version of the same hot-start pattern — first 5 min {f5r['median']:.2f}× the day's middle points/min on {f5r['pgt']:.1%} of days. The close spikes in its last 10 min at {l10_lull['median']:.2f}× the quiet stretch (15:00–15:40) points/min. Treat both as boundaries of the hourly pattern, not separate effects.</li>
 </ul></div>
 
 <h2 id="method">Method &amp; data sources</h2>
@@ -1400,9 +1169,10 @@ Direction before the open (premarket, previous day) does not predict the open ({
 <li><b>Measures:</b> points per minute = average 1-min (high−low); volume per minute = average tick volume; signed move = close minus open over the window. Ratios pair each day/hour with itself (technical term: paired), summarised by the median with 95% CIs from resampling days (2,000 resamples; seed 42). Chances use Wilson 95% CIs, tested against 50%.</li>
 <li><b>Bigger-picture tests never overlap.</b> Each edge move is compared only with what comes after it — except the one row labelled “overlaps — arithmetic”.</li>
 <li><b>Hourly tests (§H):</b> an hourly candle is one ET clock hour (HH:00–HH:59 <code>America/New_York</code>), kept only with ≥58 bars (full ET 10–15: 1,475 candles; core 11–14: 987; same {N} ET dates). Middle (MID) = minutes 15–44 of the same hour; first/last windows are minute-of-hour segments (F1/F3/F5/L1/L3/L5). Results are averaged three ways: over all bars, each day against itself (seed 42, 2,000 resamples; the full-hours version needs all six hours ≥58 bars, so 240 days; core 247 days), and per hourly candle with day-clustered CIs (seed 7, 1,000 resamples). <b>Hour 9 is excluded from every headline</b> — it is only 09:30–09:59, so its available middle straddles the open; including it biases the first-5 points ratio by {h9_bias_rng_pct:.1f}%. See §H for its separate numbers. The 24-hour table uses the same 247 ET dates: 17 ET has no bars, 16 ET only :00–:14 (daily break 16:15–18:00 ET), and 18–23 ET rest on 197 Mon–Thu evenings. Day counts are printed per hour; nothing is filled in.</li>
+<li><b>Sessions (Globex day):</b> evening open 18:00–24:00 ET, overnight 00:00–07:00, Europe + US premarket 07:00–09:30, US day session (RTH) 09:30–16:00, after-hours tail 16:00–17:00. The full Globex span runs from the 18:00 ET open the prior evening to the next day's close. Bars are grouped by ET clock block on their ET calendar date, so after-midnight overnight bars belong to the session opened the prior evening. Dukascopy CFD bars end at 16:14 ET and 17:00 ET has no bars. The RTH session row uses full hours 10–15 (hour 9 partial excluded).</li>
 <li><b>Clocks (daylight saving) and IST:</b> every bar is converted UTC → <code>America/New_York</code> (zoneinfo). Summer/winter setting (technical term: regime — EDT UTC−4, {n_edt} days / EST UTC−5, {n_est} days) comes from the zoneinfo UTC offset at noon ET. Never use a fixed UTC offset (see §H: doing so reverses the open effect in one setting). ET is first throughout. IST (<code>Asia/Kolkata</code>, UTC+5:30, no daylight saving) is dual-labelled per setting via zoneinfo (add 9h 30m in summer, 10h 30m in winter), never a single label averaged over both settings: 09:30 ET = {ist_open_edt} IST (summer) / {ist_open_est} IST (winter), and 16:00 ET = {ist_close_edt} IST (summer) / {ist_close_est} IST (winter), next IST day. ET clock hours start at IST :30; hours starting at the 9:30 open start at IST :00. Charts keep the ET axis.</li>
-<li><b>Not a trading test:</b> no costs, slippage, or out-of-sample validation. Many comparisons were made. The open effect (p&lt;1e−39) survives any correction; the bigger-picture effects (p≈0.003–0.05) are suggestive only.</li>
-<li><b>Reproduce:</b> run <code>build_mnq_open_close_eda.py</code> in this folder to rebuild this page from the raw CSV. Tables are in <code>data/</code>: bucket profile, per-day moves, minute profile, window and bigger-picture stats, plus §H files (<code>minute_of_hour_profile.csv</code>, <code>hourly_candle_stats.csv</code>, <code>within_hour_per_day_paired.csv</code>, <code>within_hour_forest.csv</code>, <code>per_candle_cluster_stats.csv</code>, <code>htf_within_probabilities.csv</code>, <code>within_hour_tertiles.csv</code>, <code>dst_split_within.csv</code>, <code>abs_block_moves.csv</code>, <code>hour9_partial.csv</code>).</li>
+<li><b>Not a trading test:</b> no costs, slippage, or out-of-sample validation. Many comparisons were made. The first-minutes effects are far too large to be chance; the bigger-picture effects (p≈0.003–0.05) are suggestive only.</li>
+<li><b>Reproduce:</b> run <code>build_mnq_open_close_eda.py</code> in this folder to rebuild this page from the raw CSV. Tables are in <code>data/</code>: bucket profile, per-day moves, minute profile, window and bigger-picture stats, plus §H files (<code>minute_of_hour_profile.csv</code>, <code>hourly_candle_stats.csv</code>, <code>within_hour_per_day_paired.csv</code>, <code>within_hour_forest.csv</code>, <code>per_candle_cluster_stats.csv</code>, <code>htf_within_probabilities.csv</code>, <code>within_hour_tertiles.csv</code>, <code>dst_split_within.csv</code>, <code>abs_block_moves.csv</code>, <code>hour9_partial.csv</code>). The earlier session tables (share-vs-uniform, session probabilities and move-size thirds) stay in <code>data/</code> for reference but are no longer charted in this report.</li>
 <li><b>Look:</b> colours/panels/type adapted from <code>reports/sensex_2026-12-09/recorder-replay.html</code>. Charts are static inline SVG (D3-gallery forms: area profile, dot-and-whisker CI plots) — no JS, no external files.</li>
 </ul></div>
 
@@ -1430,4 +1200,5 @@ pd.DataFrame(within_tert_rows).to_csv(data_dir / "within_hour_tertiles.csv", ind
 pd.DataFrame(dst_rows).to_csv(data_dir / "dst_split_within.csv", index=False)
 pd.DataFrame(abs_rows).to_csv(data_dir / "abs_block_moves.csv", index=False)
 pd.DataFrame(hour9_rows).to_csv(data_dir / "hour9_partial.csv", index=False)
+pd.DataFrame(session_rows).to_csv(data_dir / "session_divided_within_hour.csv", index=False)
 print(f"Wrote {ROOT/'MNQ_open_close_EDA.html'} ({len(html)/1024:.0f} KB), days={N}, F1={f1_1:.1f}pts, OF5cont={of5_p['p']:.3f}")
