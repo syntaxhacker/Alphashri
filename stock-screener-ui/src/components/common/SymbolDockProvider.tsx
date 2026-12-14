@@ -20,6 +20,7 @@ import {
 } from "./symbolDockContext";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { close as closeOptionsDock, open as openOptionsDock } from "@/state/optionsDock";
+import { getChartPatternsState } from "@/state/chartPatterns";
 
 // The chart engine is heavy; only download it once a dock is actually opened.
 const PatternFullscreenView = lazy(() =>
@@ -102,7 +103,15 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     selectFullscreenHit,
     refreshSymbolChart,
     prefetchSymbolChart: prefetchChartData,
-  } = usePatternFullscreen({ timeframe: "1D" });
+  } = usePatternFullscreen({
+    timeframe: "1D",
+    // Stored hits resolve within the active patterns universe — the same
+    // store state the Patterns list reads — not the newest copy across
+    // universes. Residual: a global open before Patterns was ever visited
+    // (e.g. Spotlight on a fresh session) has an empty store universe and
+    // stays unscoped (newest-row); there is no list row it can contradict.
+    universe: () => getChartPatternsState().universe,
+  });
 
   let previewTimer: number | null = null;
   let closeTimer: number | null = null;
