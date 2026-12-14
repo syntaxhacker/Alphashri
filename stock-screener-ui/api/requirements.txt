@@ -6,6 +6,12 @@ PyJWT>=2.8.0
 
 # FastAPI and server
 fastapi>=0.100.0
+# Directly imported by api/options.py, api/brokers.py, api/fyers_refresh.py, etc.
+# (and starlette TestClient's httpx fallback). Was previously only a transitive
+# dep; fastapi 0.168/openai now resolve httpx2 instead, which does NOT provide
+# the `httpx` module, breaking conftest collection repo-wide. Pin the version
+# proven locally (fastapi 0.167/starlette 1.10 venv).
+httpx==0.29.0
 uvicorn>=0.23.0
 sse-starlette>=2.0.0
 python-multipart>=0.0.9
