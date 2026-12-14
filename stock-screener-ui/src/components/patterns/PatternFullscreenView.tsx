@@ -315,53 +315,60 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           <Box className="min-w-0 flex-1">{renderToolbar()}</Box>
           {renderStepper()}
           {renderRefreshButton()}
+          {/* Labels read dockSymbol() inline: Show children run once, so a
+              captured const would stay on the first symbol through Next/Prev. */}
           <Show when={dockSymbol()}>
-            {(raw) => {
-              const label = displaySymbol(raw());
-              return (
-                <>
-                  <Show when={dockTvUrl()}>
-                    {(href) => (
-                      <Tooltip label={`View ${label} on TradingView`}>
-                        <Box
-                          component="a"
-                          href={href()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${label} on TradingView`}
-                          title={`View ${label} on TradingView`}
-                          data-testid="patterns-dock-tv"
-                          className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
-                        >
-                          <IconExternalLink size={14} />
-                        </Box>
-                      </Tooltip>
-                    )}
-                  </Show>
-                  <CopyButton value={label}>
-                    {({ copied, copy }) => (
-                      <Tooltip label={copied ? `Copied ${label}` : `Copy ${label}`}>
-                        <ActionIcon
-                          size="xs"
-                          variant="subtle"
-                          color={copied ? "info" : undefined}
-                          aria-label={`Copy ${label}`}
-                          title={copied ? `Copied ${label}` : `Copy ${label}`}
-                          data-testid="patterns-dock-copy"
-                          className="mt-[2px] shrink-0"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            copy();
-                          }}
-                        >
-                          {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                        </ActionIcon>
-                      </Tooltip>
-                    )}
-                  </CopyButton>
-                </>
-              );
-            }}
+            <>
+              <Show when={dockTvUrl()}>
+                {(href) => (
+                  <Tooltip label={`View ${displaySymbol(dockSymbol())} on TradingView`}>
+                    <Box
+                      component="a"
+                      href={href()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${displaySymbol(dockSymbol())} on TradingView`}
+                      title={`View ${displaySymbol(dockSymbol())} on TradingView`}
+                      data-testid="patterns-dock-tv"
+                      className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+                    >
+                      <IconExternalLink size={14} />
+                    </Box>
+                  </Tooltip>
+                )}
+              </Show>
+              <CopyButton value={displaySymbol(dockSymbol())}>
+                {({ copied, copy }) => (
+                  <Tooltip
+                    label={
+                      copied
+                        ? `Copied ${displaySymbol(dockSymbol())}`
+                        : `Copy ${displaySymbol(dockSymbol())}`
+                    }
+                  >
+                    <ActionIcon
+                      size="xs"
+                      variant="subtle"
+                      color={copied ? "info" : undefined}
+                      aria-label={`Copy ${displaySymbol(dockSymbol())}`}
+                      title={
+                        copied
+                          ? `Copied ${displaySymbol(dockSymbol())}`
+                          : `Copy ${displaySymbol(dockSymbol())}`
+                      }
+                      data-testid="patterns-dock-copy"
+                      className="mt-[2px] shrink-0"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        copy();
+                      }}
+                    >
+                      {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </CopyButton>
+            </>
           </Show>
           {props.asOf && props.onLive ? (
             <Tooltip label="Return to live data">
