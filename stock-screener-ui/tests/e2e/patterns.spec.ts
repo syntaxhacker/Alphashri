@@ -522,9 +522,11 @@ test.describe("Chart Patterns page", () => {
   test("shows the stat strip with summary values", async ({ page }) => {
     await expect(page.locator('[data-testid="patterns-stats"]')).toBeVisible();
     await expect(page.locator('[data-testid="patterns-stat-scanned"]')).toContainText("500");
-    await expect(page.locator('[data-testid="patterns-stat-patterns"]')).toContainText("42");
-    await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toContainText("8");
-    await expect(page.locator('[data-testid="patterns-stat-confirmed"]')).toContainText("5");
+    // #790: counts always recount the displayed hits (3 mock hits, 2 confirmed);
+    // scanned/data_through still come from the server summary.
+    await expect(page.locator('[data-testid="patterns-stat-patterns"]')).toContainText("3");
+    await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toContainText("3");
+    await expect(page.locator('[data-testid="patterns-stat-confirmed"]')).toContainText("2");
     await expect(page.locator('[data-testid="patterns-stat-bull_bear"]')).toBeVisible();
     await expect(page.locator('[data-testid="patterns-stat-data_through"]')).toContainText("02 Oct 2026");
   });
