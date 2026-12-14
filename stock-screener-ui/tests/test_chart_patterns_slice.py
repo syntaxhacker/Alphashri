@@ -5,8 +5,11 @@ The window must still include the pattern start/end bars but also extend past
 """
 import numpy as np
 import pandas as pd
+import pytest
 
 from api.chart_patterns import _slice_candles
+
+pytestmark = pytest.mark.unit
 
 
 def _make_df(n: int) -> pd.DataFrame:

@@ -12,7 +12,11 @@ import { PATTERNS_EVIDENCE_PATH, setupPatternEvidenceMocks } from "../mocks/patt
 import { collectConsoleErrors } from "./helpers/flowsB";
 
 const CAPTURE = process.env.SCREENSHOT_EVIDENCE === "1";
-const DIR = process.env.PATTERNS_CAPTURE_DIR ?? "/workspaces/test-rag/.agent-artifacts/ui-a-plus/fixes";
+const DIR =
+  process.env.SCREENSHOT_EVIDENCE_DIR ??
+  process.env.PATTERNS_EVIDENCE_DIR ??
+  process.env.PATTERNS_CAPTURE_DIR ??
+  "/workspaces/test-rag/.agent-artifacts/ui-a-plus/fixes";
 const PHASE = process.env.PATTERNS_CAPTURE_PHASE ?? "capture";
 
 for (const [width, height] of [[1600, 1000]] as const) {

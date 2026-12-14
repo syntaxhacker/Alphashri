@@ -20,6 +20,8 @@ from chart_patterns.detectors.common import (
     pivots_in,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _frame(closes, *, high=None, low=None) -> pd.DataFrame:
     vals = np.asarray(closes, dtype=float)

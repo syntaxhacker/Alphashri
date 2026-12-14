@@ -522,7 +522,7 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await page.setViewportSize({ width: 1600, height: 1000 });
   });
 
-  test("1. default landing renders Matrix rows; List switch renders list rows and syncs URL", async ({ page }) => {
+  test("1. default landing renders Matrix rows; List switch renders list rows and syncs URL @smoke", async ({ page }) => {
     await page.goto("/patterns");
 
     const matrix = page.getByTestId("patterns-symbol-matrix");
@@ -568,7 +568,7 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
       .toBe(true);
   });
 
-  test("4. Matrix All timeframes via the TF dropdown renders one TF-columns matrix", async ({ page }) => {
+  test("4. Matrix All timeframes via the TF dropdown renders one TF-columns matrix @smoke", async ({ page }) => {
     await page.goto("/patterns");
     await expect(page.getByTestId("patterns-symbol-matrix")).toBeVisible();
 
@@ -775,5 +775,272 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await page.getByTestId("patterns-tfcolumns-toggle-empty").click();
     await expect(page.locator('[data-testid^="patterns-tfcol-"]:not([data-testid^="patterns-tfcol-row-"]):not([data-testid^="patterns-tfcell-"])')).toHaveCount(TF_IDS.length);
     await expect(page.locator('[data-testid^="patterns-matrix-all-section-"]')).toHaveCount(0);
+  });
+});
+
+/**
+ * Probe-r2 conversions (audit b7 + e2e gaps): scenarios first exercised by the
+ * transient `patterns-r2-probe.spec.ts`, now as asserting tests. The probe's
+ * error/hang/empty/USA/intraday scenarios stay out — those surfaces are owned
+ * by tests 7-8 above and patterns.spec.ts / patterns-freshness.spec.ts.
+ */
+async function selectAllTimeframesNoEscape(page: Page): Promise<void> {
+  const select = page.getByTestId("patterns-timeframe-select");
+  await expect(select).toBeVisible();
+  await select.click();
+  const option = page.getByTestId("patterns-timeframe-option-all");
+  await expect(option).toBeVisible();
+  await option.click();
+  // Deliberately no Escape: entering All must close the menu by itself
+  // (`toggleAll` sets menuOpen false) instead of the test masking a leak.
+}
+
+test.describe("Patterns page TF-columns probe gaps", () => {
+  const state: MockState = {
+    matrixRequests: [],
+    scanAttempts: 0,
+    resultsFailuresRemaining: 0,
+    scanAlwaysFails: false,
+  };
+
+  test.beforeEach(async ({ page }) => {
+    state.matrixRequests = [];
+    state.scanAttempts = 0;
+    state.resultsFailuresRemaining = 0;
+    state.scanAlwaysFails = false;
+    await page.route(
+      new RegExp(String.raw`(?:localhost|127\.0\.0\.1):(?:5173|8765|5197)/api/`),
+      (route) => route.fulfill(json({})),
+    );
+    await setupApiMocks(page);
+    await loginAsTestUser(page);
+    await setupPatternsPageMocks(page, state);
+    await page.setViewportSize({ width: 1600, height: 1000 });
+  });
+
+  test("11. Grid -> All stays in Grid: TF-columns in place, Grid toggle pressed, URL view=grid&tf=all", async ({ page }) => {
+    await page.goto("/patterns?view=grid");
+    await expect(page.getByTestId("patterns-card-IRCON-falling_wedge")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Grid", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await toggleTimeframeOption(page, "all");
+
+    await expect(page.getByTestId("patterns-tfcolumns-scroll")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-1D")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-5m")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    await expect(page.locator('[data-testid="patterns-card"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Grid", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/view=grid/);
+    await expect(page).toHaveURL(/tf=all/);
+  });
+
+  test("12. Deep link view=list&tf=all,5m renders TF-columns; concrete 5m pick exits to List rows with 5m primary", async ({ page }) => {
+    await page.goto("/patterns?view=list&tf=all,5m");
+
+    await expect(page.getByTestId("patterns-matrix-all")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcolumns-scroll")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-5m")).toBeVisible();
+    await expect(page.getByTestId("patterns-timeframe-select")).toContainText("All timeframes");
+    await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/view=list/);
+    await expect(page).toHaveURL(/tf=all/);
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(0);
+
+    await toggleTimeframeOption(page, "5m");
+
+    await expect(page).not.toHaveURL(/tf=all/);
+    await expect(page).toHaveURL(/tf=5m(?:&|$)/);
+    await expect(page).toHaveURL(/view=list/);
+    await expect(page.getByTestId("patterns-timeframe-select")).not.toContainText("All timeframes");
+    await expect(page.getByTestId("patterns-tfcol-5m")).toHaveCount(0);
+    await expect(page.getByTestId("patterns-list-row-IRCON-ascending_triangle-201")).toBeVisible();
+    await expect(page.getByTestId("patterns-list-row-TCS-double_bottom-202")).toBeVisible();
+    await expect(page.locator('[data-testid^="patterns-list-row-"]')).toHaveCount(2);
+  });
+
+  test("13. All pick closes the TF menu without Escape and leaves the TF-columns unobscured", async ({ page }) => {
+    await page.goto("/patterns?view=list");
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+
+    await selectAllTimeframesNoEscape(page);
+
+    await expect(page.getByTestId("patterns-tfcolumns-scroll")).toBeVisible();
+    await expect(page.getByTestId("patterns-tfcol-1D")).toBeVisible();
+    await expect(page.getByTestId("patterns-timeframe-dropdown")).toHaveCount(0);
+    const chip = page.getByTestId("patterns-tfcell-IRCON-5m").getByRole("button").first();
+    await expect(chip).toBeVisible();
+    // Topmost-hit proof: the cell centre must resolve to the cell itself,
+    // not to a leaked dropdown element covering it.
+    await expect.poll(() =>
+      page.evaluate(() => {
+        const cell = document.querySelector('[data-testid="patterns-tfcell-IRCON-5m"]');
+        if (!cell) return false;
+        const rect = cell.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return hit === cell || cell.contains(hit);
+      }),
+    ).toBe(true);
+  });
+
+  test("14. Chip click on a secondary TF (List+All) opens the dock on that TF with a position label", async ({ page }) => {
+    await page.goto("/patterns?view=list");
+    await expect(page.getByTestId("patterns-list-row-IRCON-falling_wedge-101")).toBeVisible();
+
+    await toggleTimeframeOption(page, "all");
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+
+    await page.getByTestId("patterns-tfcell-IRCON-5m").getByRole("button").first().click();
+
+    const dock = page.getByTestId("patterns-chart-dock");
+    await expect(dock).toBeVisible();
+    await expect(dock).toContainText("IRCON");
+    await expect(dock).toContainText("Ascending Triangle");
+    // The dock identity line carries the clicked hit's own timeframe, not the
+    // List primary (1D).
+    await expect(dock.getByTestId("patterns-panel-age")).toHaveText(/^5m ·/);
+    await expect(dock.getByTestId("patterns-chart-position")).toBeVisible();
+    await expect(dock.getByTestId("patterns-chart-position")).toContainText(/\d+\s*\/\s*\d+/);
+  });
+
+  test("15. Hide-empty re-hide: show reveals 11 columns, hide restores the visible set; divider and header counts track each phase", async ({ page }) => {
+    await page.goto("/patterns?view=list&tf=all");
+
+    const headerCell = (tf: string) => page.getByTestId(`patterns-tfcol-${tf}`);
+    const headers = page.locator('th[data-testid^="patterns-tfcol-"]');
+    await expect(page.getByTestId("patterns-tfcolumns-toggle-empty")).toContainText("Show empty TFs (9)");
+    await expect(headers).toHaveCount(2);
+    await expect(headerCell("1D")).toHaveText("1D · 3");
+    await expect(headerCell("5m")).toHaveText("5m · 2");
+    await expect
+      .poll(() =>
+        headers.evaluateAll((els) =>
+          els.filter((el) => /· \d+$/.test(el.textContent?.trim() ?? "")).length,
+        ),
+      )
+      .toBe(2);
+    // Visible sequence is [1D, 5m]: the divider sits on the first intraday
+    // column (5m), never on the daily 1D.
+    await expect(headerCell("5m")).toHaveAttribute("data-tf-group-start", "true");
+    await expect
+      .poll(() => headerCell("1D").evaluate((el) => el.getAttribute("data-tf-group-start")))
+      .toBeNull();
+
+    // Show empty: all 11 registry columns appear, every header carries its
+    // `label · count` text, and the divider moves to 4h (first intraday in
+    // the reversed full sequence 1M, 1W, 1D-daily, 4h, ...).
+    await page.getByTestId("patterns-tfcolumns-toggle-empty").click();
+    await expect(page.getByTestId("patterns-tfcolumns-toggle-empty")).toContainText("Hide empty TFs");
+    await expect(headers).toHaveCount(TF_IDS.length);
+    await expect
+      .poll(() =>
+        headers.evaluateAll((els) =>
+          els.filter((el) => /· \d+$/.test(el.textContent?.trim() ?? "")).length,
+        ),
+      )
+      .toBe(TF_IDS.length);
+    await expect(headerCell("1D")).toHaveText("1D · 3");
+    await expect(headerCell("4h")).toHaveAttribute("data-tf-group-start", "true");
+
+    // Re-hide: back to the populated visible set and the 5m divider.
+    await page.getByTestId("patterns-tfcolumns-toggle-empty").click();
+    await expect(page.getByTestId("patterns-tfcolumns-toggle-empty")).toContainText("Show empty TFs (9)");
+    await expect(headers).toHaveCount(2);
+    await expect(headerCell("5m")).toHaveAttribute("data-tf-group-start", "true");
+    await expect(headerCell("4h")).toHaveCount(0);
+  });
+
+  test("16. Append window: >80 union rows mount 80, Show more rows reveals the rest", async ({ page }) => {
+    // Registered after setupPatternsPageMocks, so these handlers win for this
+    // test only: the same 95 symbols on every TF (results feed joined by
+    // symbol, so the union is exactly 95).
+    const symbols = Array.from({ length: 95 }, (_, i) => `BIG${String(i + 1).padStart(3, "0")}`);
+    const hitsFor = (tf: string, baseId: number): Hit[] =>
+      symbols.map((symbol, i) =>
+        makeHit({
+          id: baseId + i,
+          symbol,
+          timeframe: tf,
+          pattern_id: "falling_wedge",
+          pattern_name: "Falling Wedge",
+          family: "reversal",
+          direction: "bullish",
+        }),
+      );
+    await page.route(apiRoute("chart-patterns/results"), async (route) => {
+      const url = new URL(route.request().url());
+      const items = hitsFor(url.searchParams.get("timeframe") || "1D", 9000);
+      if (url.pathname.endsWith("/stream")) {
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body: resultsStreamBody(items) });
+        return;
+      }
+      await route.fulfill(json({ items, total: items.length, summary: summaryFor(items), data_through: DATA_THROUGH }));
+    });
+    await page.route(apiRoute("chart-patterns/summary"), (route) => {
+      const url = new URL(route.request().url());
+      return route.fulfill(json(summaryFor(hitsFor(url.searchParams.get("timeframe") || "1D", 9000))));
+    });
+    await page.route(apiRoute("chart-patterns/matrix"), (route) => {
+      const url = new URL(route.request().url());
+      const requested = parseTfParams(url);
+      const rows = requested.flatMap((tf) =>
+        hitsFor(tf, 9000).map((hit) => ({
+          symbol: hit.symbol,
+          name: hit.name,
+          ltp: hit.last_close,
+          day_change_pct: hit.day_change_pct,
+          timeframes: {
+            [tf]: {
+              direction: hit.direction,
+              status: hit.status,
+              count: 1,
+              confidence: hit.confidence,
+              patterns: [hit.pattern_name],
+              best_id: hit.id,
+            },
+          },
+          hits: [hit],
+          best: hit,
+          hit_count: 1,
+        })),
+      );
+      return route.fulfill(json({ universe: "nifty500", timeframes: requested, data_through: DATA_THROUGH, rows }));
+    });
+
+    await page.goto("/patterns?view=list&tf=all");
+
+    const unionRows = page.locator('[data-testid^="patterns-tfcol-row-"]');
+    await expect(unionRows).toHaveCount(80);
+    await expect(page.getByTestId("patterns-tfcol-show-more")).toContainText("Show more rows (15 more)");
+
+    await page.getByTestId("patterns-tfcol-show-more").click();
+
+    await expect(unionRows).toHaveCount(symbols.length);
+    await expect(page.getByTestId("patterns-tfcol-show-more")).toHaveCount(0);
+  });
+
+  test("17. Copy CSV from List+All exports every section with Timeframe first", async ({ page }) => {
+    // exportHits checks matrixAllActive() before the view gate, so List+All
+    // flattens every TF-columns section (matrix columns) instead of exporting
+    // only the primary-TF list feed.
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.goto("/patterns?view=list&tf=all");
+    await expect(page.getByTestId("patterns-tfcell-IRCON-5m")).toContainText("Ascending Triangle");
+    await expect(page.getByTestId("patterns-tfcell-TCS-5m")).toContainText("Double Bottom");
+
+    await page.getByTestId("patterns-overflow").click();
+    await expect(page.getByTestId("patterns-copy-csv")).toBeVisible();
+    await page.getByTestId("patterns-copy-csv").click();
+
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10000 })
+      .toContain("Ascending Triangle");
+    const csv = await page.evaluate(() => navigator.clipboard.readText());
+    const lines = csv.split("\n").filter(Boolean);
+    expect(lines[0].split(",")[0]).toBe("Timeframe");
+    expect(lines).toHaveLength(6);
+    expect(csv).toContain("Double Bottom");
+    expect(csv).toContain("Falling Wedge");
+    await expect(page.getByTestId("patterns-copy-toast")).toContainText("Copied 5 rows");
   });
 });

@@ -1289,6 +1289,47 @@ def test_pattern_vanished_needs_95pct_coverage_on_both_jobs():
     assert events == []
 
 
+def test_pattern_failed_bodies_hide_internal_job_ids():
+    # Transition body carries no job id; payload/dedupe keep the internal ids.
+    state = seed_pattern_state(pattern_hit("confirmed"), job_id="cpj_seed")
+    _s, events = detect_pattern_transitions(
+        state,
+        [pattern_hit("failed")],
+        {"job_id": "cpj_curr", "total": 100, "done": 100},
+        at(10, 15),
+    )
+    assert len(events) == 1
+    assert events[0]["body"] == (
+        "RELIANCE Double Bottom (1D) went confirmed -> failed."
+    )
+    assert "cpj_" not in events[0]["body"]
+    assert "job " not in events[0]["body"]
+    assert "cpj_" not in events[0]["title"]
+    assert events[0]["payload"]["previous_job_id"] == "cpj_seed"
+    assert events[0]["payload"]["curr_job_id"] == "cpj_curr"
+    assert events[0]["source_job_id"] == "cpj_curr"
+    assert "cpj_curr" in events[0]["dedupe_key"]
+
+    # Vanished body carries no job ids / coverage jargon; payload keeps ids.
+    state = seed_pattern_state(pattern_hit("confirmed"), job_id="cpj_seed")
+    _s, events = detect_pattern_transitions(
+        state, [], {"job_id": "cpj_curr", "total": 100, "done": 97}, at(10, 15)
+    )
+    assert len(events) == 1
+    assert events[0]["body"] == (
+        "RELIANCE Double Bottom (1D) was confirmed earlier and is no longer "
+        "detected in the latest scan."
+    )
+    assert "cpj_" not in events[0]["body"]
+    assert "job " not in events[0]["body"]
+    assert "coverage" not in events[0]["body"]
+    assert "cpj_" not in events[0]["title"]
+    assert events[0]["payload"]["previous_job_id"] == "cpj_seed"
+    assert events[0]["payload"]["curr_job_id"] == "cpj_curr"
+    assert events[0]["source_job_id"] == "cpj_curr"
+    assert "cpj_curr" in events[0]["dedupe_key"]
+
+
 def test_pattern_identity_fuzz_band_and_new_confirmed_no_emit():
     base = pattern_identity(pattern_hit("forming", breakout_level=2500.0))
     drifted = pattern_identity(pattern_hit("forming", breakout_level=2502.0))

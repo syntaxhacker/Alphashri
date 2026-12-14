@@ -618,6 +618,47 @@ def test_watch_empty_store(cp_client):
     assert resp.json()["items"] == []
 
 
+def test_watch_normalizes_universe_spellings(cp_client, mock_quotes):
+    """ALL/all resolve to all_equity, matching the /results read posture."""
+    store.save_job({
+        "job_id": "cpj_watch_all", "universe": "all_equity", "timeframe": "1D",
+        "status": "completed",
+    })
+    store.save_hits("cpj_watch_all", [_hit("AAA")])
+    mock_quotes["AAA"] = (110.0, 2.0)
+
+    for spelling in ("ALL", "all"):
+        resp = cp_client.get(
+            "/api/chart-patterns/watch",
+            params={"setup": "breakout", "universe": spelling},
+        )
+        assert resp.status_code == 200, spelling
+        assert [r["symbol"] for r in resp.json()["items"]] == ["AAA"]
+
+
+def test_watch_unknown_timeframe_is_empty_200_not_422(cp_client, mock_quotes):
+    """Pinned with /results: unknown TF = empty filter. Watch is an arm()
+    polling consumer, so a stale TF degrades to no rows, never an error."""
+    _seed(hits=[_hit("AAA")])
+    mock_quotes["AAA"] = (110.0, 2.0)
+
+    resp = cp_client.get(
+        "/api/chart-patterns/watch",
+        params={"setup": "breakout", "timeframe": "banana"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["items"] == []
+
+    stream = cp_client.get(
+        "/api/chart-patterns/watch/stream",
+        params={"setup": "breakout", "timeframe": "banana"},
+    )
+    assert stream.status_code == 200
+    assert "event: meta" in stream.text
+    assert "event: done" in stream.text
+    assert "event: item" not in stream.text
+
+
 
 
 def _near52w_frame(n=30, start=90.0, step=0.3, vol_start=1000.0, vol_step=100.0):

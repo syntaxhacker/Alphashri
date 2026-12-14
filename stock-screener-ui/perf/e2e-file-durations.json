@@ -82,6 +82,10 @@
       "seconds": 86.3,
       "tests": 21
     },
+    "tests/e2e/intraday-desk.spec.ts": {
+      "seconds": 61.5,
+      "tests": 16
+    },
     "tests/e2e/layout.spec.ts": {
       "seconds": 42.1,
       "tests": 19
@@ -178,9 +182,25 @@
       "seconds": 159.1,
       "tests": 53
     },
+    "tests/e2e/patterns-a11y.spec.ts": {
+      "seconds": 19.3,
+      "tests": 5
+    },
+    "tests/e2e/patterns-capture.spec.ts": {
+      "seconds": 1.8,
+      "tests": 1
+    },
+    "tests/e2e/patterns-evidence.spec.ts": {
+      "seconds": 1.8,
+      "tests": 1
+    },
     "tests/e2e/patterns-freshness.spec.ts": {
       "seconds": 10.8,
       "tests": 4
+    },
+    "tests/e2e/patterns-page.spec.ts": {
+      "seconds": 39.2,
+      "tests": 18
     },
     "tests/e2e/patterns.spec.ts": {
       "seconds": 196.7,

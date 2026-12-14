@@ -25,6 +25,8 @@ from api.chart_patterns import router
 from chart_patterns import jobs, store
 from db.database import get_db
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeUser:
     id = 1
@@ -248,10 +250,13 @@ def test_results_stream_store_failure_emits_error(cp_client, monkeypatch):
     events = _no_heartbeat(_parse_sse(resp.text))
     assert len(events) == 1
     assert events[0][0] == "error"
-    assert "store exploded" in events[0][1]["message"]
-    # Existing batch endpoint is unchanged (still propagates the failure).
-    with pytest.raises(RuntimeError, match="store exploded"):
-        cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_any"})
+    assert events[0][1]["message"] == "enrichment failed"
+    assert "store exploded" not in resp.text
+    # The batch twin maps the same store failure to a fixed-detail 503
+    # instead of propagating (or faking an empty 200).
+    batch = cp_client.get("/api/chart-patterns/results", params={"job_id": "cpj_any"})
+    assert batch.status_code == 503
+    assert batch.json()["detail"] == "Failed to load pattern results"
 
 
 
@@ -421,7 +426,8 @@ def test_watch_stream_live_failure_emits_error(cp_client, monkeypatch):
     events = _no_heartbeat(_parse_sse(resp.text))
     assert events[0][0] == "meta"
     assert events[-1][0] == "error"
-    assert "live exploded" in events[-1][1]["message"]
+    assert events[-1][1]["message"] == "enrichment failed"
+    assert "live exploded" not in resp.text
     assert not [e for e in events if e[0] == "done"]
 
 

@@ -13,6 +13,8 @@ import pytest
 
 from chart_patterns import features as F
 
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=200, freq="D", tz="UTC")
 
 

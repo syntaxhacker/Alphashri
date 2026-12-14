@@ -3137,7 +3137,10 @@ def _pattern_job_is_reuse(job: Any) -> bool:
         return False
     if not isinstance(params, dict):
         return False
-    return bool(params.get("reused"))
+    # Mirror chart_patterns/jobs.py::_overlay_persisted_extras: legacy
+    # persisted params carried the per-symbol *count* (int) under ``reused``,
+    # so truthiness alone would misread a normal completion as a reuse.
+    return params.get("reused") is True or bool(params.get("reused_from"))
 
 
 def tick_pattern_detectors(

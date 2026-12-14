@@ -11,6 +11,8 @@ import pytest
 from chart_patterns.detectors.common import PatternHit
 from chart_patterns.engine import _dedupe, detect_patterns
 
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=200, freq="D", tz="UTC")
 
 
