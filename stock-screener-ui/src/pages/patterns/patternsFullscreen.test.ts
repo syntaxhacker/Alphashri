@@ -1488,6 +1488,21 @@ describe("usePatternFullscreen market threading (dock US fetch)", () => {
     for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("universe");
   });
 
+  // F2: the list maps `custom` to an unscoped query (chartPatterns baseQuery /
+  // loadSymbolDetail), so the dock must not filter stored hits to `custom` jobs.
+  test("a custom-scoped hook sends no universe opt (matches the unscoped list)", async () => {
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "custom" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("universe");
+  });
+
   test("refresh and timeframe change keep the usa market on state and fetch", async () => {
     hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
     const api = hook.result.current;

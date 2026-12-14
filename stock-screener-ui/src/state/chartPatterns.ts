@@ -1093,6 +1093,17 @@ export function isUsaPatternUniverse(value: unknown): boolean {
 }
 
 /**
+ * Stored-hit universe scope for a raw patterns universe: `custom` and
+ * USA-alias spellings have no backend universe (the list stays unscoped for
+ * custom — see `baseQuery`/`loadSymbolDetail`), and empty means no scope was
+ * ever chosen, so all three resolve to null (the unscoped newest-row read).
+ */
+export function patternUniverseScope(universe: string | null | undefined): string | null {
+  if (!universe || universe === CUSTOM_UNIVERSE || isUsaPatternUniverse(universe)) return null;
+  return universe;
+}
+
+/**
  * Auto-submit a scan for the active universe+timeframe when its last completed
  * scan is missing/stale — including when hits are present but were produced by
  * an older detector (those payloads lack pivots). Skips while a scan is already
