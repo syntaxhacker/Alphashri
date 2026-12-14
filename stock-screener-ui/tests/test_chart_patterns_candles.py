@@ -1166,3 +1166,152 @@ def test_intraday_partial_guard_unchanged(cache_dir, monkeypatch):
     assert out is not None and len(out) == 8
     path = candles_mod._cache_path("15m", "AAA", _END, variant="lb150")
     assert not path.exists()
+
+
+# ---------------------------------------------------------------------------
+# A12: source-sharing window variants — explicit from_date passthrough, the
+# src_window_ok=False direct-feed path, and lookback translation into
+# source bars (including the non-divisible ceil).
+# ---------------------------------------------------------------------------
+
+
+def _spec(minutes, source_tf=None, max_lookback_days=90):
+    return {
+        "minutes": minutes,
+        "source_tf": source_tf,
+        "max_lookback_days": max_lookback_days,
+    }
+
+
+def test_derived_explicit_from_date_passthrough_to_source_feed(
+    clean_singleflight, cache_dir, monkeypatch
+):
+    """2h (from 1h) with an explicit from_date: the source fetch is the
+    recursive fetch_for_timeframe(1h, from_date=..., lookback=None), whose
+    native feed call must carry the explicit start unchanged."""
+    calls = []
+
+    def _feed(symbol, timeframe, **kwargs):
+        calls.append(((symbol, timeframe), dict(kwargs)))
+        return _hourly_df()
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "2h", as_of_date=_END, from_date="2026-01-01",
+    )
+
+    assert out is not None and not out.empty
+    assert calls == [
+        (
+            ("AAA", "1h"),
+            {
+                "from_date": "2026-01-01",
+                "to_date": _END,
+                "api_client": None,
+                "include_partial_today": False,
+            },
+        )
+    ]
+
+
+def test_derived_src_window_too_short_direct_feed(
+    clean_singleflight, cache_dir, monkeypatch
+):
+    """Custom target whose max window (365d) exceeds its source's (90d):
+    src_window_ok=False, so the source frame is fetched directly via
+    _feed_frame with the target window — no recursive source fetch, hence
+    no source-cache entry and exactly one feed call sized to the target."""
+    specs = {
+        "90m": _spec(90, source_tf="15m", max_lookback_days=365),
+        "15m": _spec(15, source_tf=None, max_lookback_days=90),
+    }
+    monkeypatch.setattr(
+        candles_mod, "_resolve_timeframe", lambda tf_id: specs[tf_id]
+    )
+    calls = []
+
+    def _feed(symbol, timeframe, **kwargs):
+        calls.append(((symbol, timeframe), dict(kwargs)))
+        return _fast_df(120)
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe("AAA", "90m", as_of_date=_END)
+
+    assert out is not None and not out.empty
+    expected_from = (
+        date.fromisoformat(_END) - timedelta(days=365)
+    ).isoformat()
+    assert calls == [
+        (
+            ("AAA", "15m"),
+            {
+                "from_date": expected_from,
+                "to_date": _END,
+                "api_client": None,
+                "include_partial_today": False,
+            },
+        )
+    ]
+    # Direct path bypasses the recursive source fetch, so nothing is
+    # written under the source timeframe's cache key.
+    assert not candles_mod._cache_path("15m", "AAA", _END).exists()
+
+
+@pytest.mark.parametrize(
+    "target_id,target_minutes,source_id,source_minutes,lb,expected_src_lb",
+    [
+        ("45m", 45, "15m", 15, 10, 30),
+        ("90m", 90, "1h", 60, 11, 17),  # ceil(11*90/60)=ceil(16.5)
+        ("90m", 90, "1h", 60, 10, 15),  # exact division: no overshoot
+        ("50m", 50, "30m", 30, 7, 12),  # ceil(7*50/30)=ceil(11.66..)
+    ],
+)
+def test_derived_lookback_translation_to_source_bars(
+    clean_singleflight, cache_dir, monkeypatch,
+    target_id, target_minutes, source_id, source_minutes, lb, expected_src_lb,
+):
+    """lb on a derived target translates to ceil(lb*target/src) source bars
+    covering the same calendar window; the recursive source fetch carries
+    exactly that lookback."""
+    specs = {
+        target_id: _spec(target_minutes, source_tf=source_id, max_lookback_days=365),
+        source_id: _spec(source_minutes, source_tf=None, max_lookback_days=365),
+    }
+    monkeypatch.setattr(
+        candles_mod, "_resolve_timeframe", lambda tf_id: specs[tf_id]
+    )
+
+    def _feed(symbol, timeframe, **kwargs):
+        idx = pd.date_range(
+            "2026-01-05 03:45", periods=240, freq=f"{source_minutes}min", tz="UTC"
+        )
+        base = [100.0 + i for i in range(len(idx))]
+        return pd.DataFrame(
+            {
+                "open": base,
+                "high": [b + 1.0 for b in base],
+                "low": [b - 1.0 for b in base],
+                "close": base,
+                "volume": [1000.0] * len(idx),
+            },
+            index=idx,
+        )
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    original_fetch = candles_mod.fetch_for_timeframe
+    seen = []
+
+    def _spy(symbol, tf_id, **kwargs):
+        seen.append((symbol, tf_id, dict(kwargs)))
+        return original_fetch(symbol, tf_id, **kwargs)
+
+    monkeypatch.setattr(candles_mod, "fetch_for_timeframe", _spy)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", target_id, as_of_date=_END, lookback_bars=lb,
+    )
+
+    assert out is not None and not out.empty
+    source_calls = [entry for entry in seen if entry[1] == source_id]
+    assert len(source_calls) == 1
+    assert source_calls[0][2].get("lookback_bars") == expected_src_lb
+    assert source_calls[0][2].get("as_of_date") == _END
