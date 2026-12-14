@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from api.auth import get_current_user
 
 router = APIRouter(tags=["symbols"])
 
@@ -559,8 +561,15 @@ async def search_symbols(
     return {"results": results, "query": qq, "total": len(results), "source": "local"}
 
 
+def _require_admin(user=Depends(get_current_user)):
+    """Admin-only gate for debug surfaces; 403 for authenticated non-admins."""
+    if not getattr(user, "is_admin", False):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
 @router.get("/api/instruments/debug")
-async def debug_instruments():
+async def debug_instruments(user=Depends(_require_admin)):
     from db.database import SessionLocal
     from db.models import Instrument
 

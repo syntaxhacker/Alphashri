@@ -57,10 +57,12 @@ const STREAM_FLUSH_MS = 50;
  * frame at least every 15s) never trips it — total duration is unbounded,
  * inter-frame silence is not. Mirrors the 15s fetch bound in
  * `src/api/chartPatterns.ts` (`RESULTS_FETCH_TIMEOUT_MS`, #720 precedent).
- * On expiry the stream is aborted and the load fails with a timeout error
- * instead of falling through to `GET /results`: the same server/query just
- * went silent for a full bound, and a second bound would double the wait
- * before the error surface (and its Retry) appears.
+ * On expiry the stream is aborted and the load falls through to the plain
+ * `GET /results` fetch (once, like every other stream failure): a stream
+ * that stalls pre-first-item under load (cold sole-1D probe: headers/meta,
+ * then >15s of enrichment silence) must not hard-fail the page when the
+ * non-streaming twin can still answer. If that fallback also fails, its
+ * error (e.g. its own 15s timeout) surfaces instead.
  */
 export const RESULTS_STREAM_IDLE_TIMEOUT_MS = 15_000;
 export const DEFAULT_TIMEFRAME = "1D";
@@ -914,20 +916,15 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
     }
     if (generation !== resultsGeneration) return;
     if (streamTimedOut) {
-      // Land any buffered items, then surface the timeout instead of the
-      // GET fallback (see `RESULTS_STREAM_IDLE_TIMEOUT_MS`). Clearing the
-      // in-flight signature keeps an immediate Retry loadable.
+      // Land any buffered items, then fall through to the GET fallback below
+      // (see `RESULTS_STREAM_IDLE_TIMEOUT_MS`): the idle bound aborted this
+      // controller, so the aborted guards there must not mistake this
+      // load's own timeout for a superseding load's cancel. The fallback
+      // payload replaces any partial streamed items wholesale, mirroring
+      // the mid-stream `onError` path. Clearing the controller ref here
+      // keeps late frames from the abandoned stream out of state.
       flushNow();
       if (resultsStreamController === controller) resultsStreamController = null;
-      inFlightQuerySig = null;
-      patch({
-        streaming: false,
-        ...failurePatch(
-          new ApiError("Pattern results timed out", 0, null, "timeout"),
-          "Failed to load pattern results",
-        ),
-      });
-      return;
     }
     if (streamOk && !streamFailed) {
       if (resultsStreamController === controller) resultsStreamController = null;
@@ -942,8 +939,9 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
       return;
     }
     // Aborted by a newer load: stay silent, the newer generation owns state
-    // (including `inFlightQuerySig`, which it already overwrote).
-    if (controller.signal.aborted) return;
+    // (including `inFlightQuerySig`, which it already overwrote). A timeout
+    // abort is this load's own doing, not a supersede — it falls through.
+    if (controller.signal.aborted && !streamTimedOut) return;
     // Fallback: plain non-streaming fetch (also covers stream-capable backends
     // that error mid-stream — the full payload still renders).
     try {
@@ -960,7 +958,9 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
       recordResultsSettled(sig);
     } catch (error) {
       if (generation !== resultsGeneration) return;
-      if (isAbortError(error) || controller.signal.aborted) return;
+      // Same timeout carve-out as above: this controller's aborted signal
+      // must not swallow the fallback's own failure after an idle timeout.
+      if (isAbortError(error) || (controller.signal.aborted && !streamTimedOut)) return;
       patch({ streaming: false, ...failurePatch(error, "Failed to load pattern results") });
       inFlightQuerySig = null;
     }

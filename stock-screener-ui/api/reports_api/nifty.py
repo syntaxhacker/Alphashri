@@ -4920,7 +4920,6 @@ def _drop_duplicate_minute_plans(bursts: list[dict]) -> None:
 DIRECTIONAL_BURST_TYPES = frozenset({"strike", "premium", "squeeze"})
 
 
-@router.get("/nifty/bursts")
 @router.get("/nifty/bursts", dependencies=[Depends(get_current_user)])
 def get_nifty_bursts(
     date: Optional[str] = Query(default=None, description="Burst date YYYY-MM-DD (default: today)"),
