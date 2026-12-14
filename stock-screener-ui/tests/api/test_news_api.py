@@ -35,6 +35,20 @@ def _clear_news_cache():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _news_auth_override():
+    """Authenticated caller for the gated fetch/analyze endpoints."""
+    from types import SimpleNamespace
+
+    from api.auth import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, email="test@example.com"
+    )
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+
+
 class TestNewsEndpoints:
 
     @patch('api_server_fastapi.fetch_article_content')
@@ -81,6 +95,31 @@ class TestNewsEndpoints:
         response = client.get("/api/news/analyze?url=http://blocked.com")
         assert response.status_code == 500
         assert "Site blocked" in response.json()["detail"]
+
+    @patch('api_server_fastapi.fetch_article_content')
+    @patch('api_server_fastapi.article_analyzer')
+    def test_analyze_endpoint_requires_auth(self, mock_analyzer, mock_fetcher):
+        """Unauthenticated analyze must 401 before any fetch/LLM spend."""
+        from api.auth import get_current_user
+
+        mock_fetcher.return_value = {
+            "headline": "Test Market Rally",
+            "description": "The market is doing well.",
+            "sourceUrl": "http://test.com",
+        }
+        override = app.dependency_overrides.pop(get_current_user, None)
+        try:
+            response = client.get("/api/news/analyze?url=http://test.com")
+            assert response.status_code == 401
+            mock_fetcher.assert_not_called()
+            mock_analyzer.analyze_article.assert_not_called()
+        finally:
+            if override is not None:
+                app.dependency_overrides[get_current_user] = override
+
+        response = client.get("/api/news/analyze?url=http://test.com")
+        assert response.status_code == 200
+        assert response.json()["headline"] == "Test Market Rally"
 
 
 @pytest.fixture

@@ -60,9 +60,9 @@ class TestCredentialMissing:
         assert resp.status_code == 503
         assert _code(resp) == "upstox_credential_missing"
 
-    def test_positions(self, client, monkeypatch):
+    def test_positions(self, auth_client, monkeypatch):
         monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
-        resp = client.get("/api/options/positions")
+        resp = auth_client.get("/api/options/positions")
         assert resp.status_code == 503
         assert _code(resp) == "upstox_credential_missing"
 
