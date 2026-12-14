@@ -1592,3 +1592,72 @@ class TestInternalStopAllAuth:
         assert resp.status_code == 200
         assert resp.json() == {"stopped": 0, "bots": []}
         mock_stop.assert_not_called()
+
+
+class TestInternalStatusAuth:
+    """GET /api/bots/internal/status enumerates user/bot/pid: admin-only."""
+
+    def _set_user(self, client, user):
+        from api.auth import get_current_user
+
+        client.app.dependency_overrides[get_current_user] = lambda: user
+
+    def _running_proc(self):
+        proc = MagicMock()
+        proc.poll.return_value = None
+        proc.pid = 4242
+        return proc
+
+    def test_unauthenticated_status_is_rejected(self, client):
+        from api.auth import get_current_user
+
+        from api.bots_api import bots_router
+
+        mock_proc = self._running_proc()
+        override = client.app.dependency_overrides.pop(get_current_user, None)
+        try:
+            with patch.dict(bots_router._bot_processes, {7: {3: mock_proc}}, clear=True):
+                resp = client.get("/api/bots/internal/status")
+            assert resp.status_code == 401
+            mock_proc.poll.assert_not_called()
+        finally:
+            if override is not None:
+                client.app.dependency_overrides[get_current_user] = override
+
+    def test_non_admin_status_is_forbidden(self, client):
+        from types import SimpleNamespace
+
+        from api.bots_api import bots_router
+
+        self._set_user(client, SimpleNamespace(id=2, is_admin=False))
+        mock_proc = self._running_proc()
+        with patch.dict(bots_router._bot_processes, {7: {3: mock_proc}}, clear=True):
+            resp = client.get("/api/bots/internal/status")
+        assert resp.status_code == 403
+        mock_proc.poll.assert_not_called()
+
+    def test_admin_status_enumerates_running_bots(self, client):
+        from types import SimpleNamespace
+
+        from api.bots_api import bots_router
+
+        self._set_user(client, SimpleNamespace(id=1, is_admin=True))
+        mock_proc = self._running_proc()
+        with patch.dict(bots_router._bot_processes, {7: {3: mock_proc}}, clear=True):
+            resp = client.get("/api/bots/internal/status")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "running": 1,
+            "bots": [{"user_id": 7, "bot_id": 3, "pid": 4242}],
+        }
+
+    def test_admin_status_with_no_running_bots_is_empty_ok(self, client):
+        from types import SimpleNamespace
+
+        from api.bots_api import bots_router
+
+        self._set_user(client, SimpleNamespace(id=1, is_admin=True))
+        with patch.dict(bots_router._bot_processes, {}, clear=True):
+            resp = client.get("/api/bots/internal/status")
+        assert resp.status_code == 200
+        assert resp.json() == {"running": 0, "bots": []}
