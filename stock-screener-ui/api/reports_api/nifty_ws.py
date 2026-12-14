@@ -25,10 +25,14 @@ Endpoints (no prefix, paths are exact):
   - ``/ws/nifty/bursts`` — snapshot of recent burst events on connect, then
     each live event forwarded; a ``heartbeat`` after 25s of quiet.
 
-Auth mirrors ``/ws/news``: unauthenticated by default. An optional ``token``
-query param is best-effort validated with the app JWT logic
-(:func:`api.auth.decode_token`); an invalid token closes the socket with
-code 1008.
+Auth: a valid app JWT is required via the ``token`` query param (the same
+mechanism the frontend nifty streams already use,
+:func:`api.auth.decode_token` + access-type check, mirroring
+``get_current_user``). A missing/invalid/non-access token is rejected at
+the handshake with HTTP 401 before ``accept()`` — never degraded to
+anonymous. Both streams carry per-connection compute (report recomputes
+on a 1s loop; bursts subscribes per client) and ``/bursts`` mirrors the
+gated REST feed, so neither qualifies as anonymous-public.
 
 Everything is best-effort: per-tick failures send an ``error`` frame and the
 loop survives; ``WebSocketDisconnect`` returns cleanly.
@@ -304,23 +308,28 @@ def start_nifty_spot_tick_task(
     return _spot_tick_task
 
 
-async def _reject_bad_token(websocket: WebSocket, token: Optional[str]) -> bool:
-    """Close with 1008 and return True when an invalid token was supplied."""
-    if not token:
-        return False
-    try:
-        from api.auth import decode_token
+def _require_ws_auth(token: Optional[str]) -> None:
+    """Require a valid access JWT, else raise 401 before ``accept()``.
 
-        payload = decode_token(token)
-    except Exception:
-        payload = None
-    if not payload:
+    Raising ``HTTPException(401)`` pre-accept makes Starlette deny the
+    upgrade with a real HTTP 401 handshake response. Mirrors the checks in
+    ``api.auth.get_current_user`` that are expressible without a DB user
+    lookup (signature/expiry via ``decode_token``, plus access type).
+    """
+    payload = None
+    if token:
         try:
-            await websocket.close(code=1008)
+            from api.auth import decode_token
+
+            payload = decode_token(token)
         except Exception:
-            pass
-        return True
-    return False
+            payload = None
+    if not payload or payload.get("type") != "access":
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 async def _resolve_ws_tf(websocket: WebSocket, tf: Optional[str]) -> Optional[str]:
@@ -452,10 +461,9 @@ async def ws_nifty_report(
     tf: Optional[str] = None,
     token: Optional[str] = None,
 ):
+    _require_ws_auth(token)
     await websocket.accept()
     try:
-        if await _reject_bad_token(websocket, token):
-            return
         canonical_tf = await _resolve_ws_tf(websocket, tf)
         if canonical_tf is None:
             return
@@ -597,10 +605,9 @@ async def ws_nifty_bursts(
     websocket: WebSocket,
     token: Optional[str] = None,
 ):
+    _require_ws_auth(token)
     await websocket.accept()
     try:
-        if await _reject_bad_token(websocket, token):
-            return
         queue = nifty_stream.subscribe()
         try:
             await websocket.send_json(
