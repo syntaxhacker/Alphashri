@@ -189,6 +189,23 @@ describe("ScanStats", () => {
     expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1,23,456");
   });
 
+  test("renders loaded-item counts when handed a paginated recount", () => {
+    // Audit shape: server total 971, first page 200 loaded with 87 confirmed.
+    // `summarizeDisplay` hands ScanStats the recount; the strip must show it
+    // verbatim rather than any server total.
+    render(() => (
+      <ScanStats
+        summary={{ ...SUMMARY, patterns: 200, in_view: 200, confirmed: 87, bullish: 120, bearish: 80 }}
+      />
+    ));
+    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("200");
+    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("200");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("87");
+    expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("120 / 80");
+    // Scan-level facts still come from the summary.
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
+  });
+
   test("shows hour and day granularity for the last scan age", () => {
     const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000).toISOString();
     render(() => <ScanStats summary={{ ...SUMMARY, last_scan_at: threeHoursAgo }} />);

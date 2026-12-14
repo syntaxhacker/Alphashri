@@ -23,7 +23,10 @@ const { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy } =
   return { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy };
 });
 
-vi.mock("@/utils/loadEcharts", () => ({ loadEcharts: loadEchartsSpy }));
+vi.mock("@/utils/loadEcharts", () => ({
+  loadEcharts: loadEchartsSpy,
+  loadEchartsMini: loadEchartsSpy,
+}));
 
 vi.mock("./patternChartOption", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;

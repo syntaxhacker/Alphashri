@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, splitProps, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, getOwner, onCleanup, runWithOwner, splitProps, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { cn } from "../cn";
 import { FOCUS_RING_INSET, selectedPaint } from "../selection";
@@ -294,6 +294,13 @@ export function Select(props: UISelectProps) {
     if (el.value !== desired) el.value = desired;
   };
 
+  // The re-sync microtask below can fire after unmount; guard it so it never
+  // reads memos with no owner.
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+
   createEffect(() => {
     const el = selectEl();
     if (!el) return;
@@ -311,6 +318,20 @@ export function Select(props: UISelectProps) {
       return;
     }
     syncControlledValue(el, available);
+    // A value arriving in the same flush as its brand-new option can be
+    // applied before that <option> node reaches the DOM: the browser then
+    // drops the selection to option 0, and no tracked input changes again
+    // to re-run this effect. Re-apply after insertion (handleChange's
+    // microtask pattern) so the joint change sticks.
+    const owner = getOwner();
+    queueMicrotask(() => {
+      // After unmount the owner is gone and the joint change no longer
+      // matters. The microtask has no owner of its own, so restore this
+      // effect's owner: syncControlledValue reads known.value, whose getter
+      // can execute parent memos that must not be created ownerless.
+      if (disposed || !el.isConnected || !owner) return;
+      runWithOwner(owner, () => syncControlledValue(el, available));
+    });
   });
 
   /** A closed native <select> has no "open" event; focus is the closest stable signal. */
@@ -708,7 +729,9 @@ function SearchableSelect(props: {
               aria-label={props["aria-label"]}
               aria-expanded={open()}
               aria-haspopup="listbox"
-              aria-controls={listboxId}
+              // The listbox mounts only while open, so advertising its id while
+              // closed is a dangling IDREF (axe aria-valid-attr-value).
+              aria-controls={open() ? listboxId : undefined}
               aria-autocomplete="list"
               aria-activedescendant={open() && highlighted() >= 0 ? `${listboxId}-option-${highlighted()}` : undefined}
               aria-invalid={props.isError}

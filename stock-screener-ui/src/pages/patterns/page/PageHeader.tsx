@@ -1,4 +1,4 @@
-import { Box, Tabs } from "@/ui";
+import { Box, Tabs, Text } from "@/ui";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { ScanStats } from "@/components/patterns/ScanStats";
 
@@ -24,7 +24,17 @@ export function PageHeader(props: PageHeaderProps) {
           Watch
         </Tabs.Tab>
       </Tabs.List>
-      <Box className="ml-auto flex min-w-0 items-center">
+      <Text
+        size="xs"
+        c="dimmed"
+        truncate
+        data-testid="patterns-page-purpose"
+        title="Pattern hits across the universe · click a pattern to open its chart"
+        className="min-w-0 flex-1 self-center"
+      >
+        Pattern hits across the universe · click a pattern to open its chart
+      </Text>
+      <Box className="ml-auto flex shrink-0 items-center">
         <ScanStats summary={props.displaySummary()} job={props.job} onSelect={props.onSelectStat} />
       </Box>
     </Box>

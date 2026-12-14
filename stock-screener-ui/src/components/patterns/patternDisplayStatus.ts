@@ -19,20 +19,6 @@ export interface DisplayStatus {
   tooltip: string;
 }
 
-const RAW_LABELS: Record<string, string> = {
-  confirmed: "CONFIRMED",
-  forming: "FORMING",
-  failed: "FAILED",
-  marginal: "MARGINAL",
-};
-
-const RAW_TONES: Record<string, DisplayTone> = {
-  confirmed: "success",
-  forming: "info",
-  failed: "error",
-  marginal: "neutral",
-};
-
 const SETUP_DISPLAY: Record<string, { label: string; tone: DisplayTone; tooltip: string }> = {
   // `armed` reads "FORMED · WAITING", not the backend word: the base is
   // already formed and only the trigger is outstanding, unlike a raw
@@ -61,11 +47,11 @@ const SETUP_DISPLAY: Record<string, { label: string; tone: DisplayTone; tooltip:
 
 function rawStatusFallback(rawStatus: string): DisplayStatus {
   const key = String(rawStatus ?? "").toLowerCase();
+  const info = STATUS_INFO[key as keyof typeof STATUS_INFO];
   return {
-    label: RAW_LABELS[key] ?? (key.toUpperCase() || "UNKNOWN"),
-    tone: RAW_TONES[key] ?? "neutral",
-    tooltip:
-      STATUS_INFO[key as keyof typeof STATUS_INFO]?.description ?? "Unknown status",
+    label: info?.label.toUpperCase() ?? (key.toUpperCase() || "UNKNOWN"),
+    tone: info?.tone ?? "neutral",
+    tooltip: info?.description ?? "Unknown status",
   };
 }
 
@@ -86,12 +72,12 @@ export function patternDisplayStatus(args: {
     };
   }
 
-  if (key in RAW_LABELS) {
+  const info = STATUS_INFO[key as keyof typeof STATUS_INFO];
+  if (info) {
     return {
-      label: RAW_LABELS[key],
-      tone: RAW_TONES[key],
-      tooltip:
-        STATUS_INFO[key as keyof typeof STATUS_INFO]?.description ?? "Unknown status",
+      label: info.label.toUpperCase(),
+      tone: info.tone,
+      tooltip: info.description,
     };
   }
 
@@ -102,7 +88,9 @@ export function patternDisplayStatus(args: {
   };
 }
 
-export function displayStatusForHit(hit: PatternHitDTO): DisplayStatus {
+export function displayStatusForHit(
+  hit: Pick<PatternHitDTO, "display_status" | "status">,
+): DisplayStatus {
   return patternDisplayStatus({
     displayStatus: hit.display_status ?? null,
     rawStatus: hit.status,

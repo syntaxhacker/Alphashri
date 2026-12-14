@@ -1,12 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
-  directionGlyph,
-  directionTone,
   formatTfLabel,
+  isFresherHit,
   lastNHitsPerTimeframe,
   matrixTfOrder,
 } from "./symbolMatrix";
-import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
 describe("formatTfLabel", () => {
@@ -47,46 +45,6 @@ describe("re-exported matrix formatters", () => {
   });
 });
 
-describe("directionTone", () => {
-  test("maps direction to a semantic tone", () => {
-    expect(directionTone("bullish")).toBe("success");
-    expect(directionTone("bearish")).toBe("error");
-    expect(directionTone("neutral")).toBe("dimmed");
-  });
-
-  test("is case-insensitive and dims unknown values", () => {
-    expect(directionTone("BULLISH")).toBe("success");
-    expect(directionTone("Bearish")).toBe("error");
-    expect(directionTone("mixed")).toBe("dimmed");
-    expect(directionTone("")).toBe("dimmed");
-  });
-});
-
-describe("directionGlyph", () => {
-  test("maps direction to a glyph", () => {
-    expect(directionGlyph("bullish")).toBe("▲");
-    expect(directionGlyph("bearish")).toBe("▼");
-    expect(directionGlyph("neutral")).toBe("◆");
-  });
-
-  test("is case-insensitive and falls back to the neutral glyph", () => {
-    expect(directionGlyph("Bullish")).toBe("▲");
-    expect(directionGlyph("BEARISH")).toBe("▼");
-    expect(directionGlyph("sideways")).toBe("◆");
-    expect(directionGlyph("")).toBe("◆");
-  });
-});
-
-describe("directionGlyph parity with patternTone", () => {
-  test("agrees on glyph and tone for bullish/bearish/neutral/unknown", () => {
-    for (const input of ["bullish", "bearish", "neutral", "sideways", null, undefined, ""]) {
-      const canonical = canonicalDirectionGlyph(input);
-      expect(directionGlyph(input)).toBe(canonical.glyph);
-      expect(directionTone(input)).toBe(canonical.tone);
-    }
-  });
-});
-
 describe("matrixTfOrder", () => {
   test("orders timeframes by the canonical sequence", () => {
     expect(matrixTfOrder(["1D", "5m", "1h", "15m"])).toEqual(["5m", "15m", "1h", "1D"]);
@@ -112,6 +70,15 @@ describe("matrixTfOrder", () => {
     expect(input).toEqual(["1D", "5m"]);
     expect(result).not.toBe(input);
     expect(matrixTfOrder([])).toEqual([]);
+  });
+});
+
+describe("isFresherHit", () => {
+  test("null bars_ago (unknown age) is never fresher than a known age", () => {
+    const unknown = { bars_ago: null, end_date: "2026-09-26", id: 99 };
+    const fresh = { bars_ago: 0, end_date: "2026-09-26", id: 1 };
+    expect(isFresherHit(unknown, fresh)).toBe(false);
+    expect(isFresherHit(fresh, unknown)).toBe(true);
   });
 });
 

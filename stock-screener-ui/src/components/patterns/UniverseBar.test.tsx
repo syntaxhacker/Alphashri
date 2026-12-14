@@ -71,6 +71,16 @@ describe("UniverseBar", () => {
     expect(button).toBeDisabled();
   });
 
+  test("scanDisabled prop disables the scan action with aria-disabled and makes clicks inert", async () => {
+    const props = makeProps({ scanDisabled: true });
+    render(() => <UniverseBar {...props} />);
+    const button = screen.getByTestId("patterns-scan-again");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(props.scan).not.toHaveBeenCalled();
+  });
+
   test("shows the error status line", () => {
     render(() => <UniverseBar {...makeProps({ error: "Queue is full" })} />);
     expect(screen.getByTestId("patterns-status-line")).toHaveTextContent("Queue is full");
@@ -101,6 +111,7 @@ describe("UniverseBar", () => {
     render(() => <UniverseBar {...makeProps({ universe: "nifty50" })} />);
     expect(screen.getByTestId("patterns-scan-again")).toHaveTextContent("Scan again");
     expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-disabled");
   });
 
   test("uses the singular symbol label for a one-symbol custom set", () => {

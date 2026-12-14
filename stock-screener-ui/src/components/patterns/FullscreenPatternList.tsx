@@ -3,10 +3,12 @@ import { Box, Text, ToolbarRow, UnstyledButton } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { formatScore, PATTERNS_EMPTY_COPY, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
 
 /** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
-export function fullscreenHitKey(hit: PatternHitDTO): string {
+export function fullscreenHitKey(
+  hit: Pick<PatternHitDTO, "id" | "symbol" | "timeframe" | "pattern_id" | "start_date">,
+): string {
   return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
 }
 
@@ -57,7 +59,7 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
         when={sorted().length > 0}
         fallback={
           <Text size="xs" c="dimmed">
-            No patterns detected
+            {PATTERNS_EMPTY_COPY}
           </Text>
         }
       >

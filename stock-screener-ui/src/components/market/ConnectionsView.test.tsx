@@ -22,6 +22,7 @@ import {
   matrixSelectionFromParams,
   overlapNodeScores,
   sankeyNodeGap,
+  sankeyRightLabelVisibility,
   sankeySideMargin,
 } from "./ConnectionsView";
 
@@ -784,6 +785,83 @@ describe("ConnectionsView builders", () => {
     const at5 = buildConnectionsSankey(THRESHOLD_GRAPH, "SRC2", { minFlowPct: 5 });
     expect(at5.nodes).toHaveLength(3);
     expect(at5.links.find((link) => link.target === "other")?.value).toBe(30);
+  });
+
+  test("dense sankey declutters colliding right labels but keeps nodes, tooltip and drill", () => {
+    // 20 equal groups of 2x100 Cr over a 40x100 Cr source: at the default
+    // 608px plot height adjacent centres sit ~31px apart, under the 44px
+    // two-line label spacing, so roughly every other label must be suppressed.
+    const members = Array.from({ length: 40 }, (_, i) => m(`S${String(i).padStart(2, "0")}`, "Energy", 100));
+    const graph: MarketConnectionsResponse = {
+      meta: { snapshot_as_of: "2026-12-11" },
+      nodes: [
+        {
+          id: "SRC",
+          label: "Source",
+          kind: "index",
+          members_count: 40,
+          in_snapshot_count: 40,
+          mcap_cr: 4000,
+          empty: false,
+          members,
+        },
+        ...Array.from({ length: 20 }, (_, i) => ({
+          id: `G${String(i).padStart(2, "0")}`,
+          label: `Group ${String(i).padStart(2, "0")}`,
+          kind: "sector" as const,
+          members_count: 2,
+          in_snapshot_count: 2,
+          mcap_cr: 200,
+          empty: false,
+          members: [members[i * 2]!, members[i * 2 + 1]!],
+        })),
+      ],
+      edges: [],
+    };
+    const { links, nodes, option } = buildConnectionsSankey(graph, "SRC", { minFlowPct: 1 });
+    const series = (option as any).series[0];
+    // The declutter centres replay the proportional stack, so the rendered
+    // layout must not relax nodes away from it.
+    expect(series.layoutIterations).toBe(0);
+    const right = nodes.slice(1);
+    expect(right).toHaveLength(20);
+    expect(links).toHaveLength(20);
+
+    const visibleIdx = right.flatMap((node, i) => (node.labelVisible ? [i] : []));
+    expect(visibleIdx.length).toBeLessThan(20);
+    expect(visibleIdx.length).toBeGreaterThan(0);
+    // No two kept labels are adjacent in the dense column.
+    for (let k = 1; k < visibleIdx.length; k++) {
+      expect(visibleIdx[k]! - visibleIdx[k - 1]!).toBeGreaterThanOrEqual(2);
+    }
+    // The suppression reaches the option data, not just the builder return.
+    expect(series.data.slice(1).filter((d: any) => d.label.show === false)).toHaveLength(
+      20 - visibleIdx.length,
+    );
+
+    const suppressed = right.find((node) => !node.labelVisible)!;
+    expect(suppressed.label.show).toBe(false);
+    expect(series.label.formatter({ data: suppressed })).toBe("");
+    // Full identity survives for tooltip/drill on the suppressed node + link.
+    expect(suppressed.displayLabel).toMatch(/^Group \d+$/);
+    expect(suppressed.drillSymbols).toHaveLength(2);
+    const suppressedLink = links.find((link) => link.target === suppressed.name)!;
+    expect(suppressedLink.value).toBe(200);
+    expect(suppressedLink.drillSymbols).toEqual(suppressed.drillSymbols);
+    const tooltip = (option as any).tooltip.formatter as (p: unknown) => string;
+    expect(tooltip({ data: suppressed })).toContain(suppressed.drillTitle);
+
+    const kept = right.find((node) => node.labelVisible)!;
+    expect(kept.label.show).toBe(true);
+    expect(series.label.formatter({ data: kept })).toBe("Group 00\n₹200 Cr");
+
+    // Left source label is never decluttered.
+    expect(nodes[0]?.labelVisible).toBe(true);
+    expect(series.label.formatter({ data: nodes[0] })).toContain("Source");
+
+    // Sparse columns keep every label; the pure helper agrees.
+    expect(sankeyRightLabelVisibility([100, 100, 100], 608, 16)).toEqual([true, true, true]);
+    expect(sankeyRightLabelVisibility([], 608, 16)).toEqual([]);
   });
 
   test("matrix ranks by summed shared mcap and mirrors the matrix", () => {

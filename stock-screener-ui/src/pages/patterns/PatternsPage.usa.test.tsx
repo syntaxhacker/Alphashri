@@ -44,13 +44,33 @@ describe("PatternsPage USA guard", () => {
     r(() => <PatternsPage {...props} />);
 
     expect(screen.getByTestId("patterns-usa-unavailable")).toHaveTextContent(PATTERNS_USA_GUIDANCE);
+    // The driver is the home market, not the patterns universe scope (which
+    // still reads e.g. Nifty 500): guidance must name the home market switch.
+    expect(PATTERNS_USA_GUIDANCE).toContain("switch the home market to India");
+    expect(PATTERNS_USA_GUIDANCE).not.toContain("switch the universe to India");
+    expect(screen.getByTestId("patterns-usa-unavailable")).toHaveTextContent(
+      "switch the home market to India",
+    );
     expect(screen.queryAllByTestId("patterns-usa-unavailable")).toHaveLength(1);
     expect(screen.queryByTestId("patterns-error")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-list-row-IRCON-falling_wedge")).not.toBeInTheDocument();
 
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+    expect(screen.getByTestId("patterns-scan-again")).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByTestId("patterns-scan-again"));
     expect(props.scan).not.toHaveBeenCalled();
+  });
+
+  test("overflow Force refresh is disabled under the USA guard and inert", async () => {
+    const props = makeProps({ universe: "us", results: [makeHit()], total: 1 });
+    r(() => <PatternsPage {...props} />);
+
+    fireEvent.click(screen.getByTestId("patterns-overflow"));
+    const item = await screen.findByTestId("patterns-force-refresh");
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(item);
+    expect(props.forceRefresh).not.toHaveBeenCalled();
   });
 
   test("home market USA (localStorage home.market) guards an Indian patterns universe too", () => {
@@ -63,6 +83,8 @@ describe("PatternsPage USA guard", () => {
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-error")).not.toBeInTheDocument();
 
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+    expect(screen.getByTestId("patterns-scan-again")).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByTestId("patterns-scan-again"));
     expect(props.scan).not.toHaveBeenCalled();
     expect(props.refresh).not.toHaveBeenCalled();
@@ -108,6 +130,8 @@ describe("PatternsPage USA guard", () => {
       { timeout: 5000 },
     );
     expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-disabled");
   });
 
   test("a USA patterns universe recovers when the universe prop returns to an Indian one", async () => {
