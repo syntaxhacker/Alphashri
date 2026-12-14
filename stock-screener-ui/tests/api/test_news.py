@@ -25,6 +25,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _news_auth_override():

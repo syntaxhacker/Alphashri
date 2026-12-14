@@ -21,6 +21,8 @@ from api.reports_api.desk_trades import (
     read_open_positions,
 )
 
+pytestmark = pytest.mark.unit
+
 DATE = "2026-10-21"
 
 
