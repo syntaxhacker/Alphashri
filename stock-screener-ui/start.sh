@@ -288,7 +288,14 @@ show_status() {
     echo "  UI:        STOPPED"; ok=false
   fi
   local bot_status
-  bot_status="$(curl -s http://localhost:${API_PORT}/api/bots/internal/status 2>/dev/null || echo '{"running":0}')"
+  # Internal status is admin-gated; mint a QA bearer like stop_bots does.
+  # curl -f makes an auth/API failure fall through to the 0-running fallback.
+  local token
+  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+  bot_status="$(curl -sf -H "Authorization: Bearer $token" http://localhost:${API_PORT}/api/bots/internal/status 2>/dev/null || echo '{"running":0}')"
   local bot_count
   bot_count="$(echo "$bot_status" | python3 -c "import json,sys; print(json.load(sys.stdin).get('running',0))" 2>/dev/null || echo "0")"
   if [ "$bot_count" -gt 0 ]; then
@@ -370,7 +377,13 @@ case "${1:-status}" in
       start) start_bots ;;
       stop)  stop_bots ;;
       status)
-        curl -s "http://localhost:${API_PORT}/api/bots/internal/status" 2>/dev/null \
+        # Internal status is admin-gated; mint a QA bearer like stop_bots does.
+        # curl -f makes an auth/API failure fall through to "API unreachable".
+        token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
+          -H 'Content-Type: application/json' \
+          -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+          | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+        curl -sf -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/internal/status" 2>/dev/null \
           | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'{d[\"running\"]} bot(s) running')" 2>/dev/null \
           || echo "API unreachable"
         ;;
