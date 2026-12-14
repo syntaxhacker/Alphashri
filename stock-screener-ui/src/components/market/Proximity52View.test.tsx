@@ -11,18 +11,28 @@ import {
   PROXIMITY52_LOGO_SIZE_LARGE,
   PROXIMITY52_LOGO_SIZE_MIN,
   PROXIMITY52_LOGO_SIZE_SMALL,
+  PROXIMITY52_PATH_LIMIT,
+  PROXIMITY52_PATH_LOOKBACK_BARS,
   Proximity52View,
   buildProximity52Option,
+  buildProximity52PathEntry,
   buildProximity52Points,
   proximity52Band,
   proximity52BandColor,
   proximity52CapOf,
+  proximity52GapAt,
   proximity52GapBelow,
+  proximity52GhostAlpha,
   proximity52InitialXWindow,
   proximity52PointSize,
+  proximity52TrailingHighBefore,
   proximity52X,
+  selectProximity52PathPoints,
   withoutProximity52InitialXWindow,
 } from "./Proximity52View";
+
+const chartApi = vi.hoisted(() => ({ fetchSymbolChart: vi.fn() }));
+vi.mock("@/api/chartPatterns", () => ({ fetchSymbolChart: chartApi.fetchSymbolChart }));
 
 const captured = vi.hoisted(() => ({
   option: null as any,
@@ -109,6 +119,20 @@ const ROWS: MarketRow[] = [
   row("FAR", { to52wHighPct: -20, change: -2 }),
 ];
 
+type CandleFixture = { h: number; c: number };
+
+/** Flat 100-high / 90-close series with known closes at −5/−10/−20 sessions. */
+function makePathCandles(length = 60): CandleFixture[] {
+  const candles: CandleFixture[] = Array.from({ length }, () => ({ h: 100, c: 90 }));
+  const setClose = (age: number, close: number) => {
+    candles[length - 1 - age] = { h: 100, c: close };
+  };
+  setClose(5, 95);
+  setClose(10, 80);
+  setClose(20, 99);
+  return candles;
+}
+
 function renderView(rows: MarketRow[], onSymbolClick?: (symbol: string) => void) {
   const props: VisRenderProps = { rows, onSymbolClick };
   renderWithProviders(() => <Proximity52View {...props} />);
@@ -120,6 +144,8 @@ beforeEach(() => {
   captured.option = null;
   captured.clickHandler = null;
   captured.actions = [];
+  chartApi.fetchSymbolChart.mockReset();
+  chartApi.fetchSymbolChart.mockResolvedValue({ candles: makePathCandles() });
 });
 
 afterEach(cleanup);
@@ -376,5 +402,195 @@ describe("proximity52 chart builders", () => {
       expect(zoom.endValue).toBeUndefined();
     }
     expect((option.dataZoom as any[])[0].startValue).toBe(-20);
+  });
+});
+
+describe("Proximity52 20-day path — gap series math", () => {
+  test("trailing high is the 252 bars strictly before the session (boundary + own high excluded)", () => {
+    const candles = makePathCandles(300);
+    candles[26] = { h: 1000, c: 90 }; // one bar before the −20 window starts
+    candles[27] = { h: 110, c: 90 }; // first bar inside the 252 window
+    candles[279] = { h: 999, c: 99 }; // −20 session: own high must not count
+    expect(proximity52TrailingHighBefore(candles, 279)).toBe(110);
+    const gap = proximity52GapAt(candles, 279)!;
+    expect(gap.trailingHigh).toBe(110);
+    expect(gap.gapBelow).toBeCloseTo(10);
+    expect(gap.signedGap).toBeCloseTo(-10);
+    expect(gap.change).toBeCloseTo(10);
+    expect(gap.historyBars).toBe(252);
+    expect(gap.shortHistory).toBe(false);
+  });
+
+  test("short series use the available window and flag shortHistory", () => {
+    const candles = makePathCandles(30);
+    const gap = proximity52GapAt(candles, candles.length - 1 - 5)!;
+    expect(gap.historyBars).toBe(24);
+    expect(gap.shortHistory).toBe(true);
+    expect(gap.gapBelow).toBeCloseTo(5);
+    expect(gap.change).toBeCloseTo((95 - 90) / 90 * 100);
+  });
+
+  test("ghost mapping: x = −gapBelow vs trailing high, y = that session's close-to-close %", () => {
+    const entry = buildProximity52PathEntry("NEAR1", makePathCandles(300))!;
+    expect(entry.gap5Below).toBeCloseTo(5);
+    expect(entry.shortHistory).toBe(false);
+    expect(entry.ghosts.map((g) => g.age)).toEqual([5, 10, 20]);
+    expect(entry.ghosts.map((g) => g.value[0])).toEqual([-5, -20, -1]);
+    expect(entry.ghosts[0]!.value[1]).toBeCloseTo((95 - 90) / 90 * 100);
+    expect(entry.ghosts[1]!.value[1]).toBeCloseTo((80 - 90) / 90 * 100);
+    expect(entry.ghosts[2]!.value[1]).toBeCloseTo((99 - 90) / 90 * 100);
+    expect(entry.ghosts.map((g) => g.itemStyle.opacity)).toEqual([0.5, 0.35, 0.2]);
+    expect(entry.ghosts.map((g) => g.symbolSize)).toEqual([6, 6, 6]);
+    expect([5, 10, 20, 7].map(proximity52GhostAlpha)).toEqual([0.5, 0.35, 0.2, 0.2]);
+  });
+
+  test("insufficient or invalid candles yield no entry (point-only fallback)", () => {
+    expect(buildProximity52PathEntry("X", [])).toBeNull();
+    expect(buildProximity52PathEntry("X", [{ h: 100, c: 90 }])).toBeNull();
+    expect(
+      buildProximity52PathEntry("X", [
+        { h: Number.NaN, c: 90 },
+        { h: 100, c: -1 },
+      ]),
+    ).toBeNull();
+  });
+
+  test("selection keeps gap ≤10% nearest-first and honours the 120 cap", () => {
+    expect(PROXIMITY52_PATH_LOOKBACK_BARS).toBe(300);
+    expect(PROXIMITY52_PATH_LIMIT).toBe(120);
+    const rows = [
+      row("FAR", { to52wHighPct: -20, change: 1 }),
+      row("ABOVE", { to52wHighPct: 2, change: 1 }),
+      row("ATHIGH", { to52wHighPct: 0, change: 1 }),
+      row("EDGE", { to52wHighPct: -10, change: 1 }),
+      row("JUSTOUT", { to52wHighPct: -10.01, change: 1 }),
+      ...Array.from({ length: 130 }, (_, i) =>
+        row(`N${String(i).padStart(3, "0")}`, { to52wHighPct: -5, change: 1 }),
+      ),
+    ];
+    const { points } = buildProximity52Points(rows);
+    const selected = selectProximity52PathPoints(points);
+    expect(selected).toHaveLength(PROXIMITY52_PATH_LIMIT);
+    expect(selected[0]!.sym).toBe("ABOVE");
+    expect(selected[1]!.sym).toBe("ATHIGH");
+    expect(selected.some((p) => p.sym === "FAR")).toBe(false);
+    expect(selected.some((p) => p.sym === "JUSTOUT")).toBe(false);
+    expect(selectProximity52PathPoints(points, 3).map((p) => p.sym)).toEqual([
+      "ABOVE",
+      "ATHIGH",
+      "N000",
+    ]);
+  });
+
+  test("ghost series joins the option only when supplied; tooltip gains the 5d arrow", () => {
+    const { points } = buildProximity52Points(ROWS);
+    const entry = buildProximity52PathEntry("NEAR1", makePathCandles(300))!;
+    const pathBySym = new Map([["NEAR1", entry]]);
+    const withGhosts = buildProximity52Option(points, false, {
+      ghosts: entry.ghosts,
+      pathBySym,
+    }) as any;
+    expect(withGhosts.series).toHaveLength(3);
+    expect(withGhosts.series[2]).toMatchObject({
+      id: "proximity52-ghosts",
+      silent: true,
+      label: { show: false },
+    });
+    expect(withGhosts.series[2].data.map((g: any) => g.value)).toEqual(
+      entry.ghosts.map((g) => g.value),
+    );
+    const near1 = withGhosts.series[0].data.find((p: any) => p.sym === "NEAR1");
+    const tip = withGhosts.tooltip.formatter({ data: near1 });
+    expect(tip).toContain("5d ago gap +5.00% → now +1.00%");
+    expect(tip).toContain("trailing 252d high before that session");
+    expect(tip).not.toContain("available high");
+
+    const shortEntry = buildProximity52PathEntry("NEAR1", makePathCandles(60))!;
+    const shortOption = buildProximity52Option(points, false, {
+      ghosts: shortEntry.ghosts,
+      pathBySym: new Map([["NEAR1", shortEntry]]),
+    }) as any;
+    const shortTip = shortOption.tooltip.formatter({ data: near1 });
+    expect(shortTip).toContain("trailing available high (<252 bars before that session)");
+
+    const plain = buildProximity52Option(points) as any;
+    expect(plain.series).toHaveLength(2);
+  });
+});
+
+describe("Proximity52View — 20-day path toggle", () => {
+  test("default off: no fetch, no ghost series, no footer note", async () => {
+    renderView(ROWS);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    const toggle = screen.getByTestId("proximity52-path-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(chartApi.fetchSymbolChart).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("proximity52-path-note")).not.toBeInTheDocument();
+    expect(captured.option.series).toHaveLength(2);
+  });
+
+  test("on: fetches ≤10% names at 300 bars, paints ghosts, off/on reuses the cache", async () => {
+    renderView(ROWS);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    const mainBefore = chartPoints().map((p) => p.value);
+    const toggle = screen.getByTestId("proximity52-path-toggle");
+
+    fireEvent.click(toggle);
+    await vi.waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+    // FAR (−20) is outside the ≤10% gate; the other four names fetch once each.
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("proximity52-path-note")).toHaveTextContent(
+        "Ghosts: position 5/10/20 sessions ago · fetched for 4 nearest names",
+      ),
+    );
+    expect(chartApi.fetchSymbolChart).toHaveBeenCalledTimes(4);
+    expect(chartApi.fetchSymbolChart).toHaveBeenCalledWith(
+      "NEAR1",
+      "1D",
+      expect.objectContaining({ lookbackBars: PROXIMITY52_PATH_LOOKBACK_BARS }),
+    );
+    const calledSyms = chartApi.fetchSymbolChart.mock.calls.map((c: any[]) => c[0]).sort();
+    expect(calledSyms).toEqual(["ABOVE", "ATHIGH", "NEAR1", "NEAR3"]);
+
+    await vi.waitFor(() => expect(captured.option.series).toHaveLength(3));
+    const ghosts = captured.option.series[2].data as any[];
+    expect(ghosts).toHaveLength(12);
+    expect(ghosts.filter((g) => g.sym === "NEAR1").map((g) => g.value[0])).toEqual([-5, -20, -1]);
+    expect(chartPoints().map((p) => p.value)).toEqual(mainBefore);
+
+    const tip = captured.option.tooltip.formatter({
+      data: chartPoints().find((p) => p.sym === "NEAR1"),
+    });
+    expect(tip).toContain("5d ago gap");
+
+    fireEvent.click(toggle);
+    await vi.waitFor(() => expect(captured.option.series).toHaveLength(2));
+    expect(screen.queryByTestId("proximity52-path-note")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    await vi.waitFor(() => expect(captured.option.series).toHaveLength(3));
+    expect(chartApi.fetchSymbolChart).toHaveBeenCalledTimes(4);
+  });
+
+  test("a failed candle fetch leaves that symbol point-only and the chart intact", async () => {
+    chartApi.fetchSymbolChart.mockImplementation(async (sym: string) => {
+      if (sym === "BAD") throw new Error("boom");
+      return { candles: makePathCandles() };
+    });
+    renderView([
+      row("BAD", { to52wHighPct: 0, change: 1 }),
+      row("OK", { to52wHighPct: -1, change: 1 }),
+    ]);
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    fireEvent.click(screen.getByTestId("proximity52-path-toggle"));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("proximity52-path-note")).toHaveTextContent(
+        "Ghosts: position 5/10/20 sessions ago · fetched for 1 nearest names",
+      ),
+    );
+    await vi.waitFor(() => expect(captured.option.series).toHaveLength(3));
+    const ghosts = captured.option.series[2].data as any[];
+    expect(ghosts.every((g) => g.sym === "OK")).toBe(true);
+    expect(chartPoints().map((p) => p.sym)).toEqual(["BAD", "OK"]);
   });
 });
