@@ -23,6 +23,8 @@ from api.tv import PERFORMANCE_FIELDS
 from api.tv import status as tv_status
 from api.tv.cache import FrameDescriptor, invalidate
 
+pytestmark = pytest.mark.unit
+
 
 def _group_frame() -> pd.DataFrame:
     """The canonical fundamentals/technicals frame (groups + rotation)."""
