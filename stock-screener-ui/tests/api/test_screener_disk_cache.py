@@ -135,13 +135,13 @@ class TestDiskLayer:
 
 class TestEndpointDiskFallback:
     @pytest.fixture
-    def cold_client(self, client, monkeypatch):
+    def cold_client(self, auth_client, monkeypatch):
         import api_server_fastapi as server
         from cache.redis_client import make_cache_key
 
         monkeypatch.setattr(server, "_SCREENER_MEM", {})
         monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
-        return client, make_cache_key("screener", "upstox", "intraday", "trending")
+        return auth_client, make_cache_key("screener", "upstox", "intraday", "trending")
 
     def test_cold_with_seed_serves_stale_no_sync_compute(self, disk_dir, cold_client, monkeypatch):
         import api_server_fastapi as server
