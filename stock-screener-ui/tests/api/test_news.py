@@ -25,6 +25,23 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _news_auth_override():
+    """Authenticated caller for the gated article endpoint."""
+    from types import SimpleNamespace
+
+    from api.auth import get_current_user
+    from api_server_fastapi import app
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, email="test@example.com"
+    )
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
+
 
 class TestNewsAPI:
     """
@@ -227,6 +244,28 @@ class TestNewsAPI:
                 assert 'url' in data
 
                 assert data['title'] == sample_article_content['title']
+
+    def test_get_article_requires_auth(self, client, sample_article_content):
+        """Unauthenticated article fetch must 401 before any server-side fetch."""
+        from api.auth import get_current_user
+        from api_server_fastapi import app
+
+        mock_fetch = Mock(return_value=sample_article_content)
+        override = app.dependency_overrides.pop(get_current_user, None)
+        try:
+            with patch('api_server_fastapi._news_available', True):
+                with patch('api_server_fastapi.fetch_article_content', mock_fetch):
+                    response = client.get("/api/news/article?url=https://example.com/news/test-article")
+                    assert response.status_code == 401
+                    mock_fetch.assert_not_called()
+        finally:
+            if override is not None:
+                app.dependency_overrides[get_current_user] = override
+
+        with patch('api_server_fastapi._news_available', True):
+            with patch('api_server_fastapi.fetch_article_content', mock_fetch):
+                response = client.get("/api/news/article?url=https://example.com/news/test-article")
+                assert response.status_code == 200
 
     def test_get_article_missing_url(self, client):
         """

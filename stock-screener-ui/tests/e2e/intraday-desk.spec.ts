@@ -42,6 +42,15 @@ interface DeskControl {
   armGate: () => void;
   /** While true in bothErrorThenReady mode every matrix request 500s. */
   failBoth: boolean;
+  /** Intraday scan POST timeframes (nifty500 5m/15m only), in arrival order. */
+  scanRequests: string[];
+  /** Once a scan lands, `empty` mode serves ready rows (the scan stored hits). */
+  scanned: boolean;
+  /** While true, scan job streams are held open at the gate. */
+  holdJobStream: boolean;
+  jobGate: Promise<void>;
+  releaseJobGate: () => void;
+  armJobGate: () => void;
 }
 
 function freshControl(): DeskControl {
@@ -58,6 +67,16 @@ function freshControl(): DeskControl {
       });
     },
     failBoth: false,
+    scanRequests: [],
+    scanned: false,
+    holdJobStream: false,
+    jobGate: Promise.resolve(),
+    releaseJobGate: () => {},
+    armJobGate: () => {
+      ctl.jobGate = new Promise<void>((resolve) => {
+        ctl.releaseJobGate = resolve;
+      });
+    },
   };
   // The initial gate starts pending so `delayed` holds the first load (4a);
   // armGate() re-arms a fresh hold for later refetch phases (13).
@@ -315,7 +334,12 @@ async function mockIntradayMatrix(page: Page, ctl: DeskControl) {
       });
       return;
     }
-    const rows = ctl.mode === "empty" || ctl.mode === "emptyDelayed" ? [] : tf === "15m" ? ROWS_15M : ROWS_5M;
+    const rows =
+      ctl.mode === "emptyDelayed" || (ctl.mode === "empty" && !ctl.scanned)
+        ? []
+        : tf === "15m"
+          ? ROWS_15M
+          : ROWS_5M;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -326,6 +350,47 @@ async function mockIntradayMatrix(page: Page, ctl: DeskControl) {
         data_through: DATA_THROUGH,
         truncated: false,
       }),
+    });
+  });
+}
+
+/**
+ * Intraday scan lane (registered after `setupHomePatternMocks`, so it wins):
+ * records nifty500 5m/15m POSTs and flips `empty` matrix mode to ready rows,
+ * as if the scan stored hits. Job streams can be held at the gate so the
+ * cross-panel scanning state is observable mid-scan; on release the stream
+ * fulfills like the base mock and the store's poll loop settles the job.
+ * Non-intraday POSTs (catalog auto-scan) keep the base queued-job shape.
+ */
+async function mockIntradayScan(page: Page, ctl: DeskControl) {
+  await page.route(apiRoute("chart-patterns/scan"), async (route) => {
+    let body: { universe?: string; timeframe?: string } = {};
+    try {
+      body = JSON.parse(route.request().postData() ?? "{}") as typeof body;
+    } catch {
+      body = {};
+    }
+    const intraday = body.universe === "nifty500" && (body.timeframe === "5m" || body.timeframe === "15m");
+    if (intraday) {
+      ctl.scanRequests.push(body.timeframe ?? "");
+      ctl.scanned = true;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        job_id: intraday ? `job-${body.timeframe}` : "e2e-job",
+        status: "queued",
+        queue_position: 1,
+      }),
+    });
+  });
+  await page.route(/chart-patterns\/jobs\/stream/, async (route) => {
+    if (ctl.holdJobStream) await ctl.jobGate;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ job_id: "e2e-job", status: "completed", hits: 0 }),
     });
   });
 }
@@ -583,9 +648,13 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
   // "Failed to load resource … 500" line; the panel error states are
   // asserted directly, and every other console error still fails.
   let allowFailedResource = false;
+  // Test 14 asserts the raw scan detail reaches console.error only; that
+  // expected diagnostic line is filtered here, everything else still fails.
+  let allowIntradayScanConsole = false;
 
   test.beforeEach(async ({ page }) => {
     allowFailedResource = false;
+    allowIntradayScanConsole = false;
     control = freshControl();
     consoleErrors = collectConsoleErrors(page);
     await setupApiMocks(page);
@@ -604,6 +673,7 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
       recomputeAggregates: true,
     });
     await mockIntradayMatrix(page, control);
+    await mockIntradayScan(page, control);
     await mockIntradayAlerts(page, control);
     await mockDockChart(page);
     await page.goto("/");
@@ -615,9 +685,12 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
   });
 
   test.afterEach(() => {
-    const errors = allowFailedResource
+    let errors = allowFailedResource
       ? consoleErrors.filter((text) => !text.includes("Failed to load resource"))
       : consoleErrors;
+    if (allowIntradayScanConsole) {
+      errors = errors.filter((text) => !text.includes("[intraday] scan failed"));
+    }
     expect(errors).toEqual([]);
   });
 
@@ -928,10 +1001,33 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
     await expect(page.getByTestId("intraday-setup-unavailable")).toContainText(
       "Intraday desk is available for India (NIFTY 500) only",
     );
+    // Unavailable: header refresh and filter chips are disabled, not no-ops.
+    await expect(page.getByTestId("intraday-setup-refresh")).toBeDisabled();
+    await expect(page.getByTestId("intraday-setup-refresh")).toHaveAttribute("aria-disabled", "true");
+    for (const id of ["all", "5m", "15m", "both"]) {
+      await expect(page.getByTestId(`intraday-setup-filter-${id}`)).toBeDisabled();
+      await expect(page.getByTestId(`intraday-setup-filter-${id}`)).toHaveAttribute("aria-disabled", "true");
+    }
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.getByTestId("window-fit-all").click();
+    await expect(page.getByTestId("intraday-setup-unavailable")).toBeVisible();
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-p3-usa-board.png" });
     await picker.selectOption("patterns.intraday");
     await expect(page.getByTestId("intraday-patterns-unavailable")).toBeVisible();
+    await expect(page.getByTestId("intraday-patterns-refresh")).toBeDisabled();
+    await expect(page.getByTestId("intraday-patterns-refresh")).toHaveAttribute("aria-disabled", "true");
+    for (const id of ["all", "5m", "15m"]) {
+      await expect(page.getByTestId(`intraday-patterns-filter-${id}`)).toBeDisabled();
+      await expect(page.getByTestId(`intraday-patterns-filter-${id}`)).toHaveAttribute("aria-disabled", "true");
+    }
     await picker.selectOption("sector.intradaytailwind");
     await expect(page.getByTestId("intraday-sector-tailwind-unavailable")).toBeVisible();
+    await expect(page.getByTestId("intraday-sector-tailwind-refresh")).toBeDisabled();
+    await expect(page.getByTestId("intraday-sector-tailwind-refresh")).toHaveAttribute("aria-disabled", "true");
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await page.getByTestId("window-fit-all").click();
+    await expect(page.getByTestId("intraday-patterns-unavailable")).toBeVisible();
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-p3-usa-unavailable.png" });
     // Alerts is market-agnostic in v1 and keeps rendering (§8.4).
     await picker.selectOption("alerts.intraday");
     await expect(page.getByTestId("intraday-alerts-triggered-row-101")).toBeVisible();
@@ -1000,14 +1096,6 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
     const header = page.getByTestId("intraday-setup-refresh");
     await expect(header).not.toBeDisabled();
     const before = control.matrixRequests.length;
-    // Wait out the matrix cache's 5s unstamped grace (the initial entries
-    // were created before the board row became visible) so the header
-    // refetch below issues a real network request held open by the gate,
-    // instead of replaying the cached initial promise.
-    const graceStart = Date.now();
-    await expect
-      .poll(() => Date.now() - graceStart, { timeout: 10_000 })
-      .toBeGreaterThan(5_500);
     control.armGate();
     control.mode = "delayed";
     await header.click();
@@ -1035,27 +1123,18 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
     await expect(header).not.toHaveAttribute("aria-busy", "true");
     await expect(boardRow(page, "ALPHA")).toBeVisible();
 
-    // Phase B: drive the desk to the no-hits empty state. Panels refresh
-    // independently over the shared matrix cache, so reload with the empty
-    // mock armed (route mocks persist across reload) — every panel then
-    // fetches the empty matrix on a fresh cache.
+    // Phase B: drive the desk to the no-hits empty state (held, then released).
+    const beforeEmpty = control.matrixRequests.length;
+    control.armGate();
     control.mode = "emptyDelayed";
+    await header.click();
+    await expect(header).toBeDisabled();
+    await expect.poll(() => control.matrixRequests.length).toBeGreaterThan(beforeEmpty);
     control.releaseGate();
-    await page.reload();
-    await expect(page.getByTestId("home-page")).toBeVisible();
-    await page.getByTestId("home-view-desk").click();
-    // The mocked user-config restores the saved Intraday tab on reload.
-    await expect(windows(page)).toHaveCount(4);
     await expect(page.getByTestId("intraday-setup-empty")).toBeVisible();
     await expect(page.getByTestId("intraday-setup-scan-now")).toBeVisible();
     await expect(page.getByTestId("intraday-patterns-scan-now")).toBeVisible();
     await expect(page.getByTestId("intraday-sector-tailwind-scan-now")).toBeVisible();
-    // Wait out the 5s unstamped grace for the reload's initial entries so
-    // the held empty-state refetch below issues a real request (Phase A).
-    const graceStartB = Date.now();
-    await expect
-      .poll(() => Date.now() - graceStartB, { timeout: 10_000 })
-      .toBeGreaterThan(5_500);
 
     // Empty-state Refresh with the refetch held open: button busy, request fires.
     const emptyRefresh = page.getByTestId("intraday-setup-empty-refresh");
@@ -1074,5 +1153,152 @@ test.describe("Intraday Desk click-all (spec §13–14)", () => {
     await expect(emptyRefresh).not.toBeDisabled();
     await expect(emptyRefresh).toContainText("Refresh matrix");
     await expect(header).not.toBeDisabled();
+  });
+
+  test("14. scan-now 500: all 3 empty panels show generic error, no raw detail in DOM, buttons re-enable", async ({
+    page,
+  }) => {
+    allowFailedResource = true;
+    allowIntradayScanConsole = true;
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    control.mode = "empty";
+    // Registered last so the 500 wins over the Home-network queued mock.
+    await page.route(apiRoute("chart-patterns/scan"), async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "scan boom intraday" }),
+      });
+    });
+    await applyIntradayPreset(page);
+    await expect(page.getByTestId("intraday-setup-scan-now")).toBeVisible();
+
+    const panels = [
+      ["intraday-setup-scan-now", "intraday-setup-scan-error"],
+      ["intraday-patterns-scan-now", "intraday-patterns-scan-error"],
+      ["intraday-sector-tailwind-scan-now", "intraday-sector-tailwind-scan-error"],
+    ] as const;
+    for (const [scanNowId, scanErrorId] of panels) {
+      const scanNow = page.getByTestId(scanNowId);
+      await expect(scanNow).toBeVisible();
+      await expect(scanNow).toBeEnabled();
+      await scanNow.click();
+      const scanError = page.getByTestId(scanErrorId);
+      await expect(scanError).toBeVisible();
+      await expect(scanError).toHaveText("Scan failed — try again.");
+      await expect(scanError).toHaveAttribute("role", "alert");
+      await expect(scanNow).toBeEnabled();
+      await expect(scanNow).toContainText("Scan 5m & 15m now");
+    }
+
+    // Raw backend detail is console-only: nowhere in the rendered DOM.
+    await expect(page.locator("body")).not.toContainText("scan boom intraday");
+    await expect(page.locator("body")).not.toContainText("boom");
+    expect(
+      consoleErrors.some(
+        (text) => text.includes("[intraday] scan failed") && text.includes("scan boom intraday"),
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-scan-error.png" });
+  });
+
+  test("15. scan broadcast: Patterns Scan populates all panels; sibling Scan buttons disable; header refresh fires first click", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    control.mode = "empty";
+    await applyIntradayPreset(page);
+    await expect(page.getByTestId("intraday-setup-empty")).toBeVisible();
+    await expect(page.getByTestId("intraday-patterns-empty")).toBeVisible();
+    await expect(page.getByTestId("intraday-sector-tailwind-empty")).toBeVisible();
+    const matrixBeforeScan = control.matrixRequests.length;
+    expect(matrixBeforeScan).toBeGreaterThanOrEqual(2);
+
+    // Hold the first job stream open: the 5m scan is in flight, the 15m
+    // trigger has not fired (sequential), and every panel's Scan button
+    // is disabled by the shared scanning state.
+    control.armJobGate();
+    control.holdJobStream = true;
+    await page.getByTestId("intraday-patterns-scan-now").click();
+    await expect(page.getByTestId("intraday-patterns-scan-now")).toBeDisabled();
+    await expect(page.getByTestId("intraday-patterns-scan-now")).toContainText("Scanning…");
+    await expect(page.getByTestId("intraday-setup-scan-now")).toBeDisabled();
+    await expect(page.getByTestId("intraday-sector-tailwind-scan-now")).toBeDisabled();
+    await expect.poll(() => control.scanRequests).toEqual(["5m"]);
+
+    // Release: both TF jobs settle, then the broadcast refresh populates
+    // board, patterns and tailwind with no manual refresh anywhere.
+    control.releaseJobGate();
+    control.holdJobStream = false;
+    await expect(boardRow(page, "ALPHA")).toBeVisible();
+    await expect(page.getByTestId("intraday-patterns-row-ALPHA-5m")).toBeVisible();
+    await expect(page.getByTestId("intraday-sector-tailwind-row-energy")).toBeVisible();
+    await expect(page.getByTestId("intraday-setup-empty")).toHaveCount(0);
+    await expect(page.getByTestId("intraday-patterns-empty")).toHaveCount(0);
+    await expect.poll(() => control.scanRequests).toEqual(["5m", "15m"]);
+    await expect.poll(() => control.matrixRequests.length).toBeGreaterThan(matrixBeforeScan);
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-broadcast.png" });
+
+    // Header refresh: first click fires a matrix request and shows busy
+    // (no cache-grace dead click) while the refetch is held open.
+    const header = page.getByTestId("intraday-setup-refresh");
+    await expect(header).not.toBeDisabled();
+    const beforeHeader = control.matrixRequests.length;
+    control.armGate();
+    control.mode = "delayed";
+    await header.click();
+    await expect(header).toBeDisabled();
+    await expect(header).toHaveAttribute("aria-busy", "true");
+    await expect.poll(() => control.matrixRequests.length).toBeGreaterThan(beforeHeader);
+    control.releaseGate();
+    await expect(header).not.toBeDisabled();
+    await expect(boardRow(page, "ALPHA")).toBeVisible();
+  });
+
+  test("16. P3 polish: board filter-empty actions, alerts refresh busy, pop-out snapshot label", async ({
+    page,
+  }) => {
+    allowFailedResource = true;
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    // 5m-only board (15m 500s): the 15m filter slices a non-empty board to 0.
+    control.mode = "oneTfError15";
+    await applyIntradayPreset(page);
+    await expect(boardRow(page, "ALPHA")).toBeVisible();
+    await page.getByTestId("intraday-setup-filter-15m").click();
+    const filterEmpty = page.getByTestId("intraday-setup-filter-empty");
+    await expect(filterEmpty).toBeVisible();
+    await expect(filterEmpty).toContainText("No 15m setups right now.");
+    await expect(filterEmpty).toContainText("Clear the filter chip above to see all setups");
+    await expect(page.getByTestId("intraday-setup-filter-empty-refresh")).toContainText("Refresh matrix");
+    await expect(page.getByTestId("intraday-setup-filter-empty-refresh")).toBeEnabled();
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-p3-board-filter-empty.png" });
+
+    // Pop-out honesty: the chrome button names the snapshot it opens.
+    const boardWindowId = await newestWindowId(page, "screener.intradayboard");
+    const popout = page.getByTestId(`window-popout-${boardWindowId}`);
+    await expect(popout).toHaveAttribute("aria-label", "Pop out snapshot INTRADAY SETUP BOARD");
+    await expect(popout).toHaveAttribute("title", "Pop out snapshot INTRADAY SETUP BOARD");
+
+    // Alerts refresh busy probe: hold typed events at a gate, refresh stays
+    // disabled + aria-busy with the spinner swapped in until release.
+    await expect(page.getByTestId("intraday-alerts-triggered-row-101")).toBeVisible();
+    let releaseEvents!: () => void;
+    const eventsGate = new Promise<void>((resolve) => {
+      releaseEvents = resolve;
+    });
+    await page.route(apiRoute("notifications/events"), async (route) => {
+      await eventsGate;
+      await route.fallback();
+    });
+    const alertsRefresh = page.getByTestId("intraday-alerts-refresh");
+    await expect(alertsRefresh).not.toBeDisabled();
+    await alertsRefresh.click();
+    await expect(alertsRefresh).toBeDisabled();
+    await expect(alertsRefresh).toHaveAttribute("aria-busy", "true");
+    await expect(alertsRefresh.locator(".animate-spin")).toBeVisible();
+    await page.screenshot({ path: ".artifacts-pr658/qa-intraday-p3-alerts-busy.png" });
+    releaseEvents();
+    await expect(alertsRefresh).not.toBeDisabled();
+    await expect(alertsRefresh).not.toHaveAttribute("aria-busy", "true");
   });
 });
