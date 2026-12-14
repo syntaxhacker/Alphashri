@@ -555,6 +555,51 @@ def test_matrix_all_invalid_timeframes_rejected_422(matrix_client, monkeypatch):
         assert requested[0] in detail
 
 
+@pytest.mark.parametrize(
+    "requested,expected_status,expected_tfs",
+    [
+        (["banana"], 422, None),
+        ([""], 422, None),
+        ([" "], 422, None),
+        ([" ", ""], 422, None),
+        (["", "1D"], 200, ["1D"]),
+        ([" ", "1D"], 200, ["1D"]),
+    ],
+)
+def test_matrix_blank_timeframe_tokens(
+    matrix_client, monkeypatch, requested, expected_status, expected_tfs
+):
+    """Explicit blank token(s) are named-but-invalid (422 like all-bogus),
+    while a blank mixed with a valid id is dropped leniently. No param at
+    all is the separate default-all path (pinned by the defaults test)."""
+    monkeypatch.setattr(cp_api, "_valid_timeframe_ids", lambda: {"1D", "5m"})
+    calls = _fake_store(monkeypatch, {"1D": []})
+
+    resp = _get(matrix_client, requested)
+
+    assert resp.status_code == expected_status, requested
+    if expected_status == 422:
+        assert set(resp.json()) == {"detail"}
+        assert "unknown timeframe(s)" in resp.json()["detail"]
+        assert calls == []
+    else:
+        assert resp.json()["timeframes"] == expected_tfs
+        assert [call["filters"]["timeframe"] for call in calls] == expected_tfs
+
+
+def test_matrix_timeframes_absent_defaults_explicit_blank_rejects(monkeypatch):
+    """Unit pin: None/[] (absent) -> registry defaults; [""] -> 422."""
+    monkeypatch.setattr(cp_api, "_valid_timeframe_ids", lambda: {"1D", "5m"})
+    expected_default = [
+        str(spec["id"]) for spec in cp_api._timeframes_payload() if spec.get("id")
+    ]
+    assert cp_api._matrix_timeframes(None) == expected_default
+    assert cp_api._matrix_timeframes([]) == expected_default
+    with pytest.raises(cp_api.HTTPException) as excinfo:
+        cp_api._matrix_timeframes([""])
+    assert excinfo.value.status_code == 422
+
+
 def test_matrix_usa_universe_rejected(matrix_client, monkeypatch):
     """USA is not a matrix universe in either wire spelling: the Market USA
     lane reads patterns via /patterns/lookup (empty 200 for universe `us`),
