@@ -103,11 +103,11 @@ class TestGetStrategyConfig:
     """GET /api/paper/config — fetch config by name or strategy_id."""
 
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_by_name_returns_config(self, mock_get, client):
+    def test_get_config_by_name_returns_config(self, mock_get, auth_client):
         cfg = _make_config_data(name="orb_default", id=1)
         mock_get.return_value = cfg
 
-        resp = client.get("/api/paper/config", params={"name": "orb_default"})
+        resp = auth_client.get("/api/paper/config", params={"name": "orb_default"})
 
         assert resp.status_code == 200
         body = resp.json()
@@ -116,11 +116,11 @@ class TestGetStrategyConfig:
         assert body["config"]["sl_pct"] == 0.4
 
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_by_name_no_arg_returns_default(self, mock_get, client):
+    def test_get_config_by_name_no_arg_returns_default(self, mock_get, auth_client):
         cfg = _make_config_data(name="orb_default")
         mock_get.return_value = cfg
 
-        resp = client.get("/api/paper/config")
+        resp = auth_client.get("/api/paper/config")
 
         assert resp.status_code == 200
         body = resp.json()
@@ -128,11 +128,11 @@ class TestGetStrategyConfig:
 
     @patch("trading.config_loader.get_strategy_by_id")
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_by_strategy_id(self, mock_get, mock_by_id, client):
+    def test_get_config_by_strategy_id(self, mock_get, mock_by_id, auth_client):
         cfg = _make_config_data(id=42, name="my_strategy", sl_pct=0.6)
         mock_by_id.return_value = cfg
 
-        resp = client.get("/api/paper/config", params={"strategy_id": 42})
+        resp = auth_client.get("/api/paper/config", params={"strategy_id": 42})
 
         assert resp.status_code == 200
         body = resp.json()
@@ -142,39 +142,39 @@ class TestGetStrategyConfig:
 
     @patch("trading.config_loader.get_strategy_by_id")
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_by_strategy_id_not_found_404(self, mock_get, mock_by_id, client):
+    def test_get_config_by_strategy_id_not_found_404(self, mock_get, mock_by_id, auth_client):
         mock_by_id.return_value = None
 
-        resp = client.get("/api/paper/config", params={"strategy_id": 999})
+        resp = auth_client.get("/api/paper/config", params={"strategy_id": 999})
 
         assert resp.status_code == 404
         assert "999" in resp.json()["detail"]
 
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_by_name_not_found_returns_defaults(self, mock_get, client):
+    def test_get_config_by_name_not_found_returns_defaults(self, mock_get, auth_client):
         cfg = _make_config_data(name="orb_default")
         mock_get.return_value = cfg
 
-        resp = client.get("/api/paper/config", params={"name": "nonexistent"})
+        resp = auth_client.get("/api/paper/config", params={"name": "nonexistent"})
 
         assert resp.status_code == 200
         assert resp.json()["config"]["name"] == "orb_default"
 
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_exception_returns_500(self, mock_get, client):
+    def test_get_config_exception_returns_500(self, mock_get, auth_client):
         mock_get.side_effect = RuntimeError("DB connection failed")
 
-        resp = client.get("/api/paper/config")
+        resp = auth_client.get("/api/paper/config")
 
         assert resp.status_code == 500
         assert "Failed to load config" in resp.json()["detail"]
 
     @patch("trading.config_loader.get_strategy_config")
-    def test_get_config_returns_all_fields(self, mock_get, client):
+    def test_get_config_returns_all_fields(self, mock_get, auth_client):
         cfg = _make_config_data()
         mock_get.return_value = cfg
 
-        resp = client.get("/api/paper/config")
+        resp = auth_client.get("/api/paper/config")
 
         body = resp.json()["config"]
         expected_keys = {
