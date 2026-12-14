@@ -1593,7 +1593,8 @@ describe("chart chunk + intent prefetch (Lane C)", () => {
       loadCalls += 1;
       return Promise.resolve({});
     });
-    // Capture-only idle stub: the warm-up must not fire until the test says so.
+    // Capture-only idle stub: mount must never schedule an idle warm-up, so
+    // `idleCallback` staying null is part of the lazy-on-click contract.
     vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
       idleCallback = cb;
       return 1;
@@ -1619,15 +1620,18 @@ describe("chart chunk + intent prefetch (Lane C)", () => {
     expect(loadCalls).toBe(1);
   });
 
-  test("idle warm-up schedules one preload; hover/focus intent reuses it and prefetches chart data", async () => {
+  test("mount does not warm the chunk after idle/timers run; hover/focus intent preloads once and prefetches chart data", async () => {
     mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    vi.useFakeTimers();
     renderLink();
 
-    expect(idleCallback).not.toBeNull();
+    // Lazy-on-click contract: mounting the provider (present on every route)
+    // must not schedule or fire a chunk preload.
+    expect(idleCallback).toBeNull();
     expect(loadCalls).toBe(0);
-
-    idleCallback!();
-    expect(loadCalls).toBe(1);
+    vi.advanceTimersByTime(10_000);
+    expect(loadCalls).toBe(0);
+    vi.useRealTimers();
 
     fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
     fireEvent.focus(screen.getByTestId("sym-chart"));
@@ -1645,23 +1649,14 @@ describe("chart chunk + intent prefetch (Lane C)", () => {
     expect(mockedFetchSymbolChart).toHaveBeenCalledTimes(1);
   });
 
-  test("without requestIdleCallback the idle warm-up falls back to a delayed timer", () => {
+  test("without requestIdleCallback mount still does not fall back to a delayed preload timer", () => {
     vi.stubGlobal("requestIdleCallback", undefined);
     vi.useFakeTimers();
     mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
     renderLink();
 
     expect(loadCalls).toBe(0);
-    vi.advanceTimersByTime(1499);
-    expect(loadCalls).toBe(0);
-    vi.advanceTimersByTime(1);
-    expect(loadCalls).toBe(1);
-  });
-
-  test("unmounting before idle cancels the warm-up", () => {
-    const { unmount } = renderLink();
-    unmount();
-    expect(cancelIdle).toHaveBeenCalledWith(1);
+    vi.advanceTimersByTime(10_000);
     expect(loadCalls).toBe(0);
   });
 

@@ -1057,6 +1057,10 @@ export function ConnectionsView(props: VisRenderProps) {
     return firstIndex?.id ?? current.nodes[0]?.id ?? "";
   });
 
+  // Memo-backed so the TreeSelect value getter stays a plain accessor call;
+  // a conditional expression here compiles to a memo created on every read.
+  const sourceIdValue = createMemo(() => (sourceId() ? [sourceId()] : []));
+
   const handleSourceChange = (next: string[]) => {
     const last = next[next.length - 1];
     if (!last) {
@@ -1205,7 +1209,7 @@ export function ConnectionsView(props: VisRenderProps) {
             <Box className="w-52 shrink-0">
               <TreeSelect
                 tree={sourceTree()}
-                value={sourceId() ? [sourceId()] : []}
+                value={sourceIdValue()}
                 onChange={handleSourceChange}
                 placeholder="Source category"
                 testId="connections-source"
