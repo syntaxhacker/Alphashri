@@ -1088,6 +1088,45 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
     expect(overlaps).toBe(0);
   });
 
+  test("iter4: gutter pills never intersect the Volume title rect (hasRsi=false geometry)", () => {
+    // No-RSI mode: price pane is the full plot (872px), Volume strip top at
+    // 0.85*872≈741; conservative title zone {0,739,96,759} (iter4 widening).
+    const titleRect = { x1: 0, y1: 739, x2: 96, y2: 759 };
+    const bounds = { width: 984, height: 900, blocked: [titleRect] };
+    const pills = Array.from({ length: 12 }, (_, i) => ({
+      x: 8 + i * 3.6,
+      y: 735 + i * 5,
+      width: 40,
+      above: i % 2 === 0,
+    }));
+    const placements = pillPlacements(pills, bounds);
+    const intersectsTitle = (r: { x1: number; y1: number; x2: number; y2: number }) =>
+      r.x1 < titleRect.x2 && r.x2 > titleRect.x1 && r.y1 < titleRect.y2 && r.y2 > titleRect.y1;
+    for (const pl of placements) {
+      expect(intersectsTitle(pl.rect)).toBe(false);
+    }
+    const unique = [...new Map(placements.map((p) => [JSON.stringify(p.rect), p.rect])).values()];
+    let overlaps = 0;
+    for (let i = 0; i < unique.length; i += 1) {
+      for (let j = i + 1; j < unique.length; j += 1) {
+        if (unique[i].x1 < unique[j].x2 && unique[i].x2 > unique[j].x1 && unique[i].y1 < unique[j].y2 && unique[i].y2 > unique[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+  });
+
+  test("iter4: saturated aggregate never lands on the Volume title rect", () => {
+    const titleRect = { x1: 0, y1: 151, x2: 96, y2: 171 };
+    const bounds = { width: 300, height: 180, blocked: [titleRect] };
+    const pills = Array.from({ length: 14 }, () => ({ x: 20, y: 90, width: 40, above: true }));
+    const placements = pillPlacements(pills, bounds);
+    const agg = placements.find((p) => p.aggregate);
+    expect(agg).toBeDefined();
+    const r = agg!.rect;
+    const intersects = r.x1 < titleRect.x2 && r.x2 > titleRect.x1 && r.y1 < titleRect.y2 && r.y2 > titleRect.y1;
+    expect(intersects).toBe(false);
+  });
+
   test("pills avoid the right price-axis zone (R06 residual)", () => {
     const placements = pillPlacements(
       [{ x: 960, y: 300, width: 48, above: true }],
