@@ -113,11 +113,12 @@ vi.mock("./BacktestChart", async () => {
   const { createEffect } = await import("solid-js");
   return {
     zoomToTrade: vi.fn(),
-    BacktestChart: (props: { symbol: string }) => {
+    BacktestChart: (props: { symbol: string; strategyId?: string | null }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "echarts-container");
       createEffect(() => {
         el.setAttribute("data-symbol", props.symbol);
+        el.setAttribute("data-strategy", props.strategyId ?? "");
       });
       return el;
     },
@@ -133,6 +134,7 @@ import {
   setChartDataBatch,
   setStrategies,
   setRunning,
+  setSelectedStrategy,
 } from "../../state/backtest";
 import { fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
@@ -485,6 +487,22 @@ describe("BacktestPage closed trades recovery (F2)", () => {
       expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument();
     });
     expect(screen.queryByText(/Trades closed/)).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage RSI gate wiring", () => {
+  it("passes the selected strategy id through to the chart (ema_cross / rsi_thrust)", async () => {
+    seedTwoSymbolResults();
+    setSelectedStrategy("ema_cross");
+    mountPage(false);
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "ema_cross");
+    });
+
+    setSelectedStrategy("rsi_thrust");
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "rsi_thrust");
+    });
   });
 });
 

@@ -526,6 +526,7 @@ export function BacktestPage() {
                 fallback={
                   <BacktestChartTabs
                     symbols={symbols()}
+                    strategyId={strategyType()}
                     selectedSymbol={chartSymbol()}
                     onSymbolSelect={actions.handleViewChartAndTrades}
                     zoomValue={state().chartOptions.date_range}

@@ -15,6 +15,8 @@ export interface BacktestChartTabsProps {
   holidays?: MarketHoliday[];
   selectedTf: string | null;
   onTfChange: (tf: string | null) => void;
+  /** Active strategy id — forwarded to BacktestChart for the RSI-pane gate. */
+  strategyId?: string | null;
 }
 
 const ZOOM_OPTIONS = [
@@ -125,6 +127,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
         {sym() ? (
           <BacktestChart
             symbol={props.selectedSymbol!}
+            strategyId={props.strategyId}
             chartData={currentChartData()}
             isLoading={props.chartLoading && !currentChartData()}
             onTradeClick={props.onTradeClick}

@@ -218,7 +218,22 @@ interface BacktestChartProps {
   zoomValue?: string;
   highlightedTradeId?: number | null;
   showAllTrades?: boolean;
+  /**
+   * Active strategy id (lowercase slug or variation strategy_type). The RSI
+   * pane renders only for RSI-driven strategies (RSI_STRATEGIES below);
+   * absent/unknown id → pane hidden (backend still sends rsi for all).
+   * Wiring: Page `strategyType` → BacktestChartTabs → this prop (follow-up).
+   */
+  strategyId?: string | null;
 }
+
+// RSI pane only where RSI drives signals/filters — elsewhere (ema_cross,
+// orb, …) it wastes ~15% of chart height and adds label clutter the owner
+// flagged. Verified read-only in strategy code:
+// - 52w_chaser: adapter precomputes RSI and vetoes entries (week52_chaser.py:77-85,129-140).
+// - rsi_thrust: signal is RSI(14) crossing above 60 (new_patterns_week42.py:847-878).
+// - 52w_target: adapter reads no RSI (zero hits) — deliberately excluded.
+const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
 
 export function BacktestChart(props: BacktestChartProps) {
   // F1: the handle must be a signal — a plain closure variable set by the
@@ -339,7 +354,11 @@ export function BacktestChart(props: BacktestChartProps) {
               showAllTrades={props.showAllTrades ?? true}
               markLines={markLines()}
               emaData={input()?.emaData}
-              rsiData={input()?.rsiData}
+              rsiData={
+                props.strategyId != null && RSI_STRATEGIES.has(props.strategyId.toLowerCase())
+                  ? input()?.rsiData
+                  : undefined
+              }
               onTradeClick={props.onTradeClick}
             />
           </Suspense>

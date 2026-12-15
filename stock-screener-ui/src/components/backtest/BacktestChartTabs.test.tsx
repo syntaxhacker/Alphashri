@@ -11,7 +11,9 @@ import "@testing-library/jest-dom/vitest";
 // The real chart is heavy (lightweight-charts); this test guards the chart-vs-placeholder
 // branch in BacktestChartTabs, not the chart renderer itself.
 vi.mock("../chart/TradingViewChart", () => ({
-  TradingViewChart: () => <div data-testid="tv-chart" />,
+  TradingViewChart: (props: { rsiData?: unknown }) => (
+    <div data-testid="tv-chart" data-has-rsi={props.rsiData ? "yes" : "no"} />
+  ),
 }));
 
 afterEach(cleanup);
@@ -23,6 +25,7 @@ function Wrapper({ children }: { children: JSX.Element }) {
 function chartData(symbol: string): SymbolChartData {
   return {
     symbol,
+    rsi: { period: 14, data: [55] },
     candles: [
       {
         time: "2026-05-07T09:15:00",
@@ -45,11 +48,12 @@ function chartData(symbol: string): SymbolChartData {
   } as unknown as SymbolChartData;
 }
 
-function renderTabs(selectedSymbol: string | null) {
+function renderTabs(selectedSymbol: string | null, strategyId?: string | null) {
   return render(
     () => (
       <BacktestChartTabs
         symbols={["RELIANCE"]}
+        strategyId={strategyId}
         selectedSymbol={selectedSymbol}
         onSymbolSelect={() => {}}
         zoomValue="all"
@@ -142,6 +146,17 @@ describe("BacktestChartTabs chart branch", () => {
     const header = screen.getByTestId("chart-tabs-header") as HTMLElement;
     expect(header.style.paddingTop).toBe("");
     expect(header.style.marginBottom).toBe("");
+  });
+
+  test("forwards strategyId so ema_cross gates RSI off and rsi_thrust keeps it", async () => {
+    renderTabs("RELIANCE", "ema_cross");
+    await waitFor(() => expect(screen.getByTestId("tv-chart")).toBeInTheDocument());
+    expect(screen.getByTestId("tv-chart")).toHaveAttribute("data-has-rsi", "no");
+  });
+
+  test("rsi_thrust keeps the RSI pane through the wiring", async () => {
+    renderTabs("RELIANCE", "rsi_thrust");
+    await waitFor(() => expect(screen.getByTestId("tv-chart")).toHaveAttribute("data-has-rsi", "yes"));
   });
 
   test("timeframe and zoom selects carry accessible names (A7)", () => {
