@@ -460,15 +460,19 @@ function replayResultRaw(overrides: Raw = {}): Raw {
   return result;
 }
 
+// ReplayPanel marks a known position "expired" once its expiry is behind
+// istTodayKey(), so the exit-bound fixture needs a future-relative expiry —
+// a fixed calendar date goes stale the day it passes. The 30-day cushion
+// absorbs any UTC/IST calendar-day skew between the two clocks.
+const EXIT_BOUND_EXPIRY = new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10);
+
 /**
  * Position #4's replay: the 2026-12-04 session. The backend clamps an
  * end_ts past the last frame to that frame, so the panel's through-today
  * 23:59 bound (and the exact 15:00 deep link) carry the verified close
  * summary; an earlier bound answers with the stale 2026-12-05 10:03
- * numbers the audit found. Expiry is far-future on purpose: ReplayPanel's
- * closedState() marks a known position expired once expiry < today
- * (istTodayKey), replacing the bound summary with "Not applicable ·
- * expired" — the unit suite uses the same 2030 idiom for this branch.
+ * numbers the audit found. (Expiry uses EXIT_BOUND_EXPIRY above, so
+ * ReplayPanel's closedState() does not mark the position expired.)
  */
 function exitBoundReplayRaw(url: URL): Raw {
   const endTs = url.searchParams.get("endTs") ?? "";
@@ -479,7 +483,7 @@ function exitBoundReplayRaw(url: URL): Raw {
   ];
   return replayResultRaw({
     position_id: 4,
-    expiry: "2030-01-01",
+    expiry: EXIT_BOUND_EXPIRY,
     frames,
     coverage: { frames: frames.length, first: frames[0].t, last: frames[frames.length - 1].t, gaps: 0 },
     summary: {
@@ -599,7 +603,7 @@ async function openReplayRoute(
       body: JSON.stringify({
         positions: [
           paperPosition({ id: 9, entry_ts: "2026-11-17T09:15:00+05:30" }),
-          paperPosition({ id: 4, entry_ts: "2026-12-04T09:15:00+05:30", expiry: "2030-01-01" }),
+          paperPosition({ id: 4, entry_ts: "2026-12-04T09:15:00+05:30", expiry: EXIT_BOUND_EXPIRY }),
         ],
       }),
     });
@@ -769,7 +773,7 @@ for (const viewport of VIEWPORTS) {
       // "If closed at 15:00" above carries the bound; the old "mark 15:00"
       // suffix was dropped in the terse-copy pass (c2d59686).
       await expect(summary).not.toContainText("5,050.31");
-      await replayHeader(page, "RELIANCE", "2030-01-01");
+      await replayHeader(page, "RELIANCE", EXIT_BOUND_EXPIRY);
       await capture(page, "replay-exit-bound-default", viewport);
       await page.goto("/options/replay/4?endTs=2026-12-04T15:00:00%2B05:30");
       await expect(page.getByTestId("replay-exit-time")).toHaveValue("15:00");
@@ -829,8 +833,8 @@ for (const viewport of VIEWPORTS) {
           contentType: "application/json",
           body: JSON.stringify({
             sessions: [
-              { underlying: "AXISBANK", expiry: "2026-12-11", date: "2026-12-04", source: "snapshot", frames: 42 },
-              { underlying: "NIFTY", expiry: "2026-12-11", date: "2026-12-05", source: "snapshot", frames: 9 },
+              { underlying: "AXISBANK", expiry: EXIT_BOUND_EXPIRY, date: "2026-12-04", source: "snapshot", frames: 42 },
+              { underlying: "NIFTY", expiry: EXIT_BOUND_EXPIRY, date: "2026-12-05", source: "snapshot", frames: 9 },
             ],
           }),
         });
@@ -841,9 +845,9 @@ for (const viewport of VIEWPORTS) {
       // (replay-empty) yields (19dcdf5e clickable sessions; f843edf7 two-line rows).
       await expect(page.getByTestId("replay-empty")).toHaveCount(0);
       await expect(page.getByTestId("replay-launcher-heading")).toContainText("Pick a recorded day");
-      const sessionRow = page.getByTestId("replay-launcher-session-AXISBANK-2026-12-11");
+      const sessionRow = page.getByTestId(`replay-launcher-session-AXISBANK-${EXIT_BOUND_EXPIRY}`);
       await expect(sessionRow).toBeVisible();
-      await expect(sessionRow).toContainText("AXISBANK · recorded Fri, 04 Dec, 2026 · expiry Fri, 11 Dec, 2026 · 42 chain snapshots recorded that day");
+      await expect(sessionRow).toContainText(`AXISBANK · recorded Fri, 04 Dec, 2026 · expiry ${fmtExpiry(EXIT_BOUND_EXPIRY)} · 42 chain snapshots recorded that day`);
       await expect(page.getByTestId("replay-launcher-session")).toHaveCount(0);
       await expect(page.getByTestId("replay-open-dock")).toBeVisible();
       await capture(page, "replay-launcher-axisbank", viewport);

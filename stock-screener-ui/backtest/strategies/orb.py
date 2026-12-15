@@ -55,6 +55,19 @@ except ImportError:
     StrategyConfig = object  # type: ignore
     _NAUTILUS_AVAILABLE = False
 
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
+
 from .base import BaseStrategy, StrategyParam, NautilusBacktestMixin, get_ist_time
 
 # Add project root to path for imports
@@ -68,6 +81,12 @@ if _project_root_dir not in sys.path:
 
 # Import shared ORB utilities (single source of truth for OR calculations)
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
+
+from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+from backtest.adapters.orb import OrbCandleAdapter
+from backtest.candle_engine import CandleData
+
+register_adapter("orb", OrbCandleAdapter())
 
 
 def resolve_cooldown_bars(params: Dict, timeframe: int) -> int:
@@ -113,12 +132,65 @@ def resolve_take_profit_pct(params: Dict) -> float:
     return 1.2
 
 
+def _legacy_trades_on_frame(df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars, breakout_buffer_pct):
+    """Legacy nautilus/sim trades production, extracted verbatim from run_single_stock_backtest."""
+    venue = Venue("SIMULATED")
+    instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
+    instrument = Equity(
+        instrument_id=instrument_id,
+        raw_symbol=Symbol(symbol),
+        currency=INR,
+        price_precision=2,
+        price_increment=Price.from_str("0.01"),
+        lot_size=Quantity.from_str("1"),
+        ts_event=0,
+        ts_init=0,
+        isin=None,
+    )
+
+    timeframe = int(df_copy.attrs.get("orb_timeframe", 5)) if hasattr(df_copy, "attrs") else 5
+
+    bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
+    wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
+    bars = wrangler.process(df_copy)
+    if not bars:
+        raise ValueError("No bars")
+
+    config = ORBConfig(
+        instrument_id=instrument_id,
+        bar_type=bar_type,
+        or_minutes=or_minutes,
+        sl_pct=sl_pct,
+        tp_pct=tp_pct,
+        trade_size=trade_size,
+        enable_shorts=enable_shorts,
+        cooldown_bars=cooldown_bars,
+        breakout_buffer_pct=breakout_buffer_pct,
+    )
+
+    engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
+    account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
+    engine.add_venue(
+        venue=venue,
+        oms_type=OmsType.NETTING,
+        account_type=account_type,
+        base_currency=INR,
+        starting_balances=[Money(1_000_000, INR)],
+    )
+    engine.add_instrument(instrument)
+    engine.add_data(bars)
+    strategy = ORBNautilusStrategy(config=config)
+    engine.add_strategy(strategy=strategy)
+    engine.run()
+
+    trades = strategy.trades
+    engine.dispose()
+    return trades
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-
-    if not _NAUTILUS_AVAILABLE:
-        return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
 
     try:
         from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
@@ -132,20 +204,6 @@ def run_single_stock_backtest(args):
         enable_shorts = bool(params.get('enable_shorts', False))
         cooldown_bars = resolve_cooldown_bars(params, timeframe)
         breakout_buffer_pct = float(params.get('breakout_buffer_pct', 0.3))
-
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
-        instrument = Equity(
-            instrument_id=instrument_id,
-            raw_symbol=Symbol(symbol),
-            currency=INR,
-            price_precision=2,
-            price_increment=Price.from_str("0.01"),
-            lot_size=Quantity.from_str("1"),
-            ts_event=0,
-            ts_init=0,
-            isin=None,
-        )
 
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
@@ -183,41 +241,31 @@ def run_single_stock_backtest(args):
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
 
-        bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
-        wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
-        bars = wrangler.process(df_copy)
-        if not bars:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        df_copy.attrs["orb_timeframe"] = timeframe
 
-        config = ORBConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-            or_minutes=or_minutes,
-            sl_pct=sl_pct,
-            tp_pct=tp_pct,
-            trade_size=trade_size,
-            enable_shorts=enable_shorts,
-            cooldown_bars=cooldown_bars,
-            breakout_buffer_pct=breakout_buffer_pct,
-        )
-
-        engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
-        account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
-        engine.add_venue(
-            venue=venue,
-            oms_type=OmsType.NETTING,
-            account_type=account_type,
-            base_currency=INR,
-            starting_balances=[Money(1_000_000, INR)],
-        )
-        engine.add_instrument(instrument)
-        engine.add_data(bars)
-        strategy = ORBNautilusStrategy(config=config)
-        engine.add_strategy(strategy=strategy)
-        engine.run()
-
-        trades = strategy.trades
-        engine.dispose()
+        if get_engine_name() == "candle":
+            trades = get_adapter("orb").run_on_candles(
+                CandleData.from_frame(df_copy),
+                {
+                    "or_minutes": or_minutes,
+                    "sl_pct": sl_pct,
+                    "tp_pct": tp_pct,
+                    "trade_size": trade_size,
+                    "enable_shorts": enable_shorts,
+                    "cooldown_bars": cooldown_bars,
+                    "breakout_buffer_pct": breakout_buffer_pct,
+                },
+                symbol,
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="orb")
+        else:
+            if not _NAUTILUS_AVAILABLE:
+                return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
+            trades = _legacy_trades_on_frame(
+                df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars, breakout_buffer_pct
+            )
 
         # Output candles with IST times (from original df, not UTC-localized df_copy)
         candle_data = {
@@ -596,7 +644,11 @@ class ORBStrategy(BaseStrategy):
     def validate_params(self, params: Dict) -> List[str]:
         errors = []
 
-        if int(params.get('or_minutes', 45)) < 15:
+        try:
+            _or_minutes = int(params.get('or_minutes', 45))
+        except (TypeError, ValueError):
+            _or_minutes = -1  # fails the minimum check below instead of raising
+        if _or_minutes < 15:
             errors.append("OR Period must be at least 15 minutes")
         if float(params.get('sl_pct', 1.0)) >= resolve_take_profit_pct(params):
             errors.append("Stop Loss must be less than Take Profit")

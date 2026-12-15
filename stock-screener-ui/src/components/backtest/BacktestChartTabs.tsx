@@ -1,6 +1,5 @@
 import { For } from "solid-js";
 import { Tabs, Select, Text, Center, Group, Box } from "@/ui";
-import * as palette from "@/ui/palette";
 import { BacktestChart } from "./BacktestChart";
 import type { SymbolChartData } from "../../types/backtest";
 import type { MarketHoliday } from "../../types/holidays";
@@ -16,6 +15,8 @@ export interface BacktestChartTabsProps {
   holidays?: MarketHoliday[];
   selectedTf: string | null;
   onTfChange: (tf: string | null) => void;
+  /** Active strategy id — forwarded to BacktestChart for the RSI-pane gate. */
+  strategyId?: string | null;
 }
 
 const ZOOM_OPTIONS = [
@@ -44,9 +45,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
       <Center
         id="chart-container"
         data-testid="chart-container"
-        h={400}
-        className="rounded-fin"
-        style={{ "background-color": palette.SURFACE, "border-radius": "2px" }}
+        className="h-full rounded-fin bg-fin-surface"
       >
         <Text c="dimmed">Select a symbol to view chart</Text>
       </Center>
@@ -71,7 +70,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
       h="100%"
       style={{ display: "flex", "flex-direction": "column", "min-height": 0, "min-width": 0, overflow: "hidden" }}
     >
-      <Box mb={1} flex="0 0 auto" data-testid="chart-tabs-header" p={1}>
+      <Box flex="0 0 auto" data-testid="chart-tabs-header">
         <Box className="flex items-center justify-between gap-2 p-2">
           <Box className="flex items-center justify-center">
             <Tabs
@@ -89,18 +88,26 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
             </Tabs>
           </Box>
 
-          <Group gap={1} align="center" className="flex items-center gap-2">
+          <Group gap={8} align="center" className="flex items-center">
+            {/* flex-none + min-w floor: as bare flex items the selects shrink below
+                their declared w (w only sets the root width), clipping "Native".
+                No clearable here: its × button sits inside the select's adornments
+                row and ate 32px, leaving the native select at 72px of the 104px
+                root (measured live). "Native" is itself the cleared state. */}
             <Select
               data-testid="chart-tf-select"
+              aria-label="Chart timeframe"
+              className="flex-none min-w-[104px]"
               value={props.selectedTf}
               onChange={(value) => props.onTfChange(value)}
               data={TF_OPTIONS}
-              w={80}
+              w={104}
               size="sm"
-              clearable
             />
             <Select
               id="chart-zoom-select"
+              aria-label="Chart zoom range"
+              className="flex-none min-w-[80px]"
               value={props.zoomValue}
               onChange={(value) => value && props.onZoomChange(value)}
               data={ZOOM_OPTIONS}
@@ -120,6 +127,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
         {sym() ? (
           <BacktestChart
             symbol={props.selectedSymbol!}
+            strategyId={props.strategyId}
             chartData={currentChartData()}
             isLoading={props.chartLoading && !currentChartData()}
             onTradeClick={props.onTradeClick}
@@ -129,9 +137,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
         ) : (
           <Center
             data-testid="chart-placeholder"
-            h="100%"
-            className="rounded-fin"
-            style={{ "background-color": palette.SURFACE, "border-radius": "2px" }}
+            className="h-full rounded-fin bg-fin-surface"
           >
             <Text c="dimmed">Select a symbol</Text>
           </Center>

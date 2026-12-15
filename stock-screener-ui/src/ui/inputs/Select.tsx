@@ -615,6 +615,10 @@ function SearchableSelect(props: {
     }
     if (!open()) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") setOpen(true);
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        setOpen(true);
+      }
       return;
     }
     if (e.key === "ArrowDown") {
@@ -644,7 +648,8 @@ function SearchableSelect(props: {
       } else if (filtered().length === 1) {
         handleSelect(filtered()[0].value);
       }
-      setOpen(false);
+      // No highlight and several rows: keep the list open so arrows can pick
+      // a row — Enter alone must not dismiss it (handleSelect closes itself).
     }
   };
 

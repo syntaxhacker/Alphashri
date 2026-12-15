@@ -98,6 +98,24 @@ describe("NumberInput — differs by the stepper affordances", () => {
     expect(onChange).toHaveBeenLastCalledWith(4);
   });
 
+  // R46: steppers are side-by-side 24px targets (WCAG 2.5.8), not stacked
+  // halves of the field (~20×14px). jsdom has no layout, so assert the
+  // structure that guarantees it: row rail of 50px, w-6 self-stretch buttons.
+  it("gives each stepper a ≥24px target: side-by-side w-6 self-stretch in a 50px rail (R46)", () => {
+    render(() => <NumberInput data-testid="ni" value={5} onChange={() => {}} />);
+    const steppers = screen.getByTestId("ni-steppers");
+    expect(steppers).toHaveClass("flex-row");
+    expect((steppers as HTMLElement).style.width).toBe("50px");
+    for (const name of [/increment value/i, /decrement value/i]) {
+      const btn = screen.getByRole("button", { name });
+      expect(btn).toHaveClass("w-6", "self-stretch", "shrink-0");
+      expect(btn).not.toHaveClass("flex-1");
+    }
+    // Field height is unchanged: targets gain width, not height (sm layout kept).
+    const style = styleOf(within(screen.getByTestId("ni")).getByRole("spinbutton"));
+    expect(px(style, "height")).toBe(34);
+  });
+
   it("hides the steppers when hideControls is set", () => {
     render(() => <NumberInput data-testid="ni" value={1} hideControls onChange={() => {}} />);
     expect(screen.queryByTestId("ni-steppers")).toBeNull();

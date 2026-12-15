@@ -20,9 +20,18 @@ export function coerceNumberInput(raw: string): number | string {
   return Number.isNaN(num) ? raw : num;
 }
 
-/** Same in-border section gutter as TextInput; steppers get their own column. */
+/** Same in-border section gutter as TextInput; steppers get their own rail. */
 const SECTION_GUTTER = 32;
-const STEPPER_GUTTER = 24;
+/**
+ * Stepper rail (R46): the two steppers sit side-by-side, each a 24px-wide
+ * target stretched to the field height, so both stay ≥24px (WCAG 2.5.8
+ * minimum target size) at sm30 and every other field height. Stacked as
+ * halves of the field they measured ~20×14px. STEPPER_RAIL_W is the rail
+ * content width; STEPPER_RESERVE is what input right-padding must clear.
+ */
+const STEPPER_BUTTON_W = 24;
+const STEPPER_RAIL_W = STEPPER_BUTTON_W * 2 + 2; // buttons + gap-0.5
+const STEPPER_RESERVE = STEPPER_RAIL_W + 2; // rail + right inset
 
 /** Repeating decimals (0.1 + 0.2) must not reach a money field as 0.30000000000000004. */
 function roundTo(value: number, scale?: number): number {
@@ -155,7 +164,7 @@ export function NumberInput(props: UINumberInputProps) {
       bottom: "1px",
       ...(at === "left"
         ? { left: `${box.padX}px` }
-        : { right: `${showSteppers() ? STEPPER_GUTTER + 2 : box.padX}px` }),
+        : { right: `${showSteppers() ? STEPPER_RESERVE + 4 : box.padX}px` }),
       "max-width": `${SECTION_GUTTER - 2}px`,
       "font-size": `${typeSize(box.fontRole)}px`,
       "line-height": "1",
@@ -173,7 +182,7 @@ export function NumberInput(props: UINumberInputProps) {
           : "var(--color-fin-border-control)";
     const padLeft = box.padX + (hasLeading() ? SECTION_GUTTER : 0);
     const padRight =
-      box.padX + (showSteppers() ? STEPPER_GUTTER : 0) + (hasTrailing() ? SECTION_GUTTER : 0);
+      box.padX + (showSteppers() ? STEPPER_RESERVE : 0) + (hasTrailing() ? SECTION_GUTTER : 0);
     return {
       height: explicitHeight() ?? `${box.h}px`,
       "border-radius": "6px",
@@ -308,25 +317,13 @@ export function NumberInput(props: UINumberInputProps) {
           />
           {showSteppers() && (
             <div
-              className="absolute flex flex-col gap-0.5"
+              className="absolute flex flex-row gap-0.5"
               data-testid={stepperTestId}
               data-part="number-steppers"
-              style={{ "right": "2px", "top": "1px", "bottom": "1px", "width": `${STEPPER_GUTTER - 4}px` }}
+              style={{ "right": "2px", "top": "1px", "bottom": "1px", "width": `${STEPPER_RAIL_W}px` }}
             >
               {/* Icon-only steppers (LegBuilder pattern): symbol-only text leaves axe
                   label-content-name-mismatch permanently "unable to determine". */}
-              <button
-                type="button"
-                tabindex={-1}
-                aria-label="Increment value"
-                data-part="number-stepper-up"
-                disabled={known.disabled}
-                onClick={() => stepBy(1)}
-                className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
-                style={stepperStyle()}
-              >
-                <IconPlus size={12} />
-              </button>
               <button
                 type="button"
                 tabindex={-1}
@@ -334,10 +331,22 @@ export function NumberInput(props: UINumberInputProps) {
                 data-part="number-stepper-down"
                 disabled={known.disabled}
                 onClick={() => stepBy(-1)}
-                className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
+                className="flex w-6 shrink-0 self-stretch items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
                 <IconMinus size={12} />
+              </button>
+              <button
+                type="button"
+                tabindex={-1}
+                aria-label="Increment value"
+                data-part="number-stepper-up"
+                disabled={known.disabled}
+                onClick={() => stepBy(1)}
+                className="flex w-6 shrink-0 self-stretch items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
+                style={stepperStyle()}
+              >
+                <IconPlus size={12} />
               </button>
             </div>
           )}

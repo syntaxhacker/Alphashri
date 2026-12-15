@@ -54,10 +54,28 @@ except ImportError:
     StrategyConfig = object  # type: ignore
     _NAUTILUS_AVAILABLE = False
 
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
+
 from .base import BaseStrategy, StrategyParam, get_ist_time
 from ..costs import calculate_trading_costs
 from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
+
+from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+from backtest.adapters.ema_cross import EmaCrossCandleAdapter
+
+register_adapter("ema_cross", EmaCrossCandleAdapter())
 
 
 def calculate_ema(prices: List[float], period: int) -> float:
@@ -67,11 +85,77 @@ def calculate_ema(prices: List[float], period: int) -> float:
     return _calculate_ema(prices, period)
 
 
+def _candle_engine_selected() -> bool:
+    """True when BACKTEST_ENGINE=candle. A bogus value raises ValueError."""
+    from backtest.adapters import get_engine_name
+
+    return get_engine_name() == "candle"
+
+
+def _legacy_trades_on_frame(df_copy, symbol, ema_fast_period, ema_slow_period, sl_pct, tp_pct, trade_size, timeframe, enable_shorts, cooldown_bars):
+    """Legacy nautilus/sim engine path, extracted verbatim from run_single_stock_backtest.
+
+    Returns the trade list, or None when the wrangler produced no bars
+    (the caller maps that to the historical 'No bars' error result).
+    """
+    venue = Venue("SIMULATED")
+    instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
+    instrument = Equity(
+        instrument_id=instrument_id,
+        raw_symbol=Symbol(symbol),
+        currency=INR,
+        price_precision=2,
+        price_increment=Price.from_str("0.01"),
+        lot_size=Quantity.from_str("1"),
+        ts_event=0,
+        ts_init=0,
+        isin=None,
+    )
+
+    bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
+    wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
+    bars = wrangler.process(df_copy)
+    if not bars:
+        return None
+
+    config = EMACrossConfig(
+        instrument_id=instrument_id,
+        bar_type=bar_type,
+        ema_fast_period=ema_fast_period,
+        ema_slow_period=ema_slow_period,
+        sl_pct=sl_pct,
+        tp_pct=tp_pct,
+        trade_size=trade_size,
+        enable_shorts=enable_shorts,
+        cooldown_bars=cooldown_bars,
+        historical_df=df_copy,
+    )
+
+    engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
+    account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
+    engine.add_venue(
+        venue=venue,
+        oms_type=OmsType.NETTING,
+        account_type=account_type,
+        base_currency=INR,
+        starting_balances=[Money(1_000_000, INR)],
+    )
+    engine.add_instrument(instrument)
+    engine.add_data(bars)
+    strategy = EMACrossNautilusStrategy(config=config)
+    engine.add_strategy(strategy=strategy)
+    engine.run()
+
+    trades = strategy.trades
+    engine.dispose()
+    return trades
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
 
-    if not _NAUTILUS_AVAILABLE:
+    if not _NAUTILUS_AVAILABLE and not _candle_engine_selected():
         return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
 
     try:
@@ -86,20 +170,6 @@ def run_single_stock_backtest(args):
         include_costs = bool(params.get('include_costs', True))
         enable_shorts = bool(params.get('enable_shorts', False))
         cooldown_bars = int(params.get('cooldown_bars', 3))
-
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
-        instrument = Equity(
-            instrument_id=instrument_id,
-            raw_symbol=Symbol(symbol),
-            currency=INR,
-            price_precision=2,
-            price_increment=Price.from_str("0.01"),
-            lot_size=Quantity.from_str("1"),
-            ts_event=0,
-            ts_init=0,
-            isin=None,
-        )
 
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
@@ -135,42 +205,36 @@ def run_single_stock_backtest(args):
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
 
-        bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
-        wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
-        bars = wrangler.process(df_copy)
-        if not bars:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        if _candle_engine_selected():
+            from ..candle_engine import CandleData
 
-        config = EMACrossConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-            ema_fast_period=ema_fast_period,
-            ema_slow_period=ema_slow_period,
-            sl_pct=sl_pct,
-            tp_pct=tp_pct,
-            trade_size=trade_size,
-            enable_shorts=enable_shorts,
-            cooldown_bars=cooldown_bars,
-            historical_df=df_copy,
-        )
-
-        engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
-        account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
-        engine.add_venue(
-            venue=venue,
-            oms_type=OmsType.NETTING,
-            account_type=account_type,
-            base_currency=INR,
-            starting_balances=[Money(1_000_000, INR)],
-        )
-        engine.add_instrument(instrument)
-        engine.add_data(bars)
-        strategy = EMACrossNautilusStrategy(config=config)
-        engine.add_strategy(strategy=strategy)
-        engine.run()
-
-        trades = strategy.trades
-        engine.dispose()
+            trades = get_adapter("ema_cross").run_on_candles(
+                CandleData.from_frame(df_copy),
+                {
+                    'ema_fast_period': ema_fast_period,
+                    'ema_slow_period': ema_slow_period,
+                    'stop_loss_pct': sl_pct,
+                    'take_profit_pct': tp_pct,
+                    'trade_size': trade_size,
+                    'timeframe': timeframe,
+                    'enable_shorts': enable_shorts,
+                    'cooldown_bars': cooldown_bars,
+                },
+                symbol,
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="ema_cross")
+        else:
+            trades = _legacy_trades_on_frame(
+                df_copy, symbol,
+                ema_fast_period=ema_fast_period, ema_slow_period=ema_slow_period,
+                sl_pct=sl_pct, tp_pct=tp_pct, trade_size=trade_size,
+                timeframe=timeframe, enable_shorts=enable_shorts,
+                cooldown_bars=cooldown_bars,
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
 
         candle_data = {
             'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19] for idx in df.index],
@@ -446,6 +510,7 @@ if _NAUTILUS_AVAILABLE:
         historical_df: Optional[pd.DataFrame] = None
 else:
     EMACrossNautilusStrategy = None
+    EMACrossConfig = None
 class EMACrossStrategy(BaseStrategy):
     """EMA Crossover Strategy - API wrapper."""
 
@@ -544,7 +609,10 @@ class EMACrossStrategy(BaseStrategy):
         ema_slow = int(params.get('ema_slow_period', 21))
         sl_pct = float(params.get('stop_loss_pct', 0.5))
         tp_pct = float(params.get('take_profit_pct', 1.5))
-        timeframe = int(params.get('timeframe', 5))
+        try:
+            timeframe = int(params.get('timeframe', 5))
+        except (TypeError, ValueError):
+            timeframe = -1  # fails the range check below instead of raising
         trade_size = int(params.get('trade_size', 100))
         cooldown_bars = int(params.get('cooldown_bars', 3))
 
@@ -574,6 +642,11 @@ class EMACrossStrategy(BaseStrategy):
         chart_data = {}
         all_candles = {}
         skipped_stocks = []
+        # Tested means fetched + simulated: incremented on the success path
+        # before the trades filter, so a zero-trade simulation counts even
+        # though it appends no result; fetch failures `continue` into
+        # skipped_stocks above and never reach the increment.
+        tested_count = 0
 
         from multiprocessing import Pool, cpu_count
 
@@ -597,6 +670,7 @@ class EMACrossStrategy(BaseStrategy):
                         continue
                     if result.get('candles'):
                         all_candles[result['symbol']] = result['candles']
+                    tested_count += 1
                     if result.get('result'):
                         results.append(result['result'])
                     if result.get('trade_list'):
@@ -615,6 +689,7 @@ class EMACrossStrategy(BaseStrategy):
                     continue
                 if result.get('candles'):
                     all_candles[result['symbol']] = result['candles']
+                tested_count += 1
                 if result.get('result'):
                     results.append(result['result'])
                 if result.get('trade_list'):
@@ -643,7 +718,7 @@ class EMACrossStrategy(BaseStrategy):
                 'net_pnl': pooled['net_pnl'],
                 'trades': pooled['trades'],
                 'win_rate': round(pooled['win_rate'], 1),
-                'stocks_tested': len(results) + len(skipped_stocks),
+                'stocks_tested': tested_count,
                 'wins': pooled['wins'],
                 'losses': pooled['losses'],
                 'breakeven': pooled['breakeven'],

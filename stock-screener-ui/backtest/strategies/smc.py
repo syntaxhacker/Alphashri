@@ -48,6 +48,19 @@ except ImportError:
     StrategyConfig = object  # type: ignore
     _NAUTILUS_AVAILABLE = False
 
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
+
 from .base import BaseStrategy, StrategyParam, NautilusBacktestMixin, get_ist_time
 
 _current_file_dir = os.path.dirname(os.path.abspath(__file__))
@@ -57,11 +70,38 @@ _project_root_dir = os.path.dirname(_ui_dir)
 if _project_root_dir not in sys.path:
     sys.path.insert(0, _project_root_dir)
 
+from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+from backtest.adapters.smc import SmcCandleAdapter
+from backtest.candle_engine import CandleData
+
+register_adapter("smc", SmcCandleAdapter())
+
+
+def _legacy_trades_on_frame(df_copy, symbol, timeframe, sl_pct, tp_pct, risk_reward, swing_lookback, min_rr, trade_size):
+    """Legacy engine block extracted verbatim from run_single_stock_backtest (default sim/nautilus path)."""
+    venue = Venue("SIMULATED")
+    instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
+    instrument = Equity(instrument_id=instrument_id, raw_symbol=Symbol(symbol), currency=INR, price_precision=2, price_increment=Price.from_str("0.01"), lot_size=Quantity.from_str("1"), ts_event=0, ts_init=0, isin=None)
+    bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
+    wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
+    bars = wrangler.process(df_copy)
+    if not bars:
+        return None
+    config = SMCConfig(instrument_id=instrument_id, bar_type=bar_type, sl_pct=sl_pct, tp_pct=tp_pct, risk_reward=risk_reward, swing_lookback=swing_lookback, min_rr=min_rr, trade_size=trade_size)
+    engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
+    engine.add_venue(venue=venue, oms_type=OmsType.NETTING, account_type=AccountType.CASH, base_currency=INR, starting_balances=[Money(1_000_000, INR)])
+    engine.add_instrument(instrument)
+    engine.add_data(bars)
+    strategy = SMCNautilusStrategy(config=config)
+    engine.add_strategy(strategy=strategy)
+    engine.run()
+    trades = strategy.trades
+    engine.dispose()
+    return trades
+
 
 def run_single_stock_backtest(args):
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-    if not _NAUTILUS_AVAILABLE:
-        return {"symbol": symbol, "success": False, "error": "nautilus_trader not available"}
     try:
         from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
         timeframe = int(params.get('timeframe', '5'))
@@ -72,9 +112,6 @@ def run_single_stock_backtest(args):
         min_rr = float(params.get('min_rr', 2.0))
         trade_size = int(params.get('trade_size', 100))
 
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
-        instrument = Equity(instrument_id=instrument_id, raw_symbol=Symbol(symbol), currency=INR, price_precision=2, price_increment=Price.from_str("0.01"), lot_size=Quantity.from_str("1"), ts_event=0, ts_init=0, isin=None)
         from datetime import timedelta
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
@@ -101,21 +138,17 @@ def run_single_stock_backtest(args):
             df_copy.index = df_copy.index.tz_localize('UTC')
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
-        bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
-        wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
-        bars = wrangler.process(df_copy)
-        if not bars:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-        config = SMCConfig(instrument_id=instrument_id, bar_type=bar_type, sl_pct=sl_pct, tp_pct=tp_pct, risk_reward=risk_reward, swing_lookback=swing_lookback, min_rr=min_rr, trade_size=trade_size)
-        engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
-        engine.add_venue(venue=venue, oms_type=OmsType.NETTING, account_type=AccountType.CASH, base_currency=INR, starting_balances=[Money(1_000_000, INR)])
-        engine.add_instrument(instrument)
-        engine.add_data(bars)
-        strategy = SMCNautilusStrategy(config=config)
-        engine.add_strategy(strategy=strategy)
-        engine.run()
-        trades = strategy.trades
-        engine.dispose()
+        if get_engine_name() == "candle":
+            trades = get_adapter("smc").run_on_candles(CandleData.from_frame(df_copy), {'timeframe': timeframe, 'sl_pct': sl_pct, 'tp_pct': tp_pct, 'risk_reward': risk_reward, 'swing_lookback': swing_lookback, 'min_rr': min_rr, 'trade_size': trade_size}, symbol)
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="smc")
+        else:
+            if not _NAUTILUS_AVAILABLE:
+                return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
+            trades = _legacy_trades_on_frame(df_copy, symbol, timeframe, sl_pct, tp_pct, risk_reward, swing_lookback, min_rr, trade_size)
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
         candle_data = {'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') for idx in df.index], 'open': df['open'].tolist(), 'high': df['high'].tolist(), 'low': df['low'].tolist(), 'close': df['close'].tolist(), 'volume': df['volume'].tolist() if 'volume' in df.columns else [0]*len(df)}
         if not trades:
             return {'symbol': symbol, 'success': True, 'trades': 0, 'result': None, 'candles': candle_data, 'trade_list': []}
@@ -289,6 +322,8 @@ if _NAUTILUS_AVAILABLE:
         def on_reset(self): self._highs.clear(); self._lows.clear(); self._closes.clear(); self._candles.clear(); self._current_date=None; self._position_side=None; self._entry_price=None
 
     SMCConfig = None
+else:
+    SMCNautilusStrategy = None
 
 if _NAUTILUS_AVAILABLE:
     class SMCConfig(StrategyConfig, kw_only=True):
@@ -324,6 +359,16 @@ class SMCStrategy(BaseStrategy):
         errs=[]
         if float(params.get('sl_pct',1.2)) >= float(params.get('tp_pct',2.5)):
             errs.append("SL must be < TP")
+        _tf = params.get('timeframe', '5')
+        if isinstance(_tf, bool):
+            _tf_s = str(_tf)
+        else:
+            try:
+                _tf_s = str(int(_tf))
+            except (TypeError, ValueError):
+                _tf_s = str(_tf)
+        if _tf_s not in {'1', '5', '15'}:
+            errs.append("Timeframe must be one of 1, 5, 15")
         return errs
     def run(self, symbols: List[str], days: int, params: Dict, progress_callback=None) -> Dict:
         from api.upstox_token import get_upstox_token

@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createChartActions } from "./chartActions";
 
-vi.mock("../../api/chartBuilder", () => ({
-  chartTradesToTrades: vi.fn((trades: any[]) => trades.map((t) => ({ id: t.trade_id, ...t.trade }))),
-}));
+vi.mock("../../api/chartBuilder", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/chartBuilder")>();
+  return {
+    ...actual,
+    chartTradesToTrades: vi.fn((trades: any[]) => trades.map((t) => ({ id: t.trade_id, ...t.trade }))),
+  };
+});
 
 import { chartTradesToTrades } from "../../api/chartBuilder";
 
@@ -59,6 +63,36 @@ describe("chartActions", () => {
     expect(newMap.get("A")).toBeTruthy();
     expect(newMap.get("B").symbol).toBe("B");
     expect(origMap.has("B")).toBe(false);
+  });
+
+  it("setChartDataBatch converts raw producer chart_data to SymbolChartData (M-10)", () => {
+    // History-stored shape: { trades: flat raw trades, visuals } — no candles,
+    // no ChartTrade markers (backtest/api.py stores result.chart_data verbatim).
+    const raw = {
+      trades: [
+        {
+          entry_price: 100, exit_price: 110, entry_time: "2025-06-15T09:30:00",
+          exit_time: "2025-06-15T10:00:00", quantity: 10, gross_pnl: 100,
+          gross_pnl_pct: 1, trading_costs: 5, net_pnl: 95, net_pnl_pct: 0.95,
+          exit_reason: "TP", hold_duration_minutes: 30, date: "2025-06-15",
+          side: "LONG", or_high: 105, or_low: 95,
+        },
+      ],
+      visuals: { overlays: [] },
+    } as any;
+    actions.setChartDataBatch({ NETWEB: raw });
+    const stored = patches[0].chartData.get("NETWEB");
+    expect(Array.isArray(stored.candles)).toBe(true);
+    expect(stored.candles).toEqual([]);
+    expect(Array.isArray(stored.orb_zones)).toBe(true);
+    expect(Array.isArray(stored.pivot_levels)).toBe(true);
+    expect(Array.isArray(stored.week52_levels)).toBe(true);
+    expect(stored.symbol).toBe("NETWEB");
+    expect(stored.total_trades).toBe(1);
+    expect(stored.trades).toHaveLength(2);
+    expect(stored.trades[0]).toMatchObject({ type: "entry", trade_id: 1, trade: { net_pnl: 95 } });
+    expect(stored.trades[1]).toMatchObject({ type: "exit", trade_id: 1 });
+    expect(stored.visuals).toEqual({ overlays: [] });
   });
 
   it("setChartData sets tradeHistory via chartTradesToTrades when trades exist", () => {
