@@ -6,9 +6,11 @@ import type { JobDTO, Universe } from "@/types/chartPatterns";
 vi.mock("@/state/chartPatterns", () => ({
   LIVE_UNIVERSE: "live",
   fetchLiveStatus: vi.fn(),
+  isLiveBellEnabled: vi.fn(() => false),
+  setLiveBellEnabled: vi.fn(),
 }));
 
-import { fetchLiveStatus } from "@/state/chartPatterns";
+import { fetchLiveStatus, setLiveBellEnabled } from "@/state/chartPatterns";
 import { UniverseBar, formatLiveStatusText, type UniverseBarProps } from "./UniverseBar";
 
 const mockedFetchLiveStatus = vi.mocked(fetchLiveStatus);
@@ -376,10 +378,24 @@ describe("UniverseBar", () => {
           },
           now,
         ),
-      ).toBe("Live loop: poll 12s ago · seeded 2,140/3,637 · 42 det/min");
+      ).toBe("Live loop: poll 12s ago · seeded 2,140/3,637 · seeding 2,140/3,637 · 42 det/min");
+      // Complete seeding omits the seeding segment.
+      expect(
+        formatLiveStatusText(
+          { last_poll_at: "2026-12-15T10:00:00Z", seeded_symbols: 3637, total_symbols: 3637 },
+          now,
+        ),
+      ).toBe("Live loop: poll 12s ago · seeded 3,637/3,637");
+      // Stale (>120s) reads stopped, still carrying seeding progress.
       expect(
         formatLiveStatusText({ last_poll_at: "2026-12-15T09:55:12Z" }, now),
-      ).toBe("Live loop: poll 5 min ago");
+      ).toBe("Live loop stopped · last poll 5 min ago");
+      expect(
+        formatLiveStatusText(
+          { last_poll_at: "2026-12-15T09:50:12Z", seeded_symbols: 100, total_symbols: 200 },
+          now,
+        ),
+      ).toBe("Live loop stopped · last poll 10 min ago · seeding 100/200");
       expect(formatLiveStatusText({ last_poll_at: null }, now)).toBe("Live loop starting…");
       expect(formatLiveStatusText({ last_poll_at: "not-a-date" }, now)).toBe(
         "Live loop starting…",
@@ -434,6 +450,40 @@ describe("UniverseBar", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    test("stale badge uses the warning tone", async () => {
+      mockedFetchLiveStatus.mockResolvedValue({
+        last_poll_at: new Date(Date.now() - 600_000).toISOString(),
+      });
+      render(() => <UniverseBar {...liveProps()} />);
+      const badge = await screen.findByTestId("patterns-live-status");
+      expect(badge).toHaveTextContent("Live loop stopped · last poll");
+      expect(badge.className).toContain("text-fin-warning");
+    });
+
+    test("bell toggle flips pressed state and calls setLiveBellEnabled", async () => {
+      const setBell = vi.mocked(setLiveBellEnabled);
+      render(() => <UniverseBar {...liveProps()} />);
+      const bell = screen.getByTestId("patterns-live-bell");
+      expect(bell).toHaveAttribute("aria-pressed", "false");
+
+      fireEvent.click(bell);
+      expect(setBell).toHaveBeenCalledWith(true);
+      expect(screen.getByTestId("patterns-live-bell")).toHaveAttribute("aria-pressed", "true");
+
+      fireEvent.click(screen.getByTestId("patterns-live-bell"));
+      expect(setBell).toHaveBeenCalledWith(false);
+      expect(screen.getByTestId("patterns-live-bell")).toHaveAttribute("aria-pressed", "false");
+    });
+
+    test("pill group scrolls horizontally instead of wrapping", () => {
+      render(() => <UniverseBar {...liveProps()} />);
+      const group = screen.getByRole("group", { name: "Scan scope" });
+      expect(group.className).toContain("overflow-x-auto");
+      expect(group.className).toContain("flex-nowrap");
+      expect(group.className).not.toContain("flex-wrap");
+      expect(screen.getByTestId("patterns-universe-live").className).toContain("shrink-0");
     });
   });
 });

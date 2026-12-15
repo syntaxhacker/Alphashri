@@ -66,6 +66,8 @@ import {
   LIVE_UNIVERSE,
   isLiveUniverse,
   fetchLiveStatus,
+  isLiveBellEnabled,
+  setLiveBellEnabled,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -2541,6 +2543,126 @@ describe("live pseudo-universe", () => {
   it("fetchLiveStatus propagates network failures for the caller to hide on", async () => {
     mockedFetchWithAuth.mockRejectedValue(new Error("network down"));
     await expect(fetchLiveStatus()).rejects.toThrow("network down");
+  });
+});
+
+describe("live bell notifications", () => {
+  class MockNotification {
+    static permission = "granted";
+    static instances: Array<{ title: string; body?: string }> = [];
+    static requestPermission = vi.fn(async () => MockNotification.permission);
+    constructor(title: string, options?: { body?: string }) {
+      MockNotification.instances.push({ title, body: options?.body });
+    }
+  }
+
+  const bellHit = (overrides: Record<string, unknown> = {}) => ({
+    id: 1,
+    symbol: "IRCON",
+    timeframe: "5m",
+    pattern_id: "falling_wedge",
+    pattern_name: "Falling Wedge",
+    direction: "bullish",
+    status: "confirmed",
+    start_date: "2026-12-01",
+    ...overrides,
+  });
+
+  let querySeq = 0;
+  async function streamBellItems(items: unknown[]): Promise<void> {
+    const q = `bell${(querySeq += 1)}`;
+    mocked.streamResults.mockImplementationOnce(async (_query, handlers = {}) => {
+      for (const item of items) handlers.onItem?.(item as never);
+      handlers.onDone?.();
+    });
+    await loadResults({ q });
+    await flush();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    MockNotification.instances = [];
+    MockNotification.permission = "granted";
+    MockNotification.requestPermission.mockClear();
+    vi.stubGlobal("Notification", MockNotification);
+    setLiveBellEnabled(false);
+  });
+
+  afterEach(() => {
+    setLiveBellEnabled(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("enabling requests permission once and persists the flag", () => {
+    setLiveBellEnabled(true);
+    expect(isLiveBellEnabled()).toBe(true);
+    expect(MockNotification.requestPermission).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("pattern-live-bell")).toBe("true");
+
+    setLiveBellEnabled(false);
+    expect(isLiveBellEnabled()).toBe(false);
+    expect(localStorage.getItem("pattern-live-bell")).toBe("false");
+  });
+
+  it("notifies once for a new confirmed hit after the silent seed batch; duplicates stay silent", async () => {
+    setLiveBellEnabled(true);
+    // First batch after enabling seeds silently (no flood).
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toEqual([
+      { title: "TCS Falling Wedge confirmed", body: "5m · bullish" },
+    ]);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(1);
+  });
+
+  it("does not notify for forming hits, but a later confirmation of the same identity does", async () => {
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ status: "forming" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ status: "confirmed" })]);
+    expect(MockNotification.instances).toHaveLength(1);
+  });
+
+  it("never notifies while disabled", async () => {
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    setLiveBellEnabled(false);
+    await streamBellItems([bellHit({ symbol: "INFY" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+  });
+
+  it("seeds identities already in results at enable time without notifying for them", async () => {
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["RELIANCE"]);
+
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances.map((n) => n.title)).toEqual([
+      "TCS Falling Wedge confirmed",
+    ]);
+  });
+
+  it("never notifies when permission is denied", async () => {
+    MockNotification.permission = "denied";
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(0);
   });
 });
 

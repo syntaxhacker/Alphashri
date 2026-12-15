@@ -114,6 +114,74 @@ export async function fetchLiveStatus(): Promise<LiveLoopStatus | null> {
   if (!response.ok) return null;
   return (await response.json()) as LiveLoopStatus;
 }
+
+/** Persisted live-bell preference: browser-notify on newly confirmed live hits. */
+const LIVE_BELL_STORAGE_KEY = "pattern-live-bell";
+
+function readLiveBellEnabled(): boolean {
+  try {
+    return localStorage.getItem(LIVE_BELL_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+let liveBellEnabled = readLiveBellEnabled();
+let liveBellSeedPending = false;
+const liveBellSeen = new Set<string>();
+
+export function isLiveBellEnabled(): boolean {
+  return liveBellEnabled;
+}
+
+function liveBellIdentity(hit: PatternHitDTO): string {
+  return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`;
+}
+
+export function setLiveBellEnabled(enabled: boolean): void {
+  liveBellEnabled = enabled;
+  try {
+    localStorage.setItem(LIVE_BELL_STORAGE_KEY, enabled ? "true" : "false");
+  } catch {
+    // Storage unavailable (private mode): the in-memory flag still applies.
+  }
+  if (!enabled) {
+    liveBellSeedPending = false;
+    liveBellSeen.clear();
+    return;
+  }
+  // Seed silently: hits already on screen plus the first incoming batch
+  // (seed-pending until its flush) must not flood notifications.
+  for (const hit of state.results) liveBellSeen.add(liveBellIdentity(hit));
+  liveBellSeedPending = true;
+  try {
+    if (typeof Notification !== "undefined") {
+      void Notification.requestPermission().catch(() => undefined);
+    }
+  } catch {
+    return;
+  }
+}
+
+function maybeNotifyLiveBell(hit: PatternHitDTO): void {
+  if (!liveBellEnabled) return;
+  const identity = liveBellIdentity(hit);
+  if (liveBellSeedPending) {
+    if (hit.status === "confirmed") liveBellSeen.add(identity);
+    return;
+  }
+  // Forming hits are not recorded: the same identity confirming later must notify.
+  if (hit.status !== "confirmed" || liveBellSeen.has(identity)) return;
+  liveBellSeen.add(identity);
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    new Notification(`${hit.symbol} ${hit.pattern_name ?? hit.pattern_id} confirmed`, {
+      body: `${hit.timeframe} · ${hit.direction}`,
+    });
+  } catch {
+    return;
+  }
+}
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
  * Page size when a page-local setup-state filter is active (any timeframe).
@@ -880,6 +948,8 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
     // Drop batches from a superseded or aborted stream.
     if (generation !== resultsGeneration) return;
     if (resultsStreamController !== controller) return;
+    // First flush after enabling the bell ends the silent seed window.
+    if (liveBellSeedPending) liveBellSeedPending = false;
     const batch = pendingItems;
     pendingItems = [];
     if (batch.length === 0) return;
@@ -953,6 +1023,7 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
           onItem: (item) => {
             if (generation !== resultsGeneration || streamAbandoned) return;
             armIdleTimer();
+            maybeNotifyLiveBell(item);
             if (!passesResultFilters(item, state.filters, timeframe)) return;
             pendingItems.push(item);
             scheduleFlush();
