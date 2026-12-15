@@ -4,6 +4,9 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 # ── Config ───────────────────────────────────────────────────────────
+# Alternate ports (e.g. a second instance beside the default 8765/5173):
+#   API_PORT=8876 UI_PORT=5273 VITE_PROXY_TARGET=http://127.0.0.1:8876 ./start.sh dev
+# VITE_PROXY_TARGET only moves the vite dev proxy; the browser stays same-origin.
 API_PORT="${API_PORT:-8765}"
 API_HOST="${API_HOST:-127.0.0.1}"
 UI_HOST="${UI_HOST:-127.0.0.1}"
@@ -234,7 +237,10 @@ start_backend() {
   echo "Starting API on http://${API_HOST}:${API_PORT} ..."
   api_supervisor ${reload_args[@]+"${reload_args[@]}"} &
   echo $! > "$API_PID"
-  wait_for "API" "http://localhost:${API_PORT}/api/health" 20
+  # 60s (not 20s): on a loaded CI/Codespace box a sibling test shard can
+  # saturate all cores and starve uvicorn startup past 20s, tripping the
+  # caller's cleanup and killing a healthy just-started backend.
+  wait_for "API" "http://localhost:${API_PORT}/api/health" 60
 }
 
 start_frontend() {
@@ -246,7 +252,8 @@ start_frontend() {
   echo "Starting UI on http://${UI_HOST}:${UI_PORT} ..."
   bun run dev --host "$UI_HOST" --port "$UI_PORT" >> "$API_LOG" 2>&1 &
   echo $! > "$UI_PID"
-  wait_for "UI" "http://${UI_HOST}:${UI_PORT}" 30
+  # 60s: same loaded-box startup starvation as the API wait above.
+  wait_for "UI" "http://${UI_HOST}:${UI_PORT}" 60
 }
 
 stop_bots() {
