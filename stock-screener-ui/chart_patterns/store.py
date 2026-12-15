@@ -907,6 +907,8 @@ def query_live_hit_rows() -> list[dict]:
     by identity itself: levels come from the latest row per identity while
     the detection anchor is the first-seen ``created_at``. Each dict is the
     ``PatternHit.to_dict`` shape (incl. ``id``, ``created_at``, levels).
+    Provisional rows (forming-bar/WS detections, payload ``provisional``
+    true) are excluded: they are not settled detections to grade.
     """
     session = _new_session()
     try:
@@ -920,6 +922,8 @@ def query_live_hit_rows() -> list[dict]:
         out = []
         for row in rows:
             payload = _payload_dict(row.payload_json)
+            if payload.get("provisional") is True:
+                continue  # forming-bar detection: excluded from grading
             dto = row.to_dict(payload)
             dto["source_sig"] = _payload_source_sig(payload)
             out.append(dto)
