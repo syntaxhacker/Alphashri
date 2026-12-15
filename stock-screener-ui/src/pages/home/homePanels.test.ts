@@ -7,6 +7,7 @@ import { homeMarketDescriptor } from "@/config/homeMarket";
 import type { CanvasSize } from "../../components/window/layout";
 import type { WindowState } from "../../components/window/types";
 import {
+  applyPreset,
   createWindowFor,
   defaultHomeConfig,
   HOME_PANEL_CONTEXT,
@@ -18,6 +19,8 @@ import {
   isDefaultHomeSeed,
   normalizeHomeConfig,
   PRESETS,
+  presetTabName,
+  removeLayoutTab,
   presetWindows,
   serializeHomeConfig,
 } from "./homePanels";
@@ -111,6 +114,141 @@ describe("monitor desk preset", () => {
     const ids = PRESETS.map((preset) => preset.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(PRESETS.map((preset) => preset.label)).size).toBe(PRESETS.length);
+  });
+
+  it("(d) monitor and intraday are india-only, usa-monitor is usa-only; other presets serve every market", () => {
+    expect(monitor()?.markets).toEqual(["india"]);
+    expect(PRESETS.find((preset) => preset.id === "intraday")?.markets).toEqual(["india"]);
+    const usaMonitor = PRESETS.find((preset) => preset.id === "usa-monitor");
+    expect(usaMonitor?.label).toBe("USA Monitor");
+    expect(usaMonitor?.markets).toEqual(["usa"]);
+    expect(usaMonitor?.cells.map((cell) => cell.panel)).toEqual([
+      "catalyst.radar",
+      "market.heatmap",
+      "sector.heatmap",
+      "sector.table",
+    ]);
+    for (const preset of PRESETS) {
+      if (preset.id === "monitor" || preset.id === "usa-monitor" || preset.id === "intraday") continue;
+      expect(preset.markets, preset.id).toBeUndefined();
+    }
+  });
+});
+
+describe("swing desk preset", () => {
+  const swing = () => PRESETS.find((preset) => preset.id === "swing");
+  const SWING_TYPES = ["patterns.results", "sector.rotation", "screener.setupboard"];
+  const SWING_CANVASES: CanvasSize[] = [
+    { w: 1280, h: 800 },
+    { w: 2560, h: 1440 },
+  ];
+
+  it("(a) exists for both markets with the trigger/regime/setup-board cells", () => {
+    const preset = swing();
+    expect(preset?.label).toBe("Swing");
+    // Absent `markets` is the both-markets contract (india + usa).
+    expect(preset?.markets).toBeUndefined();
+    for (const market of ["india", "usa"] as const) {
+      expect(preset?.markets === undefined || preset.markets.includes(market), market).toBe(true);
+    }
+    expect(preset?.columns).toEqual([
+      { width: 0.5, rows: [1] },
+      { width: 0.5, rows: [0.5, 0.5] },
+    ]);
+    expect(preset?.cells).toEqual([
+      { panel: "patterns.results", column: 0, row: 0 },
+      { panel: "sector.rotation", column: 1, row: 0 },
+      { panel: "screener.setupboard", column: 1, row: 1 },
+    ]);
+    for (const type of SWING_TYPES) {
+      expect(getPanelSpec(type), type).toBeDefined();
+    }
+  });
+
+  it("(b) resolves to 3 non-overlapping in-canvas windows at 1280x800 and 2560x1440", () => {
+    const preset = swing();
+    expect(preset).toBeDefined();
+    for (const canvas of SWING_CANVASES) {
+      const windows = presetWindows(preset!, canvas);
+      expect(windows, `window count at ${canvas.w}`).toHaveLength(3);
+      expect(windows.map((win) => win.type), `types at ${canvas.w}`).toEqual(SWING_TYPES);
+      for (const win of windows) {
+        expect(win.title, `${win.type} title at ${canvas.w}`).toBe(getPanelSpec(win.type)?.title);
+        expect(win.w, `${win.type} w at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.h, `${win.type} h at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.x, `${win.type} x at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.y, `${win.type} y at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        // In-canvas at both sizes means the clamp in presetWindows is a no-op here.
+        expect(win.x + win.w, `${win.type} right edge at ${canvas.w}`).toBeLessThanOrEqual(canvas.w);
+        expect(win.y + win.h, `${win.type} bottom edge at ${canvas.h}`).toBeLessThanOrEqual(canvas.h);
+      }
+      for (let i = 0; i < windows.length; i += 1) {
+        for (let j = i + 1; j < windows.length; j += 1) {
+          expect(overlaps(windows[i], windows[j]), `${windows[i].type} / ${windows[j].type} at ${canvas.w}`)
+            .toBe(false);
+        }
+      }
+    }
+  });
+});
+
+describe("intraday desk preset", () => {
+  const intraday = () => PRESETS.find((preset) => preset.id === "intraday");
+  const INTRADAY_TYPES = [
+    "screener.intradayboard",
+    "sector.intradaytailwind",
+    "patterns.intraday",
+    "alerts.intraday",
+  ];
+  const INTRADAY_CANVASES: CanvasSize[] = [
+    { w: 1280, h: 800 },
+    { w: 2560, h: 1440 },
+  ];
+
+  it("(a) exists india-only with the board/tailwind/patterns/alerts cells", () => {
+    const preset = intraday();
+    expect(preset?.label).toBe("Intraday");
+    expect(preset?.markets).toEqual(["india"]);
+    expect(preset?.columns).toEqual([
+      { width: 0.5, rows: [0.6, 0.4] },
+      { width: 0.5, rows: [0.6, 0.4] },
+    ]);
+    expect(preset?.cells).toEqual([
+      { panel: "screener.intradayboard", column: 0, row: 0 },
+      { panel: "sector.intradaytailwind", column: 0, row: 1 },
+      { panel: "patterns.intraday", column: 1, row: 0 },
+      { panel: "alerts.intraday", column: 1, row: 1 },
+    ]);
+    for (const type of INTRADAY_TYPES) {
+      expect(getPanelSpec(type), type).toBeDefined();
+      expect(HOME_PANELS.find((spec) => spec.id === type)?.requires, type).toEqual([]);
+    }
+  });
+
+  it("(b) resolves to 4 non-overlapping in-canvas windows at 1280x800 and 2560x1440", () => {
+    const preset = intraday();
+    expect(preset).toBeDefined();
+    for (const canvas of INTRADAY_CANVASES) {
+      const windows = presetWindows(preset!, canvas);
+      expect(windows, `window count at ${canvas.w}`).toHaveLength(4);
+      expect(windows.map((win) => win.type), `types at ${canvas.w}`).toEqual(INTRADAY_TYPES);
+      for (const win of windows) {
+        expect(win.title, `${win.type} title at ${canvas.w}`).toBe(getPanelSpec(win.type)?.title);
+        expect(win.w, `${win.type} w at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.h, `${win.type} h at ${canvas.w}`).toBeGreaterThan(0);
+        expect(win.x, `${win.type} x at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.y, `${win.type} y at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        // In-canvas at both sizes means the clamp in presetWindows is a no-op here.
+        expect(win.x + win.w, `${win.type} right edge at ${canvas.w}`).toBeLessThanOrEqual(canvas.w);
+        expect(win.y + win.h, `${win.type} bottom edge at ${canvas.h}`).toBeLessThanOrEqual(canvas.h);
+      }
+      for (let i = 0; i < windows.length; i += 1) {
+        for (let j = i + 1; j < windows.length; j += 1) {
+          expect(overlaps(windows[i], windows[j]), `${windows[i].type} / ${windows[j].type} at ${canvas.w}`)
+            .toBe(false);
+        }
+      }
+    }
   });
 });
 
@@ -301,11 +439,21 @@ describe("home market contexts and scopes", () => {
 describe("home usa default desk seed", () => {
   const CANVAS: CanvasSize = { w: 1280, h: 800 };
 
-  it("(seed) usa seeds market.heatmap + sector.table and no options.chain", () => {
+  it("(seed) usa seeds the USA Monitor preset and no options.chain or news.feed", () => {
     const windows = defaultHomeConfig(CANVAS, "usa").layouts[0].windows;
-    expect(windows.map((win) => win.type)).toEqual(["market.heatmap", "sector.table"]);
+    expect(windows.map((win) => win.type)).toEqual([
+      "catalyst.radar",
+      "market.heatmap",
+      "sector.heatmap",
+      "sector.table",
+    ]);
     expect(windows.some((win) => win.type.startsWith("options."))).toBe(false);
-    expect(windows[1].title).toBe(getPanelSpec("sector.table")?.title);
+    expect(windows.some((win) => win.type === "news.feed")).toBe(false);
+    for (const win of windows) {
+      expect(win.title, win.type).toBe(getPanelSpec(win.type)?.title);
+    }
+    const usaMonitor = PRESETS.find((preset) => preset.id === "usa-monitor")!;
+    expect(windows).toEqual(presetWindows(usaMonitor, CANVAS));
   });
 
   it("(seed) the india default call is unchanged (heatmap + options.chain)", () => {
@@ -313,14 +461,23 @@ describe("home usa default desk seed", () => {
     expect(windows.map((win) => win.type)).toEqual(["market.heatmap", "options.chain"]);
   });
 
-  it("(seed) usa seed fits the canvas, never overlaps, and round-trips byte-stable", () => {
-    const original = defaultHomeConfig(CANVAS, "usa");
-    const windows = original.layouts[0].windows;
-    for (const win of windows) {
-      expect(win.x + win.w, `${win.type} right edge`).toBeLessThanOrEqual(CANVAS.w);
-      expect(win.y + win.h, `${win.type} bottom edge`).toBeLessThanOrEqual(CANVAS.h);
+  it("(seed) usa seed fits every canvas, never overlaps, and round-trips byte-stable", () => {
+    for (const canvas of CANVASES) {
+      const windows = defaultHomeConfig(canvas, "usa").layouts[0].windows;
+      for (const win of windows) {
+        expect(win.x, `${win.type} x at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.y, `${win.type} y at ${canvas.w}`).toBeGreaterThanOrEqual(0);
+        expect(win.x + win.w, `${win.type} right edge at ${canvas.w}`).toBeLessThanOrEqual(canvas.w);
+        expect(win.y + win.h, `${win.type} bottom edge at ${canvas.h}`).toBeLessThanOrEqual(canvas.h);
+      }
+      for (let i = 0; i < windows.length; i += 1) {
+        for (let j = i + 1; j < windows.length; j += 1) {
+          expect(overlaps(windows[i], windows[j]), `${windows[i].type} / ${windows[j].type} at ${canvas.w}`)
+            .toBe(false);
+        }
+      }
     }
-    expect(overlaps(windows[0], windows[1])).toBe(false);
+    const original = defaultHomeConfig(CANVAS, "usa");
     expect(normalizeHomeConfig(serializeHomeConfig(original), CANVAS)).toEqual(original);
   });
 
@@ -328,5 +485,174 @@ describe("home usa default desk seed", () => {
     expect(isDefaultHomeSeed(defaultHomeConfig(undefined, "usa"), "usa")).toBe(true);
     expect(isDefaultHomeSeed(defaultHomeConfig(undefined, "usa"))).toBe(false);
     expect(isDefaultHomeSeed(defaultHomeConfig())).toBe(true);
+  });
+});
+
+describe("home layout tab removal", () => {
+  const CANVAS: CanvasSize = { w: 1280, h: 800 };
+
+  it("(a) removes an inactive middle tab, keeping active and the other layouts (settings included) untouched", () => {
+    const original = defaultHomeConfig(CANVAS);
+    original.layouts[0].windows[0] = {
+      ...original.layouts[0].windows[0],
+      settings: { sizeBy: "rsi" },
+    } as WindowState;
+    const beforeMain = JSON.parse(JSON.stringify(original.layouts[0]));
+    const beforeMacro = JSON.parse(JSON.stringify(original.layouts[2]));
+
+    const next = removeLayoutTab(original, "Blank");
+
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Macro"]);
+    expect(next.active).toBe("Main");
+    expect(next.layouts[0]).toEqual(beforeMain);
+    expect(next.layouts[1]).toEqual(beforeMacro);
+    expect(next.layouts[0].windows[0].settings).toEqual({ sizeBy: "rsi" });
+    // Pure: the input config is not mutated.
+    expect(original.layouts.map((layout) => layout.name)).toEqual(["Main", "Blank", "Macro"]);
+    expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
+  });
+
+  it("(b) removing the active middle tab falls back to the previous layout", () => {
+    const original = { ...defaultHomeConfig(CANVAS), active: "Blank" };
+    const next = removeLayoutTab(original, "Blank");
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Macro"]);
+    expect(next.active).toBe("Main");
+    expect(normalizeHomeConfig(serializeHomeConfig(next), CANVAS)).toEqual(next);
+  });
+
+  it("(c) removing the active first tab falls back to the first remaining layout", () => {
+    const original = defaultHomeConfig(CANVAS);
+    const next = removeLayoutTab(original, "Main");
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Blank", "Macro"]);
+    expect(next.active).toBe("Blank");
+  });
+
+  it("(d) removing the active last tab falls back to the previous layout", () => {
+    const original = { ...defaultHomeConfig(CANVAS), active: "Macro" };
+    const next = removeLayoutTab(original, "Macro");
+    expect(next.layouts.map((layout) => layout.name)).toEqual(["Main", "Blank"]);
+    expect(next.active).toBe("Blank");
+  });
+
+  it("(e) removing the last remaining tab is a no-op — a desk never drops below one layout", () => {
+    const single = { layouts: [{ name: "Main", windows: [] }], active: "Main" };
+    expect(removeLayoutTab(single, "Main")).toBe(single);
+  });
+
+  it("(f) an unknown name returns the config unchanged", () => {
+    const original = defaultHomeConfig(CANVAS);
+    expect(removeLayoutTab(original, "No such layout")).toBe(original);
+  });
+});
+
+describe("home preset tab naming", () => {
+  const layoutsNamed = (...names: string[]) => names.map((name) => ({ name, windows: [] }));
+
+  it("(family) Swing 2..7 without Swing names the next tab Swing 8", () => {
+    const names = ["Main", "Swing 2", "Swing 3", "Swing 4", "Swing 5", "Swing 6", "Swing 7"];
+    expect(presetTabName("Swing", layoutsNamed(...names))).toBe("Swing 8");
+  });
+
+  it("(family) any family member pushes past the maximum, gaps included", () => {
+    expect(presetTabName("Swing", layoutsNamed("Swing"))).toBe("Swing 2");
+    expect(presetTabName("Swing", layoutsNamed("Swing", "Swing 3"))).toBe("Swing 4");
+    expect(presetTabName("Swing", layoutsNamed("Swing 10", "Swing 2"))).toBe("Swing 11");
+    expect(presetTabName("Swing", layoutsNamed("swing"))).toBe("Swing 2");
+  });
+
+  it("(free) no family member keeps the bare base name", () => {
+    expect(presetTabName("Intraday", layoutsNamed("Main"))).toBe("Intraday");
+    expect(presetTabName("Swing", layoutsNamed("Main", "Blank", "Macro"))).toBe("Swing");
+    // A merely similar name is not family.
+    expect(presetTabName("Swing", layoutsNamed("Swinger", "Swingers 2"))).toBe("Swing");
+  });
+
+  it("(apply) applyPreset uses the family name and preset cells stay untouched", () => {
+    const swing = PRESETS.find((preset) => preset.id === "swing")!;
+    const base = defaultHomeConfig({ w: 1280, h: 800 });
+    const withFamily: typeof base = {
+      ...base,
+      layouts: [
+        ...base.layouts,
+        ...["Swing 2", "Swing 3"].map((name) => ({ name, windows: [] })),
+      ],
+    };
+    const next = applyPreset(withFamily, swing, { w: 1280, h: 800 });
+    const applied = next.layouts[next.layouts.length - 1];
+    expect(applied.name).toBe("Swing 4");
+    expect(next.active).toBe("Swing 4");
+    // Preset-applied windows keep their explicit grid cells verbatim.
+    const rects = (w: WindowState) => ({ x: w.x, y: w.y, w: w.w, h: w.h });
+    expect(applied.windows.map(rects)).toEqual(
+      presetWindows(swing, { w: 1280, h: 800 }).map(rects),
+    );
+  });
+});
+
+describe("home picker placement over existing windows", () => {
+  const CANVAS: CanvasSize = { w: 1280, h: 800 };
+  const existingWin = (over: Partial<WindowState> = {}): WindowState => ({
+    id: "market.heatmap-1",
+    type: "market.heatmap",
+    title: "MARKET HEATMAP",
+    x: 56,
+    y: 56,
+    w: 666,
+    h: 656,
+    z: 1,
+    ...over,
+  });
+
+  it("(reopen) a reopened panel does not cascade over its neighbour's header", () => {
+    // The neighbour sits exactly on cascade slot 2 (56,56); the plain cascade
+    // would reopen at (56,56) and intercept every click on its 56..84 header.
+    const created = createWindowFor("sector.detail", 3, CANVAS, 1, [existingWin()]);
+    expect(created).not.toBeNull();
+    expect({ x: created!.x, y: created!.y }).not.toEqual({ x: 56, y: 56 });
+    expect(created!.y).toBeGreaterThanOrEqual(84);
+    expect(created!.x + created!.w).toBeLessThanOrEqual(CANVAS.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(CANVAS.h);
+    expect(created!.z).toBe(2);
+  });
+
+  it("(empty) without existing windows the cascade slot is unchanged", () => {
+    const created = createWindowFor("sector.detail", 3, CANVAS, 1);
+    expect(created).toMatchObject({ x: 56, y: 56 });
+  });
+
+  it("(reopen-preset) reopening the closed Intraday board reuses its freed cell", () => {
+    // The live failure: Intraday preset at the measured desk size, board
+    // closed, then reopened from the picker. The cascade size (52%x82%) is
+    // taller than the freed cell, so the old search fell through to the
+    // beyond-right clamp and parked the window mostly off-canvas.
+    const canvas: CanvasSize = { w: 1538, h: 780 };
+    const intraday = PRESETS.find((preset) => preset.id === "intraday")!;
+    const cells = presetWindows(intraday, canvas);
+    const freed = cells.find((w) => w.type === "screener.intradayboard")!;
+    const existing = cells.filter((w) => w.type !== "screener.intradayboard");
+
+    const created = createWindowFor("screener.intradayboard", 4, canvas, 3, existing);
+
+    expect(created).not.toBeNull();
+    expect(created!.x).toBe(freed.x);
+    expect(created!.y).toBe(freed.y);
+    expect(created!.x + created!.w).toBeLessThanOrEqual(canvas.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(canvas.h);
+    for (const neighbour of existing) {
+      expect(overlaps(neighbour, created!), neighbour.type).toBe(false);
+    }
+    // Untouched preset cells keep their explicit rects.
+    expect(existing).toEqual(cells.filter((w) => w.type !== "screener.intradayboard"));
+  });
+
+  it("(maximized) a maximized neighbour counts as full-canvas, never its restore rect", () => {
+    const created = createWindowFor("sector.detail", 2, CANVAS, 1, [
+      existingWin({ x: 8, y: 8, w: 240, h: 120, maximized: true }),
+    ]);
+    expect(created).not.toBeNull();
+    // The full-canvas header strip stays clear and the rect stays on-canvas.
+    expect(created!.y).toBeGreaterThanOrEqual(28);
+    expect(created!.x + created!.w).toBeLessThanOrEqual(CANVAS.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(CANVAS.h);
   });
 });

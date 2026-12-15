@@ -1,4 +1,4 @@
-import { compositeOver } from "@/utils/contrast";
+import { compositeOver, contrastRatio } from "@/utils/contrast";
 import { alpha as alphaImpl } from "./alpha";
 
 // ============================================================
@@ -672,3 +672,171 @@ export const VIZ_SCALE_PNL = [
   vizPnlStop(VIZ_UP, 0.75),
   vizPnlStop(VIZ_UP, 1.0),
 ];
+
+// ----- Palette MVP: selectable scale-based families (Storybook-only) -----
+// Vendored dark-scale values from @radix-ui/colors. Every scale has the same
+// 12-step anatomy, and each step has a job — the layer the live palette lacks:
+//   1 app background · 2 subtle background · 3 component background ·
+//   4 hovered component · 5 active/selected · 6 subtle border ·
+//   7 border + focus ring · 8 strong border · 9 solid fill · 10 solid hover ·
+//   11 low-contrast text · 12 high-contrast text
+// Semantic split: a hue's TEXT colour is step 11 (step 10 where it passes),
+// its SOLID fill is step 9, its tinted container is step 3, border step 7 —
+// never one hex doing all four jobs (the live palette's flaw).
+export const RADIX_SLATE_DARK = ["#111113", "#18191B", "#212225", "#272A2D", "#2E3135", "#363A3F", "#43484E", "#5A6169", "#696E77", "#777B84", "#AFB3BA", "#EDEEF0"] as const;
+export const RADIX_IRIS_DARK = ["#13131E", "#171625", "#1E204A", "#252963", "#2E3273", "#3B3C82", "#494898", "#5957B7", "#5B5BD6", "#6E6ADE", "#B1A9FF", "#E0DFFE"] as const;
+export const RADIX_GREEN_DARK = ["#0E1512", "#131B17", "#112C20", "#123B29", "#184933", "#20573E", "#28684A", "#2F7C57", "#30A46C", "#35B979", "#3DD68C", "#B1F1CB"] as const;
+export const RADIX_RED_DARK = ["#191111", "#201314", "#3C1017", "#500F1C", "#601623", "#72232D", "#8B3339", "#B54548", "#E5484D", "#EC5D5E", "#FF9592", "#FFD1D9"] as const;
+export const RADIX_AMBER_DARK = ["#16120C", "#1D180F", "#302008", "#3F2700", "#4D3000", "#5C3D05", "#714F19", "#8F6424", "#FFC53D", "#FFD60A", "#FFCA16", "#FFE7B3"] as const;
+export const RADIX_BLUE_DARK = ["#0D1520", "#111A27", "#0C2745", "#003465", "#004078", "#064D8B", "#1A5DA3", "#2270C3", "#0090FF", "#3B9EFF", "#70B8FF", "#C2E6FF"] as const;
+export const RADIX_GRAY_DARK = ["#111111", "#191919", "#222222", "#2A2A2A", "#313131", "#3A3A3A", "#474747", "#606060", "#6E6E6E", "#7B7B7B", "#B3B3B3", "#EEEEEE"] as const;
+export const RADIX_MAUVE_DARK = ["#121113", "#1A191B", "#232225", "#2B292D", "#323035", "#3B393E", "#49464D", "#625F69", "#6F6D78", "#7C7A85", "#B5B2BC", "#EEEEF0"] as const;
+export const RADIX_SAND_DARK = ["#111110", "#191918", "#222221", "#2A2A28", "#31312E", "#3B3A37", "#494844", "#62605B", "#6F6D66", "#7C7A73", "#B4B2AC", "#EEEEEC"] as const;
+export const RADIX_SKY_DARK = ["#0D141F", "#121A26", "#12283E", "#123553", "#154366", "#1B537A", "#1F6691", "#197CAE", "#7CE2FE", "#A3EDFF", "#75C7F0", "#C2F3FF"] as const;
+export const RADIX_GOLD_DARK = ["#121211", "#1B1A17", "#24231F", "#2D2B26", "#38352E", "#444039", "#544F46", "#696256", "#978365", "#A99679", "#CBB99F", "#E8E2D9"] as const;
+export const RADIX_VIOLET_DARK = ["#14121F", "#1B1626", "#281D46", "#32245D", "#3B2C6C", "#47377A", "#564590", "#6956B3", "#6E56CF", "#7D66D9", "#BAA7FF", "#E2DDFE"] as const;
+export const RADIX_TEAL_DARK = ["#0D1514", "#121C1B", "#0A2D29", "#043B35", "#0B4841", "#16574F", "#1D6960", "#207E73", "#12A594", "#0CB9A2", "#0BD8B6", "#ADF0DD"] as const;
+export const RADIX_JADE_DARK = ["#0D1512", "#121C18", "#0D2D22", "#0B3B2C", "#114837", "#1B5745", "#246854", "#2A7E68", "#29A383", "#25B991", "#1FD8A4", "#ADF0D4"] as const;
+export const RADIX_GRASS_DARK = ["#0E1511", "#151A16", "#182A1D", "#1E3925", "#25472D", "#2D5637", "#366740", "#3E7949", "#46A758", "#5DBC6E", "#71D083", "#C2F0C2"] as const;
+export const RADIX_TOMATO_DARK = ["#181111", "#1F1513", "#3A1410", "#4E1511", "#5D1C16", "#6D2920", "#853A2D", "#AC4D39", "#E54D2E", "#EC6142", "#FF977D", "#FBD3CB"] as const;
+export const RADIX_CRIMSON_DARK = ["#191114", "#201318", "#3A1225", "#4D122F", "#5C1839", "#6D2545", "#873356", "#B0436E", "#E93D82", "#EF568C", "#FF92AD", "#FDD3E8"] as const;
+export const RADIX_ORANGE_DARK = ["#17120E", "#1C1712", "#321B07", "#462000", "#562800", "#66350E", "#7E451E", "#A35829", "#F76B15", "#FF7E29", "#FFA057", "#FFE0C2"] as const;
+export const RADIX_PURPLE_DARK = ["#18111B", "#1E1523", "#311A3E", "#3E2051", "#49275F", "#55316E", "#684086", "#8554B0", "#8E4EC6", "#9B5ED1", "#D19DFF", "#ECD9FA"] as const;
+export const RADIX_PLUM_DARK = ["#181118", "#201320", "#351836", "#451D47", "#512454", "#5E3061", "#734079", "#92549C", "#AB4ABA", "#B85BC6", "#E796F3", "#F4D4F4"] as const;
+export const RADIX_PINK_DARK = ["#191117", "#21121D", "#3A122F", "#4C143D", "#591C48", "#692955", "#833869", "#A84885", "#D6409F", "#E054A9", "#FF8DCC", "#FDD1EA"] as const;
+export const RADIX_INDIGO_DARK = ["#11131F", "#141726", "#15224C", "#142D69", "#1B367B", "#274089", "#344C9C", "#3E5CBB", "#3E63DD", "#5472E4", "#9EB1FF", "#D6E1FF"] as const;
+
+/** Slate-family fields (step roles) — used by the Contrast story pairs. */
+export const SLATE_MVP = {
+  bg: "#111113",
+  surface: "#18191B",
+  surfaceAlt: "#212225",
+  border: "#363A3F",
+  text: "#EDEEF0",
+  textMuted: "#AFB3BA",
+  accent: "#B1A9FF",
+  primaryButton: "#EDEEF0",
+  positive: "#35B979",
+  negative: "#EC5D5E",
+  warning: "#FFCA16",
+  info: "#70B8FF",
+  badgePrimaryText: "#B1A9FF",
+  badgePositiveText: "#3DD68C",
+  badgeNegativeText: "#FF9592",
+  badgeWarningText: "#FFCA16",
+  badgeInfoText: "#70B8FF",
+  badgeMutedText: "#AFB3BA",
+} as const;
+
+/** One selectable family: neutral scale, accent scale, and a scale per semantic. */
+export interface MvpPalette {
+  id: string;
+  label: string;
+  gray: readonly string[];
+  accent: readonly string[];
+  positive: readonly string[];
+  negative: readonly string[];
+  warning: readonly string[];
+  info: readonly string[];
+}
+
+export const MVP_PALETTES: MvpPalette[] = [
+  { id: "purplemono", label: "Purple Mono", gray: RADIX_MAUVE_DARK, accent: RADIX_VIOLET_DARK, positive: RADIX_VIOLET_DARK, negative: RADIX_MAUVE_DARK, warning: RADIX_VIOLET_DARK, info: RADIX_VIOLET_DARK },
+];
+
+/** Semantic fields for a family, by scale-step role (indices are step-1). */
+export function mvpPaletteFields(p: MvpPalette) {
+  const g = p.gray;
+  const a = p.accent;
+  // Text steps are chosen by measured contrast, not position: step 10
+  // passes for green/red but fails for violet (3.98:1 on mauve-2), where
+  // step 11 is required. Radix guarantees step 11 on step 2.
+  const textOn = (scale: readonly string[]): string =>
+    contrastRatio(scale[9], g[1]) >= 4.5 ? scale[9] : scale[10];
+  return {
+    bg: g[0],
+    surface: g[1],
+    surfaceAlt: g[2],
+    border: g[5],
+    text: g[11],
+    textMuted: g[10],
+    accent: a[10],
+    primaryButton: g[11],
+    positive: textOn(p.positive),
+    negative: textOn(p.negative),
+    warning: p.warning[10],
+    info: p.info[10],
+    badgePrimaryText: a[10],
+    badgePositiveText: p.positive[10],
+    badgeNegativeText: p.negative[10],
+    badgeWarningText: p.warning[10],
+    badgeInfoText: p.info[10],
+    badgeMutedText: g[10],
+  };
+}
+
+/**
+ * Full CSS-variable map for a family: core --color-fin-* plus the
+ * --ui-button/--ui-badge/--ui-alert tier, restated per tone because the
+ * tier is declared on :root in tailwind.css (its var() references resolve
+ * there, so a scoped core override alone leaves filled badges stale).
+ * Filled primary stays white (dark ink on deep accent solids fails AA);
+ * alert titles take step 11, not step 9 (red step 9 on its tint is 4.20:1).
+ */
+export function mvpPaletteCssVars(p: MvpPalette): Record<string, string> {
+  const f = mvpPaletteFields(p);
+  const vars: Record<string, string> = {
+    "--color-fin-bg": f.bg,
+    "--color-fin-surface": f.surface,
+    "--color-fin-surface-alt": f.surfaceAlt,
+    "--color-fin-border": f.border,
+    "--color-fin-border-subtle": alpha(f.border, 0.6),
+    "--color-fin-border-default": f.border,
+    "--color-fin-border-strong": alpha(f.textMuted, 0.6),
+    "--color-fin-border-control": alpha(f.textMuted, 0.65),
+    "--color-fin-border-focus": alpha(f.accent, 0.9),
+    "--color-fin-border-positive": alpha(f.positive, 0.7),
+    "--color-fin-border-negative": alpha(f.negative, 0.7),
+    "--color-fin-border-warning": alpha(f.warning, 0.7),
+    "--color-fin-border-info": alpha(f.info, 0.7),
+    "--color-fin-border-disabled": alpha(f.textMuted, 0.25),
+    "--color-fin-primary": f.accent,
+    "--color-fin-positive": f.positive,
+    "--color-fin-negative": f.negative,
+    "--color-fin-warning": f.warning,
+    "--color-fin-info": f.info,
+    "--color-fin-state-selected": alpha(f.accent, 0.14),
+    "--color-fin-state-focus": alpha(f.accent, 0.9),
+    "--ui-button-primary-bg": f.primaryButton,
+    "--ui-button-primary-text": f.primaryButton,
+    "--ui-button-primary-wash": `color-mix(in oklab, ${f.primaryButton} 12%, transparent)`,
+    "--ui-button-primary-wash-hover": `color-mix(in oklab, ${f.primaryButton} 20%, transparent)`,
+    "--ui-badge-primary-text": f.badgePrimaryText,
+    "--ui-badge-positive-text": f.badgePositiveText,
+    "--ui-badge-negative-text": f.badgeNegativeText,
+    "--ui-badge-warning-text": f.badgeWarningText,
+    "--ui-badge-info-text": f.badgeInfoText,
+    "--ui-badge-muted-text": f.badgeMutedText,
+  };
+  // [tone, step9 solid, step3 tint, step4 hover-tint, step7 border, step11 text]
+  const tones: Array<[string, string, string, string, string, string]> = [
+    ["primary", p.accent[8], p.accent[2], p.accent[3], p.accent[6], p.accent[10]],
+    ["positive", p.positive[8], p.positive[2], p.positive[3], p.positive[6], p.positive[10]],
+    ["negative", p.negative[8], p.negative[2], p.negative[3], p.negative[6], p.negative[10]],
+    ["warning", p.warning[8], p.warning[2], p.warning[3], p.warning[6], p.warning[10]],
+    ["info", p.info[8], p.info[2], p.info[3], p.info[6], p.info[10]],
+    ["muted", p.gray[9], p.gray[2], p.gray[3], p.gray[6], p.gray[10]],
+  ];
+  for (const [tone, solid, tint, tintHover, borderStep, textStep] of tones) {
+    vars[`--ui-button-${tone}-bg`] = tone === "primary" ? f.primaryButton : solid;
+    vars[`--ui-button-${tone}-text`] = tone === "primary" ? f.primaryButton : textStep;
+    vars[`--ui-button-${tone}-wash`] = tint;
+    vars[`--ui-button-${tone}-wash-hover`] = tintHover;
+    vars[`--ui-badge-${tone}-main`] = tone === "primary" ? f.primaryButton : solid;
+    vars[`--ui-badge-${tone}-wash`] = tint;
+    vars[`--ui-alert-${tone}-main`] = textStep;
+    vars[`--ui-alert-${tone}-wash`] = tint;
+    vars[`--ui-alert-${tone}-wash-border`] = borderStep;
+  }
+  return vars;
+}

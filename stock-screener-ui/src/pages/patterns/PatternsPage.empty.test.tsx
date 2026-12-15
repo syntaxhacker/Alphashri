@@ -68,13 +68,17 @@ describe("PatternsPage empty and error states", () => {
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
     expect(screen.queryByText(/No patterns match the current filters/i)).not.toBeInTheDocument();
 
+    // Retry refetches the failed load; it must not start a fresh scan job
+    // (the empty state keeps the Scan CTA for that).
     // Enabled Retry keeps the orange-filled primary treatment.
     expect(screen.getByTestId("patterns-error-retry").className).toContain("ui-button-primary-bg");
     fireEvent.click(screen.getByTestId("patterns-error-retry"));
-    expect(props.scan).toHaveBeenCalledTimes(1);
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+    expect(props.scan).not.toHaveBeenCalled();
   });
 
-  // Retry re-runs the scan action, so the read-only live scope must disable it.
+  // Retry now refetches the failed load (retryLoad, not a scan), but it stays
+  // disabled in the read-only live scope like the other scan-adjacent CTAs.
   // The surface model carries the display label for the universe id (PatternsPage
   // `displayUniverse`): pin every form it can take for `live`.
   test("error-state retry is disabled in the live scope (fallback upper-case label)", () => {

@@ -199,39 +199,49 @@ export function CorrelationMatrixBoard(props: {
         aria-label="Cross-sector correlation matrix. Scroll sideways for all sectors."
         class="min-h-0 min-w-0 overflow-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
       >
+        {/* Table roles give the abbreviated headers/cells a legitimate
+            naming path (aria-label is prohibited on generic divs). Rows are
+            display:contents so the outer CSS grid keeps one template. */}
         <div
           data-testid="correlation-matrix-grid"
+          role="table"
+          aria-label="Cross-sector correlation matrix"
           class="grid w-full min-w-0 gap-px"
           style={{
             "grid-template-columns": template(),
             "min-width": `${minWidth()}px`,
           }}
         >
-          <div
-            data-testid="correlation-matrix-corner"
-            class="sticky left-0 z-10 flex items-center justify-center bg-fin-surface px-1 text-ui-micro text-fin-text-muted"
-          >
-            sector
+          <div role="row" class="contents">
+            <div
+              data-testid="correlation-matrix-corner"
+              role="columnheader"
+              class="sticky left-0 z-10 flex items-center justify-center bg-fin-surface px-1 text-ui-micro text-fin-text-muted"
+            >
+              sector
+            </div>
+            <For each={model().labels}>
+              {(label, index) => (
+                <div
+                  data-testid={`correlation-matrix-header-${index()}`}
+                  role="columnheader"
+                  data-sector={model().names[index()]}
+                  title={model().names[index()]}
+                  aria-label={model().names[index()]}
+                  class="flex h-6 min-w-0 items-center justify-center whitespace-nowrap border-b border-fin-border bg-fin-surface px-0.5 text-ui-micro font-semibold text-fin-text"
+                >
+                  {label}
+                </div>
+              )}
+            </For>
           </div>
-          <For each={model().labels}>
-            {(label, index) => (
-              <div
-                data-testid={`correlation-matrix-header-${index()}`}
-                data-sector={model().names[index()]}
-                title={model().names[index()]}
-                aria-label={model().names[index()]}
-                class="flex h-6 min-w-0 items-center justify-center whitespace-nowrap border-b border-fin-border bg-fin-surface px-0.5 text-ui-micro font-semibold text-fin-text"
-              >
-                {label}
-              </div>
-            )}
-          </For>
 
           <For each={model().cells}>
             {(cells, rowIndex) => (
-              <>
+              <div role="row" class="contents">
                 <div
                   data-testid={`correlation-matrix-row-${rowIndex()}`}
+                  role="rowheader"
                   data-sector={model().names[rowIndex()]}
                   title={model().names[rowIndex()]}
                   aria-label={model().names[rowIndex()]}
@@ -266,6 +276,7 @@ export function CorrelationMatrixBoard(props: {
                     return (
                       <div
                         data-testid={`correlation-matrix-cell-${rowIndex()}-${colIndex()}`}
+                        role="cell"
                         data-diagonal={String(cell.diagonal)}
                         title={label()}
                         aria-label={label()}
@@ -282,7 +293,7 @@ export function CorrelationMatrixBoard(props: {
                     );
                   }}
                 </For>
-              </>
+              </div>
             )}
           </For>
         </div>

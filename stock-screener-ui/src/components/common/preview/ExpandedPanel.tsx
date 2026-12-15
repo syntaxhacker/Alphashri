@@ -13,7 +13,7 @@ import {
 import type { ChartPreviewData } from "../../../api/chartPreview";
 import { IconArrowsMaximize } from "../Icons";
 import { buildChartOption } from "../../chart/chartRenderer";
-import { loadEcharts } from "../../../utils/loadEcharts";
+import { loadEchartsMini } from "../../../utils/loadEcharts";
 import { TIMEFRAMES, OR_MINUTES_OPTIONS } from "../../../config/constants";
 import { RETRY_MESSAGE } from "./request";
 import type { ChartInstanceBox } from "./types";
@@ -58,7 +58,7 @@ export function ExpandedPanel(props: ExpandedPanelProps) {
     let cancelled = false;
     const handleResize = () => props.chartBox.current?.resize();
 
-    void loadEcharts().then((echartsLib) => {
+    void loadEchartsMini().then((echartsLib) => {
       if (cancelled || !echartsLib) return;
 
       const chartDiv = container.querySelector(".echarts-container") as HTMLElement | null;

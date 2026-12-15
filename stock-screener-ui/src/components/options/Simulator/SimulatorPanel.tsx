@@ -3,6 +3,7 @@ import { Box, Button, Divider, NumberInput, Select, Badge, Text, ToolbarRow, use
 import SymbolAutocomplete from "@/components/common/SymbolAutocomplete";
 import { CompactPanel } from "@/components/common/compact";
 import * as palette from "@/ui/palette";
+import { IconCopy, IconX } from "@/ui/icons";
 import { PayoffChart } from "../PremiumTracker/PayoffChart";
 import { BUY_STRATEGIES, SELL_STRATEGIES, roundToStep, type StrategyTemplate } from "../PremiumTracker/strategies";
 import {
@@ -176,7 +177,7 @@ function LegRow(props: {
         className="inline-flex h-6 w-6 items-center justify-center rounded text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
         style={{ padding: "2px" }}
       >
-        ⧉
+        <IconCopy size={14} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -186,7 +187,7 @@ function LegRow(props: {
         className="-ml-1 inline-flex h-6 w-6 items-center justify-center rounded text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
         style={{ padding: "2px" }}
       >
-        ×
+        <IconX size={14} aria-hidden="true" />
       </button>
     </Box>
   );

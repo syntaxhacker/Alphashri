@@ -1453,6 +1453,7 @@ export function AgriPage() {
                             data={tableRows()}
                             columns={columns()}
                             dataTestId="agri-quotes-table"
+                            dense
                             stickyHeader
                             fillContainer
                             bare

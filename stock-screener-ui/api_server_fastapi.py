@@ -51,6 +51,7 @@ from api.screener import (
 )
 from api.slow_api import SlowAPIMiddleware
 from api.screener_api.screener_scan import _enrich_with_touch_history
+from api.screener_api.disk_cache import load_screener_disk, persist_screener_disk
 from db.database import SessionLocal
 from db.models import Stock52WeekTouch, Screener
 from db.models.user import User
@@ -63,6 +64,7 @@ from api.news_routes import (
 from api.news.news_poller import _init_news_modules
 from api.bots_api.bot_operations import bot_auto_recovery_task
 from api.orderflow.auto_start import orderflow_auto_start_task
+from api.tv import TvCookiesUnavailable
 from trading import release_sync_watcher
 
 _news_available = False
@@ -1240,6 +1242,7 @@ def _remember_screener(cache_key: str, data) -> None:
     ``is_cache_available()`` here would need a blocking probe on the event loop.
     """
     _screener_mem_set(cache_key, data)
+    persist_screener_disk(cache_key, data)
 
 
 def _ensure_screener_warm(cache_key, provider, mode, screener, profile_filters) -> bool:
@@ -1320,6 +1323,16 @@ async def _shutdown_cancel_and_wait(*tasks, timeout: float = _SHUTDOWN_CANCEL_TI
                 f"⚠️ Shutdown: {remaining} background task(s) did not stop "
                 f"within {timeout:.0f}s"
             )
+
+
+def _maybe_prebuild_connections() -> bool:
+    try:
+        import api.market_connections as _mc
+
+        return _mc._maybe_prebuild_connections()
+    except Exception as e:
+        print(f"⚠️ Market connections prebuild unavailable: {e}")
+        return False
 
 
 def _prebuild_route_dependants(app: FastAPI) -> int:
@@ -1469,6 +1482,8 @@ async def lifespan(app: FastAPI):
             from api.screener_api.dashboard import dashboard_prewarm_task
             _dashboard_task = _spawn_task("Screener dashboard prewarm", dashboard_prewarm_task, started="📊 Screener dashboard prewarm task started", failed="⚠️ Screener dashboard prewarm failed: {e}")
             _market_snapshot_task = _spawn_task("Market snapshot prewarm", market_snapshot_prewarm_task, started="📸 Market snapshot prewarm started", failed="⚠️ Market snapshot prewarm failed: {e}")
+            if _maybe_prebuild_connections():
+                print("🔗 Market connections prebuild scheduled")
 
             try:
                 _touch_task = asyncio.create_task(touch_recorder_task())
@@ -1799,6 +1814,26 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
     )
 
 
+@app.exception_handler(TvCookiesUnavailable)
+async def _tv_cookies_unavailable_handler(request: Request, exc: TvCookiesUnavailable):
+    """Cold routes that let a missing TradingView config propagate get a clean 503.
+
+    Same envelope as the catch-all below; exception text stays server-side only.
+    """
+    _server_logger.warning(
+        "tradingview cookies unavailable on %s %s: %s", request.method, request.url.path, exc
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": {
+                "code": "tradingview_cookies_unavailable",
+                "detail": "TradingView data source unavailable.",
+            }
+        },
+    )
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(request: Request, exc: Exception):
     """Catch-all: structured JSON 500 instead of Starlette's plain-text page.
@@ -1964,7 +1999,7 @@ async def get_screeners(user: User = Depends(get_current_user)):
                 'section_descriptions': meta.get('section_descriptions', {}),
                 'score_formula': meta.get('score_formula', ''),
             }
-            if profile_id == '52w_high':
+            if profile_id in ('52w_high', '52w_low'):
                 entry['status'] = 'current'
             elif profile_id in ('near_52w_breakout', 'touched_52w_high'):
                 entry['status'] = 'legacy'
@@ -2079,6 +2114,7 @@ async def delete_screener(
 
 @app.get("/api/screener", tags=["screener"], summary="Run the screener scan")
 async def get_screener_data(
+    user: User = Depends(get_current_user),
     provider: str = Query(default='upstox'),
     mode: str = Query(default='intraday'),
     screener: str = Query(default='trending'),
@@ -2089,6 +2125,7 @@ async def get_screener_data(
     min_score: float = Query(default=None),
     min_vol_surge: float = Query(default=None),
     max_52w_gap: float = Query(default=None),
+    max_52w_low_gap: float = Query(default=None),
     max_rsi: float = Query(default=None),
     min_stoch_k: float = Query(default=None),
     min_gap_pct: float = Query(default=None),
@@ -2124,6 +2161,8 @@ async def get_screener_data(
         profile_filters['min_vol_surge'] = min_vol_surge
     if max_52w_gap is not None:
         profile_filters['max_52w_gap'] = max_52w_gap
+    if max_52w_low_gap is not None:
+        profile_filters['max_52w_low_gap'] = max_52w_low_gap
     if max_rsi is not None:
         profile_filters['max_rsi'] = max_rsi
     if min_stoch_k is not None:
@@ -2187,7 +2226,15 @@ async def get_screener_data(
         # No Redis: nothing to single-flight on, so the memo *is* the cache.
         data, status = cached_payload, "fresh"
 
-    if cold and screener_id == '52w_high':
+    if cold:
+        disk_payload = await asyncio.to_thread(load_screener_disk, cache_key)
+        if disk_payload is not None:
+            _ensure_screener_warm(cache_key, provider, mode, screener, profile_filters)
+            disk_payload['stale'] = True
+            disk_payload['disk_cache'] = True
+            data, status = disk_payload, "stale"
+
+    if cold and data is None and screener_id == '52w_high':
         # Cold start: the full compute makes ~200 sequential Upstox calls (~100s).
         # Serve a skeleton built from the stored range snapshot immediately and
         # fill the cache in the background instead of holding the request open.
@@ -2311,6 +2358,10 @@ _include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded 
 _include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
 _include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
+_include_api("api.market_screen.stream", "router", "market snapshot stream", msg="✅ Market Snapshot Stream API loaded at /api/market/snapshot/stream")
+_include_api("api.screener_api.stream", "router", "screener stream", msg="✅ Screener stream API loaded")
+_include_api("api.chart_patterns_job_stream", "router", "pattern job stream", msg="✅ Pattern job stream API loaded")
+_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
 

@@ -128,6 +128,7 @@ export function StrategyPerformance() {
               data={d().strategies}
               columns={columns}
               dense
+              stickyHeader
               bare
               fillContainer
               dataTestId="strategy-performance-table"

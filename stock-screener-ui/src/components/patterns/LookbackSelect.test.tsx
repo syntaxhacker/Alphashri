@@ -56,4 +56,26 @@ describe("LookbackSelect", () => {
     fireEvent.change(within(screen.getByTestId("patterns-lookback-select")).getByRole("combobox"), { target: { value: option } });
     expect(onChange).toHaveBeenCalledWith(expected);
   });
+
+  test.each([
+    ["1M", ["60", "120"], ["250", "500", "1000"]],
+    ["1W", ["60", "120", "250", "500"], ["1000"]],
+    ["1D", ["60", "120", "250", "500", "1000"], []],
+    ["15m", ["60", "120", "250", "500", "1000"], []],
+  ])("timeframe %s filters options to its backend cap", (timeframe, present, absent) => {
+    render(() => <LookbackSelect value={null} onChange={vi.fn()} timeframe={timeframe} />);
+    for (const name of present) {
+      expect(screen.getByRole("option", { name })).toBeInTheDocument();
+    }
+    for (const name of absent) {
+      expect(screen.queryByRole("option", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  test("a custom TFSpec resolves its cap from minutes (weekly → no 1000)", () => {
+    const weekly = { id: "customW", label: "customW", minutes: 10080, native: true, source_tf: null, max_lookback_days: 1825, min_bars: 52 };
+    render(() => <LookbackSelect value={null} onChange={vi.fn()} timeframe={weekly} />);
+    expect(screen.getByRole("option", { name: "500" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "1000" })).not.toBeInTheDocument();
+  });
 });

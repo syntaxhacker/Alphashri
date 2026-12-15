@@ -18,6 +18,8 @@ import api.reports_api.nifty as nifty
 from api.reports_api.nifty import get_nifty_bursts
 from api.reports_api.nifty_bursts import NIFTY_LOT_SIZE, coalesce_bursts
 
+pytestmark = pytest.mark.unit
+
 DATE = "2026-10-13"
 
 
@@ -487,8 +489,8 @@ class TestBurstsAuthGate:
     def test_sibling_market_data_endpoints_stay_open(self, monkeypatch, tmp_path):
         """Deliberate: market data is never gated (see AGENTS.md)."""
         client, _app, _dep = self._client()
-        # tape returns 200-with-envelope or 404 when empty — never 401
-        assert client.get("/api/reports/nifty/tape?date=1999-01-01").status_code != 401
+        # tape absence is a 200 empty envelope — never 401
+        assert client.get("/api/reports/nifty/tape?date=1999-01-01").status_code == 200
 
 
 # ------------------------------------------------------------- squeezes

@@ -14,6 +14,8 @@ import pytest
 
 from chart_patterns import watch as watch_mod
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def snapshot_env(monkeypatch):

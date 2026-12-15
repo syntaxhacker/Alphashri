@@ -2,7 +2,7 @@
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { TanStackTable, type ColumnPrefs, type SortEntry, type TableColumnDef } from "./TanStackTable";
+import { TanStackTable, shouldGrowRowWindow, type ColumnPrefs, type SortEntry, type TableColumnDef } from "./TanStackTable";
 
 afterEach(() => {
   cleanup();
@@ -939,6 +939,253 @@ describe("TanStackTable — load more window", () => {
   });
 });
 
+describe("TanStackTable — virtualized window", () => {
+  const makeRows = (n: number): TestItem[] =>
+    Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: `Row${i}`, value: i }));
+  // Dense metric: 18px rows. Viewport 180px => 10 visible, budget 20 => overscan 5.
+  const ROW_H = 18;
+
+  function stubViewport(el: HTMLElement, scrollTop: number, clientHeight = 180) {
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+    Object.defineProperty(el, "scrollTop", { configurable: true, writable: true, value: scrollTop });
+  }
+
+  const scrollToRow = async (scroll: HTMLElement, rowIndex: number) => {
+    stubViewport(scroll, rowIndex * ROW_H);
+    fireEvent.scroll(scroll);
+  };
+
+  function renderVirtual(
+    extra: { onRowClick?: (row: TestItem) => void } = {},
+    rows: TestItem[] = makeRows(300),
+  ) {
+    const utils = render(() => (
+      <TanStackTable<TestItem>
+        data={rows}
+        columns={columns}
+        dense
+        virtualize
+        rowWindowSize={20}
+        getRowTestId={(r) => `vt-${r.id}`}
+        {...extra}
+      />
+    ));
+    const scroll = utils.container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    stubViewport(scroll, 0);
+    return { ...utils, scroll };
+  }
+
+  it("mounts at most the window budget initially, with a bottom spacer for the rest", () => {
+    renderVirtual();
+    expect(screen.getAllByTestId(/^vt-/)).toHaveLength(20);
+    expect(screen.getByText("Row0")).toBeInTheDocument();
+    expect(screen.queryByTestId("table-spacer-top")).not.toBeInTheDocument();
+    expect(screen.getByTestId("table-spacer-bottom").querySelector("td")!.style.height).toBe(
+      `${280 * ROW_H}px`,
+    );
+    expect(screen.queryByTestId("table-window-footer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("table-load-more")).not.toBeInTheDocument();
+  });
+
+  it("keeps mounted rows capped after a deep scroll and unmounts the top rows", async () => {
+    const onRowClick = vi.fn();
+    const rows = makeRows(300);
+    renderVirtual({ onRowClick }, rows);
+    const scroll = document.querySelector(".paper-tanstack-scroll") as HTMLElement;
+
+    await scrollToRow(scroll, 150);
+    await waitFor(() => expect(screen.getByTestId("vt-146")).toBeInTheDocument());
+
+    const mounted = screen.getAllByTestId(/^vt-/);
+    expect(mounted).toHaveLength(20);
+    expect(mounted[0]).toHaveAttribute("data-testid", "vt-146");
+    expect(mounted[19]).toHaveAttribute("data-testid", "vt-165");
+    expect(screen.queryByText("Row0")).not.toBeInTheDocument();
+    // Spacer heights keep the full 300-row scroll height: 145 + 20 + 135 rows.
+    expect(screen.getByTestId("table-spacer-top").querySelector("td")!.style.height).toBe(
+      `${145 * ROW_H}px`,
+    );
+    expect(screen.getByTestId("table-spacer-bottom").querySelector("td")!.style.height).toBe(
+      `${135 * ROW_H}px`,
+    );
+
+    fireEvent.click(screen.getByTestId("vt-146"));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick.mock.calls[0][0]).toBe(rows[145]);
+  });
+
+  it("shifts the slice by one row when the scroll moves by one row", async () => {
+    renderVirtual();
+    const scroll = document.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    await scrollToRow(scroll, 150);
+    await waitFor(() => expect(screen.getByTestId("vt-146")).toBeInTheDocument());
+
+    await scrollToRow(scroll, 151);
+    await waitFor(() => expect(screen.queryByTestId("vt-146")).not.toBeInTheDocument());
+    expect(screen.getAllByTestId(/^vt-/)).toHaveLength(20);
+    expect(screen.getAllByTestId(/^vt-/)[0]).toHaveAttribute("data-testid", "vt-147");
+  });
+
+  it("returns to the first rows when scrolled back to the top", async () => {
+    renderVirtual();
+    const scroll = document.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    await scrollToRow(scroll, 150);
+    await waitFor(() => expect(screen.getByTestId("vt-146")).toBeInTheDocument());
+
+    await scrollToRow(scroll, 0);
+    await waitFor(() => expect(screen.getByText("Row0")).toBeInTheDocument());
+    expect(screen.getAllByTestId(/^vt-/)).toHaveLength(20);
+    expect(screen.queryByTestId("table-spacer-top")).not.toBeInTheDocument();
+  });
+
+  it("keeps the focus row mounted while stepping across the window edge", async () => {
+    const [focus, setFocus] = createSignal<number | undefined>(undefined);
+    render(() => (
+      <TanStackTable<TestItem>
+        data={makeRows(300)}
+        columns={columns}
+        dense
+        virtualize
+        rowWindowSize={20}
+        focusIndex={focus()}
+        onRowClick={() => {}}
+        getRowTestId={(r) => `vt-${r.id}`}
+      />
+    ));
+    const scroll = document.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    stubViewport(scroll, 0);
+
+    setFocus(164);
+    await waitFor(() => expect(screen.getByTestId("vt-165")).toBeInTheDocument());
+    const focusedNode = screen.getByTestId("vt-165");
+
+    // One step past the old slice edge: the focused row stays mounted (same node).
+    setFocus(165);
+    await waitFor(() => expect(screen.getByTestId("vt-166")).toBeInTheDocument());
+    expect(screen.getByTestId("vt-165")).toBe(focusedNode);
+    expect(screen.getAllByTestId(/^vt-/).length).toBeLessThanOrEqual(20);
+
+    setFocus(174);
+    await waitFor(() => expect(screen.getByTestId("vt-175")).toBeInTheDocument());
+    expect(screen.getAllByTestId(/^vt-/).length).toBeLessThanOrEqual(20);
+  });
+
+  it("resets to the top rows when the data shrinks (filter change)", async () => {
+    const [rows, setRows] = createSignal<TestItem[]>(makeRows(300));
+    render(() => (
+      <TanStackTable<TestItem>
+        data={rows()}
+        columns={columns}
+        dense
+        virtualize
+        rowWindowSize={20}
+        getRowTestId={(r) => `vt-${r.id}`}
+      />
+    ));
+    const scroll = document.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    stubViewport(scroll, 0);
+    await scrollToRow(scroll, 150);
+    await waitFor(() => expect(screen.getByTestId("vt-146")).toBeInTheDocument());
+
+    setRows(makeRows(50));
+    await waitFor(() => expect(screen.getByText("Row0")).toBeInTheDocument());
+    expect(screen.getAllByTestId(/^vt-/)).toHaveLength(20);
+    expect(screen.queryByTestId("table-spacer-top")).not.toBeInTheDocument();
+  });
+
+  it("defaults the mounted budget when virtualize is set without rowWindowSize", () => {
+    render(() => (
+      <TanStackTable<TestItem>
+        data={makeRows(300)}
+        columns={columns}
+        dense
+        virtualize
+        getRowTestId={(r) => `vt-${r.id}`}
+      />
+    ));
+    expect(screen.getAllByTestId(/^vt-/)).toHaveLength(100);
+  });
+
+  it("ignores virtualize for grouped tables (append window preserved)", () => {
+    type Row = TestItem & { category: string };
+    const grouped: Row[] = Array.from({ length: 30 }, (_, i) => ({
+      id: String(i + 1),
+      name: `Row${i}`,
+      value: i,
+      category: "A",
+    }));
+    render(() => (
+      <TanStackTable<Row>
+        data={grouped}
+        columns={columns}
+        rowWindowSize={5}
+        virtualize
+        enableGrouping
+        grouping={["category"]}
+        initialState={{ expanded: { "category:A": true } }}
+        getRowTestId={(r) => `gv-${r.id}`}
+        getGroupRowTestId={(value) => `gv-group-${String(value)}`}
+        renderGroupHeader={({ value }) => <span>{String(value)}</span>}
+      />
+    ));
+    // The window counts the group header as an item: 1 header + 4 rows.
+    expect(screen.getAllByTestId(/^gv-\d/)).toHaveLength(4);
+    expect(screen.getByTestId("table-load-more")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("table-load-more"));
+    expect(screen.getAllByTestId(/^gv-\d/)).toHaveLength(9);
+    expect(screen.queryByTestId("table-spacer-bottom")).not.toBeInTheDocument();
+  });
+});
+
+describe("TanStackTable — wheel auto-grow", () => {
+  const makeRows = (n: number): TestItem[] =>
+    Array.from({ length: n }, (_, i) => ({ id: String(i + 1), name: `Row${i}`, value: i }));
+
+  // happy-dom has no layout; the scrollport metrics are stubbed per step.
+  function setVerticalMetrics(el: HTMLElement, scrollHeight: number, clientHeight: number, scrollTop: number) {
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: scrollHeight });
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
+    Object.defineProperty(el, "scrollTop", { configurable: true, value: scrollTop });
+  }
+
+  it("shouldGrowRowWindow triggers at 90% of scrollHeight only while rows are hidden", () => {
+    expect(shouldGrowRowWindow({ scrollTop: 500, clientHeight: 400, scrollHeight: 1000 }, true)).toBe(true);
+    expect(shouldGrowRowWindow({ scrollTop: 499, clientHeight: 400, scrollHeight: 1000 }, true)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 500, clientHeight: 400, scrollHeight: 1000 }, false)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 0, clientHeight: 400, scrollHeight: 0 }, true)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 0, clientHeight: 0, scrollHeight: 1000 }, true)).toBe(false);
+    expect(shouldGrowRowWindow({ scrollTop: 0, clientHeight: 1000, scrollHeight: 900 }, true)).toBe(false);
+  });
+
+  it("grows the window one page on scroll near the bottom, without the Load more button", () => {
+    const { container } = render(() => (
+      <TanStackTable<TestItem>
+        data={makeRows(12)}
+        columns={columns}
+        rowWindowSize={5}
+        getRowTestId={(r) => `ag-${r.id}`}
+      />
+    ));
+    const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(5);
+
+    setVerticalMetrics(scroll, 1000, 400, 550);
+    fireEvent.scroll(scroll);
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(10);
+    expect(screen.getByTestId("table-window-footer")).toHaveTextContent("showing 10 of 12 · 2 not rendered");
+    expect(screen.getByTestId("table-load-more")).toBeInTheDocument();
+
+    setVerticalMetrics(scroll, 1000, 400, 0);
+    fireEvent.scroll(scroll);
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(10);
+
+    setVerticalMetrics(scroll, 1000, 400, 550);
+    fireEvent.scroll(scroll);
+    expect(screen.getAllByTestId(/^ag-/)).toHaveLength(12);
+    expect(screen.queryByTestId("table-window-footer")).not.toBeInTheDocument();
+  });
+});
+
 describe("TanStackTable — sorted row callback", () => {
   it("emits rows in the table's header-sorted order, not the input order", async () => {
     const rows: TestItem[] = [
@@ -1336,7 +1583,7 @@ describe("TanStackTable — sort cycle and controlled sorting", () => {
     expect(namesOf("cycle-noremove")[0]).toBe("Zulu");
   });
 
-  it("clicking a different column makes it primary without disturbing the other direction", () => {
+  it("clicking a different column makes it primary; only the primary header is marked sorted", () => {
     render(() => (
       <TanStackTable<TestItem> data={cycleData} columns={columns} dataTestId="cycle-multi" />
     ));
@@ -1346,9 +1593,52 @@ describe("TanStackTable — sort cycle and controlled sorting", () => {
     fireEvent.click(nameTh);
     fireEvent.click(valueTh);
 
-    expect(nameTh).toHaveAttribute("aria-sort", "ascending");
+    // The second click demotes name to a tie-breaker; it must not keep
+    // claiming the sort alongside the new primary.
+    expect(nameTh).toHaveAttribute("aria-sort", "none");
+    expect(nameTh.textContent).not.toContain("▲");
     expect(valueTh).toHaveAttribute("aria-sort", "descending");
     expect(namesOf("cycle-multi")[0]).toBe("Zulu");
+  });
+
+  it("marks exactly one header after a programmatic sorting change, even from a multi-entry prop", () => {
+    const [sorting, setSorting] = createSignal<SortEntry[]>([
+      { id: "value", desc: true },
+      { id: "name", desc: false },
+    ]);
+    render(() => (
+      <TanStackTable<TestItem>
+        data={cycleData}
+        columns={columns}
+        dataTestId="prop-multi-sorting"
+        sorting={sorting()}
+      />
+    ));
+    const marked = () =>
+      screen
+        .getByTestId("prop-multi-sorting")
+        .querySelectorAll('th[aria-sort="ascending"], th[aria-sort="descending"]');
+    const nameTh = headerOf("prop-multi-sorting", 0);
+    const valueTh = headerOf("prop-multi-sorting", 1);
+
+    // A stale restored prop may carry secondaries; only the primary announces.
+    expect(valueTh).toHaveAttribute("aria-sort", "descending");
+    expect(nameTh).toHaveAttribute("aria-sort", "none");
+    expect(nameTh.textContent).not.toContain("▲");
+    expect(marked()).toHaveLength(1);
+    expect(namesOf("prop-multi-sorting")).toEqual(["Zulu", "Mike", "Alpha"]);
+
+    setSorting([{ id: "name", desc: false }]);
+    expect(nameTh).toHaveAttribute("aria-sort", "ascending");
+    expect(valueTh).toHaveAttribute("aria-sort", "none");
+    expect(valueTh.textContent).not.toContain("▼");
+    expect(marked()).toHaveLength(1);
+    expect(namesOf("prop-multi-sorting")).toEqual(["Alpha", "Mike", "Zulu"]);
+
+    setSorting([]);
+    expect(nameTh).toHaveAttribute("aria-sort", "none");
+    expect(valueTh).toHaveAttribute("aria-sort", "none");
+    expect(marked()).toHaveLength(0);
   });
 
   it("initialSorting seeds the first render and aria-sort reflects it", () => {

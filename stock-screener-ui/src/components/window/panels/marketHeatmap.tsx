@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 import { ActionIcon, Box, Button, Select, Text, ToolbarRow } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import { homeMarketDescriptor, normalizeHomeMarket, type HomeApiMarket } from "@/config/homeMarket";
 import { MARKET_UNIVERSE_DESCRIPTORS, marketUniverseDescriptor } from "@/config/marketUniverses";
 import { fetchMarketSnapshot } from "@/api/marketScreener";
@@ -212,6 +213,8 @@ function MarketHeatmapPanel(props: {
     stale: () => live()?.stale() ?? false,
     ageSec: () => live()?.ageSec() ?? null,
     warming: () => live()?.warming() ?? false,
+    snapshotVersion: () => live()?.snapshotVersion?.() ?? null,
+    applyExternalFrame: (frame) => live()?.applyExternalFrame?.(frame) ?? false,
   };
   const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(
     stored().sizeBy ?? DEFAULT_MARKET_SIZE_METRIC,
@@ -261,7 +264,10 @@ function MarketHeatmapPanel(props: {
   // displayed rows are the backend's filtered rows — no client predicate over
   // the frame. Empty params are the hub request verbatim, so the shared frame
   // is reused instead of refetching it; active params refetch on change and
-  // on each hub frame tick (freshness parity with the shared snapshot).
+  // on each new hub frame version (freshness parity with the shared
+  // snapshot). The version — not row/array identity — is the tick: a
+  // delta-applied frame reuses unchanged row refs but bumps the version,
+  // and an unchanged frame bumps neither.
   const filterParams = createMemo(() => buildSnapshotFilterParams(filters(), universe()));
   const paramsActive = () => Object.keys(filterParams()).length > 0;
   const activeFilteredSnap = (): MarketSnapshot | null => {
@@ -272,7 +278,11 @@ function MarketHeatmapPanel(props: {
     const params = filterParams();
     const u = universe();
     void filteredNonce();
-    void rows();
+    const version = snapshot.snapshotVersion();
+    void version;
+    // Pre-version hooks/mocks have no version signal; fall back to row
+    // identity there so the slice still tracks hub ticks until one lands.
+    if (version === null || version === undefined) void rows();
     if (Object.keys(params).length === 0) {
       setFilteredLoading(false);
       setFilteredError(null);
@@ -505,7 +515,7 @@ function MarketHeatmapPanel(props: {
               data-testid="market-heatmap-refresh"
               onClick={() => snapshot.refresh(true)}
             >
-              <span aria-hidden="true">⟳</span>
+              <IconRefresh size={14} />
             </ActionIcon>
           </Box>
         </ToolbarRow>

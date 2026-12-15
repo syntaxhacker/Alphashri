@@ -301,7 +301,7 @@ function BotRankingPanel(props: { bots: PaperDashboardBotRanking[] }) {
   ];
   return (
     <CompactPanel className="paper-dashboard-bot-ranking" title="Bot Ranking" description={`${props.bots.length} bots with closed trades`}>
-      <TanStackTable columns={columns} data={props.bots.slice(0, 8)} dense metricsPreset="paper" remountChangedRows />
+      <TanStackTable columns={columns} data={props.bots.slice(0, 8)} dense stickyHeader fillContainer metricsPreset="paper" remountChangedRows />
     </CompactPanel>
   );
 }
@@ -316,7 +316,7 @@ function StrategyTable(props: { rows: PaperDashboardStrategyRanking[] }) {
     { id: "hold", header: "Hold", accessorKey: "avg_hold_minutes", meta: { align: "right" }, cell: ({ row }) => formatHold(row.original.avg_hold_minutes) },
     { id: "pnl", header: "Net P&L", accessorKey: "total_net_pnl", meta: { align: "right" }, cell: ({ row }) => <PnlValue value={row.original.total_net_pnl} /> },
   ];
-  return <TanStackTable columns={columns} data={props.rows.slice(0, 12)} dense metricsPreset="paper" remountChangedRows />;
+  return <TanStackTable columns={columns} data={props.rows.slice(0, 12)} dense stickyHeader fillContainer metricsPreset="paper" remountChangedRows />;
 }
 
 function TradesTable(props: { title: string; trades: PaperDashboardTradeItem[] }) {
@@ -332,7 +332,7 @@ function TradesTable(props: { title: string; trades: PaperDashboardTradeItem[] }
   return (
     <CompactPanel scrollable style={{ height: "280px" }}>
       <Box mb={0.5}><SectionHeader title={props.title} badge={props.trades.length} color={accentColor()} /></Box>
-      <TanStackTable columns={columns} data={props.trades} dense metricsPreset="paper" remountChangedRows />
+      <TanStackTable columns={columns} data={props.trades} dense stickyHeader fillContainer metricsPreset="paper" remountChangedRows />
     </CompactPanel>
   );
 }
@@ -347,7 +347,7 @@ function SymbolPanel(props: { data: PaperDashboardAnalyticsData }) {
   return (
     <CompactPanel scrollable style={{ height: "280px" }}>
       <Box mb={0.5}><SectionHeader title="Symbol Performance" badge={props.data.symbol_performance.length} color="secondary" /></Box>
-      <TanStackTable columns={columns} data={props.data.symbol_performance.slice(0, 12)} dense metricsPreset="paper" remountChangedRows />
+      <TanStackTable columns={columns} data={props.data.symbol_performance.slice(0, 12)} dense stickyHeader fillContainer metricsPreset="paper" remountChangedRows />
     </CompactPanel>
   );
 }

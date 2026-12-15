@@ -63,7 +63,7 @@ describe("ScanStats", () => {
   test("formats the bull/bear and data-through values", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("7 / 3");
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("2026-09-30");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("30 Sep 2026");
   });
 
   test("renders placeholders when summary is null", () => {
@@ -189,6 +189,23 @@ describe("ScanStats", () => {
     expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1,23,456");
   });
 
+  test("renders loaded-item counts when handed a paginated recount", () => {
+    // Audit shape: server total 971, first page 200 loaded with 87 confirmed.
+    // `summarizeDisplay` hands ScanStats the recount; the strip must show it
+    // verbatim rather than any server total.
+    render(() => (
+      <ScanStats
+        summary={{ ...SUMMARY, patterns: 200, in_view: 200, confirmed: 87, bullish: 120, bearish: 80 }}
+      />
+    ));
+    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("200");
+    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("200");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("87");
+    expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("120 / 80");
+    // Scan-level facts still come from the summary.
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
+  });
+
   test("shows hour and day granularity for the last scan age", () => {
     const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000).toISOString();
     render(() => <ScanStats summary={{ ...SUMMARY, last_scan_at: threeHoursAgo }} />);
@@ -233,10 +250,10 @@ describe("ScanStats", () => {
         summary={SUMMARY}
         job={makeJob({ data_through: "2026-10-02" })}
       />);
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("2026-10-02");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("02 Oct 2026");
     cleanup();
     render(() => <ScanStats summary={SUMMARY} job={makeJob({ data_through: null })} />);
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("2026-09-30");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("30 Sep 2026");
   });
 
   test("a completed job keeps the summary behavior", () => {
@@ -247,5 +264,26 @@ describe("ScanStats", () => {
       />);
     expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
     expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
+  });
+
+  test("narrow widths give the clickable stat cells the 24px touch floor", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <ScanStats summary={SUMMARY} onSelect={vi.fn()} />);
+      // min-h-6 = the xs control step; the cell text alone is ~11px tall.
+      expect(screen.getByTestId("patterns-stat-confirmed").className).toContain("min-h-6");
+      expect(screen.getByTestId("patterns-stat-bullish").className).toContain("min-h-6");
+      expect(screen.getByTestId("patterns-stat-bullish").className).toContain("min-w-6");
+      expect(screen.getByTestId("patterns-stat-bearish").className).toContain("min-h-6");
+      expect(screen.getByTestId("patterns-stat-bearish").className).toContain("min-w-6");
+      // Non-clickable cells stay compact.
+      expect(screen.getByTestId("patterns-stat-scanned").className).not.toContain("min-h-6");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

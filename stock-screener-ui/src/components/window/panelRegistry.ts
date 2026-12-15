@@ -141,6 +141,86 @@ const SECTOR_ROTATION_PANEL = lazyPanelSpec(
   () => import("./panels/sectorRotation").then((mod) => mod.SECTOR_ROTATION_PANEL),
 );
 
+const SWING_SETUP_PANEL = lazyPanelSpec(
+  {
+    id: "screener.setupboard",
+    page: "screener",
+    title: "SWING SETUP BOARD",
+    size: 1.2,
+    minWidth: 380,
+    singleton: true,
+    requires: [],
+    data: () => ({ universe: "all_equity", currency: "INR" }),
+  },
+  () => import("./panels/swingSetupBoard").then((mod) => mod.SWING_SETUP_PANEL),
+);
+
+const SECTOR_TAILWIND_PANEL = lazyPanelSpec(
+  {
+    id: "sector.tailwind",
+    page: "sector",
+    title: "SECTOR TAILWIND",
+    size: 1,
+    minWidth: 360,
+    singleton: false,
+    requires: [],
+  },
+  () => import("./panels/sectorTailwind").then((mod) => mod.SECTOR_TAILWIND_PANEL),
+);
+
+const INTRADAY_SETUP_PANEL = lazyPanelSpec(
+  {
+    id: "screener.intradayboard",
+    page: "screener",
+    title: "INTRADAY SETUP BOARD",
+    size: 1.2,
+    minWidth: 380,
+    singleton: true,
+    requires: [],
+    data: () => ({ universe: "all_equity", currency: "INR" }),
+  },
+  () => import("./panels/intradaySetupBoard").then((mod) => mod.INTRADAY_SETUP_PANEL),
+);
+
+const INTRADAY_TAILWIND_PANEL = lazyPanelSpec(
+  {
+    id: "sector.intradaytailwind",
+    page: "sector",
+    title: "INTRADAY SECTOR TAILWIND",
+    size: 1,
+    minWidth: 360,
+    singleton: false,
+    requires: [],
+  },
+  () => import("./panels/intradaySectorTailwind").then((mod) => mod.INTRADAY_TAILWIND_PANEL),
+);
+
+const INTRADAY_PATTERNS_PANEL = lazyPanelSpec(
+  {
+    id: "patterns.intraday",
+    page: "patterns",
+    title: "INTRADAY PATTERNS",
+    size: 1.2,
+    minWidth: 360,
+    singleton: true,
+    requires: [],
+  },
+  () => import("./panels/intradayPatterns").then((mod) => mod.INTRADAY_PATTERNS_PANEL),
+);
+
+const INTRADAY_ALERTS_PANEL = lazyPanelSpec(
+  {
+    id: "alerts.intraday",
+    page: "screener",
+    title: "INTRADAY ALERTS",
+    size: 1,
+    minWidth: 340,
+    singleton: true,
+    requires: [],
+  },
+  () => import("./panels/intradayAlerts").then((mod) => mod.INTRADAY_ALERTS_PANEL),
+);
+
 /** Windows mount exactly the registry specs the report desk mounts — one panel shape. */
 export const WINDOW_PANELS: DockPanelSpec[] = [
   CATALYST_RADAR_PANEL,
@@ -156,6 +236,12 @@ export const WINDOW_PANELS: DockPanelSpec[] = [
   SECTOR_TABLE_PANEL,
   SECTOR_MOVERS_PANEL,
   SECTOR_ROTATION_PANEL,
+  SWING_SETUP_PANEL,
+  SECTOR_TAILWIND_PANEL,
+  INTRADAY_SETUP_PANEL,
+  INTRADAY_TAILWIND_PANEL,
+  INTRADAY_PATTERNS_PANEL,
+  INTRADAY_ALERTS_PANEL,
 ];
 /**
  * Live set: dynamic panels join the same registry the desk and normalizer read.

@@ -9,6 +9,8 @@ export interface FilterNumberProps {
   placeholder?: string;
   testId: string;
   disabled?: boolean;
+  /** Accessible name for the spinbutton (callers render the visible section title separately). */
+  "aria-label"?: string;
 }
 
 export function FilterNumber(props: FilterNumberProps) {
@@ -31,6 +33,7 @@ export function FilterNumber(props: FilterNumberProps) {
       placeholder={props.placeholder ?? "Any"}
       data-testid={props.testId}
       disabled={props.disabled}
+      aria-label={props["aria-label"]}
     />
   );
 }

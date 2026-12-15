@@ -10,6 +10,7 @@ import {
   BarRaceView,
   buildBarRaceOption,
   RACE_LOGO_SIZE_PX,
+  RACE_METRICS,
   rankOf,
   selectRaceFrame,
   type RaceFrame,
@@ -121,6 +122,14 @@ describe("selectRaceFrame — pure ranking", () => {
     const frame = selectRaceFrame(fixture(), "change", 20);
     expect(frame.displayed.map((e) => e.symbol)).toEqual(["CCC", "BBB", "AAA", "DDD", "EEE"]);
     expect(frame.displayed[0]).toMatchObject({ symbol: "CCC", value: -4, sortValue: 4 });
+  });
+
+  test("day-change metric label says magnitude; relvol label unchanged", () => {
+    // The race sorts on |change|, so the shared label must say so wherever
+    // it is named (metric selector and legend both read RACE_METRICS).
+    expect(RACE_METRICS.find((m) => m.value === "change")?.label).toBe("Day change (magnitude)");
+    expect(RACE_METRICS.find((m) => m.value === "change")?.label).toContain("(magnitude)");
+    expect(RACE_METRICS.find((m) => m.value === "relvol")?.label).toBe("Rel vol");
   });
 
   test("turnover metric ranks by valueTraded", () => {
@@ -370,6 +379,21 @@ describe("BarRaceView — composed render", () => {
     expect(captured.option.series[1].data[0].label.rich.logo.backgroundColor.image).toContain("/api/logos/");
   });
 
+  test("footer clock shows the snapshot as-of in IST, never the browser-local apply time", async () => {
+    // 08:41 UTC is 14:11 IST; a UTC headless box applying the frame at its
+    // own 08:41 local must not leak that clock into the footer.
+    await renderRace(fixture(), { asOf: "2026-12-11T08:41:00Z" });
+    expect(screen.getByTestId("race-asof")).toHaveTextContent("as of 14:11");
+
+    fireEvent.click(screen.getByTestId("race-pause-toggle"));
+    await waitFor(() => expect(screen.getByTestId("race-held")).toHaveTextContent("Held · as of 14:11"));
+  });
+
+  test("without a snapshot stamp the footer stays blank rather than inventing a clock", async () => {
+    await renderRace(fixture());
+    expect(screen.getByTestId("race-asof")).toHaveTextContent("");
+  });
+
   test("empty rows show the empty state, not a canvas", async () => {
     render(() => (
       <UIProvider>
@@ -406,9 +430,10 @@ describe("BarRaceView — composed render", () => {
     await renderRace(fixture());
     fireEvent.click(screen.getByTestId("race-pause-toggle"));
     await waitFor(() => expect(screen.getByTestId("race-held")).toBeInTheDocument());
-    fireEvent.click(within(screen.getByTestId("race-metric-select")).getByText("Day change"));
+    fireEvent.click(within(screen.getByTestId("race-metric-select")).getByText("Day change (magnitude)"));
     // Day-change leader by |change| is CCC (-4%); the held relvol frame is replaced.
     await waitFor(() => expect(screen.getByTestId("race-bar-CCC")).toHaveTextContent("-4.00%"));
+    expect(screen.getByTestId("race-legend")).toHaveTextContent("raced metric: Day change (magnitude)");
     expect(screen.getByTestId("race-held")).toBeInTheDocument();
   });
 

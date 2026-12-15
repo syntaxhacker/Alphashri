@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { RouterContext } from "@solidjs/router";
+import { UIProvider } from "@/ui";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { parseColor } from "@/utils/contrast";
 import { VIZ_SCALE_PNL } from "@/ui/palette";
@@ -11,6 +13,7 @@ import {
   breadthBarColor,
   Sector52BreadthView,
   sectorBreadthFromAggregates,
+  sortSectorBreadth,
 } from "./Sector52BreadthView";
 
 const EMPTY_ROW: MarketRow = {
@@ -176,6 +179,49 @@ describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", ()
     expect(breadthBarColor("low", 1)).toBe(VIZ_SCALE_PNL[0]);
   });
 
+  test("sortSectorBreadth ranks by the active share with sector-name tie-break, without mutating input", () => {
+    const rows = [
+      { sector: "Beta", n: 1, nearHighPct: 50, nearLowPct: 10, medianChange: null },
+      { sector: "Alpha", n: 1, nearHighPct: 50, nearLowPct: 30, medianChange: null },
+      { sector: "Gamma", n: 1, nearHighPct: 10, nearLowPct: 30, medianChange: null },
+    ];
+    expect(sortSectorBreadth(rows, "high").map((entry) => entry.sector)).toEqual([
+      "Alpha",
+      "Beta",
+      "Gamma",
+    ]);
+    expect(sortSectorBreadth(rows, "low").map((entry) => entry.sector)).toEqual([
+      "Alpha",
+      "Gamma",
+      "Beta",
+    ]);
+    expect(rows.map((entry) => entry.sector)).toEqual(["Beta", "Alpha", "Gamma"]);
+  });
+
+  test("near-low mode re-ranks rows by near-low desc (monotonic) and toggling back restores high order", () => {
+    renderView();
+    const rowOrder = () =>
+      screen
+        .getAllByTestId(/^sector-52w-row-/)
+        .map((element) => element.getAttribute("data-testid"));
+    const pctOrder = () =>
+      screen
+        .getAllByTestId(/^sector-52w-pct-/)
+        .map((element) => Number.parseFloat(element.textContent ?? ""));
+
+    expect(rowOrder()).toEqual(["sector-52w-row-beta", "sector-52w-row-alpha"]);
+    expect(pctOrder()).toEqual([55, 12.5]);
+
+    const toggle = screen.getByTestId("sector-52w-breadth-toggle");
+    fireEvent.click(toggle.querySelector('[data-value="low"]') as HTMLButtonElement);
+    expect(rowOrder()).toEqual(["sector-52w-row-alpha", "sector-52w-row-beta"]);
+    expect(pctOrder()).toEqual([40, 5]);
+
+    fireEvent.click(toggle.querySelector('[data-value="high"]') as HTMLButtonElement);
+    expect(rowOrder()).toEqual(["sector-52w-row-beta", "sector-52w-row-alpha"]);
+    expect(pctOrder()).toEqual([55, 12.5]);
+  });
+
   test("a -0.001 median renders 0.00% in the row title, never -0.00%", () => {
     renderView({
       sector_52w: [
@@ -195,13 +241,47 @@ describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", ()
     expect(screen.queryAllByTestId("symbol-avatar")).toHaveLength(0);
   });
 
-  test("sector rows are non-clickable and never forward a sector name to onSymbolClick", () => {
+  test("outside a Router the rows stay inert divs and never forward a sector name to onSymbolClick", () => {
     const onSymbolClick = renderView();
     const alpha = screen.getByTestId("sector-52w-row-alpha");
     expect(alpha.tagName).toBe("DIV");
     fireEvent.click(alpha);
     fireEvent.click(screen.getByTestId("sector-52w-bar-beta"));
     expect(onSymbolClick).not.toHaveBeenCalled();
+  });
+
+  test("inside a Router a row click (and Enter) navigates to the market screener seeded with the encoded sector", () => {
+    const navigate = vi.fn();
+    const onSymbolClick = vi.fn();
+    render(() => (
+      <RouterContext.Provider value={{ navigatorFactory: () => navigate } as never}>
+        <UIProvider>
+          <Sector52BreadthView
+            rows={ROWS}
+            aggregates={{
+              sector_52w: [
+                { sector: "Oil & Gas", n: 42, near_high_pct: 30, near_low_pct: 5, median_change: 1 },
+              ],
+            }}
+            onSymbolClick={onSymbolClick}
+          />
+        </UIProvider>
+      </RouterContext.Provider>
+    ));
+
+    const row = screen.getByTestId("sector-52w-row-oil-gas");
+    expect(row.tagName).toBe("BUTTON");
+    expect(row).toHaveClass("cursor-pointer");
+
+    fireEvent.click(row);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/screener/market?sector=Oil%20%26%20Gas");
+    // The drill is a sector navigation, never a symbol click.
+    expect(onSymbolClick).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenLastCalledWith("/screener/market?sector=Oil%20%26%20Gas");
   });
 
   test("absent aggregates show the empty state even when rows carry data (no recompute fallback)", () => {

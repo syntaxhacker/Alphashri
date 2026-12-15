@@ -185,6 +185,22 @@ describe("desk keyboard access", () => {
     expect(root("b")).toBeInTheDocument();
   });
 
+  it("(h) title-bar controls render SVG glyphs, not text (axe label-content-name-mismatch)", () => {
+    renderDesk([win()]);
+    for (const id of [
+      "window-popout-a",
+      "window-minimize-a",
+      "window-maximize-a",
+      "window-close-a",
+    ]) {
+      const btn = screen.getByTestId(id);
+      expect(btn.querySelector("svg"), `${id} has an SVG glyph`).not.toBeNull();
+      expect(btn).toHaveTextContent("");
+      // Accessible name and tooltip stay identical (title == aria-label).
+      expect(btn.getAttribute("title")).toBe(btn.getAttribute("aria-label"));
+    }
+  });
+
   it("(g) the focus ring clears 3:1 against every adjacent desk surface", () => {
     expect(contrastRatio(PRIMARY, SURFACE)).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(PRIMARY, SURFACE_ALT)).toBeGreaterThanOrEqual(3);

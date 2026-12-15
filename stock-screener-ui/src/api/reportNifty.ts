@@ -87,6 +87,40 @@ function isMissingResource(status: number): boolean {
   return status === 404;
 }
 
+/**
+ * The backend's "nothing recorded for that date" answer — a 404 envelope
+ * (`{is_trading_day:false, date, message}`) for a day, typically today on a
+ * non-trading day, with no EOD report yet. The NIFTY by-date endpoint now
+ * resolves that state as a 200-empty envelope (see `fetchNiftyByDate`), so
+ * this class remains for the generic snapshot endpoint and the legacy
+ * envelope. Callers must render it as its own copy, never as a failed
+ * request. Duck-typed downstream (`code` + `status`) so mocked modules
+ * without this class still classify correctly.
+ */
+export class ReportNoSnapshotError extends Error {
+  readonly status = 404;
+  readonly code = "no_snapshot";
+  readonly date: string | null;
+
+  constructor(message: string, date: string | null = null) {
+    super(message);
+    this.name = "ReportNoSnapshotError";
+    this.date = date;
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
+/** Build a {@link ReportNoSnapshotError} when a body is that 404 envelope. */
+function noSnapshotError(payload: unknown, status: number, fallback: string): ReportNoSnapshotError | null {
+  if (status !== 404) return null;
+  const detail = (payload as { detail?: unknown } | null)?.detail;
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
+  const d = detail as { is_trading_day?: unknown; date?: unknown };
+  if (d.is_trading_day !== false) return null;
+  const date = typeof d.date === "string" && d.date ? d.date : null;
+  return new ReportNoSnapshotError(detailMessage(payload, fallback), date);
+}
+
 /** Generic option-report namespace: one recorded history per underlying. */
 function optionsApiBase(symbol: string): string {
   return `${API_BASE}/api/reports/options/${encodeURIComponent(symbol)}`;
@@ -852,6 +886,8 @@ function detailMessage(payload: unknown, fallback: string): string {
 async function parseNiftyResponse(response: Response): Promise<NiftyReport> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
+    const noSnapshot = noSnapshotError(error, response.status, "Failed to fetch Nifty report");
+    if (noSnapshot) throw noSnapshot;
     throw new Error(detailMessage(error, "Failed to fetch Nifty report"));
   }
   return normalizeReport((await response.json()) as Record<string, unknown>);
@@ -1005,14 +1041,23 @@ export async function fetchNiftyByDate(
   date: string,
   signal?: AbortSignal,
   tf?: string,
-): Promise<NiftyReport> {
+): Promise<NiftyReport | null> {
   const params = new URLSearchParams({ date });
   if (tf && tf !== "1m") params.set("tf", tf);
   const response = await fetchWithAuth(
     `${NIFTY_API_BASE}?${params.toString()}`,
     { signal },
   );
-  return parseNiftyResponse(response);
+  if (!response.ok) return parseNiftyResponse(response);
+  const raw = (await response.json()) as Record<string, unknown>;
+  // 200-empty absence envelope (`available: false` — no snapshot recorded
+  // for the date): resolve null exactly like the tape/walls mapping, so
+  // Report EOD settles quiet with no HTTP error logged. The legacy 404
+  // envelope keeps throwing ReportNoSnapshotError via parseNiftyResponse.
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.available === false) {
+    return null;
+  }
+  return normalizeReport(raw);
 }
 
 export async function snapshotNifty(
@@ -1652,6 +1697,13 @@ function normalizeTapePayload(
   return {
     date: String(raw.date ?? fallbackDate ?? ""),
     interval_sec: safeNum(raw.interval_sec ?? raw.intervalSec, 60),
+    // 200-empty absence envelope: rows [] already reads as the quiet
+    // no-tape state downstream; carry the flags so callers can tell an
+    // expected absence from a recorded-but-empty payload.
+    ...(typeof raw.available === "boolean" ? { available: raw.available } : {}),
+    ...(typeof raw.is_trading_day === "boolean"
+      ? { is_trading_day: raw.is_trading_day }
+      : {}),
     rows: (Array.isArray(raw.rows) ? raw.rows : []).map((r) =>
       normalizeTapeRow((r ?? {}) as Record<string, unknown>),
     ),
@@ -1665,7 +1717,9 @@ function normalizeTapePayload(
   };
 }
 
-/** `GET /api/reports/nifty/tape` — plain passthrough, one row per minute. */
+/** `GET /api/reports/nifty/tape` — one row per minute. No tape recorded is a
+ *  200-empty payload (`available: false`, `rows: []`), not an error; only
+ *  genuine HTTP failures throw. */
 export async function fetchNiftyTape(
   date?: string,
   signal?: AbortSignal,
@@ -1688,8 +1742,9 @@ export async function fetchNiftyTape(
  * `GET /api/reports/options/{symbol}/tape?date=` — the same per-minute tape
  * shape as the NIFTY recorder, for any underlying with a recorded history.
  *
- * Never throws: a missing day, an unrecorded symbol (404), a malformed payload
- * or a network failure resolves `null` so the caller keeps its last-good tape.
+ * Never throws: a missing day, an unrecorded symbol (404, or the 200-empty
+ * `available: false` absence envelope), a malformed payload or a network
+ * failure resolves `null` so the caller keeps its last-good tape.
  */
 export async function fetchOptionsTape(
   symbol: string,
@@ -1710,6 +1765,10 @@ export async function fetchOptionsTape(
     }
     const raw = await response.json().catch(() => null);
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    // 200-empty absence (available: false) must resolve exactly like the old
+    // 404→null quiet path above: callers only replace the tape when non-null,
+    // so returning the empty payload would blank the last-good tape.
+    if ((raw as Record<string, unknown>).available === false) return null;
     return normalizeTapePayload(raw as Record<string, unknown>, date);
   } catch (error) {
     if (!isAbortError(error)) reportFetchFailure(`options tape (${symbol})`, error);
@@ -2151,9 +2210,10 @@ export async function fetchOptionsReplayFrame(
 /**
  * `GET …/snapshot?date=` — the recorded end-of-day report for that symbol.
  *
- * A 404 is a real answer ("no snapshot recorded for that date") and the caller
- * turns it into a visible banner. Anything else is a failed fetch and must not
- * masquerade as that empty day.
+ * The 404 no-trading-day envelope throws {@link ReportNoSnapshotError} so the
+ * caller can show "no EOD report yet" copy; a plain 404 still resolves null.
+ * Anything else is a genuine failed fetch and must not masquerade as that
+ * empty day.
  */
 export async function fetchOptionsSnapshot(
   symbol: string,
@@ -2169,8 +2229,13 @@ export async function fetchOptionsSnapshot(
       { signal },
     );
     if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const noSnapshot = noSnapshotError(payload, response.status, `Failed to fetch ${symbol} snapshot`);
+      if (noSnapshot) throw noSnapshot;
       if (!isMissingResource(response.status)) {
-        reportFetchFailure(`options snapshot (${symbol})`, null, response.status);
+        // Not a missing day and not the envelope above: a genuine failure
+        // must not masquerade as "no snapshot recorded" (the outer catch logs it).
+        throw new Error(detailMessage(payload, `Failed to fetch ${symbol} snapshot`));
       }
       return null;
     }
@@ -2178,8 +2243,10 @@ export async function fetchOptionsSnapshot(
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     return normalizeReport(raw as Record<string, unknown>);
   } catch (error) {
+    if (error instanceof ReportNoSnapshotError) throw error;
     if (!isAbortError(error)) reportFetchFailure(`options snapshot (${symbol})`, error);
-    return null;
+    if (isAbortError(error)) return null;
+    throw error instanceof Error ? error : new Error(`Failed to fetch ${symbol} snapshot`);
   }
 }
 
@@ -2422,9 +2489,15 @@ export interface WallsPayload {
   };
   window_min: number;
   top: number;
+  /** False only on the backend's 200-empty absence envelope (no tape recorded
+   *  for the date / cutoff); `fetchOptionsWalls` maps that to null. */
+  available?: boolean;
 }
 
-/** `GET /api/reports/options/{symbol}/walls` — null on any failure. */
+/** `GET /api/reports/options/{symbol}/walls` — null on any failure, and null
+ *  on the backend's 200-empty absence envelope (`available: false` — no tape
+ *  recorded for the date / cutoff), so the walls card keeps its quiet
+ *  no-walls fallback instead of painting a zeroed payload. */
 export async function fetchOptionsWalls(
   symbol: string,
   date?: string,
@@ -2451,6 +2524,7 @@ export async function fetchOptionsWalls(
     }
     const data = await response.json().catch(() => null);
     if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    if ((data as { available?: unknown }).available === false) return null;
     return data as WallsPayload;
   } catch (error) {
     if (!isAbortError(error)) reportFetchFailure(`options walls (${symbol})`, error);

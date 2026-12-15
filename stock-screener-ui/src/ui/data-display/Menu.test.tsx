@@ -525,6 +525,106 @@ describe("Menu — focus follows placement", () => {
   });
 });
 
+describe("Menu — trigger arrows, focus restore, checkable items", () => {
+  test("ArrowDown on the trigger opens and focuses the first item", async () => {
+    render(() => <KeyMenu />);
+    const trigger = screen.getByTestId("trigger");
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(screen.getByTestId("dropdown")).toBeInTheDocument();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByTestId("item-one"));
+  });
+
+  test("ArrowUp on the trigger opens and focuses the last enabled item", async () => {
+    render(() => <KeyMenu />);
+    const trigger = screen.getByTestId("trigger");
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowUp" });
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByTestId("item-three"));
+  });
+
+  test("ArrowDown on the trigger while open focuses the first item", async () => {
+    await openKeyMenu();
+    const trigger = screen.getByTestId("trigger");
+    screen.getByTestId("item-three").focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("item-one"));
+  });
+
+  test("Escape closes and restores focus to the trigger", async () => {
+    await openKeyMenu();
+    expect(document.activeElement).toBe(screen.getByTestId("item-one"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("trigger"));
+  });
+
+  test("activating an item closes and restores focus to the trigger", async () => {
+    const onPick = vi.fn();
+    const items = await openKeyMenu({ onPick });
+    fireEvent.keyDown(items[0], { key: "Enter" });
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("trigger"));
+  });
+
+  test("outside mousedown dismissal does not pull focus back to the trigger", async () => {
+    await openKeyMenu();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(document.activeElement).not.toBe(screen.getByTestId("trigger"));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("menuitemcheckbox rows join arrow navigation and activate once on Space", async () => {
+    const onAlpha = vi.fn();
+    const onBeta = vi.fn();
+    render(() => (
+      <Menu>
+        <Menu.Target>
+          <button type="button" data-testid="trigger">
+            Open
+          </button>
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <div
+            role="menuitemcheckbox"
+            aria-checked="true"
+            aria-label="Alpha"
+            tabindex="-1"
+            data-testid="cb-alpha"
+            onClick={() => onAlpha()}
+          >
+            Alpha
+          </div>
+          <div
+            role="menuitemcheckbox"
+            aria-checked="false"
+            aria-label="Beta"
+            tabindex="-1"
+            data-testid="cb-beta"
+            onClick={() => onBeta()}
+          >
+            Beta
+          </div>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    fireEvent.click(screen.getByTestId("trigger"));
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByTestId("cb-alpha"));
+
+    fireEvent.keyDown(screen.getByTestId("cb-alpha"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("cb-beta"));
+
+    fireEvent.keyDown(screen.getByTestId("cb-beta"), { key: " " });
+    expect(onBeta).toHaveBeenCalledTimes(1);
+    expect(onAlpha).not.toHaveBeenCalled();
+  });
+});
+
 describe("Menu — disclosure ARIA on the trigger", () => {
   const renderDisclosure = (dropdownId?: string) => {
     render(() => (
@@ -568,13 +668,20 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("aria-controls resolves to the dropdown panel", () => {
+  test("aria-controls is absent while closed and resolves to the dropdown panel while open", () => {
     const { trigger } = renderDisclosure();
-    fireEvent.keyDown(trigger, { key: "Enter" });
+    // The dropdown only mounts while open, so a closed trigger must not carry
+    // a dangling IDREF (axe aria-valid-attr-value).
+    expect(trigger).not.toHaveAttribute("aria-controls");
 
+    fireEvent.keyDown(trigger, { key: "Enter" });
     const id = trigger.getAttribute("aria-controls");
     expect(id).toBeTruthy();
     expect(document.getElementById(id!)).toBe(screen.getByTestId("dropdown"));
+
+    fireEvent.keyDown(trigger, { key: " " });
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(trigger).not.toHaveAttribute("aria-controls");
   });
 
   test("an explicit dropdown id is reused for aria-controls", () => {

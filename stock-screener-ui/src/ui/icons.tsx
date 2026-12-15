@@ -152,6 +152,15 @@ export const IconArrowsMaximize = makeIcon([
   "M4 4l6 6",
 ]);
 
+// Corners only: the diagonal shafts of IconArrowsMaximize merge into a speck
+// below ~20px, where four L-corners still read as fullscreen brackets.
+export const IconExpandCorners = makeIcon([
+  "M9 4H4v5",
+  "M15 4h5v5",
+  "M15 20h5v-5",
+  "M9 20H4v-5",
+]);
+
 export const IconRestore = makeIcon([
   "M3.06 13a9 9 0 1 0 .49 -4.087",
   "M3 4.001v5h5",
@@ -215,4 +224,26 @@ export const IconChevronLeft = makeIcon([
 
 export const IconChevronRight = makeIcon([
   "M9 6l6 6l-6 6",
+]);
+
+// Wider/taller than the Tabler chevron (16x10 ink vs 12x6): at 12-14px the
+// Tabler path renders ~3px wide and washes out against solid disclosure glyphs.
+export const IconChevronRightWide = makeIcon([
+  "M7 4l10 8l-10 8",
+]);
+
+export const IconPlus = makeIcon([
+  "M12 5l0 14",
+  "M5 12l14 0",
+]);
+
+export const IconMinus = makeIcon([
+  "M5 12l14 0",
+]);
+
+// Tabler copy path; the legacy modules in `components/common/Icons.tsx` and
+// `components/screener/icons.tsx` delegate here instead of carrying copies.
+export const IconCopy = makeIcon([
+  "M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666",
+  "M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1",
 ]);

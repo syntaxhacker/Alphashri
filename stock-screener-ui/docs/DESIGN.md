@@ -66,8 +66,10 @@ The design is only "fast" if reactivity stays fine-grained.
    density repaints; it must not re-render a single row.
 5. **No per-row subscriptions to unrelated state.** A 1 Hz spot tick must not
    invalidate a table bound to positions.
-6. **Virtualise long lists** with `rowWindowSize`; cap mounted rows before
-   reaching for a heavier solution.
+6. **Virtualise long lists** with opt-in `virtualize` + `rowWindowSize` (Market:
+   `virtualize` + `rowWindowSize={80}`); `rowWindowSize` alone only appends
+   pages — virtualize caps mounted rows with spacers (ignored while grouping
+   or expanded sub-rows are in use).
 7. **A hook that returns state returns an accessor.** `useDensity().tokens` is
    a getter for exactly this reason.
 

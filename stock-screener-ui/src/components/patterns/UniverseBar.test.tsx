@@ -71,6 +71,31 @@ describe("UniverseBar", () => {
     );
   });
 
+  test("active universe count uses the primary token without opacity dimming", () => {
+    // Axe flagged the active count span (.opacity-90) below AA on the pill's
+    // primary wash; the undimmed primary token is the passing active ink (and
+    // matches the Custom pill count below it). Retargeted off the default
+    // Nifty 50/50 pill: its badge is suppressed because the label already ends
+    // with the count (see badge tests above), so use counts that render.
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [
+            { id: "nifty50", label: "Nifty 50", count: 51 },
+            { id: "universe", label: "Universe scan", count: 9700 },
+          ],
+        })}
+      />
+    ));
+    const active = screen.getByTestId("patterns-universe-nifty50");
+    const count = within(active).getByText("51");
+    expect(count.className).toContain("text-fin-primary");
+    expect(count.className).not.toContain("opacity-90");
+    const inactiveCount = within(screen.getByTestId("patterns-universe-universe")).getByText("9,700");
+    expect(inactiveCount.className).toContain("text-fin-text-muted");
+    expect(inactiveCount.className).not.toContain("opacity-90");
+  });
+
   test("selecting a universe pill calls setUniverse", async () => {
     const props = makeProps();
     render(() => <UniverseBar {...props} />);
@@ -83,6 +108,16 @@ describe("UniverseBar", () => {
     render(() => <UniverseBar {...props} />);
     const button = screen.getByTestId("patterns-scan-again");
     expect(button).toBeDisabled();
+  });
+
+  test("scanDisabled prop disables the scan action with aria-disabled and makes clicks inert", async () => {
+    const props = makeProps({ scanDisabled: true });
+    render(() => <UniverseBar {...props} />);
+    const button = screen.getByTestId("patterns-scan-again");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(props.scan).not.toHaveBeenCalled();
   });
 
   test("shows the error status line", () => {
@@ -115,6 +150,7 @@ describe("UniverseBar", () => {
     render(() => <UniverseBar {...makeProps({ universe: "nifty50" })} />);
     expect(screen.getByTestId("patterns-scan-again")).toHaveTextContent("Scan again");
     expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-disabled");
   });
 
   test("uses the singular symbol label for a one-symbol custom set", () => {
@@ -192,6 +228,16 @@ describe("UniverseBar", () => {
     const bar = screen.getByTestId("patterns-universe-bar");
     expect(within(bar).getByTestId("patterns-universe-nifty50")).toBeInTheDocument();
     expect(within(bar).getByTestId("patterns-scan-again")).toBeInTheDocument();
+  });
+
+  test("scope pills carry the 24px touch floor below the narrow breakpoint only", () => {
+    render(() => <UniverseBar {...makeProps()} />);
+    // Bare pills are ~19px tall (py-[3px] + micro type); the floor is
+    // variant-scoped so the desktop band keeps its dense height.
+    for (const id of ["patterns-universe-nifty50", "patterns-universe-custom"]) {
+      expect(screen.getByTestId(id).className).toContain("max-[899px]:min-h-6");
+    }
+    expect(screen.getByTestId("patterns-universe-nifty50").className).not.toMatch(/(^|\s)min-h-6(\s|$)/);
   });
 
   test("Escape closes the paste dialog", async () => {

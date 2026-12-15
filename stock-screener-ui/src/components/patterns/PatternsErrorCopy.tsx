@@ -6,6 +6,8 @@ export const PATTERNS_LOAD_ERROR_COPY = "Patterns could not be loaded. Try again
 export interface PatternsErrorCopyProps {
   /** Raw failure detail kept for diagnostics; never rendered. */
   detail?: string | null;
+  /** Optional scope label (e.g. a timeframe) rendered as "{label} — {copy}". */
+  label?: string;
   "data-testid"?: string;
 }
 
@@ -18,7 +20,7 @@ export function PatternsErrorCopy(props: PatternsErrorCopyProps) {
   if (props.detail) console.error("[patterns]", props.detail);
   return (
     <Alert color="error" data-testid={props["data-testid"]}>
-      {PATTERNS_LOAD_ERROR_COPY}
+      {props.label ? `${props.label} — ${PATTERNS_LOAD_ERROR_COPY}` : PATTERNS_LOAD_ERROR_COPY}
     </Alert>
   );
 }

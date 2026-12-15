@@ -336,7 +336,9 @@ export function PositionsPanel(props: PositionsPanelProps) {
                 // ScrollArea scrollport (rows reach the pinned totals bar);
                 // taller content exceeds min-h and scrolls internally.
                 className="h-full min-h-full"
-                metricsPreset="paper"
+                dense
+                stickyHeader
+                fillContainer
                 minTableWidth={isCompact() ? 320 : undefined}
                 getRowTestId={(row) => `positions-row-${row.id}`}
                 getRowClassName={(row) =>

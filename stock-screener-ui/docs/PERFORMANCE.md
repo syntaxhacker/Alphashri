@@ -1,7 +1,7 @@
 # Performance — index
 
-- **Last checked: 2026-11-28**
-- **Next check: 2026-12-05**
+- **Last checked: 2026-12-12**
+- **Next check: 2026-12-19**
 
 Short index only. The budgets and the enforcement rules live in
 [`AGENTS.md` → *Performance budgets and checks*](../AGENTS.md#performance-budgets-and-checks).
@@ -18,10 +18,12 @@ Keep this page a pointer; do not duplicate numbers here.
 | Backend fast changed-test runner (selection rules, markers, flags) | [docs/TESTING_SPEED.md](./TESTING_SPEED.md) · [`scripts/test/run_changed.py`](../scripts/test/run_changed.py) |
 | CI shard/tier facts (6 python shards; E2E 16 shards) | [`.github/workflows/test.yml`](../../.github/workflows/test.yml) · `AGENTS.md` |
 
-**Denominators (do not mix):** **~9,237** node ids collected with no marker
-filter → **8,987** after the full exclusion marker → **662** in the PR fast tier.
-The **662-test fast tier** (`-m "unit and not slow"`, 6 shards) is the PR gate.
-The **8,987-test exclusion sweep** is a push/nightly debt alarm: the full suite
+**Denominators (do not mix):** **~11,546** node ids collected with no marker
+filter → **11,233** after the full exclusion marker → **1,153** in the PR fast tier.
+(**Interim-pending-recollect:** counts measured locally on 2026-12-08, per
+[`AGENTS.md`](../AGENTS.md); recollect before treating them as current.)
+The **1,153-test fast tier** (`-m "unit and not slow"`, 6 shards) is the PR gate.
+The **11,233-test exclusion sweep** is a push/nightly debt alarm: the full suite
 carries a known ~230-failure debt and is **not** a gate until green. Never lower
 a budget silently — optimize, mark the slow test, or record an explicit
 exception with owner + date in the relevant budget file (`perf/budgets.json` for
@@ -64,7 +66,7 @@ last-checked / next-check on every review.
   the gate for the full matrix.
 - **Interactive UI has its own protocol.** Chart/canvas/indicator changes use
   [docs/CHART_PERFORMANCE.md](./CHART_PERFORMANCE.md): warm-up, 3+ runs, median
-  and p95, fixed 1600×1000 and 390×844 viewports, real fixtures, no concurrent
+  and p95, fixed 1600×1000 viewport only, real fixtures, no concurrent
   suites, and hardware/date recorded. Its numbers live in
   [`perf/chart_ui_budgets.json`](../perf/chart_ui_budgets.json) and are gated by
   `bun run perf:chart`; they are not averaged with the API or test-budget tables

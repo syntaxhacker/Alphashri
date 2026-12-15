@@ -14,13 +14,15 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.unit
+
 
 class TestReplayAPI:
     """Tests for POST /api/replay/run"""
 
     @patch('trading.runner_core.MultiStrategyRunner')
     @patch('api.replay_api._get_dynamic_watchlist')
-    def test_run_replay_success(self, mock_get_watchlist, mock_runner_class, client):
+    def test_run_replay_success(self, mock_get_watchlist, mock_runner_class, auth_client):
         """Test successful replay execution and SSE streaming."""
         mock_get_watchlist.return_value = ['RELIANCE', 'TCS', 'INFY']
 
@@ -60,7 +62,7 @@ class TestReplayAPI:
             "refresh_cache": False,
             "bot_uuid": None
         }
-        response = client.post("/api/replay/run", json=payload)
+        response = auth_client.post("/api/replay/run", json=payload)
 
         assert response.status_code == 200
         assert "text/event-stream" in response.headers["content-type"]
@@ -86,13 +88,13 @@ class TestReplayAPI:
         assert len(progress_events) == 3
 
         mock_get_watchlist.assert_called_once()
-        mock_runner_class._load_bot_config.assert_called_once_with(1)
+        mock_runner_class._load_bot_config.assert_called_once_with(1, user_id=1)
         mock_runner_class.create_for_replay.assert_called_once_with(bot_config=mock_bot_config)
         mock_runner.run_replay.assert_called_once()
 
     @patch('trading.runner_core.MultiStrategyRunner')
     @patch('api.replay_api._get_dynamic_watchlist')
-    def test_run_replay_with_bot_uuid(self, mock_get_watchlist, mock_runner_class, client):
+    def test_run_replay_with_bot_uuid(self, mock_get_watchlist, mock_runner_class, auth_client):
         """Test that bot_uuid uses _load_bot_config_by_uuid."""
         mock_get_watchlist.return_value = ['RELIANCE']
         mock_bot_config = MagicMock()
@@ -106,15 +108,15 @@ class TestReplayAPI:
             "strategy": "ORB",
             "bot_uuid": "abc123"
         }
-        response = client.post("/api/replay/run", json=payload)
+        response = auth_client.post("/api/replay/run", json=payload)
         assert response.status_code == 200
 
-        mock_runner_class._load_bot_config_by_uuid.assert_called_once_with("abc123")
+        mock_runner_class._load_bot_config_by_uuid.assert_called_once_with("abc123", user_id=1)
         mock_runner_class._load_bot_config.assert_not_called()
 
     @patch('trading.runner_core.MultiStrategyRunner')
     @patch('api.replay_api._get_dynamic_watchlist')
-    def test_run_replay_error_handling(self, mock_get_watchlist, mock_runner_class, client):
+    def test_run_replay_error_handling(self, mock_get_watchlist, mock_runner_class, auth_client):
         """Test that exceptions during replay are sent as error events."""
         mock_get_watchlist.return_value = ['RELIANCE']
         mock_bot_config = MagicMock()
@@ -124,7 +126,7 @@ class TestReplayAPI:
         mock_runner.run_replay.side_effect = Exception("Replay failed catastrophically")
 
         payload = {"date": "2026-04-25"}
-        response = client.post("/api/replay/run", json=payload)
+        response = auth_client.post("/api/replay/run", json=payload)
         assert response.status_code == 200
 
         events = []
@@ -141,15 +143,119 @@ class TestReplayAPI:
         assert len(error_events) >= 1
         assert "Replay failed catastrophically" in error_events[0]["message"]
 
-    def test_run_replay_missing_date(self, client):
+    def test_run_replay_missing_date(self, auth_client):
         """Test validation error for missing required date field."""
         payload = {"strategy": "ALL"}  # date missing
-        response = client.post("/api/replay/run", json=payload)
+        response = auth_client.post("/api/replay/run", json=payload)
         assert response.status_code == 422  # FastAPI validation error
 
     @patch('trading.runner_core.MultiStrategyRunner')
     @patch('api.replay_api._get_dynamic_watchlist')
-    def test_run_replay_watchlist_used_when_no_symbols(self, mock_get_watchlist, mock_runner_class, client):
+    def test_run_replay_requires_auth(self, mock_get_watchlist, mock_runner_class, client):
+        """Unauthenticated replay must 401 and never start the runner."""
+        mock_get_watchlist.return_value = ['RELIANCE']
+        response = client.post(
+            "/api/replay/run",
+            json={"date": "2026-04-25", "bot_uuid": "abc123"},
+        )
+        assert response.status_code == 401
+        mock_runner_class._load_bot_config_by_uuid.assert_not_called()
+        mock_runner_class.create_for_replay.assert_not_called()
+
+    def test_run_replay_requires_auth_before_body_validation(self, client):
+        """Unauthenticated replay with an invalid body must still 401, not 422."""
+        response = client.post("/api/replay/run", json={"strategy": "ALL"})
+        assert response.status_code == 401
+
+    @staticmethod
+    def _as_user(client, user_id):
+        from types import SimpleNamespace
+
+        from api.auth import get_current_user
+
+        client.app.dependency_overrides[get_current_user] = (
+            lambda: SimpleNamespace(id=user_id)
+        )
+
+    @patch('trading.runner_core.MultiStrategyRunner')
+    @patch('api.replay_api._get_dynamic_watchlist')
+    def test_run_replay_legacy_bot_of_other_user_is_404_and_never_runs(
+        self, mock_get_watchlist, mock_runner_class, auth_client
+    ):
+        """User B without bot_uuid must not execute user A's legacy bot 1.
+
+        The scoped loader reports another user's bot as not found; the API
+        surfaces that as a plain 404 and the runner is never constructed.
+        """
+        self._as_user(auth_client, 2)
+        mock_get_watchlist.return_value = ['RELIANCE']
+        mock_runner_class._load_bot_config.side_effect = ValueError("Bot config 1 not found")
+        mock_runner = MagicMock(name="MultiStrategyRunner")
+        mock_runner_class.create_for_replay.return_value = mock_runner
+
+        response = auth_client.post(
+            "/api/replay/run", json={"date": "2026-04-25", "bot_uuid": None}
+        )
+
+        assert response.status_code == 404
+        assert "text/event-stream" not in response.headers.get("content-type", "")
+        mock_runner_class._load_bot_config.assert_called_once_with(1, user_id=2)
+        mock_runner_class.create_for_replay.assert_not_called()
+        mock_runner.run_replay.assert_not_called()
+
+    @patch('trading.runner_core.MultiStrategyRunner')
+    @patch('api.replay_api._get_dynamic_watchlist')
+    def test_run_replay_ownerless_legacy_bot_still_runs(
+        self, mock_get_watchlist, mock_runner_class, auth_client
+    ):
+        """A genuinely ownerless legacy bot (user_id NULL) stays runnable.
+
+        BotConfig.user_id is NOT NULL in the current schema, so this only
+        guards pre-user-era rows: the (mocked) scoped loader returns the
+        ownerless config for a non-1 caller and replay proceeds with it.
+        """
+        self._as_user(auth_client, 2)
+        mock_get_watchlist.return_value = ['RELIANCE']
+        mock_bot_config = MagicMock()
+        mock_bot_config.user_id = None
+        mock_runner = MagicMock()
+        mock_runner_class._load_bot_config.return_value = mock_bot_config
+        mock_runner_class.create_for_replay.return_value = mock_runner
+        mock_runner.run_replay.return_value = None
+
+        response = auth_client.post(
+            "/api/replay/run", json={"date": "2026-04-25", "bot_uuid": ""}
+        )
+
+        assert response.status_code == 200
+        mock_runner_class._load_bot_config.assert_called_once_with(1, user_id=2)
+        mock_runner_class.create_for_replay.assert_called_once_with(bot_config=mock_bot_config)
+        mock_runner.run_replay.assert_called_once()
+
+    @patch('trading.runner_core.MultiStrategyRunner')
+    @patch('api.replay_api._get_dynamic_watchlist')
+    def test_run_replay_unknown_bot_uuid_is_404_and_never_runs(
+        self, mock_get_watchlist, mock_runner_class, auth_client
+    ):
+        """A bot_uuid the scoped loader cannot resolve is a plain 404."""
+        mock_get_watchlist.return_value = ['RELIANCE']
+        mock_runner_class._load_bot_config_by_uuid.side_effect = ValueError(
+            "Bot config with uuid missing not found"
+        )
+
+        response = auth_client.post(
+            "/api/replay/run", json={"date": "2026-04-25", "bot_uuid": "missing"}
+        )
+
+        assert response.status_code == 404
+        mock_runner_class._load_bot_config_by_uuid.assert_called_once_with(
+            "missing", user_id=1
+        )
+        mock_runner_class.create_for_replay.assert_not_called()
+
+    @patch('trading.runner_core.MultiStrategyRunner')
+    @patch('api.replay_api._get_dynamic_watchlist')
+    def test_run_replay_watchlist_used_when_no_symbols(self, mock_get_watchlist, mock_runner_class, auth_client):
         """Test that dynamic watchlist is used when symbols not provided."""
         mock_get_watchlist.return_value = ['DEFAULT1', 'DEFAULT2']
         mock_bot_config = MagicMock()
@@ -159,13 +265,13 @@ class TestReplayAPI:
         mock_runner.run_replay.return_value = None
 
         payload = {"date": "2026-04-25", "symbols": None}
-        response = client.post("/api/replay/run", json=payload)
+        response = auth_client.post("/api/replay/run", json=payload)
         assert response.status_code == 200
         mock_get_watchlist.assert_called_once()
 
     @patch('trading.runner_core.MultiStrategyRunner')
     @patch('api.replay_api._get_dynamic_watchlist')
-    def test_run_replay_specific_symbols(self, mock_get_watchlist, mock_runner_class, client):
+    def test_run_replay_specific_symbols(self, mock_get_watchlist, mock_runner_class, auth_client):
         """Test that provided symbols are used directly."""
         mock_get_watchlist.return_value = ['DEFAULT']  # not used
         mock_bot_config = MagicMock()
@@ -175,7 +281,7 @@ class TestReplayAPI:
         mock_runner.run_replay.return_value = None
 
         payload = {"date": "2026-04-25", "symbols": ["RELIANCE", "TCS"]}
-        response = client.post("/api/replay/run", json=payload)
+        response = auth_client.post("/api/replay/run", json=payload)
         assert response.status_code == 200
         # _get_dynamic_watchlist should not be called because symbols provided
         mock_get_watchlist.assert_not_called()

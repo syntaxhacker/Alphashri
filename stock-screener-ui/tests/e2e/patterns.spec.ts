@@ -522,11 +522,13 @@ test.describe("Chart Patterns page", () => {
   test("shows the stat strip with summary values", async ({ page }) => {
     await expect(page.locator('[data-testid="patterns-stats"]')).toBeVisible();
     await expect(page.locator('[data-testid="patterns-stat-scanned"]')).toContainText("500");
-    await expect(page.locator('[data-testid="patterns-stat-patterns"]')).toContainText("42");
-    await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toContainText("8");
-    await expect(page.locator('[data-testid="patterns-stat-confirmed"]')).toContainText("5");
+    // #790: counts always recount the displayed hits (3 mock hits, 2 confirmed);
+    // scanned/data_through still come from the server summary.
+    await expect(page.locator('[data-testid="patterns-stat-patterns"]')).toContainText("3");
+    await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toContainText("3");
+    await expect(page.locator('[data-testid="patterns-stat-confirmed"]')).toContainText("2");
     await expect(page.locator('[data-testid="patterns-stat-bull_bear"]')).toBeVisible();
-    await expect(page.locator('[data-testid="patterns-stat-data_through"]')).toContainText("2026-10-02");
+    await expect(page.locator('[data-testid="patterns-stat-data_through"]')).toContainText("02 Oct 2026");
   });
 
   test("switching the timeframe select updates the value", async ({ page }) => {
@@ -928,7 +930,7 @@ test.describe("Chart Patterns page", () => {
     await expect(page.locator('[data-testid="patterns-card-DLF-ascending_channel"]')).toBeHidden();
   });
 
-  test("status pills derive BREAKOUT / EXTENDED / ARMED from price vs the box", async ({ page }) => {
+  test("status pills derive BREAKOUT / EXTENDED / FORMED · WAITING from price vs the box", async ({ page }) => {
     const box = [
       [{ t: "2026-01-01", price: 110 }],
       [{ t: "2026-01-01", price: 100 }],
@@ -971,7 +973,7 @@ test.describe("Chart Patterns page", () => {
     await mockResults(page, [
       consolidation(601, "DLF", 112.2, "breakout", 2.0), // +2.0% above trigger → BREAKOUT
       consolidation(602, "TCS", 116.0, "extended", 5.5), // +5.5% above trigger → EXTENDED
-      consolidation(603, "INFY", 105.0, "armed", -4.5), // below trigger, inside box → ARMED
+      consolidation(603, "INFY", 105.0, "armed", -4.5), // below trigger, inside box → FORMED · WAITING
       {
         ...allHits[0],
         id: 604,
@@ -998,7 +1000,7 @@ test.describe("Chart Patterns page", () => {
     await expect(page.locator('[data-testid="patterns-card-DLF-consolidation"]')).toBeVisible();
     await expect(pill("patterns-card-DLF-consolidation")).toHaveText("BREAKOUT");
     await expect(pill("patterns-card-TCS-consolidation")).toHaveText("EXTENDED");
-    await expect(pill("patterns-card-INFY-consolidation")).toHaveText("ARMED");
+    await expect(pill("patterns-card-INFY-consolidation")).toHaveText("FORMED · WAITING");
     await expect(page.locator('[data-testid="patterns-card-RELIANCE-falling_wedge"]')).toBeVisible();
     await expect(
       page.locator('[data-testid="patterns-card-RELIANCE-falling_wedge"]').locator('[data-testid^="patterns-status-"]'),

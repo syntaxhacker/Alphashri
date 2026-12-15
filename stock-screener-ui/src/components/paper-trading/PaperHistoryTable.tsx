@@ -388,6 +388,7 @@ function TradeHistoryTable(props: {
       id: "date",
       header: "",
       accessorFn: tradeDate,
+      meta: { align: "left" },
       size: 0,
       enableSorting: false,
       cell: () => null,

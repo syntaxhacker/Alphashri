@@ -13,6 +13,7 @@ import {
   setLookbackBars,
   resetFilters,
   applyFilters,
+  batchSelectionLoads,
   triggerScan,
   refresh,
   forceRefresh,
@@ -73,6 +74,7 @@ function buildParamsObject(
     universe: string;
     timeframe: string;
     selectedTimeframes?: string[];
+    matrixAllTimeframes?: boolean;
     lookbackBars: number | null;
     tab?: "scan" | "watch";
     view?: "matrix" | "list" | "grid";
@@ -88,7 +90,16 @@ function buildParamsObject(
   next.igroup = state.indexGroup && state.indexGroup !== "all" ? state.indexGroup : null;
   next.members = state.members ?? null;
   const selected = state.selectedTimeframes ?? [state.timeframe];
-  if (selected.length > 1) {
+  if (state.matrixAllTimeframes) {
+    // Keep the concrete primary after the sentinel (tf=all,5m) so a reload
+    // under Matrix-All restores the List/Grid primary instead of the default.
+    const concrete = selected.filter((tf) => tf !== "all");
+    next.tf =
+      concrete.length > 0 &&
+      !(concrete.length === 1 && concrete[0] === DEFAULT_TIMEFRAME)
+        ? `all,${concrete.join(",")}`
+        : "all";
+  } else if (selected.length > 1) {
     next.tf = selected.join(",");
   } else if (state.timeframe && state.timeframe !== DEFAULT_TIMEFRAME) {
     next.tf = state.timeframe;
@@ -140,7 +151,7 @@ function buildParamsObject(
     filters.history != null && filters.history !== DEFAULT_PATTERN_FILTERS.history
       ? String(filters.history)
       : null;
-  next.q = filters.q || null;
+  next.q = filters.q?.trim() || null;
   next.tab = state.tab === "watch" ? "watch" : null;
   if ((filters.symbols?.length ?? 0) > 0) {
     next.symbol = [...filters.symbols!];
@@ -204,6 +215,10 @@ export function PatternsContainer() {
   const [view, setView] = createSignal<"matrix" | "list" | "grid">("matrix");
   const [indexGroup, setIndexGroup] = createSignal<IndexGroup>("all");
   const [members, setMembers] = createSignal<string | null>(null);
+  // "All timeframes" (like view/tab, kept out of the chart-pattern store so
+  // the concrete primary timeframe stays untouched underneath; the TF-columns
+  // matrix renders in place in whatever view is selected).
+  const [matrixAllTimeframes, setMatrixAllTimeframes] = createSignal(false);
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -216,6 +231,7 @@ export function PatternsContainer() {
     universe: universe(),
     timeframe: timeframe(),
     selectedTimeframes: selectedTimeframes(),
+    matrixAllTimeframes: matrixAllTimeframes(),
     lookbackBars: lookbackBars(),
     tab: tab(),
     view: view(),
@@ -224,29 +240,47 @@ export function PatternsContainer() {
     filters: filters(),
   });
 
-  /** Adopt a parsed URL into the store, ignoring fields that already match. */
-  function applyUrlState(p: ParsedPatternParams): void {
-    if (p.universe && p.universe !== universe()) selectUniverse(p.universe);
-    if (p.timeframes) {
-      if (!filterValuesEqual(selectedTimeframes() ?? [timeframe()], p.timeframes)) {
-        selectTimeframes(p.timeframes);
+  /**
+   * Adopt a parsed URL into the store, ignoring fields that already match.
+   * `resetMissing` (popstate only): fields the popped URL omits reset to
+   * their defaults, so Back to a param-less URL does not keep the old
+   * view/tab/timeframe alive for the next write to re-add.
+   */
+  function applyUrlState(p: ParsedPatternParams, resetMissing = false): void {
+    // One adoption, one reload: batched setters patch state immediately but
+    // defer their loads, so hydration/popstate fetches only the final query
+    // instead of one pair per adopted field.
+    batchSelectionLoads(() => {
+      if (p.universe && p.universe !== universe()) selectUniverse(p.universe);
+      if (p.timeframes) {
+        if (!filterValuesEqual(selectedTimeframes() ?? [timeframe()], p.timeframes)) {
+          selectTimeframes(p.timeframes);
+        }
+      } else if (p.timeframe) {
+        if (p.timeframe !== timeframe()) selectTimeframe(p.timeframe);
+      } else if (resetMissing) {
+        selectTimeframe(DEFAULT_TIMEFRAME);
       }
-    } else if (p.timeframe && p.timeframe !== timeframe()) {
-      selectTimeframe(p.timeframe);
-    }
-    if ((p.lookback ?? null) !== (lookbackBars() ?? null)) setLookbackBars(p.lookback);
-    if (p.tab != null && p.tab !== tab()) setTab(p.tab);
-    if (p.view != null && p.view !== view()) setView(p.view);
-    if (p.indexGroup != null && p.indexGroup !== indexGroup()) setIndexGroup(p.indexGroup);
-    if (p.members !== (members() ?? null)) setMembers(p.members);
-    const entries = Object.entries(p.filters);
-    if (entries.length > 0) {
-      const differs = entries.some(([key, value]) => {
-        const current = (filters() as unknown as Record<string, unknown>)[key];
-        return !filterValuesEqual(current, value);
-      });
-      if (differs) applyFilters(p.filters);
-    }
+      if ((p.lookback ?? null) !== (lookbackBars() ?? null)) setLookbackBars(p.lookback);
+      const nextTab = p.tab ?? (resetMissing ? "scan" : tab());
+      if (nextTab !== tab()) setTab(nextTab);
+      const nextView = p.view ?? (resetMissing ? "matrix" : view());
+      if (nextView !== view()) setView(nextView);
+      const nextIndexGroup = p.indexGroup ?? (resetMissing ? "all" : indexGroup());
+      if (nextIndexGroup !== indexGroup()) setIndexGroup(nextIndexGroup);
+      if (p.members !== (members() ?? null)) setMembers(p.members);
+      if ((p.matrixAllTimeframes ?? false) !== matrixAllTimeframes()) {
+        setMatrixAllTimeframes(p.matrixAllTimeframes ?? false);
+      }
+      const entries = Object.entries(p.filters);
+      if (entries.length > 0) {
+        const differs = entries.some(([key, value]) => {
+          const current = (filters() as unknown as Record<string, unknown>)[key];
+          return !filterValuesEqual(current, value);
+        });
+        if (differs) applyFilters(p.filters);
+      }
+    });
   }
 
   createEffect(() => {
@@ -256,6 +290,7 @@ export function PatternsContainer() {
     const p = parsePatternParams(raw);
     const hasParams =
       p.universe != null ||
+      p.matrixAllTimeframes != null ||
       p.timeframe != null ||
       p.lookback != null ||
       p.tab != null ||
@@ -279,17 +314,32 @@ export function PatternsContainer() {
     }
     if (!hydrated && parsed) {
       const p = parsed;
+      // Catalog-absent parsed TFs (server-disabled 3m/2h, matrix-only 6M/1Y)
+      // are dropped by the store on adoption; treat them as satisfied once
+      // the catalog is loaded, or the gate wedges URL writes/popstate forever.
+      const catalogIds =
+        timeframes().length > 0 ? new Set(timeframes().map((tf) => tf.id)) : null;
+      const expectedTimeframes =
+        p.timeframes && catalogIds
+          ? p.timeframes.filter((id) => catalogIds.has(id))
+          : p.timeframes;
       const universeOk = !p.universe || state.universe === p.universe;
-      const timeframeOk = !p.timeframe || state.timeframe === p.timeframe;
+      const timeframeOk =
+        !p.timeframe ||
+        state.timeframe === p.timeframe ||
+        (catalogIds !== null && !catalogIds.has(p.timeframe));
       const timeframesOk =
-        !p.timeframes ||
-        filterValuesEqual(state.selectedTimeframes ?? [state.timeframe], p.timeframes);
+        !expectedTimeframes ||
+        expectedTimeframes.length === 0 ||
+        filterValuesEqual(state.selectedTimeframes ?? [state.timeframe], expectedTimeframes);
       const lookbackOk = p.lookback == null || state.lookbackBars === p.lookback;
       const tabOk = p.tab == null || (state.tab ?? "scan") === p.tab;
       const viewOk = p.view == null || (state.view ?? "matrix") === p.view;
       const indexGroupOk =
         p.indexGroup == null || (state.indexGroup ?? "all") === p.indexGroup;
       const membersOk = p.members == null || (state.members ?? null) === p.members;
+      const matrixAllOk =
+        p.matrixAllTimeframes == null || (state.matrixAllTimeframes ?? false) === p.matrixAllTimeframes;
       const filtersOk = Object.entries(p.filters).every(([key, value]) => {
         const current = (state.filters as unknown as Record<string, unknown>)[key];
         return filterValuesEqual(current, value);
@@ -297,7 +347,7 @@ export function PatternsContainer() {
       if (
         !(
           universeOk && timeframeOk && timeframesOk && lookbackOk && tabOk &&
-          viewOk && indexGroupOk && membersOk && filtersOk
+          viewOk && indexGroupOk && membersOk && matrixAllOk && filtersOk
         )
       ) {
         return; // wait for the store to adopt the parsed URL
@@ -312,6 +362,9 @@ export function PatternsContainer() {
     if (normalizeSearch(location.search) === normalizeSearch(merged)) return;
     // `resolve: false` commits the query without re-resolving the route, so a
     // locally filtered desk keeps its page state (open dock, modal draft).
+    // `replace: true` deliberately: this effect also fires for search typing
+    // and URL canonicalisation, which must not create history entries; a push
+    // here would spam Back and loop against popstate adoption.
     const query = new URLSearchParams(normalizeSearch(merged)).toString();
     navigate(location.pathname + (query ? "?" + query : ""), {
       replace: true,
@@ -326,7 +379,7 @@ export function PatternsContainer() {
     // the modal draft and the open chart dock.
     const onPopState = () => {
       if (!hydrated) return;
-      applyUrlState(parsePatternParams(new URLSearchParams(window.location.search)));
+      applyUrlState(parsePatternParams(new URLSearchParams(window.location.search)), true);
     };
     window.addEventListener("popstate", onPopState);
     onCleanup(() => window.removeEventListener("popstate", onPopState));
@@ -349,6 +402,8 @@ export function PatternsContainer() {
       setTimeframe={selectTimeframe}
       selectedTimeframes={selectedTimeframes()}
       setSelectedTimeframes={selectTimeframes}
+      matrixAllTimeframes={matrixAllTimeframes()}
+      setMatrixAllTimeframes={setMatrixAllTimeframes}
       lookbackBars={lookbackBars()}
       setLookbackBars={setLookbackBars}
       universe={universe()}

@@ -197,10 +197,10 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const marketView = () => normalizeMarketView(firstParam(searchParams.view));
   const marketVis = () => normalizeVis(firstParam(searchParams.vis));
   // Notification deep links (`?sector=`): live read like `?view=`/`?vis=`.
-  // The panel seeds once per mount from the prop it receives then, so a
-  // param present at mount drills, a dropped param (tab-leave strips it via
-  // ownedParams) cannot resurrect the drill on remount, and mid-mount URL
-  // writes never re-seed a panel the user has since navigated themselves.
+  // The panel seeds once per distinct value, so a param present at mount
+  // drills, a dropped param (tab-leave strips it via ownedParams) cannot
+  // resurrect the drill on remount, and a mid-mount URL write — an in-page
+  // Vis/Tailwind row navigating to `?sector=` — re-seeds the mounted panel.
   const initialSector = () => firstParam(searchParams.sector)?.trim() || undefined;
   const isMarketTab = () => activeTab() === "market";
   const isFnoTab = () => activeTab() === "fno";
@@ -619,7 +619,9 @@ export function ScreenerPage(props: ScreenerPageProps) {
                     mounted (and keeps its testids) but is visually removed. */}
                 <Box className="flex h-full min-h-0 max-[899px]:hidden" data-testid="screener-group-performance-host">
                   <Suspense fallback={<Box className="p-1"><Skeleton h={24} /></Box>}>
-                    <GroupPerformancePanel />
+                    <ErrorBoundary label="Screener groups">
+                      <GroupPerformancePanel />
+                    </ErrorBoundary>
                   </Suspense>
                 </Box>
                 {/* F11 height contract (Market list-mode analogue): the results
@@ -651,17 +653,19 @@ export function ScreenerPage(props: ScreenerPageProps) {
                   />
                   <Box flex={1} className="min-h-0 overflow-hidden flex flex-col gap-1">
                     <Suspense fallback={<PanelFallback />}>
-                      <ScreenerContent
-                        approachingStocks={props.approachingStocks}
-                        touchedStocks={props.touchedStocks}
-                        isLoading={props.isLoading}
-                        error={props.error}
-                        onRefresh={props.onRefresh}
-                        onSymbolClick={props.onSymbolClick}
-                        onSymbolHover={props.onSymbolHover}
-                        onReplayOptions={props.onReplayOptions}
-                        activeScreener={props.activeScreener}
-                      />
+                      <ErrorBoundary label="Screener">
+                        <ScreenerContent
+                          approachingStocks={props.approachingStocks}
+                          touchedStocks={props.touchedStocks}
+                          isLoading={props.isLoading}
+                          error={props.error}
+                          onRefresh={props.onRefresh}
+                          onSymbolClick={props.onSymbolClick}
+                          onSymbolHover={props.onSymbolHover}
+                          onReplayOptions={props.onReplayOptions}
+                          activeScreener={props.activeScreener}
+                        />
+                      </ErrorBoundary>
                     </Suspense>
                     <SelectionBar onCompare={handleCompare} />
                   </Box>

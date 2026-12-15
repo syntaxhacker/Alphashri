@@ -16,6 +16,10 @@ import {
   OI_PUT,
   POSITIVE,
   PRIMARY,
+  ROTATION_IMPROVING,
+  ROTATION_LAGGING,
+  ROTATION_LEADING,
+  ROTATION_WEAKENING,
   STATE_ACTIVE,
   STATE_DISABLED,
   STATE_FOCUS,
@@ -261,6 +265,53 @@ describe("contrast — Index Report strip controls", () => {
     // chosen by the same pickTextColor helper the rest of the palette uses.
     expect(pickTextColor(PRIMARY)).toBe(BG);
     expect(contrastRatio(pickTextColor(PRIMARY), PRIMARY)).toBeGreaterThanOrEqual(AA_TEXT);
+  });
+});
+
+describe("contrast — report route axe-incomplete glyphs and caption", () => {
+  // axe color-contrast lands in "incomplete" on the report route for nodes it
+  // cannot classify: lone-symbol disclosure glyphs (nonBmp) and the LAST DATA
+  // caption over the chart canvas (imgNode). The glyphs are meaningful
+  // graphics (WCAG >= 3:1), but every pair below also clears the 4.5:1 text
+  // floor, so no token change is needed — these cases pin the measured pass.
+  const REPORT_ROUTE_CASES: ContrastCase[] = [
+    // Desk-dock tab glyphs/index/summary (unselected): TEXT_MUTED subInk on
+    // the SURFACE_ALT tab fill; the plan-reasons subtle glyph inherits the
+    // same muted ink on the transparent button over the SURFACE_ALT hero.
+    {
+      label: "desk-dock unselected glyph + plan-reasons glyph: TEXT_MUTED on SURFACE_ALT",
+      fg: TEXT_MUTED,
+      bg: SURFACE_ALT,
+      min: AA_TEXT,
+    },
+    // Desk-dock tab glyphs/index/summary (selected): readable ink on PRIMARY.
+    {
+      label: "desk-dock selected glyph: pickTextColor(PRIMARY) on PRIMARY",
+      fg: pickTextColor(PRIMARY),
+      bg: PRIMARY,
+      min: AA_TEXT,
+    },
+    // ALL STATS tape toggle: PRIMARY ink (button text + ▸ glyph span) on the
+    // transparent subtle button over the SURFACE_ALT hero band.
+    { label: "tape toggle ink: PRIMARY on SURFACE_ALT", fg: PRIMARY, bg: SURFACE_ALT, min: AA_TEXT },
+    // LAST DATA chart caption: TEXT_MUTED on its own SURFACE@0.86 pill; the
+    // lightest surface the canvas overlay can sit on is SURFACE_ALT, so the
+    // composite over SURFACE_ALT is the worst-case envelope.
+    {
+      label: "LAST DATA caption: TEXT_MUTED on SURFACE@0.86 over SURFACE_ALT",
+      fg: TEXT_MUTED,
+      bg: compositeOver(SURFACE, SURFACE_ALT, 0.86),
+      min: AA_TEXT,
+    },
+  ];
+
+  it.each(REPORT_ROUTE_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+    // The glyph pairs are graphics, so the 3:1 floor is implied by the text
+    // assertion above; keep it explicit so a future ink swap to a
+    // graphic-only pass still reads as a deliberate, labelled choice.
+    expect(ratio).toBeGreaterThanOrEqual(AA_GRAPHIC);
   });
 });
 
@@ -672,5 +723,110 @@ describe("contrast — replay payoff heatmap ramp clears AA at every intensity (
       const ratio = contrastRatio(TEXT, compositeOver(tone, SURFACE, stop.a));
       expect(ratio, `${tone}@${stop.a} on SURFACE = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
     }
+  });
+});
+
+describe("contrast — rotation board quadrant chip@tint ink", () => {
+  // Board quadrant chips fill at alpha(ROTATION_*, 0.18) over SURFACE and pick
+  // their ink with pickTextColor(compositeOver(token, SURFACE, 0.18)).
+  const QUADRANT_CHIP_CASES: ContrastCase[] = [
+    ["ROTATION_LEADING", ROTATION_LEADING],
+    ["ROTATION_IMPROVING", ROTATION_IMPROVING],
+    ["ROTATION_WEAKENING", ROTATION_WEAKENING],
+    ["ROTATION_LAGGING", ROTATION_LAGGING],
+  ].map(([name, token]) => {
+    const fill = compositeOver(token as string, SURFACE, 0.18);
+    return {
+      label: `quadrant chip ${name}@0.18 ink on tint`,
+      fg: pickTextColor(fill),
+      bg: fill,
+      min: AA_TEXT,
+    };
+  });
+
+  it.each(QUADRANT_CHIP_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+});
+
+describe("contrast — RRG corner chips (RotationRrg DOM pills)", () => {
+  // Pills carry TEXT (text-fin-text) on alpha(SURFACE, 0.72), painted over the
+  // ECharts markArea quadrant field alpha(ROTATION_*, 0.13) on the SURFACE
+  // panel (chart background is transparent). Axe reports the pills INCOMPLETE
+  // because the effective background is a translucent chip over canvas, so the
+  // composited pair is pinned here. The 7px quadrant dot is a graphic, not
+  // text — the quadrant is also spelled out in the pill label — so it is held
+  // to the graphic floor, not the text floor.
+  const RRG_CORNER_CASES: ContrastCase[] = [
+    ["ROTATION_LEADING", ROTATION_LEADING],
+    ["ROTATION_IMPROVING", ROTATION_IMPROVING],
+    ["ROTATION_WEAKENING", ROTATION_WEAKENING],
+    ["ROTATION_LAGGING", ROTATION_LAGGING],
+  ].flatMap(([name, token]) => {
+    const field = compositeOver(token as string, SURFACE, 0.13);
+    const chipBg = compositeOver(SURFACE, field, 0.72);
+    return [
+      {
+        label: `RRG corner ${name} TEXT on chip over field`,
+        fg: TEXT,
+        bg: chipBg,
+        min: AA_TEXT,
+      },
+      {
+        label: `RRG corner ${name} dot on chip (graphic)`,
+        fg: token as string,
+        bg: chipBg,
+        min: AA_GRAPHIC,
+      },
+    ];
+  });
+
+  it.each(RRG_CORNER_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+});
+
+describe("contrast — pattern glyph/chip inks on SURFACE and active-row tint", () => {
+  // Axe flagged the matrix TfGlyph spans (span[title^="1 pattern:"] >
+  // .font-bold.leading-none) INCOMPLETE. The glyph sits directly on the row:
+  // SURFACE, or PRIMARY@12% over SURFACE on the active row (TanStackTable
+  // paints --color-fin-surface; getRowStyle paints alpha(PRIMARY, 0.12)).
+  // PatternChip buttons instead sit on their badge wash over either row.
+  // Both now use the dark `--ui-badge-*-text` ink (tailwind.css; the Badge
+  // block above pins ink-on-wash/SURFACE): the raw NEGATIVE anchor measures
+  // 4.48:1 on the active tint, badge text clears AA on every pair below.
+  const ACTIVE_ROW = compositeOver(PRIMARY, SURFACE, 0.12);
+  const GLYPH_CHIP_CASES: ContrastCase[] = (
+    [
+      ["bullish", POSITIVE, "#5EAA82"],
+      ["bearish", NEGATIVE, "#E88A91"],
+      ["neutral", TEXT_MUTED, "#C4C4C4"],
+    ] as const
+  ).flatMap(([name, anchor, ink]) => [
+    { label: `pattern glyph ${name} badge ink on SURFACE`, fg: ink, bg: SURFACE, min: AA_TEXT },
+    { label: `pattern glyph ${name} badge ink on active-row tint`, fg: ink, bg: ACTIVE_ROW, min: AA_TEXT },
+    {
+      label: `pattern chip ${name} badge ink on wash/SURFACE`,
+      fg: ink,
+      bg: compositeOver(anchor, SURFACE, 0.12),
+      min: AA_TEXT,
+    },
+    {
+      label: `pattern chip ${name} badge ink on wash/active-row tint`,
+      fg: ink,
+      bg: compositeOver(anchor, ACTIVE_ROW, 0.12),
+      min: AA_TEXT,
+    },
+  ]);
+
+  it("derives the active-row tint as PRIMARY@12% over SURFACE", () => {
+    expect(ACTIVE_ROW).toBe("#2b251e");
+  });
+
+  it.each(GLYPH_CHIP_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
   });
 });

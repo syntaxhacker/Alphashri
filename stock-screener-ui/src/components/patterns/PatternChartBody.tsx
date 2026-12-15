@@ -8,8 +8,8 @@ import {
   Show,
 } from "solid-js";
 import type { JSX } from "solid-js";
-import { Alert, Box, Button, Loader, SegmentedControl, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
-import { formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
+import { Alert, Box, Button, Skeleton, Text, ToolbarRow, typeSize } from "@/ui";
+import { formatCurrency, formatNumberIN, formatPercentage, getPnLTextColor } from "@/utils/ui-helpers";
 import type {
   ChartCandle,
   ChartIndicators,
@@ -19,7 +19,7 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
-import { formatScore, patternAgeLabel } from "./patternFormat";
+import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
 import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
@@ -53,7 +53,7 @@ import {
 } from "@/utils/chart/time";
 import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
 import { IconChartBar, IconRefresh } from "@/ui/icons";
-import { shortMonthName } from "./datetime";
+import { formatIstDateStamp, shortMonthName } from "./datetime";
 
 /** Calendar-only `YYYY-MM-DD` → `13 Nov` — no timezone math on a session key. */
 function formatDayMonthKey(key: string): string {
@@ -399,13 +399,17 @@ function FullscreenPanel(props: {
           </Box>
           <Box
             data-testid="patterns-panel-meta"
-            className="flex min-w-0 items-center justify-between gap-2"
+            className="flex min-w-0 flex-wrap items-center justify-between gap-2"
           >
+            {/* The name wraps to two lines beside the shrink-0 badges instead
+                of truncating to a stub ("Ascending Cha…") at rail width; the
+                6rem floor lets the badges drop to their own line on narrower
+                rails, and `title` stays as the very-narrow last resort. */}
             <Text
               size="xs"
               c="dimmed"
               title={props.hit.pattern_name}
-              className="min-w-0 truncate text-ui-micro"
+              className="min-w-24 flex-1 line-clamp-2 text-ui-micro"
             >
               {props.hit.pattern_name}
             </Text>
@@ -422,6 +426,7 @@ function FullscreenPanel(props: {
             c="dimmed"
             className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
             data-testid="patterns-panel-age"
+            title={patternAgeTooltip(props.hit)}
           >
             {props.hit.timeframe} · {patternAgeLabel(props.hit)}
           </Text>
@@ -561,6 +566,19 @@ function FullscreenPanel(props: {
   );
 }
 
+/**
+ * Chart errors arrive as machine codes (`request_failed`, `no_data`, …) from
+ * the store/backend; only human sentences may reach the user verbatim.
+ */
+function chartErrorLabel(error: string | null | undefined): string {
+  if (typeof error !== "string" || error.trim() === "") return "Chart request failed.";
+  const code = error.trim();
+  if (code === "fetch_timeout") return "Chart request timed out.";
+  if (code === "no_data" || code === "us_no_data") return "No chart data for this symbol.";
+  if (/^[a-z0-9_]+$/i.test(code)) return "Chart request failed.";
+  return error;
+}
+
 function FullscreenTV(props: {
   hit: PatternHitDTO | null;
   candles: ChartCandle[];
@@ -598,8 +616,7 @@ function FullscreenTV(props: {
   );
   const levelEntries = createMemo(() =>
     data()
-      .levels.filter((level) => level.title !== "PDH" && level.title !== "PDL")
-      .map((level) => ({
+      .levels.map((level) => ({
         name: level.title,
         color: level.color,
         value: formatChartPrice(level.price, props.market),
@@ -614,7 +631,7 @@ function FullscreenTV(props: {
       name: zone.legendName,
       color: zone.color,
       // Whole-rupee zone edges keep both S/R entries inside the one-line
-      // legend next to the 52W/PDH/PDL prices; the band itself still labels
+      // legend next to the 52W prices; the band itself still labels
       // the exact edge on canvas.
       value: formatChartPrice(zone.top, props.market).replace(/\.\d+$/, ""),
     }));
@@ -703,28 +720,6 @@ function FullscreenTV(props: {
     }
     if (built.markers.some((marker) => marker.group === "crosses")) present.add("crosses");
     if (built.zones.length > 0) present.add("srZones");
-    // PDH/PDL drawable presence mirrors patternTVData's selection on the
-    // SOURCE LevelBook levels only: horizontal + session + role (top-level,
-    // evidence fallback) + usable numeric price. Built-level titles are NOT
-    // consulted — they are label-derived (a week52 level labelled "PDH" or a
-    // session PDL labelled "PDH" would false-positive the wrong chip), and
-    // built levels carry no source to narrow them by. Accepted tradeoff:
-    // untyped numeric-string prices (outside the `price?: number | null`
-    // contract, coerced by patternTVData's addLevel) miss here.
-    for (const level of props.levelBook?.levels ?? []) {
-      if (level.geometry !== "horizontal" || level.source !== "session") continue;
-      const role =
-        (typeof level.role === "string" && level.role) ||
-        (typeof level.evidence?.role === "string" ? level.evidence.role : "");
-      if (
-        (role === "PDH" || role === "PDL") &&
-        typeof level.price === "number" &&
-        Number.isFinite(level.price) &&
-        level.price > 0
-      ) {
-        present.add(role === "PDH" ? "pdh" : "pdl");
-      }
-    }
     return present;
   });
   // Before the chart has candles there is no drawable data yet: fall back to
@@ -744,36 +739,8 @@ function FullscreenTV(props: {
     const next = new Set(hidden());
     const prefs = chartIndicatorPrefs();
     const ctx = drawableCtx();
-    // PDH/PDL canvas visibility is role-based, not title-based: patternTVData
-    // titles session lines `label ?? role`, so a custom label ("Prev High")
-    // never matches the static "PDH" name and a PDL mislabelled "PDH" is
-    // hidden by the pdh spec. Derive each spec's hidden names from the SOURCE
-    // levels patternTVData draws (horizontal + session + role PDH/PDL +
-    // usable price, top-level role with evidence fallback), using that
-    // level's TV title. Canonical levels (no label) derive "PDH"/"PDL", so
-    // the static names are preserved through the derivation. Collision limit:
-    // the TV chart hides by title only, so two drawn lines sharing one title
-    // (a canonical PDH plus a PDL labelled "PDH") cannot be hidden
-    // individually — hiding either role hides both.
-    const sessionTitles: Record<"pdh" | "pdl", string[]> = { pdh: [], pdl: [] };
-    for (const level of props.levelBook?.levels ?? []) {
-      if (level.geometry !== "horizontal" || level.source !== "session") continue;
-      const role =
-        (typeof level.role === "string" ? level.role : "") ||
-        (typeof level.evidence?.role === "string" ? level.evidence.role : "");
-      if (role !== "PDH" && role !== "PDL") continue;
-      const price = Number(level.price);
-      if (!Number.isFinite(price) || price <= 0) continue;
-      const label =
-        typeof level.label === "string" && level.label ? level.label : null;
-      sessionTitles[role === "PDH" ? "pdh" : "pdl"].push(label ?? role);
-    }
     for (const spec of CHART_INDICATOR_SPECS) {
       if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) continue;
-      if (spec.id === "pdh" || spec.id === "pdl") {
-        for (const name of sessionTitles[spec.id]) next.add(name);
-        continue;
-      }
       for (const name of spec.visibilityNames) next.add(name);
     }
     return next;
@@ -800,17 +767,14 @@ function FullscreenTV(props: {
     );
   });
 
-  // Reserved-space loading: while no candles are painted and the chart fetch
-  // is still in flight, skeleton rows occupy the exact strip rows the loaded
-  // legend (20px) and chip rail (18px) will take, so the chart area above
-  // does not resize when they swap in. `loading` distinguishes this from a
-  // loaded payload whose indicators are legitimately null — that collapses
-  // cleanly instead of leaving permanent skeleton bars. Painted candles
+  // Single loading affordance: while no candles are painted and the chart
+  // fetch is still in flight, the chart skeleton below is the ONLY
+  // skeleton/loader on screen. The legend/chip strip keeps its fixed
+  // height empty (no skeleton bars), and `loading` distinguishes this
+  // from a loaded payload whose indicators are legitimately null — that
+  // collapses cleanly instead of leaving permanent bars. Painted candles
   // (refresh/timeframe reload) never blank to skeleton.
   const chartPending = () => props.candles.length === 0 && props.loading === true;
-  const indicatorsPending = () => chartPending() && props.indicators == null;
-  const hasLegendEntries = () =>
-    data().lines.length > 0 || guideLegendEntries().length > 0 || markerEntries().length > 0;
 
   return (
     <div
@@ -844,9 +808,6 @@ function FullscreenTV(props: {
               maxEntries={isCompact() ? undefined : legendBudget()}
               wrap={isCompact()}
             />
-            <Show when={indicatorsPending() && !hasLegendEntries()}>
-              <Skeleton h={20} w="45%" />
-            </Show>
           </Box>
           <Show when={chipSpecs().length > 0}>
             <Box
@@ -884,19 +845,6 @@ function FullscreenTV(props: {
               </Show>
             </Box>
           </Show>
-          <Show when={indicatorsPending()}>
-            <Box
-              data-testid="dock-indicators-skeleton"
-              aria-hidden="true"
-              className={
-                isCompact()
-                  ? "flex h-[18px] w-full shrink-0 items-center"
-                  : "flex h-[18px] shrink-0 items-center"
-              }
-            >
-              <Skeleton h={18} w={120} />
-            </Box>
-          </Show>
         </Box>
         <ChartIndicatorsMenu
           timeframe={props.timeframe}
@@ -929,7 +877,7 @@ function FullscreenTV(props: {
             data-testid="chart-error-banner-reason"
             className="font-mono text-ui-micro opacity-80"
           >
-            {props.chartError}
+            {chartErrorLabel(props.chartError)}
           </Text>
           <Show when={props.chartNote}>
             <Text
@@ -984,7 +932,7 @@ function FullscreenTV(props: {
           </Show>
           <Show when={props.chartError}>
             <Text size="xs" c="error" data-testid="chart-empty-reason" className="font-mono">
-              {props.chartError}
+              {chartErrorLabel(props.chartError)}
             </Text>
           </Show>
           <Show when={props.chartError && props.onRetry}>
@@ -1013,7 +961,7 @@ function FullscreenTV(props: {
 export function PatternChartBody(props: PatternChartBodyProps) {
   const timeZone = () => props.timeZone ?? MARKET_TIME_ZONE[props.market ?? "india"];
   const labelFor = (value: string | null | undefined) =>
-    typeof value === "string" && value !== "" ? value.replace("T", " ") : null;
+    typeof value === "string" && value !== "" ? formatIstDateStamp(value) : null;
   // `appliedAsOf` absent means the caller only forwards the requested frame;
   // treat it as applied so existing hosts keep the historical banner.
   const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
@@ -1027,8 +975,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const applied = labelFor(appliedAsOf());
     return applied ? `Viewing as of ${applied}` : null;
   };
-  const [historyCount, setHistoryCount] = createSignal(1);
-  const historyHits = createMemo(() => selectLastN(props.hits ?? [], historyCount(), true));
+  const historyHits = createMemo(() => selectLastN(props.hits ?? [], 1, true));
   const docked = () => props.docked ?? false;
   const fill = () => props.fill ?? false;
   // The side panel only exists when there is a hit or an explicit empty state.
@@ -1036,10 +983,13 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   // basis next to a 20% dead column (docked mode is unaffected).
   const showPanel = () => props.hit || props.emptyState;
   // Docked/fill layouts reserve the panel column while the chart or pattern
-  // detection is still pending: the skeleton column carries the identical
-  // flex basis as the loaded panel (34% docked), so the hit panel swaps in
+  // detection is still pending: the reserved column carries the identical
+  // flex basis as the loaded panel (32% docked), so the hit panel swaps in
   // at the same rect instead of shrinking the chart on arrival. When
-  // detection settles with no hit the slot collapses exactly once.
+  // detection settles with no hit the slot collapses exactly once. The
+  // reserved slot is a silent placeholder (symbol/frame only, never a
+  // loader or status text): the chart skeleton is the sole loading
+  // affordance while candles are empty, and painted candles show none.
   const panelPending = () =>
     !props.hit &&
     !props.emptyState &&
@@ -1070,7 +1020,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const monthName = (shortMonthName(Number(month)) || month).toUpperCase();
     const expiryLabel = `${day} ${monthName}`;
     const staleLabel = im.stale ? " · STALE" : "";
-    return `IM ±${im.pct.toFixed(1)}% · ±₹${im.pts.toFixed(1)} · ${expiryLabel}${staleLabel}`;
+    return `IM ±${formatPercentage(Math.abs(im.pct), 1, false)} · ±${formatCurrency(Math.abs(im.pts), 1)} · ${expiryLabel}${staleLabel}`;
   };
 
   const oiLevelsReadout = () => {
@@ -1078,9 +1028,9 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     if (!im) return null;
     const { support, resistance, maxPain } = im.oiLevels;
     const parts: string[] = [];
-    if (support != null) parts.push(`S ${support}`);
-    if (resistance != null) parts.push(`R ${resistance}`);
-    if (maxPain != null) parts.push(`MP ${maxPain}`);
+    if (support != null) parts.push(`S ${formatNumberIN(Math.round(support))}`);
+    if (resistance != null) parts.push(`R ${formatNumberIN(Math.round(resistance))}`);
+    if (maxPain != null) parts.push(`MP ${formatNumberIN(Math.round(maxPain))}`);
     if (parts.length === 0) return null;
     return `OI · ${parts.join(" · ")}`;
   };
@@ -1116,17 +1066,14 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           data-testid="patterns-chart-column"
           className={`flex min-h-0 min-w-0 flex-col ${
             docked()
-              ? "flex-[1_1_auto]"
+              ? "flex-1"
               : showPanel()
                 ? "flex-[1_1_auto] lg:flex-[0_0_80%]"
                 : "flex-1"
           }`}
         >
-          <ToolbarRow justify="flex-start" gap={6} style={{ "padding-bottom": "4px" }}>
-            <Text size="xs" c="dimmed">
-              History
-            </Text>
-            <Show when={props.feedLabel || props.delayLabel}>
+          <Show when={props.feedLabel || props.delayLabel}>
+            <ToolbarRow justify="flex-start" gap={6} style={{ "padding-bottom": "4px" }}>
               <Text
                 size="xs"
                 c="dimmed"
@@ -1135,19 +1082,8 @@ export function PatternChartBody(props: PatternChartBodyProps) {
               >
                 {[props.feedLabel, props.delayLabel].filter(Boolean).join(" · ")}
               </Text>
-            </Show>
-            <SegmentedControl
-              size="xs"
-              data={[
-                { value: "1", label: "1" },
-                { value: "3", label: "3" },
-                { value: "5", label: "5" },
-              ]}
-              value={String(historyCount())}
-              onChange={(value) => setHistoryCount(Number(value))}
-              data-testid="patterns-history-count"
-            />
-          </ToolbarRow>
+            </ToolbarRow>
+          </Show>
           <FullscreenTV
             hit={props.hit}
             candles={props.candles}
@@ -1168,11 +1104,15 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           />
         </Box>
 
+        {/* Docked: the panel keeps a 32% share (chart takes the rest); the
+            IM/OI stat lines sit above the panel's scroll fold, and the chart
+            column's flex-1 (basis 0) stops the chart's auto basis from
+            shrinking the panel below them. */}
         <Show when={showPanel()}>
           <Box
             data-testid="patterns-chart-panel-column"
             className={`min-h-0 min-w-0 ${
-              docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+              docked() ? "flex-[0_1_32%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
             <Show when={props.hit} fallback={props.emptyState}>
@@ -1200,10 +1140,8 @@ export function PatternChartBody(props: PatternChartBodyProps) {
         <Show when={panelPending()}>
           <Box
             data-testid="dock-panel-identity"
-            role="status"
-            aria-live="polite"
             className={`flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-4 py-4 ${
-              docked() ? "flex-[0_1_34%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
+              docked() ? "flex-[0_1_32%]" : "flex-[1_1_auto] lg:flex-[1_1_0]"
             }`}
           >
             <Show when={identitySymbol()}>
@@ -1233,17 +1171,6 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                 </Text>
               )}
             </Show>
-            <Box className="flex items-center gap-2">
-              <Loader size="xs" />
-              <Text
-                size="xs"
-                c="dimmed"
-                data-testid="dock-panel-identity-status"
-                className="min-w-0 truncate"
-              >
-                Loading chart…
-              </Text>
-            </Box>
           </Box>
         </Show>
       </Box>

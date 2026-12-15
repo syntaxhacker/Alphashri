@@ -380,6 +380,13 @@ CARDS = [
         ],
         ("session",),
     ),
+    # Excluded: "nse-connections" (NSE_CONNECTIONS/index.html). That directory was
+    # never tracked (no git history; reports/ is gitignored and the force-added
+    # snapshot predates its 2026-12-11 generation), so the unconditional
+    # registration made --check fail on every checkout without a locally
+    # generated copy. scripts/market/nse_connections.py is unchanged: if it is
+    # re-run, tree-scan auto-discovery links the result (Raw / other) until the
+    # curated card is re-registered alongside a force-added artifact.
 
     card(
         "wall-replay",

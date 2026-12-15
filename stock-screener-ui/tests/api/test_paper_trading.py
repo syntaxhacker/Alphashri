@@ -1311,6 +1311,23 @@ class TestRiskManagement:
         assert "trade_value" in data
         assert "rr_ratio" in data
 
+    def test_validate_trade_requires_auth(self, client, app):
+        """Unauthenticated risk validate must 401 before touching the trader."""
+        from api.auth import get_current_user
+
+        override = app.dependency_overrides.pop(get_current_user, None)
+        try:
+            response = client.post("/api/paper/risk/validate", params={
+                "entry_price": 2500.0,
+                "stop_loss": 2475.0,
+                "take_profit": 2575.0,
+                "side": "BUY",
+            })
+            assert response.status_code == 401
+        finally:
+            if override is not None:
+                app.dependency_overrides[get_current_user] = override
+
     def test_validate_trade_invalid_rr(self, client, mock_risk_manager):
         """Test POST /api/paper/risk/validate - poor R:R."""
         original_validate = mock_risk_manager.validate_trade

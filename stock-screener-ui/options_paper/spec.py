@@ -16,6 +16,10 @@ Lot sizes
     NOTE: the options *research* engine (``reports/OPTIONS_REAL_5Y/opteng.py``)
     used ``LOT=75``. Both are recorded here; ``DEFAULT_LOT_POLICY`` documents
     which one this sandbox trades with and why.
+    Per-expiry lots: ``resolve_lot_size(underlying, expiry)`` reads the lot
+    series effective for the chosen expiry (dated index table, then the live
+    listing's per-expiry entry, then master rows for that series) instead of
+    today's default expiry; :func:`get_lot` keeps the legacy no-expiry path.
 
 Charges
     Upstox "Brokerage Charges" page, fetched 2026-10-18. Rates are the ones in
@@ -146,46 +150,172 @@ class Instrument:
     kind: str            # "index" | "stock"
     lot: int
     tick: float
+    expiry: str | None = None   # ISO expiry the lot was resolved for, if any
+
+    @property
+    def lotSize(self) -> int:
+        """Wire spelling of ``lot`` (legs carry ``lotSize``, not ``lot``)."""
+        return self.lot
 
 
-def get_lot(symbol: str, policy: str | None = None) -> int:
-    """Lot size for ``symbol`` under the configured policy.
+def _normalize_expiry(expiry: str | date | datetime | None) -> str | None:
+    """ISO ``YYYY-MM-DD`` for ``expiry``; ``None`` for empty/None.
 
-    Precedence (first match wins; a lot is never invented):
+    Accepts a date/datetime, an ISO string (optionally with a time suffix),
+    or the master ``28 JUL 26`` spelling. A non-empty unparseable value is a
+    ``ValueError`` — silently treating it as "default expiry" would stamp
+    today's lot onto a contract the caller meant something else by.
+    """
+    if expiry is None:
+        return None
+    if isinstance(expiry, datetime):
+        return expiry.date().isoformat()
+    if isinstance(expiry, date):
+        return expiry.isoformat()
+    text = str(expiry).strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        pass
+    for fmt in ("%d %b %y", "%d %b %Y"):
+        try:
+            return datetime.strptime(text.upper(), fmt).date().isoformat()
+        except ValueError:
+            continue
+    raise ValueError(f"invalid expiry {expiry!r}; expected YYYY-MM-DD")
 
-    1. ``REPORT_LOT_OVERRIDE`` when ``policy == "report"``.
-    2. Static ``INDEX_LOTS`` / ``STOCK_LOTS`` — authoritative when present, so
-       NIFTY stays 65 and IRFC stays 5425 regardless of what any fetch returns.
-    3. The CURRENT expiry's lot from the live Upstox ``/option/contract``
-       listing (``api.options_underlying``'s cached listing, or one read-only
-       fetch on a cold cache). Exchanges re-lot a series at rollover: KAYNES is
-       150 now while the master still carries a 100-lot 2026 series, CROMPTON is
-       2150 (2325 only in Jan/Feb) and TATAELXSI is 125 (175 in Jan/Feb). The
-       default/first upcoming expiry is the one an order trades, so that is the
-       lot used — not the smallest number found in a historical master row.
-    4. The instruments master (read-only) for offline/CI environments. Both
-       ``trading_symbol`` and ``name`` are searched (``name`` is empty for some
-       NSE_FO rows, e.g. HINDZINC), and when several historical lots share a
-       symbol the NEWEST expiry encoded in ``trading_symbol`` (e.g.
-       ``28 JUL 26``) wins over the minimum lot.
 
-    Unknown symbols raise ``KeyError``.
+def _dated_index_lot(symbol: str, expiry_iso: str) -> int | None:
+    """Dated index-lot entry for ``expiry_iso`` from ``options_underlying``.
+
+    Read through the module each call so the dated table stays the single
+    owner of the data (and test doubles replacing it are honoured).
+    """
+    try:
+        from api import options_underlying as ou
+
+        table = getattr(ou, "INDEX_LOT_SIZE_BY_EXPIRY", None) or {}
+        lot = (table.get(symbol) or {}).get(expiry_iso)
+        return int(lot) if lot else None
+    except Exception:
+        return None
+
+
+def _lot_for_expiry_from_listing(listing, expiry_iso: str) -> int | None:
+    """Lot of exactly ``expiry_iso`` in a ``_listing``-shaped list, else None.
+
+    Delegates to ``api.options_underlying.lot_size_for_expiry``; the fallback
+    loop also accepts the ``lotSize`` spelling from hand-built listings.
+    """
+    try:
+        from api.options_underlying import lot_size_for_expiry
+
+        lot = lot_size_for_expiry(listing, expiry_iso)
+    except Exception:
+        lot = None
+    if lot:
+        return lot
+    for row in listing or []:
+        try:
+            if str(row.get("date") or row.get("expiry") or "")[:10] != expiry_iso:
+                continue
+            lot = int(row.get("lotSize") or row.get("lot_size") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if lot > 0:
+            return lot
+    return None
+
+
+def _master_lot(symbol: str, expiry_iso: str | None = None) -> int | None:
+    """``_lookup_master_lot`` tolerant of legacy one-arg test doubles."""
+    try:
+        if expiry_iso is None:
+            return _lookup_master_lot(symbol)
+        return _lookup_master_lot(symbol, expiry_iso)
+    except TypeError:
+        return _lookup_master_lot(symbol)
+
+
+def resolve_lot_size(underlying: str, expiry: str | None = None, *,
+                     policy: str | None = None) -> int:
+    """Lot size effective for ``underlying`` at ``expiry`` (never invented).
+
+    With no ``expiry`` this is the legacy default-expiry behaviour (see
+    :func:`get_lot`). With an ``expiry``, exact-expiry sources win first —
+    that is the root-cause fix for rollover/re-lot silently repricing a
+    chosen contract at today's default lot:
+
+    1. The dated index table (``api.options_underlying.
+       INDEX_LOT_SIZE_BY_EXPIRY``) for that expiry, when populated.
+    2. The live ``/option/contract`` listing's entry *for that expiry*
+       (``_listing`` already carries a lot per expiry).
+    3. Instruments-master rows whose ``trading_symbol`` encodes exactly
+       that expiry (offline/CI).
+    4. The static ``INDEX_LOTS`` / ``STOCK_LOTS`` constant — those tables
+       record no per-expiry variation today, and the dated index stub is
+       empty for the same reason, so the constant applies at any expiry.
+    5. Legacy fallback (live default-expiry lot, then newest master lot)
+       for symbols with no exact-expiry or static source at all.
+
+    Unknown symbols raise ``KeyError``; a malformed expiry raises
+    ``ValueError``.
     """
     policy = policy or DEFAULT_LOT_POLICY
-    sym = symbol.upper()
+    sym = str(underlying or "").strip().upper()
+    if not sym:
+        raise KeyError(f"unknown lot size for {underlying!r}")
+    expiry_iso = _normalize_expiry(expiry)
     if policy == "report" and sym in REPORT_LOT_OVERRIDE:
         return REPORT_LOT_OVERRIDE[sym]
+    if expiry_iso is None:
+        if sym in INDEX_LOTS:
+            return INDEX_LOTS[sym]
+        if sym in STOCK_LOTS:
+            return STOCK_LOTS[sym]
+        lot = _live_expiry_lot(sym)
+        if lot:
+            return lot
+        lot = _master_lot(sym)
+        if lot:
+            return lot
+        raise KeyError(f"unknown lot size for {underlying!r}")
+    lot = _dated_index_lot(sym, expiry_iso)
+    if lot:
+        return lot
+    listing = _live_listing(sym)
+    lot = _lot_for_expiry_from_listing(listing, expiry_iso)
+    if lot:
+        return lot
+    lot = _master_lot(sym, expiry_iso)
+    if lot:
+        return lot
     if sym in INDEX_LOTS:
         return INDEX_LOTS[sym]
     if sym in STOCK_LOTS:
         return STOCK_LOTS[sym]
-    lot = _live_expiry_lot(sym)
+    lot = _lot_from_listing(listing)
     if lot:
         return lot
-    lot = _lookup_master_lot(sym)
+    lot = _master_lot(sym)
     if lot:
         return lot
-    raise KeyError(f"unknown lot size for {symbol!r}")
+    raise KeyError(f"unknown lot size for {underlying!r} at expiry {expiry_iso}")
+
+
+def get_lot(symbol: str, policy: str | None = None) -> int:
+    """Lot size for ``symbol`` under the configured policy (legacy entry point).
+
+    Delegates to :func:`resolve_lot_size` with no expiry, preserving the
+    historical precedence exactly: report override, static tables (NIFTY
+    stays 65, IRFC stays 5425), the CURRENT/default expiry's live listing
+    lot (exchanges re-lot at rollover — KAYNES 150 now vs a stale 100-lot
+    master series), then the instruments master with the newest encoded
+    expiry winning. Unknown symbols raise ``KeyError``.
+    """
+    return resolve_lot_size(symbol, None, policy=policy)
 
 
 def _live_expiry_lot(symbol: str) -> int | None:
@@ -301,28 +431,35 @@ def _expiry_sort_key(trading_symbol: str) -> tuple[int, int, int]:
     return (2000 + int(year), month, int(day))
 
 
-def _pick_master_lot(rows) -> int | None:
+def _pick_master_lot(rows, expiry: str | None = None) -> int | None:
     """Lot from ``(lot_size, trading_symbol)`` master rows.
 
     When several historical series share a symbol the newest expiry encoded in
     ``trading_symbol`` wins; taking the smallest lot returns a stale contract
-    size (KAYNES 100 instead of 150, CROMPTON 1800 instead of 2150).
+    size (KAYNES 100 instead of 150, CROMPTON 1800 instead of 2150). With
+    ``expiry``, only rows encoding exactly that expiry count — a different
+    series' lot must never be substituted for the chosen contract.
     """
     candidates = [
         (_expiry_sort_key(trading_symbol), int(lot or 0))
         for lot, trading_symbol in rows
         if int(lot or 0) > 0
     ]
+    if expiry:
+        wanted_date = date.fromisoformat(_normalize_expiry(expiry) or "")
+        wanted = (wanted_date.year, wanted_date.month, wanted_date.day)
+        candidates = [c for c in candidates if c[0] == wanted]
     if not candidates:
         return None
     return max(candidates)[1]
 
 
-def _lookup_master_lot(symbol: str) -> int | None:
+def _lookup_master_lot(symbol: str, expiry: str | None = None) -> int | None:
     """Best-effort lot lookup from the live instruments table (read-only).
 
     ``trading_symbol`` stays in the match because some NSE_FO rows (HINDZINC)
-    have an empty ``name``. Newest expiry wins when a symbol has old series.
+    have an empty ``name``. Newest expiry wins when a symbol has old series;
+    with ``expiry`` only that exact series counts.
     """
     hint = MASTER_NAME_HINTS.get(symbol.upper(), symbol.upper()).replace(" ", "")
     try:
@@ -343,9 +480,14 @@ def _lookup_master_lot(symbol: str) -> int | None:
             rows = con.execute(
                 f"select lot_size, trading_symbol {where}", params
             ).fetchall()
-            lot = _pick_master_lot(rows)
+            lot = _pick_master_lot(rows, expiry)
             if lot:
                 return lot
+            if expiry:
+                # No master row for the chosen series; the single-column
+                # smallest-lot fallback below would return another expiry's
+                # lot, which is exactly the defect being fixed.
+                return None
             # Single-column shape (mocked sqlite connections in lot tests).
             row = con.execute(
                 f"select lot_size {where} order by lot_size limit 1", params
@@ -357,15 +499,54 @@ def _lookup_master_lot(symbol: str) -> int | None:
         return None
 
 
-def instrument(symbol: str, policy: str | None = None) -> Instrument:
-    sym = symbol.upper()
+def instrument(symbol: str, policy: str | None = None,
+               expiry: str | None = None) -> Instrument:
+    """Instrument spec stamped with the lot effective at ``expiry``."""
+    sym = str(symbol or "").strip().upper()
     kind = "index" if sym in INDEX_LOTS else "stock"
+    expiry_iso = _normalize_expiry(expiry)
     return Instrument(
         symbol=sym,
         kind=kind,
-        lot=get_lot(sym, policy),
+        lot=resolve_lot_size(sym, expiry_iso, policy=policy),
         tick=TICK_SIZES.get(sym, 0.05),
+        expiry=expiry_iso,
     )
+
+
+def stamp_leg_lot_size(leg: dict, underlying: str | None = None,
+                       expiry: str | None = None, *,
+                       policy: str | None = None) -> dict:
+    """Copy ``leg`` with ``lotSize`` stamped from the per-expiry resolver.
+
+    An already-positive ``lotSize``/``lot_size``/``lot`` is kept verbatim:
+    it was stamped when the leg was created, and replay must not re-derive
+    it from today's default lot after a rollover/re-lot. A missing or zero
+    value (the legacy ``qty=0`` legs) is filled from
+    ``resolve_lot_size(underlying or leg["underlying"], expiry or the leg's
+    own expiry)`` when resolvable; otherwise the copy is returned unchanged
+    so the caller's own missing-lot error surfaces instead of an invented
+    size. The input dict is never mutated.
+    """
+    stamped = dict(leg)
+    for key in ("lotSize", "lot_size", "lot"):
+        try:
+            existing = int(stamped.get(key) or 0)
+        except (TypeError, ValueError):
+            existing = 0
+        if existing > 0:
+            stamped["lotSize"] = existing
+            return stamped
+    sym = underlying or stamped.get("underlying")
+    if not sym:
+        return stamped
+    exp = (expiry or stamped.get("expiry") or stamped.get("expiry_date")
+           or stamped.get("expiry_iso"))
+    try:
+        stamped["lotSize"] = resolve_lot_size(str(sym), exp, policy=policy)
+    except (KeyError, ValueError):
+        return stamped
+    return stamped
 
 
 # --------------------------------------------------------------------------

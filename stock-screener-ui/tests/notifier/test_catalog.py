@@ -41,6 +41,7 @@ EXPECTED_IDS = [
     "stock_52w_low_touch",
     "volume_spike_symbol",
     "price_move_spike",
+    "nifty500_move_5m",
     "watch_price_cross",
     "index_move_spike",
     "index_level_cross",
@@ -66,10 +67,10 @@ LOADER_KEYS = {
 class TestNotifierCatalog:
     def test_event_types_len_unique_and_order(self):
         assert isinstance(EVENT_TYPES, tuple)
-        assert len(EVENT_TYPES) == 16
+        assert len(EVENT_TYPES) == 17
         ids = [entry.id for entry in EVENT_TYPES]
         assert ids == EXPECTED_IDS
-        assert len(set(ids)) == 16
+        assert len(set(ids)) == 17
 
     def test_event_type_entries_are_frozen_dataclasses(self):
         for entry in EVENT_TYPES:

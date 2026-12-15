@@ -60,6 +60,9 @@ export function Checkbox(props: UICheckboxProps) {
     "id",
     "data-testid",
     "aria-label",
+    "tabIndex",
+    "aria-hidden",
+    "inert",
     "children",
     "onClick",
     "onMouseEnter",
@@ -153,12 +156,16 @@ export function Checkbox(props: UICheckboxProps) {
         checked={isControlled() ? isChecked() : undefined}
         defaultChecked={isControlled() ? undefined : known.defaultChecked}
         onChange={handleChange}
+        onClick={known.onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         disabled={known.disabled}
         name={known.name}
         id={known.id ?? `${uid}-control`}
         aria-label={known["aria-label"]}
+        aria-hidden={known["aria-hidden"]}
+        tabIndex={known.tabIndex}
+        inert={known.inert}
         aria-invalid={known.error ? "true" : undefined}
         aria-errormessage={hasErrorMessage() ? messageId : undefined}
         aria-describedby={describedBy()}

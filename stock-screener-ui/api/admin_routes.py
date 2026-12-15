@@ -896,11 +896,18 @@ async def create_pattern_timeframe(
 ):
     _require_admin(current_user)
     from chart_patterns import timeframe_config
+    from sqlalchemy.exc import IntegrityError
 
     try:
         row = timeframe_config.add_timeframe(body.model_dump())
     except timeframe_config.TimeframeExistsError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except IntegrityError:
+        # Lost a concurrent-create race: the row landed between the
+        # existence check and the insert/commit.
+        raise HTTPException(
+            status_code=409, detail=f"Timeframe {body.id!r} already exists"
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"timeframe": row}
@@ -916,6 +923,8 @@ async def delete_pattern_timeframe(
 
     try:
         deleted = timeframe_config.delete_timeframe(tf_id)
+    except timeframe_config.TimeframeInUseError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"deleted": deleted}

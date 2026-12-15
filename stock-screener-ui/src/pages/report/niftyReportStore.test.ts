@@ -414,6 +414,50 @@ describe("createNiftyReportStore", () => {
     dispose();
   });
 
+  test("entering EOD with no chosen date defaults to today IST; a chosen date is preserved", async () => {
+    vi.mocked(api.fetchNiftyByDate).mockResolvedValue(liveReport());
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    const todayIst = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
+
+    expect(store.selection.date()).toBe("");
+    store.selection.handleModeChange("eod");
+    expect(store.selection.mode()).toBe("eod");
+    expect(store.selection.date()).toBe(todayIst);
+
+    store.selection.setDate("2026-11-14");
+    store.selection.handleModeChange("live");
+    store.selection.handleModeChange("eod");
+    expect(store.selection.date()).toBe("2026-11-14");
+
+    dispose();
+  });
+
+  test("200-empty tape settles as the quiet no-tape state (no error, no rows)", async () => {
+    vi.mocked(api.fetchNiftyTape).mockResolvedValue({
+      date: "2026-11-20",
+      interval_sec: 60,
+      rows: [],
+      available: false,
+      is_trading_day: false,
+    } as unknown as Awaited<ReturnType<typeof api.fetchNiftyTape>>);
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    await vi.waitFor(() => {
+      expect(store.data.tape()?.available).toBe(false);
+    });
+    expect(store.data.tape()?.rows).toEqual([]);
+    expect(store.data.tapeRows()).toEqual([]);
+    expect(store.data.error()).toBeNull();
+    dispose();
+  });
+
   test("switching symbol starts and keeps one generic live load", async () => {
     const { store, dispose } = build();
 
@@ -546,6 +590,100 @@ describe("createNiftyReportStore", () => {
     expect(call?.[0]).toBe("SENSEX");
     expect(call?.[1]).toBe("2026-11-20");
     expect(call?.[3]).toBe("15m");
+
+    dispose();
+  });
+
+  test("NIFTY EOD no-snapshot (200-empty resolves null) settles quiet with no error and learns last dates", async () => {
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    // The 200-empty `available: false` envelope resolves null (mirrors the
+    // tape/walls null mapping): no throw, no HTTP error, quiet settle.
+    vi.mocked(api.fetchNiftyByDate).mockResolvedValue(null);
+    vi.mocked(api.fetchNiftyReplayDates).mockResolvedValue(["2026-12-11"]);
+
+    store.selection.setMode("eod");
+    store.selection.setDate("2026-12-12");
+    // The mode/date-change auto-load can lose its race with the context
+    // reset (the E2E suite re-runs Refresh for the same reason); refresh
+    // deterministically re-runs the one-shot load for the chosen date.
+    store.data.refresh();
+
+    await vi.waitFor(() => {
+      expect(api.fetchNiftyByDate).toHaveBeenCalled();
+    });
+    await vi.waitFor(() => {
+      expect(store.selection.historyDates()).toEqual(["2026-12-11"]);
+    });
+    expect(store.data.report()).toBeNull();
+    expect(store.data.error()).toBeNull();
+    expect(store.data.loading()).toBe(false);
+
+    dispose();
+  });
+
+  test("NIFTY EOD genuine fetch failure still sets the load error", async () => {
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    vi.mocked(api.fetchNiftyByDate).mockRejectedValue(new Error("boom: upstream 500"));
+
+    store.selection.setMode("eod");
+    store.selection.setDate("2026-12-11");
+    store.data.refresh();
+
+    await vi.waitFor(() => {
+      expect(store.data.error()).toBe("boom: upstream 500");
+    });
+    expect(store.data.report()).toBeNull();
+
+    dispose();
+  });
+
+  test("generic EOD no-snapshot settles quiet; a genuine snapshot failure sets the error", async () => {
+    const noSnapshot = new Error("2026-12-12 was not a trading day — no snapshot recorded.");
+    Object.assign(noSnapshot, { status: 404, code: "no_snapshot", date: "2026-12-12" });
+    vi.mocked(api.fetchOptionsLive).mockResolvedValue(liveReport());
+    vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue([]);
+
+    const { store, dispose } = build();
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+
+    store.selection.handleSymbolChange("SENSEX");
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    vi.mocked(api.fetchOptionsSnapshot).mockRejectedValue(noSnapshot);
+    vi.mocked(api.fetchOptionsReplayDates).mockResolvedValue(["2026-12-11"]);
+    store.selection.setDate("2026-12-12");
+    store.selection.setMode("eod");
+
+    await vi.waitFor(() => {
+      expect(api.fetchOptionsSnapshot).toHaveBeenCalled();
+    });
+    // The mode-switch poll cleanup can abort the first EOD load (the same
+    // race the E2E suite works around by clicking Refresh); re-run once the
+    // first attempt has finished so the settle path is what is asserted.
+    await vi.waitFor(() => {
+      expect(store.data.loading()).toBe(false);
+    });
+    store.data.refresh();
+    await vi.waitFor(() => {
+      expect(store.selection.historyDates()).toEqual(["2026-12-11"]);
+    });
+    expect(store.data.report()).toBeNull();
+    expect(store.data.error()).toBeNull();
+
+    vi.mocked(api.fetchOptionsSnapshot).mockRejectedValue(new Error("boom: upstream 500"));
+    store.data.refresh();
+    await vi.waitFor(() => {
+      expect(store.data.error()).toBe("boom: upstream 500");
+    });
 
     dispose();
   });

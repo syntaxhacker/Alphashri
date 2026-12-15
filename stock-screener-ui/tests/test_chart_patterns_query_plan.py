@@ -7,7 +7,13 @@ indexes (mirrored by alembic) must remove both.
 """
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import inspect, text
+from sqlalchemy.orm import sessionmaker
+
+from chart_patterns import store
+
+pytestmark = pytest.mark.unit
 
 _HIT_QUERIES = (
     # job-scoped page (results with an explicit job id)
@@ -40,6 +46,44 @@ def test_sorted_pages_have_no_temp_btree(test_db_engine):
             )
             assert "TEMP B-TREE" not in plan.upper(), query
             assert "USING COVERING INDEX" in plan.upper(), query
+
+
+def test_dedupe_covering_index_exists_with_identity_columns(test_db_engine):
+    with test_db_engine.connect() as conn:
+        indexes = {idx["name"]: idx for idx in inspect(conn).get_indexes("pattern_hits")}
+    assert "ix_ph_dedupe_identity" in indexes
+    # Identity GROUP BY columns first (in query order), then MAX(id); job_id
+    # trails so the job predicate is covered without a table lookup.
+    assert indexes["ix_ph_dedupe_identity"]["column_names"] == [
+        "symbol",
+        "timeframe",
+        "pattern_id",
+        "start_date",
+        "id",
+        "job_id",
+    ]
+
+
+def test_dedupe_group_by_uses_covering_index_without_temp_btree(test_db_engine):
+    session = sessionmaker(bind=test_db_engine)()
+    try:
+        for filters in ({}, {"universe": "nifty500"}):
+            query = store._deduped_base(session, filters)
+            sql = str(
+                query.statement.compile(
+                    compile_kwargs={"literal_binds": True},
+                    dialect=test_db_engine.dialect,
+                )
+            )
+            with test_db_engine.connect() as conn:
+                plan = " | ".join(
+                    str(row[3])
+                    for row in conn.execute(text("EXPLAIN QUERY PLAN " + sql))
+                )
+            assert "USE TEMP B-TREE FOR GROUP BY" not in plan.upper(), filters
+            assert "ix_ph_dedupe_identity" in plan, filters
+    finally:
+        session.close()
 
 
 def test_scan_stamp_lookup_uses_covering_index(test_db_engine):

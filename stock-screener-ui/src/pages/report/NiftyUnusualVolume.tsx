@@ -456,6 +456,7 @@ export function NiftyUnusualVolume(props: {
           dataTestId="nifty-unusual-table"
           emptyMessage="No chain data"
           fillContainer
+          stickyHeader
           getRowStyle={getRowStyle}
           getRowTestId={getUnusualRowTestId}
           dense

@@ -286,7 +286,11 @@ describe("FnoScreenerTab", () => {
 
     expect(screen.getByTestId("fno-loading")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
-    expect(screen.getByTestId("fno-table")).toBeInTheDocument();
+    const fnoTable = screen.getByTestId("fno-table") as HTMLElement;
+    expect(fnoTable).toBeInTheDocument();
+    expect(fnoTable.style.getPropertyValue("--tbl-row-h")).toBe("18px");
+    expect(fnoTable.style.getPropertyValue("--tbl-cell-pad")).toBe("1px 6px");
+    expect(fnoTable.querySelector("thead th")!.style.position).toBe("sticky");
   });
 
   it("symbol search refetches with the symbol param and clearing restores unfiltered", async () => {

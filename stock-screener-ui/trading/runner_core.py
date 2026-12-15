@@ -245,23 +245,41 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
         return self
 
     @staticmethod
-    def _load_bot_config(bot_id: int) -> 'BotConfig':
-        """Load bot configuration from database by integer PK."""
+    def _load_bot_config(bot_id: int, user_id: int = None) -> 'BotConfig':
+        """Load bot configuration from database by integer PK.
+
+        When ``user_id`` is given the lookup is owner-scoped: another
+        user's bot is reported as not found. A genuinely ownerless row
+        (``user_id IS NULL``) stays visible — the column is NOT NULL in the
+        current schema, so that branch only serves pre-user-era rows.
+        """
         SessionLocal = _get_session_local()
         BotConfig = _get_bot_config()
         with SessionLocal() as db:
-            bot = db.query(BotConfig).filter(BotConfig.id == bot_id).first()
+            query = db.query(BotConfig).filter(BotConfig.id == bot_id)
+            if user_id is not None:
+                query = query.filter(
+                    (BotConfig.user_id == user_id) | (BotConfig.user_id.is_(None))
+                )
+            bot = query.first()
             if not bot:
                 raise ValueError(f"Bot config {bot_id} not found")
             return bot
 
     @staticmethod
-    def _load_bot_config_by_uuid(uuid: str) -> 'BotConfig':
-        """Load bot configuration from database by UUID string."""
+    def _load_bot_config_by_uuid(uuid: str, user_id: int = None) -> 'BotConfig':
+        """Load bot configuration from database by UUID string.
+
+        When ``user_id`` is given the lookup is owner-scoped: another
+        user's bot is reported as not found.
+        """
         SessionLocal = _get_session_local()
         BotConfig = _get_bot_config()
         with SessionLocal() as db:
-            bot = db.query(BotConfig).filter(BotConfig.uuid == uuid).first()
+            query = db.query(BotConfig).filter(BotConfig.uuid == uuid)
+            if user_id is not None:
+                query = query.filter(BotConfig.user_id == user_id)
+            bot = query.first()
             if not bot:
                 raise ValueError(f"Bot config with uuid {uuid} not found")
             return bot

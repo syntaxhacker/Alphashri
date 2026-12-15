@@ -472,7 +472,16 @@ test.describe("Screener Watchlist tab", () => {
     await expect(page.getByTestId("watchlist-row-RELIANCE")).toBeVisible();
 
     for (const { ruleId, dialogKind } of DIALOG_KINDS) {
-      await page.getByTestId(`watchlist-alert-edit-RELIANCE-${ruleId}`).click();
+      const edit = page.getByTestId(`watchlist-alert-edit-RELIANCE-${ruleId}`);
+      // Only the closest (primary) rule's edit pair is inline in the row;
+      // extra rules' edit buttons mount in the count-badge popover
+      // (WatchlistPanel extraRulesForItem), so open it when absent inline.
+      if ((await edit.count()) === 0) {
+        await page.getByTestId("watchlist-alerts-count-RELIANCE").click();
+        await expect(page.getByTestId("watchlist-alerts-popover-RELIANCE")).toBeVisible();
+      }
+      await expect(edit).toBeVisible();
+      await edit.click();
       await expect(page.getByTestId("alert-rule-dialog")).toBeVisible();
       await expect(page.getByTestId("alert-rule-kind").locator("select")).toHaveValue(
         dialogKind,
@@ -495,5 +504,35 @@ test.describe("Screener Watchlist tab", () => {
     );
     await page.getByTestId("alert-rule-cancel").click();
     await expect(page.getByTestId("alert-rule-dialog")).toBeHidden();
+  });
+
+  test("watchlist table body scrolls vertically to the last row", async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 700 });
+    const items: MockWatchItem[] = Array.from({ length: 41 }, (_, i) => ({
+      id: `w-scroll-${i}`,
+      symbol: `WATCH${String(i).padStart(2, "0")}`,
+      market: "india",
+      alerts: [],
+    }));
+    await setupWatchlistPage(page, { items, revision: revisionRev1 });
+    await openWatchlistViaTab(page);
+    await expect(page.getByTestId("watchlist-row-WATCH00")).toBeVisible();
+    await expect(page.getByTestId("watchlist-count")).toHaveText("41 of 100 symbols");
+
+    const scroller = page.locator("[data-testid='watchlist-table-scroll'] .paper-tanstack-scroll");
+    await expect(scroller).toBeVisible();
+    const before = await scroller.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    }));
+    expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
+
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(page.getByTestId("watchlist-row-WATCH40")).toBeVisible();
+    const afterTop = await scroller.evaluate((el) => el.scrollTop);
+    expect(afterTop).toBeGreaterThan(0);
   });
 });

@@ -17,8 +17,13 @@ import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
+from api.auth import create_access_token
 from api.reports_api import fyers_ws
 from tests.helpers.broker_hub import FakeAdapter as _FakeAdapter
+
+_TOKEN, _ = create_access_token(999)
+
+pytestmark = pytest.mark.unit
 
 
 class FakeAdapter(_FakeAdapter):
@@ -104,8 +109,8 @@ async def test_two_subscribers_share_one_hub_connection(monkeypatch):
     monkeypatch.setattr(fyers_ws, "_market_open", lambda: True)
 
     ws1, ws2 = FakeWebSocket(), FakeWebSocket()
-    t1 = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws1, symbol="NIFTY"))
-    t2 = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws2, symbol="NIFTY"))
+    t1 = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws1, symbol="NIFTY", token=_TOKEN))
+    t2 = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws2, symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: hub.subscriber_count("fyers") == 2)
 
     assert calls["factory"] == 1, "two WS clients must not open two Fyers sockets"
@@ -122,8 +127,8 @@ async def test_disconnect_releases_subscription_and_last_release_closes(monkeypa
     hub, adapters, calls = _hub_harness(monkeypatch)
     _patch_token(monkeypatch)
 
-    t1 = asyncio.create_task(fyers_ws.ws_fyers_ticks(FakeWebSocket(), symbol="NIFTY"))
-    t2 = asyncio.create_task(fyers_ws.ws_fyers_ticks(FakeWebSocket(), symbol="NIFTY"))
+    t1 = asyncio.create_task(fyers_ws.ws_fyers_ticks(FakeWebSocket(), symbol="NIFTY", token=_TOKEN))
+    t2 = asyncio.create_task(fyers_ws.ws_fyers_ticks(FakeWebSocket(), symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: hub.subscriber_count("fyers") == 2)
 
     t1.cancel()
@@ -144,7 +149,7 @@ async def test_hub_tick_reaches_websocket_client(monkeypatch):
     _patch_token(monkeypatch)
     ws = FakeWebSocket()
 
-    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY"))
+    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: hub.subscriber_count("fyers") == 1)
 
     adapters["fyers"].emit("NSE:NIFTY50-INDEX", {"ltp": 25123.5, "volume": 42})
@@ -164,7 +169,7 @@ async def test_no_token_sends_structured_disconnected_status(monkeypatch):
     monkeypatch.setattr(fyers_ws, "_resolve_token", lambda: (None, "no_token"))
     ws = FakeWebSocket()
 
-    await asyncio.wait_for(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY"), timeout=1.0)
+    await asyncio.wait_for(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN), timeout=1.0)
 
     statuses = _frames(ws, "status")
     assert statuses and statuses[0]["state"] == "disconnected"
@@ -180,7 +185,7 @@ async def test_market_closed_status_is_distinct_from_disconnected(monkeypatch):
     monkeypatch.setattr(fyers_ws, "_market_open", lambda: False)
     ws = FakeWebSocket()
 
-    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY"))
+    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: _has_state(ws, "market_closed"))
     status = next(f for f in _frames(ws, "status") if f["state"] == "market_closed")
     assert status["market_open"] is False
@@ -194,7 +199,7 @@ async def test_client_disconnect_without_ticks_releases_subscription(monkeypatch
     _patch_token(monkeypatch)
     ws = FakeWebSocket()
 
-    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY"))
+    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: hub.subscriber_count("fyers") == 1)
 
     ws.drop()
@@ -208,7 +213,7 @@ async def test_shutdown_clears_subscription_without_hanging(monkeypatch):
     hub, adapters, calls = _hub_harness(monkeypatch)
     _patch_token(monkeypatch)
 
-    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(FakeWebSocket(), symbol="NIFTY"))
+    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(FakeWebSocket(), symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: hub.subscriber_count("fyers") == 1)
 
     await asyncio.wait_for(asyncio.to_thread(fyers_ws.shutdown), timeout=1.0)
@@ -227,7 +232,7 @@ async def test_upstream_error_surfaces_reconnecting_then_reconnects(monkeypatch)
     monkeypatch.setattr(fyers_ws, "_RECONNECT_MAX", 3)
     ws = FakeWebSocket()
 
-    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY"))
+    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN))
     await _wait_for(lambda: hub.subscriber_count("fyers") == 1)
 
     adapters["fyers"].fail("socket dropped")
@@ -245,7 +250,7 @@ def test_router_registered_on_app(monkeypatch):
 
     client = TestClient(app)
     try:
-        with client.websocket_connect("/ws/fyers/ticks?symbol=NIFTY") as ws:
+        with client.websocket_connect(f"/ws/fyers/ticks?symbol=NIFTY&token={_TOKEN}") as ws:
             frame = ws.receive_json()
     finally:
         client.close()

@@ -2,9 +2,12 @@
 from datetime import date
 
 import pandas as pd
+import pytest
 
 import market_data.market_data as md
 from chart_patterns import candles
+
+pytestmark = pytest.mark.unit
 
 
 def _daily(last_day: str) -> pd.DataFrame:

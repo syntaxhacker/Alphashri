@@ -99,26 +99,33 @@ export const QUALITY_INFO: Record<
   },
 };
 
+/** Badge/display tone for a detection status (the canonical status registry). */
+export type PatternStatusTone = "success" | "info" | "error" | "warning";
+
 /** Detection status values and what they mean. */
 export const STATUS_INFO: Record<
   "confirmed" | "forming" | "failed" | "marginal",
-  { label: string; description: string }
+  { label: string; description: string; tone: PatternStatusTone }
 > = {
   confirmed: {
     label: "Confirmed",
     description: "Price closed beyond the pattern boundary",
+    tone: "success",
   },
   forming: {
     label: "Forming",
     description: "Price still inside / approaching the boundary",
+    tone: "info",
   },
   failed: {
     label: "Failed",
     description: "Crossed the boundary then closed back — pattern invalidated",
+    tone: "error",
   },
   marginal: {
     label: "Marginal",
     description: "Low-confidence detection",
+    tone: "warning",
   },
 };
 

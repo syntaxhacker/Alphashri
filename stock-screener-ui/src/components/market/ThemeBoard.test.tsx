@@ -20,6 +20,7 @@ import {
 import { marketTileColor } from "./marketTreemap";
 import type { SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
+import type { CurrencyCode } from "@/config/currency";
 import { ThemeBoard, themeBarColor } from "./ThemeBoard";
 
 const THEME_NAMES = [
@@ -102,6 +103,14 @@ type GroupHandler = (params: { period?: string; classify?: string }) => Promise<
 type DetailHandler = (slug: string) => Promise<{
   theme: { slug: string; name: string; category: string | null; description: string; member_count: number };
   constituents: string[];
+  members?: Array<{
+    symbol: string;
+    name?: string | null;
+    price?: number | null;
+    change?: number | null;
+    relative_volume?: number | null;
+    logoid?: string | null;
+  }>;
 }>;
 
 const state = vi.hoisted(() => ({
@@ -237,9 +246,15 @@ function renderBoard(
   onSymbolClick = vi.fn(),
   overallRows: MarketRow[] = [],
   rows: MarketRow[] = overallRows,
+  currency?: CurrencyCode,
 ) {
   renderWithProviders(() => (
-    <ThemeBoard rows={rows} overallRows={overallRows} onSymbolClick={onSymbolClick} />
+    <ThemeBoard
+      rows={rows}
+      overallRows={overallRows}
+      onSymbolClick={onSymbolClick}
+      currency={currency}
+    />
   ));
   return onSymbolClick;
 }
@@ -1112,31 +1127,27 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     );
   });
 
-  test("constituents without a quote appear in a muted no-quote row", async () => {
+  test("constituents without a quote render as dash tiles, not dropped", async () => {
     renderBoard(vi.fn(), [memberRow("AAA", 1.5, 900, 2.2)]);
     await screen.findByTestId("theme-board");
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     await screen.findByTestId("theme-board-member-AAA");
 
-    const noQuote = screen.getByTestId("theme-board-no-quote");
-    expect(noQuote).toHaveTextContent("no quote: BBB, CCC");
-    // Each unquoted symbol still gets its own logo beside its name.
-    const noQuoteAvatars = noQuote.querySelectorAll('[data-testid="symbol-avatar"]');
-    expect(noQuoteAvatars).toHaveLength(2);
-    expect(noQuote.querySelectorAll("img")[0]?.getAttribute("src")).toContain(
-      "/api/logos/symbol/BBB.svg",
-    );
-    expect(screen.queryByTestId("theme-board-member-BBB")).not.toBeInTheDocument();
-    // The line is a flow sibling after the grid inside the one scroll surface,
-    // so it can never paint over a tile row.
-    const scroll = screen.getByTestId("theme-board-member-scroll");
-    expect(noQuote.parentElement).toBe(scroll);
-    expect(noQuote.previousElementSibling).toBe(screen.getByTestId("theme-board-member-tiles"));
-    expect(noQuote.className).toContain("flex-shrink-0");
-    expect(scroll.className).toContain("overflow-auto");
+    for (const symbol of ["BBB", "CCC"]) {
+      const tile = screen.getByTestId(`theme-board-member-${symbol}`);
+      expect(tile).toHaveTextContent("—");
+      expect(tile.textContent).not.toContain("no change");
+      // Each unquoted symbol still gets its own logo beside its name.
+      expect(tile.querySelectorAll('[data-testid="symbol-avatar"]')).toHaveLength(1);
+      expect(tile.querySelector("img")?.getAttribute("src")).toContain(
+        `/api/logos/symbol/${symbol}.svg`,
+      );
+    }
+    expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board-members-empty")).not.toBeInTheDocument();
   });
 
-  test("no-quote line separates every missing symbol with comma-space", async () => {
+  test("every missing member is listed as its own dash tile", async () => {
     state.detailHandler = () =>
       Promise.resolve({
         ...detailPayload("theme-1"),
@@ -1147,11 +1158,56 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
     await screen.findByTestId("theme-board-member-AAA");
 
-    // Exact textContent (not the whitespace-normalising matcher): a bare
-    // "," join drops the space after every comma, this keeps all of them.
-    expect(screen.getByTestId("theme-board-no-quote").textContent).toBe(
-      "no quote: IDEAFORGE, ASTRAMICRO, PARAS",
+    expect(screen.getAllByTestId(/^theme-board-member-[A-Z]/)).toHaveLength(4);
+    for (const symbol of ["IDEAFORGE", "ASTRAMICRO", "PARAS"]) {
+      expect(screen.getByTestId(`theme-board-member-${symbol}`)).toHaveTextContent("—");
+    }
+  });
+
+  test("backend-enriched members render without any snapshot rows (drones regression)", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({
+        ...detailPayload("theme-1"),
+        constituents: ["ASTRAMICRO", "IDEAFORGE", "PARAS"],
+        members: [
+          { symbol: "IDEAFORGE", name: "Ideaforge Technology Ltd", price: 512.4, change: 1.25, relative_volume: null, logoid: "ideaforge-technology" },
+          { symbol: "ASTRAMICRO", name: "Astra Microwave Products (India) Ltd", price: 88.1, change: -0.75, relative_volume: 1.9 },
+          { symbol: "PARAS", name: null, price: null, change: null, relative_volume: null },
+        ],
+      });
+    // No snapshot rows at all: the default NIFTY50 universe case.
+    renderBoard(vi.fn(), []);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+
+    const ideaforge = await screen.findByTestId("theme-board-member-IDEAFORGE");
+    expect(ideaforge).toHaveTextContent("+1.25%");
+    expect(ideaforge.getAttribute("title")).toContain("Ideaforge Technology Ltd");
+    // Backend logoid drives the avatar logo even with no snapshot row.
+    expect(ideaforge.querySelector("img")?.getAttribute("src")).toContain(
+      "/api/logos/ideaforge-technology.svg",
     );
+    expect(screen.getByTestId("theme-board-member-ASTRAMICRO")).toHaveTextContent("-0.75%");
+    // Genuinely unpriced member stays listed with a dash quote.
+    expect(screen.getByTestId("theme-board-member-PARAS")).toHaveTextContent("—");
+    expect(screen.getAllByTestId(/^theme-board-member-[A-Z]/)).toHaveLength(3);
+  });
+
+  test("a snapshot row overrides the backend-enriched quote when present", async () => {
+    state.detailHandler = () =>
+      Promise.resolve({
+        ...detailPayload("theme-1"),
+        constituents: ["AAA"],
+        members: [{ symbol: "AAA", name: "Backend Name", price: 999, change: 9.9, relative_volume: 9.9 }],
+      });
+    renderBoard(vi.fn(), [memberRow("AAA", 1.5, 900, 2.2)]);
+    await screen.findByTestId("theme-board");
+    fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
+
+    const tile = await screen.findByTestId("theme-board-member-AAA");
+    expect(tile).toHaveTextContent("+1.50%");
+    expect(tile).toHaveTextContent("2.2×");
+    expect(tile.getAttribute("title")).toContain("AAA Full Name");
   });
 
   test("out-of-universe members are found in overallRows without a second quote lookup", async () => {
@@ -1271,10 +1327,10 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     fireEvent.click(screen.getByTestId("theme-board-row-theme-1"));
 
     await screen.findByTestId("theme-board-member-heatmap");
-    expect(screen.getAllByTestId(/^theme-board-member-[A-Z]/)).toHaveLength(13);
-    const noQuote = screen.getByTestId("theme-board-no-quote");
-    expect(noQuote).toHaveTextContent("no quote: ZZZZ");
-    expect(noQuote).not.toHaveTextContent("M00");
+    // 13 snapshot-quoted members + ZZZZ as a dash tile (never dropped).
+    expect(screen.getAllByTestId(/^theme-board-member-[A-Z]/)).toHaveLength(14);
+    expect(screen.getByTestId("theme-board-member-ZZZZ")).toHaveTextContent("—");
+    expect(screen.queryByTestId("theme-board-no-quote")).not.toBeInTheDocument();
   });
 
   test("empty rows and zero constituents produce no NaN geometry", async () => {
@@ -1286,6 +1342,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
 
     expect(await screen.findByTestId("theme-board-member-heatmap")).toBeInTheDocument();
     expect(screen.queryAllByTestId(/^theme-board-member-[A-Z]/)).toHaveLength(0);
+    expect(screen.getByTestId("theme-board-members-empty")).toHaveTextContent(
+      "No members in this theme.",
+    );
     expect(document.body.textContent).not.toContain("NaN");
     expect(document.body.getAttribute("style") ?? "").not.toContain("NaN");
   });
@@ -1345,6 +1404,45 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.queryByText("Beta")).not.toBeInTheDocument();
     expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
     expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
+  });
+
+  test("empty groups in the USA universe explain themes are India-only, not a period problem", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    renderBoard(vi.fn(), [], [], "USD");
+    const empty = await screen.findByTestId("theme-board-empty");
+    expect(empty).toHaveTextContent("Themes are available for the India universe");
+    expect(empty).toHaveTextContent(
+      "Switch to the India universe to explore curated sector themes.",
+    );
+    expect(empty.textContent).not.toContain("No themes for this period.");
+    expect(screen.queryByText("No themes for this period.")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+  });
+
+  test("empty groups in the India universe keep the exact period copy", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    renderBoard(vi.fn(), [], [], "INR");
+    const empty = await screen.findByTestId("theme-board-empty");
+    expect(empty.textContent?.trim()).toBe("No themes for this period.");
+    expect(empty).not.toHaveTextContent("Themes are available for the India universe");
+    expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+  });
+
+  test("empty groups with the default (India) universe keep the exact period copy", async () => {
+    state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
+    renderBoard();
+    const empty = await screen.findByTestId("theme-board-empty");
+    expect(empty.textContent?.trim()).toBe("No themes for this period.");
+  });
+
+  test("non-empty groups in the USA universe still render the board unchanged", async () => {
+    renderBoard(vi.fn(), [], [], "USD");
+    await screen.findByTestId("theme-board");
+    expect(screen.getAllByTestId(/^theme-board-row-/)).toHaveLength(24);
+    expect(screen.queryByTestId("theme-board-empty")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Themes are available for the India universe"),
+    ).not.toBeInTheDocument();
   });
 
   test("a single null breadth side keeps its dash on the board, tooltip and detail", async () => {

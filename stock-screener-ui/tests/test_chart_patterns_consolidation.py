@@ -22,6 +22,8 @@ from chart_patterns import store
 from chart_patterns.detectors.consolidation import detect_consolidation
 from tests.helpers.chart_frames import INDEX as _INDEX, frame
 
+pytestmark = pytest.mark.unit
+
 
 def base_frame(n: int = 140, level: float = 100.0, half: float = 2.0) -> pd.DataFrame:
     """A long tight base: ``n`` bars oscillating in a ``2*half`` box at ``level``."""

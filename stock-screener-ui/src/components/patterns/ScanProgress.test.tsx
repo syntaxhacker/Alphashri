@@ -10,7 +10,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { cleanup, render, screen, fireEvent } from "@solidjs/testing-library";
 import type { JobDTO } from "@/types/chartPatterns";
-import { ScanProgress, ScanCacheChip, getScanCacheState } from "./ScanProgress";
+import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress, ScanCacheChip, getScanCacheState } from "./ScanProgress";
 
 
 function makeJob(overrides: Partial<JobDTO> = {}): JobDTO {
@@ -51,6 +51,20 @@ describe("ScanProgress", () => {
     expect(screen.getByTestId("patterns-scan-progress")).toHaveTextContent("Scanning All NSE Tradeable Equity ·");
   });
 
+  test("groups large done/total counts in the Indian locale", () => {
+    render(() => (
+      <ScanProgress
+        job={makeJob({ done: 1234, total: 123456 })}
+        scanning
+        universe="nifty50"
+        timeframe="1h"
+      />
+    ));
+    expect(screen.getByTestId("patterns-scan-progress-count")).toHaveTextContent(
+      "1,234 / 1,23,456 stocks",
+    );
+  });
+
   test("shows a starting state before the total is known", () => {
     render(() => <ScanProgress job={makeJob({ total: 0, done: 0 })} scanning universe="nifty50" timeframe="1h" />);
     expect(screen.getByTestId("patterns-scan-progress-count")).toHaveTextContent("Starting…");
@@ -85,6 +99,8 @@ describe("ScanProgress", () => {
     const el = screen.getByTestId("patterns-scan-progress");
     expect(el).toHaveTextContent("Scanning NIFTY 50 · 1h");
     expect(screen.getByTestId("patterns-scan-progress-count")).toHaveTextContent("23/50 stocks · 46%");
+    // Fixed height: ResultsSurface reserves exactly this in its scan slot.
+    expect(el.style.height).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
   });
 
   test("inline variant shows a one-line count", () => {
@@ -392,7 +408,7 @@ describe("ScanCacheChip", () => {
     fireEvent.mouseOver(screen.getByTestId("patterns-scan-reused"));
     expect(
       await screen.findByText(
-        "Scan reused: yes (12 min ago) — data unchanged · Candle cache: 480 cached / 20 fetched · Prefilter dropped: 12 · Detector v3 · Data as of 2026-09-30",
+        "Scan reused: yes (12 min ago) — data unchanged · Candle cache: 480 cached / 20 fetched · Prefilter dropped: 12 · Detector v3 · Data as of 30 Sep 2026",
       ),
     ).toBeInTheDocument();
   });
@@ -401,7 +417,7 @@ describe("ScanCacheChip", () => {
     render(() => <ScanCacheChip job={makeJob({ status: "completed", data_through: "2026-09-30" })} />);
     fireEvent.mouseOver(screen.getByTestId("patterns-scan-fresh"));
     expect(
-      await screen.findByText("Scan reused: no — freshly computed · Data as of 2026-09-30"),
+      await screen.findByText("Scan reused: no — freshly computed · Data as of 30 Sep 2026"),
     ).toBeInTheDocument();
   });
 

@@ -7,6 +7,7 @@ import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
 import type { JSX } from "solid-js";
 import { For, Show, createSignal } from "solid-js";
 import type { PatternsPageProps } from "./PatternsPage";
+import { __resetPatternMatrixCacheForTests } from "./patternMatrix";
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -137,6 +138,18 @@ vi.mock("@/components/patterns/PatternGrid", () => ({
 // Dense list stub: mirrors the grid contract (row buttons + onSelect) so the
 // page tests stay deterministic without mounting the real TanStackTable.
 vi.mock("@/components/patterns/PatternListView", () => ({
+  // Faithful seed mapping (mirrors the real export) so the page-level
+  // list-sorting hook resolves under this mock.
+  sortingFor: (sort?: string) =>
+    sort === "newest"
+      ? [{ id: "bars_ago", desc: false }]
+      : sort === "range_pos"
+        ? [{ id: "range_pos", desc: true }]
+        : sort === "breakout"
+          ? [{ id: "breakout_score", desc: true }]
+          : sort === "distance"
+            ? []
+            : [{ id: "confidence", desc: true }],
   PatternListView: (props: any) => (
     <div data-testid="patterns-list">
       <For each={props.hits as any[]}>
@@ -427,6 +440,7 @@ function clearRecorders() {
 
 export function resetHarness(): void {
   vi.clearAllMocks();
+  __resetPatternMatrixCacheForTests();
   clearRecorders();
   fetchPatternHit.mockResolvedValue(undefined as never);
   fetchPatternImages.mockResolvedValue({
@@ -449,6 +463,7 @@ export function resetHarness(): void {
 
 export function resetToolbarHarness(): void {
   vi.clearAllMocks();
+  __resetPatternMatrixCacheForTests();
   clearRecorders();
   fetchPatternImages.mockResolvedValue({});
   fetchSymbolChart.mockResolvedValue({ symbol: "IRCON", timeframe: "1D", candles: [], overlays: [] });

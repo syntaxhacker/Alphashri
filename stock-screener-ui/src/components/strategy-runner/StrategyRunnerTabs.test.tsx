@@ -5,11 +5,16 @@
  * used to push the trade log past the route's hidden overflow on short screens.
  */
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { StrategyRunnerTabs } from "./StrategyRunnerTabs";
 import type { StrategyRunnerTrade } from "../../types/strategyRunner";
+
+// Guard only: expanding a trade row would mount the ECharts chart in happy-dom.
+vi.mock("./TradeChart", () => ({
+  TradeChart: () => <div data-testid="mock-trade-chart" />,
+}));
 
 function makeTrade(over: Partial<StrategyRunnerTrade> = {}): StrategyRunnerTrade {
   return {
@@ -29,6 +34,61 @@ function makeTrade(over: Partial<StrategyRunnerTrade> = {}): StrategyRunnerTrade
 }
 
 afterEach(cleanup);
+
+describe("StrategyRunnerTabs trade chart toggle", () => {
+  it("mounts the trade chart on Show and unmounts it on Hide, flipping the SVG icon", async () => {
+    render(() => (
+      <UIProvider>
+        <StrategyRunnerTabs trades={[makeTrade()]} summary={null} bots={[]} />
+      </UIProvider>
+    ));
+    await fireEvent.click(screen.getByTestId("sr-tab-trades"));
+
+    const toggle = screen.getByRole("button", { name: "Show trade chart" });
+    const collapsedSvg = toggle.querySelector("svg");
+    expect(collapsedSvg).not.toBeNull();
+    expect(collapsedSvg).toHaveAttribute("aria-hidden", "true");
+    expect(toggle.textContent?.trim()).toBe("");
+    expect(toggle.textContent).not.toContain("+");
+    expect(screen.queryByTestId("mock-trade-chart")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    const hideToggle = screen.getByRole("button", { name: "Hide trade chart" });
+    const expandedSvg = hideToggle.querySelector("svg");
+    expect(expandedSvg).not.toBeNull();
+    expect(expandedSvg).toHaveAttribute("aria-hidden", "true");
+    expect(hideToggle.textContent?.trim()).toBe("");
+    expect(hideToggle.textContent).not.toContain("−");
+    expect(screen.getByTestId("mock-trade-chart")).toBeInTheDocument();
+
+    fireEvent.click(hideToggle);
+
+    expect(screen.getByRole("button", { name: "Show trade chart" })).toBeInTheDocument();
+    expect(screen.queryByTestId("mock-trade-chart")).not.toBeInTheDocument();
+  });
+
+  it("does not mount a trade chart for a trade with no symbol or no entry_time", async () => {
+    render(() => (
+      <UIProvider>
+        <StrategyRunnerTabs
+          trades={[makeTrade({ symbol: "" }), makeTrade({ entry_time: "", symbol: "TCS" })]}
+          summary={null}
+          bots={[]}
+        />
+      </UIProvider>
+    ));
+    await fireEvent.click(screen.getByTestId("sr-tab-trades"));
+
+    const toggles = screen.getAllByRole("button", { name: "Show trade chart" });
+    expect(toggles).toHaveLength(2);
+    for (const toggle of toggles) fireEvent.click(toggle);
+
+    expect(screen.queryByTestId("mock-trade-chart")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide trade chart" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Show trade chart" })).toHaveLength(2);
+  });
+});
 
 describe("StrategyRunnerTabs scroll contract", () => {
   it("fills the remaining height and marks the active panel as the content region", () => {

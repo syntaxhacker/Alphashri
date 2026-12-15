@@ -6,8 +6,9 @@ Endpoints (all under the shared ``/api/reports`` prefix):
     ``tf`` picks the chart grid (backend-resampled candles + EMAs; default
     1m unchanged, wider grids add a ``timeframe`` echo).
   - ``GET  /api/reports/nifty?date=YYYY-MM-DD[&tf=1m|5m|15m]`` — serve a saved
-    snapshot from ``experiments/data/nifty_reports/{date}.json`` (404 envelope
-    when missing); ``tf`` resamples on read, the file stays canonical 1m.
+    snapshot from ``experiments/data/nifty_reports/{date}.json`` (200-empty
+    ``available: False`` envelope when missing); ``tf`` resamples on read, the
+    file stays canonical 1m.
   - ``POST /api/reports/nifty/snapshot`` — build a snapshot (same computation
     as live, plus timeline skeleton / snapshot_at / source) and persist it.
   - ``GET  /api/reports/nifty/replay?date=YYYY-MM-DD[&t=ISO]`` — per-minute
@@ -2375,7 +2376,13 @@ def _derived_snapshot(date_str: str, data: dict) -> dict:
 @router.get("/nifty")
 def get_nifty_report(date: Optional[str] = Query(default=None, description="Snapshot date YYYY-MM-DD (default: today)"),
                      tf: Optional[str] = Query(default=None, description="Chart timeframe: 1m (default, unchanged) / 5m / 15m — backend-resampled candles + EMAs")):
-    """Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+    """Serve the saved Nifty snapshot for ``date``.
+
+    A missing snapshot (non-trading day / nothing recorded yet) is an
+    expected absence, not an error: it yields a 200-empty flat envelope
+    ``{date, available: False, is_trading_day: False, message}`` — never
+    404, which logged a browser network error on Report EOD for the quiet
+    no-report state (tape/replay precedent).
 
     ``tf=5m|15m`` resamples the stored canonical-1m snapshot on read
     (the file itself is never rewritten on a wider grid); absent/``1m``
@@ -2387,11 +2394,12 @@ def get_nifty_report(date: Optional[str] = Query(default=None, description="Snap
     date_str = validate_date(date or _today_str())
     data = read_snapshot(date_str)
     if data is None:
-        raise HTTPException(status_code=404, detail={
-            "is_trading_day": False,
+        return {
             "date": date_str,
+            "available": False,
+            "is_trading_day": False,
             "message": f"no Nifty snapshot for {date_str}",
-        })
+        }
     data = _derived_snapshot(date_str, data)
     if date_str == _today_str():
         data = _overlay_live_today(data)
@@ -4167,8 +4175,10 @@ def get_nifty_tape(date: Optional[str] = Query(default=None, description="Tape d
     ``backfilled: true`` and ``source: "chain10s"`` and omits what that feed
     cannot prove (walls, GEX, IV; ``max_pain`` is ``null`` with the computed
     value in ``max_pain_computed``). Nothing is ever fabricated as a recorded
-    minute. A missing/empty tape yields a 404 ``{is_trading_day: False}``
-    envelope. See :func:`derive_tape_rows` for the per-row formulas.
+    minute. A missing/empty tape is an expected absence, not an error: it
+    yields a 200 empty ``{rows: [], available: False, is_trading_day: False}``
+    envelope in the success shape. See :func:`derive_tape_rows` for the
+    per-row formulas.
 
     Per-row ``chain`` snapshots are trimmed to the strikes the report UI can
     read (:func:`_trim_tape_chains`) — the recorded file keeps every strike,
@@ -4178,17 +4188,20 @@ def get_nifty_tape(date: Optional[str] = Query(default=None, description="Tape d
     date_str = validate_date(date or _today_str())
     raw = read_tape(date_str)
     if not raw:
-        raise HTTPException(status_code=404, detail={
-            "is_trading_day": False,
-            "date": date_str,
-            "message": f"no Nifty tape for {date_str}",
-        })
-    rows = _trim_tape_chains(derive_tape_rows(raw))
-    # Honest baseline: deltas are measured vs the day's FIRST recorded row,
-    # which may be well after the open when the recorder booted late.
-    baseline_t = rows[0].get("t") if rows else None
-    payload = {"date": date_str, "interval_sec": TAPE_INTERVAL_SEC,
-               "baseline_t": baseline_t, "rows": rows}
+        # Expected absence (non-trading day / recorder not yet writing):
+        # 200 in the success shape, never 404 — a 404 here logs a browser
+        # network error for a state the UI renders quietly.
+        payload = {"date": date_str, "interval_sec": TAPE_INTERVAL_SEC,
+                   "baseline_t": None, "rows": [], "available": False,
+                   "is_trading_day": False,
+                   "message": f"no Nifty tape for {date_str}"}
+    else:
+        rows = _trim_tape_chains(derive_tape_rows(raw))
+        # Honest baseline: deltas are measured vs the day's FIRST recorded row,
+        # which may be well after the open when the recorder booted late.
+        baseline_t = rows[0].get("t") if rows else None
+        payload = {"date": date_str, "interval_sec": TAPE_INTERVAL_SEC,
+                   "baseline_t": baseline_t, "rows": rows}
     # Pre-encoded response: the tape payload is ~3MB of plain JSON primitives
     # parsed via json.loads, so FastAPI's jsonable_encoder pass is a pure
     # deep-copy (~500ms for a full day's 368 rows). The bytes below use the
@@ -4316,7 +4329,10 @@ def get_nifty_replay(
 
     Without ``t``: ``{"date", "count", "interval_sec", "snapshots"}`` — every
     recorded snapshot line in ascending-order as appended. A missing/empty log
-    yields the same 404 ``{is_trading_day: False}`` envelope as ``/nifty/tape``.
+    is an expected absence (non-trading day): a 200-empty payload in whichever
+    variant shape was asked for (``available: False``), never a 404 — the EOD
+    loader probes meta then full, and each 404 logged a browser network error
+    for a state the UI renders quietly (tape #725 precedent).
     With ``t``: ``{"date", "snapshot"}`` — the single snapshot whose minute is
     the closest at or before ``t`` (``snapshot: null`` when none qualify —
     e.g. before the day's first recording).
@@ -4324,11 +4340,20 @@ def get_nifty_replay(
     date_str = validate_date(date)
     snaps = _slimmed_snapshots(date_str)
     if not snaps:
-        raise HTTPException(status_code=404, detail={
+        empty_flags = {
+            "available": False,
             "is_trading_day": False,
-            "date": date_str,
             "message": f"no Nifty snapshots for {date_str}",
-        })
+        }
+        if meta is True:
+            return {"date": date_str, "count": 0,
+                    "interval_sec": TAPE_INTERVAL_SEC, "frames": [],
+                    "gap_reasons": {}, **empty_flags}
+        if t and isinstance(t, str):
+            return {"date": date_str, "snapshot": None, **empty_flags}
+        return {"date": date_str, "count": 0,
+                "interval_sec": TAPE_INTERVAL_SEC, "snapshots": [],
+                "gap_reasons": {}, **empty_flags}
     if meta is True:
         # ~40 bytes per frame instead of ~103 KB: the client keeps the playhead
         # list and fetches the selected frame via ?t=. This is the difference
@@ -4895,7 +4920,6 @@ def _drop_duplicate_minute_plans(bursts: list[dict]) -> None:
 DIRECTIONAL_BURST_TYPES = frozenset({"strike", "premium", "squeeze"})
 
 
-@router.get("/nifty/bursts")
 @router.get("/nifty/bursts", dependencies=[Depends(get_current_user)])
 def get_nifty_bursts(
     date: Optional[str] = Query(default=None, description="Burst date YYYY-MM-DD (default: today)"),

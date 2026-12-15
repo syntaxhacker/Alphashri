@@ -36,6 +36,29 @@ class FakeResizeObserver {
   }
 }
 
+let mockRafQueue = new Map<number, FrameRequestCallback>();
+let mockRafId = 0;
+const mockCancelRaf = vi.fn((id: number) => {
+  mockRafQueue.delete(id);
+});
+
+function stubRaf() {
+  mockRafQueue = new Map();
+  mockRafId = 0;
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    const id = ++mockRafId;
+    mockRafQueue.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", mockCancelRaf);
+}
+
+function flushRaf() {
+  const pending = [...mockRafQueue.values()];
+  mockRafQueue.clear();
+  for (const cb of pending) cb(0);
+}
+
 let resolveLoad: (() => void) | undefined;
 
 function deferredLoad() {
@@ -54,6 +77,8 @@ beforeEach(() => {
   }
   mocks.load.mockImplementation(async () => ({ init: mocks.init }));
   FakeResizeObserver.instances = [];
+  mockCancelRaf.mockClear();
+  stubRaf();
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
 });
 
@@ -81,9 +106,15 @@ describe("EChartsHost lifecycle", () => {
     expect(mocks.init).toHaveBeenCalledTimes(1);
     expect(mocks.init.mock.calls[0][0]).toBe(el);
     expect(mocks.setOption).toHaveBeenCalledWith(option, true);
+    // First resize is deferred to the next frame, and onReady follows it.
+    expect(mocks.resize).not.toHaveBeenCalled();
+    expect(onReady).not.toHaveBeenCalled();
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
     expect(mocks.resize).toHaveBeenCalledWith({ width: 320, height: 200 });
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(onReady).toHaveBeenCalledWith(mocks.instance);
+    expect(mocks.resize.mock.invocationCallOrder[0]).toBeLessThan(onReady.mock.invocationCallOrder[0]);
   });
 
   it("re-applies changed options without re-initializing and honors notMerge=false", async () => {
@@ -130,13 +161,20 @@ describe("EChartsHost lifecycle", () => {
   it("resizes from the observer and the window listener, then tears both down", async () => {
     const { unmount } = render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
     await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+    expect(mocks.resize).not.toHaveBeenCalled();
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
     expect(mocks.resize).toHaveBeenCalledWith();
 
     const observer = FakeResizeObserver.instances[0]!;
     observer.emit(400, 240);
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
+    flushRaf();
     expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
 
     window.dispatchEvent(new Event("resize"));
+    expect(mocks.resize).toHaveBeenCalledTimes(2);
+    flushRaf();
     expect(mocks.resize).toHaveBeenLastCalledWith();
 
     unmount();
@@ -146,20 +184,52 @@ describe("EChartsHost lifecycle", () => {
     mocks.resize.mockClear();
     observer.emit(500, 300);
     window.dispatchEvent(new Event("resize"));
+    flushRaf();
     expect(mocks.resize).not.toHaveBeenCalled();
   });
 
   it("measures the live container on window resize after the observer cached a size", async () => {
     render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
     await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+    flushRaf();
 
+    mocks.resize.mockClear();
     FakeResizeObserver.instances[0]!.emit(400, 240);
+    expect(mocks.resize).not.toHaveBeenCalled();
+    flushRaf();
     expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
 
     mocks.resize.mockClear();
     window.dispatchEvent(new Event("resize"));
+    expect(mocks.resize).not.toHaveBeenCalled();
+    flushRaf();
     expect(mocks.resize).toHaveBeenCalledTimes(1);
     expect(mocks.resize).toHaveBeenCalledWith();
+  });
+
+  it("coalesces rapid resizes into one frame and cancels the pending frame on dispose", async () => {
+    const { unmount } = render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    const observer = FakeResizeObserver.instances[0]!;
+    observer.emit(320, 200);
+    observer.emit(360, 220);
+    expect(mocks.resize).not.toHaveBeenCalled();
+    expect(mockRafQueue.size).toBe(1);
+
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
+    expect(mocks.resize).toHaveBeenCalledWith({ width: 360, height: 220 });
+
+    observer.emit(400, 240);
+    expect(mockRafQueue.size).toBe(1);
+
+    unmount();
+    expect(mockCancelRaf).toHaveBeenCalled();
+    expect(mockRafQueue.size).toBe(0);
+
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
   });
 
   it("does not initialize or dispose when a load settles after unmount", async () => {

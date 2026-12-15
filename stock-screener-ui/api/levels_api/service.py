@@ -13,12 +13,14 @@ recomputing anything.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any, Optional
 
-from sqlalchemy import and_, func
+from sqlalchemy import func
 from sqlalchemy.orm import defer
 
 from chart_patterns._ist_date import ist_calendar_date
@@ -149,6 +151,120 @@ def load_week52_range(symbol: str) -> Optional[dict[str, Any]]:
     empty.
     """
     return _load_week52(symbol)
+
+
+#: Dated artifact written by ``scripts/compute_band_labels.py`` and served
+#: read-only by ``GET /api/levels/week52/bands``. The file is the source of
+#: truth (no DB table, no Redis key), mirroring the sync-asset fallback rule.
+BAND_LABELS_ARTIFACT_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "reports"
+    / "refresh_assets"
+    / "band-labels.json"
+)
+#: A cache session more than this many trading sessions behind the last
+#: completed session makes the artifact stale (the design's cache-lag bound).
+MAX_BAND_CACHE_LAG_SESSIONS = 5
+BAND_LABELS_SCHEMA_VERSION = 1
+
+
+def _last_completed_session_iso() -> Optional[str]:
+    try:
+        from trading.calendar import last_completed_session
+
+        return last_completed_session().isoformat()
+    except Exception as exc:  # calendar failure must not 500 the endpoint
+        logger.warning("band-labels staleness check unavailable: %s", exc)
+        return None
+
+
+def _trading_sessions_between(start_iso: Optional[str], end_iso: Optional[str]) -> Optional[int]:
+    """Trading sessions in (start, end]; None when either date is unusable."""
+    if not start_iso or not end_iso:
+        return None
+    try:
+        start = date.fromisoformat(str(start_iso)[:10])
+        end = date.fromisoformat(str(end_iso)[:10])
+    except ValueError:
+        return None
+    if end <= start:
+        return 0
+    from trading.calendar import is_trading_day
+
+    count = 0
+    cursor = start
+    # Bounded walk: anything beyond ~3 years of sessions is stale by fiat.
+    for _ in range(1200):
+        cursor += timedelta(days=1)
+        if cursor > end:
+            break
+        if is_trading_day(cursor):
+            count += 1
+    return count
+
+
+def _unavailable_bands_payload(
+    reason: str,
+    artifact: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    artifact = artifact or {}
+    return {
+        "schemaVersion": BAND_LABELS_SCHEMA_VERSION,
+        "available": False,
+        "reason": reason,
+        "basis": artifact.get("basis"),
+        "generatedAt": artifact.get("generatedAt"),
+        "asOfCache": artifact.get("asOfCache"),
+        "asOfOutcomesComplete": artifact.get("asOfOutcomesComplete"),
+        "window": artifact.get("window") or {"sessions": 0, "from": None, "to": None},
+        "universe": artifact.get("universe") or {"source": "lb500-cache"},
+        "bands": (artifact.get("bands") or []) if reason != "stale_cache" else [],
+        "crashTier": artifact.get("crashTier") or {"available": False, "bands": {}, "near5": None},
+        "regime": artifact.get("regime") or {"available": False},
+    }
+
+
+def load_week52_bands(
+    artifact_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Serve the latest band-labels artifact; never raises on artifact problems.
+
+    Missing, unreadable, or stale-beyond-threshold artifacts return a 200
+    ``available: False`` payload with a ``reason`` -- labels simply do not
+    render. A stale artifact (cache session > 5 trading sessions behind the
+    last completed session) drops its bands rather than presenting old rates
+    as current. The outcome-complete date is always ~20 sessions behind the
+    cache date by construction; both ship in the payload.
+    """
+    path = Path(artifact_path) if artifact_path is not None else BAND_LABELS_ARTIFACT_PATH
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return _unavailable_bands_payload("artifact_missing")
+    except OSError as exc:
+        logger.warning("band-labels artifact unreadable: %s", exc)
+        return _unavailable_bands_payload("artifact_unreadable")
+    try:
+        artifact = json.loads(raw)
+    except ValueError as exc:
+        logger.warning("band-labels artifact corrupt: %s", exc)
+        return _unavailable_bands_payload("artifact_unreadable")
+    if (
+        not isinstance(artifact, dict)
+        or artifact.get("schemaVersion") != BAND_LABELS_SCHEMA_VERSION
+    ):
+        return _unavailable_bands_payload("artifact_invalid")
+    if artifact.get("available") is not True:
+        reason = str(artifact.get("reason") or "artifact_unavailable")
+        return _unavailable_bands_payload(reason, artifact)
+    lag = _trading_sessions_between(
+        artifact.get("asOfCache"), _last_completed_session_iso()
+    )
+    if lag is not None and lag > MAX_BAND_CACHE_LAG_SESSIONS:
+        return _unavailable_bands_payload("stale_cache", artifact)
+    if lag is None and not artifact.get("asOfCache"):
+        return _unavailable_bands_payload("artifact_invalid", artifact)
+    return artifact
 
 
 def _pct(value: float) -> float:
@@ -343,6 +459,16 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
     Pattern compute stays in the existing chart-patterns scan; the LevelBook
     only reads its results. A timeframe with no stored hit is still returned
     with an empty ``hits`` list so the matrix has a stable shape.
+
+    Job selection is universe-aware, mirroring ``chart_patterns.store``:
+    per timeframe and universe the canonical job is the latest completed
+    job that produced a hit for this symbol (a no-hit scan never erases the
+    last known pattern), then the per-universe hits merge by pattern
+    identity keeping the store's ``MAX(id)`` copy. This endpoint has no
+    universe parameter, so it must not let one universe's latest
+    ``finished_at`` win the whole timeframe (F4). When the retained hits
+    span jobs/universes the bucket claims no single provenance
+    (``job_id``/``universe`` null, ``scanned_at`` the newest contributor).
     """
     empty = {
         timeframe: {
@@ -359,13 +485,17 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
 
         session = SessionLocal()
         try:
-            # Latest completed job **that produced a hit for this symbol**, per
-            # timeframe. A no-hit scan must not erase the last known pattern;
-            # the returned scanned_at tells the UI how old that evidence is.
-            latest = (
+            # Canonical job per (timeframe, universe): latest completed job
+            # **that produced a hit for this symbol** (a no-hit scan must not
+            # erase the last known pattern), tie-broken by the newest hit id
+            # in the job so an exact finished_at tie picks exactly one job.
+            candidates = (
                 session.query(
-                    PatternHit.timeframe.label("timeframe"),
-                    func.max(PatternComputeJob.finished_at).label("finished_at"),
+                    PatternHit.timeframe.label("hit_timeframe"),
+                    PatternComputeJob.id.label("job_id"),
+                    PatternComputeJob.universe.label("universe"),
+                    PatternComputeJob.finished_at.label("finished_at"),
+                    func.max(PatternHit.id).label("max_hit_id"),
                 )
                 .join(PatternComputeJob, PatternHit.job_id == PatternComputeJob.id)
                 .filter(
@@ -373,32 +503,25 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
                     PatternHit.timeframe.in_(PATTERN_TIMEFRAMES),
                     PatternComputeJob.status == "completed",
                 )
-                .group_by(PatternHit.timeframe)
-                .subquery()
-            )
-            jobs = (
-                session.query(PatternComputeJob)
-                .join(
-                    latest,
-                    and_(
-                        PatternComputeJob.timeframe == latest.c.timeframe,
-                        PatternComputeJob.finished_at == latest.c.finished_at,
-                    ),
+                .group_by(
+                    PatternHit.timeframe,
+                    PatternComputeJob.id,
+                    PatternComputeJob.universe,
+                    PatternComputeJob.finished_at,
                 )
                 .all()
             )
-            if not jobs:
+            if not candidates:
                 return empty
-            job_ids = {job.id for job in jobs}
-            for job in jobs:
-                bucket = empty.get(job.timeframe)
-                if bucket is None:
-                    continue
-                bucket["job_id"] = job.id
-                bucket["universe"] = job.universe
-                bucket["scanned_at"] = (
-                    job.finished_at.isoformat() if job.finished_at else None
-                )
+            canonical: dict[tuple[str, Any], tuple[tuple[Any, Any, str], Any]] = {}
+            jobs_by_id: dict[str, tuple[Any, Any]] = {}
+            for hit_tf, job_id, universe, finished_at, max_hit_id in candidates:
+                rank = (finished_at or datetime.min, max_hit_id or 0, str(job_id))
+                key = (hit_tf, universe)
+                if key not in canonical or rank > canonical[key][0]:
+                    canonical[key] = (rank, job_id)
+                jobs_by_id[job_id] = (universe, finished_at)
+            job_ids = {job_id for _, job_id in canonical.values()}
 
             rows = (
                 session.query(PatternHit)
@@ -408,15 +531,55 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
                 .options(defer(PatternHit.payload_json))
                 .filter(
                     PatternHit.symbol == symbol.upper(),
+                    PatternHit.timeframe.in_(PATTERN_TIMEFRAMES),
                     PatternHit.job_id.in_(job_ids),
                 )
-                .order_by(PatternHit.confidence.desc())
+                .order_by(PatternHit.confidence.desc(), PatternHit.id.desc())
                 .all()
             )
+            # Merge the per-universe hits with the store's dedupe rule: one
+            # MAX(id) copy per dated identity; undated rows pass through.
+            winner_id: dict[tuple[str, str, str], Any] = {}
             for hit in rows:
+                if hit.start_date:
+                    key = (hit.timeframe, hit.pattern_id, hit.start_date)
+                    if key not in winner_id or hit.id > winner_id[key]:
+                        winner_id[key] = hit.id
+            displayed_jobs: dict[str, list[str]] = {
+                timeframe: [] for timeframe in PATTERN_TIMEFRAMES
+            }
+            for hit in rows:
+                if hit.start_date:
+                    key = (hit.timeframe, hit.pattern_id, hit.start_date)
+                    if hit.id != winner_id[key]:
+                        continue
                 bucket = empty.get(hit.timeframe)
                 if bucket is not None and len(bucket["hits"]) < _MAX_PATTERN_HITS:
                     bucket["hits"].append(_serialize_pattern_hit(hit))
+                    displayed_jobs[hit.timeframe].append(hit.job_id)
+            for timeframe, job_ids_shown in displayed_jobs.items():
+                distinct = list(dict.fromkeys(job_ids_shown))
+                if not distinct:
+                    continue
+                bucket = empty[timeframe]
+                if len(distinct) == 1:
+                    universe, finished_at = jobs_by_id[distinct[0]]
+                    bucket["job_id"] = distinct[0]
+                    bucket["universe"] = universe
+                    bucket["scanned_at"] = (
+                        finished_at.isoformat() if finished_at else None
+                    )
+                else:
+                    finished_values = [
+                        jobs_by_id[job_id][1]
+                        for job_id in distinct
+                        if jobs_by_id[job_id][1] is not None
+                    ]
+                    bucket["job_id"] = None
+                    bucket["universe"] = None
+                    bucket["scanned_at"] = (
+                        max(finished_values).isoformat() if finished_values else None
+                    )
             return empty
         finally:
             session.close()

@@ -1,9 +1,9 @@
-import { createMemo, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import { alpha, PRIMARY } from "@/ui/palette";
-import type { TableColumnDef } from "@/components/common/TanStackTable";
+import type { SortEntry, TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
-import { BadgeCell, NumCell, TextCell } from "@/components/common";
+import { NumCell, TextCell } from "@/components/common";
 import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
@@ -14,18 +14,27 @@ import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph, directionTone } from "./symbolMatrix";
-import { qualityBadgeTone, qualityInfo, qualityLabel, titleCase } from "./patternTone";
+import { StatusBadge } from "./StatusBadge";
+import { formatTfLabel } from "./symbolMatrix";
+import { qualityBadgeTone, qualityInfo, qualityLabel } from "./patternTone";
 import { formatChartPrice } from "./chartFormat";
-import { formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel } from "./patternFormat";
-import { PatternTags, hasTag, rowTags } from "./rowBadges";
+import { formatOneDecimal, formatRangePos, formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { DirectionGlyph, PatternTags, hasTag, rowTags } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { sortingFor } from "./patternListSort";
+import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternListViewProps {
   hits: PatternHitDTO[];
   onSelect: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   sort?: string;
+  /**
+   * Controlled header sort, lifted by the page so it survives the remounts a
+   * timeframe switch can cause. Absent = uncontrolled, seeded from `sort`.
+   */
+  sorting?: SortEntry[];
+  onSortingChange?: (next: SortEntry[]) => void;
   activeHit?: PatternHitDTO | null;
   /** Emits the rows in rendered (post-sort) order for prev/next navigation. */
   onOrderChange?: (hits: PatternHitDTO[]) => void;
@@ -33,46 +42,74 @@ export interface PatternListViewProps {
   onChartPrefetch?: (symbol: string) => void;
 }
 
-function sortingFor(sort?: string): { id: string; desc: boolean }[] {
-  if (sort === "newest") return [{ id: "bars_ago", desc: false }];
-  if (sort === "range_pos") return [{ id: "range_pos", desc: true }];
-  if (sort === "breakout") return [{ id: "breakout_score", desc: true }];
-  // `distance` is client-ordered by absolute distance in `sortStreamedHits`;
-  // seed no header sort so the table keeps that order.
-  if (sort === "distance") return [];
-  return [{ id: "confidence", desc: true }];
+{}
+
+/**
+ * Responsive tiers measured from this table's own column widths. Through the
+ * Status column the wide layout sums 216+198+70+52+44+148=728px, so a 678px
+ * desk panel clipped Status mid-badge. Hiding BO+DIR (`size: 0` — the table
+ * treats size-0 as a non-declared spacer: no header/cell renders, but the
+ * column stays in `props.columns` so its sort key keeps resolving) drops that
+ * to 632px. Below 658px Symbol/Pattern/Status shrink (through-Status 530px)
+ * and below 560px again (464px), so Symbol+Pattern+Score+Status fit the
+ * resting frame at any container ≥480px; trailing columns stay sideways-
+ * scrollable. `undefined` width (jsdom / no ResizeObserver) stays `wide`.
+ * Status is 148px (not 110): measured live, the plain-English
+ * "FORMED · WAITING" pill renders 133.3px wide, so 124px still overflowed
+ * its cell by 3.4px. Compact tiers keep 96px and truncate with the full
+ * label in the title. Tier breakpoints moved by the same delta as the
+ * column so the through-Status fit slack at each breakpoint is unchanged.
+ */
+type PatternListLayoutTier = "wide" | "narrow" | "compact" | "micro";
+
+const PATTERN_LIST_NARROW_WIDTH = 758;
+const PATTERN_LIST_COMPACT_WIDTH = 658;
+const PATTERN_LIST_MICRO_WIDTH = 560;
+
+function tierForWidth(width: number): PatternListLayoutTier {
+  if (width >= PATTERN_LIST_NARROW_WIDTH) return "wide";
+  if (width >= PATTERN_LIST_COMPACT_WIDTH) return "narrow";
+  if (width >= PATTERN_LIST_MICRO_WIDTH) return "compact";
+  return "micro";
 }
+
+const PATTERN_LIST_TIER_SIZES: Record<
+  PatternListLayoutTier,
+  { symbol: number; pattern: number; score: number; breakout: number; direction: number; status: number }
+> = {
+  // Pattern 198 (was 210): the 12px funds the Age column widening below and
+  // the wide/narrow through-Status sums shrink with it; names truncate with
+  // the full name in the title (the compact tiers already rely on that).
+  wide: { symbol: 216, pattern: 198, score: 70, breakout: 52, direction: 44, status: 148 },
+  narrow: { symbol: 216, pattern: 198, score: 70, breakout: 0, direction: 0, status: 148 },
+  compact: { symbol: 200, pattern: 164, score: 70, breakout: 0, direction: 0, status: 96 },
+  micro: { symbol: 176, pattern: 128, score: 64, breakout: 0, direction: 0, status: 96 },
+};
 
 function gapPct(value: number): string {
-  return `${Number.isInteger(value) ? String(value) : value.toFixed(1)}%`;
+  return `${formatOneDecimal(value)}%`;
 }
 
-function StatusCell(props: { hit: PatternHitDTO }) {
+function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
   const display = () => displayStatusForHit(props.hit);
-  const label = () => titleCase(display().label);
-  return (
-    <BadgeCell
-      label={label()}
-      color={display().tone === "neutral" ? "default" : display().tone}
-      title={display().tooltip}
-      testId={`patterns-status-${String(props.hit.status ?? "").toLowerCase() || "unknown"}`}
+  const badge = (
+    <StatusBadge
+      status={props.hit.status}
+      display={display()}
+      // Compact badges can ellipsise, so the title carries the full label.
+      title={props.compact ? `${display().label}: ${display().tooltip}` : display().tooltip}
     />
   );
-}
-
-/** Compact direction glyph: ▲ bullish / ▼ bearish / ◆ otherwise (value kept in title/aria). */
-function DirectionGlyph(props: { direction: string | null | undefined }) {
-  const raw = () => String(props.direction ?? "—").toLowerCase();
+  if (!props.compact) {
+    return <Box className="flex items-center justify-center">{badge}</Box>;
+  }
+  // Let the pill shrink into its cell instead of spilling past it: the badge
+  // is shrink-0/nowrap, so the wrapper opts the badge and its text span back
+  // into min-w-0/truncate.
   return (
-    <Text
-      fw={700}
-      c={directionTone(props.direction)}
-      title={raw()}
-      aria-label={raw()}
-      truncate
-    >
-      {directionGlyph(props.direction)}
-    </Text>
+    <Box className="flex min-w-0 max-w-full items-center justify-center overflow-hidden [&>span]:min-w-0 [&>span]:max-w-full [&>span]:shrink [&>span>span]:min-w-0 [&>span>span]:max-w-full [&>span>span]:shrink [&>span>span]:truncate">
+      {badge}
+    </Box>
   );
 }
 
@@ -87,14 +124,16 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
       when={info()}
       fallback={
         // Missing/unknown quality is not a tier — never fabricate a "U".
+        // sr-only text, not aria-label: prohibited on a generic element.
         <Text
           c="dimmed"
           title="Quality not reported"
-          aria-label="Unknown"
           data-testid={`patterns-quality-${key() || "unknown"}`}
           truncate
+          className="block w-full min-w-0 text-center"
         >
-          —
+          <span aria-hidden="true">—</span>
+          <span class="sr-only">Quality not reported</span>
         </Text>
       }
     >
@@ -102,11 +141,12 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
         fw={700}
         c={tone()}
         title={`${info()!.label}: ${info()!.description}`}
-        aria-label={label()}
         data-testid={`patterns-quality-${key()}`}
         truncate
+        className="block w-full min-w-0 text-center"
       >
-        {letter()}
+        <span aria-hidden="true">{letter()}</span>
+        <span class="sr-only">{label()}</span>
       </Text>
     </Show>
   );
@@ -116,6 +156,30 @@ export function PatternListView(props: PatternListViewProps) {
   // Resolved once per active change: each row used to re-join the docked hit's
   // identity three times, so a highlight move rebuilt 200×3 keys for nothing.
   const activeKey = createMemo(() => (props.activeHit ? fullscreenDedupeKey(props.activeHit) : null));
+
+  // Measure the scroll region (not the table, whose min-width would feed back
+  // into the measurement) and bucket it into a layout tier; the tier signal
+  // only changes at breakpoints, so a panel drag does not rebuild columns per
+  // pixel. Mirrors ScreenerTable's scrollport ResizeObserver.
+  let rootEl: HTMLDivElement | undefined;
+  const [layoutTier, setLayoutTier] = createSignal<PatternListLayoutTier>("wide");
+  onMount(() => {
+    const target =
+      rootEl?.querySelector<HTMLElement>('[data-testid="patterns-list-scroll-region"]') ?? rootEl;
+    if (!target) return;
+    const measure = () => {
+      if (target.clientWidth > 0) setLayoutTier(tierForWidth(target.clientWidth));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width;
+      if (typeof width === "number" && width > 0) setLayoutTier(tierForWidth(width));
+      else measure();
+    });
+    observer.observe(target);
+    onCleanup(() => observer.disconnect());
+  });
 
   // A hit's identity fields are immutable, so join each row once and reuse the
   // key across the style and attribute callbacks for that instance's lifetime.
@@ -129,15 +193,20 @@ export function PatternListView(props: PatternListViewProps) {
     return key;
   };
 
-  const columns: TableColumnDef<PatternHitDTO>[] = [
+  const columns = createMemo<TableColumnDef<PatternHitDTO>[]>(() => {
+    const tier = layoutTier();
+    const sizes = PATTERN_LIST_TIER_SIZES[tier];
+    const compactStatus = tier === "compact" || tier === "micro";
+    return [
     {
       id: "symbol",
       header: "Symbol",
       accessorKey: "symbol",
-      // 216 = dense padding (12) + avatar/copy/chart/options (~76) + row badges
+      // 216 (wide/narrow) = dense padding (12) + avatar/copy/chart/options (~76) + row badges
       // (F&O/No-chart/members) + symbol text; at 176 the triple-badge row left
       // the symbol 0px and even a plain F&O row ellipsized past ~8 chars.
-      size: 216,
+      // Smaller tiers trade that headroom so the primary columns fit.
+      size: sizes.symbol,
       meta: { align: "left" },
       cell: (ctx) => {
         const hit = ctx.row.original;
@@ -185,10 +254,24 @@ export function PatternListView(props: PatternListViewProps) {
       id: "pattern",
       header: "Pattern",
       accessorKey: "pattern_name",
-      size: 210,
+      size: sizes.pattern,
       meta: { align: "left" },
       cell: (ctx) => (
-        <TextCell value={ctx.row.original.pattern_name} title={ctx.row.original.pattern_name ?? undefined} />
+        <Box className="flex min-w-0 items-center gap-1">
+          <PatternFreshnessDot hit={ctx.row.original} testId={`patterns-list-freshness-${ctx.row.original.symbol}`} />
+          <TextCell value={ctx.row.original.pattern_name} title={ctx.row.original.pattern_name ?? undefined} />
+          <Text
+            size="xs"
+            c="dimmed"
+            span
+            truncate
+            data-testid={`patterns-list-tf-${ctx.row.original.symbol}`}
+            title={ctx.row.original.timeframe}
+            className="shrink-0"
+          >
+            {formatTfLabel(ctx.row.original.timeframe)}
+          </Text>
+        </Box>
       ),
     },
     {
@@ -202,7 +285,7 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "confidence",
-      size: 70,
+      size: sizes.score,
       meta: { align: "right" },
       cell: (ctx) => (
         // Confidence policy: one decimal via `formatScore`, no "%" suffix.
@@ -217,31 +300,41 @@ export function PatternListView(props: PatternListViewProps) {
         </span>
       ),
       accessorKey: "breakout_score",
-      size: 52,
+      // 0 below the narrow breakpoint hides the column (see tier comment).
+      size: sizes.breakout,
       meta: { align: "right" },
       cell: (ctx) => (
-        <NumCell value={ctx.row.original.breakout_score} signed format={(v) => v.toFixed(1)} />
+        <NumCell value={ctx.row.original.breakout_score} signed format={formatScore} />
       ),
     },
     {
       id: "direction",
       header: "Dir",
       accessorKey: "direction",
-      size: 44,
+      size: sizes.direction,
       meta: { align: "center" },
-      cell: (ctx) => <DirectionGlyph direction={ctx.row.original.direction} />,
+      cell: (ctx) => (
+        <DirectionGlyph
+          direction={ctx.row.original.direction}
+          className="block w-full min-w-0 text-center font-bold truncate"
+        />
+      ),
     },
     {
       id: "status",
       header: "Status",
       accessorKey: "status",
-      size: 110,
+      size: sizes.status,
       meta: { align: "center" },
-      cell: (ctx) => <StatusCell hit={ctx.row.original} />,
+      cell: (ctx) => <StatusCell hit={ctx.row.original} compact={compactStatus} />,
     },
     {
       id: "quality",
-      header: "Q",
+      header: () => (
+        <abbr title="Shape quality" className="cursor-help no-underline">
+          Q
+        </abbr>
+      ),
       accessorKey: "quality",
       size: 44,
       meta: { align: "center" },
@@ -275,7 +368,7 @@ export function PatternListView(props: PatternListViewProps) {
             // accessorKey stays numeric for header sorting; only the rendered
             // cell is gated because non-base rows have no meaningful range_pos.
             value={isBaseHit(hit) ? hit.range_pos : null}
-            format={(v) => `${Math.round(v)}%`}
+            format={formatRangePos}
             testId={`patterns-list-pos-${hit.symbol}`}
           />
         );
@@ -292,13 +385,22 @@ export function PatternListView(props: PatternListViewProps) {
         </abbr>
       ),
       accessorKey: "bars_ago",
-      size: 120,
+      // 168 = dense padding (12) + widest bucket label at 12px mono
+      // ("forming · 99 bars ago" 21ch ≈152px; "formed 129 bars ago" 19ch
+      // ≈137px; "failed · 129 bars" 17ch ≈123px — failed drops "ago").
+      // Measured live at 156: 20ch labels rendered 145px into a 144px
+      // content box and clipped to "failed · 33 bars a…". Funded by the
+      // Pattern column's 210→198 shrink above, so total width is unchanged.
+      // `truncate` keeps any longer label a clean ellipsis, with the
+      // date/clock in the title.
+      size: 168,
       meta: { align: "right" },
       cell: (ctx) => (
         <Text
           size="xs"
           span
-          className="block w-full font-mono tabular-nums text-right whitespace-nowrap"
+          title={patternAgeTooltip(ctx.row.original)}
+          className="block w-full min-w-0 truncate font-mono tabular-nums text-right"
         >
           {patternAgeLabel(ctx.row.original)}
         </Text>
@@ -308,7 +410,9 @@ export function PatternListView(props: PatternListViewProps) {
       id: "price",
       header: "Price",
       accessorFn: hitLastPrice,
-      size: 100,
+      // 112 covers a grouped seven-digit price ("₹10,00,000.00" ≈ 94px +
+      // dense padding) that hard-clipped at 100.
+      size: 112,
       meta: { align: "right" },
       cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatChartPrice} fw={600} />,
     },
@@ -342,9 +446,11 @@ export function PatternListView(props: PatternListViewProps) {
         );
       },
     },
-  ];
+    ];
+  });
 
   return (
+    <div ref={(el) => (rootEl = el)} className="flex min-h-0 min-w-0 flex-1 flex-col">
     <PatternScrollRegion
       testId="patterns-list-scroll-region"
       cueTestId="patterns-list-scroll-cue"
@@ -355,13 +461,19 @@ export function PatternListView(props: PatternListViewProps) {
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
           data={props.hits}
-          columns={columns}
+          columns={columns()}
           dataTestId="patterns-list"
           dense
           fillContainer
           stickyHeader
           // Sort keys match the server ordering (confidence desc / bars_ago asc /
-          // range_pos desc / breakout_score desc).
+          // range_pos desc / breakout_score desc). Controlled when the page
+          // lifts the sort (`sorting`); otherwise seeded once from `sort`.
+          // Header clicks toggle desc↔asc only — never clear to no-sort —
+          // for both the controlled (lifted-hook guard) and uncontrolled paths.
+          enableSortingRemoval={false}
+          sorting={props.sorting}
+          onSortingChange={props.onSortingChange}
           initialState={{ sorting: sortingFor(props.sort) }}
           onRowClick={props.onSelect}
           onSortedRowsChange={props.onOrderChange}
@@ -384,5 +496,6 @@ export function PatternListView(props: PatternListViewProps) {
         />
       </Show>
     </PatternScrollRegion>
+    </div>
   );
 }

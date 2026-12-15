@@ -703,7 +703,7 @@ PERIOD_COLUMN_MAP: Dict[str, str] = {
 }
 
 GROUP_COLUMNS = (
-    'name', 'sector', 'industry', 'change',
+    'name', 'description', 'logoid', 'sector', 'industry', 'change',
     'Perf.W', 'Perf.1M', 'Perf.3M', 'Perf.6M', 'Perf.YTD', 'Perf.Y',
     'market_cap_basic',
     'close', 'price_52_week_high', 'price_52_week_low',
@@ -715,9 +715,10 @@ _group_cache: Dict[Tuple[str, str, str, int], Tuple[float, Dict[str, Any]]] = {}
 
 #: Canonical India/US fundamentals+technicals frame. Rotation asks for the
 #: same universe, sort and row cap; it additionally needs ``relative_volume``,
-#: so the single column set is the union of both queries (groups ignore the
-#: extra column). Both consumers pass the same 60s TTL, hence one shared scan
-#: per market per window in :mod:`api.tv.cache`.
+#: and theme detail needs ``description``/``logoid`` (the snapshot's name/logo
+#: fields), so the single column set is the union of all queries (groups
+#: ignore the extra columns). All consumers pass the same 60s TTL, hence one
+#: shared scan per market per window in :mod:`api.tv.cache`.
 SHARED_FRAME_COLUMNS = GROUP_COLUMNS + ("relative_volume",)
 SHARED_FRAME_LIMIT = 3000
 SHARED_FRAMES: Dict[str, FrameDescriptor] = {
@@ -1033,9 +1034,19 @@ class ThemeListResponse(BaseModel):
     themes: List[ThemeSummary]
 
 
+class ThemeMember(BaseModel):
+    symbol: str
+    name: Optional[str] = None
+    price: Optional[float] = None
+    change: Optional[float] = None
+    relative_volume: Optional[float] = None
+    logoid: Optional[str] = None
+
+
 class ThemeDetailResponse(BaseModel):
     theme: ThemeSummary
     constituents: List[str]
+    members: List[ThemeMember] = []
 
 
 def _theme_to_summary(theme: Theme, member_count: int) -> ThemeSummary:
@@ -1068,9 +1079,68 @@ def list_themes():
         db.close()
 
 
+def _finite_or_none(value: Any) -> Optional[float]:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if np.isfinite(number) else None
+
+
+def _text_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    text = str(value).strip()
+    return text or None
+
+
+def _theme_members(symbols: List[str]) -> List[ThemeMember]:
+    """Enrich members from the same wide TV frame /groups aggregates over.
+
+    Fail-soft: any frame error (or a member absent from the frame) yields a
+    member with null quote fields, never a dropped member.
+    """
+    by_symbol: Dict[str, Any] = {}
+    try:
+        df = _fetch_group_data("india", THEME_FETCH_LIMIT)
+        if df is not None and not df.empty and 'name' in df.columns:
+            for _, row in df.drop_duplicates(subset=['name']).iterrows():
+                key = str(row['name']).strip().upper()
+                if key and key not in by_symbol:
+                    by_symbol[key] = row
+    except Exception:
+        logger.warning("theme detail quote frame unavailable", exc_info=True)
+    members: List[ThemeMember] = []
+    for symbol in symbols:
+        row = by_symbol.get(str(symbol).strip().upper())
+        if row is None:
+            members.append(ThemeMember(symbol=symbol))
+            continue
+        description = row.get('description') if 'description' in df.columns else None
+        logoid = row.get('logoid') if 'logoid' in df.columns else None
+        members.append(ThemeMember(
+            symbol=symbol,
+            name=_text_or_none(description),
+            logoid=_text_or_none(logoid),
+            price=_finite_or_none(row.get('close')) if 'close' in df.columns else None,
+            change=_finite_or_none(row.get('change')) if 'change' in df.columns else None,
+            relative_volume=(
+                _finite_or_none(row.get('relative_volume'))
+                if 'relative_volume' in df.columns else None
+            ),
+        ))
+    return members
+
+
 @router.get("/themes/{slug}", response_model=ThemeDetailResponse)
 def get_theme_detail(slug: str):
-    """Theme detail + sorted constituent symbols. 404 for unknown slug."""
+    """Theme detail + sorted constituent symbols and quote-enriched members
+    (same TV frame the groups aggregate uses). 404 for unknown slug."""
     db = SessionLocal()
     try:
         theme = db.query(Theme).filter(
@@ -1085,6 +1155,7 @@ def get_theme_detail(slug: str):
         return ThemeDetailResponse(
             theme=_theme_to_summary(theme, len(symbols)),
             constituents=symbols,
+            members=_theme_members(symbols),
         )
     finally:
         db.close()
@@ -1103,11 +1174,24 @@ async def get_group_performance(
     classify=theme ranks DB-backed curated themes (see /themes): the
     TradingView frame is fetched with a wide limit so small-cap theme
     members are covered, and each theme aggregates over the members
-    present in the frame.
+    present in the frame. Curated themes are India-only (seeded NSE
+    constituents), so classify=theme with market=america returns an
+    empty `groups` list without fetching: joining India membership to
+    the US frame by bare symbol would collide on tickers like RBA
+    (RB Global) and fabricate 1-stock themes. The frontend keys its
+    India-only guidance off that empty payload.
 
     Fail-soft: returns an empty `groups` list on any error (never 500),
     so the frontend Themes/Industry bar list degrades gracefully.
     """
+    if classify == "theme" and market == "america":
+        return GroupPerformanceResponse(
+            classify=classify,
+            period=period,
+            market=market,
+            last_updated=datetime.now(config.IST),
+            groups=[],
+        )
     try:
         cache_key = _make_group_cache_key(market, classify, period, limit)
         cached = _group_cache.get(cache_key)

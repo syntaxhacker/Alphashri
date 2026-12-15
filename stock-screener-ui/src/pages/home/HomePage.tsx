@@ -9,6 +9,7 @@ import {
   type Accessor,
 } from "solid-js";
 import { Box, Menu, MenuDropdown, MenuItem, MenuTarget, Select, Text, ToolbarRow } from "@/ui";
+import { IconX } from "@/ui/icons";
 import { HomeMonitorView } from "../../components/home/HomeMonitorView";
 import { SessionPulseBar } from "../../components/home/SessionPulseBar";
 import type { DockPanelContext } from "../../components/dock/types";
@@ -50,6 +51,7 @@ import {
   PAGE_LABEL,
   PAGE_ORDER,
   PRESETS,
+  removeLayoutTab,
   serializeHomeConfig,
   type HomeWindowConfig,
 } from "./homePanels";
@@ -359,6 +361,8 @@ export function HomePage(props: HomePageProps) {
   // unmemoised function sorted and mapped the panel list several times per mount.
   const pickerOptions = createMemo(() =>
     [...HOME_PANELS, ...sectionPanels().live]
+      // Markets without options never offer options panels (mirrors applyPresetToDesk).
+      .filter((spec) => descriptor().supportsOptions || !spec.id.startsWith("options."))
       .sort((a, b) => PAGE_ORDER.indexOf(a.page) - PAGE_ORDER.indexOf(b.page))
       .map((spec) => ({
         value: spec.id,
@@ -372,14 +376,13 @@ export function HomePage(props: HomePageProps) {
     const windows = activeLayout().windows;
     const ordinal = windows.length + 1;
     const maxZ = windows.reduce((max, w) => Math.max(max, w.z), 0);
-    let created = createWindowFor(id, ordinal, props.canvas, maxZ);
+    // Placement is against the measured desk canvas, not the 1280 fallback:
+    // sizing/clamping against a canvas the desk does not have is how a reopened
+    // window ended up covering its neighbours' headers.
+    const canvas = props.canvas ?? canvasSize() ?? { w: 1280, h: 800 };
+    let created = createWindowFor(id, ordinal, canvas, maxZ, windows);
     if (!created && isSectionPanelId(id)) {
-      created = createSectionWindow(
-        id,
-        ordinal,
-        props.canvas ?? canvasSize() ?? { w: 1280, h: 800 },
-        maxZ,
-      );
+      created = createSectionWindow(id, ordinal, canvas, maxZ, windows);
     }
     if (!created) return;
     setActiveWindows([...windows.map((w) => ({ ...w })), created]);
@@ -390,6 +393,22 @@ export function HomePage(props: HomePageProps) {
   const switchTab = (name: string) => {
     setConfig({ ...config(), active: name });
     announce(`${name} layout selected`);
+  };
+
+  let layoutTabList: HTMLDivElement | undefined;
+
+  const closeLayoutTab = (name: string) => {
+    const current = config();
+    const next = removeLayoutTab(current, name);
+    if (next === current) return;
+    setConfig(next);
+    announce(`${name} layout closed`);
+    // The × unmounts with its tab and setConfig remounts the tab buttons, so
+    // focus the freshly rendered active tab instead of dropping to <body>.
+    const tabs = layoutTabList?.querySelectorAll<HTMLElement>('[role="tab"]:not([disabled])');
+    Array.from(tabs ?? [])
+      .find((tab) => tab.getAttribute("data-value") === next.active)
+      ?.focus();
   };
 
   // Same keyboard mechanism as the shared Tabs list (ui/data-display/Tabs.tsx):
@@ -515,25 +534,60 @@ export function HomePage(props: HomePageProps) {
       <Show when={isDesk()}>
         <ToolbarRow data-testid="home-layout-tabs">
           <div
-            role="tablist"
-            aria-label="Desk layouts"
+            ref={(el) => {
+              layoutTabList = el;
+            }}
             class="inline-flex flex-wrap items-center gap-2"
             onKeyDown={handleLayoutTabKeyDown}
           >
             <For each={config().layouts}>
               {(layout) => (
-                <button
-                  type="button"
-                  role="tab"
-                  data-testid={`home-layout-tab-${slug(layout.name ?? "")}`}
-                  data-value={layout.name ?? "Main"}
-                  tabIndex={layoutTabIndex(layout)}
-                  aria-selected={config().active === layout.name}
-                  class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt aria-selected:border-fin-primary"
-                  onClick={() => switchTab(layout.name ?? "Main")}
+                // The pill wrapper owns the border/hover paint so the × can be
+                // a sibling button — a <button> inside the tab <button> is invalid.
+                // Each pill hosts its own one-tab tablist with the × outside it:
+                // axe's aria-required-children requires a tablist to own only
+                // tabs, so a single shared tablist cannot contain the × buttons.
+                <span
+                  class={`group inline-flex items-center rounded-sm border text-ui-micro hover:bg-fin-surface-alt ${
+                    config().active === layout.name ? "border-fin-primary" : "border-fin-border"
+                  }`}
                 >
-                  {layout.name}
-                </button>
+                  <div role="tablist" aria-label="Desk layouts" class="contents">
+                    <button
+                      type="button"
+                      role="tab"
+                      data-testid={`home-layout-tab-${slug(layout.name ?? "")}`}
+                      data-value={layout.name ?? "Main"}
+                      tabIndex={layoutTabIndex(layout)}
+                      aria-selected={config().active === layout.name}
+                      class="min-h-6 rounded-sm px-2 text-ui-micro text-fin-text"
+                      onClick={() => switchTab(layout.name ?? "Main")}
+                    >
+                      {layout.name}
+                    </button>
+                  </div>
+                  {/* No × on the only tab: it cannot be deleted (the pure
+                      removeLayoutTab guard enforces the same floor). */}
+                  <Show when={config().layouts.length > 1}>
+                    <button
+                      type="button"
+                      data-testid={`home-layout-tab-${slug(layout.name ?? "")}-close`}
+                      aria-label={`Close ${layout.name ?? "Main"} layout`}
+                      title={`Close ${layout.name ?? "Main"} layout`}
+                      class={`mr-1 grid h-6 w-6 shrink-0 place-items-center rounded-sm leading-none text-fin-text-muted hover:bg-fin-border hover:text-fin-negative ${
+                        config().active === layout.name
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                      }`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        closeLayoutTab(layout.name ?? "Main");
+                      }}
+                    >
+                      <IconX size={12} />
+                    </button>
+                  </Show>
+                </span>
               )}
             </For>
           </div>
@@ -559,7 +613,11 @@ export function HomePage(props: HomePageProps) {
               </button>
             </MenuTarget>
             <MenuDropdown data-testid="home-preset-menu-dropdown">
-              <For each={PRESETS}>
+              <For
+                each={PRESETS.filter(
+                  (preset) => !preset.markets || preset.markets.includes(market()),
+                )}
+              >
                 {(preset) => (
                   <MenuItem
                     data-testid={`home-preset-${preset.id}`}
