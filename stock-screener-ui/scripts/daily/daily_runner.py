@@ -272,6 +272,12 @@ def main():
 
     args = parser.parse_args()
 
+    try:
+        from api.log_redaction import install_error_redaction
+        install_error_redaction()
+    except Exception as e:
+        print(f"⚠️ Log redaction not installed: {e}")
+
     runner = DailyTradingRunner(
         capital=args.capital,
         max_positions=args.positions,

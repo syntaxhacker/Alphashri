@@ -196,32 +196,99 @@ class RedactBrokerErrorBlob(logging.Filter):
 _installed = False
 
 
+def _has_redactor(filterer: logging.Logger | logging.Handler) -> bool:
+    return any(isinstance(f, RedactBrokerErrorBlob) for f in getattr(filterer, "filters", []))
+
+
+def _add_redactor(filterer: logging.Logger | logging.Handler, flt: RedactBrokerErrorBlob) -> None:
+    # Type check (not identity): a handler shared by several loggers, or left
+    # filtered by an earlier install in this process, must not accumulate a
+    # second instance. The filter is stateless and idempotent, so one
+    # instance per handler/logger is sufficient.
+    if not _has_redactor(filterer):
+        filterer.addFilter(flt)
+
+
+_filter_singleton: RedactBrokerErrorBlob | None = None
+
+
+def _get_redaction_filter() -> RedactBrokerErrorBlob:
+    global _filter_singleton
+    if _filter_singleton is None:
+        _filter_singleton = RedactBrokerErrorBlob()
+    return _filter_singleton
+
+
+def add_redaction_filter(handler: logging.Handler) -> logging.Handler:
+    """Attach the redactor to a handler created after install.
+
+    Use at first-party handler-creation sites (e.g. the ``news_poller``
+    FileHandler) so coverage does not depend on creation-vs-install
+    ordering. Dedupe is by type: a handler that already carries a
+    ``RedactBrokerErrorBlob`` is left with exactly one. Returns the
+    handler for chaining.
+    """
+    _add_redactor(handler, _get_redaction_filter())
+    return handler
+
+
 def install_error_redaction() -> None:
     """Attach the redacting filter to root + watched handlers/loggers.
 
     Filters on ancestor *loggers* do not run for propagated records, but handler
     filters do — so root handlers are the reliable interception point, and the
     watched loggers are filtered directly as a second line of defence.
+
+    Also attaches to ``logging.lastResort``: when root has no handlers
+    (uvicorn default, unless log-level wiring just added one for
+    DEBUG/INFO), generic/``httpx``/root WARNING+ records would otherwise
+    be emitted raw by lastResort. This adds no new handler (the log-level
+    lane owns any conditional root handler); it only filters the existing
+    fallback. Finally, every logger that already has its own handlers at
+    install time gets the filter on those handlers too, closing the
+    ``propagate=False`` / own-copy bypass for pre-existing handlers.
+
+    Re-walkable: every call re-walks root handlers, ``logging.lastResort``,
+    the watched loggers and ``loggerDict``; type-based dedupe keeps
+    already-covered handlers at exactly one filter, so calling again after
+    new handlers appear covers handlers created since the previous call —
+    e.g. a root handler added by ``_configure_app_logging`` after an early
+    install. First-party handler sites created after the last install must
+    instead attach at creation via ``add_redaction_filter`` (the
+    ``news_poller`` FileHandler does), which covers them regardless of
+    ordering.
+
+    Residual gaps: handlers created after the *last* install call without
+    such a creation-site attach (third-party or future code) stay unfiltered
+    until a later install re-walks, and records emitted before the first
+    install are unfiltered.
     """
     global _installed
-    if _installed:
-        return
     _installed = True
 
-    flt = RedactBrokerErrorBlob()
+    flt = _get_redaction_filter()
 
     root = logging.getLogger()
     for handler in root.handlers:
-        handler.addFilter(flt)
+        add_redaction_filter(handler)
+
+    if logging.lastResort is not None:
+        add_redaction_filter(logging.lastResort)
 
     for name in _WATCHED_LOGGERS:
         logger = logging.getLogger(name)
-        logger.addFilter(flt)
+        _add_redactor(logger, flt)
         for handler in logger.handlers:
-            handler.addFilter(flt)
+            add_redaction_filter(handler)
+
+    for logger in list(logging.Logger.manager.loggerDict.values()):
+        # PlaceHolder entries have no handlers attribute.
+        for handler in getattr(logger, "handlers", None) or []:
+            add_redaction_filter(handler)
 
 
 def _reset_for_tests() -> None:
     """Allow tests to re-install against fresh handlers."""
-    global _installed
+    global _installed, _filter_singleton
     _installed = False
+    _filter_singleton = None

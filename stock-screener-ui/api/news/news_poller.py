@@ -231,6 +231,8 @@ async def news_poller_task():
         os.makedirs(log_dir, exist_ok=True)
         fh = logging.FileHandler(os.path.join(log_dir, 'news_poller.log'))
         fh.setFormatter(logging.Formatter('%(asctime)s | %(levelname)s | %(message)s'))
+        from api.log_redaction import add_redaction_filter  # lazy: avoids import-time cycle/cost
+        add_redaction_filter(fh)
         poller_logger.addHandler(fh)
 
     persistence = get_persistence_service()
