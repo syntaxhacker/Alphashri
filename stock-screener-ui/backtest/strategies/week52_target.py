@@ -34,7 +34,7 @@ add_project_root_to_path(__file__)
 from trading.week52.defaults import TargetDefaults
 from trading.week52_utils import calculate_52w_high, get_date_from_ns
 
-from backtest.adapters import get_adapter, get_engine_name, register_adapter
+from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
 from backtest.adapters.week52_target import Week52TargetCandleAdapter
 from backtest.candle_engine import CandleData
 
@@ -443,6 +443,7 @@ def run_single_stock_week52_target(args):
             )
             if trades is None:
                 return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="week52_target")
         else:
             if not _NAUTILUS_AVAILABLE:
                 return {'symbol': symbol, 'success': False, 'error': 'nautilus_trader not available (requires Rust toolchain)'}

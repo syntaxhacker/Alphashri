@@ -80,7 +80,7 @@ if _project_root_dir not in sys.path:
 from trading.pivot_utils import PivotPoints, calculate_pivot_points
 
 try:
-    from backtest.adapters import get_adapter, get_engine_name, register_adapter
+    from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
     from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
 
     register_adapter("sr_breakout", SrBreakoutCandleAdapter())
@@ -262,6 +262,7 @@ def run_single_stock_backtest(args):
             )
             if trades is None:
                 return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="sr_breakout")
         else:
             if not _NAUTILUS_AVAILABLE:
                 return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}

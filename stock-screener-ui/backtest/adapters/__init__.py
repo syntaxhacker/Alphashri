@@ -35,6 +35,7 @@ __all__ = [
     "get_adapter",
     "registered_ids",
     "get_engine_name",
+    "validate_trades",
 ]
 
 
@@ -91,3 +92,252 @@ def get_engine_name() -> str:
     return engine
 
 
+# --- trades-contract validator (wave-3) -------------------------------
+# Stdlib-only (math/numbers/datetime) so this registry module stays
+# import-safe: no strategy/candle_engine imports, hence no cycle. Body
+# adapted verbatim from the trades-validator prototype (DESIGN.md).
+# Dispatch sites validate candle-adapter output before aggregation/
+# cutoff; strict-raise propagates into each run_single except ->
+# {symbol, success: False, error: ...} (week42: skipped_stocks).
+# [] is valid; None is not (core dispatchers map candle None to the
+# legacy "No bars" outcome before calling). See INSERTION_HUNKS.md.
+
+CORE_STRATEGY_IDS = frozenset({
+    "orb", "sr_breakout", "ema_cross", "smc", "week52_chaser", "week52_target",
+})
+
+WEEK42_STRATEGY_IDS = frozenset({
+    "accum_breakout", "accum_adx_gated", "gap_and_go", "high52w_vol",
+    "failed_breakdown", "ema_stack", "ema_stack_nogate", "adx_breakout",
+    "adx_breakout_nogate", "rsi_thrust", "base_20d", "base_52w",
+})
+
+# --- core profile -----------------------------------------------------------
+# Numeric-finite: hard-indexed by chart_data.format_trade_markers
+# (chart_data.py:231,239-248,281,289-298) and by the manual aggregators
+# (orb.py:274-289, sr_breakout.py:280-295, smc.py:137-147); gross/costs are
+# the inputs compute_stats recomputes net from (stats.py:80-88,232-236).
+# net_pnl_pct is required by chart_data only (247/297 hard index), but a
+# missing one crashes the chart path, so it is MUST here (week42 exempt:
+# its run() never calls format_trade_markers).
+CORE_REQUIRED_NUMERIC = (
+    "entry_price", "exit_price", "quantity",
+    "gross_pnl", "trading_costs", "net_pnl", "net_pnl_pct",
+)
+# Str non-empty: exit_reason hard-indexed/counted (orb.py:287-289,
+# sr_breakout.py:293-295, stats.py:297, chart_data.py:248/272/298);
+# entry_time parseable-str is MUST for week52_chaser/week52_target whose
+# cutoff filter silently drops unparseable/missing entry_time
+# (utils.py:210-224) and is the edge-bucket clock (stats.py:91-110);
+# exit_time/side are producer-contract MUST (builder always emits them,
+# candle_engine.py:209-220) even though stats/chart tolerate absence.
+CORE_REQUIRED_STR = ("exit_reason", "side", "entry_time", "exit_time")
+CORE_ENTRY_TIME_KEYS = ("entry_time",)
+CORE_EXIT_TIME_KEYS = ("exit_time",)
+
+# --- week42 profile ---------------------------------------------------------
+WEEK42_REQUIRED_NUMERIC = (
+    "entry_price", "exit_price", "quantity",
+    "gross_pnl", "trading_costs", "net_pnl",
+)
+# entry_date/exit_date: stats._entry_dt/_exit_key fallbacks
+# (stats.py:93,212-221) are the *only* clock in this shape, and the
+# week42 result builder hard-indexes exit_date (new_patterns_week42.py:374,588).
+WEEK42_REQUIRED_STR = ("exit_reason", "entry_date", "exit_date")
+WEEK42_ENTRY_TIME_KEYS = ("entry_date",)
+WEEK42_EXIT_TIME_KEYS = ("exit_date",)
+
+_VALID_SIDES = ("LONG", "SHORT")
+
+_PROFILES = {
+    "core": {
+        "required_numeric": CORE_REQUIRED_NUMERIC,
+        "required_str": CORE_REQUIRED_STR,
+        "entry_keys": CORE_ENTRY_TIME_KEYS,
+        "exit_keys": CORE_EXIT_TIME_KEYS,
+        "require_side_vocab": True,
+    },
+    "week42": {
+        "required_numeric": WEEK42_REQUIRED_NUMERIC,
+        "required_str": WEEK42_REQUIRED_STR,
+        "entry_keys": WEEK42_ENTRY_TIME_KEYS,
+        "exit_keys": WEEK42_EXIT_TIME_KEYS,
+        "require_side_vocab": True,
+    },
+}
+
+
+def profile_for_context(context: str = "") -> str:
+    """Resolve ``""``/core ids -> ``"core"``; week42 ids -> ``"week42"``."""
+    if context in ("", "core") or context in CORE_STRATEGY_IDS:
+        return "core"
+    if context == "week42" or context in WEEK42_STRATEGY_IDS:
+        return "week42"
+    raise ValueError(
+        f"unknown trades-validator context {context!r}: expected '' or one of "
+        f"{sorted(CORE_STRATEGY_IDS | WEEK42_STRATEGY_IDS)} (or 'core'/'week42')"
+    )
+
+
+def _where(context: str) -> str:
+    return f"[{context}]" if context else "[trades]"
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, numbers.Real) and not isinstance(value, bool)
+
+
+def _check_number(value, where: str, key: str, idx: int) -> None:
+    if not _is_number(value):
+        raise TypeError(
+            f"{where} trades[{idx}].{key}: expected int/float (finite), "
+            f"got {type(value).__name__} {value!r}"
+        )
+    if not math.isfinite(float(value)):
+        raise ValueError(
+            f"{where} trades[{idx}].{key}: non-finite numeric value {value!r}"
+        )
+
+
+def _parseable_time(value, where: str, key: str, idx: int) -> None:
+    """Str + fromisoformat-parseable (mirrors stats.py:91-110 / utils.py:218)."""
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{where} trades[{idx}].{key}: expected ISO str, "
+            f"got {type(value).__name__} {value!r}"
+        )
+    text = value.strip()
+    if not text:
+        raise ValueError(f"{where} trades[{idx}].{key}: empty time string")
+    iso = text.replace("Z", "+00:00") if text.endswith("Z") else text
+    if "T" not in iso and " " in iso:
+        iso = iso.replace(" ", "T", 1)
+    try:
+        datetime.fromisoformat(iso)
+    except ValueError:
+        raise ValueError(
+            f"{where} trades[{idx}].{key}: unparseable ISO time {value!r}"
+        ) from None
+
+
+def _check_required_str(trade, key, where, idx, time_keys, require_vocab):
+    value = trade[key]
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{where} trades[{idx}].{key}: expected str, "
+            f"got {type(value).__name__} {value!r}"
+        )
+    if not value.strip():
+        raise ValueError(f"{where} trades[{idx}].{key}: empty string")
+    if key in time_keys:
+        _parseable_time(value, where, key, idx)
+    if key == "side" and require_vocab and value.strip().upper() not in _VALID_SIDES:
+        raise ValueError(
+            f"{where} trades[{idx}].side: expected 'LONG'/'SHORT', got {value!r}"
+        )
+
+
+def _check_optional_number(trade, key, where, idx, *, none_allowed):
+    if key not in trade:
+        return
+    value = trade[key]
+    if value is None:
+        if none_allowed:
+            return
+        return  # present-None tolerated for SHOULD fields (see DESIGN.md)
+    _check_number(value, where, key, idx)
+
+
+def _check_optional_str(trade, key, where, idx, *, time_keys=()):
+    if key not in trade:
+        return
+    value = trade[key]
+    if value is None:
+        return  # present-None tolerated for SHOULD fields (see DESIGN.md)
+    if not isinstance(value, str):
+        raise TypeError(
+            f"{where} trades[{idx}].{key}: expected str, "
+            f"got {type(value).__name__} {value!r}"
+        )
+    if key in time_keys:
+        _parseable_time(value, where, key, idx)
+
+
+def validate_trades(trades, context: str = ""):
+    """Validate an adapter return value against the trades contract.
+
+    Returns ``trades`` unchanged (same object) on success -- strict-raise,
+    no coercion (see module docstring). ``[]`` is valid (legit no-trade
+    success); ``None`` is not (legacy callers map ``None`` to the
+    ``"No bars"`` error before this gate -- see DESIGN.md).
+
+    Raises ``TypeError`` for wrong types (non-list top level, non-dict
+    element, str/bool where a number belongs, non-str time/side/reason)
+    and ``ValueError`` for missing required keys, non-finite numbers,
+    empty/unparseable times, bad side vocabulary, and unknown context.
+    """
+    profile_name = profile_for_context(context)  # ValueError on bad context
+    profile = _PROFILES[profile_name]
+    where = _where(context or profile_name)
+
+    if trades is None:
+        raise TypeError(
+            f"{where} trades is None: adapter contract is list[dict] "
+            f"([] = no trades); None must be mapped by the caller "
+            f"(legacy 'No bars' sentinel) before validation"
+        )
+    if not isinstance(trades, list):
+        hint = ""
+        if isinstance(trades, dict):
+            hint = " (dict return would be iterated by keys / filtered to empty stats downstream)"
+        raise TypeError(
+            f"{where} trades: expected list[dict], got {type(trades).__name__}{hint}: {trades!r:.120}"
+        )
+
+    required_numeric = profile["required_numeric"]
+    required_str = profile["required_str"]
+    time_keys = profile["entry_keys"] + profile["exit_keys"]
+
+    for idx, trade in enumerate(trades):
+        if not isinstance(trade, dict):
+            raise TypeError(
+                f"{where} trades[{idx}]: expected dict, "
+                f"got {type(trade).__name__} {trade!r:.120}"
+            )
+
+        missing = [k for k in (*required_numeric, *required_str) if k not in trade]
+        if missing:
+            raise ValueError(
+                f"{where} trades[{idx}]: missing required key(s) "
+                f"{', '.join(missing)}"
+            )
+
+        for key in required_numeric:
+            _check_number(trade[key], where, key, idx)
+        if trade.get("quantity") == 0:
+            raise ValueError(
+                f"{where} trades[{idx}].quantity: zero quantity is not a trade"
+            )
+        for key in required_str:
+            _check_required_str(
+                trade, key, where, idx, time_keys, profile["require_side_vocab"]
+            )
+
+        # SHOULD fields: checked when present-and-not-None; sl/tp prices
+        # legitimately emit None when no level was armed
+        # (base.py:392-395, candle_engine.py:201-204).
+        for key in ("gross_pnl_pct", "hold_duration_minutes", "hold_days"):
+            _check_optional_number(trade, key, where, idx, none_allowed=False)
+        for key in ("sl_price", "tp_price"):
+            _check_optional_number(trade, key, where, idx, none_allowed=True)
+        _check_optional_str(trade, "date", where, idx, time_keys=("date",))
+        if profile_name == "week42":
+            # week42 shape has no entry/exit_time/side/date by design;
+            # if a producer ever adds them, they must still be sane.
+            _check_optional_str(trade, "entry_time", where, idx, time_keys=("entry_time",))
+            _check_optional_str(trade, "exit_time", where, idx, time_keys=("exit_time",))
+            _check_optional_str(trade, "side", where, idx)
+            _check_optional_number(trade, "net_pnl_pct", where, idx, none_allowed=False)
+            _check_optional_number(trade, "gross_pnl_pct", where, idx, none_allowed=False)
+
+    return trades

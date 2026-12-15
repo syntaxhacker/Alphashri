@@ -447,10 +447,12 @@ def run_single_stock_backtest(args):
             'enable_filters': enable_filters,
         }
         if _chaser_engine_name() == "candle":
+            from backtest.adapters import validate_trades
 
             trades = _run_chaser_candle_trades(df_copy, symbol, resolved_params)
             if trades is None:
                 raise ValueError("No bars")
+            trades = validate_trades(trades, context="week52_chaser")
         else:
             trades = _legacy_trades_on_frame(df_copy, symbol, resolved_params)
 

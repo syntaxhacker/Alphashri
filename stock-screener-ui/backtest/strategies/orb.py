@@ -82,7 +82,7 @@ if _project_root_dir not in sys.path:
 # Import shared ORB utilities (single source of truth for OR calculations)
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
 
-from backtest.adapters import get_adapter, get_engine_name, register_adapter
+from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
 from backtest.adapters.orb import OrbCandleAdapter
 from backtest.candle_engine import CandleData
 
@@ -259,6 +259,7 @@ def run_single_stock_backtest(args):
             )
             if trades is None:
                 return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="orb")
         else:
             if not _NAUTILUS_AVAILABLE:
                 return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}

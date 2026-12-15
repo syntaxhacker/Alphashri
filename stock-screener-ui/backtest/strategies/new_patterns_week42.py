@@ -157,7 +157,7 @@ class _DailyBreakoutBase(BaseStrategy):
                 skipped.append({"symbol": sym, "error": "no data / short history"})
                 continue
             try:
-                from ..adapters import get_adapter, get_engine_name
+                from ..adapters import get_adapter, get_engine_name, validate_trades
 
                 if get_engine_name() == "candle":
                     # Local import only (cycle guard): the week42 candle
@@ -176,6 +176,7 @@ class _DailyBreakoutBase(BaseStrategy):
                         CandleData.from_frame(df), params, sym)
                 else:
                     res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
+                res["trades"] = validate_trades(res["trades"], context=self.strategy_id)
             except Exception as exc:  # never let one symbol kill the run
                 skipped.append({"symbol": sym, "error": str(exc)[:200]})
                 continue
