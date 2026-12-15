@@ -186,11 +186,24 @@ def test_patterns_endpoint(cp_client):
     families = {f["id"] for f in data["families"]}
     assert {"reversal", "continuation", "curve_cup"} <= families
     patterns = {p["pattern_id"]: p for p in data["patterns"]}
-    assert len(patterns) == 19
+    assert len(patterns) == 21
     assert patterns["falling_wedge"]["family"] == "reversal"
     assert patterns["falling_wedge"]["direction"] == "bullish"
     assert patterns["consolidation"]["family"] == "continuation"
     assert patterns["consolidation"]["direction"] == "neutral"
+    assert patterns["w_pattern"]["name"] == "W Pattern"
+    assert patterns["w_pattern"]["family"] == "reversal"
+    assert patterns["w_pattern"]["direction"] == "bullish"
+    assert "double bottom" in patterns["w_pattern"]["description"].lower()
+    assert "neckline breakout" in patterns["w_pattern"]["description"].lower()
+    assert patterns["inverse_w"]["name"] == "Inverse W"
+    assert patterns["inverse_w"]["family"] == "reversal"
+    assert patterns["inverse_w"]["direction"] == "bearish"
+    assert "double top" in patterns["inverse_w"]["description"].lower()
+    assert "neckline breakdown" in patterns["inverse_w"]["description"].lower()
+    ids = [p["pattern_id"] for p in data["patterns"]]
+    double_bottom_idx = ids.index("double_bottom")
+    assert ids[double_bottom_idx + 1:double_bottom_idx + 3] == ["w_pattern", "inverse_w"]
 
 
 def test_scan_endpoint_enqueues(cp_client, monkeypatch):

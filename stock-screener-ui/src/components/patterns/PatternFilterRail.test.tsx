@@ -163,9 +163,9 @@ describe("PatternFilterRail", () => {
     expect(screen.getByRole("combobox", { name: "Last step ≤" })).toBeInTheDocument();
   });
 
-  test("renders all 19 catalog pattern sub-filter chips", () => {
+  test("renders all 21 catalog pattern sub-filter chips", () => {
     render(() => <PatternFilterRail {...makeProps()} />);
-    expect(screen.getAllByTestId(/^patterns-filter-pattern-/)).toHaveLength(19);
+    expect(screen.getAllByTestId(/^patterns-filter-pattern-/)).toHaveLength(21);
     expect(screen.getByTestId("patterns-filter-pattern-ascending_channel")).toHaveTextContent(
       "Ascending Channel (1)",
     );

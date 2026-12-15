@@ -124,6 +124,8 @@ _FALLBACK_PATTERNS = [
     {"pattern_id": "diamond_bottom", "name": "Diamond Bottom", "family": "reversal", "direction": "bullish", "description": "Broadening then contracting range; bullish reversal."},
     {"pattern_id": "triple_bottom", "name": "Triple Bottom", "family": "reversal", "direction": "bullish", "description": "Three roughly equal lows with intervening rallies."},
     {"pattern_id": "double_bottom", "name": "Double Bottom", "family": "reversal", "direction": "bullish", "description": "Two equal lows separated by a peak; bullish reversal."},
+    {"pattern_id": "w_pattern", "name": "W Pattern", "family": "reversal", "direction": "bullish", "description": "Bullish W pattern (double bottom) with two similar lows and neckline breakout."},
+    {"pattern_id": "inverse_w", "name": "Inverse W", "family": "reversal", "direction": "bearish", "description": "Bearish Inverse W pattern (double top / M) with two similar highs and neckline breakdown."},
     {"pattern_id": "head_shoulders", "name": "Head & Shoulders", "family": "reversal", "direction": "bearish", "description": "Three peaks with a higher middle peak; bearish reversal."},
     {"pattern_id": "inverse_head_shoulders", "name": "Inverse H&S", "family": "reversal", "direction": "bullish", "description": "Inverted head & shoulders; bullish reversal."},
     {"pattern_id": "rounding_bottom", "name": "Rounding Bottom", "family": "reversal", "direction": "bullish", "description": "Saucer-shaped base; bullish reversal."},

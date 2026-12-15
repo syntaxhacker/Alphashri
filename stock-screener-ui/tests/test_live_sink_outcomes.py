@@ -449,7 +449,17 @@ def test_eod_outcomes_identity_anchor_levels_and_digest(monkeypatch, tmp_path, c
     import config as app_config
     import pandas as pd
 
-    now = _dt_real.now(app_config.IST)
+    # Fixed IST clock: the sync pass filters rows to "today" by its own
+    # `datetime.now(IST)`, so an unpinned test races the IST-midnight roll.
+    now = _dt_real(2026, 12, 15, 15, 35, tzinfo=app_config.IST)
+
+    class FakeDateTime:
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fixed
+
+    FakeDateTime.fixed = now
+    monkeypatch.setattr(srv, "datetime", FakeDateTime)
     t_first = now - pd.Timedelta(minutes=30)
     t_latest = now - pd.Timedelta(minutes=5)
     rows = [
@@ -524,7 +534,17 @@ def test_eod_outcomes_fetch_fallback_when_ring_empty(monkeypatch, tmp_path):
     import config as app_config
     import pandas as pd
 
-    now = _dt_real.now(app_config.IST)
+    # Fixed IST clock (see the identity-anchor test): pin both sides so the
+    # "today" filter in the sync pass cannot roll past IST midnight.
+    now = _dt_real(2026, 12, 15, 15, 35, tzinfo=app_config.IST)
+
+    class FakeDateTime:
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fixed
+
+    FakeDateTime.fixed = now
+    monkeypatch.setattr(srv, "datetime", FakeDateTime)
     rows = [{
         "id": 9, "symbol": "CCC", "timeframe": "15m",
         "pattern_id": "bull_flag", "start_date": "2026-12-15",

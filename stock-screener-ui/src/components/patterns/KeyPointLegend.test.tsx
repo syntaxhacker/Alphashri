@@ -64,6 +64,30 @@ describe("KeyPointLegend", () => {
     expect(legend).toHaveTextContent("N2 Neckline");
   });
 
+  test("explains W pattern labels (B1/B2 bottoms, N1 neckline)", () => {
+    render(() => (
+      <KeyPointLegend
+        hit={hit("w_pattern", [kp("B1", 90, "low"), kp("N1", 100), kp("B2", 91, "low")])}
+      />
+    ));
+    const legend = screen.getByTestId("patterns-key-point-legend");
+    expect(legend).toHaveTextContent("B1 Bottom");
+    expect(legend).toHaveTextContent("N1 Neckline");
+    expect(legend).toHaveTextContent("B2 Bottom");
+  });
+
+  test("explains Inverse W labels (T1/T2 tops, N1 neckline)", () => {
+    render(() => (
+      <KeyPointLegend
+        hit={hit("inverse_w", [kp("T1", 110), kp("N1", 100, "low"), kp("T2", 109)])}
+      />
+    ));
+    const legend = screen.getByTestId("patterns-key-point-legend");
+    expect(legend).toHaveTextContent("T1 Top");
+    expect(legend).toHaveTextContent("N1 Neckline");
+    expect(legend).toHaveTextContent("T2 Top");
+  });
+
   test("explains cup & handle labels (H = Handle)", () => {
     render(() => (
       <KeyPointLegend
