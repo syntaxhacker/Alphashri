@@ -124,7 +124,31 @@ def mock_external_modules():
     for mod in missing_mods:
         if mod not in sys.modules:
             sys.modules[mod] = MagicMock()
-    
+
+    # Strategy modules subclass Strategy/StrategyConfig at import time
+    # (`class X(Strategy, Mixin)`, `class XConfig(StrategyConfig, kw_only=True)`);
+    # a MagicMock attribute is not a class and breaks that (metaclass conflict,
+    # or a silently-MagicMock class for a single-base definition). Give the
+    # mocks installed above real, kw_only-tolerant bases, mirroring
+    # backtest/sim/strategy.py; leave pre-existing real/sim modules untouched.
+    class _StubStrategyConfig:
+        def __init__(self, **values):
+            for key, value in values.items():
+                setattr(self, key, value)
+
+        def __init_subclass__(cls, *, kw_only: bool = False, **kwargs):
+            super().__init_subclass__(**kwargs)
+
+    class _StubStrategy:
+        def __init__(self, config=None, **kwargs):
+            self.config = config
+            self.params = config
+
+    if original_modules.get('nautilus_trader.trading.strategy') is None:
+        sys.modules['nautilus_trader.trading.strategy'].Strategy = _StubStrategy
+    if original_modules.get('nautilus_trader.config') is None:
+        sys.modules['nautilus_trader.config'].StrategyConfig = _StubStrategyConfig
+
     sys.modules['nautilus_trader.model.enums'].SignalType = MockSignalType
     
     # Mock scanners.pivot_levels

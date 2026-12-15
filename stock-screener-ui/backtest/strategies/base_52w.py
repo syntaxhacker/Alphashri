@@ -43,6 +43,19 @@ except ImportError:
     InstrumentId = None  # type: ignore
     _NAUTILUS_AVAILABLE = False
 
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
+
 if not _NAUTILUS_AVAILABLE:
     class _SafeNautilusBase: pass
     Strategy = _SafeNautilusBase

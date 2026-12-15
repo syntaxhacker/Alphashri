@@ -60,8 +60,14 @@ def _stub_nautilus_trader():
     mock = MagicMock()
     # All stubbed module names share this mock, so top-level attributes are what
     # `from nautilus_trader.x.y import Z` resolves.
+    class _StubStrategyConfig:
+        """Mirror real/sim StrategyConfig: accept `class X(StrategyConfig, kw_only=True)`."""
+
+        def __init_subclass__(cls, *, kw_only: bool = False, **kwargs) -> None:
+            super().__init_subclass__(**kwargs)
+
     mock.Strategy = type("Strategy", (), {})
-    mock.StrategyConfig = type("StrategyConfig", (), {})
+    mock.StrategyConfig = _StubStrategyConfig
     mock.BacktestEngineConfig = MagicMock
 
     saved = {name: sys.modules.get(name) for name in _NAUTILUS_MODULES}
