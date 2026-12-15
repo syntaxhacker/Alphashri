@@ -4,12 +4,16 @@ P1/P2 live loop for the pattern scanners:
 
 * :class:`RingStore` keeps in-memory per-symbol OHLCV rings. Closed 1-minute
   bars are appended one at a time and aggregated into forming
-  5m/15m/1h/1D bars anchored at the 09:15 IST session open. A higher-TF bar
-  is *finalised* into its ring when a later bar falls in a newer bin or at
-  the session end (the 15:29 IST bar is the last 1m bar and finalises every
-  forming bin). A next session's first bar only re-checks bins still forming
-  (a completeness-bound safety net) - it does not rescue a missed 15:29 bar:
-  those bins are dropped by design (see ``RingStore.append_1m``).
+  5m/15m/1h/1D bars anchored at the 09:15 IST session open. An intraday
+  (5m/15m/1h) bin is *finalised* into its ring in the same append that
+  delivers its expected last minute (that latency saving is the point:
+  detection no longer waits for the next bin's first bar), falling back to
+  the next-bin roll for judging bins that never saw that bar. The 1D bin
+  finalises only at the session end (the 15:29 IST bar is the last 1m bar
+  and finalises every forming bin, including the 1h stub). A next session's
+  first bar only re-checks bins still forming (a completeness-bound safety
+  net) - it does not rescue a missed 15:29 bar: those bins are dropped by
+  design (see ``RingStore.append_1m``).
 * :class:`LiveEngine` runs the detector for the timeframes a symbol's tier
   allows whenever a bar closes, skipping frames that are too short or whose
   source signature is unchanged since the last detection.
@@ -44,8 +48,11 @@ import dataclasses
 import hashlib
 import json
 import logging
+import math
 import threading
-from datetime import date, datetime
+import time
+from collections import deque
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -69,6 +76,10 @@ __all__ = [
     "assign_tiers",
     "poll_i1_once",
     "seed_from_fetch",
+    "LIVE_STATUS",
+    "live_status_snapshot",
+    "record_poll_stats",
+    "grade_hit_outcome",
 ]
 
 #: IST zone for session binning. The spec pins Asia/Kolkata via zoneinfo
@@ -223,6 +234,171 @@ def _bin_first_bar(ist_ts: pd.Timestamp, tf: str, bin_start: pd.Timestamp) -> pd
             datetime(session.year, session.month, session.day, 9, 15, tzinfo=IST)
         ).tz_convert("UTC")
     return bin_start
+
+
+# --- Live status registry ---------------------------------------------------
+# Process-global snapshot of the live loop's most recent poll, written by the
+# wiring (``pattern_live_task``) after each cycle via :func:`record_poll_stats`
+# and read by status endpoints via :func:`live_status_snapshot`. In-memory
+# only: a restart starts from the defaults below.
+
+_LIVE_STATUS_DEFAULTS: dict[str, Any] = {
+    "enabled": False,
+    "last_poll_at": None,
+    "last_poll_duration_s": 0.0,
+    "seeded_symbols": 0,
+    "total_symbols": 0,
+    "appended_last": 0,
+    "detections_last": 0,
+    "detections_per_min": 0.0,
+    "gaps_total": 0,
+    "stale_total": 0,
+    "executor_fallback_total": 0,
+    "pool_workers": 0,
+    "updated_at": None,
+}
+
+#: Module-global live-loop status (see :func:`record_poll_stats`). Mutated
+#: only under ``_LIVE_STATUS_LOCK`` by this module; readers should use
+#: :func:`live_status_snapshot` rather than reading it unlocked.
+LIVE_STATUS: dict[str, Any] = dict(_LIVE_STATUS_DEFAULTS)
+
+_LIVE_STATUS_LOCK = threading.Lock()
+
+#: Rolling ``(monotonic_ts, detections)`` events for ``detections_per_min``.
+_DETECTION_EVENTS: deque[tuple[float, int]] = deque()
+_LIVE_STATUS_WINDOW_S = 300.0
+
+
+def _monotonic() -> float:
+    """``time.monotonic()`` behind a seam so tests can pin the clock."""
+    return time.monotonic()
+
+
+def _now_utc_iso() -> str:
+    """Current instant as an ISO-8601 UTC string (via the ``_now_ist`` seam)."""
+    try:
+        now = _now_ist()
+        now_ts = pd.Timestamp(now)
+        if now_ts.tzinfo is None:
+            now_ts = now_ts.tz_localize(IST)
+        return now_ts.tz_convert("UTC").to_pydatetime().isoformat()
+    except Exception:  # pragma: no cover - seam failure falls back to real clock
+        return datetime.now(timezone.utc).isoformat()
+
+
+def _status_int(value: Any) -> int:
+    """Non-negative int coercion for status counters; garbage -> 0."""
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        try:
+            return max(0, int(float(value)))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return 0
+
+
+def _prune_detection_events_locked(now_mono: float) -> float:
+    """Prune events older than the 300s window; return detections/minute.
+
+    The rate is the summed detections inside the window divided by the
+    window length in minutes (300s -> 5), i.e. the average rate over the
+    full trailing window. Caller must hold ``_LIVE_STATUS_LOCK``.
+    """
+    cutoff = now_mono - _LIVE_STATUS_WINDOW_S
+    while _DETECTION_EVENTS and _DETECTION_EVENTS[0][0] < cutoff:
+        _DETECTION_EVENTS.popleft()
+    total = sum(count for _ts, count in _DETECTION_EVENTS)
+    return total / (_LIVE_STATUS_WINDOW_S / 60.0)
+
+
+def live_status_snapshot() -> dict:
+    """Copy of the current :data:`LIVE_STATUS` (detections rate re-pruned).
+
+    Pruning/recomputing ``detections_per_min`` on read means a status
+    endpoint stays honest between polls: once the last detection ages out
+    of the 300s window the reported rate decays to 0 without a new poll.
+    """
+    with _LIVE_STATUS_LOCK:
+        for key, value in _LIVE_STATUS_DEFAULTS.items():
+            LIVE_STATUS.setdefault(key, value)
+        LIVE_STATUS["detections_per_min"] = _prune_detection_events_locked(
+            _monotonic()
+        )
+        return dict(LIVE_STATUS)
+
+
+def record_poll_stats(
+    stats: Any,
+    seeded_done_count: Any,
+    total_symbols: Any,
+    pool_workers: Any,
+    enabled: Any = True,
+) -> dict:
+    """Record one finished poll cycle into :data:`LIVE_STATUS`; return a copy.
+
+    ``stats`` is a :func:`poll_i1_once` stats dict (``appended`` /
+    ``detections`` / ``gaps`` / ``stale`` / ``executor_fallback_batches``;
+    the ``detected`` alias for detections and a ``duration_s`` /
+    ``poll_duration_s`` / ``last_poll_duration_s`` cycle duration are also
+    accepted - absent duration records ``0.0``). ``appended_last`` /
+    ``detections_last`` are per-poll values, while ``gaps_total`` /
+    ``stale_total`` / ``executor_fallback_total`` accumulate across calls.
+    ``detections_per_min`` is the trailing-300s detections summed over the
+    5-minute window (see :func:`live_status_snapshot`). ``last_poll_at`` /
+    ``updated_at`` are ISO-8601 UTC stamps of this recording.
+    """
+    poll = stats if isinstance(stats, dict) else {}
+    appended = _status_int(poll.get("appended", 0))
+    detections = _status_int(poll.get("detections", poll.get("detected", 0)))
+    gaps = _status_int(poll.get("gaps", 0))
+    stale = _status_int(poll.get("stale", 0))
+    fallback = _status_int(
+        poll.get(
+            "executor_fallback_batches",
+            poll.get(
+                "executor_fallback_total", poll.get("fallback_batches", 0)
+            ),
+        )
+    )
+    duration = 0.0
+    for key in ("duration_s", "poll_duration_s", "last_poll_duration_s", "duration"):
+        if key in poll:
+            try:
+                candidate = float(poll[key])
+            except (TypeError, ValueError):
+                candidate = 0.0
+            duration = candidate if math.isfinite(candidate) and candidate > 0 else 0.0
+            break
+
+    with _LIVE_STATUS_LOCK:
+        for key, value in _LIVE_STATUS_DEFAULTS.items():
+            LIVE_STATUS.setdefault(key, value)
+        now_mono = _monotonic()
+        _DETECTION_EVENTS.append((now_mono, detections))
+        rate = _prune_detection_events_locked(now_mono)
+        now_iso = _now_utc_iso()
+        LIVE_STATUS.update(
+            {
+                "enabled": True if enabled is None else bool(enabled),
+                "last_poll_at": now_iso,
+                "last_poll_duration_s": float(duration),
+                "seeded_symbols": _status_int(seeded_done_count),
+                "total_symbols": _status_int(total_symbols),
+                "appended_last": appended,
+                "detections_last": detections,
+                "detections_per_min": rate,
+                "gaps_total": _status_int(LIVE_STATUS.get("gaps_total", 0)) + gaps,
+                "stale_total": _status_int(LIVE_STATUS.get("stale_total", 0)) + stale,
+                "executor_fallback_total": _status_int(
+                    LIVE_STATUS.get("executor_fallback_total", 0)
+                )
+                + fallback,
+                "pool_workers": _status_int(pool_workers),
+                "updated_at": now_iso,
+            }
+        )
+        return dict(LIVE_STATUS)
 
 
 #: Columnar ring row: epoch-ns ts + OHLCV float64 = 48 bytes/bar (vs ~575B
@@ -578,6 +754,14 @@ class RingStore:
         session end; a following session's first bar re-checks any bins
         still forming (safety net only, completeness-bound - see below).
 
+        Boundary finalize: when this bar's ts is the expected last minute
+        of its intraday bin (``bin_start + width - 1min``) the bin is judged
+        in this same append - a complete bin (first bar at the bin start,
+        no gaps) closes immediately without needing the next bin's first
+        bar, and an incomplete one is dropped + counted once here. ``1D``
+        is exempt and finalises only at the session end. Finalizing clears
+        the forming bar, so no bin can be finalized (or dropped) twice.
+
         Bars at or before the last stored 1m timestamp are ignored (``[]``).
         The 1h bar covering 15:15-15:30 is finalised as its own bar at the
         session end - no stub-merge into the previous 1h bar (see the module
@@ -701,6 +885,27 @@ class RingStore:
                     forming["close"] = row["close"]
                     forming["volume"] = float(forming["volume"]) + row["volume"]
 
+                # Boundary finalize (intraday TFs only): this very bar is the
+                # expected last minute of its bin, so judge the bin NOW
+                # instead of waiting for a next-bin bar to roll it. Complete
+                # (first bar at the bin start, no gaps, last bar here) stores
+                # the bar and reports the TF closed in this same append;
+                # incomplete drops + counts once via _finalize (which clears
+                # forming, so the later roll/session-end cannot recount or
+                # double-finalize). 1D is exempt: its bin opens at IST
+                # midnight, so the width arithmetic is meaningless - 1D keeps
+                # the 15:29 session-end rule below.
+                if tf != "1D":
+                    cur = forming_map.get(tf)
+                    if cur is not None:
+                        expected_last = cur["bin_start_bar"] + pd.Timedelta(
+                            minutes=_TF_MINUTES[tf] - 1
+                        )
+                        if ts == expected_last and self._finalize(
+                            sym, tf, expected_last
+                        ) and tf not in closed:
+                            closed.append(tf)
+
             # Session end (the 15:29 bar onwards): finalise every forming bar.
             # No expected-last bound here - the triggering bar is in the bin,
             # so completeness is first-bar + no-gaps (a truncated mid-session
@@ -729,6 +934,161 @@ def _hit_to_dict(hit: Any) -> dict:
     if hasattr(hit, "__dict__"):
         return {k: v for k, v in vars(hit).items() if not k.startswith("_")}
     raise TypeError(f"cannot serialize pattern hit: {type(hit)!r}")
+
+
+def _grade_field(obj: Any, *names: str) -> Any:
+    """First non-None ``obj[name]`` / ``obj.name`` among ``names`` (or None)."""
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        for name in names:
+            value = obj.get(name)
+            if value is not None:
+                return value
+        return None
+    for name in names:
+        value = getattr(obj, name, None)
+        if value is not None:
+            return value
+    return None
+
+
+def _grade_float(value: Any) -> float | None:
+    """Finite float for ``value``, or None for None/garbage/NaN/inf."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def grade_hit_outcome(hit: Any, bars_after: Any) -> dict:
+    """Grade a hit against the bars that followed it (pure, no IO).
+
+    ``hit`` is a hit dict (or dataclass/object with the same fields):
+    ``direction``, ``target``, ``stop`` and ``end_price``. Entry is
+    ``end_price``, falling back to ``entry_price`` then ``close``.
+    ``bars_after`` is a chronological list of ``{ts, open, high, low,
+    close, volume}`` dicts.
+
+    Race, per bar in order: a bullish hit wins when ``high >= target``
+    before ``low <= stop``; a bearish hit mirrors (``low <= target``
+    before ``high >= stop``). When one bar spans both levels the outcome
+    is ``stop_hit`` (conservative: intrabar order is unknowable). No hit
+    in the supplied bars is ``neither`` (including zero bars).
+
+    Level defects are classified BEFORE any bar is graded (on the real
+    live-hit population these are common - wrong-side stops in ~7% of
+    bullish and ~12% of bearish confirmed hits - and must never be
+    counted as a mechanical ``stop_hit``): a neutral/unrecognised
+    direction is ``unknown``; with a directional hit, a missing or
+    non-positive entry/target/stop is ``missing_levels``; levels on the
+    wrong side of entry (bullish ``stop >= entry`` or ``target <= entry``;
+    bearish ``stop <= entry`` or ``target >= entry``) are
+    ``invalid_levels``.
+
+    ``mfe_pct`` / ``mae_pct`` are direction-adjusted excursion returns
+    from entry over ALL supplied bars (not truncated at the outcome):
+    bullish ``mfe = (max_high-entry)/entry*100`` and
+    ``mae = (min_low-entry)/entry*100``; bearish mirrors the entry
+    subtraction. So ``mae_pct`` is the signed (typically negative) return
+    at the adverse extreme, and ``mfe_pct`` can be negative when price
+    never traded favourably past entry. They are computed whenever entry
+    is valid and usable highs/lows exist - including for
+    ``invalid_levels`` / ``missing_levels`` (entry present) and
+    ``unknown`` hits - and are ``None`` when entry or usable highs/lows
+    are unavailable, never a fabricated 0.0. ``outcome_at`` is the
+    winning bar's ``ts`` exactly as supplied, else ``None``.
+    """
+    bars = list(bars_after) if bars_after is not None else []
+
+    raw_direction = _grade_field(hit, "direction", "side")
+    direction = str(raw_direction).strip().lower() if raw_direction is not None else ""
+    if direction in ("long", "buy"):
+        direction = "bullish"
+    elif direction in ("short", "sell"):
+        direction = "bearish"
+
+    entry = None
+    for name in ("end_price", "entry_price", "close"):
+        candidate = _grade_float(_grade_field(hit, name))
+        if candidate is not None and candidate > 0:
+            entry = candidate
+            break
+
+    def _level(*names: str) -> float | None:
+        for name in names:
+            candidate = _grade_float(_grade_field(hit, name))
+            if candidate is not None and candidate > 0:
+                return candidate
+        return None
+
+    target = _level("target", "target_price", "take_profit")
+    stop = _level("stop", "stop_price", "stop_loss")
+
+    highs: list[float] = []
+    lows: list[float] = []
+    for bar in bars:
+        high = _grade_float(_grade_field(bar, "high"))
+        low = _grade_float(_grade_field(bar, "low"))
+        if high is not None:
+            highs.append(high)
+        if low is not None:
+            lows.append(low)
+
+    mfe_pct: float | None = None
+    mae_pct: float | None = None
+    if entry is not None and highs and lows:
+        if direction == "bearish":
+            mfe_pct = round((entry - min(lows)) / entry * 100.0, 4)
+            mae_pct = round((entry - max(highs)) / entry * 100.0, 4)
+        else:
+            mfe_pct = round((max(highs) - entry) / entry * 100.0, 4)
+            mae_pct = round((min(lows) - entry) / entry * 100.0, 4)
+
+    outcome = "neither"
+    outcome_at: Any = None
+    if direction not in ("bullish", "bearish"):
+        outcome = "unknown"
+    elif entry is None or target is None or stop is None:
+        outcome = "missing_levels"
+    elif (
+        (direction == "bullish" and (stop >= entry or target <= entry))
+        or (direction == "bearish" and (stop <= entry or target >= entry))
+    ):
+        outcome = "invalid_levels"
+    else:
+        for bar in bars:
+            high = _grade_float(_grade_field(bar, "high"))
+            low = _grade_float(_grade_field(bar, "low"))
+            if high is None or low is None:
+                continue
+            if direction == "bullish":
+                hit_target = high >= target
+                hit_stop = low <= stop
+            else:
+                hit_target = low <= target
+                hit_stop = high >= stop
+            # Both levels in one bar: conservative stop wins, whatever the
+            # (unknowable) intrabar path was.
+            if hit_stop:
+                outcome = "stop_hit"
+                outcome_at = _grade_field(bar, "ts", "timestamp", "datetime")
+                break
+            if hit_target:
+                outcome = "target_hit"
+                outcome_at = _grade_field(bar, "ts", "timestamp", "datetime")
+                break
+
+    return {
+        "outcome": outcome,
+        "outcome_at": outcome_at,
+        "mfe_pct": mfe_pct,
+        "mae_pct": mae_pct,
+        "bars_after_count": len(bars),
+    }
 
 
 def _frame_signature(frame: pd.DataFrame) -> tuple | None:
