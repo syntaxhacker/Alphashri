@@ -181,10 +181,11 @@ describe("buildEquityCurveOption", () => {
 });
 
 describe("axis configuration (drawdown pane density)", () => {
-  test("niceDrawdownInterval targets ~3 intervals with 1/2/5 steps", () => {
+  test("niceDrawdownInterval targets ~2 intervals with 1/2/5 steps", () => {
     expect(niceDrawdownInterval(15128)).toBe(10000);
+    expect(niceDrawdownInterval(3200)).toBe(2000);
     expect(niceDrawdownInterval(999)).toBe(500);
-    expect(niceDrawdownInterval(150)).toBe(50);
+    expect(niceDrawdownInterval(150)).toBe(100);
     expect(niceDrawdownInterval(0)).toBe(1);
   });
 
@@ -192,7 +193,7 @@ describe("axis configuration (drawdown pane density)", () => {
     const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
     const ddAxis = opt.yAxis[1];
     expect(ddAxis.max).toBe(0);
-    expect(ddAxis.interval).toBe(50); // FIXTURE maxDD = 150
+    expect(ddAxis.interval).toBe(100); // FIXTURE maxDD = 150, ~2 intervals
     expect(ddAxis.axisLabel.formatter(0)).toBe("₹0");
     expect(ddAxis.axisLabel.formatter(-500)).toBe("₹-500");
     expect(ddAxis.axisLabel.formatter(-5000)).toBe("₹-5.0K");
