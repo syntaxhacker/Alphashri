@@ -1,19 +1,19 @@
 {
   "feature": "live-patterns",
   "route": "/patterns",
-  "head": "0f3e988b31a149144217ee35770dafa5e1888beb",
+  "head": "393e00aa9016173e0f71625b05bf2cef0de9d05b",
   "viewports": [
     1600
   ],
   "sha256": {
-    "live-patterns-default-1600.png": "8bbab33d5da8a487f70ea5bdae9ef0f7a5560f7ec824c2c77d08b00893703f52",
-    "live-patterns-live-selected-1600.png": "e66d24bf373b5083f899e5c26fc5dd2e49b77f0132231775f56d133271494bdc",
-    "live-patterns-tradeable-selected-1600.png": "99fd652d2f31e6c5fe0a07b3a66a686aaf3dc658830489fa564226925d1ae04d",
-    "live-patterns-live-filters-1600.png": "0c89a6b506120ca71897fc1a7d4eab86aaad3b236146406f302b51f307ccb9d8",
-    "live-patterns-matrix-tradeable-1600.png": "eb1694b370ee0d2df7da8b98d67d3713ae35cad9e8586f55a9e1c115a37e9377",
-    "live-patterns-live-empty-1600.png": "a73c342bbdedef50f173c860a16bca02372ebd8121b38a87bf15954407c14324",
-    "live-patterns-live-error-1600.png": "f64cfcb063f74065f0cd051b7cfa8f0919965a0017aa8eeb7abd5ff6ab64568e",
-    "live-patterns-loading-1600.png": "61f7fbd6be5ca46634d54e9094f7334623ad8cc870a26217533cf0ad97a8bb20"
+    "live-patterns-default-1600.png": "8600c389636226dd567c463d503d1f1c1a8187d1abd182177e36f17362808972",
+    "live-patterns-live-selected-1600.png": "85e948a6eafabaeb257493668f5f36ae0630ac2f78c7aaa7222588333ae000ad",
+    "live-patterns-tradeable-selected-1600.png": "cd3dfc3ee8b73968dd741ceb09e5a3aacc66133ab7d481607faf80fc7a29733f",
+    "live-patterns-live-filters-1600.png": "ffda4edf04babbdba41ea452d9ce8b7281638d248de3abd2ae3cd6dd62d3f393",
+    "live-patterns-matrix-tradeable-1600.png": "4346d3b9ad353e8d50e105840d7e13a8149692aae995b4fb57794f8c6f0445c4",
+    "live-patterns-live-empty-1600.png": "b0e132e63f7f545dc8467b03ea9d98a97c854805ec69b25fdaeea50692ab73a7",
+    "live-patterns-live-error-1600.png": "4147db0b5f27b4827dd82c027742163b63a76d714bb5d0da2bc76c4a182c9103",
+    "live-patterns-loading-1600.png": "735f39658ef47b2772ba98b6d3015418b35d13a38cf3758aee61f4c9a609b759"
   },
   "states": [
     {
@@ -29,7 +29,7 @@
       "files": {
         "1600": "live-patterns-live-selected-1600.png"
       },
-      "covers": "Live Intraday scope selected (count-less live pill, live note visible, auto-switched grid view) with Scan again and the Matrix segment disabled.",
+      "covers": "Live Intraday scope selected (count-less live pill, live note, fresh health badge, bell toggle, delay hint and quick status chips) with Scan again and the Matrix segment disabled.",
       "mock": true
     },
     {
@@ -81,5 +81,5 @@
       "mock": true
     }
   ],
-  "note": "Captured via tests/e2e/patterns-live-capture.spec.ts against the running Vite app with the repo's standard mocked fixtures (setupApiMocks, loginAsTestUser, setupHomePatternMocks, setupPatternEvidenceMocks). The shared home mock advertises only nifty50, so the spec adds spec-local route overrides: a registry-shaped universes payload (all_equity 2812, all_equity_tradeable 3637, nifty50); zero-hit results/summary for universe=live (live-empty); for live-error the same override flipped to a 500 after the empty load cleared prior rows, then Refresh, so the failure owns the surface (PatternsErrorCopy maps it to 'Patterns could not be loaded. Try again.'); for loading a ~4s delay before falling through to the evidence handlers. Viewport-only 1600x1000 captures (evidence audit requires exact dimensions). Post-fix behaviours visible in this set: NIFTY 50 pill shows the label only (no duplicated count), shell ticker wraps to two rows with SENSEX fully visible, filter-rail chips show full labels, and disabled live actions (Scan again, Scan 1D now, Retry) render in a muted neutral form."
+  "note": "Captured via tests/e2e/patterns-live-capture.spec.ts against the running Vite app with the repo's standard mocked fixtures (setupApiMocks, loginAsTestUser, setupHomePatternMocks, setupPatternEvidenceMocks). Spec-local overrides: registry-shaped universes (all_equity 2812, all_equity_tradeable 3637, nifty50); a deterministic live/status payload (fresh poll, seeded 3637/3637, 42 det/min) registered for all tests so the health badge reads 'poll 0s ago · seeded 3,637/3,637 · 42 det/min' and the SEEDED stat is 3,637 / 3,637; zero-hit results/summary for universe=live (live-empty); for live-error the same override flipped to a 500 after the empty load cleared prior rows, then Refresh (PatternsErrorCopy maps it to 'Patterns could not be loaded. Try again.'); for loading a ~4s delay before falling through. Viewport-only 1600x1000 captures. Mock limitation: evidence hits carry no pct_to_trigger, so trigger-distance bars do not render and TO TRIGGER reads '—'; aged dimming is inapplicable to 1D hits by design (hitIsAged never ages 1D) and is not evidenced in this all-1D set (unit-tested)."
 }
