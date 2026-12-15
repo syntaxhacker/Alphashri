@@ -1,5 +1,6 @@
-import { Show } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Text, Stack } from "@/ui";
+import { panelScrollCueVisible } from "./CollapsiblePanel";
 import * as palette from "@/ui/palette";
 import type { BacktestTotals, SkippedStock } from "../../types/backtest";
 import { formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
@@ -125,26 +126,58 @@ const Metric = (props: {
     >
       {props.value}
     </Text>
-    <Show when={props.subtext}>
-      <Text
-        size="xs"
-        c="dimmed"
-        className="overflow-hidden text-ellipsis whitespace-nowrap"
-        style={{
-          "line-height": 1.1,
-          "text-align": "center",
-          overflow: "hidden",
-          "text-overflow": "ellipsis",
-          "white-space": "nowrap",
-        }}
-      >
-        {props.subtext}
-      </Text>
-    </Show>
+    {/* Uniform cell rhythm: the subtext row is ALWAYS rendered with reserved
+        height so label/value baselines align across cells in a grid row
+        (cells with subtexts no longer stretch the row and stagger siblings). */}
+    <Text
+      size="xs"
+      c="dimmed"
+      className="overflow-hidden text-ellipsis whitespace-nowrap"
+      style={{
+        "line-height": 1.1,
+        "min-height": "14px",
+        "text-align": "center",
+        overflow: "hidden",
+        "text-overflow": "ellipsis",
+        "white-space": "nowrap",
+      }}
+    >
+      {props.subtext ?? "\u00A0"}
+    </Text>
   </Stack>
 );
 
 export function BacktestSummary(props: BacktestSummaryProps) {
+  // Layout fix (720p/1000p scrollport): the 16-cell grid (~324px) outgrew the
+  // results panel body, collapsing the results table scrollport to 0px. The
+  // summary now scrolls internally under a container-relative cap
+  // (100cqh = CollapsiblePanel body height): reserves room for the table
+  // scrollport at both gate heights, full 325px whenever the panel is tall.
+  // A2 pattern: keyboard-focusable region only while actually overflowing.
+  let scrollEl: HTMLDivElement | undefined;
+  const [sumOverflowing, setSumOverflowing] = createSignal(false);
+  const [sumAtBottom, setSumAtBottom] = createSignal(true);
+  const measureSummary = () => {
+    const el = scrollEl;
+    if (!el) return;
+    setSumOverflowing(el.scrollHeight - el.clientHeight > 2);
+    setSumAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
+  };
+  onMount(() => {
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureSummary) : null;
+    if (scrollEl && ro) ro.observe(scrollEl);
+    window.addEventListener("resize", measureSummary);
+    measureSummary();
+    onCleanup(() => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measureSummary);
+    });
+  });
+  const onSummaryScroll = () => {
+    const el = scrollEl;
+    if (el) setSumAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
+  };
+
   return (
     <Show when={props.totals} keyed>
       {(t) => {
@@ -177,10 +210,19 @@ export function BacktestSummary(props: BacktestSummaryProps) {
         const costDrag =
           grossPnl !== 0 ? `${((totalCosts / Math.abs(grossPnl)) * 100).toFixed(1)}% of gross` : undefined;
         return (
+          <div className="relative min-w-0">
           <div
+            ref={(el) => { scrollEl = el; measureSummary(); }}
             id="backtest-summary"
-            className="backtest-summary border-b border-fin-border min-w-0"
+            className="backtest-summary border-b border-fin-border min-w-0 overflow-y-auto"
             data-testid="results-summary"
+            role={sumOverflowing() ? "region" : undefined}
+            tabIndex={sumOverflowing() ? 0 : undefined}
+            aria-label={sumOverflowing() ? "Summary metrics — scroll for more" : undefined}
+            onScroll={onSummaryScroll}
+            style={{
+              "max-height": "clamp(48px, calc(100cqh - 330px), 325px)",
+            }}
           >
             <Show when={skipped.length > 0}>
               <div
@@ -329,6 +371,17 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 {`Oct 5–9 window · ${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`}
               </div>
             </Show>
+          </div>
+          <Show when={panelScrollCueVisible(sumOverflowing(), sumAtBottom())}>
+            <div
+              aria-hidden="true"
+              data-testid="summary-scroll-cue"
+              className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center pb-1"
+              style={{ background: `linear-gradient(to top, ${palette.BG} 15%, transparent 100%)` }}
+            >
+              <Text size="xs" c="dimmed">Scroll ↓</Text>
+            </div>
+          </Show>
           </div>
         );
       }}

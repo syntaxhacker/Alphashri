@@ -468,7 +468,7 @@ export function BacktestPage() {
 
       <Box className="relative flex-1 min-h-0 min-w-0 flex" style={{ position: "relative", flex: 1, "min-height": 0, "min-width": 0, display: "flex" }}>
         {/* Full-bleed chart — column so the post-run equity section sits below it */}
-        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col" style={{ position: "relative", flex: 1, "min-width": 0, "min-height": 0, display: "flex", "flex-direction": "column" }}>
+        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden" style={{ position: "relative", flex: 1, "min-width": 0, "min-height": 0, display: "flex", "flex-direction": "column", overflow: "hidden" }}>
           <Box className="relative flex-1 min-h-0 min-w-0">
           <Show
             when={hasResults()}
@@ -562,7 +562,7 @@ export function BacktestPage() {
           </Box>
 
           <Show when={hasResults() && actions.runPooledTrades().length > 0}>
-            <Box className="shrink-0 border-t border-fin-border p-2" data-testid="backtest-equity-section">
+            <Box className="shrink-0 border-t border-fin-border p-2 overflow-hidden" data-testid="backtest-equity-section">
               <Suspense
                 fallback={
                   <Box data-testid="backtest-equity-loading" className="flex items-center justify-center" style={{ height: "308px" }}>
@@ -634,6 +634,7 @@ export function BacktestPage() {
             id="results"
             title="Results"
             open={panels().results}
+            flexGrow={1.65}
             onToggle={() => togglePanel("results")}
             badge={
               hasResults() ? (

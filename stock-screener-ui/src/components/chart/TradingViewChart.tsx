@@ -141,43 +141,123 @@ export interface PillBounds {
  * keeps pills on-canvas (residual overlap only in pathological clusters
  * exceeding the whole plot height).
  */
-export function pillLaneOffsets(pills: PillPlacementInput[], bounds?: PillBounds): number[] {
-  const H = 18;
+export const PILL_H = 18;
+export const PILL_COMPACT_H = 14;
+/** Right price-axis gutter pills must never paint over (R06 residual). */
+export const PILL_AXIS_ZONE_W = 64;
+
+export interface PillPlacement {
+  lane: number;
+  above: boolean;
+  compact: boolean;
+  rect: { x1: number; y1: number; x2: number; y2: number };
+}
+
+/**
+ * Pill placement (D05/R06): pills are sorted by x first; a pill whose rect
+ * collides with an already-placed pill — or a blocked zone (pane titles,
+ * price-axis gutter) — shifts one pill-height (plus gap) further from its
+ * anchor. With bounds, collision tests use the CLAMPED rect drawPill will
+ * actually paint (pre-residual-fix, top-anchored pills lane-shifted into
+ * negative y, then F5-clamped all onto y=0 and overlapped; neither title
+ * nor axis zones were avoided). When no lane fits on the preferred side,
+ * placement flips to the opposite side. Dense same-side clusters (>6
+ * chain-overlapping pills anchored in the top/bottom plot region) use the
+ * compact tier (height 14, narrower padding; font stays at the 12px
+ * floor). Without bounds: legacy lane-only behavior, cap 5. Residual: a
+ * cluster denser than both sides' plot height falls back to the preferred
+ * side's last lane (clamped on-canvas, may overlap).
+ */
+export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds): PillPlacement[] {
   const GAP = 2;
-  const STEP = H + GAP;
   const sorted = pills
     .map((p, i) => ({ ...p, i }))
     .sort((a, b) => a.x - b.x || a.y - b.y);
-  const offsets = Array.from({ length: pills.length }, () => 0);
-  const placed: { x1: number; x2: number; y1: number; y2: number; above: boolean; blocked?: boolean }[] =
-    (bounds?.blocked ?? []).map((b) => ({ ...b, above: false, blocked: true }));
-  const maxLaneFor = (p: PillPlacementInput): number => {
-    if (!bounds) return 5;
-    const space = p.above ? p.y - 14 - H : bounds.height - (p.y + 14) - H;
-    return Math.max(0, Math.floor(space / STEP));
-  };
-  for (const p of sorted) {
-    const bx = p.x - p.width / 2;
-    const maxLane = maxLaneFor(p);
-    let lane = 0;
-    for (;;) {
-      const by = p.above ? p.y - 14 - H - lane * STEP : p.y + 14 + lane * STEP;
-      const hit = placed.some(
-        (r) =>
-          (r.blocked || r.above === p.above) &&
-          bx < r.x2 + GAP &&
-          bx + p.width > r.x1 - GAP &&
-          by < r.y2 + GAP &&
-          by + H > r.y1 - GAP,
-      );
-      if (!hit || lane >= maxLane) break;
-      lane += 1;
+
+  const compact = new Array(pills.length).fill(false);
+  if (bounds) {
+    let group: typeof sorted = [];
+    const flush = () => {
+      if (group.length > 6) {
+        for (const g of group) {
+          const inEdgeRegion = g.above ? g.y < bounds.height * 0.35 : g.y > bounds.height * 0.65;
+          if (inEdgeRegion) compact[g.i] = true;
+        }
+      }
+      group = [];
+    };
+    for (const p of sorted) {
+      const prev = group[group.length - 1];
+      if (prev && prev.above === p.above && p.x - prev.x <= prev.width) {
+        group.push(p);
+      } else {
+        flush();
+        group = [p];
+      }
     }
-    offsets[p.i] = lane;
-    const by = p.above ? p.y - 14 - H - lane * STEP : p.y + 14 + lane * STEP;
-    placed.push({ x1: bx, x2: bx + p.width, y1: by, y2: by + H, above: p.above });
+    flush();
   }
-  return offsets;
+
+  const placed: { x1: number; x2: number; y1: number; y2: number }[] = [
+    ...(bounds?.blocked ?? []),
+    ...(bounds ? [{ x1: Math.max(0, bounds.width - PILL_AXIS_ZONE_W), y1: 0, x2: bounds.width, y2: bounds.height }] : []),
+  ];
+  const result: PillPlacement[] = new Array(pills.length);
+  for (const p of sorted) {
+    const isCompact = compact[p.i];
+    const h = isCompact ? PILL_COMPACT_H : PILL_H;
+    const w = isCompact ? Math.max(0, p.width - 6) : p.width;
+    const step = h + GAP;
+    const maxLaneFor = (above: boolean): number => {
+      if (!bounds) return 5;
+      const space = above ? p.y - 14 - h : bounds.height - (p.y + 14) - h;
+      return Math.max(0, Math.floor(space / step));
+    };
+    const rectFor = (above: boolean, lane: number) => {
+      const rawBy = above ? p.y - 14 - h - lane * step : p.y + 14 + lane * step;
+      if (!bounds) {
+        const rawBx = p.x - w / 2;
+        return { x1: rawBx, y1: rawBy, x2: rawBx + w, y2: rawBy + h };
+      }
+      // R06 residual: keep rects left of the price-axis gutter (clamp x),
+      // then canvas-clamp y (and x for over-wide pills).
+      const axisSafeBx = Math.min(
+        Math.max(p.x - w / 2, 0),
+        Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
+      );
+      const c = clampPillOrigin(axisSafeBx, rawBy, w, h, bounds.width, bounds.height);
+      return { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h };
+    };
+    const collides = (r: PillPlacement["rect"]) =>
+      placed.some(
+        (q) => r.x1 < q.x2 + GAP && r.x2 > q.x1 - GAP && r.y1 < q.y2 + GAP && r.y2 > q.y1 - GAP,
+      );
+    let chosen: PillPlacement | null = null;
+    const sides = bounds ? [p.above, !p.above] : [p.above];
+    for (const above of sides) {
+      const maxLane = maxLaneFor(above);
+      for (let lane = 0; lane <= maxLane; lane += 1) {
+        const rect = rectFor(above, lane);
+        if (!collides(rect)) {
+          chosen = { lane, above, compact: isCompact, rect };
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+    if (!chosen) {
+      const lane = maxLaneFor(p.above);
+      chosen = { lane, above: p.above, compact: isCompact, rect: rectFor(p.above, lane) };
+    }
+    result[p.i] = chosen;
+    placed.push(chosen.rect);
+  }
+  return result;
+}
+
+/** Lane-only view of pillPlacements (legacy callers/tests). */
+export function pillLaneOffsets(pills: PillPlacementInput[], bounds?: PillBounds): number[] {
+  return pillPlacements(pills, bounds).map((p) => p.lane);
 }
 
 /** Buy unless explicitly a short/sell side. Accepts BUY/SELL and LONG/SHORT. */
@@ -1283,10 +1363,11 @@ export function TradingViewChart(props: TradingViewChartProps) {
     // Rounded pill with dark fill + colored border/text, drawn above/below a price.
     // `lane` shifts the pill one pill-height further from its anchor when it
     // would collide with a pill already placed nearer the anchor (D05).
-    const drawPill = (x: number, y: number, label: string, color: string, above: boolean, lane = 0) => {
+    const drawPill = (x: number, y: number, label: string, color: string, above: boolean, lane = 0, compact = false) => {
       const tw = ctx.measureText(label).width;
-      const padX = 6;
-      const h = 18;
+      // R06 dense tier: shorter/narrower pills (font stays at the 12px floor).
+      const padX = compact ? 3 : 6;
+      const h = compact ? PILL_COMPACT_H : PILL_H;
       const w = tw + padX * 2;
       const rawBx = x - w / 2;
       const rawBy = above ? y - 14 - h - lane * (h + 2) : y + 14 + lane * (h + 2);
@@ -1347,8 +1428,11 @@ export function TradingViewChart(props: TradingViewChartProps) {
         if (c) queuePill(c, reason, color, isBuy);
       }
     }
-    const lanes = pillLaneOffsets(pending, { width: rect.width, height: rect.height, blocked: paneTitleZones });
-    pending.forEach((p, i) => drawPill(p.x, p.y, p.label, p.color, p.above, lanes[i] ?? 0));
+    const placements = pillPlacements(pending, { width: rect.width, height: rect.height, blocked: paneTitleZones });
+    pending.forEach((p, i) => {
+      const pl = placements[i];
+      if (pl) drawPill(p.x, p.y, p.label, p.color, pl.above, pl.lane, pl.compact);
+    });
   };
 
   // Redraw the overlay whenever inputs change. Everything drawEntryLabels

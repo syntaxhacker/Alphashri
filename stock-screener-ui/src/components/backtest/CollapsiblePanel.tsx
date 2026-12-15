@@ -11,6 +11,8 @@ interface CollapsiblePanelProps {
   badge?: JSX.Element;
   open: boolean;
   onToggle: () => void;
+  /** Share of free rail height when open (default 1 = equal). Layout fix: Results gets a larger share so its table scrollport survives small heights. */
+  flexGrow?: number;
   children: JSX.Element;
 }
 
@@ -90,7 +92,7 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
       data-open={props.open ? "true" : "false"}
       className="flex flex-col min-h-0 min-w-0 border-t border-fin-border"
       style={{
-        flex: props.open ? "1 1 0" : "0 0 auto",
+        flex: props.open ? `${props.flexGrow ?? 1} 1 0` : "0 0 auto",
       }}
     >
       <button
@@ -144,6 +146,7 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
             id={`panel-body-${props.id}`}
             data-testid={`panel-body-${props.id}`}
             className="flex-1 min-h-0 min-w-0 overflow-auto flex flex-col"
+            style={{ "container-type": "size" }}
             role={overflowing() ? "region" : undefined}
             tabIndex={overflowing() ? 0 : undefined}
             aria-label={overflowing() ? `${props.title} panel — scroll for more` : undefined}
