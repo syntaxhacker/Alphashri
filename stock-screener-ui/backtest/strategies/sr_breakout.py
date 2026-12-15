@@ -53,6 +53,19 @@ except ImportError:
     StrategyConfig = object  # type: ignore
     _NAUTILUS_AVAILABLE = False
 
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
+
 from .base import BaseStrategy, StrategyParam, NautilusBacktestMixin, get_ist_time
 
 # Add project root to path for imports
@@ -65,6 +78,15 @@ if _project_root_dir not in sys.path:
     sys.path.insert(0, _project_root_dir)
 
 from trading.pivot_utils import PivotPoints, calculate_pivot_points
+
+try:
+    from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+    from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
+
+    register_adapter("sr_breakout", SrBreakoutCandleAdapter())
+except Exception:  # adapter registry unavailable; legacy path unaffected
+    get_adapter = None  # type: ignore
+    get_engine_name = None  # type: ignore
 
 
 def get_previous_day_data(df: pd.DataFrame, current_date) -> Optional[tuple]:
@@ -114,12 +136,64 @@ def get_previous_day_data(df: pd.DataFrame, current_date) -> Optional[tuple]:
     )
 
 
+def _legacy_trades_on_frame(df_copy, symbol, timeframe, pivot_type, breakout_buffer_pct, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars):
+    """Legacy engine block extracted verbatim from run_single_stock_backtest (default sim/nautilus path)."""
+    venue = Venue("SIMULATED")
+    instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
+    instrument = Equity(
+        instrument_id=instrument_id,
+        raw_symbol=Symbol(symbol),
+        currency=INR,
+        price_precision=2,
+        price_increment=Price.from_str("0.01"),
+        lot_size=Quantity.from_str("1"),
+        ts_event=0,
+        ts_init=0,
+        isin=None,
+    )
+
+    bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
+    wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
+    bars = wrangler.process(df_copy)
+    if not bars:
+        return None
+
+    config = SRBreakoutConfig(
+        instrument_id=instrument_id,
+        bar_type=bar_type,
+        pivot_type=pivot_type,
+        breakout_buffer_pct=breakout_buffer_pct,
+        sl_pct=sl_pct,
+        tp_pct=tp_pct,
+        trade_size=trade_size,
+        enable_shorts=enable_shorts,
+        cooldown_bars=cooldown_bars,
+        historical_df=df_copy,
+    )
+
+    engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
+    account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
+    engine.add_venue(
+        venue=venue,
+        oms_type=OmsType.NETTING,
+        account_type=account_type,
+        base_currency=INR,
+        starting_balances=[Money(1_000_000, INR)],
+    )
+    engine.add_instrument(instrument)
+    engine.add_data(bars)
+    strategy = SRBreakoutNautilusStrategy(config=config)
+    engine.add_strategy(strategy=strategy)
+    engine.run()
+
+    trades = strategy.trades
+    engine.dispose()
+    return trades
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-
-    if not _NAUTILUS_AVAILABLE:
-        return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
 
     try:
         from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
@@ -133,20 +207,6 @@ def run_single_stock_backtest(args):
         include_costs = bool(params.get('include_costs', True))
         enable_shorts = bool(params.get('enable_shorts', False))
         cooldown_bars = int(params.get('cooldown_bars', 3))
-
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
-        instrument = Equity(
-            instrument_id=instrument_id,
-            raw_symbol=Symbol(symbol),
-            currency=INR,
-            price_precision=2,
-            price_increment=Price.from_str("0.01"),
-            lot_size=Quantity.from_str("1"),
-            ts_event=0,
-            ts_init=0,
-            isin=None,
-        )
 
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
@@ -184,42 +244,34 @@ def run_single_stock_backtest(args):
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
 
-        bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
-        wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
-        bars = wrangler.process(df_copy)
-        if not bars:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        if get_engine_name is not None and get_engine_name() == "candle":
+            from backtest.candle_engine import CandleData
 
-        config = SRBreakoutConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-            pivot_type=pivot_type,
-            breakout_buffer_pct=breakout_buffer_pct,
-            sl_pct=sl_pct,
-            tp_pct=tp_pct,
-            trade_size=trade_size,
-            enable_shorts=enable_shorts,
-            cooldown_bars=cooldown_bars,
-            historical_df=df_copy,
-        )
-
-        engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
-        account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
-        engine.add_venue(
-            venue=venue,
-            oms_type=OmsType.NETTING,
-            account_type=account_type,
-            base_currency=INR,
-            starting_balances=[Money(1_000_000, INR)],
-        )
-        engine.add_instrument(instrument)
-        engine.add_data(bars)
-        strategy = SRBreakoutNautilusStrategy(config=config)
-        engine.add_strategy(strategy=strategy)
-        engine.run()
-
-        trades = strategy.trades
-        engine.dispose()
+            trades = get_adapter("sr_breakout").run_on_candles(
+                CandleData.from_frame(df_copy),
+                {
+                    'pivot_type': pivot_type,
+                    'breakout_buffer_pct': breakout_buffer_pct,
+                    'stop_loss_pct': sl_pct,
+                    'take_profit_pct': tp_pct,
+                    'trade_size': trade_size,
+                    'enable_shorts': enable_shorts,
+                    'cooldown_bars': cooldown_bars,
+                },
+                symbol,
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="sr_breakout")
+        else:
+            if not _NAUTILUS_AVAILABLE:
+                return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
+            trades = _legacy_trades_on_frame(
+                df_copy, symbol, timeframe, pivot_type, breakout_buffer_pct,
+                sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars,
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
 
         # Output candles with IST times (from original df, not UTC-localized df_copy)
         candle_data = {

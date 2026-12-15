@@ -11,8 +11,39 @@ interface BacktestRightRailProps {
   children: JSX.Element;
 }
 
+const KEYBOARD_RESIZE_STEP = 16;
+
+export function clampRailWidth(width: number): number {
+  return Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, width));
+}
+
 export function BacktestRightRail(props: BacktestRightRailProps) {
   let railRef: HTMLDivElement | undefined;
+
+  // R3: keyboard operation mirrors the pointer drag — the handle sits on
+  // the rail's LEFT edge, so ArrowLeft widens and ArrowRight narrows.
+  const onSeparatorKeyDown = (e: KeyboardEvent) => {
+    const current = props.width;
+    let next: number | undefined;
+    switch (e.key) {
+      case "ArrowLeft":
+        next = current + KEYBOARD_RESIZE_STEP;
+        break;
+      case "ArrowRight":
+        next = current - KEYBOARD_RESIZE_STEP;
+        break;
+      case "Home":
+        next = RAIL_MIN_WIDTH;
+        break;
+      case "End":
+        next = RAIL_MAX_WIDTH;
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    props.onWidthChange(clampRailWidth(next));
+  };
 
   const beginResize = (e: PointerEvent) => {
     if (e.button !== 0) return;
@@ -25,7 +56,7 @@ export function BacktestRightRail(props: BacktestRightRailProps) {
     let next = startW;
     const apply = () => { raf = 0; if (el) el.style.width = `${next}px`; };
     const move = (ev: PointerEvent) => {
-      next = Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, startW - (ev.clientX - startX)));
+      next = clampRailWidth(startW - (ev.clientX - startX));
       if (!raf) raf = requestAnimationFrame(apply);
     };
     const up = () => {
@@ -62,6 +93,14 @@ export function BacktestRightRail(props: BacktestRightRailProps) {
       <Box
         role="separator"
         aria-label="Resize right panel"
+        aria-orientation="vertical"
+        aria-valuemin={RAIL_MIN_WIDTH}
+        aria-valuemax={RAIL_MAX_WIDTH}
+        aria-valuenow={props.width}
+        aria-valuetext={`${props.width} pixels`}
+        tabIndex={0}
+        data-testid="backtest-rail-resizer"
+        onKeyDown={onSeparatorKeyDown}
         onPointerDown={beginResize}
         className="absolute left-0 top-0 bottom-0 w-[6px] cursor-ew-resize touch-none z-3"
         style={{

@@ -173,3 +173,13 @@ secrets.toml
 .streamlit/secrets.toml
 credentials.json
 service-account*.json
+
+# ---------------------------------------------------------------------------
+# GitHub Codespaces / devcontainer (tracked on purpose)
+# ---------------------------------------------------------------------------
+# The blanket `.vscode/` and `*.json` rules above would otherwise swallow
+# the Codespaces config, so a fresh Codespace could never recreate the env.
+!.vscode/
+!.vscode/extensions.json
+!.devcontainer/
+!.devcontainer/devcontainer.json

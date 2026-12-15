@@ -609,11 +609,26 @@ function captureRunPayload(page: Page) {
   );
 }
 
+// D11 (BacktestPage.tsx): a run auto-opens Results only — Trades stays
+// collapsed with its badge count, and CollapsiblePanel renders no children
+// while closed, so trade rows are absent from the DOM until it is opened.
+async function ensureTradesPanelOpen(page: Page) {
+  const panel = page.locator('[data-testid="panel-trades"]');
+  await expect(panel).toBeVisible({ timeout: 10000 });
+  if ((await panel.getAttribute("data-open")) !== "true") {
+    await page.locator('[data-testid="panel-toggle-trades"]').click();
+    await expect(panel).toHaveAttribute("data-open", "true", { timeout: 10000 });
+  }
+}
+
 async function verifyTradeMarkers(page: Page) {
   // Trade markers are canvas-drawn by lightweight-charts (no DOM series to
   // poll). The observable contract: the payload carried trades and the trade
   // history panel lists them (mapTrades feeds both the markers and the table).
-  await expect(page.locator('[data-testid="trade-history-row-0"]')).toBeVisible({
+  await ensureTradesPanelOpen(page);
+  const firstRow = page.locator('[data-testid="trade-history-row-0"]');
+  await firstRow.scrollIntoViewIfNeeded({ timeout: 15000 });
+  await expect(firstRow).toBeVisible({
     timeout: 15000,
   });
 }
@@ -830,6 +845,8 @@ test.describe("Backtest - Trade Highlight on Click", () => {
   test("should highlight trade row when clicked", async ({ page }) => {
     await runBacktestForStrategy(page, "ORB");
     await expect(page.locator('[data-testid="echarts-container"]')).toBeVisible({ timeout: 15000 });
+    // Trades panel is collapsed by default (D11) — open it before counting rows.
+    await ensureTradesPanelOpen(page);
     await expect(page.locator('[data-testid="trade-history-row-0"]')).toHaveCount(1, {
       timeout: 15000,
     });

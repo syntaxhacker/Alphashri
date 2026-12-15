@@ -66,6 +66,7 @@ playwright/.cache/
 .env.local
 .env.prod
 .env.dev
+!.env-dev.example
 .env.*.local
 
 # Database backups

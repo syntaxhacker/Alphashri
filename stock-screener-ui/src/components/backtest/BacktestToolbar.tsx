@@ -25,9 +25,9 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
   return (
     <ToolbarRow
       gap={8}
-      className="w-full px-2 py-1.5"
+      // R23: declared toolbar height h-12 = 48px (FIN_HEADER_H spec token; PaperChart min-h-12 precedent) — not an ad-hoc min-height floor.
+      className="w-full px-2 py-2 h-12"
       style={{
-        "min-height": "40px",
         "background-color": palette.SURFACE,
         "border-bottom": `1px solid ${palette.BROWN}`,
       }}
@@ -56,7 +56,7 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
         </Button>
       </Box>
 
-      <Box className="flex min-w-0 flex-1 items-center gap-1.5">
+      <Box className="flex min-w-0 flex-1 items-center gap-2">
         <Text
           size="xs"
           c="dimmed"
@@ -73,7 +73,7 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
         </Text>
       </Box>
 
-      <Box className="ml-auto flex flex-shrink-0 items-center gap-1.5">
+      <Box className="ml-auto flex flex-shrink-0 items-center gap-2">
         <Button
           size="sm"
           variant="filled"
@@ -90,7 +90,7 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
           aria-label="Run backtest"
           data-testid="toolbar-run-btn"
         >
-          {props.isRunning ? null : "Run"}
+          {props.isRunning ? "Running…" : "Run"}
         </Button>
         <Button
           size="sm"

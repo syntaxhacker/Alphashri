@@ -45,7 +45,13 @@ vi.mock("../common/useTablePrefs", async () => {
 
 // A probe for the props the page hands to the unified (prop-sorted) table.
 const tradeTable = vi.hoisted(() => ({
-  props: [] as Array<{ sortColumn: string; sortDirection: string; onSort: (col: string) => void }>,
+  props: [] as Array<{
+    sortColumn: string;
+    sortDirection: string;
+    onSort: (col: string) => void;
+    symbol?: string;
+    tradesCount?: number;
+  }>,
 }));
 
 vi.mock("./index", async () => {
@@ -53,16 +59,23 @@ vi.mock("./index", async () => {
   return {
     BacktestConfig: () => null,
     BacktestProgress: () => null,
+    BacktestSummary: () => null,
+    BacktestResultsTable: () => null,
     TradeHistoryTable: (props: {
       sortColumn: string;
       sortDirection: string;
       onSort: (col: string) => void;
+      onClose?: () => void;
+      symbol?: string;
+      trades?: unknown[];
     }) => {
       createEffect(() => {
         tradeTable.props.push({
           sortColumn: props.sortColumn,
           sortDirection: props.sortDirection,
           onSort: props.onSort,
+          symbol: props.symbol,
+          tradesCount: props.trades?.length,
         });
       });
       const el = document.createElement("div");
@@ -72,6 +85,11 @@ vi.mock("./index", async () => {
       button.textContent = "sort entry_price";
       button.addEventListener("click", () => props.onSort("entry_price"));
       el.appendChild(button);
+      const closeButton = document.createElement("button");
+      closeButton.setAttribute("data-testid", "probe-close-trades");
+      closeButton.textContent = "close trades";
+      closeButton.addEventListener("click", () => props.onClose?.());
+      el.appendChild(closeButton);
       return el;
     },
   };
@@ -82,6 +100,7 @@ vi.mock("../../api/backtest", () => ({
   fetchStrategies: vi.fn(async () => {}),
   fetchVariations: vi.fn(async () => {}),
   fetchChartData: vi.fn(async () => {}),
+  getLastBacktestRunCapture: vi.fn(() => null),
 }));
 
 vi.mock("../../state/holidays", () => ({
@@ -90,10 +109,33 @@ vi.mock("../../state/holidays", () => ({
   loadHolidays: vi.fn(),
 }));
 
-vi.mock("./BacktestChart", () => ({ zoomToTrade: vi.fn() }));
+vi.mock("./BacktestChart", async () => {
+  const { createEffect } = await import("solid-js");
+  return {
+    zoomToTrade: vi.fn(),
+    BacktestChart: (props: { symbol: string; strategyId?: string | null }) => {
+      const el = document.createElement("div");
+      el.setAttribute("data-testid", "echarts-container");
+      createEffect(() => {
+        el.setAttribute("data-symbol", props.symbol);
+        el.setAttribute("data-strategy", props.strategyId ?? "");
+      });
+      return el;
+    },
+  };
+});
 
 import { BacktestPage } from "./BacktestPage";
-import { resetBacktestState, setSelectedSymbols, setTradeHistory } from "../../state/backtest";
+import {
+  resetBacktestState,
+  setSelectedSymbols,
+  setTradeHistory,
+  setResults,
+  setChartDataBatch,
+  setStrategies,
+  setRunning,
+  setSelectedStrategy,
+} from "../../state/backtest";
 import { fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
 
@@ -115,12 +157,53 @@ function makeTrade(): Trade {
   };
 }
 
-function mountPage() {
-  return render(() => (
+function mountPage(openTradesPanel = true) {
+  const result = render(() => (
     <UIProvider>
       <BacktestPage />
     </UIProvider>
   ));
+  // D11: the page no longer auto-opens Trades on results — tests that need the
+  // trades probe open the panel explicitly.
+  if (openTradesPanel) {
+    const toggle = screen.queryByTestId("panel-toggle-trades");
+    if (toggle) fireEvent.click(toggle);
+  }
+  return result;
+}
+
+function chartDataFor(symbol: string) {
+  const trade = {
+    side: "LONG", entry_price: 100, exit_price: 110, quantity: 1,
+    gross_pnl: 10, gross_pnl_pct: 1, trading_costs: 1, net_pnl: 9,
+    net_pnl_pct: 1, exit_reason: "TP", hold_duration_minutes: 10,
+    entry_time: "2025-06-15T09:30:00Z", exit_time: "2025-06-15T10:00:00Z",
+  };
+  return {
+    symbol,
+    candles: [],
+    trades: [{ type: "entry", trade_id: 1, time: trade.entry_time, date: "2025-06-15", trade }],
+    orb_zones: [],
+    pivot_levels: [],
+    week52_levels: [],
+    date_range: { start: "2025-06-15", end: "2025-06-15" },
+    total_candles: 0,
+    total_trades: 1,
+  };
+}
+
+function seedTwoSymbolResults() {
+  setResults(
+    [
+      { symbol: "NETWEB", net_pnl: -10, trades: 1, win_rate: 0, pf: 0 },
+      { symbol: "SBILIFE", net_pnl: 20, trades: 1, win_rate: 100, pf: 2 },
+    ] as never,
+    { net_pnl: 10, total_costs: 1, win_rate: 50, trades: 2, gross_pnl: 11 } as never,
+  );
+  setChartDataBatch({
+    NETWEB: chartDataFor("NETWEB"),
+    SBILIFE: chartDataFor("SBILIFE"),
+  } as never);
 }
 
 const lastProps = () => tradeTable.props[tradeTable.props.length - 1];
@@ -242,15 +325,211 @@ describe("BacktestPage edge stats wiring", () => {
 });
 
 describe("BacktestPage pre-run empty state", () => {
-  it("shows a purposeful three-step panel instead of a blank canvas", () => {
-    mountPage();
+  it("shows state-derived steps: strategy and symbols already set read as done (D10)", () => {
+    mountPage(false);
     const empty = screen.getByTestId("backtest-empty-state");
     expect(empty).toHaveTextContent("Ready to backtest");
 
     const steps = screen.getByTestId("backtest-empty-steps");
-    expect(steps).toHaveTextContent("Open Config");
+    expect(steps).toHaveTextContent("Choose a strategy — done");
+    expect(steps).toHaveTextContent("Pick symbols — done");
+    expect(steps).toHaveTextContent("Run the backtest");
+    expect(steps).not.toHaveTextContent("Open Config");
+  });
+
+  it("marks steps not-done when nothing is selected", () => {
+    setSelectedSymbols([]);
+    mountPage(false);
+    const steps = screen.getByTestId("backtest-empty-steps");
+    expect(steps).toHaveTextContent("Choose a strategy — done");
+    expect(steps).not.toHaveTextContent("Pick symbols — done");
     expect(steps).toHaveTextContent("Pick symbols");
-    expect(steps).toHaveTextContent("Run");
-    expect(empty).not.toHaveTextContent("Open Config, pick symbols and press Run to see the chart.");
+  });
+
+  it("suppresses the empty card while running — the progress overlay is the only surface (D09)", async () => {
+    setRunning(true);
+    mountPage(false);
+    expect(screen.queryByText("Ready to backtest")).not.toBeInTheDocument();
+    expect(screen.queryByText("Running backtest…")).not.toBeInTheDocument();
+    expect(screen.getByTestId("progress-overlay")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("toolbar-run-btn")).toHaveTextContent("Running…");
+    });
+  });
+});
+
+describe("BacktestPage strategy label (D07)", () => {
+  it("shows the human strategy name from the strategies list, never the raw slug", () => {
+    setStrategies([
+      { id: "orb", name: "Opening Range Breakout", description: "", params: [] },
+    ] as never);
+    mountPage(false);
+    expect(screen.getByTestId("backtest-preset-label")).toHaveTextContent("Opening Range Breakout");
+    expect(screen.getByTestId("backtest-preset-label")).not.toHaveTextContent("orb");
+  });
+});
+
+describe("BacktestPage panel auto-open (D11)", () => {
+  it("auto-opens Results only; Trades stays collapsed with its badge", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-results")).toHaveAttribute("data-open", "true");
+    });
+    expect(screen.getByTestId("panel-trades")).toHaveAttribute("data-open", "false");
+  });
+});
+
+describe("BacktestPage stale-results badge (U08)", () => {
+  it("marks results stale after a returns-edit and clears on re-run", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+
+    // Editing run inputs after the run leaves previous results displayed but marked.
+    setSelectedSymbols(["OTHER"]);
+    await waitFor(() => {
+      expect(screen.getByTestId("stale-results-badge")).toHaveTextContent(
+        "Settings changed — results from previous run are stale.",
+      );
+    });
+    expect(screen.getByTestId("echarts-container")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps the badge after a FAILED re-run and clears only on success (F3)", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalledTimes(1));
+
+    setSelectedSymbols(["OTHER"]);
+    await waitFor(() => expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument());
+    // F4b: the stale marker is mirrored into the Results panel header.
+    expect(screen.getByTestId("stale-results-header-dot")).toBeInTheDocument();
+
+    vi.mocked(runBacktest).mockResolvedValue(null as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalledTimes(2));
+    // Failed run: previous results still displayed — badge must remain.
+    expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument();
+    expect(screen.getByTestId("stale-results-header-dot")).toBeInTheDocument();
+
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("stale-results-header-dot")).not.toBeInTheDocument();
+  });
+
+  it("shows provenance from the submitted snapshot, unchanged after edits (R48)", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    // Seeded (no in-page run yet): provenance already reflects displayed results.
+    expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("NETWEB, SBILIFE");
+    expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("90d");
+    expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("Costs on");
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    setSelectedSymbols(["OTHER"]);
+    await waitFor(() => expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument());
+    // Provenance still shows the submitted symbols, not the edited config.
+    expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("NETWEB, SBILIFE");
+    expect(screen.getByTestId("run-provenance-line")).not.toHaveTextContent("OTHER");
+  });
+
+  it("seeds the submitted signature when results arrive without an in-page run (F4a)", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+
+    setSelectedSymbols(["OTHER"]);
+    await waitFor(() => expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument());
+  });
+});
+
+describe("BacktestPage closed trades recovery (F2)", () => {
+  it("closing trades shows closed copy, and re-selecting the symbol tab reopens them", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"));
+    fireEvent.click(screen.getByTestId("panel-toggle-trades"));
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("probe-close-trades"));
+    await waitFor(() => {
+      expect(screen.getByText(/Trades closed — pick the symbol tab to reopen/)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/No trades for NETWEB/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE"));
+    fireEvent.click(screen.getByTestId("chart-tab-NETWEB"));
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB");
+      expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Trades closed/)).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage RSI gate wiring", () => {
+  it("passes the selected strategy id through to the chart (ema_cross / rsi_thrust)", async () => {
+    seedTwoSymbolResults();
+    setSelectedStrategy("ema_cross");
+    mountPage(false);
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "ema_cross");
+    });
+
+    setSelectedStrategy("rsi_thrust");
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "rsi_thrust");
+    });
+  });
+});
+
+describe("BacktestPage chart/trades symbol invariant (D12)", () => {
+  it("keeps trades on the chart symbol even when the store pair diverges, and switching tabs moves both", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB");
+    });
+
+    // Simulate a late async chart-data landing for SBILIFE overwriting the
+    // store's tradeHistorySymbol (chartActions.setChartData) while the chart
+    // still shows NETWEB.
+    setTradeHistory([makeTrade()], "SBILIFE");
+    fireEvent.click(screen.getByTestId("panel-toggle-trades"));
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-toggle-trades")).toHaveTextContent("Trades — NETWEB");
+    });
+    expect(lastProps()?.symbol).toBe("NETWEB");
+
+    fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE");
+      expect(screen.getByTestId("panel-toggle-trades")).toHaveTextContent("Trades — SBILIFE");
+    });
+    expect(lastProps()?.symbol).toBe("SBILIFE");
+    expect(lastProps()?.tradesCount).toBe(1);
   });
 });

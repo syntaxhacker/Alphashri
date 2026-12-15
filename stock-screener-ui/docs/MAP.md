@@ -36,6 +36,10 @@ reappears (`react` in `bun.lock` is only a transitive peer of `@storybook/icons`
 | Pure helper | `src/utils/` |
 | Type | `src/types/` |
 | Feature component | `src/components/<feature>/` |
+| Backtest page / UI | `src/components/backtest/BacktestPage.tsx` (route entry `src/pages/backtest/index.tsx`) |
+| Candle engine + adapters | `backtest/candle_engine.py`, `backtest/adapters/` — default when `BACKTEST_ENGINE` is unset (`backtest/sim/` is the explicit-`sim` rollback; see `AGENTS.md` Backtest Engine §) |
+| Walk-forward | `backtest/walkforward_api.py` + `api/backtest_routes.py` (`POST /api/backtest/walkforward`); UI `src/components/backtest/WalkForwardPanel.tsx` |
+| Backtest equity curve | `src/components/backtest/BacktestEquityCurve.tsx` |
 | Test | co-located `*.test.ts(x)`; E2E in `tests/e2e/*.spec.ts` (57 specs) |
 
 ## Disambiguation — things named "patterns"

@@ -12,7 +12,12 @@ import {
   withTradeHistoryPanel,
   ensureResultsPanelOpen,
 } from "./helpers/backtestHelpers";
-import { runBacktest, clickFirstTradeRow } from "./helpers/flowsB";
+import {
+  runBacktest,
+  clickFirstTradeRow,
+  ensureConfigPanelCollapsed,
+  ensureTradesPanelOpen,
+} from "./helpers/flowsB";
 
 const tradeDetail = {
   entry_price: 2450,
@@ -192,9 +197,12 @@ async function expectChartIntact(page: Page) {
 async function openTradeHistoryForReliance(page: Page) {
   // RELIANCE is the only mock symbol whose chart data includes trades. Clicking its
   // result row opens the chart and populates the trade history panel.
+  await ensureConfigPanelCollapsed(page);
   const relianceRow = page.locator('[data-testid="result-row-RELIANCE"]');
   await expect(relianceRow).toBeVisible({ timeout: 15000 });
+  await relianceRow.scrollIntoViewIfNeeded({ timeout: 15000 });
   await relianceRow.click();
+  await ensureTradesPanelOpen(page);
   await expect(page.locator('[data-testid="trade-history-panel"]')).toBeVisible({
     timeout: 15000,
   });
@@ -340,11 +348,13 @@ test.describe("Backtest Features", () => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible();
+      await ensureConfigPanelCollapsed(page);
       // TanStackTable renders native <th> headers — select the Net PnL header by text
       const netPnlHeader = page.locator('[data-testid="results-table"] th', {
         hasText: /Net PnL/i,
       });
       await expect(netPnlHeader).toBeVisible();
+      await netPnlHeader.scrollIntoViewIfNeeded({ timeout: 15000 });
       await netPnlHeader.click();
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible({
         timeout: 5000,
@@ -359,9 +369,11 @@ test.describe("Backtest Features", () => {
     test("should toggle sort direction when clicking same column twice", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
+      await ensureConfigPanelCollapsed(page);
       const netPnlHeader = page.locator('[data-testid="results-table"] th', {
         hasText: /Net PnL/i,
       });
+      await netPnlHeader.scrollIntoViewIfNeeded({ timeout: 15000 });
       // Click 1: flips initial desc sort to asc
       await netPnlHeader.click();
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible({
@@ -451,13 +463,18 @@ test.describe("Backtest Features", () => {
     test("should display chart legend", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
+      await ensureConfigPanelCollapsed(page);
       const firstRow = page.locator('[data-testid^="result-row-"]').first();
       await expect(firstRow).toBeVisible({ timeout: 5000 });
+      await firstRow.scrollIntoViewIfNeeded({ timeout: 15000 });
       await firstRow.click();
       await expect(page.locator('[data-testid="echarts-container"]')).toBeVisible({
         timeout: 15000,
       });
-      await expect(page.locator("text=Entry").first()).toBeVisible({ timeout: 5000 });
+      // The ECharts DOM legend ("Entry"/"Exit" text) is gone with the
+      // lightweight-charts migration: Entry/Exit/SL/TP are canvas markLine
+      // labels, not DOM text. Assert the chart itself intact for RELIANCE.
+      await expectChartIntact(page);
     });
   });
 
@@ -548,7 +565,16 @@ test.describe("Backtest Features", () => {
     test("should display TP/SL exits in results", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
-      await expect(page.locator('[data-testid="tpsl-RELIANCE"]')).toBeVisible();
+      // TP/SL is no longer a results column: it renders in the expandable
+      // detail sub-row (detail-tpsl-*, BacktestResultsTable column budget).
+      await ensureConfigPanelCollapsed(page);
+      const toggle = page.locator('[data-testid="result-toggle-RELIANCE"]');
+      await expect(toggle).toBeVisible({ timeout: 15000 });
+      await toggle.scrollIntoViewIfNeeded({ timeout: 15000 });
+      await toggle.click();
+      const tpsl = page.locator('[data-testid="detail-tpsl-RELIANCE"]');
+      await expect(tpsl).toBeVisible({ timeout: 15000 });
+      await expect(tpsl).toContainText("8/4");
     });
   });
 
@@ -579,8 +605,10 @@ test.describe("Backtest Features", () => {
     test("should display symbol chips after adding symbols", async ({ page }) => {
       await gotoBacktest(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      const chip = page.locator('[data-testid="chip-RELIANCE"]');
-      await expect(chip).toBeVisible({ timeout: 5000 });
+      // At ≤5 selected symbols the MultiSelect tag is the only representation
+      // (D08/R10); chip-* badges exist only for overflow symbols beyond 5.
+      const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
+      await expect(tag).toBeVisible({ timeout: 5000 });
     });
 
     test("should show clear all symbols button when symbols are selected", async ({ page }) => {
@@ -593,10 +621,11 @@ test.describe("Backtest Features", () => {
     test("should clear all symbols when clear button clicked", async ({ page }) => {
       await gotoBacktest(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      await expect(page.locator('[data-testid="chip-RELIANCE"]')).toBeVisible({ timeout: 5000 });
+      const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
+      await expect(tag).toBeVisible({ timeout: 5000 });
       const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
       await clearBtn.click();
-      await expect(page.locator('[data-testid="chip-RELIANCE"]')).not.toBeVisible({
+      await expect(tag).not.toBeVisible({
         timeout: 5000,
       });
       const runBtn = page.locator('[data-testid="run-backtest-btn"]');
@@ -606,20 +635,18 @@ test.describe("Backtest Features", () => {
     test("should remove individual symbol chip on close", async ({ page }) => {
       await gotoBacktest(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      const chip = page.locator('[data-testid="chip-RELIANCE"]');
-      await expect(chip).toBeVisible({ timeout: 5000 });
-      // The search listbox stays open over the chip strip after selecting, which
-      // keeps the remove button from ever becoming stable. Dismiss it first, as
-      // a user would, then use the labelled button (the inner <svg> is a 12px
-      // icon and not the click target once the row re-renders).
-      // Selecting from the listbox leaves it open over the chip strip, so a
+      // At ≤5 selected symbols the removable representation is the MultiSelect
+      // tag (D08/R10), whose × button is aria-labelled "Remove RELIANCE".
+      const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
+      await expect(tag).toBeVisible({ timeout: 5000 });
+      // The search listbox stays open over the field after selecting, so a
       // pointer click is intercepted and never reaches the button. Dismiss it
       // the way the component expects — a mousedown outside the field — then
       // the remove button is reachable.
       await page.locator("body").click({ position: { x: 5, y: 5 } });
       await expect(page.locator('[data-part="multiselect-listbox"]')).toHaveCount(0, { timeout: 5000 });
-      await chip.getByRole("button", { name: /remove/i }).click();
-      await expect(chip).not.toBeVisible({
+      await tag.getByRole("button", { name: /remove/i }).click();
+      await expect(tag).not.toBeVisible({
         timeout: 5000,
       });
     });

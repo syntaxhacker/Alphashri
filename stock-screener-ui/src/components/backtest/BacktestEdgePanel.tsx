@@ -9,7 +9,9 @@ import { filterTrades, type TradeFilters } from "./tradeFilters";
 import {
   backendEdgeBuckets,
   bestBucket,
+  bestWorstBySymbol,
   EDGE_ALIASES,
+  exitMixFromStats,
   exitReasonEdge,
   holdEdge,
   hourEdge,
@@ -19,16 +21,27 @@ import {
   worstBucket,
   type EdgeBucket,
 } from "./edgeAnalytics";
-import type { BacktestStats } from "../../types/backtest";
+import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
+import { formatPf } from "./BacktestSummary";
 function Row(props: { b: EdgeBucket; maxAbs: number }) {
   const positive = () => props.b.netPnl >= 0;
   const width = () => (props.maxAbs > 0 ? Math.max(1.5, (Math.abs(props.b.netPnl) / props.maxAbs) * 50) : 0);
+  const hasBackendMeta = () => props.b.profitFactor !== undefined || props.b.expectancy !== undefined;
+  const metaText = () =>
+    [
+      props.b.profitFactor !== undefined ? `PF ${formatPf(props.b.profitFactor)}` : null,
+      props.b.expectancy !== undefined
+        ? `Exp ${props.b.expectancy >= 0 ? "+" : ""}₹${props.b.expectancy.toFixed(0)}/trade`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <Box
-      className="flex items-center gap-2 py-0.25"
-      title={`${props.b.label}: ${props.b.count} trades · ${winRate(props.b).toFixed(0)}% WR · ₹${props.b.netPnl.toFixed(0)}`}
+      title={`${props.b.label}: ${props.b.count} trades · ${winRate(props.b).toFixed(0)}% WR · ₹${props.b.netPnl.toFixed(0)}${hasBackendMeta() ? ` · ${metaText()}` : ""}`}
       data-testid={`edge-row-${props.b.key}`}
     >
+      <Box className="flex items-center gap-2">
       <Text size="xs" c="dimmed" style={{ width: "60px", flex: "0 0 auto", "white-space": "nowrap" }}>{props.b.label}</Text>
       <div class="relative flex-1 h-[14px] rounded-sm overflow-hidden" style={{ "background-color": palette.SURFACE_ALT }}>
         <div class="absolute top-0 bottom-0 left-1/2 w-[1px]" style={{ "background-color": palette.BROWN }} />
@@ -48,6 +61,17 @@ function Row(props: { b: EdgeBucket; maxAbs: number }) {
         {positive() ? "+" : ""}{props.b.netPnl.toFixed(0)}
       </Text>
       <Text size="xs" c="dimmed" style={{ width: "30px", flex: "0 0 auto", "text-align": "right" }}>{props.b.count}t</Text>
+      </Box>
+      <Show when={hasBackendMeta()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          style={{ display: "block", "margin-left": "68px", "text-align": "right", "font-variant-numeric": "tabular-nums" }}
+          data-testid={`edge-row-meta-${props.b.key}`}
+        >
+          {metaText()}
+        </Text>
+      </Show>
     </Box>
   );
 }
@@ -72,6 +96,8 @@ export function BacktestEdgePanel(props: {
   filters?: TradeFilters;
   /** Backend canonical edge buckets (`stats.edge`); used only on the unfiltered payload. */
   stats?: BacktestStats | null;
+  /** Pooled raw trades across symbols (R51 best/worst by symbol); absent → lines omitted. */
+  pooledTrades?: readonly PooledRawTrade[];
 }) {
   const active = createMemo(
     () => (props.filters ? filterTrades(props.trades ?? [], props.filters) : (props.trades ?? [])),
@@ -87,9 +113,38 @@ export function BacktestEdgePanel(props: {
   const weekdays = createMemo(() => backend(EDGE_ALIASES.weekday) ?? weekdayEdge(active()));
   const holds = createMemo(() => backend(EDGE_ALIASES.hold) ?? holdEdge(active()));
   const reasons = createMemo(() => backend(EDGE_ALIASES.exitReason) ?? exitReasonEdge(active()));
+  // U09 scope honesty: backend buckets come from per-symbol stats when present,
+  // else the pooled run stats (BacktestPage edgeStats fallback). When the bucket
+  // counts don't sum to the displayed symbol's trades, the buckets describe the
+  // pooled run — label that instead of implying single-symbol scope. Backend
+  // bucket profit_factor/expectancy are preserved by the normaliser and shown
+  // per row (PF via formatPf: null = ∞).
+  const pooledScope = createMemo(() => {
+    if (!unfiltered()) return false;
+    const buckets = backend(EDGE_ALIASES.side) ?? backend(EDGE_ALIASES.hour);
+    if (!buckets || buckets.length === 0) return false;
+    const bucketCount = buckets.reduce((s, b) => s + b.count, 0);
+    return bucketCount > 0 && bucketCount !== active().length;
+  });
   const total = createMemo(() => active().reduce((s, t) => s + t.net_pnl, 0));
   const best = createMemo(() => bestBucket(hours()));
   const worst = createMemo(() => worstBucket(hours()));
+  // R51: best/worst contributor by symbol from pooled trades (approver: BUILD).
+  const symbolBestWorst = createMemo(() => bestWorstBySymbol(props.pooledTrades ?? []));
+  // R54: cross-family exit mix from canonical stats.exits (pooled run scope).
+  const exitMix = createMemo(() => exitMixFromStats((props.stats ?? undefined) as { exits?: unknown } | undefined));
+  // R52: pooled Long/Short line from backend stats by_side only (no client fallback).
+  const pooledSideLine = createMemo(() => {
+    const buckets = backend(EDGE_ALIASES.side);
+    if (!buckets || buckets.length === 0) return null;
+    const find = (re: RegExp) => buckets.find((b) => re.test(`${b.key} ${b.label}`));
+    const long = find(/long/i);
+    const short = find(/short/i);
+    const seg = (label: string, b: EdgeBucket | undefined) =>
+      b ? `${label} ${b.netPnl >= 0 ? "+" : ""}₹${b.netPnl.toFixed(0)} (${b.count} trades)` : null;
+    const parts = [seg("Long", long), seg("Short", short)].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  });
 
   const fmtBucket = (b: EdgeBucket | null) =>
     b ? `${b.label} (${b.netPnl >= 0 ? "+" : ""}₹${b.netPnl.toFixed(0)}, ${winRate(b).toFixed(0)}% WR)` : "—";
@@ -97,12 +152,12 @@ export function BacktestEdgePanel(props: {
   return (
     <Switch>
       <Match when={!props.trades || props.trades.length === 0}>
-        <Box className="p-1.5">
+        <Box className="p-2">
           <Text size="xs" c="dimmed">Select a symbol with trades to see its edge profile.</Text>
         </Box>
       </Match>
       <Match when={active().length === 0}>
-        <Box className="p-1.5">
+        <Box className="p-2">
           <Text size="xs" c="dimmed">No trades match the current filters.</Text>
         </Box>
       </Match>
@@ -115,12 +170,43 @@ export function BacktestEdgePanel(props: {
                 {total() >= 0 ? "+" : ""}₹{total().toFixed(0)}
               </Text>
             </Text>
+            <Show when={pooledScope()}>
+              <Text size="xs" c="dimmed" style={{ display: "block", "margin-top": "2px" }} data-testid="edge-scope-pooled">
+                Buckets pooled across symbols; header above counts {props.symbol ?? "the selected symbol"} only.
+              </Text>
+            </Show>
             <Text size="xs" c="dimmed" style={{ display: "block", "margin-top": "2px" }} data-testid="edge-insight-best">
               Best window: {fmtBucket(best())}
             </Text>
             <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-insight-worst">
               Worst window: {fmtBucket(worst())}
             </Text>
+            <Show when={symbolBestWorst().best}>
+              {(b) => (
+                <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-insight-best-symbol">
+                  Best by symbol: {b().symbol} ({b().netPnl >= 0 ? "+" : ""}₹{b().netPnl.toFixed(0)}, {b().count} trades)
+                </Text>
+              )}
+            </Show>
+            <Show when={symbolBestWorst().worst}>
+              {(w) => (
+                <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-insight-worst-symbol">
+                  Worst by symbol: {w().symbol} ({w().netPnl >= 0 ? "+" : ""}₹{w().netPnl.toFixed(0)}, {w().count} trades)
+                </Text>
+              )}
+            </Show>
+            <Show when={pooledSideLine()}>
+              <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-pooled-side-line">
+                {pooledSideLine()}
+              </Text>
+            </Show>
+            <Show when={exitMix()}>
+              {(mix) => (
+                <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-exits-mix">
+                  Exits (run): {mix().map((m) => `${m.label} ${m.count}`).join(" · ")}
+                </Text>
+              )}
+            </Show>
           </Box>
 
           <Section title="Side" buckets={sides()} />

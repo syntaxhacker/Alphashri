@@ -236,6 +236,7 @@ stock-screener-ui/
 - Test trading strategies against historical data
 - Visualize strategy performance
 - Compare multiple strategies
+- Walk-forward validation via `POST /api/backtest/walkforward` (rolling train/test windows over the candle adapters)
 
 ### Stock Screener
 - Filter stocks by various criteria
@@ -294,6 +295,7 @@ After migration:
 | `CHART_FETCH_TIMEOUT_SEC` | `8` | Hard cap in seconds on one symbol-chart candle fetch; `0` disables the cap |
 | `RESOURCE_LOG_INTERVAL_SEC` | `300` | Seconds between `[resources]` RSS/threads/fds log samples; `0` disables (skipped in CI) |
 | `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
+| `BACKTEST_ENGINE` | `candle` (unset) | Backtest engine; `sim` forces the legacy rollback (restart required) |
 
 ## API Endpoints
 
@@ -395,4 +397,4 @@ Private project - All rights reserved
 For issues and feature requests, please check the existing documentation in:
 - `TODO.md` - Known issues and planned features
 - `TESTING_ROADMAP.md` - Testing strategy
-- `BACKTEST_PLAN.md` - Backtesting implementation details
+- `AGENTS.md` § Backtest Engine - Backtesting implementation details (default `candle` engine, rollback, walk-forward)

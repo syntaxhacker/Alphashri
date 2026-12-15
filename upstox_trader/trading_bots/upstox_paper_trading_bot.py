@@ -12,6 +12,12 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
+    try:
+        from api.log_redaction import install_error_redaction
+        install_error_redaction()
+    except Exception as e:
+        print(f"⚠️ Log redaction not installed: {e}")
+
     if args.nifty50:
         print("⚠️ Nifty 50 functionality has been removed. Please provide custom symbols using --symbols.")
         symbols = args.symbols if args.symbols else ["TATAMOTORS"]
