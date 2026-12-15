@@ -64,8 +64,9 @@ import {
   clampPillOrigin,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
-import { CHART_BG, NEGATIVE, POSITIVE, PRIMARY, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
+import { CHART_BG, NEGATIVE, NEGATIVE_COLOR, POSITIVE, POSITIVE_COLOR, PRIMARY, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
 import { toEpochSeconds } from "@/utils/chart/time";
+import { withAlpha } from "@/utils/color";
 
 afterEach(() => {
   cleanup();
@@ -86,6 +87,46 @@ describe("TradingViewChart redraw loop", () => {
     // Grid lines are hidden so the black surface stays clean; axes + crosshair remain.
     expect(opts.grid.vertLines.visible).toBe(false);
     expect(opts.grid.horzLines.visible).toBe(false);
+  });
+
+  test("non-NT candles use the app semantic up/down colours (OrderFlow pair)", () => {
+    render(() => <TradingViewChart candles={CANDLES} />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const [kind, opts] = chart.addSeries.mock.calls[0] as [string, Record<string, unknown>];
+    expect(kind).toBe("candlestick");
+    expect(opts.upColor).toBe(POSITIVE_COLOR);
+    expect(opts.downColor).toBe(NEGATIVE_COLOR);
+    expect(opts.borderUpColor).toBe(POSITIVE_COLOR);
+    expect(opts.borderDownColor).toBe(NEGATIVE_COLOR);
+    expect(opts.borderColor).toBe(NEGATIVE_COLOR);
+    expect(opts.wickUpColor).toBe(POSITIVE_COLOR);
+    expect(opts.wickDownColor).toBe(NEGATIVE_COLOR);
+    expect(opts.borderVisible).toBe(true);
+  });
+
+  test("NT candles+volume use the app semantic colours, borders still hidden", () => {
+    const mixed = [
+      { time: "2026-10-12 09:15:00", open: 25700, high: 25720, low: 25690, close: 25710, volume: 1000 },
+      { time: "2026-10-12 09:16:00", open: 25710, high: 25715, low: 25695, close: 25700, volume: 1200 },
+    ];
+    render(() => <TradingViewChart candles={mixed} theme="nt" />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const [kind, opts] = chart.addSeries.mock.calls[0] as [string, Record<string, unknown>];
+    expect(kind).toBe("candlestick");
+    expect(opts.upColor).toBe(POSITIVE_COLOR);
+    expect(opts.downColor).toBe(NEGATIVE_COLOR);
+    expect(opts.borderUpColor).toBe(POSITIVE_COLOR);
+    expect(opts.borderDownColor).toBe(NEGATIVE_COLOR);
+    expect(opts.wickUpColor).toBe(POSITIVE_COLOR);
+    expect(opts.wickDownColor).toBe(NEGATIVE_COLOR);
+    expect(opts.borderVisible).toBe(false);
+    const volumeSeries = chart.addSeries.mock.results[1]?.value as any;
+    const volCalls = volumeSeries.setData.mock.calls as Array<[Array<{ color: string }>]>;;
+    const volData = volCalls[volCalls.length - 1]?.[0] ?? [];
+    expect(volData.map((v: { color: string }) => v.color)).toEqual([
+      withAlpha(POSITIVE_COLOR, 0.9),
+      withAlpha(NEGATIVE_COLOR, 0.9),
+    ]);
   });
 
   test("resize redraws are coalesced and a pending frame is cancelled on unmount", () => {

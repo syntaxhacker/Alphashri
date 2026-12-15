@@ -804,11 +804,6 @@ export function extendAutoscaleWithLevels<T extends AutoscaleRange>(
   return { ...info, priceRange: { minValue: lo, maxValue: hi } } as T;
 }
 
-// Muted volume tints — deliberately lower-contrast than the candles so volume
-// never competes with price action.
-const NT_VOL_UP = "rgba(148, 163, 184, 0.40)";
-const NT_VOL_DOWN = "rgba(100, 116, 139, 0.40)";
-
 export function TradingViewChart(props: TradingViewChartProps) {
   const theme = () => props.theme ?? "default";
   const chartType = () => props.chartType ?? "candles";
@@ -860,11 +855,11 @@ export function TradingViewChart(props: TradingViewChartProps) {
       bg: nt ? palette.NT_BG : palette.BG,
       grid: nt ? palette.NT_GRID : palette.BORDER,
       text: nt ? palette.TV_SERIES_TEXT : palette.TEXT,
-      bull: nt ? palette.NT_CANDLE_BULL : palette.MARKER_BORDER,
-      bear: nt ? palette.NT_CANDLE_BEAR : palette.SCALE_BLUE[6],
+      bull: palette.POSITIVE_COLOR,
+      bear: palette.NEGATIVE_COLOR,
       volMuted: withAlpha(palette.TEXT_MUTED, 0.3),
-      volUp: nt ? NT_VOL_UP : withAlpha(palette.POSITIVE, 0.9),
-      volDown: nt ? NT_VOL_DOWN : withAlpha(palette.NEGATIVE, 0.9),
+      volUp: withAlpha(palette.POSITIVE, 0.9),
+      volDown: withAlpha(palette.NEGATIVE, 0.9),
     };
     // Height changes go through applyOptions (see below) — never recreate here.
     const fixedHeight = untrack(() => props.height);
@@ -1136,14 +1131,13 @@ export function TradingViewChart(props: TradingViewChartProps) {
       lastValueVisible: false,
     });
 
-    const nt = theme() === "nt";
     const volData: HistogramData[] = candles
       .map((c) => ({
         time: toEpochSeconds(c.time) as Time,
         value: c.volume,
         color: c.close >= c.open
-          ? (nt ? NT_VOL_UP : withAlpha(palette.POSITIVE, 0.9))
-          : (nt ? NT_VOL_DOWN : withAlpha(palette.NEGATIVE, 0.9)),
+          ? withAlpha(palette.POSITIVE, 0.9)
+          : withAlpha(palette.NEGATIVE, 0.9),
       }))
       .sort((a: any, b: any) => (a.time as number) - (b.time as number));
     volumeSeries.setData(volData as any);
