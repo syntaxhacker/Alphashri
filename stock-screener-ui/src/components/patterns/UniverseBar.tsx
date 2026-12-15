@@ -5,13 +5,20 @@ import { Box, Divider, Text, Textarea, Tooltip } from "@/ui";
 import { cn } from "@/ui/cn";
 import {
   IconAlertTriangle,
+  IconBellRinging,
   IconClipboardText,
   IconPencil,
   IconPlayerPlay,
   IconX,
 } from "@/ui/icons";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
-import { LIVE_UNIVERSE, fetchLiveStatus, type LiveLoopStatus } from "@/state/chartPatterns";
+import {
+  LIVE_UNIVERSE,
+  fetchLiveStatus,
+  isLiveBellEnabled,
+  setLiveBellEnabled,
+  type LiveLoopStatus,
+} from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
 import { parseSymbolList } from "./parseSymbolList";
 
@@ -38,6 +45,13 @@ export interface UniverseBarProps {
 
 const LIVE_STATUS_INTERVAL_MS = 60_000;
 
+/** True when the last live poll is over 120s old (loop presumed stopped). */
+export function isLiveLoopStale(status: LiveLoopStatus | null, nowMs: number = Date.now()): boolean {
+  if (!status?.last_poll_at) return false;
+  const lastPoll = parseUtcTimestampMs(status.last_poll_at);
+  return !Number.isNaN(lastPoll) && nowMs - lastPoll > 120_000;
+}
+
 /** Compact live-loop health line; "" hides the badge (no status yet). */
 export function formatLiveStatusText(
   status: LiveLoopStatus | null,
@@ -48,6 +62,15 @@ export function formatLiveStatusText(
   if (Number.isNaN(lastPoll)) return "Live loop starting…";
   const agoSec = Math.max(0, Math.floor((nowMs - lastPoll) / 1000));
   const ago = agoSec < 60 ? `${agoSec}s ago` : formatAgeLong(agoSec * 1000);
+  const seeding =
+    status.seeded_symbols != null &&
+    status.total_symbols != null &&
+    status.seeded_symbols < status.total_symbols
+      ? `seeding ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
+      : null;
+  if (agoSec > 120) {
+    return `Live loop stopped · last poll ${ago}` + (seeding ? ` · ${seeding}` : "");
+  }
   const parts = [`poll ${ago}`];
   if (status.seeded_symbols != null) {
     parts.push(
@@ -56,6 +79,7 @@ export function formatLiveStatusText(
         : `seeded ${formatNumberIN(status.seeded_symbols)}`,
     );
   }
+  if (seeding) parts.push(seeding);
   if (status.detections_per_min != null) {
     parts.push(`${formatNumberIN(Math.round(status.detections_per_min))} det/min`);
   }
@@ -241,6 +265,28 @@ export function UniverseBar(props: UniverseBarProps) {
       window.clearInterval(timer);
     });
   });
+  const liveStatusStale = createMemo(() => isLiveLoopStale(liveStatus()));
+
+  // The pill group scrolls horizontally (no wrap): when live becomes active,
+  // bring its pill into view so the scope discovery isn't one row down.
+  let wasLiveActive = false;
+  createEffect(() => {
+    const live = liveActive();
+    if (live && !wasLiveActive) {
+      wasLiveActive = true;
+      try {
+        document
+          .querySelector(`[data-testid="patterns-universe-${liveUniverse()}"]`)
+          ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+      } catch {
+        // Best-effort: environments without layout may not implement it.
+      }
+      return;
+    }
+    wasLiveActive = live;
+  });
+
+  const [bellOn, setBellOn] = createSignal(isLiveBellEnabled());
 
   return (
     <Box className="sticky top-0 z-[5] min-w-0 shrink-0 bg-fin-surface pb-1">
@@ -259,7 +305,8 @@ export function UniverseBar(props: UniverseBarProps) {
         <Box
           role="group"
           aria-label="Scan scope"
-          className="inline-flex min-w-0 flex-wrap items-stretch gap-0.5 gap-y-[2px] rounded-xl border border-fin-border bg-fin-surface-alt p-0.5"
+          className="inline-flex max-w-full min-w-0 flex-nowrap items-stretch gap-0.5 overflow-x-auto rounded-xl border border-fin-border bg-fin-surface-alt p-0.5 [&::-webkit-scrollbar]:hidden"
+          style={{ "scrollbar-width": "none" }}
         >
           <For each={props.universes}>
             {(u) => {
@@ -273,7 +320,7 @@ export function UniverseBar(props: UniverseBarProps) {
                   data-testid={`patterns-universe-${u.id}`}
                   className={cn(
                     // The bare chip is ~19px tall (py-[3px] + micro type); phones get the 24px touch floor, desktop keeps the dense pill.
-                    "inline-flex cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6 max-[899px]:items-center",
+                    "inline-flex shrink-0 cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6 max-[899px]:items-center",
                     "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
                     active()
                       ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
@@ -298,7 +345,7 @@ export function UniverseBar(props: UniverseBarProps) {
             }}
           </For>
 
-          <Divider orientation="vertical" className="my-0.5" />
+          <Divider orientation="vertical" className="my-0.5 shrink-0" />
 
           <button
             type="button"
@@ -306,7 +353,7 @@ export function UniverseBar(props: UniverseBarProps) {
             aria-pressed={customActive()}
             data-testid="patterns-universe-custom"
             className={cn(
-              "inline-flex cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6",
+              "inline-flex shrink-0 cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
               customActive()
                 ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
@@ -341,11 +388,34 @@ export function UniverseBar(props: UniverseBarProps) {
           <Show when={liveStatusText()}>
             <span
               data-testid="patterns-live-status"
-              className="shrink-0 whitespace-nowrap text-ui-micro tabular-nums text-fin-text-muted"
+              className={cn(
+                "shrink-0 whitespace-nowrap text-ui-micro tabular-nums",
+                liveStatusStale() ? "text-fin-warning" : "text-fin-text-muted",
+              )}
             >
               {liveStatusText()}
             </span>
           </Show>
+          <button
+            type="button"
+            data-testid="patterns-live-bell"
+            aria-pressed={bellOn()}
+            aria-label="Notify on confirmed live hits"
+            title="Notify on confirmed live hits"
+            onClick={() => {
+              const next = !bellOn();
+              setBellOn(next);
+              setLiveBellEnabled(next);
+            }}
+            className={cn(
+              "inline-flex size-6 shrink-0 items-center justify-center rounded border transition-colors",
+              bellOn()
+                ? "border-fin-border bg-fin-primary/12 text-fin-primary"
+                : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text",
+            )}
+          >
+            <IconBellRinging size={13} />
+          </button>
         </Show>
 
         <Show when={props.onPasteSymbols}>

@@ -87,6 +87,24 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     />
   );
 
+  // Live-loop bars lag the exchange feed by timeframe; say so inline instead
+  // of letting a freshly-empty 5m view read as "no patterns".
+  const liveDelayHint = () => {
+    if (!liveScope()) return null;
+    switch (props.timeframe()) {
+      case "5m":
+        return "~1–2 min delay";
+      case "15m":
+        return "~2–3 min delay";
+      case "1h":
+        return "hourly bars";
+      case "1D":
+        return "confirms at close";
+      default:
+        return null;
+    }
+  };
+
   const timeframeAndBars = () => (
     <>
       <TimeframeSelect
@@ -113,6 +131,17 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           else props.setTimeframe(next[0] ?? props.timeframe());
         }}
       />
+      <Show when={liveDelayHint()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          title={liveDelayHint() ?? undefined}
+          data-testid="patterns-live-delay-hint"
+          className="shrink-0 whitespace-nowrap"
+        >
+          {liveDelayHint()}
+        </Text>
+      </Show>
       <LookbackSelect
         value={props.lookbackBars()}
         onChange={props.setLookbackBars}

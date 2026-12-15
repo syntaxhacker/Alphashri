@@ -187,6 +187,27 @@ describe("ResultsToolbar narrow layout", () => {
     expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "false");
   });
 
+  test("live delay hint shows next to the timeframe selector in live scope", () => {
+    render(() => (
+      <ResultsToolbar {...props({ universe: () => "live", timeframe: () => "5m" })} />
+    ));
+    const hint = screen.getByTestId("patterns-live-delay-hint");
+    expect(hint).toHaveTextContent("~1–2 min delay");
+    expect(hint).toHaveAttribute("title", "~1–2 min delay");
+  });
+
+  test("live delay hint maps 1D to confirms-at-close", () => {
+    render(() => (
+      <ResultsToolbar {...props({ universe: () => "live", timeframe: () => "1D" })} />
+    ));
+    expect(screen.getByTestId("patterns-live-delay-hint")).toHaveTextContent("confirms at close");
+  });
+
+  test("no live delay hint outside the live scope", () => {
+    render(() => <ResultsToolbar {...props({ timeframe: () => "5m" })} />);
+    expect(screen.queryByTestId("patterns-live-delay-hint")).not.toBeInTheDocument();
+  });
+
   test("all-timeframes bypass is not offered in the live scope", () => {
     render(() => <ResultsToolbar {...props({ universe: () => "live" })} />);
     expect(screen.getByTestId("timeframe-select")).toHaveAttribute("data-allow-all", "false");
