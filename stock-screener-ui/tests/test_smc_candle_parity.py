@@ -30,6 +30,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.unit
+
 # Clean-integer prices / qty=1 from the pre-migration golden capture:
 # every raw legacy float equals its 2-decimal rounding on this path.
 PARAMS = {"timeframe": "1", "swing_lookback": 5, "min_rr": 1.5,

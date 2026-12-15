@@ -27,6 +27,8 @@ from types import ModuleType
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 _UI_DIR = Path(__file__).resolve().parents[1]
 _PYTHON = sys.executable
 

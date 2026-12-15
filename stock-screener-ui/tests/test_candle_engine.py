@@ -26,6 +26,8 @@ from backtest.candle_engine import (
     sma_array,
 )
 
+pytestmark = pytest.mark.unit
+
 _UI_DIR = Path(__file__).resolve().parents[1]
 _IST = ZoneInfo("Asia/Kolkata")
 

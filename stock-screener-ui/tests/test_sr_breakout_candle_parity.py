@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.unit
+
 PARAMS = {
     "pivot_type": "classic",
     "breakout_buffer_pct": 0.1,

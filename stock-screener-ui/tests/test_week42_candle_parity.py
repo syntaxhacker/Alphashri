@@ -29,6 +29,8 @@ import pytest
 
 from backtest.strategies import new_patterns_week42 as w42
 
+pytestmark = pytest.mark.unit
+
 WEEK42_IDS = [
     "accum_breakout",
     "accum_adx_gated",
