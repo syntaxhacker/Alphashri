@@ -269,6 +269,12 @@ export interface PatternHitDTO {
    * only: range_pos/confidence/status/direction — not pattern-fit geometry).
    */
   breakout_score?: number | null;
+  /**
+   * True for provisional WS detections on the still-forming bar (may retract
+   * or change when the bar closes); absent/false = closed-bar detection.
+   * Stored in `payload_json` by the backend; older payloads omit it.
+   */
+  provisional?: boolean;
 }
 
 /**

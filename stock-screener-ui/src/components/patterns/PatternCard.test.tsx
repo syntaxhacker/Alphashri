@@ -152,6 +152,19 @@ describe("PatternCard", () => {
     expect(unknown.getByTestId("patterns-quality-sideways")).toHaveTextContent("—");
   });
 
+  test("PROVISIONAL chip renders only when hit.provisional is true", () => {
+    const view = render(() => <PatternCard hit={{ ...HIT, provisional: true }} />);
+    const chip = view.getByTestId("patterns-card-provisional-IRCON");
+    expect(chip).toHaveTextContent("PROVISIONAL");
+    expect(chip.className).toContain("text-ui-micro");
+    view.unmount();
+    const off = render(() => <PatternCard hit={{ ...HIT, provisional: false }} />);
+    expect(off.queryByTestId("patterns-card-provisional-IRCON")).not.toBeInTheDocument();
+    off.unmount();
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("patterns-card-provisional-IRCON")).not.toBeInTheDocument();
+  });
+
   test("clicking the card passes the hit to onClick", async () => {
     const onClick = vi.fn();
     render(() => <PatternCard hit={HIT} onClick={onClick} />);
