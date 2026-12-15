@@ -828,8 +828,8 @@ describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => 
   function HeatmapWindow() {
     const spec = getPanelSpec("market.heatmap")!;
     const ctx = () => ({ market: "india" }) as never;
-    const data = createMemo(() => spec.data?.(ctx()));
-    return <>{spec.mount(ctx(), { data, commands: spec.commands ?? {} })}</>;
+    const data = createMemo(() => spec.data?.(ctx));
+    return <>{spec.mount(ctx, { data, commands: spec.commands ?? {} })}</>;
   }
 
   const optionsOf = (select: HTMLSelectElement) =>
