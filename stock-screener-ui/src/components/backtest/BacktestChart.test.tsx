@@ -1,9 +1,38 @@
 // @vitest-environment happy-dom
-import { describe, expect, test, afterEach } from "vitest";
+import { describe, expect, test, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { render, screen, cleanup } from "@solidjs/testing-library";
+import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestChart, mapTrades } from "./BacktestChart";
+import { BacktestChart, mapTrades, zoomToTrade } from "./BacktestChart";
+
+// Delayed-handle mock for the lazy TradingViewChart wrapper (F1): the ref
+// callback fires `delayMs` after mount, simulating a slow chart chunk.
+const tvMock = vi.hoisted(() => {
+  const calls: { method: string; args: unknown[] }[] = [];
+  const handle = {
+    getChart: () => null,
+    getCandleSeries: () => null,
+    fitContent: (...args: unknown[]) => { calls.push({ method: "fitContent", args }); },
+    zoomToIndexRange: (...args: unknown[]) => { calls.push({ method: "zoomToIndexRange", args }); },
+    zoomToTimeRange: (...args: unknown[]) => { calls.push({ method: "zoomToTimeRange", args }); },
+  };
+  return { delayMs: 30, calls, handle };
+});
+
+vi.mock("../chart/TradingViewChart", async () => {
+  const { onMount, onCleanup } = await import("solid-js");
+  return {
+    TradingViewChart: (props: { ref?: (h: unknown) => void }) => {
+      onMount(() => {
+        const t = setTimeout(() => props.ref?.(tvMock.handle), tvMock.delayMs);
+        onCleanup(() => clearTimeout(t));
+      });
+      const el = document.createElement("div");
+      el.setAttribute("data-testid", "tv-chart-mock");
+      return el;
+    },
+  };
+});
 import type { SymbolChartData } from "../../types/backtest";
 import { normalizeTime } from "../../utils/ui-helpers";
 import "@testing-library/jest-dom/vitest";
@@ -98,5 +127,67 @@ describe("BacktestChart reactivity", () => {
     expect(screen.queryByTestId("backtest-chart-loading")).not.toBeInTheDocument();
     expect(screen.getByTestId("backtest-chart-empty")).toBeInTheDocument();
     expect(screen.getByText("No chart data for RELIANCE")).toBeInTheDocument();
+  });
+});
+
+describe("BacktestChart lazy handle registry (F1)", () => {
+  function chartDataFor(symbol: string): SymbolChartData {
+    return {
+      symbol,
+      candles: [
+        {
+          time: "2026-05-07T09:15:00", date: "2026-05-07", time_str: "09:15",
+          open: 100, high: 101, low: 99, close: 100, volume: 1000,
+        },
+      ],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      trades: [
+        {
+          trade_id: 1, type: "entry", time: "2026-05-07T09:15:00", date: "2026-05-07",
+          candle_idx: 0, price: 100,
+          marker: { symbol: "triangle", color: "#00f", size: 10 },
+          trade: {
+            entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20,
+            gross_pnl_pct: 1.8, trading_costs: 2, net_pnl: 18, net_pnl_pct: 1.8,
+            exit_reason: "TP", hold_duration_minutes: 60, side: "BUY",
+            entry_time: "2026-05-07T09:15:00", exit_time: "2026-05-07T09:20:00",
+          },
+        },
+      ],
+      date_range: { start: "2026-05-07", end: "2026-05-07" },
+      total_candles: 1,
+      total_trades: 1,
+    } as unknown as SymbolChartData;
+  }
+
+  afterEach(() => {
+    tvMock.calls.length = 0;
+    tvMock.delayMs = 30;
+  });
+
+  test("zoomToTrade reaches the handle on first mount even when the chart chunk is delayed", async () => {
+    const cd = chartDataFor("NETWEB");
+    render(() => <BacktestChart symbol="NETWEB" chartData={cd} />, { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+
+    // A user can only click a trade row after the chart has loaded — retry
+    // the zoom until the delayed registration lands (no symbol switch).
+    await waitFor(() => {
+      zoomToTrade("NETWEB", 1, cd);
+      expect(tvMock.calls.some((c) => c.method === "zoomToIndexRange")).toBe(true);
+    });
+  });
+
+  test("zoom preset is re-applied when the handle registers after the 150ms timer", async () => {
+    tvMock.delayMs = 250;
+    const cd = chartDataFor("SBILIFE");
+    render(() => <BacktestChart symbol="SBILIFE" chartData={cd} zoomValue="all" />, { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(tvMock.calls.some((c) => c.method === "fitContent")).toBe(true);
+    });
   });
 });
