@@ -101,16 +101,20 @@ def _load_instruments():
             }
             for symbol, name, isin, segment in instruments
         ]
-        _instruments_loaded = True
         db.close()
         if _instruments_cache:
+            _instruments_loaded = True
             print(f"✅ Loaded {len(_instruments_cache)} instruments from database")
         else:
+            # Leave _instruments_loaded False: an empty table at startup must
+            # not latch for the process lifetime — a later seed must be
+            # picked up by the next load instead of requiring a restart.
             print("⚠️ Database has 0 NSE_EQ instruments — symbol search will be empty")
         return _instruments_cache
     except Exception as e:
+        # Same latch bug on the failure path: a transient error must stay
+        # retryable on the next call, not poison search until restart.
         print(f"⚠️ Failed to load instruments from database: {e}")
-        _instruments_loaded = True
         return _instruments_cache
 
 
