@@ -29,6 +29,114 @@ def _ci_mode() -> bool:
     return os.getenv("CI_MODE", "").lower() in ("1", "true", "yes")
 
 
+#: First-party parent loggers BACKEND_LOG_LEVEL applies to. Root is never
+#: levelled (that would flood requests/urllib3/sqlalchemy/... at DEBUG);
+#: uvicorn.* is never touched (uvicorn --log-level owns it). ``news_poller``
+#: is deliberately absent: it self-sets INFO + its own FileHandler
+#: (api/news/news_poller.py:227-234). Parents are named, not leaves, so
+#: loggers created lazily after startup (e.g. backtest.* at first backtest
+#: request) inherit the level.
+_APP_LOGGER_NAMES = (
+    "api_server_fastapi",
+    "api",
+    "backtest",
+    "trading",
+    "chart_patterns",
+    "cache",
+    "market_data",
+    "market_feed",
+    "catalyst_radar",
+    "market_screen",
+    "options_paper",
+    "options_screener",
+    "orderflow",
+    "sections",
+    "value_scan",
+)
+
+_APP_LOG_LEVEL_ENV_VARS = ("BACKEND_LOG_LEVEL", "LOG_LEVEL")
+
+_LEVEL_BY_NAME = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARNING": logging.WARNING,
+    "WARN": logging.WARNING,
+    "ERROR": logging.ERROR,
+    "CRITICAL": logging.CRITICAL,
+    "FATAL": logging.CRITICAL,
+}
+
+_app_logging_configured = False
+_app_log_level_applied: int | None = None
+
+
+def _app_logging_should_configure() -> bool:
+    """Lifespan guard: don't mutate global logging under pytest/CI_MODE.
+
+    Importing this module must not reconfigure logging (tests, OpenAPI
+    export, scripts); in app code the helper runs only from lifespan.
+    """
+    return (
+        not _ci_mode()
+        and "pytest" not in sys.modules
+        and not os.getenv("PYTEST_CURRENT_TEST")
+    )
+
+
+def _configure_app_logging() -> int | None:
+    """Apply BACKEND_LOG_LEVEL/LOG_LEVEL to first-party loggers only.
+
+    Returns the applied level, or None when unset/invalid (levels left
+    unchanged; an invalid value is warned about, not raised on).
+    """
+    global _app_logging_configured, _app_log_level_applied
+    if _app_logging_configured:
+        return _app_log_level_applied
+    _app_logging_configured = True
+
+    raw = None
+    source = None
+    for var in _APP_LOG_LEVEL_ENV_VARS:
+        value = os.getenv(var, "").strip()
+        if value:
+            raw, source = value, var
+            break
+    if raw is None:
+        return None
+
+    level = _LEVEL_BY_NAME.get(raw.upper())
+    if level is None:
+        logging.getLogger("api_server_fastapi").warning(
+            "Ignoring invalid %s=%r; app loggers keep their current "
+            "effective level (WARNING by default). Valid values: %s",
+            source,
+            raw,
+            ", ".join(_LEVEL_BY_NAME),
+        )
+        return None
+
+    _app_log_level_applied = level
+    for name in _APP_LOGGER_NAMES:
+        logging.getLogger(name).setLevel(level)
+
+    # DEBUG/INFO need a real handler: with no root handler they would pass
+    # the logger gate and still die at lastResort (level WARNING). Add one
+    # stderr handler to root (same destination lastResort/uvicorn.error
+    # already use: start.sh redirects stderr to logs/alphashri.log, Docker
+    # to container logs). No-op when a handler already exists (operator
+    # --log-config / embedding app): never duplicate, and note that handler
+    # then gates at its own level.
+    if level < logging.WARNING and not logging.getLogger().handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setLevel(logging.NOTSET)
+        handler.setFormatter(
+            logging.Formatter("%(levelname)s %(name)s: %(message)s")
+        )
+        handler._alphashri_app_handler = True  # type: ignore[attr-defined]
+        logging.getLogger().addHandler(handler)
+    return level
+
+
 from fastapi import FastAPI, Query, Depends, HTTPException
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
@@ -177,7 +285,7 @@ async def chart_patterns_bootstrap_task():
         if n:
             print(f"[Patterns] Rehydrated {n} active job(s)")
     except Exception as e:
-        print(f"[Patterns] Rehydrate failed: {e}")
+        _server_logger.warning("[Patterns] Rehydrate failed: %s", e)
 
     first = True
     while True:
@@ -205,7 +313,7 @@ async def chart_patterns_bootstrap_task():
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"[Patterns] Bootstrap task error: {e}")
+            _server_logger.warning("[Patterns] Bootstrap task error: %s", e)
             await asyncio.sleep(60)
 
 
@@ -220,7 +328,7 @@ async def run_watch_snapshot_once() -> int:
 
         return await asyncio.to_thread(_watch.refresh_snapshot)
     except Exception as e:
-        print(f"[Watch] Snapshot refresh failed: {e}")
+        _server_logger.warning("[Watch] Snapshot refresh failed: %s", e)
         return 0
 
 
@@ -260,7 +368,7 @@ async def watch_snapshot_task():
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"[Watch] Snapshot task error: {e}")
+            _server_logger.warning("[Watch] Snapshot task error: %s", e)
             await asyncio.sleep(60)
 
 
@@ -294,7 +402,7 @@ async def market_snapshot_prewarm_task():
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"[Market Snapshot] prewarm error: {e}")
+            _server_logger.warning("[Market Snapshot] prewarm error: %s", e)
             await asyncio.sleep(30)
 
 
@@ -323,7 +431,7 @@ async def touch_recorder_task():
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"⚠️ Touch recorder failed: {e}")
+            _server_logger.warning("⚠️ Touch recorder failed: %s", e)
         try:
             await asyncio.sleep(1800)
         except asyncio.CancelledError:
@@ -402,7 +510,7 @@ async def db_backup_task():
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"⚠️ DB backup failed: {e}")
+            _server_logger.warning("⚠️ DB backup failed: %s", e)
         try:
             await asyncio.sleep(interval)
         except asyncio.CancelledError:
@@ -510,7 +618,7 @@ async def _warm_screener_cache(cache_key, provider, mode, screener, profile_filt
     except asyncio.CancelledError:
         raise
     except Exception as e:
-        print(f"⚠️ {screener} screener warm failed: {e}")
+        _server_logger.warning("⚠️ %s screener warm failed: %s", screener, e)
     finally:
         _WARMING_SCREENERS.discard(cache_key)
 
@@ -522,7 +630,7 @@ def _spawn_task(label: str, factory, *, started: str = "🔄 {label} started", f
         print(started.format(label=label))
         return task
     except Exception as e:
-        print(failed.format(label=label, e=e))
+        _server_logger.warning(failed.format(label=label, e="%s"), e)
         return None
 
 
@@ -582,6 +690,16 @@ def _prebuild_route_dependants(app: FastAPI) -> int:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print(f'🚀 Alphashri API starting...')
+    # First-party log levels from BACKEND_LOG_LEVEL/LOG_LEVEL. Must run
+    # here: after uvicorn configured its handlers, before background
+    # tasks start, and before install_error_redaction() (which runs
+    # before the startup try) so its snapshot includes any root
+    # handler added by _configure_app_logging.
+    if _app_logging_should_configure():
+        try:
+            _configure_app_logging()
+        except Exception as e:
+            _server_logger.exception("⚠️ App logging config skipped")
     prewarm = None
     _release_sync_task = None
     news_poller = None
@@ -600,8 +718,9 @@ async def lifespan(app: FastAPI):
     _nifty_spot_task = None
     _nifty_md_task = None
     _market_snapshot_task = None
-    # Started outside the "already-cancelled" list below; initialise so a
-    # CI_MODE or failed-startup path can reach shutdown without NameError.
+    # Initialise every task var so a CI_MODE or failed-startup path can
+    # reach shutdown without NameError. The first four are cancelled
+    # via _shutdown_cancel_and_wait below, not the individual cancels.
     _nifty_futures_task = None
     _sensex_futures_task = None
     _options_recorder_task = None
@@ -612,6 +731,16 @@ async def lifespan(app: FastAPI):
     _notifier_task = None
     ci = _ci_mode()
     redis_connected = False
+    # Scrub credential-adjacent values from broker/transport error logs.
+    # Snapshot-attaches to handlers existing now, so install after
+    # uvicorn's handlers exist and before the startup try; import-time
+    # records and handlers added later stay unfiltered.
+    try:
+        from api.log_redaction import install_error_redaction
+
+        install_error_redaction()
+    except Exception as e:
+        _server_logger.exception("⚠️ Log redaction not installed")
     try:
         from db.database import init_db
         init_db()
@@ -627,7 +756,7 @@ async def lifespan(app: FastAPI):
             if _added_holidays:
                 print(f"✅ Seeded {_added_holidays} missing market holiday(s)")
         except Exception as e:
-            print(f"⚠️ Holiday seeding skipped: {e}")
+            _server_logger.exception("⚠️ Holiday seeding skipped")
 
         if ci:
             print("⚙️ CI_MODE enabled — skipping Redis and background tasks")
@@ -637,7 +766,7 @@ async def lifespan(app: FastAPI):
                 _BaseAll.metadata.create_all(bind=_engine_all)
                 print("✅ CI mode: database schema created")
             except Exception as e:
-                print(f"⚠️ CI mode: schema creation failed: {e}")
+                _server_logger.exception("⚠️ CI mode: schema creation failed")
         else:
             from cache.redis_client import get_redis_client, is_cache_available, _load_stats_from_redis
             get_redis_client()
@@ -654,8 +783,7 @@ async def lifespan(app: FastAPI):
             ensure_fyers_access_token()
             print("✅ Fyers access token ensured")
         except Exception as e:
-            print(f"⚠️ Fyers token ensure failed: {e}")
-        import traceback
+            _server_logger.exception("⚠️ Fyers token ensure failed")
         try:
             # Auto-create price_surge_events table (may not exist yet on fresh databases)
             from db.database import engine as _engine, Base as _Base
@@ -674,8 +802,8 @@ async def lifespan(app: FastAPI):
             try:
                 news_poller = asyncio.create_task(news_poller_task())
                 print("📰 News poller started")
-            except Exception as e:
-                print(f"⚠️ News poller failed: {e} {traceback.format_exc()}")
+            except Exception:
+                _server_logger.exception("News poller failed")
             _prefetch_task = _spawn_task("News prefetch", news_startup_prefetch, started="📰 News prefetch scheduled")
             prewarm = _spawn_task("Screener pre-warm", screener_prewarm_task, started="🔄 Screener pre-warm started", failed="⚠️ Screener prewarm failed: {e}")
 
@@ -687,7 +815,7 @@ async def lifespan(app: FastAPI):
                     from api.notifier.service import notifier_task
                     _notifier_task = _spawn_task("Global notifier", notifier_task, started="🔔 Global notifier task started", failed="⚠️ Global notifier task failed: {e}")
                 except Exception as e:
-                    print(f"⚠️ Global notifier task failed: {e}")
+                    _server_logger.exception("⚠️ Global notifier task failed")
 
             _recovery_task = _spawn_task("Bot auto-recovery", bot_auto_recovery_task, started="🔄 Bot auto-recovery task started", failed="⚠️ Bot auto-recovery task failed: {e}")
 
@@ -705,7 +833,7 @@ async def lifespan(app: FastAPI):
                 _touch_task = asyncio.create_task(touch_recorder_task())
                 print("👆 52W touch recorder started")
             except Exception as e:
-                print(f"⚠️ Touch recorder failed: {e}")
+                _server_logger.exception("⚠️ Touch recorder failed")
                 _touch_task = None
 
             from api.reports_api.nifty import start_nifty_tape_task
@@ -728,14 +856,14 @@ async def lifespan(app: FastAPI):
                 _chain10s_task = start_chain10s_task()
                 print("⏱️ 10s chain snapshots task started" if _chain10s_task else "⏱️ 10s chain snapshots disabled")
             except Exception as e:
-                print(f"⚠️ 10s chain task failed: {e}")
+                _server_logger.exception("⚠️ 10s chain task failed")
 
             try:
                 from api.reports_api.ticks import start_tick_tape_task
                 _tick_tape_task = start_tick_tape_task()
                 print("⏱️ 1s spot tick tape task started" if _tick_tape_task else "⏱️ 1s spot tick tape disabled")
             except Exception as e:
-                print(f"⚠️ 1s tick tape task failed: {e}")
+                _server_logger.exception("⚠️ 1s tick tape task failed")
             from api.reports_api.nifty_stream import nifty_burst_watch_task
             _nifty_stream_task = _spawn_task("Nifty burst stream watcher", nifty_burst_watch_task, started="📡 Nifty burst stream watcher started", failed="⚠️ Nifty burst stream watcher failed: {e}")
             try:
@@ -743,7 +871,7 @@ async def lifespan(app: FastAPI):
                 _nifty_spot_task = start_nifty_spot_tick_task()
                 print("📍 Nifty spot tick task started")
             except Exception as e:
-                print(f"⚠️ Nifty spot tick task failed: {e}")
+                _server_logger.exception("⚠️ Nifty spot tick task failed")
                 _nifty_spot_task = None
             try:
                 # Upstox Market-Data WS. OFF by default: from most networks the
@@ -765,7 +893,7 @@ async def lifespan(app: FastAPI):
                     _nifty_md_task = None
                     print("🔌 Nifty MD WS disabled (NIFTY_MD_WS=1 to enable; Cloudflare-blocked on most networks)")
             except Exception as e:
-                print(f"⚠️ Nifty MD task failed: {e}")
+                _server_logger.exception("⚠️ Nifty MD task failed")
                 _nifty_md_task = None
             try:
                 # P1: live OI over the WebSocket. OFF unless NIFTY_OI_STREAM=1,
@@ -781,7 +909,7 @@ async def lifespan(app: FastAPI):
                     _nifty_oi_task = None
                     print("🔌 Nifty OI websocket stream disabled (NIFTY_OI_STREAM=1 to enable)")
             except Exception as e:
-                print(f"⚠️ Nifty OI stream failed: {e}")
+                _server_logger.exception("⚠️ Nifty OI stream failed")
                 _nifty_oi_task = None
 
             # --- Order flow auto-start (market hours) ---
@@ -799,7 +927,7 @@ async def lifespan(app: FastAPI):
                 _fyers_refresh_task = asyncio.create_task(fyers_refresh_task())
                 print("🔄 Fyers refresh task started")
             except Exception as e:
-                print(f"⚠️ Fyers refresh task failed: {e}")
+                _server_logger.exception("⚠️ Fyers refresh task failed")
                 _fyers_refresh_task = None
 
             _resource_task = _spawn_task(
@@ -808,18 +936,8 @@ async def lifespan(app: FastAPI):
                 started="📈 Resource monitor started",
                 failed="⚠️ Resource monitor failed: {e}",
             )
-    except Exception as e:
-        import traceback
-        print(f"❌ Startup failed: {e}")
-        print(traceback.format_exc())
-    # Scrub credential-adjacent values from broker/transport error logs. Called
-    # here (not at import) because uvicorn configures its handlers first.
-    try:
-        from api.log_redaction import install_error_redaction
-
-        install_error_redaction()
-    except Exception as e:
-        print(f"⚠️ Log redaction not installed: {e}")
+    except Exception:
+        _server_logger.exception("Startup failed")
     yield
     if prewarm:
         prewarm.cancel()
@@ -843,7 +961,7 @@ async def lifespan(app: FastAPI):
         _dashboard_task.cancel()
     if _market_snapshot_task:
         _market_snapshot_task.cancel()
-    # Four tasks were started above but never cancelled. Cancel them and wait
+    # Four tasks had no individual cancel above. Cancel and await them
     # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
     await _shutdown_cancel_and_wait(
         _nifty_futures_task,
@@ -1055,7 +1173,7 @@ def _include_api(module_path: str, router_attr: str, label: str, msg: str | None
         print(msg or f"✅ {label} API loaded")
         return True
     except Exception as e:
-        print(f"⚠️ Could not load {label} API: {e}")
+        _server_logger.exception("⚠️ Could not load %s API", label)
         return False
 
 
@@ -1502,7 +1620,7 @@ try:
 
     print("✅ Paper trading API loaded at /api/paper")
 except Exception as e:
-    print(f"⚠️ Could not load paper trading API: {e}")
+    _server_logger.exception("⚠️ Could not load paper trading API")
 
 _include_api("api.auth", "router", "auth", msg="✅ Auth API loaded at /api/auth")
 
@@ -1512,11 +1630,11 @@ try:
     print("✅ Strategies API loaded at /api/strategies")
 except ImportError as e:
     if "nautilus" in str(e).lower():
-        print(f"⚠️ Strategies API skipped (Nautilus Trader not installed): {e}")
+        _server_logger.exception("⚠️ Strategies API skipped (Nautilus Trader not installed)")
     else:
-        print(f"⚠️ Could not load strategies API: {e}")
+        _server_logger.exception("⚠️ Could not load strategies API")
 except Exception as e:
-    print(f"⚠️ Could not load strategies API: {e}")
+    _server_logger.exception("⚠️ Could not load strategies API")
 
 _include_api("api.market_ticker", "router", "market ticker", msg="✅ Market Ticker API loaded at /api/market-ticker")
 
@@ -1587,14 +1705,14 @@ try:
     app.include_router(notifications_router)
     print("✅ Admin API loaded at /api/admin")
 except Exception as e:
-    print(f"⚠️ Could not load admin API: {e}")
+    _server_logger.exception("⚠️ Could not load admin API")
 
 try:
     from api.notifier.router import router as notifier_router
     app.include_router(notifier_router)
     print("✅ Notifier API loaded at /api/notifications")
 except Exception as e:
-    print(f"⚠️ Could not load notifier API: {e}")
+    _server_logger.exception("⚠️ Could not load notifier API")
 
 _include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay")
 
