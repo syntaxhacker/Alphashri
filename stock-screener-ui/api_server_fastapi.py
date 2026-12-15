@@ -12,6 +12,7 @@ from pathlib import Path as PathlibPath
 from contextlib import asynccontextmanager
 from datetime import datetime
 import asyncio
+import threading
 import time
 
 _script_dir = PathlibPath(__file__).parent.absolute()
@@ -262,6 +263,771 @@ async def watch_snapshot_task():
         except Exception as e:
             print(f"[Watch] Snapshot task error: {e}")
             await asyncio.sleep(60)
+
+
+# --- Live chart-pattern loop -------------------------------------------------
+# Wiring for ``chart_patterns/live.py`` (built concurrently; imported lazily
+# so this server module never depends on it existing at import time).
+# Hit-sink decision: DB-first. ``chart_patterns/store.py`` already exposes a
+# cheap create-job-then-save path -- ``save_job({...})`` upserts a
+# ``pattern_compute_jobs`` row and ``save_hits_batch([(job_id, hits)])``
+# inserts the ``PatternHit`` rows in one transaction -- so each poll cycle
+# flushes its buffered detections under a reused daily "live" job per
+# timeframe (``cpj_live_<YYYYMMDD>_<tf>``, universe ``"live"``). Note
+# ``PatternHit.job_id`` is a plain indexed String, NOT a DB foreign key
+# (``db/models/chart_patterns.py:84``), so the save-job-then-save-hits
+# ordering is for consistency/orphan avoidance, not FK enforcement. The
+# first flush of a new IST day per timeframe prunes prior days' live hits
+# (retention); the job row's total/done counters track distinct symbols
+# flushed today. If a DB write fails for a group, the saver falls back to
+# appending the same hits as JSONL under the live log dir. The sink/flush
+# never raise into the loop.
+#
+# Seed/poll gating: ``RingStore.seed`` wholesale-replaces a ring, so polling
+# a symbol while its seed is in flight would lose live-finalized bars. The
+# poll list is therefore intersected with the seed task's seeded-done set;
+# the seed task loops (initial pass + periodic rescans of current tiers) so
+# failed/new symbols get seeded later. Tradeoff: seeding ~3.6k symbols takes
+# a while, so early polls cover only the seeded subset -- progressively,
+# T0 first, which matches tier intent.
+
+def _pattern_live_poll_allowed() -> bool:
+    """Poll gate: market open, plus a session-end grace window (15:30-15:38).
+
+    The 15:29 IST ``prev`` bar only becomes available when the 15:30 bar
+    exists (15:30:00), but ``is_market_open`` is already false at the
+    15:30:02 wake -- without grace the last bar is never appended and the
+    session-end TF/1D finalization never fires. Grace: on a trading day
+    (weekday + not a trading holiday, composing the same checks
+    ``is_market_open`` uses internally -- it has no time-free trading-day
+    query), polls are allowed through 15:38:59. The wider window matters
+    because a single 15:30 wake can overrun or have its chunk
+    limiter-denied, and ``live.py``'s stale guard would still accept the
+    15:29 prev until ~15:39; extra polls after the final append are
+    harmless (the watermark dedupes ``prev``; cost is trivial fetch
+    chunks), so retrying across the window is safe. From 15:39 polls stop.
+    Seeding is NOT gated by this helper.
+    """
+    try:
+        from trading.utils import is_market_open, is_trading_holiday
+
+        if is_market_open():
+            return True
+        now = datetime.now(config.IST)
+        if now.weekday() >= 5 or is_trading_holiday(now):
+            return False
+        return now.hour == 15 and 30 <= now.minute <= 38
+    except Exception:
+        # Fallback in _is_market_hours style (approximate window only):
+        # weekday, daytime hours, same grace cutoff at 15:39.
+        now = datetime.now(config.IST)
+        if now.weekday() >= 5:
+            return False
+        if now.hour == 15 and now.minute >= 39:
+            return False
+        return 8 <= now.hour <= 15
+
+
+def _pattern_live_sleep_sec(poll_interval) -> float:
+    """Seconds until the next minute boundary +2s (``62 - (now % 60)``).
+
+    A slower operator interval (>62s) wins over boundary alignment; faster
+    settings are clamped by the boundary because 1m bars close once a minute.
+
+    WARNING: an interval >62s is NOT minute-aligned and permanently drops
+    the intervening minutes -- the batch snapshot source has no backfill,
+    so a minute whose ``prev`` bar was never polled is never recovered.
+    Keep ``PATTERN_LIVE_POLL_INTERVAL_SEC`` <= 60.
+    """
+    boundary = 62.0 - (time.time() % 60.0)
+    try:
+        interval = float(poll_interval or 0)
+    except (TypeError, ValueError):
+        interval = 0.0
+    if interval > 62:
+        return interval
+    return max(1.0, boundary)
+
+
+def _pattern_live_build_tiers(live_mod, cp_config) -> dict:
+    """Tier assignment for one poll cycle (cheap: universes are cached).
+
+    Mapping onto ``live.assign_tiers(custom, fo, priority, core, fallback)``:
+    custom=operator watchlist, fo=``nse_fo``, priority=``nifty500``,
+    core=``all_equity``, fallback=tradeable-only symbols
+    (``all_equity_tradeable`` minus core) in tradeable mode, else empty.
+    A missing universe (concurrent rollout) degrades to ``[]``.
+    """
+    from chart_patterns import universes as _universes
+
+    def _u(uid: str) -> list:
+        try:
+            return list(_universes.get_universe(uid))
+        except Exception as e:
+            print(f"[PatternsLive] universe {uid!r} unavailable: {e}")
+            return []
+
+    core = _u("all_equity")
+    if cp_config.pattern_live_universe_mode() == "tradeable":
+        fallback = sorted(set(_u("all_equity_tradeable")) - set(core))
+    else:
+        fallback = []
+    tiers = live_mod.assign_tiers(
+        cp_config.pattern_live_watchlist(),
+        _u("nse_fo"),
+        _u("nifty500"),
+        core,
+        fallback,
+    )
+    return dict(tiers or {})
+
+
+def _pattern_live_fetch_i1():
+    """The batch 1m OHLC fetcher, imported per cycle (concurrent rollout)."""
+    from market_data.market_data import fetch_ohlc_batch_i1
+
+    return fetch_ohlc_batch_i1
+
+
+def _pattern_live_make_hit_sink(buffer: list):
+    """Buffering ``hit_sink`` for ``LiveEngine``; never raises.
+
+    Accepts a hit dict, a list/tuple of hit dicts, or extra positional/
+    keyword args around those (symbol/timeframe labels are ignored).
+    """
+
+    def _sink(*args, **kwargs):
+        try:
+            candidates = []
+            if "hit" in kwargs:
+                candidates.append(kwargs["hit"])
+            if "hits" in kwargs:
+                candidates.append(kwargs["hits"])
+            candidates.extend(args)
+            for cand in candidates:
+                if isinstance(cand, dict):
+                    buffer.append(cand)
+                elif isinstance(cand, (list, tuple)):
+                    buffer.extend(h for h in cand if isinstance(h, dict))
+        except Exception:
+            pass
+
+    return _sink
+
+
+def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
+    """Append hits as JSONL to ``{log_dir}/hits-YYYYMMDD.jsonl`` (DB fallback)."""
+    import json
+
+    directory = PathlibPath(log_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"hits-{datetime.now(config.IST).strftime('%Y%m%d')}.jsonl"
+    with path.open("a", encoding="utf-8") as fh:
+        for hit in hits:
+            fh.write(json.dumps(hit, default=str) + "\n")
+    return len(hits)
+
+
+# Live-sink retention/counter state (process-local; a restart simply
+# reprunes and recounts from zero that day). Guarded by one lock because the
+# saver runs in worker threads via ``asyncio.to_thread``.
+_PATTERN_LIVE_SINK_LOCK = threading.Lock()
+_PATTERN_LIVE_PRUNED_DATES: dict[str, str] = {}  # tf -> IST date ("YYYYMMDD") last pruned
+_PATTERN_LIVE_DAY_SYMBOLS: dict[tuple[str, str], set[str]] = {}  # (date, tf) -> symbols flushed
+_PATTERN_LIVE_SYMBOL_NAMES: dict[str, str] | None = None  # symbol -> company name, built once
+
+
+def _pattern_live_reset_sink_state() -> None:
+    """Clear prune/counter/name state (restart semantics; used by tests)."""
+    global _PATTERN_LIVE_SYMBOL_NAMES
+    with _PATTERN_LIVE_SINK_LOCK:
+        _PATTERN_LIVE_PRUNED_DATES.clear()
+        _PATTERN_LIVE_DAY_SYMBOLS.clear()
+        _PATTERN_LIVE_SYMBOL_NAMES = None
+
+
+def _pattern_live_load_symbol_names() -> dict[str, str]:
+    """Load ``{trading_symbol_upper: name}`` for NSE_EQ instruments (one-shot).
+
+    Mirrors the ``api/symbols.py`` instruments query. Raises on DB failure;
+    callers fail soft to ``{}``. Seam-patchable in tests.
+    """
+    from db.database import SessionLocal
+    from db.models.broker import Instrument
+
+    session = SessionLocal()
+    try:
+        rows = (
+            session.query(Instrument.trading_symbol, Instrument.name)
+            .filter(Instrument.segment == "NSE_EQ")
+            .all()
+        )
+    finally:
+        session.close()
+    names: dict[str, str] = {}
+    for sym, name in rows or []:
+        if sym and name:
+            names[str(sym).upper()] = str(name)
+    return names
+
+
+def _pattern_live_symbol_names() -> dict[str, str]:
+    """Cached symbol->name map, built on first sink use (never import time).
+
+    A loader failure returns ``{}`` without caching, so hits are saved
+    nameless and the next flush retries; a successful load is cached for
+    the process lifetime. Never raises.
+    """
+    global _PATTERN_LIVE_SYMBOL_NAMES
+    with _PATTERN_LIVE_SINK_LOCK:
+        if _PATTERN_LIVE_SYMBOL_NAMES is not None:
+            return _PATTERN_LIVE_SYMBOL_NAMES
+        try:
+            loaded = _pattern_live_load_symbol_names()
+        except Exception as e:
+            print(f"[PatternsLive] symbol-name load failed ({e}); hits saved without names")
+            return {}
+        _PATTERN_LIVE_SYMBOL_NAMES = dict(loaded or {})
+        return _PATTERN_LIVE_SYMBOL_NAMES
+
+
+def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
+    """Persist one timeframe's hits (worker thread; DB first, JSONL fallback).
+
+    Creates/reuses the daily live job row via ``store.save_job`` (with
+    total/done = distinct symbols flushed today for this timeframe), prunes
+    prior days' hits for (``"live"``, tf) on the first flush of a new IST
+    day, then writes rows with ``store.save_hits_batch``. Hits lacking a
+    ``name`` are enriched from the cached instruments name map (fail-soft:
+    nameless hits still save). A prune failure only logs (and retries next
+    flush) -- it never blocks saving. On any other DB failure the same hits
+    are appended to JSONL and 0 is returned -- this never raises.
+    """
+    tf = str(timeframe or "1m")[:8]
+    normalized = []
+    names = _pattern_live_symbol_names()
+    for hit in hits or []:
+        if isinstance(hit, dict):
+            row = dict(hit)
+            row["timeframe"] = str(row.get("timeframe") or row.get("tf") or tf)[:8]
+            if not row.get("name"):
+                sym = str(row.get("symbol") or "").strip().upper()
+                if sym and names.get(sym):
+                    row["name"] = names[sym]
+            normalized.append(row)
+    if not normalized:
+        return 0
+    try:
+        from chart_patterns import store as _cp_store
+
+        today = datetime.now(config.IST).strftime("%Y%m%d")
+        safe_tf = "".join(ch if ch.isalnum() else "_" for ch in tf)
+        job_id = f"cpj_live_{today}_{safe_tf}"[:40]
+        with _PATTERN_LIVE_SINK_LOCK:
+            for stale_key in [
+                key for key in _PATTERN_LIVE_DAY_SYMBOLS
+                if key[1] == tf and key[0] != today
+            ]:
+                del _PATTERN_LIVE_DAY_SYMBOLS[stale_key]
+            day_symbols = _PATTERN_LIVE_DAY_SYMBOLS.setdefault((today, tf), set())
+            for row in normalized:
+                sym = str(row.get("symbol") or "").strip().upper()
+                if sym:
+                    day_symbols.add(sym)
+            flushed_today = len(day_symbols)
+            should_prune = _PATTERN_LIVE_PRUNED_DATES.get(tf) != today
+        from datetime import timezone as _tz
+
+        now_iso = datetime.now(_tz.utc).isoformat()
+        data_through = max(
+            (str(h.get("end_date")) for h in normalized if h.get("end_date")),
+            default=None,
+        )
+        job = {
+            "job_id": job_id,
+            "universe": "live",
+            "timeframe": tf,
+            "status": "completed",
+            "started_at": now_iso,
+            "finished_at": now_iso,
+            "data_through": data_through,
+            # No scan_signature: live jobs are never reused as scan inputs.
+            "params": {"source": "pattern_live_task", "date": today},
+        }
+        if flushed_today:
+            # ``save_job`` only sets fields that are not None; omitting the
+            # counters (symbol-less hits) leaves its 0 defaults in place.
+            job["total"] = flushed_today
+            job["done"] = flushed_today
+        _cp_store.save_job(job)
+        if should_prune:
+            try:
+                _cp_store.delete_hits_for("live", tf, keep_job_id=job_id)
+            except Exception as pe:
+                print(f"[PatternsLive] retention prune failed tf={tf}: {pe}; continuing")
+            else:
+                with _PATTERN_LIVE_SINK_LOCK:
+                    _PATTERN_LIVE_PRUNED_DATES[tf] = today
+        return int(_cp_store.save_hits_batch([(job_id, normalized)]) or 0)
+    except Exception as e:
+        print(f"[PatternsLive] DB hit persist failed tf={tf}: {e}; falling back to JSONL")
+        try:
+            _pattern_live_append_hits_jsonl(normalized, log_dir)
+        except Exception as je:
+            print(f"[PatternsLive] JSONL hit fallback failed tf={tf}: {je}")
+        return 0
+
+
+async def _flush_pattern_live_hits(buffer: list, *, log_dir) -> int:
+    """Flush buffered hits grouped by timeframe, off the event loop."""
+    if not buffer:
+        return 0
+    hits = [h for h in buffer if isinstance(h, dict)]
+    buffer.clear()
+    grouped: dict[str, list] = {}
+    for hit in hits:
+        tf = str(hit.get("timeframe") or hit.get("tf") or "1m")
+        grouped.setdefault(tf, []).append(hit)
+    saved = 0
+    items = list(grouped.items())
+    for idx, (tf, group) in enumerate(items):
+        try:
+            saved += await asyncio.to_thread(
+                _pattern_live_save_hits_sync, tf, group, log_dir
+            )
+        except asyncio.CancelledError:
+            # The buffer was cleared above, so re-buffer this group and every
+            # unattempted group before propagating -- the caller's finally
+            # flush retries them. Residual window: the in-flight group's
+            # save thread is detached (to_thread cannot cancel a running
+            # thread) and may still land the same hits, so a retry can
+            # duplicate that one group (read-side dedupe collapses it).
+            buffer.extend(group)
+            for _later_tf, later_group in items[idx + 1:]:
+                buffer.extend(later_group)
+            raise
+        except Exception as e:
+            print(f"[PatternsLive] hit flush failed tf={tf}: {e}")
+    return saved
+
+
+def _pattern_live_make_executor(workers):
+    """Detect-worker pool seam: forkserver ProcessPoolExecutor or ``None``.
+
+    Forkserver, never fork: forking this threaded, session-laden API
+    process risks deadlocks and duplicated SQLAlchemy/Redis connections in
+    workers (repo policy, ``chart_patterns.parallel.spawn_context``).
+    Forkserver workers exec clean from a pristine server process -- no
+    inherited sockets/state and no ``api_server_fastapi`` reimport. If
+    forkserver is unavailable the pool degrades to sequential (``None``)
+    rather than falling back to fork. ``workers < 1`` (or unparseable)
+    also means sequential; positive requests are clamped to
+    ``chart_patterns.parallel.max_workers()`` (cpu-2 cap). Creation
+    failure degrades too (logged) -- never raises. Only called from the
+    task at startup; never at import time. Lane C's ``poll_i1_once``
+    dispatches batches via a duck-typed ``executor.submit`` compatible
+    with this standard pool (workers run the picklable top-level
+    ``chart_patterns.live._detect_jobs_batch`` per chunk), optionally
+    with the parent-death-signal initializer when ``live`` provides it.
+    """
+    try:
+        n = int(workers)
+    except (TypeError, ValueError):
+        n = 0
+    if n < 1:
+        print("[PatternsLive] detect workers disabled; sequential detection")
+        return None
+    try:
+        from chart_patterns.parallel import max_workers as _worker_cap
+
+        effective = min(n, _worker_cap())
+    except Exception:
+        effective = n
+    try:
+        import multiprocessing as _mp
+
+        ctx = _mp.get_context("forkserver")
+    except Exception as e:
+        print(f"[PatternsLive] forkserver unavailable ({e}); sequential detection")
+        return None
+    try:
+        from chart_patterns.live import _worker_init_pdeathsig as _initializer
+    except Exception as e:
+        print(f"[PatternsLive] live worker initializer unavailable ({e}); pool without it")
+        _initializer = None
+    try:
+        from concurrent.futures import ProcessPoolExecutor
+
+        kwargs = {"max_workers": effective, "mp_context": ctx}
+        if _initializer is not None:
+            kwargs["initializer"] = _initializer
+        return ProcessPoolExecutor(**kwargs)
+    except Exception as e:
+        print(f"[PatternsLive] detect pool unavailable ({e}); sequential detection")
+        return None
+
+
+def _pattern_live_poll_supports_param(live_mod, name: str) -> bool:
+    """True when ``live.poll_i1_once`` accepts kwarg ``name`` (or ``**kwargs``).
+
+    Lane C adds ``executor``/``stop_event`` concurrently; until each lands,
+    signature inspection keeps the wiring on the legacy call instead of
+    TypeError-ing.
+    """
+    try:
+        import inspect
+
+        params = inspect.signature(live_mod.poll_i1_once).parameters
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return name in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
+def _pattern_live_poll_supports_executor(live_mod) -> bool:
+    """True when ``live.poll_i1_once`` accepts an ``executor`` kwarg."""
+    return _pattern_live_poll_supports_param(live_mod, "executor")
+
+
+async def run_pattern_live_poll_once(
+    live_mod, engine, symbols, fetch_i1, seen_prev_ts, executor=None, stop_event=None
+) -> dict:
+    """One live poll cycle off the event loop (the ``poll_i1_once`` seam).
+
+    Passes ``executor``/``stop_event`` through only when the live module's
+    signature accepts each (see ``_pattern_live_poll_supports_param``).
+    """
+    poll_fn = live_mod.poll_i1_once
+    kwargs = {}
+    if executor is not None and _pattern_live_poll_supports_param(live_mod, "executor"):
+        kwargs["executor"] = executor
+    if stop_event is not None and _pattern_live_poll_supports_param(
+        live_mod, "stop_event"
+    ):
+        kwargs["stop_event"] = stop_event
+    stats = await asyncio.to_thread(
+        poll_fn, engine, symbols, fetch_i1, seen_prev_ts, **kwargs
+    )
+    return stats if isinstance(stats, dict) else {}
+
+
+def _pattern_live_poll_symbols(tiers, seeded_done) -> list[str]:
+    """Poll list: current-tier symbols whose seed has resolved, tier order kept.
+
+    Gating on the seed task's done-set prevents the seed/poll race:
+    ``RingStore.seed`` wholesale-replaces a ring, so a polled symbol's
+    live-finalized bars would be lost if its seed landed afterwards.
+    """
+    if not seeded_done:
+        return []
+    return [sym for sym in (tiers or {}) if sym in seeded_done]
+
+
+async def _pattern_live_seed_pass(
+    live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done
+) -> tuple[int, int]:
+    """One seeding pass in tier order (T0..T4); returns ``(seeded, skipped)``.
+
+    A symbol joins ``seeded_done`` only when its seed actually landed:
+    ``seed_from_fetch`` returned ``True`` (at least one TF seeded), or all
+    its rings were already present without a fetch. A ``False`` return
+    (every TF failed/skipped inside ``live.py``, which swallows per-TF
+    errors) or a raising call leaves it unmarked so the next pass retries
+    it and polls keep excluding it meanwhile. Note ``True`` with some TFs
+    still missing still marks -- rescan passes keep attempting the missing
+    TFs regardless of the done-set (which only gates polling). Paces
+    fetches with a 0.1s sleep (the fetch path's limiter throttles too).
+    ``CancelledError`` always propagates. Always seeds with ``bars=None``
+    so ``live.SEED_BARS_BY_TF`` per-TF lookbacks apply.
+    """
+    ordered = sorted((tiers or {}).items(), key=lambda kv: (str(kv[1]), str(kv[0])))
+    seeded = skipped = 0
+    for sym, tier in ordered:
+        try:
+            tfs = list(tier_tfs.get(tier) or tier_tfs.get(str(tier)) or [])
+        except Exception:
+            tfs = []
+        pending = []
+        for tf in tfs:
+            try:
+                has = bool(store.has(sym, tf))
+            except Exception:
+                has = False
+            if has:
+                skipped += 1
+            else:
+                pending.append(tf)
+        if not pending:
+            if seeded_done is not None:
+                seeded_done.add(sym)
+            continue
+        try:
+            seeded_ok = await asyncio.to_thread(
+                # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
+                live_mod.seed_from_fetch, store, sym, pending, fetch_fn, bars=None
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[PatternsLive] seed failed {sym} {pending}: {e}")
+        else:
+            if seeded_ok:
+                seeded += len(pending)
+                if seeded_done is not None:
+                    seeded_done.add(sym)
+            else:
+                print(
+                    f"[PatternsLive] seed returned False {sym} {pending}; "
+                    "not marking seeded-done, will retry on rescan"
+                )
+        await asyncio.sleep(0.1)
+    return seeded, skipped
+
+
+async def _pattern_live_seed_task(
+    live_mod, store, tiers, *, seeded_done=None, get_tiers=None,
+    rescan_sleep_sec=60,
+) -> None:
+    """Ring seeding in tier order (T0..T4); its own task, cancellable.
+
+    Without ``get_tiers`` this is a single pass and returns. With it, the
+    task loops forever: initial pass over the startup tiers, then a rescan
+    of the CURRENT tiers every ``rescan_sleep_sec`` so symbols whose seed
+    failed -- and symbols that enter the tiers mid-session -- get seeded on
+    a later pass instead of staying dead (a 1D ring needs 60 live closes).
+
+    Startup tradeoff: seeding ~3.6k symbols takes a while; the poll loop
+    covers only the seeded-done subset meanwhile, progressively T0 first.
+    """
+    try:
+        from chart_patterns import candles as _candles
+
+        fetch_fn = _candles.fetch_for_timeframe
+    except Exception as e:
+        print(f"[PatternsLive] seeding unavailable (candles import): {e}")
+        return
+    tier_tfs = getattr(live_mod, "TIER_TIMEFRAMES", None) or {}
+    while True:
+        if get_tiers is not None:
+            try:
+                current = get_tiers() or {}
+            except Exception as e:
+                print(f"[PatternsLive] seed rescan tier read failed: {e}")
+                current = tiers or {}
+        else:
+            current = tiers or {}
+        seeded, skipped = await _pattern_live_seed_pass(
+            live_mod, store, fetch_fn, tier_tfs, current,
+            seeded_done=seeded_done,
+        )
+        print(
+            f"[PatternsLive] seeding pass complete seeded={seeded} "
+            f"skipped={skipped} done={len(seeded_done) if seeded_done is not None else 0}"
+        )
+        if get_tiers is None:
+            return
+        await asyncio.sleep(rescan_sleep_sec)
+
+
+async def _pattern_live_idle() -> None:
+    """Degraded-mode sleep loop (``live.py`` unavailable): never crashes."""
+    while True:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            continue
+
+
+async def pattern_live_task():
+    """Live chart-pattern loop: minute-aligned 1m poll -> engine -> hit sink.
+
+    Modelled on :func:`watch_snapshot_task` (first run +5s, market-hours
+    gate -- plus the 15:30 session-end grace minute, see
+    ``_pattern_live_poll_allowed`` -- ``CancelledError`` breaks, never
+    raises). ``chart_patterns.live``
+    is imported lazily; if it is missing the task idles instead of crashing
+    the server. Disable with ``PATTERN_LIVE_ENABLED=0`` (checked first, so a
+    disabled task returns immediately like ``touch_recorder_task``, and
+    re-checked at the top of every iteration so flipping it off mid-run
+    stops the loop cleanly). Polls are gated to symbols whose seed resolved
+    (see the seed task); early polls therefore cover a progressively
+    growing, tier-ordered subset while the ~3.6k-symbol seeding catches up.
+    """
+    try:
+        from chart_patterns import config as _cp_config
+    except Exception as e:
+        print(f"[PatternsLive] chart_patterns.config unavailable: {e}")
+        return
+    if not _cp_config.pattern_live_enabled():
+        print("[PatternsLive] disabled via PATTERN_LIVE_ENABLED")
+        return
+
+    try:
+        import importlib
+
+        live_mod = importlib.import_module("chart_patterns.live")
+    except Exception as e:
+        print(f"[PatternsLive] chart_patterns.live unavailable ({e}); idling")
+        await _pattern_live_idle()
+        return
+
+    log_dir = _cp_config.pattern_live_log_dir()
+    hit_buffer: list = []
+    try:
+        tiers = await asyncio.to_thread(_pattern_live_build_tiers, live_mod, _cp_config)
+    except Exception as e:
+        print(f"[PatternsLive] initial tier build failed ({e}); starting empty")
+        tiers = {}
+    try:
+        try:
+            store = live_mod.RingStore(log_dir=str(log_dir))
+        except TypeError:
+            store = live_mod.RingStore()
+        engine = live_mod.LiveEngine(
+            store, tiers, detect_fn=None, hit_sink=_pattern_live_make_hit_sink(hit_buffer)
+        )
+    except Exception as e:
+        print(f"[PatternsLive] engine/store init failed ({e}); idling")
+        await _pattern_live_idle()
+        return
+
+    # Detection pool (forkserver processes; None = sequential). Captured once at
+    # startup from the call-time accessor; shut down in the finally below.
+    pool = _pattern_live_make_executor(_cp_config.pattern_live_detect_workers())
+    if pool is not None:
+        print("[PatternsLive] detect pool created")
+    # Cooperative poll stop for shutdown: set FIRST in the finally so an
+    # in-flight poll stops appending/dispatching between chunks (and does
+    # not inline-fallback the remaining chunks) instead of running a full
+    # extra cycle while the pool is being torn down.
+    stop_event = threading.Event()
+
+    # Shared with the seed task: symbols are polled only once their seed
+    # resolved (seed() wholesale-replaces rings -- see _pattern_live_seed_pass).
+    seeded_done: set[str] = set()
+
+    def _current_tiers() -> dict:
+        return dict(tiers)
+
+    seed_task = asyncio.create_task(
+        _pattern_live_seed_task(
+            live_mod, store, tiers,
+            seeded_done=seeded_done, get_tiers=_current_tiers,
+        )
+    )
+    seen_prev_ts: dict = {}
+    first = True
+    try:
+        while True:
+            try:
+                if not _cp_config.pattern_live_enabled():
+                    print("[PatternsLive] disabled via PATTERN_LIVE_ENABLED; stopping")
+                    break
+                poll_interval = _cp_config.pattern_live_poll_interval_sec()
+                if first:
+                    await asyncio.sleep(5)
+                    first = False
+                else:
+                    # Interval >62s sleeps unaligned and drops minutes (no
+                    # backfill) -- see _pattern_live_sleep_sec.
+                    await asyncio.sleep(_pattern_live_sleep_sec(poll_interval))
+
+                if not _pattern_live_poll_allowed():
+                    continue
+
+                try:
+                    tiers = await asyncio.to_thread(
+                        _pattern_live_build_tiers, live_mod, _cp_config
+                    )
+                except Exception as e:
+                    print(f"[PatternsLive] tier rebuild failed ({e}); keeping previous")
+                if not tiers:
+                    print("[PatternsLive] no tier symbols; skipping poll")
+                    continue
+                try:
+                    engine.tiers = tiers
+                except Exception:
+                    pass
+                symbols = _pattern_live_poll_symbols(tiers, seeded_done)
+                if not symbols:
+                    print(
+                        f"[PatternsLive] no seeded symbols yet "
+                        f"(done={len(seeded_done)}); skipping poll"
+                    )
+                    continue
+                cycle_start = time.monotonic()
+                stats = await run_pattern_live_poll_once(
+                    live_mod, engine, symbols, _pattern_live_fetch_i1(), seen_prev_ts,
+                    executor=pool, stop_event=stop_event,
+                )
+                saved = await _flush_pattern_live_hits(hit_buffer, log_dir=log_dir)
+                duration = time.monotonic() - cycle_start
+                print(
+                    f"[PatternsLive] poll symbols={len(symbols)} "
+                    f"appended={stats.get('appended', 0)} "
+                    f"detections={stats.get('detections', stats.get('detected', 0))} "
+                    f"gaps={stats.get('gaps', 0)} hits_saved={saved} "
+                    f"duration={duration:.1f}s"
+                )
+                if duration > 50:
+                    print(
+                        f"[PatternsLive] WARNING poll cycle took {duration:.1f}s "
+                        f"(>50s): the next minute boundary(s) may be missed "
+                        f"and dropped (no backfill)"
+                    )
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                print(f"[PatternsLive] poll cycle failed: {e}")
+                # No failure-branch sleep: the loop-top minute-aligned sleep
+                # paces retries to at most one attempt per minute boundary.
+    finally:
+        # Shutdown budget split fitting the lifespan's 5s gather budget:
+        # stop_event first, then flush <=2s, pool shutdown <=1s, seed
+        # cancel+gather the remainder. Best-effort drain of hits buffered
+        # since the last completed poll (e.g. sunk by a poll that then
+        # raised CancelledError). Shielded + bounded: a save thread stuck
+        # past the bound is abandoned detached (it may still finish while
+        # the process lives, but nothing waits for it).
+        stop_event.set()
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(
+                    _flush_pattern_live_hits(hit_buffer, log_dir=log_dir)
+                ),
+                timeout=2,
+            )
+        except BaseException as e:
+            print(f"[PatternsLive] final hit flush did not complete: {e!r}")
+        # Pool workers only compute detections inside poll_i1_once, so by
+        # now detections are materialized in hit_buffer/results. Graceful
+        # bounded shutdown off-loop: wait (<=1s) for in-flight batches,
+        # cancel queued work. On timeout the shutdown thread is detached
+        # and may finish later (stdlib atexit still joins workers at exit;
+        # stop_event above keeps that join short) -- logged, never blocking
+        # shutdown further.
+        if pool is not None:
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(pool.shutdown, True, cancel_futures=True),
+                    timeout=1,
+                )
+            except asyncio.TimeoutError:
+                print(
+                    "[PatternsLive] detect pool shutdown timed out after 1s; "
+                    "detached shutdown continues"
+                )
+            except BaseException as e:
+                print(f"[PatternsLive] detect pool shutdown failed: {e!r}")
+        if seed_task is not None:
+            seed_task.cancel()
+            try:
+                await asyncio.gather(seed_task, return_exceptions=True)
+            except BaseException:
+                pass
 
 
 async def market_snapshot_prewarm_task():
@@ -589,6 +1355,7 @@ async def lifespan(app: FastAPI):
     _recovery_task = None
     _db_backup_task = None
     _patterns_task = None
+    _live_patterns_task = None
     _watch_task = None
     _dashboard_task = None
     _touch_task = None
@@ -694,6 +1461,8 @@ async def lifespan(app: FastAPI):
             _db_backup_task = _spawn_task("DB backup", db_backup_task, started="💾 DB backup task started", failed="⚠️ DB backup task failed: {e}")
 
             _patterns_task = _spawn_task("Chart-patterns", chart_patterns_bootstrap_task, started="📐 Chart-patterns background task started", failed="⚠️ Chart-patterns task failed: {e}")
+
+            _live_patterns_task = _spawn_task("Live patterns", pattern_live_task, started="📐 Live patterns background task started", failed="⚠️ Live patterns task failed: {e}")
 
             _watch_task = _spawn_task("Watch snapshot", watch_snapshot_task, started="👀 Watch snapshot background task started", failed="⚠️ Watch snapshot task failed: {e}")
 
@@ -843,9 +1612,13 @@ async def lifespan(app: FastAPI):
         _dashboard_task.cancel()
     if _market_snapshot_task:
         _market_snapshot_task.cancel()
-    # Four tasks were started above but never cancelled. Cancel them and wait
+    # These tasks were started above but never cancelled. Cancel them and wait
     # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
+    # ``_live_patterns_task`` belongs here (not a bare cancel): its finally
+    # flushes buffered hits off-loop, and the bounded wait gives that drain --
+    # plus any detached save thread -- up to the budget to finish.
     await _shutdown_cancel_and_wait(
+        _live_patterns_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
