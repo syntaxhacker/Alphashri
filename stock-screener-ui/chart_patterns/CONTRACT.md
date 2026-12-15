@@ -22,6 +22,18 @@ screener (`ScreenerPage`/`ScreenerContent`/`columns/*`/screener state) is reused
   `security_type`. `segment` values include `NSE_EQ` (~9.7k), `NSE_FO`, `NSE_INDEx`.
   Use this file for the universe (equities = `segment == "NSE_EQ"` and
   `instrument_type == "EQ"`; F&O = `NSE_FO` underlyings). Never hardcode a list.
+- **Universes** (`chart_patterns/universes.py`): `all_equity` = `NSE_EQ` rows
+  with `instrument_type == "EQ"` only. `all_equity_tradeable` (listed
+  immediately after `all_equity`) = `NSE_EQ` rows whose `instrument_type` is
+  `"EQ"` or one of `FALLBACK_SERIES = ("BE", "BZ", "SM", "ST", "SZ", "IV",
+  "RR", "E1")`; debt series such as `SG`/`N0` are deliberately excluded (not
+  in `FALLBACK_SERIES`).
+- **Data sources differ by path.** Stored scans and `POST /detect` fetch via
+  `chart_patterns/candles.py:fetch_for_timeframe` (disk-cached; underneath it
+  the unified `market_data.fetch_candles_for_timeframe`). The live loop is
+  the exception: `pattern_live_task` polls the bulk 1-minute snapshot
+  `market_data.fetch_ohlc_batch_i1` (limiter-counted per chunk, §5.x) and
+  `poll_i1_once` feeds only the closed `prev` bar to the ring store.
 - **Git:** agents must NOT run any state-changing git command. `status`, `log`,
   `diff` are the only git allowed. No commit/push/checkout/reset/stash.
 - **No `styles={{...}}`**, no hardcoded hex outside `src/ui/palette.ts`, follow
@@ -54,6 +66,36 @@ screener (`ScreenerPage`/`ScreenerContent`/`columns/*`/screener state) is reused
 - `min_bars` = minimum post-warmup bars to attempt detection; below it, symbol is
   counted `skipped` (reason "history needed").
 - `fetch_candles` is the adapter; `3m/2h/3h` are produced with `resample_to`.
+- **Tiered live detection (live loop only — stored `/scan` and `/detect` are
+  not tier-gated).** `chart_patterns/live.py:TIER_TIMEFRAMES`:
+  `T0`/`T1`/`T2` = `5m, 15m, 1h, 1D`; `T3` = `15m, 1h, 1D`; `T4` = `1h, 1D`.
+- **Live bars are built in memory from closed 1m bars only**, aggregated into
+  09:15-IST-anchored bins (`5m`/`15m`/`1h`; `1D` = IST session date at IST
+  midnight). A forming higher-TF bar is finalised into its ring when a later
+  bar falls in a newer bin, at session end (the 15:29 IST bar), or when the
+  next session's first bar arrives. `LiveEngine` then detects only if the
+  frame has at least the timeframe's `min_bars` **and** its signature
+  changed since the last detection for that `(symbol, timeframe)`
+  (signature-skip). The signature is three-tier (live sigs are in-memory
+  only, in the engine's `_sigs` dict): the inline path lazily resolves
+  `scan._source_sig` (SHA1 over tail stats + interior digest of
+  close/high/low/volume bytes + detector version, currently
+  `SCAN_DETECTOR_VERSION` 6); the executor path under the default wiring
+  (no injected `signature_fn`) uses `_sig_from_arrays` (a self-consistent
+  SHA1 over the same close/high/low/volume columns plus tail components —
+  it need not equal scan's persisted hex signature); and the tail tuple
+  `(len, last ts, last close)` (`_frame_signature`) is a fail-open fallback
+  only, when the scan signature cannot be resolved or raises. Because the
+  inline and executor representations differ, a mid-run inline↔pool switch
+  costs at most one extra detection per `(symbol, timeframe)` before the
+  stored signature realigns to the new representation. A `None` signature
+  never skips detection.
+- **Divergence (intentional):** the historical resampler
+  (`candles._resample_session_binned`) stub-merges a final bin covering <25%
+  of the target width (the 15:15-15:30 `1h` stub) into the previous `1h` bar.
+  The live aggregator does **not** stub-merge: that final bin is finalised as
+  its own bar at session end. Live-derived TF bars are authoritative for the
+  rings (finalising replaces any seeded bar at the same timestamp).
 
 ---
 
@@ -119,8 +161,14 @@ PatternHit(
 hit's stored `pivots`/`trendlines` **on read** (the `breakout_score`
 precedent): attached in `query_results`/`get_symbol_detail`, refreshed by the
 API once candle enrichment attaches `last_close`, and attached identically to
-live hits (`_live_hit_to_dict`, `/detect`). They are **not** detector output,
-not written to `payload_json`, and need no migration.
+the three distinct "live" hit kinds (do not conflate them): **`/detect`
+hits** — `POST /detect` on-demand single-symbol detection on a
+`fetch_for_timeframe` frame, unstored, which calls `attach_derived_fields`
+directly; **chart-live hits** — `_live_hit_to_dict` hits tagged
+`source="live"` computed on a chart/as-of frame; and **live-loop hits** —
+`pattern_live_task`/`LiveEngine` hits persisted under a `universe="live"`
+job (§3), which acquire the derived fields on the stored read path. They are
+**not** detector output, not written to `payload_json`, and need no migration.
 
 - `key_points: [{t, price, label, tone, kind}]` — exact port of the former FE
   `patternKeyPoints` derivation: `head_shoulders`/`inverse_head_shoulders` →
@@ -167,6 +215,33 @@ not written to `payload_json`, and need no migration.
   the API; DB row is source of truth.
 - One job = one `(universe, timeframe)` computation for the user. Per-symbol
   failures increment `failed`, never abort the job.
+- **Live-loop bypass (exception to the queue above).** `pattern_live_task`
+  does not use `jobs.submit`. It buffers one poll's hits and flushes them
+  grouped by timeframe (off the event loop) via
+  `api_server_fastapi._pattern_live_save_hits_sync`: `store.save_job` creates/
+  reuses the daily job `cpj_live_<YYYYMMDD>_<tf>` (truncated to 40 chars,
+  non-alphanumerics in `<tf>` replaced by `_`) with `universe="live"`,
+  `status="completed"`, `started_at`/`finished_at` = now, `data_through` =
+  max hit `end_date`, and `params={"source": "pattern_live_task", "date":
+  <YYYYMMDD>}`; then `store.save_hits_batch([(job_id, hits)])`. On any DB
+  failure the same hits are appended as JSONL to
+  `{live_log_dir}/hits-<YYYYMMDD>.jsonl` and `0` is returned — the flush
+  never raises into the loop. The live job's `total`/`done` counters are the
+  distinct symbols **with hits** flushed today per timeframe (not the
+  scanned/poll scope), so `/summary`'s `scanned` for `universe="live"` —
+  which reads the latest completed job's `total` — reports that hit-symbol
+  count. On shutdown the `finally` sequence is:
+  `stop_event.set()` first (an in-flight poll stops appending/dispatching
+  between chunks), then a shielded final flush (≤2s), then bounded pool
+  shutdown (≤1s, `asyncio.to_thread(pool.shutdown, True,
+  cancel_futures=True)` when a pool exists; timeout logs and detaches), then
+  seed-task cancel+gather — all within the lifespan's 5s
+  `_shutdown_cancel_and_wait` budget (awaited, not bare-cancelled). These are
+  **live-loop hits** (§2 terminology),
+  not stored-scan hits. `"live"` is **not scannable**: it is absent from
+  `universes.list_universes()`/`_valid_universe_ids()`, so
+  `POST /scan` with `universe="live"` is `422` unknown universe and
+  `universes.get_universe("live")` raises `ValueError`.
 
 ---
 
@@ -236,14 +311,80 @@ migration's `revision` var, never the filename). Validate with
 
 All responses JSON-sanitized via `_sanitize_for_json`. Auth: `Depends(get_current_user)`
 except read-only market endpoints may be open (match `/api/chart` precedent).
-Registered in `api_server_fastapi.py` + background task `chart_patterns_bootstrap_task()`
-in lifespan (prompt initial run during market hours, then interval
-`PATTERN_SCAN_INTERVAL_SEC` default 900).
+Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
+
+- **`chart_patterns_bootstrap_task()`** — rehydrates active jobs, then on its
+  first run (+5s) and every `PATTERN_SCAN_INTERVAL_SEC` (default `900`),
+  during market hours only and only when no job is active, submits a default
+  `nifty500` / `1D` scan (`params={"bootstrap": True}`).
+- **`pattern_live_task()`** — live loop: first poll +5s, then aligned to the
+  next minute boundary +2s (`62 - (now % 60)`; an operator poll interval
+  `>62`s wins instead), gated after the sleep by `_pattern_live_poll_allowed()`
+  — market open plus a session-end grace window: on trading days polls are
+  allowed 15:30–15:38 (through 15:38:59) because the 15:29 `prev` only becomes
+  available at 15:30:00 while `is_market_open()` is already false at the
+  15:30:02 wake; the stale guard still accepts that `prev` until ~15:39, so
+  retrying across the window (denied/overrun first wakes) is safe — extra
+  polls are watermark-deduped — and polls stop from 15:39. Seeding is **not**
+  grace-gated. It rebuilds
+  tiers each poll — watchlist→`T0`, `nse_fo`→`T1`, `nifty500`→`T2`,
+  `all_equity`→`T3`, and `all_equity_tradeable` minus `all_equity`→`T4` in
+  `tradeable` mode (empty in `core` mode) — spawns a separate looping
+  seeding task ordered `T0`→`T4` (by tier, then symbol; skips already-present
+  `(symbol, timeframe)` pairs via `RingStore.has`, pacing 0.1s/symbol): an
+  initial pass, then a rescan of the current tiers every 60s so failed or
+  newly-tiered symbols get seeded on a later pass. A symbol joins the shared
+  `seeded_done` set only after all its timeframes were attempted (a failed
+  seed call stays unmarked and is retried next pass), and each poll's symbol
+  list is intersected with `seeded_done` (`_pattern_live_poll_symbols`) —
+  `RingStore.seed` wholesale-replaces a ring, so polling before the seed
+  resolves would lose live-finalised bars; early polls therefore cover only
+  the progressively growing, tier-ordered seeded subset (empty set = poll
+  skipped). Rings are seeded via `candles.fetch_for_timeframe`, always with
+  `bars=None` so the per-TF `live.SEED_BARS_BY_TF` lookbacks
+  (`5m` 375, `15m` 360, `1h` 360, `1D` 300; the fetcher's calendar-day
+  lookback under-delivers trading bars, hence >300 for `15m`/`1h`) are
+  authoritative, and the poll loop itself runs `poll_i1_once` over
+  `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
+  `>50s` warning that the next minute boundary may be missed and dropped —
+  no backfill). Detection batches run on a forkserver process pool built
+  once at startup (`_pattern_live_make_executor`): forkserver, **never
+  fork** (repo `chart_patterns.parallel.spawn_context` policy — this
+  threaded, session-laden API process must not be forked); if forkserver is
+  unavailable, workers <1, or pool creation fails it degrades to sequential
+  inline detection (`None`) rather than falling back to fork. Workers run
+  the `live._worker_init_pdeathsig` initializer when available
+  (`PR_SET_PDEATHSIG=SIGTERM`, exiting immediately if the parent already
+  died; all failures swallowed). Most `PATTERN_LIVE_*` values are re-read via
+  the `pattern_live_*()` accessors in `chart_patterns/config.py` every
+  cycle, with two startup-captured exceptions (`LOG_DIR` and the
+  detect-workers pool size — changing either needs a restart) (defaults as
+  implemented there):
+  `PATTERN_LIVE_ENABLED` (default `true`; `0|false|no|off` disables — checked
+  at startup and at the top of every iteration **before** the sleep, so a
+  flip mid-sleep is only observed after that sleep ends and that iteration
+  completes — at most one extra poll cycle, and none if the gate then
+  declines it; flipping it mid-cycle lets the in-flight cycle finish, then
+  the next loop-top check breaks),
+  `PATTERN_LIVE_DETECT_WORKERS` (default `4`; garbage → `4`, negative → `0`;
+  `0` = sequential inline, no pool created; positive values clamped at pool
+  creation to `chart_patterns.parallel.max_workers()` — if that cap lookup
+  fails, the requested `n` is used),
+  `PATTERN_LIVE_POLL_INTERVAL_SEC` (default `60`, floored at `5`),
+  `PATTERN_LIVE_UNIVERSE` (default `"tradeable"`; only `"core"`/`"tradeable"`
+  are honoured, anything else falls back to `"tradeable"`),
+  `PATTERN_LIVE_WATCHLIST` (default `""`; comma-separated, upper-cased,
+  de-duplicated),
+  `PATTERN_LIVE_LOG_DIR` (default `""` →
+  `experiments/data/pattern_cache/live`; captured **once** at startup). Seed bars are intentionally **not**
+  env-configured: the old uniform `PATTERN_LIVE_SEED_BARS` env/accessor was
+  removed (a single 300 under-seeded `15m`/`1h`) — setting it now has no
+  effect; `live.SEED_BARS_BY_TF` is authoritative.
 
 | Method | Path | Body / Query | Response |
 |---|---|---|---|
 | GET | `/timeframes` | — | `{timeframes:[TFSpec]}` |
-| GET | `/universes` | — | `{universes:[{id,label,count}], default:"nifty500"}` |
+| GET | `/universes` | — | `{universes:[{id,label,count}], default:"nifty50"}` — ids in registry order: `all_equity`, `all_equity_tradeable`, `nse_fo`, `indices`, `nifty50`, `nifty100`, `nifty200`, `nifty500`, `banknifty`, `sensex` |
 | GET | `/patterns` | — | `{families:[{id,label}], patterns:[{pattern_id,name,family,direction,description}]}` |
 | POST | `/scan` | `{universe, timeframe, force?}` | `{job_id, status, queue_position, queue_size}` / 429 if full |
 | GET | `/jobs` | `?active=1` | `{jobs:[JobDTO]}` |
@@ -276,8 +417,10 @@ in lifespan (prompt initial run during market hours, then interval
 Derived-field & risk-strip policy (lane13):
 
 - `key_points`, `trigger_upper`, `trigger_lower`, `pct_to_trigger`,
-  `display_status` are the read-time derived fields of §2 — present on stored
-  **and** live hits alike. The matrix slim payload **includes** the four
+  `display_status` are the read-time derived fields of §2 — present on stored,
+  `/detect`, chart-live (`source="live"`) and live-loop hits alike (§2
+  terminology; live-loop hits get them on the stored read path once
+  persisted). The matrix slim payload **includes** the four
   trigger scalars (`trigger_upper`/`trigger_lower`/`pct_to_trigger`/
   `display_status`, which the frontend's distance sort and display-status
   filtering read) but excludes `key_points` (payload size, by its key
@@ -293,6 +436,66 @@ Derived-field & risk-strip policy (lane13):
   trigger geometry above is allowed — trigger levels are geometry (the same
   levels `/watch` exposes), not risk sizing. `breakout_score` (a ranking
   signal, not a level) is retained.
+
+### Rate-limit / live-cache contract
+
+- **30-min budget** (`upstox_trader/rate_limiter.py`, shared Redis limiter):
+  global enforced cap `1600`/30min (80% of the upstream 2000). Per-consumer
+  30-min caps: `api` 900, `options` 100, `bot` 400, `orderflow` 200 (sum =
+  1600, so the `api` slice cannot be eaten by other consumers); per-minute
+  caps are `api` 120, `options` 30, `bot` 300, `orderflow` 50 (sum = global
+  500/min). Env overrides: `UPSTOX_RL_GLOBAL_30MIN_CAP`,
+  `UPSTOX_RL_CAP30_<CONSUMER>` (upper-cased name, e.g. `UPSTOX_RL_CAP30_API`),
+  `UPSTOX_RL_CAP_<CONSUMER>`, and `UPSTOX_RL_CONSUMER`; an unknown consumer
+  falls back to the global cap on each window.
+- **Budget probes vs acquire.** `remaining_minute_budget()` =
+  `min(minute_remaining, 30min_remaining)` (each itself
+  `min(global_remaining, consumer_remaining)`), and
+  `remaining_30min_budget()` = `min(global_30min_remaining,
+  consumer_30min_remaining)`. Both probes are **fail-safe `0`** when Redis is
+  unavailable/broken. `acquire()` itself is **fail-open**: no Redis, script
+  registration failure, or script exception returns `True` (proceed
+  uncounted); only an explicit refusal held to the timeout returns `False`.
+- **Every bulk chunk is counted pre-request.** Both
+  `market_data.fetch_ohlc_batch_i1` (I1) and `fetch_ohlc_batch` (`1d`) call
+  `_ohlc_chunk_allowed()` — `UpstoxRateLimiter(consumer="api").acquire(timeout=2)`
+  — once per chunk of `_OHLC_BATCH_CHUNK = 500` keys before the HTTP call; a
+  denied chunk is **skipped**, so its symbols are absent from the result
+  (absent ≠ upstream empty, and ≠ "no patterns"). The watch LTP path is the
+  same shape: `chart_patterns/watch.py:_ltp_batch` acquires
+  (`consumer="api"`, 2s) before each ≤400-key batch and returns `{}` on
+  denial, so those symbols fall back to the 1m tape in `live()`. Helper
+  import/construction/acquire exceptions fail open (proceed uncounted).
+- **I1 finalisation contract.** `fetch_ohlc_batch_i1` returns per symbol
+  `{live, prev, last_price}`: `live` is the **forming** current minute
+  (`live_ohlc`), `prev` is the **authoritative closed** 1m bar (`prev_ohlc`,
+  `None` when absent/invalid). `poll_i1_once` appends **only `prev`** to the
+  rings. Watermark semantics (`seen_prev_ts`, per symbol): a `None` prev or
+  `prev.ts <= watermark` is skipped (dedupe); `prev.ts` more than 1 minute
+  past the watermark counts **one gap** but the bar is still appended; a
+  per-symbol engine failure leaves the watermark untouched so the bar is
+  retried next tick, and a fetch exception yields `errors == 1` with all
+  counters zero **except** `stopped`, which is set from the stop event.
+  `poll_i1_once` stats keys: `polled` (symbols requested this tick),
+  `appended` (`prev` bars appended, watermark advanced), `gaps` (`prev`
+  >1min past watermark — still appended), `detections` (hit dicts returned),
+  `errors` (fetch failure =1; per-symbol unreadable-ts/engine failures
+  increment), `stale` (`prev` skipped **without** watermark advance: not
+  today's IST session, before today's 09:15 open, >2min future, or >10min
+  old), `executor_fallback_batches` (executor batches fallen back to inline
+  detection, one per failed batch), `stopped` (stop event observed — partial
+  cycle; unappended symbols' watermarks untouched). `RingStore.append_1m`
+  independently ignores bars at/before the last stored 1m timestamp.
+- **Live source of truth is memory, not the disk candle cache.**
+  `RingStore` holds fixed capacities (400×`1m`, 300 per TF per symbol) as
+  columnar numpy structured-array rings (`_ColumnRing`/`_RING_DTYPE`:
+  epoch-ns ts + OHLCV float64 = 48B/bar vs ~575B for a dict row — ~170MB vs
+  ~2.8GB at full 3,637-symbol coverage); detection frames come from the rings. The rings are seeded through
+  `candles.fetch_for_timeframe` (which is disk-candle-cache aware) by the
+  looping seed task with periodic rescans (§5), with polls gated on
+  `seeded_done`, and then evolve purely from closed `prev` bars. Append logs are JSONL only:
+  `bars-<YYYYMMDD>.jsonl` per accepted closed 1m bar (`RingStore.log_dir`),
+  and `hits-<YYYYMMDD>.jsonl` solely as the DB-failure fallback for hits.
 
 ### Chart extras (optional, backend-owned)
 
@@ -406,3 +609,12 @@ useChartPatterns() -> {
   pattern on the final build. The main agent verifies and approves through the
   independent gate ([`UI_RULES.md` §7](../UI_RULES.md#7-visual-review-gate-independent-verifier--approver))
   and is the **sole git actor**; implementers never commit, push or open PRs.
+- Targeted backend tests for universes / live loop / bulk-I1 / rate limiter:
+  `tests/test_chart_patterns_universes.py`,
+  `tests/test_chart_patterns_universes_live.py`,
+  `tests/test_chart_patterns_universes_fallback.py`,
+  `tests/test_chart_patterns_config.py`,
+  `tests/test_chart_patterns_live.py`, `tests/test_chart_patterns_live_edge.py`,
+  `tests/test_pattern_live_task.py`, `tests/test_market_data_i1.py`,
+  `tests/test_chart_patterns_ohlc_batch.py`, `tests/test_rate_limiter_30min.py`,
+  `tests/test_watch_ltp_limiter.py`, `tests/test_chart_patterns_watch.py`.
