@@ -164,6 +164,11 @@ class _DailyBreakoutBase(BaseStrategy):
             frames = list(pool.map(fetch_daily, [s.upper() for s in symbols]))
 
         results, chart_data, candles, skipped = [], {}, {}, []
+        # Tested means fetched + simulated: incremented after a symbol's
+        # frame survives dispatch/validation, before the trades filter, so
+        # a zero-trade simulation counts; short-history and exception paths
+        # `continue` into skipped above and never reach the increment.
+        tested_count = 0
         n_signals = n_unfilled = 0
         done = 0
         for sym, df in zip([s.upper() for s in symbols], frames):
@@ -200,6 +205,7 @@ class _DailyBreakoutBase(BaseStrategy):
             n_signals += res["n_signals"]
             n_unfilled += res["n_unfilled"]
             candles[sym] = res["candles"]
+            tested_count += 1
             if res["trades"]:
                 chart_data[sym] = {"trades": res["trades"], "visuals": []}
             if res["result"]:
@@ -248,7 +254,7 @@ class _DailyBreakoutBase(BaseStrategy):
                 "stats": pooled,
                 "n_signals": n_signals,
                 "n_unfilled_friday": n_unfilled,
-                "stocks_tested": len(results) + len(skipped),
+                "stocks_tested": tested_count,
                 "live_fetches": _LIVE_FETCHES,
             },
             "chart_data": chart_data,
@@ -395,6 +401,11 @@ class _DailyBreakoutBase(BaseStrategy):
                 "max_drawdown_pct": s["max_drawdown"]["pct"],
                 "sharpe_ratio": s["sharpe_ratio"],
                 "net_pnl_pct": s["net_pnl_pct"],
+                # FE-required exit counts: TARGET is this family's TP,
+                # WEEK_END its time-forced (EOD-analogue) close.
+                "tp_exits": int(s["exits"].get("TARGET", 0) + s["exits"].get("TP", 0)),
+                "sl_exits": int(s["exits"].get("SL", 0)),
+                "eod_exits": int(s["exits"].get("WEEK_END", 0) + s["exits"].get("EOD", 0)),
                 "stats": s,
                 "_last_exit": max(t["exit_date"] for t in trades),
             }
@@ -609,6 +620,11 @@ class GapAndGoStrategy(_DailyBreakoutBase):
                 "max_drawdown_pct": s["max_drawdown"]["pct"],
                 "sharpe_ratio": s["sharpe_ratio"],
                 "net_pnl_pct": s["net_pnl_pct"],
+                # FE-required exit counts: TARGET is this family's TP,
+                # WEEK_END its time-forced (EOD-analogue) close.
+                "tp_exits": int(s["exits"].get("TARGET", 0) + s["exits"].get("TP", 0)),
+                "sl_exits": int(s["exits"].get("SL", 0)),
+                "eod_exits": int(s["exits"].get("WEEK_END", 0) + s["exits"].get("EOD", 0)),
                 "stats": s,
                 "_last_exit": max(t["exit_date"] for t in trades),
             }
