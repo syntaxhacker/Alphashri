@@ -502,20 +502,48 @@ def test_resample_delegation_failure_warns_and_falls_back(monkeypatch, caplog):
 
     warnings = [r.getMessage() for r in caplog.records
                 if r.levelno == logging.WARNING]
+    # The delegation failure itself is warned (with its type) before
+    # the local fallback runs.
     assert any("RuntimeError" in m for m in warnings)
 
-    # Fallback result is exactly the old pandas-grid aggregation.
-    expected = (
-        df.resample(md._resample_rule(60), label="left", closed="left")
-        .agg(
-            {
-                "open": "first", "high": "max", "low": "min",
-                "close": "last", "volume": "sum",
-            }
-        )
-        .dropna(subset=["close"])
+    # Fallback is the local session binner: session-anchored bins, not
+    # the old pandas UTC grid.
+    pd.testing.assert_frame_equal(out, md._resample_session_binned(df, 60))
+    ist = out.index.tz_convert("Asia/Kolkata")
+    assert [ts.strftime("%H:%M") for ts in ist] == ["09:15", "10:15"]
+
+
+def test_resample_import_failure_uses_local_binner_with_extras(
+    monkeypatch, caplog
+):
+    # Simulate the candles import itself failing: the local binner
+    # still produces session bins and preserves extra columns (it
+    # aggregates every column, extras last-value).
+    import sys
+
+    monkeypatch.setitem(sys.modules, "chart_patterns.candles", None)
+    df = _session_frame(120)
+    df["oi"] = pd.Series(range(120), index=df.index).astype(float)
+
+    with caplog.at_level(logging.WARNING, logger=md.logger.name):
+        out = md._resample(df, 60)
+
+    messages = [r.getMessage() for r in caplog.records
+                if r.levelno == logging.WARNING]
+    assert any("delegation failed" in m for m in messages)
+    assert any(
+        "ImportError" in m or "ModuleNotFoundError" in m for m in messages
     )
-    pd.testing.assert_frame_equal(out, expected)
+    ist = out.index.tz_convert("Asia/Kolkata")
+    assert [ts.strftime("%H:%M") for ts in ist] == ["09:15", "10:15"]
+    assert out["oi"].tolist() == [59.0, 119.0]
+
+
+def test_resample_garbage_width_raises_like_old_path():
+    # Non-numeric width falls through to the grid, whose _resample_rule
+    # int() conversion raises — the pre-unification loud failure.
+    with pytest.raises((ValueError, TypeError)):
+        md._resample(_session_frame(60), "garbage")
 
 
 def test_resample_daily_keeps_calendar_behaviour():
