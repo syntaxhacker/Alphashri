@@ -1,6 +1,5 @@
 import { createMemo, createEffect, For, Show, onCleanup, type JSX } from "solid-js";
-import { Select, NumberInput, Checkbox, Button, Text, Box, typeSize } from "@/ui";
-import { Menu } from "../paper-trading/localOverlays";
+import { Select, NumberInput, Checkbox, Button, Text, Box, Menu, typeSize } from "@/ui";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
 import { DEFAULT_DAYS } from "../../state/backtest";
@@ -30,16 +29,25 @@ interface BacktestConfigProps {
   onRunAndSave: () => void;
 }
 
-function Field(props: { label?: string; span?: boolean; children?: JSX.Element }) {
+function Field(props: { label?: string; span?: boolean; htmlFor?: string; children?: JSX.Element }) {
+  const labelStyle = { "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 };
   return (
     <Box
-      className="flex flex-col gap-0.25 min-w-0"
-      style={{ "grid-column": props.span ? "1 / -1" : undefined, display: "flex", "flex-direction": "column", gap: "2px", "min-width": 0 }}
+      className="flex flex-col gap-1 min-w-0"
+      style={{ "grid-column": props.span ? "1 / -1" : undefined }}
     >
       <Show when={props.label}>
-        <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
-          {props.label}
-        </Text>
+        {props.htmlFor ? (
+          <label htmlFor={props.htmlFor}>
+            <Text size="xs" c="dimmed" fw={700} style={labelStyle}>
+              {props.label}
+            </Text>
+          </label>
+        ) : (
+          <Text size="xs" c="dimmed" fw={700} style={labelStyle}>
+            {props.label}
+          </Text>
+        )}
       </Show>
       {props.children}
     </Box>
@@ -80,28 +88,43 @@ export function BacktestConfig(props: BacktestConfigProps) {
       .map((s) => ({ value: `strategy:${s.id}`, label: `${s.name} (strategy)` })),
   );
 
-  const selectData = createMemo(() => [
-    ...runnableVariations()
-      .filter((v) => v.is_template)
-      .map((v) => ({ value: v.id, label: `${v.name} (${v.strategy_type})` })),
-    ...runnableVariations()
-      .filter((v) => !v.is_template)
-      .map((v) => ({ value: v.id, label: v.name })),
-    ...strategyOptions(),
-    // Keep a label (instead of a raw UUID) if a persisted selection is no longer runnable.
-    ...(props.selectedVariation && !runnableVariations().some((v) => v.id === props.selectedVariation)
-      ? [{
-          value: props.selectedVariation,
-          label: `${selectedVariationData()?.name ?? selectedVariationData()?.strategy_type ?? "Selection"} (unsupported)`,
-        }]
-      : []),
-  ]);
+  // The toolbar falls back to selectedStrategy when no variation is selected;
+  // mirror that here so the picker shows the active strategy instead of the
+  // placeholder when a variation covers it (or strategies have not loaded).
+  const activeStrategyOption = createMemo(() => {
+    if (props.selectedVariation || !props.selectedStrategy) return undefined;
+    if (strategyOptions().some((o) => o.value === `strategy:${props.selectedStrategy}`)) return undefined;
+    const active = props.strategies.find((s) => s.id.toLowerCase() === props.selectedStrategy.toLowerCase());
+    return {
+      value: `strategy:${props.selectedStrategy}`,
+      label: active ? `${active.name} (strategy)` : props.selectedStrategy,
+    };
+  });
+
+  const selectData = createMemo(() => {
+    const activeOption = activeStrategyOption();
+    return [
+      ...runnableVariations()
+        .filter((v) => v.is_template)
+        .map((v) => ({ value: v.id, label: `${v.name} (${v.strategy_type})` })),
+      ...runnableVariations()
+        .filter((v) => !v.is_template)
+        .map((v) => ({ value: v.id, label: v.name })),
+      ...strategyOptions(),
+      ...(activeOption ? [activeOption] : []),
+      // Keep a label (instead of a raw UUID) if a persisted selection is no longer runnable.
+      ...(props.selectedVariation && !runnableVariations().some((v) => v.id === props.selectedVariation)
+        ? [{
+            value: props.selectedVariation,
+            label: `${selectedVariationData()?.name ?? selectedVariationData()?.strategy_type ?? "Selection"} (unsupported)`,
+          }]
+        : []),
+    ];
+  });
 
   const selectValue = createMemo(() =>
     props.selectedVariation
-      ?? (strategyOptions().some((o) => o.value === `strategy:${props.selectedStrategy}`)
-        ? `strategy:${props.selectedStrategy}`
-        : undefined),
+      ?? (props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined),
   );
 
   const handleVariationChange = (value: string | null) => {
@@ -143,10 +166,9 @@ export function BacktestConfig(props: BacktestConfigProps) {
     <Box
       id="config-form"
       data-testid="strategy-config"
-      className="p-1.5 grid grid-cols-2 gap-1.5 items-start"
-      style={{ padding: "6px", display: "grid", "grid-template-columns": "1fr 1fr", gap: "6px", "align-items": "start" }}
+      className="p-4 grid grid-cols-2 gap-2 items-start"
     >
-      <Field label="Strategy" span>
+      <Field label="Strategy" span htmlFor="variation-select">
         <Select
           id="variation-select"
           className="config-variation-select"
@@ -161,13 +183,13 @@ export function BacktestConfig(props: BacktestConfigProps) {
           w="100%"
         />
         <Show when={selectedVariationData()?.description}>
-          <Text size="xs" c="dimmed" style={{ "margin-top": "2px", "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis" }}>
+          <Text size="xs" c="dimmed" style={{ "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis" }}>
             {selectedVariationData()?.description}
           </Text>
         </Show>
       </Field>
 
-      <Field label="Symbols" span>
+      <Field label="Symbols" span htmlFor="symbol-multiselect">
         <SymbolChips selectedSymbols={props.selectedSymbols} onSymbolsChange={props.onSymbolsChange} />
       </Field>
 
@@ -190,8 +212,9 @@ export function BacktestConfig(props: BacktestConfigProps) {
         )}</For>
       </Show>
 
-      <Field label="Days">
+      <Field label="Days" htmlFor="backtest-days-input">
         <NumberInput
+          id="backtest-days-input"
           data-testid="days-input"
           value={props.days}
           onChange={(v) => props.onDaysChange(Number(v) || DEFAULT_DAYS)}
@@ -204,7 +227,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       </Field>
 
       <Field label="Options">
-        <Box className="flex items-center" style={{ display: "flex", "align-items": "center", "min-height": "32px" }}>
+        <Box className="flex items-center min-h-[30px]">
           <Checkbox
             data-testid="include-costs-checkbox"
             label="Include Costs"
@@ -216,8 +239,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       </Field>
 
       <Box
-        className="col-span-2 flex min-w-0 flex-wrap items-center justify-start gap-1.5 max-w-[calc(100vw-12px)] sm:max-w-none sm:justify-end"
-        style={{ "grid-column": "1 / -1" }}
+        className="col-span-2 flex min-w-0 flex-wrap items-center justify-start gap-2 max-w-[calc(100vw-12px)] sm:max-w-none sm:justify-end"
       >
         <Button
           variant="filled"
@@ -229,7 +251,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
           data-testid="run-backtest-btn"
           leftSection={props.isRunning ? undefined : <IconPlayerPlay size={12} />}
         >
-          {props.isRunning ? null : "Run"}
+          {props.isRunning ? "Running…" : "Run"}
         </Button>
         <Menu>
           <Menu.Target>
@@ -237,10 +259,9 @@ export function BacktestConfig(props: BacktestConfigProps) {
               variant="filled"
               size="sm"
               disabled={props.isRunning || props.selectedSymbols.length === 0}
-              style={{ padding: 0, width: "28px" }}
               aria-label="Open run options menu"
               data-testid="run-menu-btn"
-              className="flex items-center justify-center"
+              className="flex items-center justify-center w-[30px] px-0"
             >
               <IconChevronDown size={12} />
             </Button>
