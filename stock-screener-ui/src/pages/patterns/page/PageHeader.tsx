@@ -6,6 +6,8 @@ export interface PageHeaderProps {
   displaySummary: () => PatternSummary | null;
   job: JobDTO | null;
   onSelectStat: (kind: "confirmed" | "bullish" | "bearish") => void;
+  /** Forwarded to ScanStats so the live scope can show Seeded coverage. */
+  universe?: string | (() => string | null | undefined) | null;
 }
 
 export function PageHeader(props: PageHeaderProps) {
@@ -35,7 +37,12 @@ export function PageHeader(props: PageHeaderProps) {
         Pattern hits across the universe · click a pattern to open its chart
       </Text>
       <Box className="ml-auto flex shrink-0 items-center">
-        <ScanStats summary={props.displaySummary()} job={props.job} onSelect={props.onSelectStat} />
+        <ScanStats
+          summary={props.displaySummary()}
+          job={props.job}
+          onSelect={props.onSelectStat}
+          universe={props.universe}
+        />
       </Box>
     </Box>
   );

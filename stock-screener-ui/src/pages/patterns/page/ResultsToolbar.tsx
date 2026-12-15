@@ -23,6 +23,7 @@ import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { ResultsSearch } from "@/components/patterns/ResultsSearch";
 import { ReplayScanControl, type ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 import { formatIstDateStamp } from "@/components/patterns/datetime";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import type { IndexGroup } from "@/config/indexGroups";
 import type { PatternFilters, TFSpec } from "@/types/chartPatterns";
@@ -72,6 +73,9 @@ export interface ResultsToolbarProps {
 /** Both rows of scan/result controls rendered below the UniverseBar band. */
 export function ResultsToolbar(props: ResultsToolbarProps) {
   const narrow = usePatternsNarrow();
+  // The live pseudo-universe is read-only (backend live loop): no scan
+  // affordance in this toolbar may stay enabled for it.
+  const liveScope = () => isLiveUniverse(props.universe());
 
   const symbolFilter = () => (
     <SymbolFilter
@@ -83,11 +87,29 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
     />
   );
 
+  // Live-loop bars lag the exchange feed by timeframe; say so inline instead
+  // of letting a freshly-empty 5m view read as "no patterns".
+  const liveDelayHint = () => {
+    if (!liveScope()) return null;
+    switch (props.timeframe()) {
+      case "5m":
+        return "~1–2 min delay";
+      case "15m":
+        return "~2–3 min delay";
+      case "1h":
+        return "hourly bars";
+      case "1D":
+        return "confirms at close";
+      default:
+        return null;
+    }
+  };
+
   const timeframeAndBars = () => (
     <>
       <TimeframeSelect
         timeframes={props.timeframes()}
-        allowAll
+        allowAll={!liveScope()}
         fallbackTimeframe={props.timeframe()}
         primaryTimeframe={props.timeframe()}
         value={
@@ -109,6 +131,17 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           else props.setTimeframe(next[0] ?? props.timeframe());
         }}
       />
+      <Show when={liveDelayHint()}>
+        <Text
+          size="xs"
+          c="dimmed"
+          title={liveDelayHint() ?? undefined}
+          data-testid="patterns-live-delay-hint"
+          className="shrink-0 whitespace-nowrap"
+        >
+          {liveDelayHint()}
+        </Text>
+      </Show>
       <LookbackSelect
         value={props.lookbackBars()}
         onChange={props.setLookbackBars}
@@ -120,7 +153,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
 
   const replayControl = () => (
     <>
-      <ReplayScanControl onReplayScan={props.scanReplay} />
+      <ReplayScanControl onReplayScan={props.scanReplay} disabled={liveScope()} />
       <Show when={props.replayAsOf()}>
         <Text size="xs" c="dimmed" data-testid="patterns-scan-asof">
           {`as of ${formatIstDateStamp(props.replayAsOf() ?? "")}`}
@@ -136,7 +169,9 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
   const viewToggle = () => (
     <SegmentedControl
       data={[
-        { value: "matrix", label: "Matrix" },
+        // The matrix endpoint only accepts registry universes (`live` is a
+        // client-side pseudo-universe), so Matrix is disabled in that scope.
+        { value: "matrix", label: "Matrix", disabled: liveScope() },
         { value: "list", label: "List" },
         { value: "grid", label: "Grid" },
       ]}
@@ -247,7 +282,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         </MenuItem>
         <MenuItem
           onClick={props.forceRefresh}
-          disabled={props.scanning() || props.emptyCustom() || props.scanDisabled?.()}
+          disabled={props.scanning() || props.emptyCustom() || liveScope() || props.scanDisabled?.()}
           data-testid="patterns-force-refresh"
         >
           Force refresh

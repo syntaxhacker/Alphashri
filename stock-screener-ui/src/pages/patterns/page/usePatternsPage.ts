@@ -5,7 +5,7 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS, hasRestrictiveFilter, normalizeSearchQuery } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, hasRestrictiveFilter, isLiveUniverse, normalizeSearchQuery } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
 import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
@@ -259,7 +259,14 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (usaUnavailable() && filtersOpen()) setFiltersOpen(false);
   });
   const [internalView, setInternalView] = createSignal<ViewMode>(props.defaultView ?? "matrix");
-  const view = createMemo(() => props.view ?? internalView());
+  const rawView = () => props.view ?? internalView();
+  // The live pseudo-universe is read-only and absent from the backend
+  // registry, so the matrix endpoint (registry universes only) is unavailable
+  // there — `/results`/`/summary` are free-form, so grid/list still work.
+  const liveScope = () => isLiveUniverse(universe());
+  const view = createMemo<ViewMode>(() =>
+    liveScope() && rawView() === "matrix" ? "grid" : rawView(),
+  );
   // Header sort lifted above the results surface: a timeframe switch that
   // passes through the empty/loading placeholder remounts the list table,
   // and an unlifted sort would silently reset to the rail seed there.
@@ -272,9 +279,16 @@ export function usePatternsPage(props: PatternsPageProps) {
     () => view(),
   );
   const changeView = (next: ViewMode) => {
+      if (next === "matrix" && liveScope()) return;
       if (props.setView) props.setView(next);
       else setInternalView(next);
     };
+  // Persist the fallback so toggle/container state agree with the derived
+  // view above (which covers the interim tick). Self-invalidating: once the
+  // raw view is no longer "matrix" the guard is false, so this cannot loop.
+  createEffect(() => {
+    if (liveScope() && rawView() === "matrix") changeView("grid");
+  });
   const [internalIndexGroup, setInternalIndexGroup] = createSignal<IndexGroup>("all");
   const indexGroup = createMemo(() => props.indexGroup ?? internalIndexGroup());
   const changeIndexGroup = (next: IndexGroup) => {
@@ -300,7 +314,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (props.setMatrixAllTimeframes) props.setMatrixAllTimeframes(next);
     else setInternalMatrixAll(next);
   };
-  const matrixAllActive = createMemo(() => matrixAllTimeframes());
+  const matrixAllActive = createMemo(() => matrixAllTimeframes() && !liveScope());
   const allRegistryTimeframes = createMemo(() => {
     const source = timeframes().length > 0 ? timeframes() : FALLBACK_TIMEFRAMES;
     return [...new Set(source.map((tf) => tf.id))].filter((id) => id !== ALL_TIMEFRAMES_VALUE);
@@ -316,7 +330,7 @@ export function usePatternsPage(props: PatternsPageProps) {
   const { data: matrixData, loading: matrixLoading, error: matrixError, retry: retryMatrix } =
     usePatternMatrix(
       () => universe(),
-      () => !usaUnavailable() && view() === "matrix" && !matrixAllTimeframes(),
+      () => !usaUnavailable() && !liveScope() && view() === "matrix" && !matrixAllTimeframes(),
       () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
       () => tfSelection(),
       matrixCache,
@@ -328,7 +342,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     retryFailedSections: retryFailedMatrixSections,
   } = usePatternMatrixAll(
       () => universe(),
-      () => !usaUnavailable() && matrixAllTimeframes(),
+      () => !usaUnavailable() && matrixAllTimeframes() && !liveScope(),
       () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
       () => allRegistryTimeframes(),
       matrixCache,
@@ -874,6 +888,7 @@ export function usePatternsPage(props: PatternsPageProps) {
       if (!usaUnavailable()) scanReplay?.(...args);
     },
     replayAsOf,
+    replayDisabled: liveScope,
     filtersOpen,
     setFiltersOpen,
     view,

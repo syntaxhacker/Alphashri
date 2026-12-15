@@ -6,6 +6,8 @@
  */
 
 import { createSubscriber } from "./createSubscriber";
+import { API_BASE } from "../api/config";
+import { fetchWithAuth } from "./auth";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
 import type {
   TFSpec,
@@ -68,6 +70,118 @@ export const RESULTS_STREAM_IDLE_TIMEOUT_MS = 15_000;
 export const DEFAULT_TIMEFRAME = "1D";
 /** Reserved universe id for a hand-picked symbol scan (no preset universe). */
 export const CUSTOM_UNIVERSE = "custom";
+/**
+ * Client-side pseudo-universe for live-loop hits (backend job universe `live`).
+ * Deliberately absent from the backend registry: read-only/filterable via the
+ * free-form `universe` query param, never scannable (`POST /scan` rejects it).
+ */
+export const LIVE_UNIVERSE = "live";
+/**
+ * True for every form the live pseudo-universe takes at runtime: the raw id
+ * (`live`, pill/URL state), the registry label (`Live Intraday`), and the
+ * upper-case/display forms page models substitute for the id — trimmed and
+ * case-insensitive so hand-crafted values (`?universe=LIVE`) gate the same way.
+ */
+export function isLiveUniverse(value: string | null | undefined): boolean {
+  const v = value?.trim().toLowerCase();
+  return v === LIVE_UNIVERSE || v === "live intraday";
+}
+
+/** Live-loop health snapshot (`GET /api/chart-patterns/live/status`); fields null/0 until the first poll. */
+export interface LiveLoopStatus {
+  enabled?: boolean | null;
+  last_poll_at?: string | null;
+  last_poll_duration_s?: number | null;
+  seeded_symbols?: number | null;
+  total_symbols?: number | null;
+  appended_last?: number | null;
+  detections_last?: number | null;
+  detections_per_min?: number | null;
+  gaps_total?: number | null;
+  stale_total?: number | null;
+  executor_fallback_total?: number | null;
+  pool_workers?: number | null;
+  updated_at?: string | null;
+}
+
+/**
+ * Fetch the live-loop health snapshot. Fail-soft by contract: non-ok responses
+ * resolve null (the endpoint may not exist yet); network failures reject so
+ * the caller can hide its badge. Never touches store state.
+ */
+export async function fetchLiveStatus(): Promise<LiveLoopStatus | null> {
+  const response = await fetchWithAuth(`${API_BASE}/api/chart-patterns/live/status`);
+  if (!response.ok) return null;
+  return (await response.json()) as LiveLoopStatus;
+}
+
+/** Persisted live-bell preference: browser-notify on newly confirmed live hits. */
+const LIVE_BELL_STORAGE_KEY = "pattern-live-bell";
+
+function readLiveBellEnabled(): boolean {
+  try {
+    return localStorage.getItem(LIVE_BELL_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+let liveBellEnabled = readLiveBellEnabled();
+let liveBellSeedPending = false;
+const liveBellSeen = new Set<string>();
+
+export function isLiveBellEnabled(): boolean {
+  return liveBellEnabled;
+}
+
+function liveBellIdentity(hit: PatternHitDTO): string {
+  return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`;
+}
+
+export function setLiveBellEnabled(enabled: boolean): void {
+  liveBellEnabled = enabled;
+  try {
+    localStorage.setItem(LIVE_BELL_STORAGE_KEY, enabled ? "true" : "false");
+  } catch {
+    // Storage unavailable (private mode): the in-memory flag still applies.
+  }
+  if (!enabled) {
+    liveBellSeedPending = false;
+    liveBellSeen.clear();
+    return;
+  }
+  // Seed silently: hits already on screen plus the first incoming batch
+  // (seed-pending until its flush) must not flood notifications.
+  for (const hit of state.results) liveBellSeen.add(liveBellIdentity(hit));
+  liveBellSeedPending = true;
+  try {
+    if (typeof Notification !== "undefined") {
+      void Notification.requestPermission().catch(() => undefined);
+    }
+  } catch {
+    return;
+  }
+}
+
+function maybeNotifyLiveBell(hit: PatternHitDTO): void {
+  if (!liveBellEnabled) return;
+  const identity = liveBellIdentity(hit);
+  if (liveBellSeedPending) {
+    if (hit.status === "confirmed") liveBellSeen.add(identity);
+    return;
+  }
+  // Forming hits are not recorded: the same identity confirming later must notify.
+  if (hit.status !== "confirmed" || liveBellSeen.has(identity)) return;
+  liveBellSeen.add(identity);
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    new Notification(`${hit.symbol} ${hit.pattern_name ?? hit.pattern_id} confirmed`, {
+      body: `${hit.timeframe} · ${hit.direction}`,
+    });
+  } catch {
+    return;
+  }
+}
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
  * Page size when a page-local setup-state filter is active (any timeframe).
@@ -440,12 +554,16 @@ export function setLookbackBars(bars: number | null): void {
   patch({ lookbackBars: clamped, error: null });
   if (selectionBatchDepth > 0) {
     batchReloadPending = true;
-    batchLookbackScanPending = true;
+    // Never queue the batch-end scan for live: `batchSelectionLoads` would
+    // fire `triggerScan` and its fail-fast would patch a spurious error.
+    batchLookbackScanPending = universe !== LIVE_UNIVERSE;
     return;
   }
   void loadResults({ offset: 0 });
   void loadSummary();
-  void triggerScan(true, { universe, timeframe });
+  // Lookback still scopes the live results query above; only the scan trigger
+  // is skipped — the live pseudo-universe has nothing to scan (see LIVE_UNIVERSE).
+  if (universe !== LIVE_UNIVERSE) void triggerScan(true, { universe, timeframe });
 }
 
 /**
@@ -613,15 +731,30 @@ export async function loadCatalog(force = false): Promise<void> {
     const primary = selected.includes(state.timeframe)
       ? state.timeframe
       : (selected[0] ?? DEFAULT_TIMEFRAME);
+    // Append the client-side live pseudo-universe (see `LIVE_UNIVERSE`) with
+    // count 0: the live scope's size depends on backend mode/seed, so an honest
+    // omission (UniverseBar hides zero counts) beats borrowing another pill's
+    // number. Deduped in case a future backend registry ever returns `live`.
+    const apiUniverses = universes.universes;
+    const universesWithLive = apiUniverses.some((u) => u.id === LIVE_UNIVERSE)
+      ? apiUniverses
+      : [...apiUniverses, { id: LIVE_UNIVERSE, label: "Live Intraday", count: 0 }];
+    // Initial load into live (e.g. ?universe=live&timeframe=1D preseeded by
+    // the URL sync): same 1D-primary fallback as selecting the pill.
+    const initialUniverse = state.universe || universes.default;
+    const liveFallback =
+      initialUniverse === LIVE_UNIVERSE
+        ? liveTimeframeFallback(selected, primary, timeframes)
+        : null;
     patch({
       timeframes,
-      selectedTimeframes: selected.length > 0 ? selected : [primary],
-      timeframe: primary,
+      selectedTimeframes: liveFallback?.selectedTimeframes ?? (selected.length > 0 ? selected : [primary]),
+      timeframe: liveFallback?.timeframe ?? primary,
       // The catalog may have moved/validated the primary: clamp against it.
-      lookbackBars: clampedLookbackFor(primary, state.lookbackBars, timeframes),
-      universes: universes.universes,
+      lookbackBars: clampedLookbackFor(liveFallback?.timeframe ?? primary, state.lookbackBars, timeframes),
+      universes: universesWithLive,
       defaultUniverse: universes.default || state.defaultUniverse,
-      universe: state.universe || universes.default,
+      universe: initialUniverse,
       patterns: catalog.patterns,
       families: catalog.families,
       error: null,
@@ -815,6 +948,8 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
     // Drop batches from a superseded or aborted stream.
     if (generation !== resultsGeneration) return;
     if (resultsStreamController !== controller) return;
+    // First flush after enabling the bell ends the silent seed window.
+    if (liveBellSeedPending) liveBellSeedPending = false;
     const batch = pendingItems;
     pendingItems = [];
     if (batch.length === 0) return;
@@ -888,6 +1023,7 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
           onItem: (item) => {
             if (generation !== resultsGeneration || streamAbandoned) return;
             armIdleTimer();
+            maybeNotifyLiveBell(item);
             if (!passesResultFilters(item, state.filters, timeframe)) return;
             pendingItems.push(item);
             scheduleFlush();
@@ -1125,6 +1261,9 @@ function maybeAutoScan(): void {
   const custom = universe === CUSTOM_UNIVERSE;
   // A custom scope with no symbols has nothing to scan.
   if (custom && state.filters.symbols.length === 0) return;
+  // The live pseudo-universe is read-only: hits come from the backend live
+  // loop, and `POST /scan` has no `live` universe to scan.
+  if (universe === LIVE_UNIVERSE) return;
   // Results are present and fresh: nothing to refresh.
   if (state.results.length > 0 && !isScanStale()) return;
   // Empty under a restrictive filter is filter-caused, not a missing scan.
@@ -1279,6 +1418,14 @@ async function triggerScanImpl(
   // friendly message instead of a network round-trip.
   if (universe === CUSTOM_UNIVERSE && (!symbols || symbols.length === 0)) {
     patch({ error: "Custom scope is empty — add at least one symbol (or pick a universe)." });
+    return;
+  }
+  // Same fail-fast for the live pseudo-universe: the scan endpoint knows no
+  // `live` universe (422), so never spend a round-trip on a manual scan either.
+  if (universe === LIVE_UNIVERSE) {
+    patch({
+      error: "Live Intraday updates automatically during market hours — scanning is not available for this scope.",
+    });
     return;
   }
   patch({ error: null });
@@ -1572,7 +1719,7 @@ export function batchSelectionLoads(fn: () => void): void {
       batchLookbackScanPending = false;
       // Scan first so its POST lands before the reload pair's maybeAutoScan
       // check (the same race the unbatched setters exposed).
-      if (lookbackScan) {
+      if (lookbackScan && state.universe !== LIVE_UNIVERSE) {
         void triggerScan(true, { universe: state.universe, timeframe: state.timeframe });
       }
       if (reload) void reloadSelection({});
@@ -1623,6 +1770,28 @@ export function selectTimeframes(next: string[]): void {
   if (primaryChanged) void reloadSelection({ timeframe: primary });
 }
 
+/**
+ * Live-loop 1D bars only confirm at session end, so a 1D-primary live view is
+ * empty all session (and checking 5m alone in the multi-select would leave 1D
+ * primary). When entering the live scope with a 1D primary, replace 1D with
+ * 5m in the selection (other selections retained, registry order preserved).
+ * No-op when the primary is not 1D or 5m is not in the known registry.
+ */
+function liveTimeframeFallback(
+  selected: string[],
+  primary: string,
+  timeframes: TFSpec[],
+): Pick<ChartPatternsState, "timeframe" | "selectedTimeframes"> | null {
+  if (primary !== DEFAULT_TIMEFRAME) return null;
+  const order = new Map(timeframes.map((tf, index) => [tf.id, index]));
+  if (!order.has("5m")) return null;
+  const withoutDaily = selected.filter((id) => id !== DEFAULT_TIMEFRAME);
+  const resolved = [...new Set(withoutDaily.includes("5m") ? withoutDaily : ["5m", ...withoutDaily])].sort(
+    (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0),
+  );
+  return { timeframe: "5m", selectedTimeframes: resolved };
+}
+
 /** Switch universe and reload results/summary; clears the open symbol detail. */
 export function selectUniverse(universe: string): void {
   // No-op first: re-selecting the active preset must not wipe the open detail.
@@ -1630,8 +1799,20 @@ export function selectUniverse(universe: string): void {
   if (universe === state.universe && universe !== CUSTOM_UNIVERSE) return;
   // Preset scopes are not symbol-scoped; entering custom keeps the current set.
   const symbols = universe === CUSTOM_UNIVERSE ? state.filters.symbols : [];
+  // Entering live from a 1D primary: fall back to 5m (see helper). The patch
+  // below carries both changes, so the reload queries 5m in one pass.
+  const enteringLive = universe === LIVE_UNIVERSE && state.universe !== LIVE_UNIVERSE;
+  const liveFallback = enteringLive
+    ? liveTimeframeFallback(state.selectedTimeframes, state.timeframe, state.timeframes)
+    : null;
   patch({
     universe,
+    ...liveFallback,
+    // The 5m fallback moves the primary: clamp lookback to the 5m cap in the
+    // same patch so the reload never carries an over-cap value for 5m.
+    ...(liveFallback
+      ? { lookbackBars: clampedLookbackFor("5m", state.lookbackBars, state.timeframes) }
+      : {}),
     filters: { ...state.filters, symbols },
     selectedSymbol: null,
     detail: null,

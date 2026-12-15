@@ -47,6 +47,7 @@ reappears (`react` in `bun.lock` is only a transitive peer of `@storybook/icons`
 | --- | --- |
 | `src/components/patterns/` | The **chart-pattern feature UI** (`PatternListView`, `PatternGrid`, `PatternChartBody`, `PatternFullscreenView`, …). |
 | `src/pages/patterns/` | The **chart-pattern route** (`PatternsContainer.tsx`, `PatternsPage.tsx`, `patternsFullscreen.ts`). |
+| `chart_patterns/` (backend) | The **chart-pattern engine + live loop**: `engine.py` + `detectors/`, stored scans (`scan.py`/`jobs.py`), and the in-memory live loop (`live.py` `RingStore`/`LiveEngine`, driven by `pattern_live_task` in `api_server_fastapi.py`). Frozen interface contract: `chart_patterns/CONTRACT.md`. |
 
 The old `src/patterns/` folder (12 GoF demo modules + `index.ts` barrel) is deleted. Its two non-demo contents were relocated:
 - Inline-SVG Tabler icons → `src/ui/icons.tsx` (import `@/ui/icons`)
@@ -75,6 +76,13 @@ The old `src/patterns/` folder (12 GoF demo modules + `index.ts` barrel) is dele
   (native Solid components, not React `forwardRef`). There is **no** `src/patterns/icons.tsx` —
   the old GoF demo folder is deleted. Do not add a third copy.
 - **`components/bots` barrel is `components.ts`,** not `index.ts`.
+- **Pattern tiers are live-only.** The `T0`–`T4` timeframe restriction
+  (`chart_patterns/live.py:TIER_TIMEFRAMES`) gates only the live loop;
+  stored `/scan` and `/detect` may use any registered timeframe. Live-loop
+  hits persist under job rows with `universe="live"`
+  (`cpj_live_<YYYYMMDD>_<tf>`, bypassing the scan queue) — `"live"` is not a
+  scannable universe (`POST /scan` rejects it `422`), so live hits cannot be
+  re-scanned as a universe.
 
 ## Read the minimum
 

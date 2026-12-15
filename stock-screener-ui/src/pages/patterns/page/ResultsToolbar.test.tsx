@@ -35,7 +35,11 @@ vi.mock("@/components/patterns/ResultsSearch", () => ({
   ResultsSearch: () => <div data-testid="results-search" />,
 }));
 vi.mock("@/components/patterns/ReplayScanControl", () => ({
-  ReplayScanControl: () => <div data-testid="replay-scan-control" />,
+  // Forward `disabled` as a data attr: dropping it would make the live-scope
+  // gating assertion below unobservable.
+  ReplayScanControl: (p: { disabled?: boolean }) => (
+    <div data-testid="replay-scan-control" data-disabled={String(p.disabled ?? false)} />
+  ),
 }));
 
 import { ResultsToolbar, type ResultsToolbarProps } from "./ResultsToolbar";
@@ -44,7 +48,7 @@ import type { TFSpec } from "@/types/chartPatterns";
 const spec = (id: string): TFSpec =>
   ({ id, label: id, minutes: 0, native: true, source_tf: null, max_lookback_days: 0, min_bars: 0 }) as TFSpec;
 
-function props(): ResultsToolbarProps {
+function props(overrides: Partial<ResultsToolbarProps> = {}): ResultsToolbarProps {
   const noop = vi.fn();
   return {
     filters: () => ({} as PatternFilters),
@@ -79,6 +83,7 @@ function props(): ResultsToolbarProps {
     copyFailed: () => false,
     streaming: () => false,
     total: () => 0,
+    ...overrides,
   };
 }
 
@@ -163,6 +168,54 @@ describe("ResultsToolbar narrow layout", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  test("replay scan control is disabled in the live scope and enabled elsewhere", () => {
+    render(() => <ResultsToolbar {...props({ universe: () => "live" })} />);
+    expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "true");
+  });
+
+  test("replay scan control is disabled for a hand-crafted upper-case live universe", () => {
+    // Toolbar universe is the raw id; the shared helper also matches the
+    // upper-case form a hand-edited ?universe=LIVE URL would carry.
+    render(() => <ResultsToolbar {...props({ universe: () => "LIVE" })} />);
+    expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "true");
+  });
+
+  test("replay scan control stays enabled in a scannable scope", () => {
+    render(() => <ResultsToolbar {...props()} />);
+    expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "false");
+  });
+
+  test("live delay hint shows next to the timeframe selector in live scope", () => {
+    render(() => (
+      <ResultsToolbar {...props({ universe: () => "live", timeframe: () => "5m" })} />
+    ));
+    const hint = screen.getByTestId("patterns-live-delay-hint");
+    expect(hint).toHaveTextContent("~1–2 min delay");
+    expect(hint).toHaveAttribute("title", "~1–2 min delay");
+  });
+
+  test("live delay hint maps 1D to confirms-at-close", () => {
+    render(() => (
+      <ResultsToolbar {...props({ universe: () => "live", timeframe: () => "1D" })} />
+    ));
+    expect(screen.getByTestId("patterns-live-delay-hint")).toHaveTextContent("confirms at close");
+  });
+
+  test("no live delay hint outside the live scope", () => {
+    render(() => <ResultsToolbar {...props({ timeframe: () => "5m" })} />);
+    expect(screen.queryByTestId("patterns-live-delay-hint")).not.toBeInTheDocument();
+  });
+
+  test("all-timeframes bypass is not offered in the live scope", () => {
+    render(() => <ResultsToolbar {...props({ universe: () => "live" })} />);
+    expect(screen.getByTestId("timeframe-select")).toHaveAttribute("data-allow-all", "false");
+  });
+
+  test("all-timeframes bypass is offered in a scannable scope", () => {
+    render(() => <ResultsToolbar {...props()} />);
+    expect(screen.getByTestId("timeframe-select")).toHaveAttribute("data-allow-all", "true");
   });
 
   test("320px: the scan row wraps instead of clipping Replay, and the results search keeps a typeable floor", () => {

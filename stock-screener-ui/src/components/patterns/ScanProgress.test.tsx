@@ -46,6 +46,11 @@ describe("ScanProgress", () => {
     expect(screen.getByTestId("patterns-scan-progress")).toHaveTextContent("Scanning NIFTY 50 · 1h");
   });
 
+  test("labels the all_equity_tradeable universe while scanning", () => {
+    render(() => <ScanProgress job={makeJob()} scanning universe="all_equity_tradeable" />);
+    expect(screen.getByTestId("patterns-scan-progress")).toHaveTextContent("Scanning All NSE Tradeable Equity ·");
+  });
+
   test("groups large done/total counts in the Indian locale", () => {
     render(() => (
       <ScanProgress

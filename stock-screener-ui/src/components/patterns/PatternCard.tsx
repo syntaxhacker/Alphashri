@@ -7,6 +7,7 @@ import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
+import { toEpochMs } from "@/utils/chart/time";
 import { formatChartPrice } from "./chartFormat";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import {
@@ -32,12 +33,36 @@ import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
+  /** Clock override for the ageing check (tests); defaults to `Date.now()` at render. */
+  nowMs?: number;
   selected?: boolean;
   onClick?: (hit: PatternHitDTO) => void;
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
+}
+
+/** Intraday timeframe length in minutes (`5m`, `15m`, `1h`…); null for daily/weekly/unknown. */
+function timeframeMinutes(timeframe: string | null | undefined): number | null {
+  const m = /^(\d+)(M|H)$/.exec(String(timeframe ?? "").trim().toUpperCase());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return m[2] === "H" ? n * 60 : n;
+}
+
+/**
+ * Wall-clock ageing: the pattern's last bar (`end_date`, parsed IST via
+ * `toEpochMs` like every other pattern timestamp) is stale when it ended
+ * more than `max(15min, 3 × timeframe)` ago. Daily/weekly/unknown timeframes
+ * and unparseable dates are never aged — `1D` is never aged intraday.
+ */
+function hitIsAged(hit: PatternHitDTO, nowMs: number): boolean {
+  const minutes = timeframeMinutes(hit.timeframe);
+  if (minutes == null) return false;
+  const endMs = hit.end_date ? toEpochMs(hit.end_date) : NaN;
+  if (!Number.isFinite(endMs)) return false;
+  return nowMs - endMs > Math.max(15, 3 * minutes) * 60_000;
 }
 
 function Metric(props: { label: string; value: string; testId?: string }) {
@@ -79,6 +104,12 @@ export function PatternCard(props: PatternCardProps) {
   const pctToTrigger = createMemo(() => {
     const v = hit().pct_to_trigger;
     return v != null && Number.isFinite(v) ? v : null;
+  });
+  const aged = createMemo(() => hitIsAged(hit(), props.nowMs ?? Date.now()));
+  // Trigger-distance fill: 0% distance (at the trigger) = full bar.
+  const triggerFillPct = createMemo(() => {
+    const pct = pctToTrigger();
+    return pct == null ? null : Math.min(100, Math.max(0, 100 - Math.abs(pct)));
   });
   const display = createMemo(() => displayStatusForHit(hit()));
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
@@ -156,17 +187,39 @@ export function PatternCard(props: PatternCardProps) {
                   {formatTfLabel(hit().timeframe)}
                 </Text>
               </Box>
-              <QualityBadge quality={hit().quality} variant="plain" />
+              <Box className="flex shrink-0 items-center gap-1">
+                <Show when={hit().provisional === true}>
+                  <span
+                    data-testid={`patterns-card-provisional-${hit().symbol}`}
+                    title="Provisional detection on the forming bar — may change or retract when the bar closes"
+                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
+                  >
+                    PROVISIONAL
+                  </span>
+                </Show>
+                <QualityBadge quality={hit().quality} variant="plain" />
+              </Box>
             </Box>
           </Box>
           <Box className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge
-              status={hit().status}
-              display={display()}
-              size="xs"
-              tooltip={display().tooltip}
-              data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
-            />
+            <Box className="flex items-center gap-1">
+              <Show when={aged()}>
+                <span
+                  data-testid={`patterns-card-aged-${hit().symbol}`}
+                  title="Aged — the pattern's last bar ended well before the latest bars for this timeframe"
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
+                >
+                  AGED
+                </span>
+              </Show>
+              <StatusBadge
+                status={hit().status}
+                display={display()}
+                size="xs"
+                tooltip={display().tooltip}
+                data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
+              />
+            </Box>
             <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
               <Text
                 data-testid={`patterns-card-age-${hit().symbol}`}
@@ -223,7 +276,25 @@ export function PatternCard(props: PatternCardProps) {
           </Show>
         </Box>
 
-        <Box className="relative min-w-0 flex-1 overflow-hidden bg-fin-bg">
+        <Show when={triggerFillPct() != null}>
+          <Box className="px-1.5 pb-1">
+            <Box
+              className="h-1 w-full overflow-hidden rounded bg-fin-border"
+              title={`Trigger distance ${formatSignedPct1(pctToTrigger()!)} (full bar = at the trigger)`}
+            >
+              <Box
+                data-testid={`patterns-card-trigger-bar-${hit().symbol}`}
+                className="h-full rounded bg-fin-primary"
+                style={{ width: `${triggerFillPct()!}%` }}
+              />
+            </Box>
+          </Box>
+        </Show>
+
+        <Box
+          data-aged={aged() ? "true" : undefined}
+          className={`relative min-w-0 flex-1 overflow-hidden bg-fin-bg ${aged() ? "opacity-60" : ""}`}
+        >
           <PatternMiniChart hit={hit()} />
           <Show when={props.onClick}>
             {/* Keyboard/mouse activation for the whole card, stretched over

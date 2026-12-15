@@ -476,6 +476,22 @@ describe("PatternsPage rail-modal", () => {
     );
   });
 
+  // Scoped within the modal: the toolbar behind it renders a replay toggle
+  // with the same testid, and an unscoped query resolves to that one instead.
+  test("replay scan in the filter modal is disabled in the live scope", async () => {
+    r(() => <PatternsPage {...makeProps({ universe: "live", scanReplay: vi.fn() })} />);
+    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    const modal = await screen.findByTestId("patterns-filter-modal");
+    expect(within(modal).getByTestId("patterns-replay-toggle")).toBeDisabled();
+  });
+
+  test("replay scan in the filter modal stays enabled in a scannable scope", async () => {
+    r(() => <PatternsPage {...makeProps({ scanReplay: vi.fn() })} />);
+    fireEvent.click(screen.getByTestId("patterns-open-filters"));
+    const modal = await screen.findByTestId("patterns-filter-modal");
+    expect(within(modal).getByTestId("patterns-replay-toggle")).toBeEnabled();
+  });
+
   test("filter edits are staged and applied only when Filter is clicked", async () => {
     const props = makeProps();
     r(() => <PatternsPage {...props} />);

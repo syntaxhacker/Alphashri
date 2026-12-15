@@ -1,5 +1,6 @@
 import { For } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
 import { PATTERNS_EMPTY_COPY } from "@/components/patterns/patternFormat";
 import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
@@ -33,6 +34,9 @@ export interface ResultsPlaceholderProps {
 
 /** Loading and zero-result states for the Scan panel. */
 export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
+  // The surface model substitutes the display label for the universe id
+  // (PatternsPage `displayUniverse`); `isLiveUniverse` covers every form.
+  const liveScope = () => isLiveUniverse(props.model.universe());
   const searchText = () => normalizeSearchQuery(props.model.filters?.().q);
   // An empty set under a restrictive filter (search included) is caused by
   // the filter, not by a missing scan — claiming "run a scan" sends the user
@@ -42,6 +46,7 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
     !props.model.emptyCustom() &&
     (props.model.restrictiveFilters?.() ??
       props.model.activeChips().some((chip) => chip.group !== "Sort"));
+
   return (
     <>
       {props.loading ? (
@@ -100,7 +105,9 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
                 ? searchText()
                   ? `No patterns match "${searchText()}" in the current results.`
                   : "No patterns match the active filters in the current results."
-                : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`}
+                : liveScope()
+                  ? "Live Intraday updates automatically during market hours."
+                  : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`}
           </Text>
           {props.model.activeChips().length > 0 ? (
             <Box
@@ -160,9 +167,11 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
               <>
                 <Button
                   size="xs"
-                  variant="filled"
+                  // Live scope is persistently disabled: neutral form treatment
+                  // instead of the orange fill at reduced opacity.
+                  variant={liveScope() ? "default" : "filled"}
                   onClick={props.model.scan}
-                  disabled={props.model.scanning() || props.model.emptyCustom()}
+                  disabled={props.model.scanning() || props.model.emptyCustom() || liveScope()}
                   data-testid="patterns-empty-scan"
                 >
                   Scan {props.model.timeframe()} now
