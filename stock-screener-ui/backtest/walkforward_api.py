@@ -96,12 +96,30 @@ __all__ = [
     "WEEK42_STRATEGY_IDS",
     "MAX_ADAPTER_CALLS",
     "MAX_PARAM_GRID",
+    "MAX_SPAN_DAYS",
+    "MAX_SPAN_DAYS_DAILY",
+    "MAX_PLANNED_WINDOWS",
+    "MAX_TIMEFRAME_MINUTES",
     "MAX_SYMBOLS",
 ]
 
 MAX_ADAPTER_CALLS = 10000
 MAX_PARAM_GRID = 50
 MAX_SYMBOLS = 100
+# Security caps: 400d explicit span covers the largest universe the days
+# path itself fetches intraday (days<=365 + 30d fetch expansion in
+# _fetch_frame = 395d); the 52w 500d+ lookback is internal fetch expansion
+# (backtest.utils.get_52w_backtest_dates), not a user span. At tf<=15 the
+# 30-day Upstox chunk loop makes 400d ~14 chunks/symbol, in line with the
+# already-accepted days=365 fetch. Planned-window cap is cumulative across
+# symbols and checked by arithmetic before any window dicts are built.
+MAX_SPAN_DAYS = 400
+# Daily families fetch in 3650d chunks, so the intraday chunk-amplification
+# rationale behind the 400d cap does not apply; the planned-window cap
+# downstream still bounds the work an explicit long daily span can create.
+MAX_SPAN_DAYS_DAILY = 4000
+MAX_PLANNED_WINDOWS = 10000
+MAX_TIMEFRAME_MINUTES = 10080  # 7 * 1440; loose absurdity bound only
 
 # User-facing STRATEGIES id (backtest/strategies/__init__.py) -> same id.
 # Adapter registry (backtest/adapters) uses week52_* for the two 52w
@@ -1045,6 +1063,14 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
     end_d = _parse_date(end_raw, "end") if end_raw is not None else None
     if start_d is not None and end_d is not None and start_d > end_d:
         raise ValueError(f"start ({start_d}) must be on or before end ({end_d})")
+    # Per-family span cap: `daily` (canonical family, as computed for the
+    # timeframe handling below) decides which cap applies.
+    daily = _is_daily_strategy(canonical)
+    _max_span_days = MAX_SPAN_DAYS_DAILY if daily else MAX_SPAN_DAYS
+    if start_d is not None and end_d is not None and (end_d - start_d).days > _max_span_days:
+        raise ValueError(
+            f"start/end span {(end_d - start_d).days} days exceeds maximum span of {_max_span_days} days"
+        )
 
     if body.get("days") is None:
         days = 90
@@ -1080,7 +1106,7 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
         merged_grid.append(merged)
 
     # timeframe is fetch-side and fixed for the whole request.
-    daily = _is_daily_strategy(canonical)
+    # (`daily` was computed above, before the span check.)
     timeframes = {str(e.get("timeframe")) for e in merged_grid if e.get("timeframe") is not None}
     if len(timeframes) > 1:
         raise ValueError(
@@ -1088,6 +1114,8 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
             f"(fetch timeframe is fixed per request, got {sorted(timeframes)})"
         )
     tf_raw = merged_grid[0].get("timeframe") if merged_grid else None
+    if isinstance(tf_raw, bool):
+        raise ValueError(f"timeframe must be candle minutes (e.g. 5, 15), got {tf_raw!r}")
     if daily:
         timeframe_minutes = None
         timeframe_echo: Any = tf_raw if tf_raw is not None else "1D"
@@ -1103,6 +1131,10 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
                 ) from None
             if timeframe_minutes <= 0:
                 raise ValueError(f"timeframe must be > 0 minutes, got {tf_raw!r}")
+            if timeframe_minutes > MAX_TIMEFRAME_MINUTES:
+                raise ValueError(
+                    f"timeframe must be at most {MAX_TIMEFRAME_MINUTES} minutes, got {tf_raw!r}"
+                )
         timeframe_echo = timeframe_minutes
 
     # Window spec: exactly one complete set (bars XOR days).
@@ -1248,6 +1280,27 @@ def _plan_windows(candles, symbol: str, spec: Dict[str, Any]) -> List[Dict[str, 
         })
         sess += step_days
     return windows
+
+
+def _planned_window_count(candles, spec: Dict[str, Any]) -> int:
+    """Window count _plan_windows would build, computed arithmetically.
+
+    Returns 0 when the frame cannot fit one window (_plan_windows then
+    raises its per-symbol ValueError as before). Lets the handler enforce
+    MAX_PLANNED_WINDOWS before any window dicts are materialised.
+    """
+    ws = spec["windows_spec"]
+    if spec["window_mode"] == "bars":
+        n = len(candles)
+        need = ws["train_bars"] + ws["test_bars"]
+        if n < need:
+            return 0
+        return (n - need) // ws["step_bars"] + 1
+    _starts, n_sessions = _session_starts(candles)
+    need = ws["train_days"] + ws["test_days"]
+    if n_sessions < need:
+        return 0
+    return (n_sessions - need) // ws["step_days"] + 1
 
 
 # --------------------------------------------------------------------------
@@ -1419,6 +1472,7 @@ def handle_run_walkforward(body: Dict, progress_state: Optional[dict] = None) ->
     # progress totals and the adapter-call cap are exact before any run.
     planned = []  # (symbol, candles, windows)
     skipped: List[Dict[str, Any]] = []
+    cumulative_windows = 0
     for s_idx, symbol in enumerate(spec["symbols"]):
         progress_callback(s_idx, len(spec["symbols"]), f"Starting {symbol}...")
         try:
@@ -1444,10 +1498,26 @@ def handle_run_walkforward(body: Dict, progress_state: Optional[dict] = None) ->
                 if frame is None or len(frame) < _lookback_min:
                     raise ValueError("no data / short history")
             candles = _frame_to_candles(frame, symbol, spec["start"], spec["end"])
+        except Exception as e:  # per-symbol failure -> skipped (house pattern)
+            skipped.append({"symbol": symbol, "error": str(e)})
+            continue
+        # Count before building any dicts for this symbol: exceeding the
+        # cumulative planned-window cap is a whole-request ValueError (the
+        # same outcome as the estimated-calls cap below, raised earlier so
+        # unbounded window dicts are never retained).
+        this_count = _planned_window_count(candles, spec)
+        if cumulative_windows + this_count > MAX_PLANNED_WINDOWS:
+            raise ValueError(
+                f"planned windows {cumulative_windows + this_count} exceeds cap {MAX_PLANNED_WINDOWS} "
+                f"(already planned {cumulative_windows} for {len(planned)} symbols, "
+                f"next symbol {symbol} would add {this_count}); reduce symbols, windows, or step size"
+            )
+        try:
             windows = _plan_windows(candles, symbol, spec)
         except Exception as e:  # per-symbol failure -> skipped (house pattern)
             skipped.append({"symbol": symbol, "error": str(e)})
             continue
+        cumulative_windows += len(windows)
         planned.append((symbol, candles, windows))
 
     total_windows = sum(len(w) for _s, _c, w in planned)

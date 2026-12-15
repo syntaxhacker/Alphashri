@@ -200,14 +200,14 @@ def list_backtest_history(user_id: int) -> List[Dict]:
         db.close()
 
 
-def get_backtest_history_details(uuid: str) -> Optional[Dict]:
+def get_backtest_history_details(uuid: str, user_id: int) -> Optional[Dict]:
     """Get full details of a saved backtest."""
     from db.database import SessionLocal
     from db.models import BacktestResult
 
     db = SessionLocal()
     try:
-        backtest = db.query(BacktestResult).filter(BacktestResult.uuid == uuid).first()
+        backtest = db.query(BacktestResult).filter(BacktestResult.uuid == uuid, BacktestResult.user_id == user_id).first()
         if backtest:
             return backtest.to_dict(include_details=True)
         return None
@@ -215,14 +215,14 @@ def get_backtest_history_details(uuid: str) -> Optional[Dict]:
         db.close()
 
 
-def delete_backtest_history(uuid: str) -> bool:
+def delete_backtest_history(uuid: str, user_id: int) -> bool:
     """Delete a saved backtest."""
     from db.database import SessionLocal
     from db.models import BacktestResult
 
     db = SessionLocal()
     try:
-        backtest = db.query(BacktestResult).filter(BacktestResult.uuid == uuid).first()
+        backtest = db.query(BacktestResult).filter(BacktestResult.uuid == uuid, BacktestResult.user_id == user_id).first()
         if backtest:
             db.delete(backtest)
             db.commit()
@@ -275,6 +275,11 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     if isinstance(symbols, list):
         symbols = list(dict.fromkeys(symbols))
 
+    # Mirror walkforward_api.MAX_SYMBOLS: bound symbols before any fetch so
+    # direct/HTTP callers cannot amplify per-symbol upstream calls unbounded.
+    if isinstance(symbols, list) and len(symbols) > 100:
+        return {'error': 'Too many symbols (max 100)'}
+
     # Validate
     if not symbols:
         return {'error': 'No symbols provided'}
@@ -294,6 +299,8 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     #   enum/numeric timeframe is accepted and ignored by that strategy.
     _tf = params.get('timeframe') if isinstance(params, dict) else None
     if _tf is not None:
+        if isinstance(_tf, bool):
+            return {'error': 'Invalid parameters', 'details': [f'Invalid timeframe: {_tf!r}']}
         _tf_token = str(_tf).strip().lower() if not isinstance(_tf, bool) else ''
         if _tf_token in {'1d', '1day', '1440', 'daily', 'd'} and strategy_id in {'orb', 'sr_breakout', 'ema_cross', 'smc'}:
             _skipped_tf = [{'symbol': s, 'error': f"daily timeframe {_tf!r} is not supported for intraday strategy {strategy_id!r}"} for s in symbols]
@@ -380,10 +387,23 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
                 result['saved_uuid'] = saved_uuid
 
         return _sanitize_for_json(result)
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return {'error': str(e)}
+    except Exception:
+        # Generic failures stay server-side: logger.exception keeps the
+        # traceback in logs (subject to api.log_redaction handler filters),
+        # the caller gets a generic message — never str(e), which leaks
+        # internal detail onto the wire via the route's 400 conversion.
+        # ``except Exception`` still lets KeyboardInterrupt/SystemExit
+        # (BaseException) propagate. Logging/redaction imports stay local
+        # so this branch is the only hunk in this file.
+        import logging
+
+        from api.log_redaction import redact_sensitive
+
+        logging.getLogger(__name__).exception(
+            "Backtest execution failed (strategy=%s)",
+            redact_sensitive(strategy_id),
+        )
+        return {'error': 'Backtest execution failed'}
 
 
 def handle_get_chart_data(symbol: str, backtest_cache: Dict) -> Dict:
