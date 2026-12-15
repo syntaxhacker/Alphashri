@@ -87,6 +87,41 @@ export async function runBacktest(page: Page, testId = "results-table-wrapper") 
 }
 
 /**
+ * Collapse Config so Results owns the rail height before clicking result
+ * rows/headers. Measured at 1280x720: with Config+Results both open (Results
+ * auto-opens on run, D11) each panel gets ~282px; the 15-metric summary grid
+ * alone is 325px, so the results scroll box collapses to 0px and the table
+ * sits entirely below the panel (row centre hits the Trades toggle / summary
+ * grid; scrollIntoView cannot help a 0px scrollport). Collapsing Config is
+ * the in-flow user action for a results-only view — clicks stay real
+ * (no force), so a table that is unreachable even in results-only state
+ * still fails here. Idempotent.
+ */
+export async function ensureConfigPanelCollapsed(page: Page) {
+  const panel = page.locator('[data-testid="panel-config"]');
+  await expect(panel).toBeVisible({ timeout: 10000 });
+  if ((await panel.getAttribute("data-open")) === "true") {
+    await page.locator('[data-testid="panel-toggle-config"]').click();
+    await expect(panel).toHaveAttribute("data-open", "false");
+  }
+}
+
+/**
+ * Open the Trades panel explicitly. D11: neither a completed run nor a
+ * result-row click auto-opens Trades any more (it stays collapsed with its
+ * badge; the user opens it) — so flows that need the trade-history table
+ * must toggle it, as a user would. Idempotent.
+ */
+export async function ensureTradesPanelOpen(page: Page) {
+  const panel = page.locator('[data-testid="panel-trades"]');
+  await expect(panel).toBeVisible({ timeout: 10000 });
+  if ((await panel.getAttribute("data-open")) !== "true") {
+    await page.locator('[data-testid="panel-toggle-trades"]').click();
+    await expect(panel).toHaveAttribute("data-open", "true");
+  }
+}
+
+/**
  * Open backtest results, open RELIANCE trade history, click the first trade row
  * (native dispatchEvent, since React onClick is unreliable via Playwright click)
  * and return the row locator.
@@ -96,9 +131,12 @@ export async function clickFirstTradeRow(page: Page): Promise<import("@playwrigh
   await selectSymbolAndRun(page);
   await waitForBacktestResult(page, "results-summary");
 
+  await ensureConfigPanelCollapsed(page);
   const relianceRow = page.locator('[data-testid="result-row-RELIANCE"]');
   await expect(relianceRow).toBeVisible({ timeout: 15000 });
+  await relianceRow.scrollIntoViewIfNeeded({ timeout: 15000 });
   await relianceRow.click();
+  await ensureTradesPanelOpen(page);
   await expect(page.locator('[data-testid="trade-history-panel"]')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('[data-testid="trade-history-row-0"]')).toHaveCount(1, {
     timeout: 15000,
