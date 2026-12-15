@@ -14,6 +14,8 @@ const EXPECTED_IDS = [
   "diamond_bottom",
   "triple_bottom",
   "double_bottom",
+  "w_pattern",
+  "inverse_w",
   "head_shoulders",
   "inverse_head_shoulders",
   "rounding_bottom",
@@ -31,9 +33,9 @@ const EXPECTED_IDS = [
 ];
 
 describe("patternCatalog", () => {
-  it("contains all 19 catalog patterns in a stable order", () => {
+  it("contains all 21 catalog patterns in a stable order", () => {
     expect(PATTERN_CATALOG.map((p) => p.id)).toEqual(EXPECTED_IDS);
-    expect(PATTERN_FAMILIES.flatMap((f) => f.patterns)).toHaveLength(19);
+    expect(PATTERN_FAMILIES.flatMap((f) => f.patterns)).toHaveLength(21);
   });
 
   it("groups patterns by family", () => {
@@ -42,7 +44,7 @@ describe("patternCatalog", () => {
       "continuation",
       "curve_cup",
     ]);
-    expect(PATTERN_FAMILIES.find((f) => f.id === "reversal")?.patterns).toHaveLength(8);
+    expect(PATTERN_FAMILIES.find((f) => f.id === "reversal")?.patterns).toHaveLength(10);
     expect(PATTERN_FAMILIES.find((f) => f.id === "continuation")?.patterns).toHaveLength(9);
     expect(PATTERN_FAMILIES.find((f) => f.id === "curve_cup")?.patterns).toHaveLength(2);
   });
@@ -52,6 +54,8 @@ describe("patternCatalog", () => {
       expect(PATTERN_LABELS[id]).toBeTruthy();
     }
     expect(PATTERN_LABELS.ascending_channel).toBe("Ascending Channel");
+    expect(PATTERN_LABELS.w_pattern).toBe("W Pattern");
+    expect(PATTERN_LABELS.inverse_w).toBe("Inverse W");
   });
 
   it("documents every quality tier", () => {

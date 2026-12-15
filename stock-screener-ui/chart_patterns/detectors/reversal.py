@@ -109,6 +109,32 @@ def _bottom_line_points(
     ]
 
 
+def _top_line_points(
+    df: pd.DataFrame,
+    pivots: list[tuple[int, float]],
+    bound: bool = True,
+) -> list[dict]:
+    """Segment/polyline through the top pivots (upper envelope mirror).
+
+    A straight segment through the two highest swing highs is shifted to bound
+    every candle high over its span when ``bound=True``; a polyline (3+ tops)
+    is serialised through the exact pivots so it never cuts through them.
+    """
+    ordered = sorted(pivots, key=lambda t: t[0])
+    if len(ordered) < 2:
+        return []
+    if bound and len(ordered) == 2:
+        (x0, q0), (x1, q1) = ordered
+        slope = (q1 - q0) / (x1 - x0)
+        intercept = q0 - slope * x0
+        slope, intercept = _bound(df, slope, intercept, x0, x1, "upper")
+        return segment_points(
+            df, x0, F.line_value(slope, intercept, x0), x1, F.line_value(slope, intercept, x1)
+        )
+    return [
+        {"t": iso_ts(df.index[int(p)]), "price": round(float(q), 4)}
+        for p, q in ordered
+    ]
 
 
 def _wedge_envelopes(df: pd.DataFrame, ctx: dict, start: int, falling: bool):
@@ -585,6 +611,288 @@ def detect_double_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
     return _double_bottom_impl(df, ctx or {})
 
 
+def _w_leg_symmetry(left_leg: int, right_leg: int) -> float:
+    larger = max(left_leg, right_leg)
+    if larger <= 0:
+        return 0.0
+    return float(min(left_leg, right_leg)) / float(larger)
+
+
+def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """W Pattern (strict bullish double-bottom reversal).
+
+    Two swing lows B1/B2 separated by <=4% of the window mean price bracket an
+    intervening swing-high pivot P with at least 3 bars on each leg. B1/B2 must
+    be the true bottoms of the span (no lower low between them) and support
+    must hold after B2 until breakout. The neckline is the highest high across
+    ``[B1, B2]`` (a true upper envelope and the breakout level); P must sit
+    within tolerance of it. A prior descent of ~45% of the pattern depth is
+    required into B1, the depth must clear ``max(0.5*ATR, 1.5% of mean price)``,
+    and the last close must hold above ``base + 0.35*depth``. The lower support
+    segment is shifted to a true lower envelope through B1/B2. Breakout is the
+    first close above the neckline at/after B2; measured move = neckline - base.
+    """
+    ctx = ctx or {}
+    win = window_slice(df, 180, 40)
+    if win is None:
+        return []
+    start, end = win
+    highs, lows = get_swings(df, ctx)
+    H = pivots_in(highs, start, end)
+    L = pivots_in(lows, start, end)
+    if len(L) < 2 or len(H) < 1:
+        return []
+    mean_price = mean_price_fn(df, start, end)
+    if mean_price <= 0:
+        return []
+    atr_val = F.atr_value(df)
+    high_s = df["high"]
+    low_s = df["low"]
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    close_end = float(close[end])
+
+    best = None
+    for i, b1 in enumerate(L):
+        if b1[0] < start + 2:
+            continue
+        for b2 in L[i + 1 :]:
+            if b2[0] - b1[0] < 6:
+                continue
+            sim_pct = abs(b1[1] - b2[1]) / mean_price * 100.0
+            if sim_pct > 4.0:
+                continue
+            base = min(b1[1], b2[1])
+            neck = float(high_s.iloc[b1[0] : b2[0] + 1].max())
+            # B1/B2 must be the true bottoms of the span: an intervening low
+            # below both invalidates the pair (it is a lower bottom, not a W).
+            span_low = float(low_s.iloc[b1[0] : b2[0] + 1].min())
+            if span_low < base * (1.0 - 1e-4):
+                continue
+            depth = neck - base
+            if depth <= max(0.5 * atr_val, 0.015 * mean_price):
+                continue
+            if b1[0] - start > 2:
+                prior_high = float(high_s.iloc[start : b1[0] + 1].max())
+                if prior_high < base + 0.45 * depth:
+                    continue
+            if close_end < base + 0.35 * depth:
+                continue
+            r2 = _similarity_r2(b1[1], b2[1], mean_price, 4.0)
+            if r2 < 0.5:
+                continue
+            tolerance = max(0.01 * mean_price, 0.1 * atr_val)
+            br_try = _breakout_pos(df, 0.0, neck, "bullish", b2[0])
+            hold_end = br_try if br_try is not None else end
+            # Support must hold after B2 until the neckline breakout (or the
+            # latest bar for a forming setup); a fresh lower low invalidates W.
+            post_low = float(low_s.iloc[b2[0] : hold_end + 1].min())
+            if post_low < base - tolerance:
+                continue
+            for p in H:
+                if p[0] - b1[0] < 3 or b2[0] - p[0] < 3:
+                    continue
+                if p[1] < neck - tolerance:
+                    continue
+                leg_l = p[0] - b1[0]
+                leg_r = b2[0] - p[0]
+                symmetry = _w_leg_symmetry(leg_l, leg_r)
+                recency = (b2[0] - start) / max(1, end - start)
+                depth_score = min(1.0, depth / max(mean_price, 1e-9) / 0.05)
+                score = 0.4 * r2 + 0.25 * symmetry + 0.2 * depth_score + 0.15 * recency
+                key = (score, r2, symmetry, depth, b2[0])
+                if best is None or key > best["key"]:
+                    best = {
+                        "key": key,
+                        "b1": b1,
+                        "b2": b2,
+                        "p": p,
+                        "neck": neck,
+                        "base": base,
+                        "depth": depth,
+                        "r2": r2,
+                        "sim_pct": sim_pct,
+                        "leg_l": leg_l,
+                        "leg_r": leg_r,
+                    }
+    if best is None:
+        return []
+
+    b1, b2, p = best["b1"], best["b2"], best["p"]
+    neck = best["neck"]
+    base = best["base"]
+    depth = best["depth"]
+    br = _breakout_pos(df, 0.0, neck, "bullish", b2[0])
+    end_pos = br if br is not None else b2[0]
+    trendlines = [
+        flat_line_points(df, neck, b1[0], b2[0]),
+        _bottom_line_points(df, [b1, b2], bound=True),
+    ]
+    pivots = [
+        {"t": iso_ts(df.index[int(b1[0])]), "price": round(float(b1[1]), 4), "kind": "low"},
+        {"t": iso_ts(df.index[int(p[0])]), "price": round(float(p[1]), 4), "kind": "high"},
+        {"t": iso_ts(df.index[int(b2[0])]), "price": round(float(b2[1]), 4), "kind": "low"},
+    ]
+    notes = (
+        f"W pattern; lows {b1[1]:.4g}/{b2[1]:.4g} "
+        f"({best['sim_pct']:.2f}% apart), neckline {neck:.4g}, "
+        f"legs {best['leg_l']}/{best['leg_r']} bars"
+    )
+    return [
+        make_hit(
+            "w_pattern",
+            df,
+            start_pos=b1[0],
+            end_pos=end_pos,
+            breakout_level=neck,
+            opposite_extreme=base,
+            pattern_height=depth,
+            touches=3,
+            r2=best["r2"],
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+        )
+    ]
+
+
+def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """Inverse W (strict bearish double-top / M reversal).
+
+    Mirror of the W pattern using swing highs T1/T2 separated by <=4% of the
+    window mean price, bracketing an intervening swing-low pivot P with at
+    least 3 bars on each leg. T1/T2 must be the true tops of the span (no
+    higher high between them) and resistance must hold after T2 until
+    breakdown. The neckline is the lowest low across ``[T1, T2]`` (a true
+    lower envelope and the breakout level); P must sit within tolerance of it.
+    A prior rise of ~45% of the pattern depth is required into T1, the
+    depth must clear ``max(0.5*ATR, 1.5% of mean price)``, and the last close
+    must stay below ``top - 0.35*depth``. The upper resistance segment through
+    T1/T2 is shifted to a true upper envelope. Breakout is the first close
+    below the neckline at/after T2; measured move = top - neckline.
+    """
+    ctx = ctx or {}
+    win = window_slice(df, 180, 40)
+    if win is None:
+        return []
+    start, end = win
+    highs, lows = get_swings(df, ctx)
+    H = pivots_in(highs, start, end)
+    L = pivots_in(lows, start, end)
+    if len(H) < 2 or len(L) < 1:
+        return []
+    mean_price = mean_price_fn(df, start, end)
+    if mean_price <= 0:
+        return []
+    atr_val = F.atr_value(df)
+    high_s = df["high"]
+    low_s = df["low"]
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    close_end = float(close[end])
+
+    best = None
+    for i, t1 in enumerate(H):
+        if t1[0] < start + 2:
+            continue
+        for t2 in H[i + 1 :]:
+            if t2[0] - t1[0] < 6:
+                continue
+            sim_pct = abs(t1[1] - t2[1]) / mean_price * 100.0
+            if sim_pct > 4.0:
+                continue
+            top = max(t1[1], t2[1])
+            neck = float(low_s.iloc[t1[0] : t2[0] + 1].min())
+            # T1/T2 must be the true tops of the span: an intervening higher
+            # high invalidates the pair (it is a higher top, not an M).
+            span_high = float(high_s.iloc[t1[0] : t2[0] + 1].max())
+            if span_high > top * (1.0 + 1e-4):
+                continue
+            depth = top - neck
+            if depth <= max(0.5 * atr_val, 0.015 * mean_price):
+                continue
+            if t1[0] - start > 2:
+                prior_low = float(low_s.iloc[start : t1[0] + 1].min())
+                if prior_low > top - 0.45 * depth:
+                    continue
+            if close_end > top - 0.35 * depth:
+                continue
+            r2 = _similarity_r2(t1[1], t2[1], mean_price, 4.0)
+            if r2 < 0.5:
+                continue
+            tolerance = max(0.01 * mean_price, 0.1 * atr_val)
+            br_try = _breakout_pos(df, 0.0, neck, "bearish", t2[0])
+            hold_end = br_try if br_try is not None else end
+            # Resistance must hold after T2 until the neckline breakdown (or
+            # the latest bar for a forming setup); a fresh higher high kills M.
+            post_high = float(high_s.iloc[t2[0] : hold_end + 1].max())
+            if post_high > top + tolerance:
+                continue
+            for p in L:
+                if p[0] - t1[0] < 3 or t2[0] - p[0] < 3:
+                    continue
+                if p[1] > neck + tolerance:
+                    continue
+                leg_l = p[0] - t1[0]
+                leg_r = t2[0] - p[0]
+                symmetry = _w_leg_symmetry(leg_l, leg_r)
+                recency = (t2[0] - start) / max(1, end - start)
+                depth_score = min(1.0, depth / max(mean_price, 1e-9) / 0.05)
+                score = 0.4 * r2 + 0.25 * symmetry + 0.2 * depth_score + 0.15 * recency
+                key = (score, r2, symmetry, depth, t2[0])
+                if best is None or key > best["key"]:
+                    best = {
+                        "key": key,
+                        "t1": t1,
+                        "t2": t2,
+                        "p": p,
+                        "neck": neck,
+                        "top": top,
+                        "depth": depth,
+                        "r2": r2,
+                        "sim_pct": sim_pct,
+                        "leg_l": leg_l,
+                        "leg_r": leg_r,
+                    }
+    if best is None:
+        return []
+
+    t1, t2, p = best["t1"], best["t2"], best["p"]
+    neck = best["neck"]
+    top = best["top"]
+    depth = best["depth"]
+    br = _breakout_pos(df, 0.0, neck, "bearish", t2[0])
+    end_pos = br if br is not None else t2[0]
+    trendlines = [
+        flat_line_points(df, neck, t1[0], t2[0]),
+        _top_line_points(df, [t1, t2], bound=True),
+    ]
+    pivots = [
+        {"t": iso_ts(df.index[int(t1[0])]), "price": round(float(t1[1]), 4), "kind": "high"},
+        {"t": iso_ts(df.index[int(p[0])]), "price": round(float(p[1]), 4), "kind": "low"},
+        {"t": iso_ts(df.index[int(t2[0])]), "price": round(float(t2[1]), 4), "kind": "high"},
+    ]
+    notes = (
+        f"inverse W; tops {t1[1]:.4g}/{t2[1]:.4g} "
+        f"({best['sim_pct']:.2f}% apart), neckline {neck:.4g}, "
+        f"legs {best['leg_l']}/{best['leg_r']} bars"
+    )
+    return [
+        make_hit(
+            "inverse_w",
+            df,
+            start_pos=t1[0],
+            end_pos=end_pos,
+            breakout_level=neck,
+            opposite_extreme=top,
+            pattern_height=depth,
+            touches=3,
+            r2=best["r2"],
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+        )
+    ]
+
+
 def detect_triple_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """Triple Bottom (bullish reversal).
 
@@ -870,6 +1178,8 @@ register("rising_wedge", detect_rising_wedge)
 register("diamond_bottom", detect_diamond_bottom)
 register("triple_bottom", detect_triple_bottom)
 register("double_bottom", detect_double_bottom)
+register("w_pattern", detect_w_pattern)
+register("inverse_w", detect_inverse_w)
 register("head_shoulders", detect_head_shoulders)
 register("inverse_head_shoulders", detect_inverse_head_shoulders)
 register("rounding_bottom", detect_rounding_bottom)
