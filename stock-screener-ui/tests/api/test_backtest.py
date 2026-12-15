@@ -540,7 +540,8 @@ class TestBacktestRunEndpoint:
         result = handle_run_backtest(body)
 
         assert 'error' in result
-        assert 'Database error' in result['error']
+        assert result['error'] == 'Backtest execution failed'
+        assert 'Database error' not in result['error']
 
 
 class TestBacktestChartEndpoint:
