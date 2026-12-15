@@ -11,11 +11,13 @@ import type { WalkForwardRequest, WalkForwardResponse } from "../types/walkforwa
 const sampleResponse = { strategy: "orb", totals: { windows: 0 } } as WalkForwardResponse;
 
 function mockFetchResponse(body: unknown, init: { ok?: boolean; status?: number } = {}) {
-  return {
-    ok: init.ok ?? true,
+  // Real Response (not a partial cast): code under test reads only
+  // ok/status/json, and ok derives from status — every call site pairs
+  // ok:false with a 4xx/5xx status, so derivation matches the old mock.
+  return new Response(JSON.stringify(body), {
     status: init.status ?? 200,
-    json: async () => body,
-  } as Response;
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 function lastFetchCall() {
@@ -127,13 +129,9 @@ describe("runWalkForward", () => {
       runWalkForward({ symbols: ["INFY"], train_days: 10, test_days: 5, step_days: 5 }),
     ).rejects.toThrow("walk-forward exploded");
 
-    vi.mocked(fetch).mockResolvedValue({
-      ok: false,
-      status: 502,
-      json: async () => {
-        throw new Error("not json");
-      },
-    } as Response);
+    // Real Response with a non-JSON body: response.json() rejects, so the
+    // helper keeps its generic status message (502 → ok:false by derivation).
+    vi.mocked(fetch).mockResolvedValue(new Response("not json", { status: 502 }));
     await expect(
       runWalkForward({ symbols: ["INFY"], train_days: 10, test_days: 5, step_days: 5 }),
     ).rejects.toThrow("Walk-forward request failed (502)");
