@@ -225,8 +225,9 @@ export function Menu(props: UIMenuProps) {
   ]);
 
   const [internalAnchorEl, setInternalAnchorEl] = createSignal<HTMLElement | null>(null);
-  // Stable across renders. MenuTarget advertises it via `aria-controls` only
-  // while the dropdown is mounted (open) — never as a dangling IDREF.
+  // Stable across renders. MenuTarget always advertises it via
+  // `aria-controls`: MenuDropdown always mounts the id-bearing container
+  // (a display:none placeholder while closed), so the IDREF always resolves.
   const [dropdownId, setDropdownId] = createSignal(createUniqueId());
   // The dropdown node the outside-click handler must treat as "inside". It is
   // written by `MenuDropdown` only after that node has been inserted, so a
@@ -458,18 +459,34 @@ export function MenuTarget(props: UIMenuTargetProps) {
     known.onMouseEnter?.(e);
   };
 
+  // Disclosure attrs belong on the focusable trigger itself. Resolve against
+  // the mounted subtree, not only the pre-mount capture: deferred children
+  // (Show, function children) create their trigger after this body ran, so
+  // capture misses them and the attrs would land on the wrapper instead.
+  let ariaEl: HTMLElement | undefined;
+  let ariaLabelApplied = false;
   createEffect(() => {
-    const el = interactiveChild ?? wrapperEl;
+    const mountedChild = wrapperEl?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    const el = interactiveChild ?? mountedChild ?? wrapperEl;
     if (!el) return;
-    if (interactiveChild && targetLabel && !interactiveChild.getAttribute("aria-label")) {
-      interactiveChild.setAttribute("aria-label", targetLabel);
+    if (ariaEl && ariaEl !== el) {
+      ariaEl.removeAttribute("aria-haspopup");
+      ariaEl.removeAttribute("aria-expanded");
+      ariaEl.removeAttribute("aria-controls");
+      if (ariaLabelApplied) ariaEl.removeAttribute("aria-label");
+      ariaLabelApplied = false;
+    }
+    if (targetLabel && !el.getAttribute("aria-label")) {
+      el.setAttribute("aria-label", targetLabel);
+      ariaLabelApplied = true;
     }
     el.setAttribute("aria-haspopup", "menu");
     el.setAttribute("aria-expanded", String(open()));
-    // The dropdown mounts only while open, so advertising its id while closed
-    // is a dangling IDREF (axe aria-valid-attr-value on every closed trigger).
-    if (open()) el.setAttribute("aria-controls", dropdownId());
-    else el.removeAttribute("aria-controls");
+    // Always-valid IDREF: MenuDropdown always mounts the container bearing
+    // this id (display:none placeholder while closed, role="menu" panel
+    // while open), so aria-controls resolves at all times (R38 contract).
+    el.setAttribute("aria-controls", dropdownId());
+    ariaEl = el;
   });
 
   // A focusable child keeps its own tab stop and carries the disclosure ARIA;
@@ -593,8 +610,8 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
       setPlacement(null);
       return;
     }
-    // `dropdownEl` is tracked: the node does not exist on the first pass, and
-    // measuring `null` would clamp the menu to a zero-height box.
+    // `dropdownEl` is tracked so placement re-runs once the always-mounted
+    // container has been measured rather than clamping to a zero-height box.
     if (!dropdownEl()) return;
     place();
     // `max-height` is only written once a placement exists, so the first pass
@@ -605,10 +622,10 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
 
   createEffect(() => {
     const el = dropdownEl();
-    // `open` is tracked so closing unregisters: Solid never calls a ref with
-    // `null`, and `Show` unmounting does not dispose this component, so without
-    // this the outside-click handler keeps a detached node and treats a click
-    // inside the live menu as "outside".
+    // `open` is tracked so closing unregisters: the container stays mounted
+    // as the closed placeholder, so Solid never calls its ref with `null`;
+    // without this the outside-click handler would treat the closed shell
+    // as the live dropdown.
     if (!open() || !el) return;
     registerDropdownEl(el);
     onCleanup(() => unregisterDropdownEl(el));
@@ -713,26 +730,34 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
       visibility: p ? "visible" : "hidden",
       "box-shadow": shadow() ?? DEFAULT_SHADOW,
       ...(known.style as Record<string, string | undefined>),
+      // Closed: the always-mounted container is only the aria-controls
+      // target, so it must not participate in layout or the a11y tree.
+      ...(open() ? {} : { display: "none" }),
     };
   });
 
+  // The container is always mounted so the trigger's `aria-controls` is
+  // an always-valid IDREF. While closed it is only that id-bearing shell:
+  // no `role="menu"`, no content (children mount only while open below),
+  // no `data-testid`, and `display: none` via `dropdownStyle` — the same
+  // element becomes the open menu panel, so both states share one id/node.
   return (
-    <Show when={open()}>
-      <div
-        id={resolvedId()}
-        ref={(el) => setDropdownEl(el)}
-        role="menu"
-        className={cn(
-          "ui-menu-dropdown",
-          "fixed z-[100] min-w-[160px] bg-fin-surface border border-fin-border rounded-fin text-fin-text text-ui-label py-1 outline-none",
-          withArrow() ? "with-arrow" : "",
-          known.className,
-        )}
-        onKeyDown={handleKeyDown}
-        style={dropdownStyle()}
-        data-testid={known["data-testid"]}
-        {...(rest as Record<string, unknown>)}
-      >
+    <div
+      id={resolvedId()}
+      ref={(el) => setDropdownEl(el)}
+      role={open() ? "menu" : undefined}
+      className={cn(
+        "ui-menu-dropdown",
+        "fixed z-[100] min-w-[160px] bg-fin-surface border border-fin-border rounded-fin text-fin-text text-ui-label py-1 outline-none",
+        withArrow() ? "with-arrow" : "",
+        known.className,
+      )}
+      onKeyDown={handleKeyDown}
+      style={dropdownStyle()}
+      data-testid={open() ? known["data-testid"] : undefined}
+      {...(rest as Record<string, unknown>)}
+    >
+      <Show when={open()}>
         <Show when={withArrow()}>
           <div
             className={cn(
@@ -751,8 +776,8 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
         >
           {known.children}
         </div>
-      </div>
-    </Show>
+      </Show>
+    </div>
   );
 }
 

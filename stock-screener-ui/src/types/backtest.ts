@@ -36,25 +36,17 @@ export interface StrategyVariation {
   [key: string]: any;
 }
 
-// Backtest configuration
+// Backtest configuration — BE producer config shape ({symbols, days, params};
+// week42 adds window). `strategy`/`include_costs` are never sent at this level
+// (costs flag lives in params.include_costs) — optional for legacy payloads only.
 export interface BacktestConfig {
-  strategy: string;
+  strategy?: string;
   symbols: string[];
   params: Record<string, number | string | boolean>;
   days: number;
-  include_costs: boolean;
-}
-
-/** Backend edge buckets (B6 `stats.edge`) — loose shape, normalised in edgeAnalytics. */
-export interface BackendEdgeBucket {
-  key: string;
-  label?: string;
-  count: number;
-  wins: number;
-  losses?: number;
-  netPnl?: number;
-  net_pnl?: number;
-  [key: string]: unknown;
+  include_costs?: boolean;
+  /** Week42 only: [signal-window start, end] ISO strings. */
+  window?: [string, string];
 }
 
 export interface BacktestStats {
@@ -69,6 +61,22 @@ export interface BacktestMaxDrawdown {
   peak_inr: number;
 }
 
+/** One symbol the run could not process (`base.py` skipped_stocks: {symbol, error}). */
+export interface SkippedStock {
+  symbol: string;
+  error?: string;
+}
+
+/**
+ * Raw per-trade record pooled across symbols at run time (unwrapped from the
+ * chart_data markers). Loose by design: families emit different extra fields
+ * (levels, risk_R, detail…) — consumers read the keys they need.
+ */
+export interface PooledRawTrade {
+  symbol: string;
+  [key: string]: unknown;
+}
+
 // Backtest results
 export interface BacktestResult {
   symbol: string;
@@ -81,9 +89,25 @@ export interface BacktestResult {
   net_pnl: number;
   /** Profit factor; `null` = infinite (no losing trades), `0` = no profits (stats.py). */
   pf: number | null;
+  profit_factor?: number | null;
+  /** BE sends 0.0 (never null) when there are no trades; `| null` kept for FE EMPTY_TOTALS/legacy payloads — consumers gate on counts. */
   expectancy?: number | null;
   max_drawdown?: BacktestMaxDrawdown | null;
   sharpe_ratio?: number | null;
+  breakeven?: number;
+  gross_profit?: number;
+  /** Positive magnitude from BE (stats.py) — negate for signed display. */
+  gross_loss?: number;
+  /** BE sends 0.0 (never null) when there are no wins; `| null` kept for FE EMPTY_TOTALS/legacy — gate on wins>0. */
+  avg_win?: number | null;
+  /** BE sends 0.0 (never null) when there are no losses; `| null` kept as above — gate on losses>0. Signed negative when real. */
+  avg_loss?: number | null;
+  /** Net ÷ summed traded notional (stats.py) — NOT a return on capital. BE sends 0.0 (never null) with no notional; `| null` kept as above — gate on trades>0. */
+  net_pnl_pct?: number | null;
+  maxdd?: number;
+  max_drawdown_pct?: number | null;
+  trailing_exits?: number;
+  max_hold_exits?: number;
   tp_exits: number;
   sl_exits: number;
   eod_exits: number;
@@ -97,20 +121,67 @@ export interface BacktestTotals {
   trades: number;
   win_rate: number;
   pf?: number | null;
+  profit_factor?: number | null;
+  /** BE sends 0.0 (never null) when there are no trades; `| null` kept for FE EMPTY_TOTALS/legacy payloads — consumers gate on counts. */
   expectancy?: number | null;
   max_drawdown?: BacktestMaxDrawdown | null;
   /** Backend emits `sharpe_ratio` only (no bare `sharpe`) — base.py totals / stats.py. */
   sharpe_ratio?: number | null;
+  wins?: number;
+  losses?: number;
+  breakeven?: number;
+  gross_profit?: number;
+  /** Positive magnitude from BE (stats.py) — negate for signed display. */
+  gross_loss?: number;
+  /** BE sends 0.0 (never null) when there are no wins; `| null` kept for FE EMPTY_TOTALS/legacy — gate on wins>0. */
+  avg_win?: number | null;
+  /** BE sends 0.0 (never null) when there are no losses; `| null` kept as above — gate on losses>0. Signed negative when real. */
+  avg_loss?: number | null;
+  /** Net ÷ summed traded notional (stats.py) — NOT a return on capital. BE sends 0.0 (never null) with no notional; `| null` kept as above — gate on trades>0. */
+  net_pnl_pct?: number | null;
+  /** Alias of max_drawdown.abs_inr (base.py totals). */
+  maxdd?: number;
+  /** Alias of max_drawdown.pct (null when peak ≤ 0). */
+  max_drawdown_pct?: number | null;
+  /** Exit-reason counts (stats.py exits). */
+  exits?: Record<string, number>;
+  /** Week42-only signal-funnel extras. */
+  n_signals?: number;
+  n_unfilled_friday?: number;
+  live_fetches?: number;
+  /** Simulated successes incl zero-trade; fetch failures excluded — differs from walkforward symbols_tested=requested. */
+  stocks_tested?: number;
+  /**
+   * Not a backend totals field: the FE normaliser (api/backtest.ts) attaches
+   * the top-level response field here so BacktestSummary — which receives
+   * only totals — can surface partial failures without a store change.
+   */
+  skipped_stocks?: SkippedStock[];
 }
 
 export interface BacktestResponse {
   strategy: string;
-  config: BacktestConfig;
+  /** Null for 52w_target (producer omits config) — route emits data.get('config'). */
+  config: BacktestConfig | null;
   results: BacktestResult[];
   totals: BacktestTotals;
-  run_time: string;
+  /** Null for 52w_target (producer omits run_time). */
+  run_time: string | null;
+  variation_id?: string | null;
+  from_cache?: boolean;
   error?: string;
-  stats?: BacktestStats;
+  /** Null when the producer returned no stats object. */
+  stats?: BacktestStats | null;
+  /** Symbols the run skipped (partial failures) — preserved by the FE normaliser. */
+  skipped_stocks?: SkippedStock[];
+  /**
+   * Every symbol's raw trades pooled at run time (before selective chart-store
+   * seeding). Lets future equity-curve consumers read the full set regardless
+   * of which symbols had chart levels.
+   */
+  pooled_trades?: PooledRawTrade[];
+  /** Null unless the run was saved to history. */
+  saved_uuid?: string | null;
 }
 
 // Chart data types — canonical shapes in ./shared (re-exported above);
@@ -142,10 +213,12 @@ export interface BacktestHistoryItem {
     total_pnl_pct: number;
     win_rate: number;
     total_trades: number;
-    sharpe_ratio?: number;
-    max_drawdown_pct?: number;
+    /** DB-nullable: null when unknown at save time (backtest/api.py _finite). */
+    sharpe_ratio?: number | null;
+    max_drawdown_pct?: number | null;
   };
-  created_at: string;
+  /** Null when the DB row has no timestamp (bot.py isoformat-or-None); consumer guards. */
+  created_at: string | null;
 }
 
 export interface BacktestHistoryDetails extends BacktestHistoryItem {

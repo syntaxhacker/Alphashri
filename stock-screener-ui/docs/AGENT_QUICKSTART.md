@@ -105,6 +105,8 @@ Rules:
 - Patterns/live targeted tests (run only the lane you touched):
   `CI_MODE=1 python -m pytest tests/test_chart_patterns_live.py tests/test_pattern_live_task.py tests/test_market_data_i1.py tests/test_rate_limiter_30min.py tests/test_watch_ltp_limiter.py tests/test_chart_patterns_universes_live.py tests/test_chart_patterns_universes_fallback.py -q`
   (full list in `chart_patterns/CONTRACT.md` §7).
+- Backtest tests: `CI_MODE=1 python -m pytest tests/test_candle_engine.py tests/test_*_candle_parity.py tests/test_walkforward_api.py -q`.
+- `BACKTEST_ENGINE` unset defaults to `candle`; run explicit-`sim` legs in a fresh `BACKTEST_ENGINE=sim` subprocess (import-time shim), not in-process — see `AGENTS.md` Backtest Engine §.
 - If a route/schema changes, regenerate `openapi.yaml` and run the contract test:
 
 ```bash

@@ -11,6 +11,10 @@ export interface EdgeBucket {
   losses?: number;
   breakeven?: number;
   netPnl: number;
+  /** Backend profit factor; `null` = infinite (profits, no losses). Absent on client `bucketBy` buckets. */
+  profitFactor?: number | null;
+  /** Backend expectancy (₹/trade). Absent on client `bucketBy` buckets. */
+  expectancy?: number;
 }
 
 /**
@@ -42,6 +46,79 @@ export function bestBucket(buckets: EdgeBucket[]): EdgeBucket | null {
 export function worstBucket(buckets: EdgeBucket[]): EdgeBucket | null {
   const negative = buckets.filter((b) => b.netPnl < 0);
   return negative.length ? negative.reduce((a, b) => (b.netPnl < a.netPnl ? b : a)) : null;
+}
+
+export interface SymbolPnl {
+  symbol: string;
+  count: number;
+  netPnl: number;
+}
+
+/** R51: best/worst net contributor by symbol over pooled raw trades. */
+export function bestWorstBySymbol(
+  pooled: readonly { symbol?: unknown; net_pnl?: unknown }[],
+): { best: SymbolPnl | null; worst: SymbolPnl | null } {
+  const bySymbol = new Map<string, SymbolPnl>();
+  for (const t of pooled) {
+    const symbol = typeof t.symbol === "string" ? t.symbol.trim() : "";
+    if (!symbol) continue;
+    const net = Number(t.net_pnl);
+    if (!Number.isFinite(net)) continue;
+    const cur = bySymbol.get(symbol) ?? { symbol, count: 0, netPnl: 0 };
+    cur.count += 1;
+    cur.netPnl += net;
+    bySymbol.set(symbol, cur);
+  }
+  let best: SymbolPnl | null = null;
+  let worst: SymbolPnl | null = null;
+  for (const s of bySymbol.values()) {
+    if (!best || s.netPnl > best.netPnl) best = s;
+    if (!worst || s.netPnl < worst.netPnl) worst = s;
+  }
+  return { best, worst };
+}
+
+export interface ExitMixEntry {
+  label: string;
+  count: number;
+}
+
+const EXIT_MIX_ORDER = ["TP", "SL", "EOD", "Trailing stop", "Max hold"] as const;
+
+/** R54: cross-family exit mix from canonical stats.exits ({reason: count}). */
+export function exitMixFromStats(
+  stats: { exits?: unknown } | null | undefined,
+): ExitMixEntry[] | null {
+  const raw = stats?.exits;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const totals = new Map<string, number>();
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const count = Number(value);
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const upper = key.toUpperCase();
+    const label = upper.startsWith("TP")
+      ? "TP"
+      : upper.startsWith("SL")
+        ? "SL"
+        : upper.startsWith("TRAILING")
+          ? "Trailing stop"
+          : upper.includes("MAX") && upper.includes("HOLD")
+            ? "Max hold"
+            : upper.startsWith("EOD")
+              ? "EOD"
+              : key;
+    totals.set(label, (totals.get(label) ?? 0) + count);
+  }
+  if (totals.size === 0) return null;
+  const ordered = EXIT_MIX_ORDER.filter((l) => totals.has(l)).map((label) => ({
+    label,
+    count: totals.get(label)!,
+  }));
+  const rest = [...totals.entries()]
+    .filter(([label]) => !(EXIT_MIX_ORDER as readonly string[]).includes(label))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([label, count]) => ({ label, count }));
+  return [...ordered, ...rest];
 }
 
 interface Ordered {
@@ -171,6 +248,12 @@ function normalizeBackendBucket(raw: unknown, fallbackKey: string): EdgeBucket |
     numOr(r.losses ?? r.loss_count ?? r.losers) ??
     (breakeven !== undefined ? Math.max(0, count - wins - breakeven) : undefined);
   const netPnl = numOr(r.netPnl ?? r.net_pnl ?? r.pnl ?? r.net) ?? 0;
+  // PF null is a value (infinite), not absence — presence must be checked
+  // explicitly or `??` in the alias chain would swallow it.
+  const pfPresent = "profit_factor" in r || "profitFactor" in r || "pf" in r;
+  const pfRaw = "profit_factor" in r ? r.profit_factor : "profitFactor" in r ? r.profitFactor : r.pf;
+  const profitFactor = pfRaw === null ? null : numOr(pfRaw);
+  const expectancy = numOr(r.expectancy);
   return {
     key,
     label: String(r.label ?? r.name ?? key),
@@ -179,6 +262,8 @@ function normalizeBackendBucket(raw: unknown, fallbackKey: string): EdgeBucket |
     ...(losses !== undefined ? { losses } : {}),
     ...(breakeven !== undefined ? { breakeven } : {}),
     netPnl,
+    ...(pfPresent && profitFactor !== undefined ? { profitFactor } : {}),
+    ...(expectancy !== undefined ? { expectancy } : {}),
   };
 }
 

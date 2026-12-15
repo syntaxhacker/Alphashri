@@ -15,6 +15,7 @@ export function ParamInput(props: {
     return (
       <Select
         data-testid={testId()}
+        aria-label={props.param.label}
         value={props.value ?? props.param.default}
         onChange={(v) => v && props.onChange(v)}
         data={(props.param.options ?? []).map((opt) => ({ value: opt, label: opt }))}
@@ -28,6 +29,7 @@ export function ParamInput(props: {
     return (
       <Checkbox
         data-testid={testId()}
+        aria-label={props.param.label}
         checked={props.value ?? props.param.default}
         onChange={(checked) => props.onChange(checked)}
         size="sm"
@@ -38,6 +40,7 @@ export function ParamInput(props: {
   return (
     <NumberInput
       data-testid={testId()}
+      aria-label={props.param.label}
       value={props.value ?? props.param.default}
       onChange={(v) => props.onChange(Number(v))}
       min={props.param.min ?? undefined}

@@ -10,13 +10,18 @@ services:
     ports:
       - "8765:8765"
     environment:
-      - PORT=8765
-      - LOG_LEVEL=INFO
+      - PORT=${PORT:-8765}
+      # Was LOG_LEVEL=INFO (inert). WARNING preserves pre-wiring prod
+      # visibility; set INFO/DEBUG deliberately via BACKEND_LOG_LEVEL.
+      - BACKEND_LOG_LEVEL=${BACKEND_LOG_LEVEL:-WARNING}
       - SEED_DATA=false
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - DATABASE_URL=${DATABASE_URL}
-      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - BACKEND_ALLOWED_ORIGINS=${BACKEND_ALLOWED_ORIGINS:-}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
-      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - BACKEND_JWT_SECRET=${BACKEND_JWT_SECRET:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
     restart: always
     depends_on:
       db:

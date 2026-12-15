@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Menu } from "./Menu";
+import { Button } from "../inputs/Button";
 
 afterEach(() => {
   cleanup();
@@ -668,24 +669,40 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("aria-controls is absent while closed and resolves to the dropdown panel while open", () => {
+  // Policy (merge resolution, Option A): aria-controls is an always-valid
+  // IDREF — present pre-open because MenuDropdown always mounts the
+  // id-bearing container. While closed that container is only the hidden
+  // placeholder (display:none, no menu role/content/testid); opening turns
+  // the same node into the dropdown panel.
+  test("aria-controls resolves while closed and open, to the same dropdown node", () => {
     const { trigger } = renderDisclosure();
-    // The dropdown only mounts while open, so a closed trigger must not carry
-    // a dangling IDREF (axe aria-valid-attr-value).
-    expect(trigger).not.toHaveAttribute("aria-controls");
-
-    fireEvent.keyDown(trigger, { key: "Enter" });
     const id = trigger.getAttribute("aria-controls");
     expect(id).toBeTruthy();
+    const closedPanel = document.getElementById(id!);
+    expect(closedPanel).not.toBeNull();
+    expect(closedPanel).not.toHaveAttribute("role");
+    expect((closedPanel as HTMLElement).style.display).toBe("none");
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(trigger).toHaveAttribute("aria-controls", id!);
     expect(document.getElementById(id!)).toBe(screen.getByTestId("dropdown"));
+    expect(document.getElementById(id!)).toBe(closedPanel);
 
     fireEvent.keyDown(trigger, { key: " " });
     expect(screen.queryByTestId("dropdown")).toBeNull();
-    expect(trigger).not.toHaveAttribute("aria-controls");
+    expect(trigger).toHaveAttribute("aria-controls", id!);
+    expect(document.getElementById(id!)).toBe(closedPanel);
+    expect((closedPanel as HTMLElement).style.display).toBe("none");
   });
 
   test("an explicit dropdown id is reused for aria-controls", () => {
     const { trigger } = renderDisclosure("custom-menu-panel");
+    // Pre-open the explicit id already resolves to the hidden placeholder.
+    expect(trigger).toHaveAttribute("aria-controls", "custom-menu-panel");
+    expect(document.getElementById("custom-menu-panel")).not.toBeNull();
+
     fireEvent.keyDown(trigger, { key: "Enter" });
 
     expect(trigger).toHaveAttribute("aria-controls", "custom-menu-panel");
@@ -736,6 +753,92 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.keyDown(trigger, { key: "Enter" });
     expect(screen.getByTestId("dropdown")).toBeInTheDocument();
+  });
+
+  // R38: the BacktestConfig pattern — a Button *component* trigger must carry
+  // the disclosure attrs on its rendered <button>, not on MenuTarget's wrapper.
+  test("a Button component trigger carries disclosure aria on the rendered button", () => {
+    const [disabled, setDisabled] = createSignal(false);
+    render(() => (
+      <Menu>
+        <Menu.Target>
+          <Button variant="filled" size="sm" disabled={disabled()} aria-label="Open run options menu" data-testid="run-menu-btn">
+            ▾
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Run Backtest</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    const trigger = screen.getByTestId("run-menu-btn");
+
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const controls = trigger.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    // Always-valid IDREF (R38): resolves pre-open to the hidden placeholder.
+    const closedPanel = document.getElementById(controls!);
+    expect(closedPanel).not.toBeNull();
+    expect(trigger.parentElement).not.toHaveAttribute("aria-haspopup");
+
+    // Button re-renders (spread re-runs) must not strip the imperative attrs.
+    setDisabled(true);
+    setDisabled(false);
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("aria-controls", controls!);
+
+    fireEvent.click(trigger);
+    expect(screen.getByTestId("dropdown")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(controls!)).toBe(screen.getByTestId("dropdown"));
+    expect(document.getElementById(controls!)).toBe(closedPanel);
+  });
+
+  // Deferred children (Show / function) create their trigger after MenuTarget's
+  // body ran, so pre-mount capture misses them; attrs must still land on it.
+  test("a deferred Button child (Show) carries disclosure aria, wrapper does not", () => {
+    render(() => (
+      <Menu>
+        <Menu.Target>
+          <Show when={true}>
+            <Button variant="outline" data-testid="deferred-btn">
+              Open
+            </Button>
+          </Show>
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    const trigger = screen.getByTestId("deferred-btn");
+
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const controls = trigger.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    expect(document.getElementById(controls!)).not.toBeNull();
+    expect(trigger.parentElement).not.toHaveAttribute("aria-haspopup");
+    expect(trigger.parentElement).not.toHaveAttribute("aria-expanded");
+    expect(trigger.parentElement).not.toHaveAttribute("aria-controls");
+  });
+
+  test("a function-child Button carries disclosure aria on the rendered button", () => {
+    render(() => (
+      <Menu>
+        <Menu.Target>{() => <Button variant="outline" data-testid="fn-btn">Open</Button>}</Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    const trigger = screen.getByTestId("fn-btn");
+
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger.parentElement).not.toHaveAttribute("aria-haspopup");
   });
 
   // axe: nested-interactive. A component wrapper can return a generic span

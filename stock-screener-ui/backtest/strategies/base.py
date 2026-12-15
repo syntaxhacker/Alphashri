@@ -119,6 +119,11 @@ class BaseStrategy(ABC):
         chart_data = {}
         all_candles = {}
         skipped_stocks = []
+        # Tested means fetched + simulated: incremented on the success path
+        # before the trades filter, so a zero-trade simulation counts even
+        # though it appends no result; fetch failures `continue` into
+        # skipped_stocks above and never reach the increment.
+        tested_count = 0
 
         total = len(symbols)
         completed = 0
@@ -142,6 +147,7 @@ class BaseStrategy(ABC):
                         continue
                     if result.get('candles'):
                         all_candles[result['symbol']] = result['candles']
+                    tested_count += 1
                     if result.get('result'):
                         results.append(result['result'])
                     if result.get('trade_list'):
@@ -160,6 +166,7 @@ class BaseStrategy(ABC):
                     continue
                 if result.get('candles'):
                     all_candles[result['symbol']] = result['candles']
+                tested_count += 1
                 if result.get('result'):
                     results.append(result['result'])
                 if result.get('trade_list'):
@@ -211,6 +218,14 @@ class BaseStrategy(ABC):
                 r['sharpe_ratio'] = s['sharpe_ratio']
                 r['net_pnl_pct'] = s['net_pnl_pct']
                 r['stats'] = s
+                # FE BacktestResult requires tp/sl/eod counts; producers that
+                # already set them (orb/sr/chaser/target) keep their values.
+                # Canonical exits keys are the engine exit_reason strings:
+                # TP/TARGET -> tp, SL -> sl, EOD/WEEK_END -> eod.
+                _exits = s.get('exits') or {}
+                r.setdefault('tp_exits', int(_exits.get('TP', 0) + _exits.get('TARGET', 0)))
+                r.setdefault('sl_exits', int(_exits.get('SL', 0)))
+                r.setdefault('eod_exits', int(_exits.get('EOD', 0) + _exits.get('WEEK_END', 0)))
 
         _totals_pf = _pf2(pooled['profit_factor'])
         out: Dict[str, Any] = {
@@ -222,7 +237,7 @@ class BaseStrategy(ABC):
                 'net_pnl': pooled['net_pnl'],
                 'trades': pooled['trades'],
                 'win_rate': round(pooled['win_rate'], 1),
-                'stocks_tested': len(results) + len(skipped_stocks),
+                'stocks_tested': tested_count,
                 'wins': pooled['wins'],
                 'losses': pooled['losses'],
                 'breakeven': pooled['breakeven'],
@@ -287,6 +302,19 @@ except ImportError:
     OrderSide = None  # type: ignore
     Quantity = None  # type: ignore
     _NAUTILUS_AVAILABLE = False
+
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
 
 # We also soft-import pandas only when needed inside methods (to keep top level light)
 # from trading.week52_utils import ... will be done inside methods to avoid cycles / dep order

@@ -277,3 +277,156 @@ export async function ensureResultsPanelOpen(page: Page) {
     await expect(panel).toHaveAttribute("data-open", "true");
   }
 }
+
+export interface MockWalkForwardRunHandle {
+  /** Every POST body captured by the route handler, in arrival order. */
+  requests: Array<Record<string, unknown>>;
+}
+
+export interface MockWalkForwardRunOptions {
+  /** Route-handler delay (ms) before fulfilling — drives loading-state tests. */
+  delayMs?: number;
+  /** Non-2xx status to fulfil with `{ detail }` (walk-forward error tests). */
+  status?: number;
+  detail?: string;
+  /** Fulfil a schema-valid response whose per-symbol windows are empty and totals are zero. */
+  emptyWindows?: boolean;
+}
+
+/**
+ * Echo mock for POST /api/backtest/walkforward: the response is built from
+ * the captured request body (strategy/symbols echoed, window sessions spaced
+ * by the submitted train/test/step triplet), mirroring the response shape in
+ * src/types/walkforward.ts. Register after gotoBacktest is fine too — later
+ * registrations take precedence over earlier ones for the same route.
+ */
+export async function mockWalkForwardRun(
+  page: Page,
+  opts: MockWalkForwardRunOptions = {},
+): Promise<MockWalkForwardRunHandle> {
+  const handle: MockWalkForwardRunHandle = { requests: [] };
+  await page.route(apiRoute("backtest/walkforward"), async (route) => {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    handle.requests.push(body);
+
+    if (opts.delayMs && opts.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, opts.delayMs));
+    }
+
+    if (opts.status && opts.status >= 400) {
+      await route.fulfill({
+        status: opts.status,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: opts.detail ?? "Walk-forward request failed in mock" }),
+      });
+      return;
+    }
+
+    const strategy =
+      typeof body.strategy_id === "string" && body.strategy_id
+        ? body.strategy_id
+        : typeof body.strategy === "string" && body.strategy
+          ? body.strategy
+          : "orb";
+    const symbols =
+      Array.isArray(body.symbols) && body.symbols.length > 0
+        ? body.symbols.map(String)
+        : ["NETWEB"];
+    const barMode = typeof body.train_bars === "number";
+    const positiveInt = (v: unknown, fallback: number) =>
+      typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.trunc(v) : fallback;
+    const train = barMode ? positiveInt(body.train_bars, 100) : positiveInt(body.train_days, 10);
+    const test = barMode ? positiveInt(body.test_bars, 50) : positiveInt(body.test_days, 5);
+    const step = barMode ? positiveInt(body.step_bars, 50) : positiveInt(body.step_days, 5);
+
+    const windowFor = (windowIdx: number) => ({
+      window_idx: windowIdx,
+      train_start: 0,
+      train_end: 0,
+      test_start: 0,
+      test_end: 0,
+      train_start_time: "2026-01-05T09:15:00",
+      test_start_time: "2026-01-19T09:15:00",
+      chosen_params: {},
+      train_score: 2500,
+      test_trade_count: windowIdx === 0 ? 2 : 1,
+      test_net_pnl: windowIdx === 0 ? 1500 : -500,
+      test_dropped_count: 0,
+      ...(barMode
+        ? {}
+        : {
+            train_session: windowIdx * step,
+            test_session: windowIdx * step + train + test - 1,
+          }),
+    });
+
+    const perSymbol: Record<string, unknown> = {};
+    for (const symbol of symbols) {
+      const windows = opts.emptyWindows ? [] : [windowFor(0), windowFor(1)];
+      perSymbol[symbol] = {
+        windows,
+        oos_trades: [],
+        oos_trade_count: opts.emptyWindows ? 0 : 3,
+        total_oos_net_pnl: opts.emptyWindows ? 0 : 1000,
+        oos_gross_pnl: opts.emptyWindows ? 0 : 1300,
+        window_count: windows.length,
+        bars: 1000,
+        sessions: 40,
+      };
+    }
+
+    const response = {
+      strategy,
+      requested_strategy: strategy,
+      variation_id: typeof body.variation_id === "string" ? body.variation_id : null,
+      config: {
+        strategy,
+        requested_strategy: strategy,
+        symbols,
+        days: typeof body.days === "number" ? body.days : 90,
+        start: null,
+        end: null,
+        params:
+          body.params && typeof body.params === "object" && !Array.isArray(body.params)
+            ? (body.params as Record<string, unknown>)
+            : {},
+        param_grid: Array.isArray(body.param_grid) ? body.param_grid : [{}],
+        window_mode: barMode ? "bars" : "days",
+        ...(barMode
+          ? { train_bars: train, test_bars: test, step_bars: step }
+          : { train_days: train, test_days: test, step_days: step }),
+        warmup_bars: 0,
+        warmup_days: null,
+        include_costs: typeof body.include_costs === "boolean" ? body.include_costs : true,
+        timeframe: 5,
+        score: "net_pnl",
+      },
+      per_symbol: perSymbol,
+      oos_trades: [],
+      totals: {
+        oos_net_pnl: opts.emptyWindows ? 0 : symbols.length * 1000,
+        oos_gross_pnl: opts.emptyWindows ? 0 : symbols.length * 1300,
+        oos_trades: opts.emptyWindows ? 0 : symbols.length * 3,
+        windows: opts.emptyWindows ? 0 : symbols.length * 2,
+        symbols_tested: symbols.length,
+        symbols_succeeded: opts.emptyWindows ? 0 : symbols.length,
+        symbols_skipped: opts.emptyWindows ? symbols.length : 0,
+      },
+      skipped_symbols: [],
+      cache_key: "e2e-walkforward-cache-key",
+      run_time: "2026-01-01T00:00:00Z",
+    };
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(response),
+    });
+  });
+  return handle;
+}
