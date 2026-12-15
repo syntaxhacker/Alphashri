@@ -46,6 +46,22 @@ const STREAM_FLUSH_MS = 50;
 export const DEFAULT_TIMEFRAME = "1D";
 /** Reserved universe id for a hand-picked symbol scan (no preset universe). */
 export const CUSTOM_UNIVERSE = "custom";
+/**
+ * Client-side pseudo-universe for live-loop hits (backend job universe `live`).
+ * Deliberately absent from the backend registry: read-only/filterable via the
+ * free-form `universe` query param, never scannable (`POST /scan` rejects it).
+ */
+export const LIVE_UNIVERSE = "live";
+/**
+ * True for every form the live pseudo-universe takes at runtime: the raw id
+ * (`live`, pill/URL state), the registry label (`Live Intraday`), and the
+ * upper-case/display forms page models substitute for the id — trimmed and
+ * case-insensitive so hand-crafted values (`?universe=LIVE`) gate the same way.
+ */
+export function isLiveUniverse(value: string | null | undefined): boolean {
+  const v = value?.trim().toLowerCase();
+  return v === LIVE_UNIVERSE || v === "live intraday";
+}
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
  * Page size when a page-local setup-state filter is active (any timeframe).
@@ -338,7 +354,9 @@ export function setLookbackBars(bars: number | null): void {
   patch({ lookbackBars: bars, error: null });
   void loadResults({ offset: 0 });
   void loadSummary();
-  void triggerScan(true, { universe, timeframe });
+  // Lookback still scopes the live results query above; only the scan trigger
+  // is skipped — the live pseudo-universe has nothing to scan (see LIVE_UNIVERSE).
+  if (universe !== LIVE_UNIVERSE) void triggerScan(true, { universe, timeframe });
 }
 
 export function setFilters(filters: PatternFilters): void {
@@ -481,11 +499,19 @@ export async function loadCatalog(force = false): Promise<void> {
     const primary = selected.includes(state.timeframe)
       ? state.timeframe
       : (selected[0] ?? DEFAULT_TIMEFRAME);
+    // Append the client-side live pseudo-universe (see `LIVE_UNIVERSE`) with
+    // count 0: the live scope's size depends on backend mode/seed, so an honest
+    // omission (UniverseBar hides zero counts) beats borrowing another pill's
+    // number. Deduped in case a future backend registry ever returns `live`.
+    const apiUniverses = universes.universes;
+    const universesWithLive = apiUniverses.some((u) => u.id === LIVE_UNIVERSE)
+      ? apiUniverses
+      : [...apiUniverses, { id: LIVE_UNIVERSE, label: "Live Intraday", count: 0 }];
     patch({
       timeframes,
       selectedTimeframes: selected.length > 0 ? selected : [primary],
       timeframe: primary,
-      universes: universes.universes,
+      universes: universesWithLive,
       defaultUniverse: universes.default || state.defaultUniverse,
       universe: state.universe || universes.default,
       patterns: catalog.patterns,
@@ -870,6 +896,9 @@ function maybeAutoScan(): void {
   const custom = universe === CUSTOM_UNIVERSE;
   // A custom scope with no symbols has nothing to scan.
   if (custom && state.filters.symbols.length === 0) return;
+  // The live pseudo-universe is read-only: hits come from the backend live
+  // loop, and `POST /scan` has no `live` universe to scan.
+  if (universe === LIVE_UNIVERSE) return;
   // Results are present and fresh: nothing to refresh.
   if (state.results.length > 0 && !isScanStale()) return;
   // Empty under a restrictive filter is filter-caused, not a missing scan.
@@ -972,6 +1001,14 @@ export async function triggerScan(
   // friendly message instead of a network round-trip.
   if (universe === CUSTOM_UNIVERSE && (!symbols || symbols.length === 0)) {
     patch({ error: "Custom scope is empty — add at least one symbol (or pick a universe)." });
+    return;
+  }
+  // Same fail-fast for the live pseudo-universe: the scan endpoint knows no
+  // `live` universe (422), so never spend a round-trip on a manual scan either.
+  if (universe === LIVE_UNIVERSE) {
+    patch({
+      error: "Live Intraday updates automatically during market hours — scanning is not available for this scope.",
+    });
     return;
   }
   const lookback = state.lookbackBars;

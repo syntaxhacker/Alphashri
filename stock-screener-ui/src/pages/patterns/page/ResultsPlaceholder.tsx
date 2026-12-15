@@ -1,5 +1,6 @@
 import { For } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
 import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import type { PatternsPageModel } from "./usePatternsPage";
@@ -26,6 +27,10 @@ export interface ResultsPlaceholderProps {
 
 /** Loading and zero-result states for the Scan panel. */
 export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
+  // The surface model substitutes the display label for the universe id
+  // (PatternsPage `displayUniverse`); `isLiveUniverse` covers every form.
+  const liveScope = () => isLiveUniverse(props.model.universe());
+
   return (
     <>
       {props.loading ? (
@@ -80,7 +85,9 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
           <Text size="xs" c="dimmed">
             {props.model.emptyCustom()
               ? "Custom scope is empty — paste or add symbols before scanning."
-              : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`}
+              : liveScope()
+                ? "Live Intraday updates automatically during market hours."
+                : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`}
           </Text>
           {props.model.activeChips().length > 0 ? (
             <Box
@@ -113,9 +120,11 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
           <Box className="flex flex-wrap items-center justify-center gap-2">
             <Button
               size="xs"
-              variant="filled"
+              // Live scope is persistently disabled: neutral form treatment
+              // instead of the orange fill at reduced opacity.
+              variant={liveScope() ? "default" : "filled"}
               onClick={props.model.scan}
-              disabled={props.model.scanning() || props.model.emptyCustom()}
+              disabled={props.model.scanning() || props.model.emptyCustom() || liveScope()}
               data-testid="patterns-empty-scan"
             >
               Scan {props.model.timeframe()} now

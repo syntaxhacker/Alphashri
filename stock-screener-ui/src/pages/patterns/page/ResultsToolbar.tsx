@@ -23,6 +23,7 @@ import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { ResultsSearch } from "@/components/patterns/ResultsSearch";
 import { ReplayScanControl, type ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 import { formatAsOfLabel } from "@/components/patterns/datetime";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import type { IndexGroup } from "@/config/indexGroups";
 import type { PatternFilters, TFSpec } from "@/types/chartPatterns";
 import type { ViewMode } from "./types";
@@ -66,6 +67,9 @@ export interface ResultsToolbarProps {
 /** Both rows of scan/result controls rendered below the UniverseBar band. */
 export function ResultsToolbar(props: ResultsToolbarProps) {
   const narrow = usePatternsNarrow();
+  // The live pseudo-universe is read-only (backend live loop): no scan
+  // affordance in this toolbar may stay enabled for it.
+  const liveScope = () => isLiveUniverse(props.universe());
 
   const symbolFilter = () => (
     <SymbolFilter
@@ -93,7 +97,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
 
   const replayControl = () => (
     <>
-      <ReplayScanControl onReplayScan={props.scanReplay} />
+      <ReplayScanControl onReplayScan={props.scanReplay} disabled={liveScope()} />
       <Show when={props.replayAsOf()}>
         <Text size="xs" c="dimmed" data-testid="patterns-scan-asof">
           {`as of ${formatAsOfLabel(props.replayAsOf() ?? "")}`}
@@ -109,7 +113,9 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
   const viewToggle = () => (
     <SegmentedControl
       data={[
-        { value: "matrix", label: "Matrix" },
+        // The matrix endpoint only accepts registry universes (`live` is a
+        // client-side pseudo-universe), so Matrix is disabled in that scope.
+        { value: "matrix", label: "Matrix", disabled: liveScope() },
         { value: "list", label: "List" },
         { value: "grid", label: "Grid" },
       ]}
@@ -207,7 +213,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         </MenuItem>
         <MenuItem
           onClick={props.forceRefresh}
-          disabled={props.scanning() || props.emptyCustom()}
+          disabled={props.scanning() || props.emptyCustom() || liveScope()}
           data-testid="patterns-force-refresh"
         >
           Force refresh

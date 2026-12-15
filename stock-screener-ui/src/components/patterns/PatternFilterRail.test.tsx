@@ -130,6 +130,30 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-filter-pattern-bull_flag")).toHaveTextContent("Bull Flag (0)");
   });
 
+  test("pattern chips render full labels without mid-label ellipsis (panel layout)", () => {
+    render(() => <PatternFilterRail {...makeProps({ layout: "panel" })} />);
+    const cases: Array<[string, string]> = [
+      ["ascending_channel", "Ascending Channel"],
+      ["descending_triangle", "Descending Triangle"],
+      ["curve_bearish", "Curve Pattern (Bearish)"],
+    ];
+    for (const [id, label] of cases) {
+      const chip = screen.getByTestId(`patterns-filter-pattern-${id}`);
+      expect(chip).toHaveTextContent(`${label} (`);
+      const labelEl = Array.from(chip.querySelectorAll("*")).find(
+        (el) => el.children.length === 0 && el.textContent === label,
+      );
+      expect(labelEl?.textContent).toBe(label);
+      expect(labelEl).not.toHaveClass("truncate");
+      // Chips size to their content and wrap to the next row instead of
+      // being squeezed into fixed-width tracks that ellipsise the label.
+      expect(chip.className).toContain("flex-none");
+      expect(chip.className).toContain("max-w-full");
+      expect(chip.parentElement?.className).toContain("flex-wrap");
+      expect(chip.parentElement?.className).not.toContain("118px");
+    }
+  });
+
   test("prefers summary counts for pattern chips beyond the current page", () => {
     const props = makeProps({
       summary: {
@@ -642,6 +666,18 @@ describe("PatternFilterRail", () => {
     expect(document.getElementById("patterns-advanced-section")).not.toBeNull();
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("replay scan toggle is disabled when replayDisabled is set (live scope)", () => {
+    render(() => (
+      <PatternFilterRail {...makeProps({ onReplayScan: vi.fn(), replayDisabled: true })} />
+    ));
+    expect(screen.getByTestId("patterns-replay-toggle")).toBeDisabled();
+  });
+
+  test("replay scan toggle stays enabled without replayDisabled", () => {
+    render(() => <PatternFilterRail {...makeProps({ onReplayScan: vi.fn() })} />);
+    expect(screen.getByTestId("patterns-replay-toggle")).toBeEnabled();
   });
 
   test("the default 10d volume baseline does not force Advanced open", () => {

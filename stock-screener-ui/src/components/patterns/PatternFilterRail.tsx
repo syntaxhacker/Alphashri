@@ -83,6 +83,8 @@ export interface PatternFilterRailProps {
   images?: Record<string, string>;
   layout?: "rail" | "panel";
   onReplayScan?: (args: ReplayScanArgs) => void;
+  /** Disables the replay scan control (read-only scopes such as live). */
+  replayDisabled?: boolean;
 }
 
 function asArray(value: unknown): string[] {
@@ -260,7 +262,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         onClick={togglePattern}
         data-testid={`patterns-filter-pattern-${tileProps.patternId}`}
         className={cn(
-          "flex min-w-0 cursor-pointer items-center gap-[3px] rounded-fin border px-1 py-[2px] transition-[border-color,background-color] duration-[120ms]",
+          "flex w-auto max-w-full flex-none cursor-pointer items-center gap-[3px] rounded-fin border px-1 py-[2px] transition-[border-color,background-color] duration-[120ms]",
           "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
           selected()
             ? "border-fin-primary bg-fin-primary/12"
@@ -282,7 +284,6 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           <Text
             size="xs"
             fw={selected() ? 700 : 500}
-            truncate
             className="min-w-0 leading-[1.2]"
           >
             {tileProps.label}
@@ -420,7 +421,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
                 {family.label}
               </Text>
               <Box
-                className="grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-0.5"
+                className="flex flex-wrap gap-0.5"
               >
                 <For each={visible}>
                   {(pattern) => (
@@ -642,7 +643,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
 
   const replaySection = props.onReplayScan ? (
     <Section title="Replay scan">
-      <ReplayScanControl onReplayScan={props.onReplayScan} />
+      <ReplayScanControl onReplayScan={props.onReplayScan} disabled={props.replayDisabled ?? false} />
     </Section>
   ) : null;
 
@@ -1002,6 +1003,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               </Box>
             </Section>
             </Box>
+            {replaySection}
             </Box>
           </Box>
         </Box>

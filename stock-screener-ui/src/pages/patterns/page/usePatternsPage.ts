@@ -4,7 +4,7 @@ import { fetchPatternImages } from "@/api/patternImages";
 import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { lastNHitsPerTimeframe, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, isLiveUniverse } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
 import type { PatternFilters, PatternHitDTO } from "@/types/chartPatterns";
@@ -135,11 +135,25 @@ export function usePatternsPage(props: PatternsPageProps) {
   }));
   const [filtersOpen, setFiltersOpen] = createSignal(false);
   const [internalView, setInternalView] = createSignal<ViewMode>(props.defaultView ?? "matrix");
-  const view = createMemo(() => props.view ?? internalView());
+  const rawView = () => props.view ?? internalView();
+  // The live pseudo-universe is read-only and absent from the backend
+  // registry, so the matrix endpoint (registry universes only) is unavailable
+  // there — `/results`/`/summary` are free-form, so grid/list still work.
+  const liveScope = () => isLiveUniverse(universe());
+  const view = createMemo<ViewMode>(() =>
+    liveScope() && rawView() === "matrix" ? "grid" : rawView(),
+  );
   const changeView = (next: ViewMode) => {
+      if (next === "matrix" && liveScope()) return;
       if (props.setView) props.setView(next);
       else setInternalView(next);
     };
+  // Persist the fallback so toggle/container state agree with the derived
+  // view above (which covers the interim tick). Self-invalidating: once the
+  // raw view is no longer "matrix" the guard is false, so this cannot loop.
+  createEffect(() => {
+    if (liveScope() && rawView() === "matrix") changeView("grid");
+  });
   const [internalIndexGroup, setInternalIndexGroup] = createSignal<IndexGroup>("all");
   const indexGroup = createMemo(() => props.indexGroup ?? internalIndexGroup());
   const changeIndexGroup = (next: IndexGroup) => {
@@ -156,7 +170,7 @@ export function usePatternsPage(props: PatternsPageProps) {
   const { data: matrixData, loading: matrixLoading, error: matrixError } =
     usePatternMatrix(
       () => universe(),
-      () => view() === "matrix",
+      () => view() === "matrix" && !liveScope(),
       () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
       () => tfSelection(),
     );
@@ -442,6 +456,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     forceRefresh,
     scanReplay,
     replayAsOf,
+    replayDisabled: liveScope,
     filtersOpen,
     setFiltersOpen,
     view,

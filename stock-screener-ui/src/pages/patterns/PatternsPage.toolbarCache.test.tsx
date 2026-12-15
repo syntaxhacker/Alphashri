@@ -28,6 +28,17 @@ describe("PatternsPage toolbar force refresh and scan cache", () => {
     );
   });
 
+  test("Force refresh is disabled in the live scope", async () => {
+    r(() => <PatternsPage {...makeProps({ universe: "live" })} />);
+    fireEvent.click(screen.getByTestId("patterns-overflow"));
+    // Same aria-disabled contract as the scanning case above: the live
+    // pseudo-universe is read-only and must not offer a scan from the overflow.
+    expect(await screen.findByTestId("patterns-force-refresh")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
   test("shows the cached chip with age + force re-run when the job was reused", async () => {
     const props = makeProps({
       job: {
