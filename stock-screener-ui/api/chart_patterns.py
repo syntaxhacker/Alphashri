@@ -131,11 +131,16 @@ _FALLBACK_PATTERNS = [
 ]
 
 _FALLBACK_UNIVERSES = [
-    {"id": "nifty50", "label": "Nifty 50"},
-    {"id": "nifty100", "label": "Nifty 100"},
-    {"id": "nifty200", "label": "Nifty 200"},
-    {"id": "nifty500", "label": "Nifty 500"},
-    {"id": "all_equity", "label": "All NSE Equities"},
+    {"id": "all_equity", "label": "All NSE Equity"},
+    {"id": "all_equity_tradeable", "label": "All NSE Tradeable Equity"},
+    {"id": "nse_fo", "label": "NSE F&O"},
+    {"id": "indices", "label": "Indian Indices"},
+    {"id": "nifty50", "label": "NIFTY 50"},
+    {"id": "nifty100", "label": "NIFTY 100"},
+    {"id": "nifty200", "label": "NIFTY 200"},
+    {"id": "nifty500", "label": "NIFTY 500"},
+    {"id": "banknifty", "label": "Bank Nifty"},
+    {"id": "sensex", "label": "Sensex"},
 ]
 
 # Legacy alias: older clients request universe "all"; the registry id is

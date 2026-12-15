@@ -5,6 +5,10 @@ Universes are built from the Upstox instruments JSON
 static NIFTY constituent list (:mod:`chart_patterns.constituents`).
 
 * ``all_equity``  — ``segment == "NSE_EQ"`` and ``instrument_type == "EQ"``
+* ``all_equity_tradeable`` — ``NSE_EQ`` rows whose ``instrument_type`` is
+  ``"EQ"`` or one of :data:`FALLBACK_SERIES` (equity-like series traded on
+  NSE, e.g. SME / book-building / surveillance series). Debt series such as
+  ``SG``/``N0`` are excluded.
 * ``nse_fo``      — ``NSE_FO`` equity underlyings (``underlying_type == "EQUITY"``)
 * ``nifty50/100/200/500``, ``banknifty``, ``sensex`` — static constituent lists.
 
@@ -28,8 +32,18 @@ _CANONICAL = (
 )
 
 _INDEX_IDS = ["nifty50", "nifty100", "nifty200", "nifty500", "banknifty", "sensex"]
+
+# Equity-like NSE_EQ series beyond plain "EQ" that are still tradeable equity.
+# Debt series (e.g. "SG", "N0", ...) are deliberately NOT listed here.
+FALLBACK_SERIES = ("BE", "BZ", "SM", "ST", "SZ", "IV", "RR", "E1")
+
+# Tuple (not set) so malformed rows with unhashable instrument_type values
+# cannot raise TypeError on membership checks.
+_TRADEABLE_TYPES = ("EQ",) + FALLBACK_SERIES
+
 _LABELS = {
     "all_equity": "All NSE Equity",
+    "all_equity_tradeable": "All NSE Tradeable Equity",
     "nse_fo": "NSE F&O",
     "indices": "Indian Indices",
     "nifty50": "NIFTY 50",
@@ -81,6 +95,7 @@ def _load() -> dict[str, list[str]]:
         return cached
 
     equity: set[str] = set()
+    tradeable: set[str] = set()
     fo: set[str] = set()
     try:
         raw = path.read_text(encoding="utf-8")
@@ -93,10 +108,14 @@ def _load() -> dict[str, list[str]]:
             if not isinstance(rec, dict):
                 continue
             segment = rec.get("segment")
-            if segment == "NSE_EQ" and rec.get("instrument_type") == "EQ":
+            instrument_type = rec.get("instrument_type")
+            if segment == "NSE_EQ" and instrument_type in _TRADEABLE_TYPES:
                 sym = rec.get("trading_symbol")
                 if sym:
-                    equity.add(str(sym).upper())
+                    symbol = str(sym).upper()
+                    tradeable.add(symbol)
+                    if instrument_type == "EQ":
+                        equity.add(symbol)
             elif segment == "NSE_FO" and rec.get("underlying_type") == "EQUITY":
                 sym = rec.get("underlying_symbol")
                 if sym:
@@ -104,6 +123,7 @@ def _load() -> dict[str, list[str]]:
 
     parsed = {
         "all_equity": sorted(equity),
+        "all_equity_tradeable": sorted(tradeable),
         "nse_fo": sorted(fo),
     }
     _CACHE[key] = parsed
@@ -119,6 +139,8 @@ def get_universe(universe_id: str) -> list[str]:
     uid = (universe_id or "").strip().lower()
     if uid == "all_equity":
         return list(_load()["all_equity"])
+    if uid == "all_equity_tradeable":
+        return list(_load()["all_equity_tradeable"])
     if uid == "nse_fo":
         return list(_load()["nse_fo"])
     if uid == "indices":
@@ -128,10 +150,26 @@ def get_universe(universe_id: str) -> list[str]:
     raise ValueError(f"Unknown universe {universe_id!r}")
 
 
+def fallback_equity() -> list[str]:
+    """Return sorted symbols in ``all_equity_tradeable`` but not ``all_equity``.
+
+    These are the fallback-series (``FALLBACK_SERIES``) tradeable equity
+    symbols, for use as a live tier beyond plain ``EQ``. Cache-aware via
+    :func:`_load`.
+    """
+    data = _load()
+    return sorted(set(data["all_equity_tradeable"]) - set(data["all_equity"]))
+
+
 def list_universes() -> list[dict]:
     data = _load()
     out = [
         {"id": "all_equity", "label": _LABELS["all_equity"], "count": len(data["all_equity"])},
+        {
+            "id": "all_equity_tradeable",
+            "label": _LABELS["all_equity_tradeable"],
+            "count": len(data["all_equity_tradeable"]),
+        },
         {"id": "nse_fo", "label": _LABELS["nse_fo"], "count": len(data["nse_fo"])},
         {"id": "indices", "label": _LABELS["indices"], "count": len(INDIAN_INDICES)},
     ]
