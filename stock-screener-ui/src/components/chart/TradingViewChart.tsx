@@ -378,9 +378,25 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         }
       }
     }
+    if (!aggRect && bounds) {
+      // Iter4: last resort — full-grid scan (any x, any y) so the aggregate
+      // pill never lands on a pane title or another pill while any free
+      // slot exists anywhere in the plot.
+      outerFull: for (let y = 0; y + h <= bounds.height; y += step) {
+        for (let x = 0; x + w <= bounds.width - PILL_AXIS_ZONE_W; x += 8) {
+          const rect = { x1: x, y1: y, x2: x + w, y2: y + h };
+          if (!collidesAgg(rect)) {
+            aggRect = rect;
+            aggAbove = preferredAbove;
+            aggLane = 0;
+            break outerFull;
+          }
+        }
+      }
+    }
     if (!aggRect) {
-      // Column saturated on both sides even for one aggregate pill:
-      // preferred-side last lane (documented residual, clamped on-canvas).
+      // Plot literally saturated: preferred-side last lane (documented
+      // residual, clamped on-canvas).
       aggRect = rectForAgg(preferredAbove, 0);
       aggAbove = preferredAbove;
       aggLane = 0;
@@ -1427,7 +1443,13 @@ export function TradingViewChart(props: TradingViewChartProps) {
           ctx.fillText(label, 11, y + 0.5);
           paneTitleZones.push({ x1: 6, y1: y - 7, x2: 6 + tw + 10, y2: y + 7 });
         };
-        if (hasVol) drawPaneTitle("Volume", mainH * 0.85 + 9);
+        if (hasVol) {
+          drawPaneTitle("Volume", mainH * 0.85 + 9);
+          // Iter4: conservative Volume-title zone (softened measured rect):
+          // pills/fan-out/aggregates must never touch the title band at the
+          // left edge in either RSI mode (smc frame: title partly covered).
+          paneTitleZones.push({ x1: 0, y1: mainH * 0.85 - 2, x2: 96, y2: mainH * 0.85 + 18 });
+        }
         if (hasRsi) drawPaneTitle(`RSI (${props.rsiData!.period || 14})`, mainH + 9);
       }
     }
