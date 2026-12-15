@@ -964,7 +964,9 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
   test("dense top-left cluster placements are pairwise non-overlapping (R06 residual)", () => {
     const pills = Array.from({ length: 8 }, () => ({ x: 100, y: 40, width: 40, above: true }));
     const placements = pillPlacements(pills, { width: 984, height: 900 });
-    const rects = placements.map((p) => p.rect);
+    // Zone semantics: over-budget gutter pills share ONE aggregate rect
+    // (painted once) — dedupe shared rects before pairwise comparison.
+    const rects = [...new Map(placements.map((p) => [JSON.stringify(p.rect), p.rect])).values()];
     let overlaps = 0;
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
@@ -1058,6 +1060,100 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
       }
     }
     expect(overlaps).toBe(0);
+  });
+
+  test("iter7 reality fixture: distributed gutter anchors → zone rects ≤8 incl aggregates", () => {
+    const bounds = { width: 984, height: 900 };
+    // Mirrors real ema anchors: distributed x∈[8..90] (~6-10px apart, NOT
+    // same-x), y spread across plot, mixed sides.
+    const pills = Array.from({ length: 20 }, (_, i) => ({
+      x: 8 + i * 4.3,
+      y: 120 + i * 32,
+      width: 40,
+      above: i % 2 === 0,
+    }));
+    const placements = pillPlacements(pills, bounds);
+    const zoneRects = uniquePaintedRects(pills, placements, bounds).filter((r) => r.x1 < 96);
+    expect(zoneRects.length).toBeLessThanOrEqual(8);
+    // Aggregate counts sum: individuals + aggregated members == input count.
+    const aggMembers = placements.filter((p) => p.aggregate).length;
+    expect(placements.filter((p) => !p.aggregate).length + aggMembers).toBe(pills.length);
+    // Pairwise non-overlap over unique painted rects.
+    const rects = uniquePaintedRects(pills, placements, bounds);
+    let overlaps = 0;
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+    // Paint parity for individuals.
+    placements.forEach((pl, i) => {
+      if (!pl.aggregate) expect(paintedRect(pills[i], pl, bounds)).toEqual(pl.rect);
+    });
+  });
+
+  test("zone cap (reality): 24 distributed gutter anchors → ≤8 zone rects, per-side aggregates, paint parity", () => {
+    const bounds = { width: 984, height: 900 };
+    // Mirrors real ema/smc anchors along the first bars: x distributed
+    // 8..90px (per-side spacing 7px, NOT same-x), y spread across the plot,
+    // mixed above/below. All 24 anchors are gutter pills.
+    const pills = Array.from({ length: 12 }, (_, k) => k).flatMap((k) => [
+      { x: 8 + k * 7, y: 140 + k * 30, width: 40, above: true },
+      { x: 11.5 + k * 7, y: 170 + k * 30, width: 40, above: false },
+    ]);
+    const placements = pillPlacements(pills, bounds);
+    expect(placements).toHaveLength(pills.length);
+    const uniqueRects = uniquePaintedRects(pills, placements, bounds);
+    // Zone budget: ≤3 individuals per placed side in the zone, and no
+    // fan-out escape — gutter pills beyond budget aggregate instead of
+    // placing individually just right of x=96.
+    const zoneIndividuals = placements.filter((p) => !p.aggregate && p.rect.x1 < 96);
+    expect(zoneIndividuals.filter((p) => p.above).length).toBeLessThanOrEqual(3);
+    expect(zoneIndividuals.filter((p) => !p.above).length).toBeLessThanOrEqual(3);
+    expect(placements.filter((p) => !p.aggregate).length).toBeLessThanOrEqual(6);
+    expect(uniqueRects.filter((r) => r.x1 < 96).length).toBeLessThanOrEqual(8);
+    // Per-input-side accounting: individuals + aggregated members == input.
+    for (const side of [true, false]) {
+      const inputCount = pills.filter((p) => p.above === side).length;
+      const accounted = placements.filter(
+        (pl, i) => pills[i].above === side,
+      ).length;
+      expect(accounted).toBe(inputCount);
+    }
+    // One aggregate per overflowing side; counts/labels sum back to inputs.
+    const aggIds = [...new Set(placements.filter((p) => p.aggregate).map((p) => p.aggregate!.id))];
+    expect(aggIds.length).toBe(2);
+    for (const id of aggIds) {
+      const members = placements.filter((p) => p.aggregate?.id === id);
+      const agg = members[0].aggregate!;
+      expect(agg.count).toBe(members.length);
+      expect(agg.label).toBe(`+${members.length}`);
+      // Paint parity for the aggregate: every member shares the one rect the
+      // draw loop paints via drawPillRect, sized for its label/tier.
+      for (const m of members) expect(m.rect).toEqual(members[0].rect);
+      expect(members[0].rect.x2 - members[0].rect.x1).toBe(
+        aggregatePillWidth(agg.count, members[0].compact),
+      );
+      expect(members[0].rect.x1).toBeGreaterThanOrEqual(0);
+      expect(members[0].rect.x2).toBeLessThanOrEqual(bounds.width - 64);
+    }
+    expect(
+      placements.filter((p) => !p.aggregate).length +
+        aggIds.reduce((sum, id) => sum + placements.find((p) => p.aggregate?.id === id)!.aggregate!.count, 0),
+    ).toBe(pills.length);
+    // Pairwise non-overlap over unique painted rects.
+    let overlaps = 0;
+    for (let i = 0; i < uniqueRects.length; i += 1) {
+      for (let j = i + 1; j < uniqueRects.length; j += 1) {
+        if (uniqueRects[i].x1 < uniqueRects[j].x2 && uniqueRects[i].x2 > uniqueRects[j].x1 && uniqueRects[i].y1 < uniqueRects[j].y2 && uniqueRects[i].y2 > uniqueRects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+    // Paint parity for individuals (placement rect == drawPill rect).
+    placements.forEach((pl, i) => {
+      if (!pl.aggregate) expect(paintedRect(pills[i], pl, bounds)).toEqual(pl.rect);
+    });
   });
 
   test("iter6: gutter cap ≤3/side + cascade bx increasing with lane + paint parity", () => {
