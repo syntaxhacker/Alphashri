@@ -977,6 +977,71 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
     expect(placements.every((p) => p.compact)).toBe(true);
   });
 
+  // Iter2 reproduction: painted rect must equal placement rect (drawPill
+  // recomputes from x/y/lane/above/compact with its own clamp).
+  function paintedRect(p: { x: number; y: number; width: number }, pl: { lane: number; above: boolean; compact: boolean }, bounds: { width: number; height: number }) {
+    const h = pl.compact ? 14 : 18;
+    const padX = pl.compact ? 3 : 6;
+    const w = p.width - 12 + padX * 2;
+    const axisSafeBx = Math.min(Math.max(p.x - w / 2, 0), Math.max(0, bounds.width - 64 - w));
+    const rawBy = pl.above ? p.y - 14 - h - pl.lane * (h + 4) : p.y + 14 + pl.lane * (h + 4);
+    const c = clampPillOrigin(axisSafeBx, rawBy, w, h, bounds.width, bounds.height);
+    return { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h };
+  }
+
+  test("REPRO iter2: left-edge ≥10 same-x cluster painted rects pairwise non-overlap", () => {
+    const bounds = { width: 984, height: 900 };
+    const pills = Array.from({ length: 10 }, () => ({ x: 25, y: 40, width: 40, above: true }));
+    const placements = pillPlacements(pills, bounds);
+    const rects = placements.map((pl, i) => paintedRect(pills[i], pl, bounds));
+    let overlaps = 0;
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+  });
+
+  test("REPRO iter2: staggered left-edge anchors (15px apart) painted rects non-overlap", () => {
+    const bounds = { width: 984, height: 900 };
+    const pills = Array.from({ length: 10 }, (_, i) => ({ x: 25, y: 80 + i * 15, width: 40, above: true }));
+    const placements = pillPlacements(pills, bounds);
+    const rects = placements.map((pl, i) => paintedRect(pills[i], pl, bounds));
+    let overlaps = 0;
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+  });
+
+  test("REPRO iter2: painted rect equals placement rect at right edge (axis zone)", () => {
+    const bounds = { width: 984, height: 900 };
+    const pills = [{ x: 960, y: 300, width: 48, above: true }];
+    const placements = pillPlacements(pills, bounds);
+    expect(paintedRect(pills[0], placements[0], bounds)).toEqual(placements[0].rect);
+    expect(placements[0].rect.x2).toBeLessThanOrEqual(920);
+  });
+
+  test("REPRO iter2: mixed-side left-edge cluster painted rects non-overlap", () => {
+    const bounds = { width: 984, height: 900 };
+    const pills = [
+      ...Array.from({ length: 6 }, (_, i) => ({ x: 25, y: 150 + i * 18, width: 44, above: true })),
+      ...Array.from({ length: 6 }, (_, i) => ({ x: 25, y: 160 + i * 18, width: 40, above: false })),
+    ];
+    const placements = pillPlacements(pills, bounds);
+    const rects = placements.map((pl, i) => paintedRect(pills[i], pl, bounds));
+    let overlaps = 0;
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+  });
+
   test("pills avoid the right price-axis zone (R06 residual)", () => {
     const placements = pillPlacements(
       [{ x: 960, y: 300, width: 48, above: true }],
