@@ -138,8 +138,10 @@ def _load_instruments():
         )
         return _instruments_cache
 
-    # Leave _instruments_loaded False so a later DB seed or instruments file
-    # is picked up without a restart instead of an empty cache for life.
+    # Leave _instruments_loaded False: an empty/failed load must not latch
+    # for the process lifetime — a later DB seed or instruments file is
+    # picked up by the next load instead of requiring a restart. (Same
+    # retryable latch fix on both the empty and exception paths.)
     _instruments_cache = []
     return _instruments_cache
 

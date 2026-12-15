@@ -86,6 +86,8 @@ export interface TradingViewChartProps {
   leftOffsetBars?: number;
   /** Solid imperative-handle pattern: called with the handle on mount. */
   ref?: (handle: TradingViewChartHandle) => void;
+  /** Accessible name for the chart host (A5): role="img" + aria-label. */
+  chartLabel?: string;
 }
 
 export interface TradingViewChartHandle {
@@ -96,6 +98,369 @@ export interface TradingViewChartHandle {
   zoomToIndexRange: (startIdx: number, endIdx: number, total?: number) => void;
   /** Zoom to a time window; falls back to fitContent when times are unparseable. */
   zoomToTimeRange: (fromTime: string, toTime: string) => void;
+}
+
+export interface PillPlacementInput {
+  x: number;
+  y: number;
+  width: number;
+  above: boolean;
+}
+
+/** Clamp a pill's origin so its rect stays inside the overlay canvas (F5). */
+export function clampPillOrigin(
+  bx: number,
+  by: number,
+  w: number,
+  h: number,
+  rectW: number,
+  rectH: number,
+): { bx: number; by: number } {
+  return {
+    bx: Math.min(Math.max(bx, 0), Math.max(0, rectW - w)),
+    by: Math.min(Math.max(by, 0), Math.max(0, rectH - h)),
+  };
+}
+
+export interface PillBounds {
+  width: number;
+  height: number;
+  /** X of the plot's left edge in placement coordinates (default 0). The
+   *  gutter zone is [plotLeft, plotLeft + PILL_GUTTER_ZONE_W). */
+  plotLeft?: number;
+  /** Reserved rects pills must not cover (pane-title zones, R06). */
+  blocked?: { x1: number; y1: number; x2: number; y2: number }[];
+}
+
+/**
+ * Lane assignment for entry/exit pills (D05/R06): pills are sorted by x
+ * first; a pill whose rect collides with an already-placed pill on the same
+ * side — or with a blocked zone (pane titles) — shifts one pill-height
+ * (plus gap) further from its anchor. With bounds, the lane cap is the
+ * plot height available on that pill's side (dense ≥8-pill clusters get
+ * distinct lanes instead of re-overlapping at lane 5); without bounds the
+ * legacy cap of 5 applies. Base rect mirrors drawPill below: height 18,
+ * 14px from the anchor. Beyond the height-derived cap, drawPill's F5 clamp
+ * keeps pills on-canvas (residual overlap only in pathological clusters
+ * exceeding the whole plot height).
+ */
+export const PILL_H = 18;
+export const PILL_COMPACT_H = 14;
+/** Right price-axis gutter pills must never paint over (R06 residual). */
+export const PILL_AXIS_ZONE_W = 64;
+/** Left gutter zone width: rects starting left of plotLeft + this are zone rects. */
+export const PILL_GUTTER_ZONE_W = 96;
+/** Max individual pills per placed side whose rect lands in the gutter zone. */
+export const PILL_GUTTER_ZONE_BUDGET = 3;
+
+export interface PillPlacement {
+  lane: number;
+  above: boolean;
+  compact: boolean;
+  /** Fan-out + gutter-cascade x offset (0 when undisplaced) — plumbed to
+   *  drawPill so the painted rect equals this placement rect. */
+  dx: number;
+  rect: { x1: number; y1: number; x2: number; y2: number };
+  /** Iter3: set on pills replaced by ONE aggregate pill (overflow beyond
+   *  capacity after fan-out + flip). All pills sharing an aggregateId share
+   *  the aggregate's rect; the draw loop renders it once with this label. */
+  aggregate?: { id: number; label: string; count: number };
+}
+
+/** Iter3: aggregate pill width estimate for "+N" (12px mono ≈7.2px/char + padding). */
+export function aggregatePillWidth(count: number, compact: boolean): number {
+  const label = `+${count}`;
+  return Math.ceil(label.length * 7.2) + (compact ? 6 : 12);
+}
+
+/**
+ * Pill placement (D05/R06): pills are sorted by x first; a pill whose rect
+ * collides with an already-placed pill — or a blocked zone (pane titles,
+ * price-axis gutter) — shifts one pill-height (plus gap) further from its
+ * anchor. With bounds, collision tests use the CLAMPED rect drawPill will
+ * actually paint (pre-residual-fix, top-anchored pills lane-shifted into
+ * negative y, then F5-clamped all onto y=0 and overlapped; neither title
+ * nor axis zones were avoided). When no lane fits on the preferred side,
+ * placement flips to the opposite side. Dense same-side clusters (>6
+ * chain-overlapping pills anchored in the top/bottom plot region) use the
+ * compact tier (height 14, narrower padding; font stays at the 12px
+ * floor). Without bounds: legacy lane-only behavior, cap 5. Gutter zone:
+ * rects starting left of plotLeft+96 carry a per-side budget of 3
+ * individuals (cascade +14px × zone index); gutter pills beyond budget
+ * aggregate into one "+N" pill per input side instead of escaping the
+ * zone individually. Residual: a cluster denser than both sides' plot
+ * height falls back to the preferred side's last lane (clamped
+ * on-canvas, may overlap).
+ */
+export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds): PillPlacement[] {
+  // Iter2: lane step = pillHeight + 4px gap (was +2) — at 2px the stroked
+  // pill borders visually merged in dense gutter stacks (frames), even
+  // though rects were technically disjoint.
+  const GAP = 4;
+  const sorted = pills
+    .map((p, i) => ({ ...p, i }))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+
+  const compact = Array.from({ length: pills.length }, () => false);
+  if (bounds) {
+    let group: typeof sorted = [];
+    const flush = () => {
+      if (group.length > 6) {
+        for (const g of group) {
+          const inEdgeRegion = g.above ? g.y < bounds.height * 0.35 : g.y > bounds.height * 0.65;
+          if (inEdgeRegion) compact[g.i] = true;
+        }
+      }
+      group = [];
+    };
+    for (const p of sorted) {
+      const prev = group[group.length - 1];
+      if (prev && prev.above === p.above && p.x - prev.x <= prev.width) {
+        group.push(p);
+      } else {
+        flush();
+        group = [p];
+      }
+    }
+    flush();
+  }
+
+  const placed: { x1: number; x2: number; y1: number; y2: number; blocked?: boolean }[] = [
+    ...(bounds?.blocked ?? []).map((b) => ({ ...b, blocked: true })),
+    ...(bounds ? [{ x1: Math.max(0, bounds.width - PILL_AXIS_ZONE_W), y1: 0, x2: bounds.width, y2: bounds.height, blocked: true }] : []),
+  ];
+  // Overflow aggregates per SIDE (not per chain group — distributed
+  // real-world anchors fragment chain groups into singleton "+1" pills).
+  const overflowBySide = new Map<boolean, number[]>();
+  // Gutter zone [plotLeft, plotLeft+96): budget counts placed INDIVIDUAL
+  // rects landing in the zone, per placed side. Real anchors are distributed
+  // along the first bars (each its own chain group), so a zone budget — not
+  // a cluster cap — is what stops the left-edge pill wall.
+  const zoneEnd = (bounds?.plotLeft ?? 0) + PILL_GUTTER_ZONE_W;
+  const zonePlaced: Record<"above" | "below", number> = { above: 0, below: 0 };
+  const result: PillPlacement[] = Array.from({ length: pills.length }) as PillPlacement[];
+  for (const p of sorted) {
+    const isCompact = compact[p.i];
+    const h = isCompact ? PILL_COMPACT_H : PILL_H;
+    const w = isCompact ? Math.max(0, p.width - 6) : p.width;
+    const step = h + GAP;
+    const maxLaneFor = (above: boolean): number => {
+      if (!bounds) return 5;
+      const space = above ? p.y - 14 - h : bounds.height - (p.y + 14) - h;
+      return Math.max(0, Math.floor(space / step));
+    };
+    // Gutter cascade: a zone pill is offset rightward by zone-index × 14px
+    // (diagonal, not a vertical wall). dxTotal is solved from the desired bx
+    // so drawPill (which re-clamps x + dx − w/2) paints exactly this rect —
+    // adding the cascade to dx alone lets the left clamp absorb it at
+    // x ≈ w/2, painting pills left of their collision-checked rects.
+    const rectFor = (above: boolean, lane: number, dx = 0) => {
+      const rawBy = above ? p.y - 14 - h - lane * step : p.y + 14 + lane * step;
+      if (!bounds) {
+        const rawBx = p.x + dx - w / 2;
+        return { rect: { x1: rawBx, y1: rawBy, x2: rawBx + w, y2: rawBy + h }, dxTotal: dx };
+      }
+      // R06 residual: keep rects left of the price-axis gutter (clamp x),
+      // then canvas-clamp y (and x for over-wide pills).
+      const axisMaxBx = Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w);
+      const unclampedBx = p.x + dx - w / 2;
+      const baseBx = Math.min(Math.max(unclampedBx, 0), axisMaxBx);
+      const cascade = baseBx < zoneEnd ? zonePlaced[above ? "above" : "below"] * 14 : 0;
+      const desiredBx = Math.min(Math.max(baseBx + cascade, 0), axisMaxBx);
+      const dxTotal = desiredBx - (p.x - w / 2);
+      const c = clampPillOrigin(desiredBx, rawBy, w, h, bounds.width, bounds.height);
+      return { rect: { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h }, dxTotal };
+    };
+    // Blocked zones (titles/axis gutter) collide on strict overlap only:
+    // rects clamped flush against a zone edge (x2 == zone x1) are legal.
+    // Pill-vs-pill keeps the GAP expansion for visual separation.
+    const collides = (r: PillPlacement["rect"]) =>
+      placed.some((q) => {
+        const e = q.blocked ? 0 : GAP;
+        return r.x1 < q.x2 + e && r.x2 > q.x1 - e && r.y1 < q.y2 + e && r.y2 > q.y1 - e;
+      });
+    // A gutter anchor (natural bx in the zone) may only place individually
+    // inside the zone, within its placed side's budget — fan-out/flip
+    // escapes to x ≥ zoneEnd would rebuild the wall just right of the zone,
+    // so over-budget gutter pills overflow to the per-side aggregate.
+    const gutterAnchor =
+      bounds != null &&
+      Math.min(
+        Math.max(p.x - w / 2, 0),
+        Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
+      ) < zoneEnd;
+    const trySide = (above: boolean, dx: number): PillPlacement | null => {
+      const maxLane = maxLaneFor(above);
+      for (let lane = 0; lane <= maxLane; lane += 1) {
+        const { rect, dxTotal } = rectFor(above, lane, dx);
+        if (bounds && rect.x1 < zoneEnd && zonePlaced[above ? "above" : "below"] >= PILL_GUTTER_ZONE_BUDGET) continue;
+        if (bounds && gutterAnchor && rect.x1 >= zoneEnd) continue;
+        if (!collides(rect)) {
+          return { lane, above, compact: isCompact, dx: dxTotal, rect };
+        }
+      }
+      return null;
+    };
+    // Iter3 capacity order: preferred side → fan-out on preferred side →
+    // flipped side → fan-out flipped. Fan-out preserves labels (8px steps,
+    // rightward first) before any aggregation.
+    const FANOUT_DX = [8, -8, 16, -16, 24, -24, 32, -32, 40, -40, 48, -48, 56, -56, 64, -64];
+    let chosen: PillPlacement | null = null;
+    if (bounds) {
+      chosen = trySide(p.above, 0);
+      if (!chosen) {
+        for (const dx of FANOUT_DX) {
+          chosen = trySide(p.above, dx);
+          if (chosen) break;
+        }
+      }
+      if (!chosen) chosen = trySide(!p.above, 0);
+      if (!chosen) {
+        for (const dx of FANOUT_DX) {
+          chosen = trySide(!p.above, dx);
+          if (chosen) break;
+        }
+      }
+    } else {
+      chosen = trySide(p.above, 0);
+    }
+    if (!chosen) {
+      if (!bounds) {
+        // Legacy no-bounds contract: forced last lane (pillLaneOffsets tests).
+        const lane = maxLaneFor(p.above);
+        const { rect, dxTotal } = rectFor(p.above, lane);
+        chosen = { lane, above: p.above, compact: isCompact, dx: dxTotal, rect };
+      } else {
+        // True overflow: collected per SIDE for aggregation in pass 2 (never
+        // forced onto a colliding lane — the pre-iter3 fallback guaranteed
+        // overlap; per-group aggregates fragmented into singleton "+1"s).
+        const arr = overflowBySide.get(p.above) ?? [];
+        arr.push(p.i);
+        overflowBySide.set(p.above, arr);
+        continue;
+      }
+    }
+    result[p.i] = chosen;
+    placed.push(chosen.rect);
+    if (bounds && chosen.rect.x1 < zoneEnd) zonePlaced[chosen.above ? "above" : "below"] += 1;
+  }
+
+  // Pass 2: ONE aggregate pill per overflowing SIDE, placed at the next
+  // free lane (either side) around the side's median anchor (clamped
+  // in-plot by rectForAgg); the draw loop paints it once at this rect with
+  // the dominant member color.
+  for (const [sideAbove, indices] of overflowBySide) {
+    const gid = sideAbove ? 0 : 1;
+    const members = indices.map((i) => sorted.find((s) => s.i === i)!).filter(Boolean);
+    if (!members.length) continue;
+    const count = members.length;
+    const label = `+${count}`;
+    const ys = members.map((m) => m.y).sort((a, b) => a - b);
+    const medianY = ys[Math.floor(ys.length / 2)];
+    const xs = members.map((m) => m.x).sort((a, b) => a - b);
+    const medianX = xs[Math.floor(xs.length / 2)];
+    const preferredAbove = sideAbove;
+    const isCompactAgg = members.some((m) => compact[m.i]);
+    const h = isCompactAgg ? PILL_COMPACT_H : PILL_H;
+    const w = aggregatePillWidth(count, isCompactAgg);
+    const step = h + GAP;
+    const rectForAgg = (above: boolean, lane: number) => {
+      const rawBy = above ? medianY - 14 - h - lane * step : medianY + 14 + lane * step;
+      if (!bounds) return { x1: medianX - w / 2, y1: rawBy, x2: medianX + w / 2, y2: rawBy + h };
+      const axisSafeBx = Math.min(
+        Math.max(medianX - w / 2, 0),
+        Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
+      );
+      const c = clampPillOrigin(axisSafeBx, rawBy, w, h, bounds.width, bounds.height);
+      return { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h };
+    };
+    const collidesAgg = (r: PillPlacement["rect"]) =>
+      placed.some((q) => {
+        const e = q.blocked ? 0 : GAP;
+        return r.x1 < q.x2 + e && r.x2 > q.x1 - e && r.y1 < q.y2 + e && r.y2 > q.y1 - e;
+      });
+    let aggRect: PillPlacement["rect"] | null = null;
+    let aggAbove = preferredAbove;
+    let aggLane = 0;
+    for (const above of [preferredAbove, !preferredAbove]) {
+      const space = bounds
+        ? above
+          ? medianY - 14 - h
+          : bounds.height - (medianY + 14) - h
+        : 5 * step;
+      const maxLane = bounds ? Math.max(0, Math.floor(space / step)) : 5;
+      for (let lane = 0; lane <= maxLane; lane += 1) {
+        const rect = rectForAgg(above, lane);
+        if (!collidesAgg(rect)) {
+          aggRect = rect;
+          aggAbove = above;
+          aggLane = lane;
+          break;
+        }
+      }
+      if (aggRect) break;
+    }
+    if (!aggRect && bounds) {
+      // Iter3: scan the full plot height at the cluster x (then fan-out
+      // offsets) for any free slot before giving up — one aggregate pill
+      // fits almost anywhere even when anchor lanes are saturated.
+      outer: for (const dx of [0, 8, -8, 16, -16, 24, -24, 32, -32, 40, -40, 48, -48, 56, -56, 64, -64, 80, -80, 96, -96]) {
+        const bx0 = Math.min(
+          Math.max(medianX + dx - w / 2, 0),
+          Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
+        );
+        for (let y = 0; y + h <= bounds.height; y += step) {
+          const rect = { x1: bx0, y1: y, x2: bx0 + w, y2: y + h };
+          if (!collidesAgg(rect)) {
+            aggRect = rect;
+            aggAbove = preferredAbove;
+            aggLane = 0;
+            break outer;
+          }
+        }
+      }
+    }
+    if (!aggRect && bounds) {
+      // Iter4: last resort — full-grid scan (any x, any y) so the aggregate
+      // pill never lands on a pane title or another pill while any free
+      // slot exists anywhere in the plot.
+      outerFull: for (let y = 0; y + h <= bounds.height; y += step) {
+        for (let x = 0; x + w <= bounds.width - PILL_AXIS_ZONE_W; x += 8) {
+          const rect = { x1: x, y1: y, x2: x + w, y2: y + h };
+          if (!collidesAgg(rect)) {
+            aggRect = rect;
+            aggAbove = preferredAbove;
+            aggLane = 0;
+            break outerFull;
+          }
+        }
+      }
+    }
+    if (!aggRect) {
+      // Plot literally saturated: preferred-side last lane (documented
+      // residual, clamped on-canvas).
+      aggRect = rectForAgg(preferredAbove, 0);
+      aggAbove = preferredAbove;
+      aggLane = 0;
+    }
+    placed.push(aggRect);
+    for (const i of indices) {
+      result[i] = {
+        lane: aggLane,
+        above: aggAbove,
+        compact: isCompactAgg,
+        dx: 0,
+        rect: aggRect,
+        aggregate: { id: gid, label, count },
+      };
+    }
+  }
+  return result;
+}
+
+/** Lane-only view of pillPlacements (legacy callers/tests). */
+export function pillLaneOffsets(pills: PillPlacementInput[], bounds?: PillBounds): number[] {
+  return pillPlacements(pills, bounds).map((p) => p.lane);
 }
 
 /** Buy unless explicitly a short/sell side. Accepts BUY/SELL and LONG/SHORT. */
@@ -439,11 +804,6 @@ export function extendAutoscaleWithLevels<T extends AutoscaleRange>(
   return { ...info, priceRange: { minValue: lo, maxValue: hi } } as T;
 }
 
-// Muted volume tints — deliberately lower-contrast than the candles so volume
-// never competes with price action.
-const NT_VOL_UP = "rgba(148, 163, 184, 0.40)";
-const NT_VOL_DOWN = "rgba(100, 116, 139, 0.40)";
-
 export function TradingViewChart(props: TradingViewChartProps) {
   const theme = () => props.theme ?? "default";
   const chartType = () => props.chartType ?? "candles";
@@ -495,11 +855,11 @@ export function TradingViewChart(props: TradingViewChartProps) {
       bg: nt ? palette.NT_BG : palette.BG,
       grid: nt ? palette.NT_GRID : palette.BORDER,
       text: nt ? palette.TV_SERIES_TEXT : palette.TEXT,
-      bull: nt ? palette.NT_CANDLE_BULL : palette.MARKER_BORDER,
-      bear: nt ? palette.NT_CANDLE_BEAR : palette.SCALE_BLUE[6],
+      bull: palette.POSITIVE_COLOR,
+      bear: palette.NEGATIVE_COLOR,
       volMuted: withAlpha(palette.TEXT_MUTED, 0.3),
-      volUp: nt ? NT_VOL_UP : withAlpha(palette.POSITIVE, 0.9),
-      volDown: nt ? NT_VOL_DOWN : withAlpha(palette.NEGATIVE, 0.9),
+      volUp: withAlpha(palette.POSITIVE, 0.9),
+      volDown: withAlpha(palette.NEGATIVE, 0.9),
     };
     // Height changes go through applyOptions (see below) — never recreate here.
     const fixedHeight = untrack(() => props.height);
@@ -554,6 +914,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
       color: c.volMuted,
       priceScaleId: "",
       priceFormat: { type: "volume" },
+      // No last-value tag: its "10.63K" label collided with the price-axis
+      // tags at the right edge (D13); the Volume pane title names the strip.
+      lastValueVisible: false,
     });
     volumeSeries = createdVolume as any;
     (createdVolume as any).priceScale().applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
@@ -765,17 +1128,16 @@ export function TradingViewChart(props: TradingViewChartProps) {
     const hasVolume = candles.some((c) => (c.volume ?? 0) > 0);
     volumeSeries.applyOptions({
       visible: hasVolume,
-      lastValueVisible: hasVolume,
+      lastValueVisible: false,
     });
 
-    const nt = theme() === "nt";
     const volData: HistogramData[] = candles
       .map((c) => ({
         time: toEpochSeconds(c.time) as Time,
         value: c.volume,
         color: c.close >= c.open
-          ? (nt ? NT_VOL_UP : withAlpha(palette.POSITIVE, 0.9))
-          : (nt ? NT_VOL_DOWN : withAlpha(palette.NEGATIVE, 0.9)),
+          ? withAlpha(palette.POSITIVE, 0.9)
+          : withAlpha(palette.NEGATIVE, 0.9),
       }))
       .sort((a: any, b: any) => (a.time as number) - (b.time as number));
     volumeSeries.setData(volData as any);
@@ -1077,6 +1439,57 @@ export function TradingViewChart(props: TradingViewChartProps) {
       }
     }
 
+    // In-pane titles (D13): the Volume strip (bottom 15% of pane 0 via its
+    // scaleMargins) and the RSI pane had no labels, so a first reader could
+    // not name two of the three panes. Drawn on this overlay canvas at each
+    // pane's top-left, following the edge-badge precedent below. Their rects
+    // are reserved as blocked zones for pill placement (R06) so dense pill
+    // walls can never paint over the titles.
+    const paneTitleZones: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    {
+      const hasVol = (props.candles ?? []).some((cv) => (cv.volume ?? 0) > 0);
+      const hasRsi = Boolean(props.rsiData?.data?.length);
+      if (hasVol || hasRsi) {
+        let mainH = rect.height;
+        let gotPanes = false;
+        try {
+          const panesFn = (currentChart as any).panes;
+          const panes = typeof panesFn === "function" ? panesFn.call(currentChart) : null;
+          if (Array.isArray(panes) && panes.length > 0 && typeof panes[0]?.getHeight === "function") {
+            mainH = panes[0].getHeight();
+            gotPanes = Number.isFinite(mainH) && mainH > 0;
+          }
+        } catch {
+          /* fall back to the 3:1 stretch factors set for the RSI pane */
+        }
+        if (!gotPanes) {
+          const ts = typeof currentChart.timeScale === "function" ? currentChart.timeScale() : null;
+          const tah = ts && typeof (ts as any).height === "function" ? (ts as any).height() : 0;
+          const plotH = Math.max(0, rect.height - Math.max(0, tah || 0));
+          mainH = hasRsi ? plotH * 0.75 : plotH;
+        }
+        ctx.font = `600 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        const drawPaneTitle = (label: string, y: number) => {
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = "rgba(8,8,8,0.88)";
+          ctx.fillRect(6, y - 7, tw + 10, 14);
+          ctx.fillStyle = palette.TEXT_MUTED;
+          ctx.fillText(label, 11, y + 0.5);
+          paneTitleZones.push({ x1: 6, y1: y - 7, x2: 6 + tw + 10, y2: y + 7 });
+        };
+        if (hasVol) {
+          drawPaneTitle("Volume", mainH * 0.85 + 9);
+          // Iter4: conservative Volume-title zone (softened measured rect):
+          // pills/fan-out/aggregates must never touch the title band at the
+          // left edge in either RSI mode (smc frame: title partly covered).
+          paneTitleZones.push({ x1: 0, y1: mainH * 0.85 - 2, x2: 96, y2: mainH * 0.85 + 18 });
+        }
+        if (hasRsi) drawPaneTitle(`RSI (${props.rsiData!.period || 14})`, mainH + 9);
+      }
+    }
+
     // Far mark lines are intentionally excluded from the price scale, so
     // their horizontal line sits off-screen. Keep them discoverable as small
     // edge badges (top = above the visible range, bottom = below) instead of
@@ -1151,13 +1564,31 @@ export function TradingViewChart(props: TradingViewChartProps) {
     };
 
     // Rounded pill with dark fill + colored border/text, drawn above/below a price.
-    const drawPill = (x: number, y: number, label: string, color: string, above: boolean) => {
+    // `lane` shifts the pill one pill-height further from its anchor when it
+    // would collide with a pill already placed nearer the anchor (D05).
+    const drawPill = (x: number, y: number, label: string, color: string, above: boolean, lane = 0, compact = false, dx = 0) => {
       const tw = ctx.measureText(label).width;
-      const padX = 6;
-      const h = 18;
+      // R06 dense tier: shorter/narrower pills (font stays at the 12px floor).
+      const padX = compact ? 3 : 6;
+      const h = compact ? PILL_COMPACT_H : PILL_H;
       const w = tw + padX * 2;
-      const bx = x - w / 2;
-      const by = above ? y - 14 - h : y + 14;
+      // Iter2: painted rect must equal the placement rect — same axis-safe bx
+      // clamp as pillPlacements (right-edge pills previously painted over
+      // the price-axis labels despite placement avoiding the gutter).
+      const axisSafeBx = Math.min(
+        Math.max(x + dx - w / 2, 0),
+        Math.max(0, rect.width - PILL_AXIS_ZONE_W - w),
+      );
+      const rawBy = above ? y - 14 - h - lane * (h + 4) : y + 14 + lane * (h + 4);
+      // F5: clamp into the overlay so edge/lane-shifted pills stay visible
+      // instead of drawing partly or fully off-canvas.
+      const { bx, by } = clampPillOrigin(axisSafeBx, rawBy, w, h, rect.width, rect.height);
+      drawPillRect(bx, by, w, h, label, color, padX);
+    };
+
+    // Iter3: draw a pill at an exact placement rect (aggregate pills) —
+    // painted rect == placement rect by construction (paint parity).
+    const drawPillRect = (bx: number, by: number, w: number, h: number, label: string, color: string, padX: number) => {
       const r = 4;
       ctx.fillStyle = "rgba(8,8,8,0.92)";
       ctx.strokeStyle = color;
@@ -1189,21 +1620,54 @@ export function TradingViewChart(props: TradingViewChartProps) {
       return { x, y };
     };
 
+    // Collect first, then lane-assign by x (D05): at 1600×1000 neighbouring
+    // trades' BUY pills overlapped and an SL pill sat partly under an EOD
+    // pill. Colliding pills shift away from their anchor instead of drawing
+    // on top of each other; every marker stays readable.
+    const pending: { x: number; y: number; label: string; color: string; above: boolean; width: number }[] = [];
+    const queuePill = (c: { x: number; y: number }, label: string, color: string, above: boolean) => {
+      pending.push({ x: c.x, y: c.y, label, color, above, width: ctx.measureText(label).width + 12 });
+    };
     for (const t of visible) {
       const isBuy = isBuySide(t.side);
 
       if (t.entry_time) {
         const c = coordFor(t.entry_time, isBuy, t.entry_price, false);
-        if (c) drawPill(c.x, c.y, isBuy ? "BUY" : "SELL", isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL, !isBuy);
+        if (c) queuePill(c, isBuy ? "BUY" : "SELL", isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL, !isBuy);
       }
 
       if (t.exit_time) {
         const reason = (t.exit_reason || "EXIT").toUpperCase();
         const color = reason.startsWith("TP") ? palette.TV_EXIT_TP : reason.startsWith("SL") ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER;
         const c = coordFor(t.exit_time, isBuy, t.exit_price ?? t.entry_price, true);
-        if (c) drawPill(c.x, c.y, reason, color, isBuy);
+        if (c) queuePill(c, reason, color, isBuy);
       }
     }
+    const placements = pillPlacements(pending, { width: rect.width, height: rect.height, blocked: paneTitleZones });
+    const drawnAggregates = new Set<number>();
+    pending.forEach((p, i) => {
+      const pl = placements[i];
+      if (!pl) return;
+      if (pl.aggregate) {
+        // Iter3: overflow pills are replaced by ONE aggregate pill at the
+        // shared placement rect; dominant color = mode of member colors.
+        if (drawnAggregates.has(pl.aggregate.id)) return;
+        drawnAggregates.add(pl.aggregate.id);
+        const memberColors = pending
+          .filter((_, j) => placements[j]?.aggregate?.id === pl.aggregate!.id)
+          .map((m) => m.color);
+        const counts = new Map<string, number>();
+        for (const c of memberColors) counts.set(c, (counts.get(c) ?? 0) + 1);
+        const dominant = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? p.color;
+        drawPillRect(
+          pl.rect.x1, pl.rect.y1,
+          pl.rect.x2 - pl.rect.x1, pl.rect.y2 - pl.rect.y1,
+          pl.aggregate.label, dominant, pl.compact ? 3 : 6,
+        );
+        return;
+      }
+      drawPill(p.x, p.y, p.label, p.color, pl.above, pl.lane, pl.compact, pl.dx);
+    });
   };
 
   // Redraw the overlay whenever inputs change. Everything drawEntryLabels
@@ -1277,7 +1741,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
       className="flex flex-col h-full min-w-0 relative"
       style={{ width: "100%", flex: 1, "min-height": "0", position: "relative" }}
     >
-      <div ref={(el) => (containerRef = el)} className="w-full flex-1 min-h-0 relative" data-testid="tradingview-chart" style={{ width: "100%", flex: 1, "min-height": "0", position: "relative", ...(props.height != null ? { height: `${props.height}px` } : {}) }} />
+      <div ref={(el) => (containerRef = el)} className="w-full flex-1 min-h-0 relative" data-testid="tradingview-chart" role="img" aria-label={props.chartLabel ?? "Price chart"} style={{ width: "100%", flex: 1, "min-height": "0", position: "relative", ...(props.height != null ? { height: `${props.height}px` } : {}) }} />
       <canvas ref={(el) => (overlayRef = el)} aria-hidden="true" data-testid="tradingview-overlay" style={{ position: "absolute", inset: "0", "pointer-events": "none", "z-index": 3 }} />
     </div>
   );

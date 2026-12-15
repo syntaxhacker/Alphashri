@@ -10,12 +10,16 @@ services:
     ports:
       - "8765:8765"
     environment:
-      - PORT=8765
-      - LOG_LEVEL=DEBUG
+      - PORT=${PORT:-8765}
+      # First-party loggers only; uvicorn.* is controlled by --log-level.
+      - BACKEND_LOG_LEVEL=${BACKEND_LOG_LEVEL:-WARNING}
       - SEED_DATA=true
       - REDIS_URL=redis://redis:6379/0
+    # Optional: copy .env-dev.example to .env.dev to customise. Short syntax
+    # (required by default) makes a missing .env.dev a fatal compose error.
     env_file:
-      - .env.dev
+      - path: .env.dev
+        required: false
     volumes:
       - ./db:/app/stock-screener-ui/db
       - ./journals:/app/stock-screener-ui/journals

@@ -75,7 +75,25 @@ test.describe("Backtest View - Run Backtest", () => {
   });
 
   test("should run backtest and display results", async ({ page }) => {
-    await runBacktest(page);
+    // flowsB.runBacktest defaults to waiting on results-table-wrapper, whose
+    // flex-1 height collapses to 0 while Config+Results share the rail
+    // equally and the summary (shrink-0, ~324px at the default 440px rail)
+    // consumes the Results panel — measured wrapper h=0, table at y≈773 on a
+    // 720px viewport. Wait on the summary (the contract every other caller
+    // uses), then collapse Config via its real toggle so Results gets the
+    // rail height and the table wrapper is genuinely visible.
+    await runBacktest(page, "results-summary");
+    const configPanel = page.locator('[data-testid="panel-config"]');
+    if ((await configPanel.getAttribute("data-open")) === "true") {
+      await page.locator('[data-testid="panel-toggle-config"]').click();
+      await expect(configPanel).toHaveAttribute("data-open", "false", { timeout: 10000 });
+    }
+    await expect(page.locator('[data-testid="results-table-wrapper"]')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.locator('[data-testid="result-row-RELIANCE"]')).toBeVisible({
+      timeout: 15000,
+    });
   });
 });
 

@@ -382,8 +382,7 @@ flowchart TD
         NS --> EH[_enter_long]
         NS --> XH[_exit_long]
         API_W --> |runs| RSS[run_single_stock_backtest]
-        RSS --> |parallel| MP[Pool / Workers]
-        RSS --> |creates| NE[BacktestEngine]
+        RSS --> |sequential run()| CA[Candle adapter dispatch\nbacktest/adapters/week52_chaser.py]
         RSS --> |uses| TC[calculate_trading_costs]
         API_W --> |pre-calculates| ADX[calculate_adx]
         API_W --> |pre-calculates| RSI[calculate_rsi]
@@ -394,7 +393,7 @@ flowchart TD
         direction TB
         UAPI[Upstox API] --> |historical_v3| DF[Pandas DataFrame]
         DF --> |400+ daily bars| WRP[BarDataWrangler]
-        WRP --> |feeds| NE
+        WRP --> |feeds| CA
     end
 
     subgraph PERSIST["Persistence"]

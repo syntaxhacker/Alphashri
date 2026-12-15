@@ -135,7 +135,24 @@ class _DailyBreakoutBase(BaseStrategy):
         return []
 
     def validate_params(self, params: Dict) -> List[str]:
-        return []
+        # Daily-only by design (full-history fetch ignores cadence): accept
+        # any valid timeframe enum/numeric (e.g. '5minute' if the UI sends
+        # one) and ignore it; reject garbage values instead of silently
+        # ignoring them. Mirrors the handler's daily-strategy timeframe guard.
+        tf = params.get('timeframe') if isinstance(params, dict) else None
+        if tf is None:
+            return []
+        if isinstance(tf, bool):
+            return [f"Invalid timeframe: {tf!r}"]
+        if isinstance(tf, (int, float)):
+            return [] if float(tf).is_integer() and tf > 0 else [f"Invalid timeframe: {tf!r}"]
+        if isinstance(tf, str):
+            token = tf.strip().lower()
+            valid_tokens = {'1m', '3m', '5m', '6m', '10m', '15m', '30m', '60m', '1h', '2h', '3h', '4h', '1d', '1w', '1y', '1min', '5min', '10min', '15min', '30min', '60min', '1minute', '5minute', '10minute', '15minute', '30minute', '60minute', '1440m', '1440min', '1440minute', '1day', 'daily', 'd'}
+            if token in valid_tokens or (token.isdigit() and int(token) > 0):
+                return []
+            return [f"Invalid timeframe: {tf!r}"]
+        return [f"Invalid timeframe: {tf!r}"]
 
     # -- run --------------------------------------------------------------
     def run(self, symbols: List[str], days: int, params: Dict,
@@ -147,6 +164,11 @@ class _DailyBreakoutBase(BaseStrategy):
             frames = list(pool.map(fetch_daily, [s.upper() for s in symbols]))
 
         results, chart_data, candles, skipped = [], {}, {}, []
+        # Tested means fetched + simulated: incremented after a symbol's
+        # frame survives dispatch/validation, before the trades filter, so
+        # a zero-trade simulation counts; short-history and exception paths
+        # `continue` into skipped above and never reach the increment.
+        tested_count = 0
         n_signals = n_unfilled = 0
         done = 0
         for sym, df in zip([s.upper() for s in symbols], frames):
@@ -157,13 +179,33 @@ class _DailyBreakoutBase(BaseStrategy):
                 skipped.append({"symbol": sym, "error": "no data / short history"})
                 continue
             try:
-                res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
+                from ..adapters import get_adapter, get_engine_name, validate_trades
+
+                if get_engine_name() == "candle":
+                    # Local import only (cycle guard): the week42 candle
+                    # adapter resolves this module's classes lazily. The
+                    # import also registers all 12 week-42 adapters.
+                    from ..adapters import week42 as _week42_adapters  # noqa: F401
+                    from ..candle_engine import CandleData
+
+                    adapter = get_adapter(self.strategy_id)
+                    if adapter is None:
+                        raise LookupError(
+                            f"no candle adapter registered for week42 "
+                            f"strategy {self.strategy_id!r} (adapters.week42 "
+                            f"import registers only the 12 real ids)")
+                    res = adapter.run_symbol_result(
+                        CandleData.from_frame(df), params, sym)
+                else:
+                    res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
+                res["trades"] = validate_trades(res["trades"], context=self.strategy_id)
             except Exception as exc:  # never let one symbol kill the run
                 skipped.append({"symbol": sym, "error": str(exc)[:200]})
                 continue
             n_signals += res["n_signals"]
             n_unfilled += res["n_unfilled"]
             candles[sym] = res["candles"]
+            tested_count += 1
             if res["trades"]:
                 chart_data[sym] = {"trades": res["trades"], "visuals": []}
             if res["result"]:
@@ -212,7 +254,7 @@ class _DailyBreakoutBase(BaseStrategy):
                 "stats": pooled,
                 "n_signals": n_signals,
                 "n_unfilled_friday": n_unfilled,
-                "stocks_tested": len(results) + len(skipped),
+                "stocks_tested": tested_count,
                 "live_fetches": _LIVE_FETCHES,
             },
             "chart_data": chart_data,
@@ -359,6 +401,11 @@ class _DailyBreakoutBase(BaseStrategy):
                 "max_drawdown_pct": s["max_drawdown"]["pct"],
                 "sharpe_ratio": s["sharpe_ratio"],
                 "net_pnl_pct": s["net_pnl_pct"],
+                # FE-required exit counts: TARGET is this family's TP,
+                # WEEK_END its time-forced (EOD-analogue) close.
+                "tp_exits": int(s["exits"].get("TARGET", 0) + s["exits"].get("TP", 0)),
+                "sl_exits": int(s["exits"].get("SL", 0)),
+                "eod_exits": int(s["exits"].get("WEEK_END", 0) + s["exits"].get("EOD", 0)),
                 "stats": s,
                 "_last_exit": max(t["exit_date"] for t in trades),
             }
@@ -573,6 +620,11 @@ class GapAndGoStrategy(_DailyBreakoutBase):
                 "max_drawdown_pct": s["max_drawdown"]["pct"],
                 "sharpe_ratio": s["sharpe_ratio"],
                 "net_pnl_pct": s["net_pnl_pct"],
+                # FE-required exit counts: TARGET is this family's TP,
+                # WEEK_END its time-forced (EOD-analogue) close.
+                "tp_exits": int(s["exits"].get("TARGET", 0) + s["exits"].get("TP", 0)),
+                "sl_exits": int(s["exits"].get("SL", 0)),
+                "eod_exits": int(s["exits"].get("WEEK_END", 0) + s["exits"].get("EOD", 0)),
                 "stats": s,
                 "_last_exit": max(t["exit_date"] for t in trades),
             }

@@ -1,5 +1,5 @@
 import { createEffect, createSignal, createMemo, Switch, Match } from "solid-js";
-import { Text, Button, ActionIcon, Tooltip, Alert, Group, Card, Stack } from "@/ui";
+import { Text, Button, Badge, ActionIcon, Tooltip, Alert, Group, Box, Stack } from "@/ui";
 import {
   IconTrash,
   IconExternalLink,
@@ -31,6 +31,21 @@ interface BacktestHistoryProps {
   onLoad?: () => void;
   active?: boolean;
 }
+
+export const HISTORY_TABLE_COLUMN_IDS = [
+  "date", "strategy", "symbols", "trades", "win_rate", "pnl", "sharpe", "maxdd", "actions",
+] as const;
+
+/**
+ * Column budget (fixed layout, px) under the paper preset (16px cell padding/col):
+ * date 148 (full locale timestamp) + strategy 132 (badge) + symbols 160 (honours the
+ * maw=150 truncation) + trades 64 + win_rate 76 + pnl 124 ("₹12,500 (8.40%)") +
+ * sharpe 72 + maxdd 84 + actions 124 (Load + delete) = 984. Nine columns cannot fit a
+ * rail-width panel, so the shared table's horizontal scroll + hint affords the overflow
+ * and stickyHeader keeps the header pinned — declaring the budget replaces the shared
+ * default min-width (max(640, cols×96)) that sized this table by accident.
+ */
+export const HISTORY_TABLE_MIN_WIDTH = 984;
 
 export function BacktestHistory(props: BacktestHistoryProps) {
   const [history, setHistory] = createSignal<BacktestHistoryItem[]>([]);
@@ -119,26 +134,33 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "date",
       header: "Date",
       accessorKey: "created_at",
+      size: 148,
       meta: { align: "left" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-start"><Text size="sm" ta="left">{new Date(row.original.created_at).toLocaleString()}</Text></div>
-      ),
+      cell: ({ row }) => {
+        const created = row.original.created_at ? new Date(row.original.created_at) : null;
+        const label = created && !Number.isNaN(created.getTime()) ? created.toLocaleString() : "—";
+        return (
+          <div class="flex items-center justify-start"><Text size="sm" ta="left">{label}</Text></div>
+        );
+      },
     },
     {
       id: "strategy",
       header: "Strategy",
       accessorKey: "strategy_name",
-      meta: { align: "left" },
+      size: 132,
+      meta: { align: "center" },
       cell: ({ row }) => (
-        <div class="flex items-center justify-start"><Text size="sm" fw={500}>
+        <div class="flex items-center justify-center"><Badge variant="light" color="primary">
           {row.original.strategy_name}
-        </Text></div>
+        </Badge></div>
       ),
     },
     {
       id: "symbols",
       header: "Symbols",
       accessorKey: "symbols",
+      size: 160,
       meta: { align: "left" },
       cell: ({ row }) => {
         const symbols = row.original.symbols ?? [];
@@ -158,18 +180,20 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "trades",
       header: "Trades",
       accessorFn: (row) => row.metrics.total_trades,
+      size: 64,
       meta: { align: "right" },
-      cell: ({ row }) => <div class="flex items-center justify-end"><Text size="sm" ta="right">{row.original.metrics.total_trades}</Text></div>,
+      cell: ({ row }) => <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">{row.original.metrics.total_trades}</Text></div>,
     },
     {
       id: "win_rate",
       header: "Win Rate",
       accessorFn: (row) => row.metrics.win_rate,
+      size: 76,
       meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.metrics.win_rate;
         return (
-          <div class="flex items-center justify-end"><Text size="sm" fw={500} c={val >= 50 ? "success" : "warning"} ta="right">
+          <div class="flex items-center justify-end"><Text size="sm" fw={500} c={val >= 50 ? "success" : "warning"} ta="right" className="font-mono tabular-nums">
             {val.toFixed(1)}%
           </Text></div>
         );
@@ -179,13 +203,44 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "pnl",
       header: "Net P&L",
       accessorFn: (row) => row.metrics.total_pnl,
+      size: 124,
       meta: { align: "right" },
       cell: ({ row }) => {
         const item = row.original;
         return (
-          <div class="flex items-center justify-end"><Text size="sm" fw={700} c={getPnLTextColor(item.metrics.total_pnl)} ta="right">
+          <div class="flex items-center justify-end"><Text size="sm" fw={700} c={getPnLTextColor(item.metrics.total_pnl)} ta="right" className="font-mono tabular-nums">
             ₹{item.metrics.total_pnl.toLocaleString()} (
             {item.metrics.total_pnl_pct.toFixed(2)}%)
+          </Text></div>
+        );
+      },
+    },
+    {
+      id: "sharpe",
+      header: "Sharpe",
+      accessorFn: (row) => row.metrics.sharpe_ratio,
+      size: 72,
+      meta: { align: "right" },
+      cell: ({ row }) => {
+        const val = row.original.metrics.sharpe_ratio;
+        return (
+          <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">
+            {val != null ? val.toFixed(2) : "—"}
+          </Text></div>
+        );
+      },
+    },
+    {
+      id: "maxdd",
+      header: "MaxDD %",
+      accessorFn: (row) => row.metrics.max_drawdown_pct,
+      size: 84,
+      meta: { align: "right" },
+      cell: ({ row }) => {
+        const val = row.original.metrics.max_drawdown_pct;
+        return (
+          <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">
+            {val != null ? `${val.toFixed(1)}%` : "—"}
           </Text></div>
         );
       },
@@ -194,12 +249,13 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "actions",
       header: "Actions",
       enableSorting: false,
+      size: 124,
       meta: { align: "center" },
       cell: ({ row }) => {
         const item = row.original;
         return (
           <div class="flex items-center justify-center">
-          <Group gap={8} className="flex items-center justify-center gap-2">
+          <Group gap={8} className="flex items-center justify-center">
             <Button
               size="xs"
               variant="light"
@@ -248,38 +304,27 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         )}
       </Match>
       <Match when={history().length === 0}>
-        <Card
-          padding="xl"
-          radius="md"
-          shadow="none"
-          className="backtest-history-empty"
-          data-testid="backtest-history-empty"
-          p={1}
-          style={{ "box-shadow": "none" }}
-        >
-          <div class="flex items-center justify-center flex-col gap-2 p-2">
+        <Box className="backtest-history-empty p-4" data-testid="backtest-history-empty">
+          <div class="flex items-center justify-center flex-col gap-2">
             <EmptyState
               icon={<IconDatabase size={40} color={palette.TEXT_MUTED} />}
               title="No backtest history"
               description="Run a backtest and save it to see it here."
             />
           </div>
-        </Card>
+        </Box>
       </Match>
       <Match when={true}>
         <Stack
           id="backtest-history"
-          className="backtest-history"
-          spacing={1}
-          gap="md"
-          p={1}
+          className="backtest-history p-4 gap-2"
           data-testid="backtest-history"
         >
-          <div class="flex items-center justify-between gap-2 p-2">
-            <Text size="sm" c="dimmed" style={{ "min-width": "80px", display: "flex", "align-items": "center" }}>
+          <div class="flex items-center justify-between gap-2">
+            <Text size="sm" c="dimmed" className="min-w-[80px]" style={{ display: "flex", "align-items": "center" }}>
               {history().length} backtest{history().length !== 1 ? "s" : ""} saved
             </Text>
-            <Group gap={1} align="center" className="history-actions flex items-center justify-center gap-2">
+            <Group gap={8} align="center" className="history-actions flex items-center justify-center">
               <Button
                 size="sm"
                 variant="light"
@@ -303,13 +348,16 @@ export function BacktestHistory(props: BacktestHistoryProps) {
               </Button>
             </Group>
           </div>
+          {/* paper is the governing dense preset for backtest tables; change requires budget re-measure (approver R34). */}
           <TanStackTable<BacktestHistoryItem>
+            metricsPreset="paper"
             dense
             stickyHeader
             remountChangedRows
             data={history()}
             columns={columns()}
             dataTestId="history-table"
+            minTableWidth={HISTORY_TABLE_MIN_WIDTH}
             enableSorting={false}
           />
         </Stack>

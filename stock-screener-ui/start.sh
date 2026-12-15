@@ -7,8 +7,10 @@ cd "$(dirname "$0")"
 # Alternate ports (e.g. a second instance beside the default 8765/5173):
 #   API_PORT=8876 UI_PORT=5273 VITE_PROXY_TARGET=http://127.0.0.1:8876 ./start.sh dev
 # VITE_PROXY_TARGET only moves the vite dev proxy; the browser stays same-origin.
-API_PORT="${API_PORT:-8765}"
-API_HOST="${API_HOST:-127.0.0.1}"
+# PORT/HOST are fallbacks when API_PORT/API_HOST are unset (explicit
+# API_PORT/API_HOST always wins); see .env.example listener-address note.
+API_PORT="${API_PORT:-${PORT:-8765}}"
+API_HOST="${API_HOST:-${HOST:-127.0.0.1}}"
 UI_HOST="${UI_HOST:-127.0.0.1}"
 UI_PORT="${UI_PORT:-5173}"
 API_LOG="${API_LOG:-logs/alphashri.log}"
@@ -470,8 +472,8 @@ case "${1:-status}" in
     echo ""
     echo "Environment:"
     echo "  START_BOTS=true   Auto-start bots after API is ready"
-    echo "  API_PORT=8765     API server port"
-    echo "  API_HOST=127.0.0.1 API bind host"
+    echo "  API_PORT=8765     API server port (fallback: PORT, default 8765)"
+    echo "  API_HOST=127.0.0.1 API bind host (fallback: HOST, default 127.0.0.1)"
     echo "  API_LOG=path      Log file path"
     echo "  RELOAD_FLAG=--reload  Enable --reload (dev)"
     echo ""

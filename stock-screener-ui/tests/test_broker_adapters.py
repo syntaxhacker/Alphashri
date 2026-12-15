@@ -10,6 +10,8 @@ from api.broker_hub.adapters import (
 )
 from api.broker_hub.adapters.upstox import UpstoxAdapter
 
+pytestmark = pytest.mark.unit
+
 
 class TestRegistry:
     def test_upstox_is_registered(self):
@@ -174,4 +176,109 @@ class TestErrorSanitization:
         assert twice == once
         assert twice.count("session expired or rejected") == 1
         assert twice.count("Settings") == 1
+
+
+class TestRedactSensitiveBearer:
+    """Direct base callers must not leak ``Bearer <token>`` either.
+
+    The base header regex stops at the space after the scheme, so the Bearer
+    form is redacted first inside ``redact_sensitive`` itself (mirroring the
+    ``api.log_redaction`` wrapper). Fake tokens only.
+    """
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            ("Authorization: Bearer FAKEJWT123", "Authorization: [redacted]"),
+            ("Authorization: bearer FAKEJWT123", "Authorization: [redacted]"),
+            ("Authorization:  Bearer\tFAKEJWT123", "Authorization: [redacted]"),
+            ("Authorization: Bearer", "Authorization: [redacted]"),
+            ("Bearer FAKEJWT123", "Bearer [redacted]"),
+            ("bearer FAKEJWT123", "bearer [redacted]"),
+            ("BEARER FAKEJWT123", "BEARER [redacted]"),
+            (
+                "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig-_~+/=",
+                "Bearer [redacted]",
+            ),
+            (
+                "x Bearer FAKEJWT123 y Bearer SECONDFAKE456 z",
+                "x Bearer [redacted] y Bearer [redacted] z",
+            ),
+            (
+                "access_token=FAKEJWT123 Authorization: Bearer FAKEJWT123 end",
+                "access_token=[redacted] Authorization: [redacted] end",
+            ),
+            ("'Authorization': 'Bearer FAKEJWT123'", "'Authorization': '[redacted]'"),
+        ],
+    )
+    def test_bearer_tokens_are_redacted(self, text, expected):
+        from api.broker_hub.adapters.base import redact_sensitive
+
+        out = redact_sensitive(text)
+        assert out == expected
+        assert "FAKEJWT123" not in out
+        assert "SECONDFAKE456" not in out
+        assert "[redacted]" in out
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Authorization: Bearer FAKEJWT123",
+            "Bearer FAKEJWT123",
+            "bearer FAKEJWT123",
+            "x Bearer FAKEJWT123 y Bearer SECONDFAKE456 z",
+            "'Authorization': 'Bearer FAKEJWT123'",
+        ],
+    )
+    def test_redaction_is_idempotent(self, text):
+        from api.broker_hub.adapters.base import redact_sensitive
+
+        once = redact_sensitive(text)
+        assert redact_sensitive(once) == once
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "msg Bearer",
+            "BearerToken FAKEJWT123",
+            "bearerish FAKEJWT123",
+            "xBearer FAKEJWT123",
+        ],
+    )
+    def test_word_boundary_non_matches_are_untouched(self, text):
+        from api.broker_hub.adapters.base import redact_sensitive
+
+        assert redact_sensitive(text) == text
+
+    def test_base_wrapper_and_filter_agree_and_compose(self):
+        """Base, log_redaction wrapper, and its filter emit identical text."""
+        import logging
+
+        from api.broker_hub.adapters.base import redact_sensitive as base_redact
+        from api.log_redaction import (
+            RedactBrokerErrorBlob,
+            redact_sensitive as wrapper_redact,
+        )
+
+        cases = [
+            "Authorization: Bearer FAKEJWT123",
+            "Authorization:  Bearer\tFAKEJWT123",
+            "Authorization: Bearer",
+            "Bearer FAKEJWT123",
+            "bearer FAKEJWT123",
+            "x Bearer FAKEJWT123 y Bearer SECONDFAKE456 z",
+            "access_token=FAKEJWT123 Authorization: Bearer FAKEJWT123 end",
+            "'Authorization': 'Bearer FAKEJWT123'",
+            "msg Bearer",
+            "BearerToken FAKEJWT123",
+            "Handshake 403 -+-+- {'set-cookie': '__cf_bm=SECRETCOOKIEVALUE'} -+-+- b''",
+        ]
+        for text in cases:
+            once = base_redact(text)
+            assert wrapper_redact(text) == once, text
+            assert wrapper_redact(once) == once, text
+            assert wrapper_redact(wrapper_redact(text)) == wrapper_redact(text), text
+            record = logging.LogRecord("websockets", logging.ERROR, "path", 1, text, None, None)
+            RedactBrokerErrorBlob().filter(record)
+            assert record.getMessage() == once, text
 
