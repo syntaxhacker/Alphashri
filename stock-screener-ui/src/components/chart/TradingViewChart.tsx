@@ -234,12 +234,12 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       const space = above ? p.y - 14 - h : bounds.height - (p.y + 14) - h;
       return Math.max(0, Math.floor(space / step));
     };
-    // Iter5 gutter de-clutter: anchors within 96px of the plot left cascade
-    // rightward +7px per lane (diagonal instead of a vertical wall stuck to
-    // the edge), and at most 6 individual pills per side may occupy the
+    // Iter5/6 gutter de-clutter: anchors within 96px of the plot left cascade
+    // rightward +14px per lane (diagonal instead of a vertical wall stuck to
+    // the edge), and at most 3 individual pills per side may occupy the
     // gutter — further gutter pills overflow into the aggregate mechanism.
     const isGutter = bounds != null && p.x < 96;
-    const cascadeFor = (lane: number) => (isGutter ? lane * 7 : 0);
+    const cascadeFor = (lane: number) => (isGutter ? lane * 14 : 0);
     const rectFor = (above: boolean, lane: number, dx = 0) => {
       const rawBy = above ? p.y - 14 - h - lane * step : p.y + 14 + lane * step;
       if (!bounds) {
@@ -264,7 +264,7 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         return r.x1 < q.x2 + e && r.x2 > q.x1 - e && r.y1 < q.y2 + e && r.y2 > q.y1 - e;
       });
     const trySide = (above: boolean, dx: number): PillPlacement | null => {
-      if (isGutter && gutterPlaced[above ? "above" : "below"] >= 6) return null;
+      if (isGutter && gutterPlaced[above ? "above" : "below"] >= 3) return null;
       const maxLane = maxLaneFor(above);
       for (let lane = 0; lane <= maxLane; lane += 1) {
         const rect = rectFor(above, lane, dx);
