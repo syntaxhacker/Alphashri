@@ -19,6 +19,9 @@ from backtest.api import (
     list_backtest_history, get_backtest_history_details, delete_backtest_history,
     build_backtest_inmem_cache,
 )
+from backtest.walkforward_api import (
+    handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
+)
 
 _backtest_handler = BacktestRequestHandler()
 
@@ -88,6 +91,28 @@ class BacktestRunRequest(BaseModel):
     days: int = Field(default=90, ge=1, le=365)
     include_costs: bool = True
     save_to_history: bool = False
+
+
+class WalkForwardRequest(BaseModel):
+    strategy_id: str = 'orb'
+    strategy: Optional[str] = None
+    variation_id: Optional[str] = None
+    symbols: List[str]
+    params: Dict[str, Any] = {}
+    param_grid: List[Dict[str, Any]] = Field(default_factory=lambda: [{}])
+    days: int = Field(default=90, ge=1, le=365)
+    start: Optional[str] = None
+    end: Optional[str] = None
+    train_bars: Optional[int] = Field(default=None, ge=1)
+    test_bars: Optional[int] = Field(default=None, ge=1)
+    step_bars: Optional[int] = Field(default=None, ge=1)
+    train_days: Optional[int] = Field(default=None, ge=1)
+    test_days: Optional[int] = Field(default=None, ge=1)
+    step_days: Optional[int] = Field(default=None, ge=1)
+    warmup_bars: Optional[int] = Field(default=None, ge=0)
+    warmup_days: Optional[int] = Field(default=None, ge=0)
+    include_costs: bool = True
+    score: str = 'net_pnl'
 
 
 @router.get("/strategies")
@@ -198,6 +223,64 @@ async def run_backtest(
         )
 
     return _sanitize_for_json(response)
+
+
+@router.post("/walkforward", tags=["backtest"])
+async def run_walkforward(
+    request: WalkForwardRequest,
+    current_user=Depends(get_current_user),
+):
+    # Read-only analytics token is the only credential; no order scope.
+    get_upstox_token()
+
+    from cache.redis_client import cache_get, cache_set, is_cache_available
+
+    body = request.model_dump()
+    user_id = body['user_id'] = current_user.id
+    _merged_grid = [
+        {**body.get('params', {}), **e, 'include_costs': body.get('include_costs', True)}
+        for e in body.get('param_grid') or [{}]
+    ]
+    cache_key = build_walkforward_cache_key(
+        user_id=user_id,
+        strategy_id=body.get('strategy_id') or body.get('strategy') or 'orb',
+        symbols=body.get('symbols', []),
+        params=body.get('params', {}),
+        param_grid=_merged_grid,
+        days=body.get('days', 90),
+        start=body.get('start'), end=body.get('end'),
+        train_bars=body.get('train_bars'), test_bars=body.get('test_bars'),
+        step_bars=body.get('step_bars'),
+        train_days=body.get('train_days'), test_days=body.get('test_days'),
+        step_days=body.get('step_days'),
+        warmup_bars=body.get('warmup_bars'), warmup_days=body.get('warmup_days'),
+        include_costs=body.get('include_costs', True),
+        score=body.get('score', 'net_pnl'),
+        variation_id=body.get('variation_id'),
+    )
+
+    cached = cache_get(cache_key) if is_cache_available() else None
+    if cached is not None:
+        _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(cached)
+        _backtest_handler.set_progress_done()
+        response = _sanitize_for_json(cached)
+        response['from_cache'] = True
+        return response
+
+    _backtest_handler.reset_progress(len(body.get('symbols', [])))
+    try:
+        result = await asyncio.to_thread(handle_run_walkforward, body, _backtest_handler.progress_state)
+    except ValueError as e:
+        _backtest_handler.set_progress_done()
+        raise HTTPException(status_code=400, detail=str(e))
+
+    _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(result)
+
+    if is_cache_available() and result.get('totals', {}).get('oos_trades', 0) > 0:
+        cache_set(cache_key, result, ttl=86400)
+
+    _backtest_handler.set_progress_done()
+    return _sanitize_for_json(result)
 
 
 @router.get("/chart/{symbol}")

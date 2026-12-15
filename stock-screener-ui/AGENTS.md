@@ -481,6 +481,16 @@ src/
   `BACKTEST_ENGINE` env itself; rename or alias
   `normalize_df_for_nautilus` (shared by both paths today despite its
   name — rename, do not delete).
+- **Walk-forward**: `POST /api/backtest/walkforward`
+  (`backtest/walkforward_api.py`, route in `api/backtest_routes.py`) runs
+  rolling walk-forward validation over the candle adapters — parameters
+  are selected on each train window only and applied to the following
+  test window (bar-based or IST-session-aligned day windows, warmup
+  filtered by bar index; no look-ahead in selection). Adapter outputs
+  are validated at the boundary (`validate_trades`); week-42 strategies
+  ignore `days` (full cached history, mirroring their `run()`) and their
+  date-only trades are attributed by session date. Tests:
+  `tests/test_walkforward_api.py`; schema in `openapi.yaml`.
 - `pyarrow` is still used by `scripts/wall_replay/hist_convert.py` (it was never a
   nautilus-only dependency; not declared in the requirements files searched
   2026-12-15).
