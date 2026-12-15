@@ -7683,6 +7683,19 @@ paths:
       summary: Get Job
       tags:
       - chart-patterns
+  /api/chart-patterns/live/status:
+    get:
+      description: Live pattern-loop status snapshot (fail-soft ``{}`` when unavailable).
+      operationId: get_live_status_api_chart_patterns_live_status_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      summary: Get Live Status
+      tags:
+      - chart-patterns
   /api/chart-patterns/market-status:
     get:
       description: 'Holiday-aware market clock so the frontend can stop polling on holidays.
