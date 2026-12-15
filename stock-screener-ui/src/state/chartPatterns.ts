@@ -507,13 +507,20 @@ export async function loadCatalog(force = false): Promise<void> {
     const universesWithLive = apiUniverses.some((u) => u.id === LIVE_UNIVERSE)
       ? apiUniverses
       : [...apiUniverses, { id: LIVE_UNIVERSE, label: "Live Intraday", count: 0 }];
+    // Initial load into live (e.g. ?universe=live&timeframe=1D preseeded by
+    // the URL sync): same 1D-primary fallback as selecting the pill.
+    const initialUniverse = state.universe || universes.default;
+    const liveFallback =
+      initialUniverse === LIVE_UNIVERSE
+        ? liveTimeframeFallback(selected, primary, timeframes)
+        : null;
     patch({
       timeframes,
-      selectedTimeframes: selected.length > 0 ? selected : [primary],
-      timeframe: primary,
+      selectedTimeframes: liveFallback?.selectedTimeframes ?? (selected.length > 0 ? selected : [primary]),
+      timeframe: liveFallback?.timeframe ?? primary,
       universes: universesWithLive,
       defaultUniverse: universes.default || state.defaultUniverse,
-      universe: state.universe || universes.default,
+      universe: initialUniverse,
       patterns: catalog.patterns,
       families: catalog.families,
       error: null,
@@ -1200,6 +1207,28 @@ export function selectTimeframes(next: string[]): void {
   if (primaryChanged) void reloadSelection({ timeframe: primary });
 }
 
+/**
+ * Live-loop 1D bars only confirm at session end, so a 1D-primary live view is
+ * empty all session (and checking 5m alone in the multi-select would leave 1D
+ * primary). When entering the live scope with a 1D primary, replace 1D with
+ * 5m in the selection (other selections retained, registry order preserved).
+ * No-op when the primary is not 1D or 5m is not in the known registry.
+ */
+function liveTimeframeFallback(
+  selected: string[],
+  primary: string,
+  timeframes: TFSpec[],
+): Pick<ChartPatternsState, "timeframe" | "selectedTimeframes"> | null {
+  if (primary !== DEFAULT_TIMEFRAME) return null;
+  const order = new Map(timeframes.map((tf, index) => [tf.id, index]));
+  if (!order.has("5m")) return null;
+  const withoutDaily = selected.filter((id) => id !== DEFAULT_TIMEFRAME);
+  const resolved = [...new Set(withoutDaily.includes("5m") ? withoutDaily : ["5m", ...withoutDaily])].sort(
+    (a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0),
+  );
+  return { timeframe: "5m", selectedTimeframes: resolved };
+}
+
 /** Switch universe and reload results/summary; clears the open symbol detail. */
 export function selectUniverse(universe: string): void {
   // No-op first: re-selecting the active preset must not wipe the open detail.
@@ -1207,8 +1236,15 @@ export function selectUniverse(universe: string): void {
   if (universe === state.universe && universe !== CUSTOM_UNIVERSE) return;
   // Preset scopes are not symbol-scoped; entering custom keeps the current set.
   const symbols = universe === CUSTOM_UNIVERSE ? state.filters.symbols : [];
+  // Entering live from a 1D primary: fall back to 5m (see helper). The patch
+  // below carries both changes, so the reload queries 5m in one pass.
+  const enteringLive = universe === LIVE_UNIVERSE && state.universe !== LIVE_UNIVERSE;
+  const liveFallback = enteringLive
+    ? liveTimeframeFallback(state.selectedTimeframes, state.timeframe, state.timeframes)
+    : null;
   patch({
     universe,
+    ...liveFallback,
     filters: { ...state.filters, symbols },
     selectedSymbol: null,
     detail: null,

@@ -48,6 +48,8 @@ import {
   resetChartPatternsState,
   setTimeframe,
   selectTimeframe,
+  setTimeframes,
+  selectTimeframes,
   setUniverse,
   selectUniverse,
   selectSymbols,
@@ -1839,6 +1841,7 @@ describe("typed API errors", () => {
 
 describe("live pseudo-universe", () => {
   const TF_1D = { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 };
+  const tf = (id: string) => ({ id, label: id, minutes: 0, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 });
 
   it("isLiveUniverse matches every live form (id, label, case, trim) and nothing else", () => {
     for (const v of ["live", "LIVE", " Live ", "Live Intraday", "LIVE INTRADAY", " live intraday "]) {
@@ -1931,5 +1934,93 @@ describe("live pseudo-universe", () => {
     );
     expect(mocked.startScan).not.toHaveBeenCalled();
     expect(state.error).toBeNull();
+  });
+
+  it("selecting live from a 1D primary switches primary to 5m and queries 5m; leaving live does not switch back", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "5m" }),
+    );
+
+    selectUniverse("nifty500");
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("5m");
+  });
+
+  it("selecting live from a 15m primary leaves the timeframe unchanged", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    setTimeframe("15m");
+    mocked.fetchResults.mockClear();
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("15m");
+    expect(state.selectedTimeframes).toEqual(["15m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "15m" }),
+    );
+  });
+
+  it("selecting live from a 1D+15m multi-selection replaces 1D with 5m and retains 15m", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    selectTimeframes(["1D", "15m"]);
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("1D");
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m", "15m"]);
+  });
+
+  it("selecting live from 1D is a no-op when 5m is not in the registry", async () => {
+    setTimeframes([tf("1D"), tf("15m")]);
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("1D");
+    expect(state.selectedTimeframes).toEqual(["1D"]);
+  });
+
+  it("loadCatalog with a preseeded live universe and 1D primary falls back to 5m", async () => {
+    setUniverse("live");
+    mocked.fetchTimeframes.mockResolvedValue([tf("1D"), tf("5m")]);
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    mocked.fetchResults.mockClear();
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "5m" }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
   });
 });
