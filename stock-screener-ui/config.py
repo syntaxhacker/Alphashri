@@ -1,4 +1,5 @@
 import importlib.util as _importlib_util
+import os as _os
 import sys as _sys
 from pathlib import Path
 
@@ -14,6 +15,26 @@ _spec = _importlib_util.spec_from_file_location("_alphashri_root_config", _ROOT_
 _root_config = _importlib_util.module_from_spec(_spec)
 _sys.modules[_spec.name] = _root_config
 _spec.loader.exec_module(_root_config)
+
+# Compat aliases: .env.example / local .env / post-create.sh use BACKEND_*
+# names while the root module reads JWT_SECRET_KEY / ALLOWED_ORIGINS.
+# Canonical wins; empty strings count as unset (blank compose pass-throughs).
+# Written back to the root module so its is_origin_allowed() sees the
+# resolved origins; the re-export loop below then mirrors both values.
+_root_config.JWT_SECRET_KEY = (
+    _os.getenv("JWT_SECRET_KEY")
+    or _os.getenv("BACKEND_JWT_SECRET")
+    or "alphashri-dev-secret-key-do-not-use-in-production"  # root config.py default
+)
+_root_config.ALLOWED_ORIGINS = [
+    _origin.strip()
+    for _origin in (
+        _os.getenv("ALLOWED_ORIGINS")
+        or _os.getenv("BACKEND_ALLOWED_ORIGINS")
+        or "https://alphashri.pages.dev,http://localhost:5173"  # root config.py default
+    ).split(",")
+    if _origin.strip()
+]
 
 _REEXPORTED_NAMES = (
     "IST",
