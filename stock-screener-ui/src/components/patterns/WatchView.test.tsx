@@ -502,6 +502,8 @@ describe("WatchView", () => {
 
   test("universeLabel maps known ids and falls back to the raw id", () => {
     expect(universeLabel("all_equity")).toBe("All NSE Equity");
+    expect(universeLabel("all_equity_tradeable")).toBe("All NSE Tradeable Equity");
+    expect(universeLabel("live")).toBe("Live Intraday");
     expect(universeLabel("nifty500")).toBe("NIFTY 500");
     expect(universeLabel("some_custom_universe")).toBe("some_custom_universe");
     expect(WATCH_SLOW_HINT_MS).toBe(8000);

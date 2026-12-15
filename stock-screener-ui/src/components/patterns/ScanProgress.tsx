@@ -25,6 +25,7 @@ const UNIVERSE_LABELS: Record<string, string> = {
   nifty200: "NIFTY 200",
   nifty500: "NIFTY 500",
   all_equity: "All NSE Equity",
+  all_equity_tradeable: "All NSE Tradeable Equity",
   nse_fo: "NSE F&O",
 };
 

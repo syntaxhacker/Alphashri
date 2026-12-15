@@ -141,11 +141,16 @@ _FALLBACK_PATTERNS = [
 ]
 
 _FALLBACK_UNIVERSES = [
-    {"id": "nifty50", "label": "Nifty 50"},
-    {"id": "nifty100", "label": "Nifty 100"},
-    {"id": "nifty200", "label": "Nifty 200"},
-    {"id": "nifty500", "label": "Nifty 500"},
-    {"id": "all_equity", "label": "All NSE Equities"},
+    {"id": "all_equity", "label": "All NSE Equity"},
+    {"id": "all_equity_tradeable", "label": "All NSE Tradeable Equity"},
+    {"id": "nse_fo", "label": "NSE F&O"},
+    {"id": "indices", "label": "Indian Indices"},
+    {"id": "nifty50", "label": "NIFTY 50"},
+    {"id": "nifty100", "label": "NIFTY 100"},
+    {"id": "nifty200", "label": "NIFTY 200"},
+    {"id": "nifty500", "label": "NIFTY 500"},
+    {"id": "banknifty", "label": "Bank Nifty"},
+    {"id": "sensex", "label": "Sensex"},
 ]
 
 # Legacy alias: older clients request universe "all"; the registry id is
@@ -2392,6 +2397,20 @@ async def get_patterns():
     payload = _sanitize_for_json({"families": list(_FAMILIES), "patterns": _patterns_payload()})
     _read_cache_put(_catalog_cache, key, payload, ttl=_CATALOG_CACHE_TTL_SEC)
     return JSONResponse(content=payload)
+
+
+@router.get("/live/status")
+async def get_live_status():
+    """Live pattern-loop status snapshot (fail-soft ``{}`` when unavailable)."""
+    try:
+        from chart_patterns import live as _live
+
+        snapshot = _live.live_status_snapshot()
+    except Exception:
+        snapshot = {}
+    return JSONResponse(
+        content=_sanitize_for_json(snapshot if isinstance(snapshot, dict) else {})
+    )
 
 
 @router.post("/detect")

@@ -2,6 +2,7 @@ import type { JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress } from "@/components/patterns/ScanProgress";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
@@ -37,6 +38,10 @@ export interface ResultsSurfaceProps {
 /** Banners + applied-filter row above the result grid or its placeholder. */
 export function ResultsSurface(props: ResultsSurfaceProps) {
   const m = props.model;
+  // Same display-label trap as ResultsPlaceholder: the surface model carries
+  // the label `displayUniverse` produces for the universe id; `isLiveUniverse`
+  // covers every form it can take.
+  const liveScope = () => isLiveUniverse(m.universe());
   return (
     <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
       {!m.usaUnavailable?.() ? (
@@ -92,7 +97,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
               size="xs"
               variant="outline"
               onClick={() => m.retryLoad?.()}
-              disabled={m.scanning()}
+              disabled={m.scanning() || liveScope()}
               data-testid="patterns-error-retry"
             >
               Retry
@@ -112,7 +117,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
             size="xs"
             variant="outline"
             onClick={() => m.retryMatrix?.()}
-            disabled={m.matrixLoading()}
+            disabled={m.matrixLoading() || liveScope()}
             data-testid="patterns-matrix-error-retry"
           >
             Retry
@@ -132,9 +137,11 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
           <Button
             size="xs"
-            variant="filled"
+            // Live scope is persistently disabled: neutral form treatment
+            // instead of the orange fill at reduced opacity.
+            variant={liveScope() ? "default" : "filled"}
             onClick={() => m.retryLoad?.()}
-            disabled={m.scanning()}
+            disabled={m.scanning() || liveScope()}
             data-testid="patterns-error-retry"
           >
             Retry
@@ -151,9 +158,9 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
           <Button
             size="xs"
-            variant="filled"
+            variant={liveScope() ? "default" : "filled"}
             onClick={() => m.retryMatrix?.()}
-            disabled={m.matrixLoading()}
+            disabled={m.matrixLoading() || liveScope()}
             data-testid="patterns-matrix-error-retry"
           >
             Retry

@@ -170,13 +170,19 @@ export default defineConfig(({ mode }) => {
           '**/*.db-journal',
         ],
       },
+      // VITE_PROXY_TARGET overrides the dev proxy only (server-side, never
+      // sent to the client). VITE_API_BASE_URL is also read client-side as an
+      // absolute base, so pointing it at an alternate local backend port
+      // (start.sh API_PORT, e.g. 8876) would make the browser dial that port
+      // directly — which fails in Codespaces. Use VITE_PROXY_TARGET for the
+      // alternate port and leave the client on the same-origin proxy.
       proxy: {
         '/api': {
-          target: env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
+          target: env.VITE_PROXY_TARGET || env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
           changeOrigin: true
         },
         '/ws': {
-          target: env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
+          target: env.VITE_PROXY_TARGET || env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
           ws: true,
           changeOrigin: true
         }

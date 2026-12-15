@@ -775,6 +775,7 @@ def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
             "notes": hit.get("notes") or "",
             "pivots": hit.get("pivots") or [],
             "source_sig": hit.get("source_sig") or "",
+            "provisional": bool(hit.get("provisional")),
         }
         row = PatternHit(
             job_id=job_id,
@@ -840,6 +841,125 @@ def save_hits_batch(entries: list[tuple[str, list[dict]]]) -> int:
             saved += _add_hit_rows(session, job_id, hits)
         session.commit()
         return saved
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def delete_hits_by_identity(job_id: str, identities) -> int:
+    """Delete rows under ``job_id`` matching hit identities (upsert-by-identity).
+
+    ``identities`` is an iterable of ``(symbol, timeframe, pattern_id,
+    start_date)`` tuples. Identities missing a symbol or start_date never
+    dedupe and are skipped. Parameterized SQLAlchemy queries only; one
+    transaction. Returns rows deleted.
+    """
+    clean: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for ident in identities or []:
+        try:
+            sym, tf, pattern_id, start_date = ident
+        except (TypeError, ValueError):
+            continue
+        key = (
+            str(sym or "").upper(),
+            str(tf or ""),
+            str(pattern_id or ""),
+            str(start_date or ""),
+        )
+        if not key[0] or not key[3] or key in seen:
+            continue
+        seen.add(key)
+        clean.append(key)
+    if not clean:
+        return 0
+    session = _new_session()
+    try:
+        deleted = 0
+        for sym, tf, pattern_id, start_date in clean:
+            deleted += (
+                session.query(PatternHit)
+                .filter(
+                    PatternHit.job_id == job_id,
+                    PatternHit.symbol == sym,
+                    PatternHit.timeframe == tf,
+                    PatternHit.pattern_id == pattern_id,
+                    PatternHit.start_date == start_date,
+                )
+                .delete(synchronize_session=False)
+                or 0
+            )
+        session.commit()
+        return int(deleted)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def query_live_hit_rows() -> list[dict]:
+    """All hits under ``universe="live"`` jobs, oldest first (id ascending).
+
+    Raw rows (no identity dedupe) for the EOD outcomes pass, which groups
+    by identity itself: levels come from the latest row per identity while
+    the detection anchor is the first-seen ``created_at``. Each dict is the
+    ``PatternHit.to_dict`` shape (incl. ``id``, ``created_at``, levels).
+    Provisional rows (forming-bar/WS detections, payload ``provisional``
+    true) are excluded: they are not settled detections to grade.
+    """
+    session = _new_session()
+    try:
+        rows = (
+            session.query(PatternHit)
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(PatternComputeJob.universe == "live")
+            .order_by(PatternHit.id.asc())
+            .all()
+        )
+        out = []
+        for row in rows:
+            payload = _payload_dict(row.payload_json)
+            if payload.get("provisional") is True:
+                continue  # forming-bar detection: excluded from grading
+            dto = row.to_dict(payload)
+            dto["source_sig"] = _payload_source_sig(payload)
+            out.append(dto)
+        return out
+    finally:
+        session.close()
+
+
+def update_hit_payloads(updates: dict) -> int:
+    """Merge outcome fields into ``payload_json`` for ``{hit_id: outcome}``.
+
+    Existing payload keys are preserved; outcome keys are merged over them.
+    Missing ids are skipped. Returns rows updated.
+    """
+    if not updates:
+        return 0
+    session = _new_session()
+    try:
+        updated = 0
+        for hit_id, outcome in updates.items():
+            row = (
+                session.query(PatternHit)
+                .filter(PatternHit.id == hit_id)
+                .first()
+            )
+            if row is None:
+                continue
+            payload = _payload_dict(row.payload_json)
+            if isinstance(outcome, dict):
+                payload.update(outcome)
+            elif outcome is not None:
+                payload["outcome"] = outcome
+            row.payload_json = json.dumps(payload, default=str)
+            updated += 1
+        session.commit()
+        return updated
     except Exception:
         session.rollback()
         raise

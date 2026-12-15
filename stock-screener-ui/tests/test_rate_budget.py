@@ -30,16 +30,30 @@ from upstox_trader.rate_limiter import (
 )
 from upstox_trader.queued_rate_limiter import QueuedRateLimiter
 
+pytestmark = pytest.mark.unit
+
 
 class FakeScript:
-    """Executes the ACQUIRE_LUA check-and-add semantics against FakeRedis."""
+    """Executes the ACQUIRE_LUA check-and-add semantics against FakeRedis.
+
+    Enforces only the minute windows (50/s + 500/min + per-consumer
+    minute cap); the 30-min global/consumer caps are modelled in
+    ``test_rate_limiter_30min.py``.  The 30-min ARGV plumbing is still
+    asserted/recorded here so a caller-side drop or swap fails loudly.
+    """
 
     def __init__(self, redis):
         self.redis = redis
         self.calls = []  # (keys, args) per invocation, for plumbing asserts
+        self.thirty_min_calls = []  # (global_30min_cap, consumer_30min_cap)
 
     def __call__(self, keys=None, args=None, client=None):
         self.calls.append((list(keys), list(args)))
+        args = list(args)
+        assert len(args) >= 5, f"ACQUIRE_LUA ARGV dropped 30-min caps: {args!r}"
+        global_30min_cap = int(args[3])
+        consumer_30min_cap = int(args[4])
+        self.thirty_min_calls.append((global_30min_cap, consumer_30min_cap))
         global_key, consumer_key = keys[0], keys[1]
         now = float(args[0])
         member = args[1]

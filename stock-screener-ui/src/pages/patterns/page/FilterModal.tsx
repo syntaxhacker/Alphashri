@@ -39,7 +39,11 @@ export type FilterModalModel = Pick<
   | "draftChipCount"
   | "cancelDraft"
   | "applyDraft"
->;
+> & {
+  // Optional so non-page constructions (stories/fixtures) stay valid; the
+  // page model always provides it (read-only scopes disable replay scans).
+  replayDisabled?: () => boolean;
+};
 
 /** Draft filter rail modal and its staged-change footer. */
 export function FilterModal(props: { model: FilterModalModel }) {
@@ -124,6 +128,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
               applyFilters={m.applyDraftPreset}
               images={m.patternImages()}
               onReplayScan={m.scanReplay}
+              replayDisabled={m.replayDisabled?.() ?? false}
             />
           </div>
         </Box>

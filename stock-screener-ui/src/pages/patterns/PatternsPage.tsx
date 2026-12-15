@@ -58,6 +58,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
         <PageHeader
           displaySummary={vm.displaySummary}
           job={vm.job()}
+          universe={vm.universe}
           onSelectStat={(kind) =>
             vm.toggleFilterValue(
               kind === "confirmed" ? "status" : "direction",

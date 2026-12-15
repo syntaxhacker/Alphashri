@@ -152,6 +152,89 @@ describe("PatternCard", () => {
     expect(unknown.getByTestId("patterns-quality-sideways")).toHaveTextContent("—");
   });
 
+  test("PROVISIONAL chip renders only when hit.provisional is true", () => {
+    const view = render(() => <PatternCard hit={{ ...HIT, provisional: true }} />);
+    const chip = view.getByTestId("patterns-card-provisional-IRCON");
+    expect(chip).toHaveTextContent("PROVISIONAL");
+    expect(chip.className).toContain("text-ui-micro");
+    view.unmount();
+    const off = render(() => <PatternCard hit={{ ...HIT, provisional: false }} />);
+    expect(off.queryByTestId("patterns-card-provisional-IRCON")).not.toBeInTheDocument();
+    off.unmount();
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("patterns-card-provisional-IRCON")).not.toBeInTheDocument();
+  });
+
+  // Fixed clock for the ageing tests: end_date instants below are Z-suffixed
+  // so they parse to exact instants regardless of host timezone.
+  const NOW_MS = Date.parse("2026-12-15T10:00:00Z");
+
+  test("AGED tag + dimmed chart when the last bar is older than the timeframe window (5m, 2h old)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "2026-12-15T08:00:00Z" }} nowMs={NOW_MS} />
+    ));
+    const tag = view.getByTestId("patterns-card-aged-IRCON");
+    expect(tag).toHaveTextContent("AGED");
+    expect(tag.className).toContain("text-ui-micro");
+    const slot = view.getByTestId("mini-stub").parentElement!;
+    expect(slot.className).toContain("opacity-60");
+    expect(slot).toHaveAttribute("data-aged", "true");
+  });
+
+  test("no AGED tag and no dimming for a fresh last bar (5m, 1 min old)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "2026-12-15T09:59:00Z" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    const slot = view.getByTestId("mini-stub").parentElement!;
+    expect(slot.className).not.toContain("opacity-60");
+    expect(slot).not.toHaveAttribute("data-aged");
+  });
+
+  test("ageing window scales with timeframe (15m: 30 min old is still fresh, threshold 45 min)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "15m", end_date: "2026-12-15T09:30:00Z" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+  });
+
+  test("1D hits are never aged intraday, however old end_date is", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "1D", end_date: "2026-09-26" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    expect(view.getByTestId("mini-stub").parentElement!.className).not.toContain("opacity-60");
+  });
+
+  test("unparseable end_date leaves the card unchanged (never aged)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "not-a-date" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    expect(view.getByTestId("mini-stub").parentElement!.className).not.toContain("opacity-60");
+  });
+
+  test("trigger distance bar is full at ~0% distance (pct -0.2 -> 99.8% fill)", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, pct_to_trigger: -0.2 }} />);
+    const fill = screen.getByTestId("patterns-card-trigger-bar-CONS");
+    expect(fill.getAttribute("style") ?? "").toContain("width: 99.8%");
+    expect(fill.className).toContain("bg-fin-primary");
+    const track = fill.parentElement!;
+    expect(track.className).toContain("h-1");
+    expect(track.className).toContain("bg-fin-border");
+    expect(track.getAttribute("title") ?? "").toMatch(/trigger/i);
+  });
+
+  test("trigger distance bar fill shrinks with distance (pct -40 -> 60% fill)", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, pct_to_trigger: -40 }} />);
+    expect(screen.getByTestId("patterns-card-trigger-bar-CONS").getAttribute("style") ?? "").toContain("width: 60%");
+  });
+
+  test("no trigger distance bar when pct_to_trigger is absent", () => {
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("patterns-card-trigger-bar-IRCON")).not.toBeInTheDocument();
+  });
+
   test("clicking the card passes the hit to onClick", async () => {
     const onClick = vi.fn();
     render(() => <PatternCard hit={HIT} onClick={onClick} />);

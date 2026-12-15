@@ -28,6 +28,11 @@ vi.mock("../api/chartPatterns", async () => {
   };
 });
 
+vi.mock("./auth", () => ({
+  fetchWithAuth: vi.fn(),
+}));
+
+import { fetchWithAuth } from "./auth";
 import {
   QueueFullError,
   fetchTimeframes,
@@ -52,11 +57,17 @@ import {
   resetChartPatternsState,
   setTimeframe,
   selectTimeframe,
+  setTimeframes,
   selectTimeframes,
   setUniverse,
   selectUniverse,
   selectSymbols,
   CUSTOM_UNIVERSE,
+  LIVE_UNIVERSE,
+  isLiveUniverse,
+  fetchLiveStatus,
+  isLiveBellEnabled,
+  setLiveBellEnabled,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -79,6 +90,8 @@ import {
   hasRestrictiveFilter,
   sortStreamedHits,
 } from "./chartPatterns";
+
+const mockedFetchWithAuth = vi.mocked(fetchWithAuth);
 
 const mocked = {
   fetchTimeframes: vi.mocked(fetchTimeframes),
@@ -1044,7 +1057,12 @@ describe("loaders", () => {
     await loadCatalog();
     const state = getChartPatternsState();
     expect(state.timeframes).toHaveLength(1);
-    expect(state.universes).toHaveLength(1);
+    // The API list plus the client-side live pseudo-universe (count 0 here:
+    // this mock has no `all_equity_tradeable` entry to borrow the count from).
+    expect(state.universes).toEqual([
+      { id: "nifty500", label: "Nifty 500", count: 500 },
+      { id: "live", label: "Live Intraday", count: 0 },
+    ]);
     expect(state.defaultUniverse).toBe("nifty500");
     expect(state.universe).toBe("nifty500");
     expect(state.families).toHaveLength(1);
@@ -2318,6 +2336,333 @@ describe("typed API errors", () => {
     const state = getChartPatternsState();
     expect(state.apiError).toBeNull();
     expect(state.error).toBeNull();
+  });
+});
+
+describe("live pseudo-universe", () => {
+  const TF_1D = { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 };
+  const tf = (id: string) => ({ id, label: id, minutes: 0, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 });
+
+  it("isLiveUniverse matches every live form (id, label, case, trim) and nothing else", () => {
+    for (const v of ["live", "LIVE", " Live ", "Live Intraday", "LIVE INTRADAY", " live intraday "]) {
+      expect(isLiveUniverse(v), JSON.stringify(v)).toBe(true);
+    }
+    for (const v of ["nifty50", "live2", "lives", "", "custom", "all_equity_tradeable", null, undefined]) {
+      expect(isLiveUniverse(v), JSON.stringify(v)).toBe(false);
+    }
+  });
+
+  it("loadCatalog appends the live pill with an honest zero count, keeping the backend default", async () => {
+    mocked.fetchTimeframes.mockResolvedValue([TF_1D]);
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [
+        { id: "nifty50", label: "Nifty 50", count: 50 },
+        { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      ],
+      default: "nifty50",
+    });
+
+    await loadCatalog();
+    const state = getChartPatternsState();
+    expect(LIVE_UNIVERSE).toBe("live");
+    expect(state.universes).toEqual([
+      { id: "nifty50", label: "Nifty 50", count: 50 },
+      { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      // Count 0 (pill renders no number): the live scope size is backend-mode
+      // dependent, so borrowing all_equity_tradeable's count would lie.
+      { id: "live", label: "Live Intraday", count: 0 },
+    ]);
+    expect(state.defaultUniverse).toBe("nifty50");
+    expect(state.universe).toBe("nifty50");
+  });
+
+  it("loadCatalog does not duplicate the live pill when the API already returns it", async () => {
+    mocked.fetchTimeframes.mockResolvedValue([TF_1D]);
+    const apiUniverses = [
+      { id: "nifty50", label: "Nifty 50", count: 50 },
+      { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      { id: "live", label: "Live Intraday", count: 77 },
+    ];
+    mocked.fetchUniverses.mockResolvedValue({ universes: apiUniverses, default: "nifty50" });
+
+    await loadCatalog();
+    const state = getChartPatternsState();
+    expect(state.universes).toEqual(apiUniverses);
+    expect(state.universes.filter((u) => u.id === "live")).toHaveLength(1);
+  });
+
+  it("selectUniverse(live) flows universe=live into results/summary and never auto-scans", async () => {
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(expect.objectContaining({ universe: "live" }));
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(expect.objectContaining({ universe: "live" }));
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("triggerScan refuses the live scope (current and pinned) without calling startScan", async () => {
+    setUniverse("live");
+    await triggerScan(true);
+    expect(mocked.startScan).not.toHaveBeenCalled();
+    expect(getChartPatternsState().error).toBe(
+      "Live Intraday updates automatically during market hours — scanning is not available for this scope.",
+    );
+    expect(getChartPatternsState().scanning).toBe(false);
+
+    mocked.fetchResults.mockClear();
+    await triggerScan(false, { universe: "live" });
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("setLookbackBars in the live scope reloads results with the new lookback but never scans or errors", async () => {
+    setUniverse("live");
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    mocked.startScan.mockClear();
+
+    setLookbackBars(250);
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.lookbackBars).toBe(250);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", lookback_bars: 250 }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
+    expect(state.error).toBeNull();
+  });
+
+  it("selecting live from a 1D primary switches primary to 5m and queries 5m; leaving live does not switch back", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "5m" }),
+    );
+
+    selectUniverse("nifty500");
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("5m");
+  });
+
+  it("selecting live from a 15m primary leaves the timeframe unchanged", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    setTimeframe("15m");
+    mocked.fetchResults.mockClear();
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("15m");
+    expect(state.selectedTimeframes).toEqual(["15m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "15m" }),
+    );
+  });
+
+  it("selecting live from a 1D+15m multi-selection replaces 1D with 5m and retains 15m", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    selectTimeframes(["1D", "15m"]);
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("1D");
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m", "15m"]);
+  });
+
+  it("selecting live from 1D is a no-op when 5m is not in the registry", async () => {
+    setTimeframes([tf("1D"), tf("15m")]);
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("1D");
+    expect(state.selectedTimeframes).toEqual(["1D"]);
+  });
+
+  it("loadCatalog with a preseeded live universe and 1D primary falls back to 5m", async () => {
+    setUniverse("live");
+    mocked.fetchTimeframes.mockResolvedValue([tf("1D"), tf("5m")]);
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    mocked.fetchResults.mockClear();
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "5m" }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("fetchLiveStatus returns the parsed status from the live/status endpoint", async () => {
+    const body = { enabled: true, last_poll_at: "2026-12-15T10:00:00Z", seeded_symbols: 2140 };
+    mockedFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => body,
+    } as unknown as Response);
+
+    await expect(fetchLiveStatus()).resolves.toEqual(body);
+    expect(mockedFetchWithAuth.mock.calls[0][0]).toContain("/api/chart-patterns/live/status");
+  });
+
+  it("fetchLiveStatus returns null on a non-ok response (fail-soft)", async () => {
+    mockedFetchWithAuth.mockResolvedValue({ ok: false, status: 404 } as Response);
+    await expect(fetchLiveStatus()).resolves.toBeNull();
+  });
+
+  it("fetchLiveStatus propagates network failures for the caller to hide on", async () => {
+    mockedFetchWithAuth.mockRejectedValue(new Error("network down"));
+    await expect(fetchLiveStatus()).rejects.toThrow("network down");
+  });
+});
+
+describe("live bell notifications", () => {
+  class MockNotification {
+    static permission = "granted";
+    static instances: Array<{ title: string; body?: string }> = [];
+    static requestPermission = vi.fn(async () => MockNotification.permission);
+    constructor(title: string, options?: { body?: string }) {
+      MockNotification.instances.push({ title, body: options?.body });
+    }
+  }
+
+  const bellHit = (overrides: Record<string, unknown> = {}) => ({
+    id: 1,
+    symbol: "IRCON",
+    timeframe: "5m",
+    pattern_id: "falling_wedge",
+    pattern_name: "Falling Wedge",
+    direction: "bullish",
+    status: "confirmed",
+    start_date: "2026-12-01",
+    ...overrides,
+  });
+
+  let querySeq = 0;
+  async function streamBellItems(items: unknown[]): Promise<void> {
+    const q = `bell${(querySeq += 1)}`;
+    mocked.streamResults.mockImplementationOnce(async (_query, handlers = {}) => {
+      for (const item of items) handlers.onItem?.(item as never);
+      handlers.onDone?.();
+    });
+    await loadResults({ q });
+    await flush();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    MockNotification.instances = [];
+    MockNotification.permission = "granted";
+    MockNotification.requestPermission.mockClear();
+    vi.stubGlobal("Notification", MockNotification);
+    setLiveBellEnabled(false);
+  });
+
+  afterEach(() => {
+    setLiveBellEnabled(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("enabling requests permission once and persists the flag", () => {
+    setLiveBellEnabled(true);
+    expect(isLiveBellEnabled()).toBe(true);
+    expect(MockNotification.requestPermission).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("pattern-live-bell")).toBe("true");
+
+    setLiveBellEnabled(false);
+    expect(isLiveBellEnabled()).toBe(false);
+    expect(localStorage.getItem("pattern-live-bell")).toBe("false");
+  });
+
+  it("notifies once for a new confirmed hit after the silent seed batch; duplicates stay silent", async () => {
+    setLiveBellEnabled(true);
+    // First batch after enabling seeds silently (no flood).
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toEqual([
+      { title: "TCS Falling Wedge confirmed", body: "5m · bullish" },
+    ]);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(1);
+  });
+
+  it("does not notify for forming hits, but a later confirmation of the same identity does", async () => {
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ status: "forming" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ status: "confirmed" })]);
+    expect(MockNotification.instances).toHaveLength(1);
+  });
+
+  it("never notifies while disabled", async () => {
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    setLiveBellEnabled(false);
+    await streamBellItems([bellHit({ symbol: "INFY" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+  });
+
+  it("seeds identities already in results at enable time without notifying for them", async () => {
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["RELIANCE"]);
+
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances.map((n) => n.title)).toEqual([
+      "TCS Falling Wedge confirmed",
+    ]);
+  });
+
+  it("never notifies when permission is denied", async () => {
+    MockNotification.permission = "denied";
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(0);
   });
 });
 

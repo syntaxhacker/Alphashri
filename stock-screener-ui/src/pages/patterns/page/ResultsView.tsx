@@ -1,5 +1,7 @@
-import { Show, Suspense, createEffect, createMemo, lazy } from "solid-js";
+import { For, Show, Suspense, createEffect, createMemo, lazy } from "solid-js";
 import { Box, Loader, Text } from "@/ui";
+import { cn } from "@/ui/cn";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import { PatternListView } from "@/components/patterns/PatternListView";
 import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults";
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
@@ -71,7 +73,21 @@ export type ResultsViewModel = Pick<
   resetFilters?: PatternsPageModel["resetFilters"];
   restrictiveFilters?: PatternsPageModel["restrictiveFilters"];
   timeframe?: PatternsPageModel["timeframe"];
+  // Live quick status chips: same optional-doubles rule as above; the page
+  // model always provides both (universe is read through `isLiveUniverse`,
+  // which covers the raw id and the display-label forms).
+  universe?: PatternsPageModel["universe"];
+  setFilter?: PatternsPageModel["setFilter"];
 };
+
+// Live-scope quick filters over `filters.status` (the same values the filter
+// rail's status multi-select writes); All clears the status filter.
+const LIVE_STATUS_CHIPS: Array<{ id: string; label: string; values: string[] }> = [
+  { id: "all", label: "All", values: [] },
+  { id: "confirmed", label: "Confirmed", values: ["confirmed"] },
+  { id: "forming", label: "Forming", values: ["forming"] },
+  { id: "failed", label: "Failed", values: ["failed"] },
+];
 
 {}/** Result grid (matrix/list/grid) plus the docked chart rail. */
 export function ResultsView(props: { model: ResultsViewModel }) {
@@ -84,6 +100,11 @@ export function ResultsView(props: { model: ResultsViewModel }) {
       ? m.filteredMatrixRows().length
       : m.filteredLatest().length;
   const staleResults = () => m.showRefresh() && paintedCount() > 0;
+  const liveScope = () => isLiveUniverse(m.universe?.());
+  const chipActive = (values: string[]): boolean => {
+    const current = m.filters().status ?? [];
+    return current.length === values.length && values.every((value) => current.includes(value));
+  };
   // Persistent polite announcement of the *displayed* count for the active
   // surface: the scan-progress region unmounts when idle and ScanStats'
   // "In view" cell is static text, so filter/view/TF changes would
@@ -192,6 +213,33 @@ export function ResultsView(props: { model: ResultsViewModel }) {
         >
           {resultCountLabel()}
         </Box>
+        <Show when={liveScope() && m.setFilter}>
+          <Box
+            data-testid="patterns-live-status-chips"
+            role="group"
+            aria-label="Live status filter"
+            className="mb-2 flex shrink-0 items-center gap-1.5"
+          >
+            <For each={LIVE_STATUS_CHIPS}>
+              {(chip) => (
+                <button
+                  type="button"
+                  data-testid={`patterns-live-status-chip-${chip.id}`}
+                  aria-pressed={chipActive(chip.values)}
+                  onClick={() => m.setFilter?.("status", [...chip.values])}
+                  className={cn(
+                    "inline-flex h-6 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-fin border px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-fin-primary",
+                    chipActive(chip.values)
+                      ? "border-fin-primary bg-fin-primary/12 font-semibold text-fin-primary"
+                      : "border-fin-border bg-fin-surface text-fin-text-muted hover:border-fin-primary hover:text-fin-text",
+                  )}
+                >
+                  {chip.label}
+                </button>
+              )}
+            </For>
+          </Box>
+        </Show>
         <Show
           when={narrow()}
           fallback={

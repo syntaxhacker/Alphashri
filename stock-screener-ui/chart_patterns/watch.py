@@ -832,6 +832,20 @@ def _ltp_batch(instrument_keys: list[str], token: str):
         import requests
     except Exception:
         return None
+    # Count this HTTP call against the shared ``api`` budget: Upstox counts
+    # the request server-side whether or not Alphashri's limiter saw it, so
+    # an uncounted LTP batch silently starves every other ``api`` consumer.
+    # Short (<=2s) and non-retrying because this is a user-facing poll — a
+    # long wait here would stall ``live()``. Fail-open: a limiter/Redis
+    # outage must never break watch, so any import/construction/acquire
+    # error proceeds to the HTTP call uncounted.
+    try:
+        from upstox_trader.rate_limiter import UpstoxRateLimiter
+
+        if not UpstoxRateLimiter(consumer="api").acquire(1, 2.0):
+            return {}
+    except Exception:
+        pass
     try:
         return requests.get(
             LTP_URL,
@@ -867,7 +881,10 @@ def _ltp_prices(symbols: list[str]) -> dict[str, float]:
         while i < len(key_list):
             part = key_list[i : i + 400]
             resp = _ltp_batch(part, token)
-            if resp is None:
+            # ``None`` = request failed; ``{}`` = limiter denied this chunk
+            # (no HTTP call was made). Both skip the chunk: its symbols stay
+            # out of ``out`` and fall back to the 1m tape in ``live()``.
+            if resp is None or isinstance(resp, dict):
                 i += len(part)
                 continue
             if resp.status_code == 401:
@@ -1247,7 +1264,11 @@ def live(rows: list[dict], *, min_rel_volume: float = 0.7) -> list[dict]:
 #: ``arm`` is disk-cached per session underneath, so rebuilds are cheap.
 _SNAPSHOT: dict[tuple, tuple[dict, float]] = {}
 
-_SNAPSHOT_UNIVERSES: tuple[str, ...] = ("nifty500", "nifty50")
+#: ``live`` is the job universe ``pattern_live_task`` persists live hits
+#: under; pattern setups arm from them via the store job-universe JOIN.
+#: Computed setups are skipped for it in :func:`refresh_snapshot` — they
+#: resolve constituents, and ``live`` has no constituent list.
+_SNAPSHOT_UNIVERSES: tuple[str, ...] = ("nifty500", "nifty50", "live")
 #: Cap the armed rows per snapshot combo — ``live()`` is ~2s/symbol under
 #: market-hours contention, so an unbounded 200-row combo would take minutes.
 _SNAPSHOT_MAX_ROWS = 40
@@ -1299,7 +1320,8 @@ def refresh_snapshot() -> int:
     """Rebuild every snapshot combo and return how many were stored.
 
     For each setup in :data:`SETUPS` × :data:`_SNAPSHOT_UNIVERSES` ×
-    ``"1D"``: :func:`arm` (already disk-cached) then :func:`live` with the
+    ``"1D"`` (computed setups skipped for ``"live"``, see below):
+    :func:`arm` (already disk-cached) then :func:`live` with the
     setup's default ``min_rel_volume``. Each payload is
     ``{"setup", "min_rel_volume", "updated_at", "items"}`` and is stored in
     :data:`_SNAPSHOT` plus mirrored to Redis (best-effort). A failing combo
@@ -1307,10 +1329,16 @@ def refresh_snapshot() -> int:
     """
     built = 0
     try:
+        # Skip computed setups for "live": they resolve constituents via
+        # universes.get_universe, which has no "live" — that label is a
+        # job universe for stored pattern hits, which pattern setups arm
+        # from via the store JOIN only. Building it would just log a
+        # ValueError and store an always-empty payload every cycle.
         combos = [
             (setup_id, universe, _SNAPSHOT_TIMEFRAME)
-            for setup_id in SETUPS
+            for setup_id, setup in SETUPS.items()
             for universe in _SNAPSHOT_UNIVERSES
+            if not (universe == "live" and setup.get("kind", "pattern") == "computed")
         ]
     except Exception:
         return 0
