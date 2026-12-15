@@ -203,11 +203,27 @@ export function BacktestConfig(props: BacktestConfigProps) {
       >
         <For each={visibleParams()}>{(param) => (
           <Field label={param.label}>
-            <ParamInput
-              param={param}
-              value={props.params[param.key]}
-              onChange={(value) => props.onParamChange(param.key, value)}
-            />
+            {/* Boolean params render a bare 24px checkbox; centre it in the same
+                30px control band as sibling number/select inputs so every param
+                row measures the same height (label+gap+30). */}
+            <Show
+              when={param.type === "boolean"}
+              fallback={
+                <ParamInput
+                  param={param}
+                  value={props.params[param.key]}
+                  onChange={(value) => props.onParamChange(param.key, value)}
+                />
+              }
+            >
+              <Box className="flex min-h-[30px] items-center" data-testid={`param-${param.key}-control`}>
+                <ParamInput
+                  param={param}
+                  value={props.params[param.key]}
+                  onChange={(value) => props.onParamChange(param.key, value)}
+                />
+              </Box>
+            </Show>
           </Field>
         )}</For>
       </Show>
