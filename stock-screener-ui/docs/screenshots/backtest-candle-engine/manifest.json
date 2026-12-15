@@ -1,0 +1,44 @@
+{
+  "feature": "backtest-candle-engine",
+  "route": "/backtest",
+  "head": "d73a6c1c6e1d8b620aae5220d9604aa79d9ae2b1",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "backtest-candle-engine-empty-1600.png": "3c9f72cebfcce2b894a0d88b71acbb1c31fc9236f89acc144604c0c1d2c0dfa7",
+    "backtest-candle-engine-loading-1600.png": "8ffc0cc1a039c5ec8968514733fba98d51731feef7be5d0d772fdf896d664514",
+    "backtest-candle-engine-results-1600.png": "ab7575b668acabfccefacad08051c07f6d332a5ff10180ab245a6787aa98e5a1",
+    "backtest-candle-engine-trades-1600.png": "391fe0186464ee451440d0af1cb534fb8cdb3731e94b58bac62d9066822eb78e"
+  },
+  "states": [
+    {
+      "id": "empty",
+      "files": {
+        "1600": "backtest-candle-engine-empty-1600.png"
+      },
+      "covers": "Backtest page before run (ORB default params, NETWEB+SBILIFE preselected)."
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "backtest-candle-engine-loading-1600.png"
+      },
+      "covers": "Run in progress after clicking Run."
+    },
+    {
+      "id": "results",
+      "files": {
+        "1600": "backtest-candle-engine-results-1600.png"
+      },
+      "covers": "ORB results chart with BUY/TP/EOD markers (NETWEB, 90d live fetch)."
+    },
+    {
+      "id": "trades",
+      "files": {
+        "1600": "backtest-candle-engine-trades-1600.png"
+      },
+      "covers": "Expanded SBILIFE trades table (28 trades) with Results summary."
+    }
+  ]
+}
