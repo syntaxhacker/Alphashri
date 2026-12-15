@@ -28,6 +28,11 @@ vi.mock("../api/chartPatterns", async () => {
   };
 });
 
+vi.mock("./auth", () => ({
+  fetchWithAuth: vi.fn(),
+}));
+
+import { fetchWithAuth } from "./auth";
 import {
   QueueFullError,
   fetchTimeframes,
@@ -60,6 +65,7 @@ import {
   CUSTOM_UNIVERSE,
   LIVE_UNIVERSE,
   isLiveUniverse,
+  fetchLiveStatus,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -82,6 +88,8 @@ import {
   hasRestrictiveFilter,
   sortStreamedHits,
 } from "./chartPatterns";
+
+const mockedFetchWithAuth = vi.mocked(fetchWithAuth);
 
 const mocked = {
   fetchTimeframes: vi.mocked(fetchTimeframes),
@@ -2512,6 +2520,27 @@ describe("live pseudo-universe", () => {
       expect.objectContaining({ universe: "live", timeframe: "5m" }),
     );
     expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("fetchLiveStatus returns the parsed status from the live/status endpoint", async () => {
+    const body = { enabled: true, last_poll_at: "2026-12-15T10:00:00Z", seeded_symbols: 2140 };
+    mockedFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => body,
+    } as unknown as Response);
+
+    await expect(fetchLiveStatus()).resolves.toEqual(body);
+    expect(mockedFetchWithAuth.mock.calls[0][0]).toContain("/api/chart-patterns/live/status");
+  });
+
+  it("fetchLiveStatus returns null on a non-ok response (fail-soft)", async () => {
+    mockedFetchWithAuth.mockResolvedValue({ ok: false, status: 404 } as Response);
+    await expect(fetchLiveStatus()).resolves.toBeNull();
+  });
+
+  it("fetchLiveStatus propagates network failures for the caller to hide on", async () => {
+    mockedFetchWithAuth.mockRejectedValue(new Error("network down"));
+    await expect(fetchLiveStatus()).rejects.toThrow("network down");
   });
 });
 

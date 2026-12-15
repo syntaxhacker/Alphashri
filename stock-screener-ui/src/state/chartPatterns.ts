@@ -6,6 +6,8 @@
  */
 
 import { createSubscriber } from "./createSubscriber";
+import { API_BASE } from "../api/config";
+import { fetchWithAuth } from "./auth";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
 import type {
   TFSpec,
@@ -83,6 +85,34 @@ export const LIVE_UNIVERSE = "live";
 export function isLiveUniverse(value: string | null | undefined): boolean {
   const v = value?.trim().toLowerCase();
   return v === LIVE_UNIVERSE || v === "live intraday";
+}
+
+/** Live-loop health snapshot (`GET /api/chart-patterns/live/status`); fields null/0 until the first poll. */
+export interface LiveLoopStatus {
+  enabled?: boolean | null;
+  last_poll_at?: string | null;
+  last_poll_duration_s?: number | null;
+  seeded_symbols?: number | null;
+  total_symbols?: number | null;
+  appended_last?: number | null;
+  detections_last?: number | null;
+  detections_per_min?: number | null;
+  gaps_total?: number | null;
+  stale_total?: number | null;
+  executor_fallback_total?: number | null;
+  pool_workers?: number | null;
+  updated_at?: string | null;
+}
+
+/**
+ * Fetch the live-loop health snapshot. Fail-soft by contract: non-ok responses
+ * resolve null (the endpoint may not exist yet); network failures reject so
+ * the caller can hide its badge. Never touches store state.
+ */
+export async function fetchLiveStatus(): Promise<LiveLoopStatus | null> {
+  const response = await fetchWithAuth(`${API_BASE}/api/chart-patterns/live/status`);
+  if (!response.ok) return null;
+  return (await response.json()) as LiveLoopStatus;
 }
 const DEFAULT_RESULTS_LIMIT = 200;
 /**
