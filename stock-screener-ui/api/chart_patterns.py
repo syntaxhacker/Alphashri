@@ -2399,6 +2399,20 @@ async def get_patterns():
     return JSONResponse(content=payload)
 
 
+@router.get("/live/status")
+async def get_live_status():
+    """Live pattern-loop status snapshot (fail-soft ``{}`` when unavailable)."""
+    try:
+        from chart_patterns import live as _live
+
+        snapshot = _live.live_status_snapshot()
+    except Exception:
+        snapshot = {}
+    return JSONResponse(
+        content=_sanitize_for_json(snapshot if isinstance(snapshot, dict) else {})
+    )
+
+
 @router.post("/detect")
 def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     """Run the detector on ONE symbol now and return the hits.
