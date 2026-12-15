@@ -86,6 +86,8 @@ export interface TradingViewChartProps {
   leftOffsetBars?: number;
   /** Solid imperative-handle pattern: called with the handle on mount. */
   ref?: (handle: TradingViewChartHandle) => void;
+  /** Accessible name for the chart host (A5): role="img" + aria-label. */
+  chartLabel?: string;
 }
 
 export interface TradingViewChartHandle {
@@ -96,6 +98,86 @@ export interface TradingViewChartHandle {
   zoomToIndexRange: (startIdx: number, endIdx: number, total?: number) => void;
   /** Zoom to a time window; falls back to fitContent when times are unparseable. */
   zoomToTimeRange: (fromTime: string, toTime: string) => void;
+}
+
+export interface PillPlacementInput {
+  x: number;
+  y: number;
+  width: number;
+  above: boolean;
+}
+
+/** Clamp a pill's origin so its rect stays inside the overlay canvas (F5). */
+export function clampPillOrigin(
+  bx: number,
+  by: number,
+  w: number,
+  h: number,
+  rectW: number,
+  rectH: number,
+): { bx: number; by: number } {
+  return {
+    bx: Math.min(Math.max(bx, 0), Math.max(0, rectW - w)),
+    by: Math.min(Math.max(by, 0), Math.max(0, rectH - h)),
+  };
+}
+
+export interface PillBounds {
+  width: number;
+  height: number;
+  /** Reserved rects pills must not cover (pane-title zones, R06). */
+  blocked?: { x1: number; y1: number; x2: number; y2: number }[];
+}
+
+/**
+ * Lane assignment for entry/exit pills (D05/R06): pills are sorted by x
+ * first; a pill whose rect collides with an already-placed pill on the same
+ * side — or with a blocked zone (pane titles) — shifts one pill-height
+ * (plus gap) further from its anchor. With bounds, the lane cap is the
+ * plot height available on that pill's side (dense ≥8-pill clusters get
+ * distinct lanes instead of re-overlapping at lane 5); without bounds the
+ * legacy cap of 5 applies. Base rect mirrors drawPill below: height 18,
+ * 14px from the anchor. Beyond the height-derived cap, drawPill's F5 clamp
+ * keeps pills on-canvas (residual overlap only in pathological clusters
+ * exceeding the whole plot height).
+ */
+export function pillLaneOffsets(pills: PillPlacementInput[], bounds?: PillBounds): number[] {
+  const H = 18;
+  const GAP = 2;
+  const STEP = H + GAP;
+  const sorted = pills
+    .map((p, i) => ({ ...p, i }))
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+  const offsets = Array.from({ length: pills.length }, () => 0);
+  const placed: { x1: number; x2: number; y1: number; y2: number; above: boolean; blocked?: boolean }[] =
+    (bounds?.blocked ?? []).map((b) => ({ ...b, above: false, blocked: true }));
+  const maxLaneFor = (p: PillPlacementInput): number => {
+    if (!bounds) return 5;
+    const space = p.above ? p.y - 14 - H : bounds.height - (p.y + 14) - H;
+    return Math.max(0, Math.floor(space / STEP));
+  };
+  for (const p of sorted) {
+    const bx = p.x - p.width / 2;
+    const maxLane = maxLaneFor(p);
+    let lane = 0;
+    for (;;) {
+      const by = p.above ? p.y - 14 - H - lane * STEP : p.y + 14 + lane * STEP;
+      const hit = placed.some(
+        (r) =>
+          (r.blocked || r.above === p.above) &&
+          bx < r.x2 + GAP &&
+          bx + p.width > r.x1 - GAP &&
+          by < r.y2 + GAP &&
+          by + H > r.y1 - GAP,
+      );
+      if (!hit || lane >= maxLane) break;
+      lane += 1;
+    }
+    offsets[p.i] = lane;
+    const by = p.above ? p.y - 14 - H - lane * STEP : p.y + 14 + lane * STEP;
+    placed.push({ x1: bx, x2: bx + p.width, y1: by, y2: by + H, above: p.above });
+  }
+  return offsets;
 }
 
 /** Buy unless explicitly a short/sell side. Accepts BUY/SELL and LONG/SHORT. */
@@ -554,6 +636,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
       color: c.volMuted,
       priceScaleId: "",
       priceFormat: { type: "volume" },
+      // No last-value tag: its "10.63K" label collided with the price-axis
+      // tags at the right edge (D13); the Volume pane title names the strip.
+      lastValueVisible: false,
     });
     volumeSeries = createdVolume as any;
     (createdVolume as any).priceScale().applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
@@ -765,7 +850,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
     const hasVolume = candles.some((c) => (c.volume ?? 0) > 0);
     volumeSeries.applyOptions({
       visible: hasVolume,
-      lastValueVisible: hasVolume,
+      lastValueVisible: false,
     });
 
     const nt = theme() === "nt";
@@ -1077,6 +1162,51 @@ export function TradingViewChart(props: TradingViewChartProps) {
       }
     }
 
+    // In-pane titles (D13): the Volume strip (bottom 15% of pane 0 via its
+    // scaleMargins) and the RSI pane had no labels, so a first reader could
+    // not name two of the three panes. Drawn on this overlay canvas at each
+    // pane's top-left, following the edge-badge precedent below. Their rects
+    // are reserved as blocked zones for pill placement (R06) so dense pill
+    // walls can never paint over the titles.
+    const paneTitleZones: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    {
+      const hasVol = (props.candles ?? []).some((cv) => (cv.volume ?? 0) > 0);
+      const hasRsi = Boolean(props.rsiData?.data?.length);
+      if (hasVol || hasRsi) {
+        let mainH = rect.height;
+        let gotPanes = false;
+        try {
+          const panesFn = (currentChart as any).panes;
+          const panes = typeof panesFn === "function" ? panesFn.call(currentChart) : null;
+          if (Array.isArray(panes) && panes.length > 0 && typeof panes[0]?.getHeight === "function") {
+            mainH = panes[0].getHeight();
+            gotPanes = Number.isFinite(mainH) && mainH > 0;
+          }
+        } catch {
+          /* fall back to the 3:1 stretch factors set for the RSI pane */
+        }
+        if (!gotPanes) {
+          const ts = typeof currentChart.timeScale === "function" ? currentChart.timeScale() : null;
+          const tah = ts && typeof (ts as any).height === "function" ? (ts as any).height() : 0;
+          const plotH = Math.max(0, rect.height - Math.max(0, tah || 0));
+          mainH = hasRsi ? plotH * 0.75 : plotH;
+        }
+        ctx.font = `600 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "left";
+        const drawPaneTitle = (label: string, y: number) => {
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = "rgba(8,8,8,0.88)";
+          ctx.fillRect(6, y - 7, tw + 10, 14);
+          ctx.fillStyle = palette.TEXT_MUTED;
+          ctx.fillText(label, 11, y + 0.5);
+          paneTitleZones.push({ x1: 6, y1: y - 7, x2: 6 + tw + 10, y2: y + 7 });
+        };
+        if (hasVol) drawPaneTitle("Volume", mainH * 0.85 + 9);
+        if (hasRsi) drawPaneTitle(`RSI (${props.rsiData!.period || 14})`, mainH + 9);
+      }
+    }
+
     // Far mark lines are intentionally excluded from the price scale, so
     // their horizontal line sits off-screen. Keep them discoverable as small
     // edge badges (top = above the visible range, bottom = below) instead of
@@ -1151,13 +1281,18 @@ export function TradingViewChart(props: TradingViewChartProps) {
     };
 
     // Rounded pill with dark fill + colored border/text, drawn above/below a price.
-    const drawPill = (x: number, y: number, label: string, color: string, above: boolean) => {
+    // `lane` shifts the pill one pill-height further from its anchor when it
+    // would collide with a pill already placed nearer the anchor (D05).
+    const drawPill = (x: number, y: number, label: string, color: string, above: boolean, lane = 0) => {
       const tw = ctx.measureText(label).width;
       const padX = 6;
       const h = 18;
       const w = tw + padX * 2;
-      const bx = x - w / 2;
-      const by = above ? y - 14 - h : y + 14;
+      const rawBx = x - w / 2;
+      const rawBy = above ? y - 14 - h - lane * (h + 2) : y + 14 + lane * (h + 2);
+      // F5: clamp into the overlay so edge/lane-shifted pills stay visible
+      // instead of drawing partly or fully off-canvas.
+      const { bx, by } = clampPillOrigin(rawBx, rawBy, w, h, rect.width, rect.height);
       const r = 4;
       ctx.fillStyle = "rgba(8,8,8,0.92)";
       ctx.strokeStyle = color;
@@ -1189,21 +1324,31 @@ export function TradingViewChart(props: TradingViewChartProps) {
       return { x, y };
     };
 
+    // Collect first, then lane-assign by x (D05): at 1600×1000 neighbouring
+    // trades' BUY pills overlapped and an SL pill sat partly under an EOD
+    // pill. Colliding pills shift away from their anchor instead of drawing
+    // on top of each other; every marker stays readable.
+    const pending: { x: number; y: number; label: string; color: string; above: boolean; width: number }[] = [];
+    const queuePill = (c: { x: number; y: number }, label: string, color: string, above: boolean) => {
+      pending.push({ x: c.x, y: c.y, label, color, above, width: ctx.measureText(label).width + 12 });
+    };
     for (const t of visible) {
       const isBuy = isBuySide(t.side);
 
       if (t.entry_time) {
         const c = coordFor(t.entry_time, isBuy, t.entry_price, false);
-        if (c) drawPill(c.x, c.y, isBuy ? "BUY" : "SELL", isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL, !isBuy);
+        if (c) queuePill(c, isBuy ? "BUY" : "SELL", isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL, !isBuy);
       }
 
       if (t.exit_time) {
         const reason = (t.exit_reason || "EXIT").toUpperCase();
         const color = reason.startsWith("TP") ? palette.TV_EXIT_TP : reason.startsWith("SL") ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER;
         const c = coordFor(t.exit_time, isBuy, t.exit_price ?? t.entry_price, true);
-        if (c) drawPill(c.x, c.y, reason, color, isBuy);
+        if (c) queuePill(c, reason, color, isBuy);
       }
     }
+    const lanes = pillLaneOffsets(pending, { width: rect.width, height: rect.height, blocked: paneTitleZones });
+    pending.forEach((p, i) => drawPill(p.x, p.y, p.label, p.color, p.above, lanes[i] ?? 0));
   };
 
   // Redraw the overlay whenever inputs change. Everything drawEntryLabels
@@ -1277,7 +1422,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
       className="flex flex-col h-full min-w-0 relative"
       style={{ width: "100%", flex: 1, "min-height": "0", position: "relative" }}
     >
-      <div ref={(el) => (containerRef = el)} className="w-full flex-1 min-h-0 relative" data-testid="tradingview-chart" style={{ width: "100%", flex: 1, "min-height": "0", position: "relative", ...(props.height != null ? { height: `${props.height}px` } : {}) }} />
+      <div ref={(el) => (containerRef = el)} className="w-full flex-1 min-h-0 relative" data-testid="tradingview-chart" role="img" aria-label={props.chartLabel ?? "Price chart"} style={{ width: "100%", flex: 1, "min-height": "0", position: "relative", ...(props.height != null ? { height: `${props.height}px` } : {}) }} />
       <canvas ref={(el) => (overlayRef = el)} aria-hidden="true" data-testid="tradingview-overlay" style={{ position: "absolute", inset: "0", "pointer-events": "none", "z-index": 3 }} />
     </div>
   );

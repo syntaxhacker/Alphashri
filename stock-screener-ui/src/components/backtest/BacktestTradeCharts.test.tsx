@@ -183,6 +183,67 @@ describe("BacktestTradeCharts", () => {
     cleanup();
   });
 
+  test("symbol tabs are real buttons: focusable, Enter/Space activate, aria-pressed reflects active (R1)", async () => {
+    const onSelect = vi.fn();
+    render(() => <BacktestTradeCharts
+        chartData={makeChartData()}
+        symbols={["NETWEB", "SBILIFE"]}
+        selectedSymbol="NETWEB"
+        onSymbolSelect={onSelect}
+      />,
+      { wrapper: UIProvider },
+    );
+    const activeTab = screen.getByTestId("trade-symbol-tab-NETWEB");
+    const inactiveTab = screen.getByTestId("trade-symbol-tab-SBILIFE");
+    expect(activeTab.tagName).toBe("BUTTON");
+    expect(inactiveTab.tagName).toBe("BUTTON");
+    expect(activeTab).toHaveAttribute("type", "button");
+    expect(activeTab).toHaveAttribute("aria-pressed", "true");
+    expect(inactiveTab).toHaveAttribute("aria-pressed", "false");
+    // Header strip is on-grid tokens, not the old 1px/4px raw Stack props (V-15).
+    expect(screen.getByTestId("trade-charts-header")).toHaveClass("px-0", "py-1");
+
+    inactiveTab.focus();
+    expect(inactiveTab).toHaveFocus();
+    // Native <button>: Enter/Space activate via click in browsers; happy-dom has
+    // no default activation, so pair the keydown with the click it would fire.
+    await fireEvent.keyDown(inactiveTab, { key: "Enter" });
+    await fireEvent.click(inactiveTab);
+    expect(onSelect).toHaveBeenCalledWith("SBILIFE");
+
+    onSelect.mockClear();
+    await fireEvent.keyDown(inactiveTab, { key: " " });
+    await fireEvent.click(inactiveTab);
+    expect(onSelect).toHaveBeenCalledWith("SBILIFE");
+    cleanup();
+  });
+
+  test("badges and chart heights come from tokens, single-sourced (R26/R32)", () => {
+    render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
+    // Row badges: Badge size "sm" token height 16px (was inline height override on xs).
+    expect((screen.getByTestId("trade-symbol-0") as HTMLElement).style.height).toBe("16px");
+    expect((screen.getByText("#1").parentElement as HTMLElement).style.height).toBe("16px");
+    // Chart container: height only from its classes, no duplicated inline style.
+    const chartHost = screen.getByTestId("tv").parentElement as HTMLElement;
+    expect(chartHost).toHaveClass("h-[340px]", "min-h-[340px]");
+    expect(chartHost.style.height).toBe("");
+    expect(chartHost.style.minHeight).toBe("");
+
+    cleanup();
+    // Symbol tab: Badge size "md" token height 18px inside the real button (R1).
+    render(() => <BacktestTradeCharts
+        chartData={makeChartData()}
+        symbols={["NETWEB", "SBILIFE"]}
+        selectedSymbol="NETWEB"
+        onSymbolSelect={() => {}}
+      />,
+      { wrapper: UIProvider },
+    );
+    const tabBadge = screen.getByTestId("trade-symbol-tab-NETWEB").querySelector("[data-variant]") as HTMLElement;
+    expect(tabBadge.style.height).toBe("18px");
+    cleanup();
+  });
+
   test("keeps stable trade numbers under filters so scroll-to-trade matches the blotter", () => {
     const base = makeChartData();
     const mk = (id: number, type: "entry" | "exit", net: number, reason: string) => ({
