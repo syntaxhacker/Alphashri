@@ -101,6 +101,8 @@ Rules:
 - Use `CI_MODE=1` for API app tests; never point at `db/alphashri.db`.
 - In-memory SQLite via the `test_engine` fixture; never write the real DB.
 - Target the files you touched; full backend suite is CI-only.
+- Backtest tests: `CI_MODE=1 python -m pytest tests/test_candle_engine.py tests/test_*_candle_parity.py tests/test_walkforward_api.py -q`.
+- `BACKTEST_ENGINE` unset defaults to `candle`; run explicit-`sim` legs in a fresh `BACKTEST_ENGINE=sim` subprocess (import-time shim), not in-process — see `AGENTS.md` Backtest Engine §.
 - If a route/schema changes, regenerate `openapi.yaml` and run the contract test:
 
 ```bash
