@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 from concurrent.futures import Future
 
+import chart_patterns.config as cp_config
 import chart_patterns.live as live_mod
 from chart_patterns.live import (
     IST,
@@ -30,7 +31,10 @@ from chart_patterns.live import (
     _detect_jobs_batch,
     _sig_from_arrays,
     assign_tiers,
+    grade_hit_outcome,
+    live_status_snapshot,
     poll_i1_once,
+    record_poll_stats,
     seed_from_fetch,
 )
 
@@ -238,11 +242,14 @@ def test_append_1m_5m_and_15m_aggregation():
 
     closed_by_bar = [store.append_1m("AAA", bar) for bar in bars]
 
-    # 09:15-09:19 form, the 09:20 bar rolls the 5m bin; 09:30 rolls 15m.
-    assert closed_by_bar[4] == []  # 09:19 still inside the first 5m bin
-    assert closed_by_bar[5] == ["5m"]  # 09:20 bar closes 09:15 5m bin
-    assert closed_by_bar[10] == ["5m"]  # 09:25 bar closes 09:20 5m bin
-    assert closed_by_bar[15] == ["5m", "15m"]  # 09:30 bar closes both
+    # Boundary finalize: the bin's own last minute closes it (09:19 closes
+    # the 09:15 5m bin, 09:29 closes 5m+15m) - no next-bin bar needed.
+    assert closed_by_bar[4] == ["5m"]  # 09:19 is the 09:15 bin's last minute
+    assert closed_by_bar[5] == []  # 09:20 opens the next 5m bin
+    assert closed_by_bar[9] == ["5m"]  # 09:24 closes the 09:20 bin
+    assert closed_by_bar[10] == []  # 09:25 opens the next bin
+    assert closed_by_bar[14] == ["5m", "15m"]  # 09:29 closes both bins
+    assert closed_by_bar[15] == []  # 09:30 opens fresh bins
 
     frame5 = store.frame("AAA", "5m")
     assert len(frame5) == 3
@@ -377,6 +384,88 @@ def test_append_log_writes_jsonl_and_swallows_io_errors(tmp_path):
     assert len(bad_store.frame("AAA", "1m")) == 1
 
 
+def test_append_1m_5m_bin_closes_on_fifth_minute_without_sixth_bar():
+    store = RingStore()
+    bars = _bars_from(DAY, "09:15", [100, 101, 102, 103, 104])
+    closed = [store.append_1m("AAA", bar) for bar in bars]
+    assert closed[:4] == [[], [], [], []]
+    assert closed[4] == ["5m"]  # 09:19 append itself closes the bin
+    frame5 = store.frame("AAA", "5m")
+    assert len(frame5) == 1
+    assert frame5.index[0] == _ts(DAY, "09:15")
+    assert frame5.iloc[0]["close"] == 104.0
+    # 1D is NOT boundary-finalized (session-end rule only).
+    assert store.frame("AAA", "1D").empty
+    assert store.incomplete_dropped["1D"] == 0
+    # No double-finalize on the next bin's first bar.
+    assert store.append_1m("AAA", _bar(DAY, "09:20", 105.0)) == []
+    assert len(store.frame("AAA", "5m")) == 1
+    assert store.incomplete_dropped["5m"] == 0
+
+
+def test_append_1m_15m_and_1h_bins_close_on_boundary_bar():
+    store = RingStore()
+    closed = [store.append_1m("AAA", bar) for bar in _bars_from(DAY, "09:15", [100 + i for i in range(15)])]
+    assert closed[-1] == ["5m", "15m"]  # 09:29 closes 09:25 5m + the 15m bin
+    assert len(store.frame("AAA", "15m")) == 1
+
+    store1h = RingStore()
+    closed1h = [store1h.append_1m("AAA", bar) for bar in _bars_from(DAY, "09:15", [100 + i for i in range(60)])]
+    assert closed1h[-1] == ["5m", "15m", "1h"]  # 10:14 closes 09:15 1h bin
+    frame1h = store1h.frame("AAA", "1h")
+    assert len(frame1h) == 1
+    assert frame1h.index[0] == _ts(DAY, "09:15")
+    assert frame1h.iloc[0]["close"] == 159.0
+
+
+def test_append_1m_incomplete_boundary_bin_dropped_once():
+    # Gap inside the bin (09:18 missing): judged at the 09:19 boundary bar.
+    store = RingStore()
+    for bar in _bars_from(DAY, "09:15", [100, 101, 102]):
+        assert store.append_1m("AAA", bar) == []
+    assert store.append_1m("AAA", _bar(DAY, "09:19", 104.0)) == []
+    assert store.incomplete_dropped["5m"] == 1
+    assert store.frame("AAA", "5m").empty
+    # The next bar opens a new bin - the dropped bin is not counted again.
+    assert store.append_1m("AAA", _bar(DAY, "09:20", 105.0)) == []
+    assert store.incomplete_dropped["5m"] == 1
+
+    # Late first bar (bin starts 09:16, expected 09:15): also dropped at boundary.
+    late = RingStore()
+    for bar in _bars_from(DAY, "09:16", [101, 102, 103, 104]):
+        late.append_1m("AAA", bar)
+    assert late.incomplete_dropped["5m"] == 1
+    assert late.frame("AAA", "5m").empty
+    assert len(late.frame("AAA", "1m")) == 4  # present bars still kept
+
+
+def test_poll_i1_once_detects_same_cycle_as_bin_end_prev():
+    detect = _CountingDetect()
+    _store, engine = _seeded_engine(assign_tiers(custom=["AAA"]), detect)
+    seen: dict = {}
+    clock = {"now": _ts(DAY, "09:16")}
+    state = {"prev": None}
+
+    def fetch(symbols):
+        return {"AAA": {"live": None, "prev": state["prev"]}}
+
+    stats = None
+    for i, hm in enumerate(("09:15", "09:16", "09:17", "09:18")):
+        state["prev"] = _bar(DAY, hm, 100.0 + i)
+        clock["now"] = _ts(DAY, hm) + timedelta(minutes=1)
+        stats = poll_i1_once(engine, ["AAA"], fetch, seen, now_fn=lambda: clock["now"])
+        assert stats["detections"] == 0
+    assert detect.calls == []
+
+    # The 09:19 prev poll itself detects - no 09:20 prev needed.
+    state["prev"] = _bar(DAY, "09:19", 104.0)
+    clock["now"] = _ts(DAY, "09:20")
+    stats = poll_i1_once(engine, ["AAA"], fetch, seen, now_fn=lambda: clock["now"])
+    assert stats["appended"] == 1
+    assert stats["detections"] == 1
+    assert detect.calls == [("5m", "AAA", 60)]
+
+
 # ---------------------------------------------------------------------------
 # LiveEngine dispatch
 # ---------------------------------------------------------------------------
@@ -411,12 +500,13 @@ def test_live_engine_detects_closed_tfs_and_enriches_hits():
         tiers, detect, sink=lambda hits, sym, tf: sink_calls.append((list(hits), sym, tf))
     )
 
-    # Nothing closes before the 09:20 bar.
-    result = _feed(engine, "AAA", _bars_from(DAY, "09:15", [100 + i for i in range(5)]))
+    # Nothing closes before the bin's last minute (09:19 for the 09:15 bin).
+    result = _feed(engine, "AAA", _bars_from(DAY, "09:15", [100 + i for i in range(4)]))
     assert result == {}
     assert detect.calls == []
 
-    result = _feed(engine, "AAA", [_bar(DAY, "09:20", 105.0)])
+    # The 09:19 bar itself closes the 5m bin (boundary finalize).
+    result = _feed(engine, "AAA", [_bar(DAY, "09:19", 104.0)])
     assert detect.calls == [("5m", "AAA", 60)]
     assert set(result) == {"5m"}
     hits = result["5m"]
@@ -426,9 +516,9 @@ def test_live_engine_detects_closed_tfs_and_enriches_hits():
     assert hits[0]["pattern_id"] == "fake_pattern"  # dataclass asdict conversion
     assert sink_calls == [(hits, "AAA", "5m")]
 
-    # 09:30 closes the 5m bin and the first 15m bin; 15m is newly at min_bars.
+    # 09:29 closes the 09:25 5m bin and the first 15m bin; 15m reaches min_bars.
     result = _feed(
-        engine, "AAA", _bars_from(DAY, "09:21", [106 + i for i in range(10)])
+        engine, "AAA", _bars_from(DAY, "09:20", [105 + i for i in range(10)])
     )
     assert ("5m", "AAA", 61) in detect.calls
     assert ("15m", "AAA", 60) in detect.calls
@@ -619,7 +709,7 @@ def test_live_engine_hit_sink_failure_is_swallowed():
 
     _, engine = _seeded_engine(tiers, detect, sink=bad_sink)
     result = _feed(
-        engine, "AAA", _bars_from(DAY, "09:15", [100 + i for i in range(6)])
+        engine, "AAA", _bars_from(DAY, "09:15", [100 + i for i in range(5)])
     )
     assert set(result) == {"5m"}
     assert len(result["5m"]) == 1
@@ -632,7 +722,7 @@ def test_live_engine_dict_hits_enriched_and_preserved():
     tiers = assign_tiers(custom=["AAA"])
     _, engine = _seeded_engine(tiers, detect)
     result = _feed(
-        engine, "AAA", _bars_from(DAY, "09:15", [100 + i for i in range(6)])
+        engine, "AAA", _bars_from(DAY, "09:15", [100 + i for i in range(5)])
     )
     hit = result["5m"][0]
     assert hit["pattern_id"] == "dict_hit"
@@ -683,12 +773,11 @@ def test_poll_i1_once_advance_duplicate_gap_and_counts():
     assert stats["appended"] == 0
     assert stats["detections"] == 0
 
-    # Contiguous minutes 09:16..09:19 append without detections...
+    # Contiguous minutes 09:16..09:18 append without closing anything...
     for prev_hm, now_hm in (
         ("09:16", "09:17"),
         ("09:17", "09:18"),
         ("09:18", "09:19"),
-        ("09:19", "09:20"),
     ):
         state["prev"] = _bar(DAY, prev_hm, 104.0)
         clock["now"] = _ts(DAY, now_hm)
@@ -697,13 +786,22 @@ def test_poll_i1_once_advance_duplicate_gap_and_counts():
         assert stats["detections"] == 0
         assert stats["stale"] == 0
 
-    # ...and the 09:20 bar closes the complete 5m bin (59 seeded + 1 = 60).
+    # ...and the 09:19 prev (bin's last minute) closes the complete 5m bin
+    # in the same poll cycle (59 seeded + 1 = 60) - no 09:20 bar needed.
+    state["prev"] = _bar(DAY, "09:19", 104.0)
+    clock["now"] = _ts(DAY, "09:20")
+    stats = poll()
+    assert stats["appended"] == 1
+    assert stats["gaps"] == 0
+    assert stats["detections"] == 1
+
+    # The 09:20 prev merely opens the next bin.
     state["prev"] = _bar(DAY, "09:20", 105.0)
     clock["now"] = _ts(DAY, "09:21")
     stats = poll()
     assert stats["appended"] == 1
     assert stats["gaps"] == 0
-    assert stats["detections"] == 1
+    assert stats["detections"] == 0
 
     # Jump of 3 minutes: one gap, bar still appended (into an incomplete bin).
     state["prev"] = _bar(DAY, "09:23", 108.0)
@@ -806,12 +904,11 @@ def test_live_engine_gap_inside_bin_drops_bar_then_next_complete_detects():
     assert store.incomplete_dropped["5m"] == 1
     assert len(store.frame("AAA", "5m")) == 59
 
-    # The next bin (09:20-09:24) is complete and detects normally.
+    # The next bin (09:20-09:24) is complete and detects at its last minute.
     result = _feed(
         engine,
         "AAA",
-        _bars_from(DAY, "09:21", [106, 107, 108, 109])
-        + [_bar(DAY, "09:25", 110.0)],
+        _bars_from(DAY, "09:21", [106, 107, 108, 109]),
     )
     assert set(result) == {"5m"}
     assert detect.calls == [("5m", "AAA", 60)]
@@ -1108,7 +1205,7 @@ def test_poll_i1_once_executor_matches_sequential():
     assert exe_stats == seq_stats
     assert exe_stats["appended"] == 1  # final tick only (per-poll stats)
     assert exe_stats["executor_fallback_batches"] == 0
-    assert fake.submit_calls == 1  # one batch, at the 09:20 tick closing 5m
+    assert fake.submit_calls == 1  # one batch, at the 09:19 tick closing 5m
     assert exe_sink == seq_sink
     assert seq_sink and seq_sink[0][:2] == ("AAA", "5m")  # 5m job sinked in both modes
     pd.testing.assert_frame_equal(
@@ -1159,7 +1256,7 @@ def test_poll_i1_once_executor_failure_falls_back_inline():
         return {"AAA": {"live": None, "prev": state["prev"]}}
 
     stats = None
-    for i, hm in enumerate(("09:15", "09:16", "09:17", "09:18", "09:19", "09:20")):
+    for i, hm in enumerate(("09:15", "09:16", "09:17", "09:18", "09:19")):
         state["prev"] = _bar(DAY, hm, 100.0 + i)
         clock["now"] = _ts(DAY, hm) + timedelta(minutes=1)
         stats = poll_i1_once(
@@ -1201,11 +1298,13 @@ def test_finalize_overwrites_seeded_bar_at_same_ts(monkeypatch):
     store.seed("AAA", "5m", df)
     assert len(store.frame("AAA", "5m")) == 2
 
-    # Live bars form the same 09:15 bin; the 09:20 bar finalizes it and must
-    # REPLACE the seeded row (live-derived authoritative), not duplicate it.
-    for bar in _bars_from(DAY, "09:15", [200, 201, 202, 203, 204]):
+    # Live bars form the same 09:15 bin; its last minute (09:19) finalizes
+    # it and must REPLACE the seeded row (live-derived authoritative), not
+    # duplicate it.
+    for bar in _bars_from(DAY, "09:15", [200, 201, 202, 203]):
         assert store.append_1m("AAA", bar) == []
-    assert store.append_1m("AAA", _bar(DAY, "09:20", 205.0)) == ["5m"]
+    assert store.append_1m("AAA", _bar(DAY, "09:19", 204.0)) == ["5m"]
+    assert store.append_1m("AAA", _bar(DAY, "09:20", 205.0)) == []
 
     frame = store.frame("AAA", "5m")
     assert len(frame) == 2
@@ -1225,10 +1324,11 @@ def test_ring_capacity_evicts_oldest(monkeypatch):
     store.seed("AAA", "5m", df)
     assert len(store.frame("AAA", "5m")) == 300
 
-    # A complete NEXT_DAY 09:15 bin finalizes as a new row: oldest evicted.
-    for bar in _bars_from(NEXT_DAY, "09:15", [400, 401, 402, 403, 404]):
+    # A complete NEXT_DAY 09:15 bin finalizes at 09:19 as a new row: oldest evicted.
+    for bar in _bars_from(NEXT_DAY, "09:15", [400, 401, 402, 403]):
         store.append_1m("AAA", bar)
-    assert store.append_1m("AAA", _bar(NEXT_DAY, "09:20", 405.0)) == ["5m"]
+    assert store.append_1m("AAA", _bar(NEXT_DAY, "09:19", 404.0)) == ["5m"]
+    assert store.append_1m("AAA", _bar(NEXT_DAY, "09:20", 405.0)) == []
 
     frame = store.frame("AAA", "5m")
     assert len(frame) == 300
@@ -1388,3 +1488,267 @@ def test_poll_stop_event_mid_phase1_partial_cycle():
     assert stats["appended"] == 1  # AAA appended (watermark advanced)
     assert stats["detections"] == 0
     assert list(seen.keys()) == ["AAA"]  # BBB untouched this cycle
+
+
+# ---------------------------------------------------------------------------
+# LIVE_STATUS registry
+# ---------------------------------------------------------------------------
+
+_LIVE_STATUS_KEYS = {
+    "enabled", "last_poll_at", "last_poll_duration_s", "seeded_symbols",
+    "total_symbols", "appended_last", "detections_last", "detections_per_min",
+    "gaps_total", "stale_total", "executor_fallback_total", "pool_workers",
+    "updated_at",
+}
+
+
+def _reset_live_status(monkeypatch=None, mono=None):
+    with live_mod._LIVE_STATUS_LOCK:
+        live_mod.LIVE_STATUS.clear()
+        live_mod._DETECTION_EVENTS.clear()
+    if mono is not None and monkeypatch is not None:
+        monkeypatch.setattr(live_mod, "_monotonic", lambda: mono[0])
+
+
+def test_live_status_snapshot_defaults_and_copy_isolation(monkeypatch):
+    _reset_live_status(monkeypatch, mono=[1000.0])
+    snap = live_status_snapshot()
+    assert set(snap) == _LIVE_STATUS_KEYS
+    assert snap["enabled"] is False
+    assert snap["last_poll_at"] is None
+    assert snap["updated_at"] is None
+    assert snap["gaps_total"] == 0
+    assert snap["detections_per_min"] == 0.0
+    snap["gaps_total"] = 999  # mutating the copy must not leak into LIVE_STATUS
+    assert live_status_snapshot()["gaps_total"] == 0
+    assert live_mod.LIVE_STATUS["gaps_total"] == 0
+
+
+def test_record_poll_stats_fields_totals_and_rate(monkeypatch):
+    _reset_live_status(monkeypatch, mono=[1000.0])
+    snap = record_poll_stats(
+        {
+            "appended": 7, "detections": 10, "gaps": 2, "stale": 1,
+            "executor_fallback_batches": 3, "duration_s": 2.5,
+        },
+        seeded_done_count=100, total_symbols=200, pool_workers=4,
+    )
+    assert set(snap) == _LIVE_STATUS_KEYS
+    assert snap["enabled"] is True  # default
+    assert snap["seeded_symbols"] == 100
+    assert snap["total_symbols"] == 200
+    assert snap["appended_last"] == 7
+    assert snap["detections_last"] == 10
+    assert snap["gaps_total"] == 2
+    assert snap["stale_total"] == 1
+    assert snap["executor_fallback_total"] == 3
+    assert snap["pool_workers"] == 4
+    assert snap["last_poll_duration_s"] == 2.5
+    # 10 detections inside the trailing 300s window, averaged over 5 minutes.
+    assert snap["detections_per_min"] == 2.0
+    parsed = pd.Timestamp(snap["last_poll_at"])
+    assert parsed.tzinfo is not None and str(parsed.tz) == "UTC"
+    assert snap["updated_at"] == snap["last_poll_at"]
+
+    # Totals accumulate; *_last fields are per-poll.
+    snap = record_poll_stats(
+        {"appended": 1, "detections": 5, "gaps": 1, "stale": 2,
+         "executor_fallback_batches": 1},
+        seeded_done_count=101, total_symbols=200, pool_workers=4, enabled=False,
+    )
+    assert snap["enabled"] is False
+    assert snap["appended_last"] == 1
+    assert snap["detections_last"] == 5
+    assert snap["gaps_total"] == 3
+    assert snap["stale_total"] == 3
+    assert snap["executor_fallback_total"] == 4
+    assert snap["detections_per_min"] == 3.0  # (10+5) over the 5-min window
+    assert snap["last_poll_duration_s"] == 0.0  # no duration in stats
+
+
+def test_live_status_detections_window_prunes_in_snapshot_and_record(monkeypatch):
+    mono = [1000.0]
+    _reset_live_status(monkeypatch, mono=mono)
+    record_poll_stats({"detections": 10}, 0, 0, 0)
+    mono[0] = 1060.0
+    record_poll_stats({"detections": 10}, 0, 0, 0)
+    assert live_status_snapshot()["detections_per_min"] == 4.0  # 20 / 5
+
+    mono[0] = 1301.0  # first event (t=1000) is now outside the 300s window
+    assert live_status_snapshot()["detections_per_min"] == 2.0
+
+    mono[0] = 1400.0  # record also prunes before appending its own event
+    snap = record_poll_stats({"detections": 5}, 0, 0, 0)
+    assert snap["detections_per_min"] == 1.0  # only the fresh 5 remain
+
+    mono[0] = 1701.0
+    assert live_status_snapshot()["detections_per_min"] == 0.0
+
+
+# ---------------------------------------------------------------------------
+# grade_hit_outcome
+# ---------------------------------------------------------------------------
+
+
+def _grade_bar(hm: str, high: float, low: float) -> dict:
+    return {
+        "ts": _ts(DAY, hm), "open": (high + low) / 2.0,
+        "high": float(high), "low": float(low),
+        "close": (high + low) / 2.0, "volume": 10.0,
+    }
+
+
+def test_grade_bullish_target_hit_and_excursions():
+    hit = {"direction": "bullish", "target": 110.0, "stop": 95.0, "end_price": 100.0}
+    out = grade_hit_outcome(hit, [_grade_bar("09:16", 102, 98), _grade_bar("09:17", 111, 101)])
+    assert out == {
+        "outcome": "target_hit", "outcome_at": _ts(DAY, "09:17"),
+        "mfe_pct": 11.0, "mae_pct": -2.0, "bars_after_count": 2,
+    }
+
+
+def test_grade_bullish_stop_hit_before_target():
+    hit = {"direction": "bullish", "target": 110.0, "stop": 95.0, "end_price": 100.0}
+    out = grade_hit_outcome(
+        hit, [_grade_bar("09:16", 103, 94), _grade_bar("09:17", 115, 100)]
+    )
+    assert out["outcome"] == "stop_hit"
+    assert out["outcome_at"] == _ts(DAY, "09:16")
+
+
+def test_grade_bullish_same_bar_both_levels_is_stop_hit():
+    hit = {"direction": "bullish", "target": 110.0, "stop": 95.0, "end_price": 100.0}
+    out = grade_hit_outcome(hit, [_grade_bar("09:16", 111, 94)])
+    assert out["outcome"] == "stop_hit"  # conservative intrabar tie-break
+    assert out["outcome_at"] == _ts(DAY, "09:16")
+
+
+def test_grade_bearish_target_stop_and_neither():
+    hit = {"direction": "bearish", "target": 90.0, "stop": 105.0, "end_price": 100.0}
+    out = grade_hit_outcome(hit, [_grade_bar("09:16", 102, 89)])
+    assert out["outcome"] == "target_hit"
+    assert out["mfe_pct"] == 11.0  # (100-89)/100 favourable
+    assert out["mae_pct"] == -2.0  # (100-102)/100 adverse (signed)
+
+    out = grade_hit_outcome(hit, [_grade_bar("09:16", 106, 89)])
+    assert out["outcome"] == "stop_hit"  # same-bar both -> stop (mirror)
+
+    out = grade_hit_outcome(hit, [_grade_bar("09:16", 102, 96)])
+    assert out["outcome"] == "neither"
+    assert out["outcome_at"] is None
+    assert out["mfe_pct"] == 4.0
+    assert out["mae_pct"] == -2.0
+
+
+def test_grade_neutral_is_unknown_and_missing_levels_are_missing_levels():
+    bars = [_grade_bar("09:16", 115, 90)]
+    neutral = {"direction": "neutral", "target": 110.0, "stop": 95.0, "end_price": 100.0}
+    assert grade_hit_outcome(neutral, bars)["outcome"] == "unknown"
+
+    missing_target = {"direction": "bullish", "stop": 95.0, "end_price": 100.0}
+    out = grade_hit_outcome(missing_target, bars)
+    assert out["outcome"] == "missing_levels"
+    assert out["outcome_at"] is None
+    # Entry is valid, so excursions are still computed.
+    assert out["mfe_pct"] == 15.0 and out["mae_pct"] == -10.0
+
+    # Missing / non-positive entry or stop are missing_levels too.
+    assert grade_hit_outcome(
+        {"direction": "bullish", "target": 110.0, "stop": 95.0}, bars
+    )["outcome"] == "missing_levels"
+    assert grade_hit_outcome(
+        {"direction": "bullish", "target": 110.0, "stop": 0.0, "end_price": 100.0}, bars
+    )["outcome"] == "missing_levels"
+    out = grade_hit_outcome({"direction": "bullish", "target": 110.0, "stop": 95.0}, bars)
+    assert out["mfe_pct"] is None and out["mae_pct"] is None
+
+
+def test_grade_invalid_levels_checked_before_bars():
+    bars = [_grade_bar("09:16", 103, 99)]  # crosses the (invalid) stop below
+    # Bullish stop at/above entry: invalid even though the bar crosses it.
+    out = grade_hit_outcome(
+        {"direction": "bullish", "target": 110.0, "stop": 105.0, "end_price": 100.0}, bars
+    )
+    assert out["outcome"] == "invalid_levels"
+    assert out["outcome_at"] is None
+    assert out["mfe_pct"] == 3.0 and out["mae_pct"] == -1.0  # entry valid
+
+    # Bullish target at/below entry is invalid too.
+    assert grade_hit_outcome(
+        {"direction": "bullish", "target": 100.0, "stop": 95.0, "end_price": 100.0}, bars
+    )["outcome"] == "invalid_levels"
+
+    # Bearish mirror: stop at/below entry, or target at/above entry.
+    assert grade_hit_outcome(
+        {"direction": "bearish", "target": 90.0, "stop": 95.0, "end_price": 100.0},
+        [_grade_bar("09:16", 103, 99)],
+    )["outcome"] == "invalid_levels"
+    assert grade_hit_outcome(
+        {"direction": "bearish", "target": 105.0, "stop": 110.0, "end_price": 100.0}, bars
+    )["outcome"] == "invalid_levels"
+
+
+def test_grade_entry_fallback_close_and_object_hit_and_empty_bars():
+    # No end_price: fall back to close.
+    hit = {"direction": "bullish", "target": 110.0, "stop": 95.0, "close": 100.0}
+    out = grade_hit_outcome(hit, [_grade_bar("09:16", 111, 101)])
+    assert out["outcome"] == "target_hit"
+    assert out["mfe_pct"] == 11.0
+
+    # end_price wins over close when both present.
+    hit2 = {"direction": "bullish", "target": 110.0, "stop": 95.0,
+            "end_price": 100.0, "close": 999.0}
+    assert grade_hit_outcome(hit2, [_grade_bar("09:16", 111, 101)])["mfe_pct"] == 11.0
+
+    # Dataclass/object hits work via attribute access.
+    class _ObjHit:
+        direction = "bearish"
+        target = 90.0
+        stop = 105.0
+        end_price = 100.0
+
+    out = grade_hit_outcome(_ObjHit(), [_grade_bar("09:16", 102, 89)])
+    assert out["outcome"] == "target_hit"
+
+    # Zero bars with gradable levels: neither, no fabricated excursions.
+    out = grade_hit_outcome(
+        {"direction": "bullish", "target": 110.0, "stop": 95.0, "end_price": 100.0}, []
+    )
+    assert out == {
+        "outcome": "neither", "outcome_at": None,
+        "mfe_pct": None, "mae_pct": None, "bars_after_count": 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# config accessors (alerts / ws provisional)
+# ---------------------------------------------------------------------------
+
+
+def test_pattern_live_alert_and_ws_config_defaults(monkeypatch):
+    for name in (
+        "PATTERN_LIVE_ALERTS", "PATTERN_LIVE_ALERT_MIN_CONFIDENCE",
+        "PATTERN_LIVE_WS_PROVISIONAL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert cp_config.pattern_live_alerts_enabled() is False
+    assert cp_config.pattern_live_alert_min_confidence() == 90
+    assert cp_config.pattern_live_ws_provisional_enabled() is False
+
+
+def test_pattern_live_alert_and_ws_config_env_parsing(monkeypatch):
+    for raw, expected in (
+        ("1", True), ("true", True), ("yes", True),
+        ("0", False), ("false", False), ("no", False), ("off", False), ("OFF", False),
+    ):
+        monkeypatch.setenv("PATTERN_LIVE_ALERTS", raw)
+        monkeypatch.setenv("PATTERN_LIVE_WS_PROVISIONAL", raw)
+        assert cp_config.pattern_live_alerts_enabled() is expected
+        assert cp_config.pattern_live_ws_provisional_enabled() is expected
+
+    monkeypatch.setenv("PATTERN_LIVE_ALERT_MIN_CONFIDENCE", "85")
+    assert cp_config.pattern_live_alert_min_confidence() == 85
+    monkeypatch.setenv("PATTERN_LIVE_ALERT_MIN_CONFIDENCE", "92.5")
+    assert cp_config.pattern_live_alert_min_confidence() == 92.5
+    monkeypatch.setenv("PATTERN_LIVE_ALERT_MIN_CONFIDENCE", "garbage")
+    assert cp_config.pattern_live_alert_min_confidence() == 90

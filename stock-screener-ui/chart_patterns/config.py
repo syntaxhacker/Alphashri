@@ -86,6 +86,36 @@ def pattern_live_enabled() -> bool:
     return _bool("PATTERN_LIVE_ENABLED", True)
 
 
+def pattern_live_alerts_enabled() -> bool:
+    """Live hit alerts on/off (``PATTERN_LIVE_ALERTS``, default off).
+
+    Read at call time by the alerts sink on each flush (unlike the
+    startup-captured ``pattern_live_log_dir``), so flips apply without a
+    restart.
+    """
+    return _bool("PATTERN_LIVE_ALERTS", False)
+
+
+def pattern_live_alert_min_confidence() -> float:
+    """Minimum hit confidence that alerts (default 90).
+
+    ``PATTERN_LIVE_ALERT_MIN_CONFIDENCE``; garbage env falls back to 90.
+    Read at call time by the alerts sink on each flush, so flips apply
+    without a restart.
+    """
+    return _float("PATTERN_LIVE_ALERT_MIN_CONFIDENCE", 90.0)
+
+
+def pattern_live_ws_provisional_enabled() -> bool:
+    """Provisional (still-forming) bars over the live WS (default off).
+
+    ``PATTERN_LIVE_WS_PROVISIONAL``. Reads the env at call time, but the
+    provisional feed is captured ONCE at startup when it is registered -
+    flipping it mid-run needs a restart.
+    """
+    return _bool("PATTERN_LIVE_WS_PROVISIONAL", False)
+
+
 def pattern_live_detect_workers() -> int:
     """Process-pool workers for live detection batches (default 4).
 
