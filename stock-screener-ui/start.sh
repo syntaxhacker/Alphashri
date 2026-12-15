@@ -68,6 +68,9 @@ check_prereqs() {
   if ! command -v lsof &>/dev/null; then
     echo "WARNING: lsof not found — port killing may be unreliable" >&2
   fi
+  if ! command -v pkill &>/dev/null; then
+    echo "WARNING: pkill not found — worker cleanup on listener SIGKILL may be unreliable" >&2
+  fi
   if [ ! -f .venv/bin/activate ]; then
     echo "ERROR: .venv not found — run 'uv venv && uv pip install -r requirements.txt'" >&2
     ok=false
@@ -96,7 +99,7 @@ wait_for() {
 # ── Port killer ───────────────────────────────────────────────────────
 kill_port() {
   local port="$1"
-  local pids waited=0
+  local pids waited=0 pid descendants="" children="" child="" gpid=""
   pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
   if [ -n "$pids" ]; then
     kill $pids 2>/dev/null || true
@@ -111,6 +114,47 @@ kill_port() {
     done
     if [ -n "$pids" ]; then
       echo "  Port $port still held after ${waited}s; sending SIGKILL" >&2
+      # Kill descendants before the listener: with forkserver the
+      # listener's direct child is the forkserver server process and the
+      # pattern_live_task workers (parallel.max_workers, cpu-2 clamp)
+      # are its children. SIGKILLing only the listener orphans that
+      # subtree to PID 1. Snapshot direct children + grandchildren
+      # (pgrep -P twice) BEFORE TERMing: when the forkserver dies,
+      # workers reparent to PID 1 and -P <listener> can no longer find
+      # them — on Linux their PR_SET_PDEATHSIG SIGTERM
+      # (live._worker_init_pdeathsig) usually lands in the grace, but
+      # it is a no-op on macOS and useless if SIGTERM-resistant, so the
+      # KILL pass kills any snapshot pid still alive by pid directly,
+      # then rechecks -P for late spawns. Residual: descendants
+      # spawned after the snapshot (or deeper than grandchildren) that
+      # are no longer direct children at the recheck are missed.
+      if command -v pkill >/dev/null 2>&1; then
+        if command -v pgrep >/dev/null 2>&1; then
+          for pid in $pids; do
+            children="$(pgrep -P "$pid" 2>/dev/null || true)"
+            for child in $children; do
+              descendants="$descendants $child"
+              for gpid in $(pgrep -P "$child" 2>/dev/null || true); do
+                descendants="$descendants $gpid"
+              done
+            done
+          done
+        fi
+        for pid in $pids; do
+          pkill -TERM -P "$pid" 2>/dev/null || true
+        done
+        sleep 2
+        for gpid in $descendants; do
+          if kill -0 "$gpid" 2>/dev/null; then
+            kill -9 "$gpid" 2>/dev/null || true
+          fi
+        done
+        for pid in $pids; do
+          if ! command -v pgrep >/dev/null 2>&1 || [ -n "$(pgrep -P "$pid" 2>/dev/null || true)" ]; then
+            pkill -KILL -P "$pid" 2>/dev/null || true
+          fi
+        done
+      fi
       kill -9 $pids 2>/dev/null || true
       sleep 1
     fi
