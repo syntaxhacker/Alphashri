@@ -101,6 +101,9 @@ Rules:
 - Use `CI_MODE=1` for API app tests; never point at `db/alphashri.db`.
 - In-memory SQLite via the `test_engine` fixture; never write the real DB.
 - Target the files you touched; full backend suite is CI-only.
+- Patterns/live targeted tests (run only the lane you touched):
+  `CI_MODE=1 python -m pytest tests/test_chart_patterns_live.py tests/test_pattern_live_task.py tests/test_market_data_i1.py tests/test_rate_limiter_30min.py tests/test_watch_ltp_limiter.py tests/test_chart_patterns_universes_live.py tests/test_chart_patterns_universes_fallback.py -q`
+  (full list in `chart_patterns/CONTRACT.md` §7).
 - If a route/schema changes, regenerate `openapi.yaml` and run the contract test:
 
 ```bash
@@ -122,6 +125,7 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 | Chart a US symbol (`/chart/:symbol?market=usa`) | `src/pages/chart/ChartView.tsx` → `market=usa` feed selector in `src/api/chartPatterns.ts` |
 | Change the Market Value view (`Table / Vis / Deep Value / Sections`) | `docs/market-screener.md` → `src/components/market/MarketMapView.tsx` → lazy `ValuePanel` in `src/components/value/` |
 | Add E2E coverage | copy the closest `tests/e2e/*.spec.ts` + fixtures above |
+| Chart patterns / live loop | `chart_patterns/CONTRACT.md` (frozen contract) → `chart_patterns/live.py` (`RingStore`/`LiveEngine`/`TIER_TIMEFRAMES`) + `pattern_live_task` in `api_server_fastapi.py` → `tests/test_chart_patterns_live.py`, `tests/test_pattern_live_task.py` |
 
 ## 7. Reading budget
 
