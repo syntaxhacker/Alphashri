@@ -609,7 +609,10 @@ class EMACrossStrategy(BaseStrategy):
         ema_slow = int(params.get('ema_slow_period', 21))
         sl_pct = float(params.get('stop_loss_pct', 0.5))
         tp_pct = float(params.get('take_profit_pct', 1.5))
-        timeframe = int(params.get('timeframe', 5))
+        try:
+            timeframe = int(params.get('timeframe', 5))
+        except (TypeError, ValueError):
+            timeframe = -1  # fails the range check below instead of raising
         trade_size = int(params.get('trade_size', 100))
         cooldown_bars = int(params.get('cooldown_bars', 3))
 

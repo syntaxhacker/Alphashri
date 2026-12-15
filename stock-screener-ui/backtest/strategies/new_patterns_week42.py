@@ -135,7 +135,24 @@ class _DailyBreakoutBase(BaseStrategy):
         return []
 
     def validate_params(self, params: Dict) -> List[str]:
-        return []
+        # Daily-only by design (full-history fetch ignores cadence): accept
+        # any valid timeframe enum/numeric (e.g. '5minute' if the UI sends
+        # one) and ignore it; reject garbage values instead of silently
+        # ignoring them. Mirrors the handler's daily-strategy timeframe guard.
+        tf = params.get('timeframe') if isinstance(params, dict) else None
+        if tf is None:
+            return []
+        if isinstance(tf, bool):
+            return [f"Invalid timeframe: {tf!r}"]
+        if isinstance(tf, (int, float)):
+            return [] if float(tf).is_integer() and tf > 0 else [f"Invalid timeframe: {tf!r}"]
+        if isinstance(tf, str):
+            token = tf.strip().lower()
+            valid_tokens = {'1m', '3m', '5m', '6m', '10m', '15m', '30m', '60m', '1h', '2h', '3h', '4h', '1d', '1w', '1y', '1min', '5min', '10min', '15min', '30min', '60min', '1minute', '5minute', '10minute', '15minute', '30minute', '60minute', '1440m', '1440min', '1440minute', '1day', 'daily', 'd'}
+            if token in valid_tokens or (token.isdigit() and int(token) > 0):
+                return []
+            return [f"Invalid timeframe: {tf!r}"]
+        return [f"Invalid timeframe: {tf!r}"]
 
     # -- run --------------------------------------------------------------
     def run(self, symbols: List[str], days: int, params: Dict,

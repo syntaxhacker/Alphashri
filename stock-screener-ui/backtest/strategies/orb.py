@@ -644,7 +644,11 @@ class ORBStrategy(BaseStrategy):
     def validate_params(self, params: Dict) -> List[str]:
         errors = []
 
-        if int(params.get('or_minutes', 45)) < 15:
+        try:
+            _or_minutes = int(params.get('or_minutes', 45))
+        except (TypeError, ValueError):
+            _or_minutes = -1  # fails the minimum check below instead of raising
+        if _or_minutes < 15:
             errors.append("OR Period must be at least 15 minutes")
         if float(params.get('sl_pct', 1.0)) >= resolve_take_profit_pct(params):
             errors.append("Stop Loss must be less than Take Profit")
