@@ -288,6 +288,19 @@ except ImportError:
     Quantity = None  # type: ignore
     _NAUTILUS_AVAILABLE = False
 
+# An importable nautilus_trader whose StrategyConfig rejects kw_only
+# subclassing (e.g. a partial test stub) must count as unavailable:
+# otherwise the guarded *Config classes below fail module import.
+if _NAUTILUS_AVAILABLE:
+    try:
+        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
+            pass
+    except TypeError:
+        _NAUTILUS_AVAILABLE = False
+        StrategyConfig = object  # type: ignore
+    else:
+        del _StrategyConfigKwOnlyProbe
+
 # We also soft-import pandas only when needed inside methods (to keep top level light)
 # from trading.week52_utils import ... will be done inside methods to avoid cycles / dep order
 
