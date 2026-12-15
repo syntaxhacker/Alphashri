@@ -59,6 +59,7 @@ import {
   levelWithinAutoscale,
   visibleBarsRange,
   pillLaneOffsets,
+  pillPlacements,
   clampPillOrigin,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
@@ -957,6 +958,33 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
         expect(overlap).toBe(false);
       }
     }
+  });
+
+  test("dense top-left cluster placements are pairwise non-overlapping (R06 residual)", () => {
+    const pills = Array.from({ length: 8 }, () => ({ x: 100, y: 40, width: 40, above: true }));
+    const placements = pillPlacements(pills, { width: 984, height: 900 });
+    const rects = placements.map((p) => p.rect);
+    let overlaps = 0;
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) {
+          overlaps += 1;
+        }
+      }
+    }
+    expect(overlaps).toBe(0);
+    // Dense tier engages for the >6 top-region cluster.
+    expect(placements.every((p) => p.compact)).toBe(true);
+  });
+
+  test("pills avoid the right price-axis zone (R06 residual)", () => {
+    const placements = pillPlacements(
+      [{ x: 960, y: 300, width: 48, above: true }],
+      { width: 984, height: 900 },
+    );
+    // Axis zone starts at 984-64=920: placed rect must end at or before it
+    // (via clamp/flip), never paint over axis labels.
+    expect(placements[0].rect.x2).toBeLessThanOrEqual(920);
   });
 
   test("pills shift out of pane-title blocked zones (R06)", () => {
