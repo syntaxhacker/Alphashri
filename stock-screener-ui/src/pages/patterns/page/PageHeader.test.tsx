@@ -6,7 +6,12 @@ import { Tabs, UIProvider } from "@/ui";
 import { PageHeader } from "./PageHeader";
 
 vi.mock("@/components/patterns/ScanStats", () => ({
-  ScanStats: () => <div data-testid="patterns-stats" />,
+  ScanStats: (props: { universe?: string | (() => string | null | undefined) | null }) => (
+    <div
+      data-testid="patterns-stats"
+      data-universe={typeof props.universe === "function" ? props.universe() : props.universe}
+    />
+  ),
 }));
 
 describe("Patterns PageHeader", () => {
@@ -31,5 +36,21 @@ describe("Patterns PageHeader", () => {
     expect(screen.getByTestId("patterns-page-header")).toContainElement(purpose);
     expect(screen.getByTestId("patterns-tab-scan")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-tab-watch")).toBeInTheDocument();
+  });
+
+  test("forwards the universe to ScanStats for the live Seeded stat", () => {
+    render(() => (
+      <UIProvider>
+        <Tabs value="scan">
+          <PageHeader
+            displaySummary={() => null}
+            job={null}
+            onSelectStat={() => undefined}
+            universe={() => "live"}
+          />
+        </Tabs>
+      </UIProvider>
+    ));
+    expect(screen.getByTestId("patterns-stats")).toHaveAttribute("data-universe", "live");
   });
 });
