@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Index, Show } from "solid-js";
-import { Badge, Text, Tooltip, Button, Stack } from "@/ui";
+import { Badge, Text, Tooltip, Button, Modal, Stack, ToolbarRow } from "@/ui";
 import { getPaperTradingState, subscribe, setSelectedSymbol, setSelectedTradeId } from "../../state/paperTrading";
 import type { PaperPosition } from "../../types/paperTrading";
 import { useStoreSnapshot } from "./storeSnapshot";
@@ -35,54 +35,18 @@ function EmptyOrLoadingState() {
   );
 }
 
-async function handleCloseGroup(group: PaperPosition[]) {
-  const prices: Record<string, number> = {};
-  for (const p of group) {
-    if (Number.isFinite(p.current_price) && p.current_price > 0) prices[p.symbol] = p.current_price;
-  }
-  const state = getPaperTradingState();
-  const botId = state.availableBots.length > 0 ? state.availableBots[0].id : null;
-  if (!botId) throw new Error("No active bot found");
-  await closeAllPositions(botId, prices);
-  await refreshBotLiveData(botId);
-}
-
-function CloseAllButton(props: { positions: PaperPosition[] }) {
-  const [closing, setClosing] = createSignal(false);
-
-  const handleCloseAll = async () => {
-    if (closing()) return;
-    if (!window.confirm(`Close all ${props.positions.length} positions at current prices?`)) return;
-    setClosing(true);
-    try {
-      const prices: Record<string, number> = {};
-      for (const p of props.positions) {
-        if (Number.isFinite(p.current_price) && p.current_price > 0) prices[p.symbol] = p.current_price;
-      }
-      const state = getPaperTradingState();
-      const botId = state.availableBots.length > 0 ? state.availableBots[0].id : null;
-      if (!botId) throw new Error("No active bot found");
-      await closeAllPositions(botId, prices);
-      await refreshBotLiveData(botId);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : "Failed to close all positions";
-      alert(msg);
-    } finally {
-      setClosing(false);
-    }
-  };
-
+function CloseAllButton(props: { closing: boolean; onRequestClose: () => void }) {
   return (
     <Tooltip label="Close all positions at current prices">
       <Button
         size="xs"
         variant="light"
         color="error"
-        loading={closing()}
-        onClick={handleCloseAll}
+        loading={props.closing}
+        onClick={props.onRequestClose}
         data-testid="close-all-positions"
       >
-        {closing() ? "Closing..." : "Close All"}
+        {props.closing ? "Closing..." : "Close All"}
       </Button>
     </Tooltip>
   );
@@ -130,16 +94,72 @@ export function PaperPositionsTable(props: { activeBotId?: string | null }) {
     }
   };
 
-  const handleClosePosition = async (symbol: string, currentPrice: number) => {
-    if (confirm(`Close position for ${symbol} at ₹${currentPrice.toFixed(2)}?`)) {
-      try {
-        await closePaperPosition(symbol, currentPrice, "MANUAL");
-        await refreshLiveData();
-      } catch (error) {
-        console.error("Failed to close position:", error);
-        alert("Failed to close position. Check console for details.");
+  const [closeTarget, setCloseTarget] = createSignal<{ symbol: string; currentPrice: number } | null>(null);
+  const [closeAllTarget, setCloseAllTarget] = createSignal<PaperPosition[] | null>(null);
+  const [closingOne, setClosingOne] = createSignal(false);
+  const [closingAll, setClosingAll] = createSignal(false);
+  const closingAny = () => closingOne() || closingAll();
+
+  const handleClosePosition = (symbol: string, currentPrice: number) => {
+    setCloseTarget({ symbol, currentPrice });
+  };
+
+  const handleCloseGroup = (group: PaperPosition[]) => {
+    setCloseAllTarget(group);
+  };
+
+  const cancelClose = () => {
+    if (closingAny()) return;
+    setCloseTarget(null);
+    setCloseAllTarget(null);
+  };
+
+  const performCloseAll = async (positions: PaperPosition[]): Promise<boolean> => {
+    setClosingAll(true);
+    try {
+      const prices: Record<string, number> = {};
+      for (const p of positions) {
+        if (Number.isFinite(p.current_price) && p.current_price > 0) prices[p.symbol] = p.current_price;
       }
+      const state = getPaperTradingState();
+      const botId = state.availableBots.length > 0 ? state.availableBots[0].id : null;
+      if (!botId) throw new Error("No active bot found");
+      await closeAllPositions(botId, prices);
+      await refreshBotLiveData(botId);
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Failed to close all positions";
+      alert(msg);
+      return false;
+    } finally {
+      setClosingAll(false);
     }
+  };
+
+  const performCloseOne = async (symbol: string, currentPrice: number): Promise<boolean> => {
+    setClosingOne(true);
+    try {
+      await closePaperPosition(symbol, currentPrice, "MANUAL");
+      await refreshLiveData();
+      return true;
+    } catch (error) {
+      console.error("Failed to close position:", error);
+      alert("Failed to close position. Check console for details.");
+      return false;
+    } finally {
+      setClosingOne(false);
+    }
+  };
+
+  const confirmClose = async () => {
+    if (closingAny()) return;
+    const one = closeTarget();
+    if (one) {
+      if (await performCloseOne(one.symbol, one.currentPrice)) setCloseTarget(null);
+      return;
+    }
+    const all = closeAllTarget();
+    if (all && (await performCloseAll(all))) setCloseAllTarget(null);
   };
 
   return (
@@ -156,7 +176,7 @@ export function PaperPositionsTable(props: { activeBotId?: string | null }) {
               </Badge>
             </div>
             <div class="paper-positions-header-right flex items-center gap-1">
-              <CloseAllButton positions={sortedPositions()} />
+              <CloseAllButton closing={closingAll()} onRequestClose={() => setCloseAllTarget(sortedPositions())} />
             </div>
           </div>
 
@@ -185,6 +205,44 @@ export function PaperPositionsTable(props: { activeBotId?: string | null }) {
           </Show>
         </Stack>
       </Show>
+
+      <Modal
+        opened={closeTarget() !== null || closeAllTarget() !== null}
+        onClose={cancelClose}
+        title={closeTarget() ? "Close position" : "Close all positions"}
+        size="sm"
+        padding="md"
+        data-testid="paper-close-confirm"
+      >
+        <Stack gap={12}>
+          <Text size="xs" fw={600} className="font-mono tabular-nums" data-testid="paper-close-confirm-message">
+            <Show when={closeTarget()} fallback={<>Close all {closeAllTarget()?.length ?? 0} positions at current prices?</>}>
+              {(target) => <>Close position for {target().symbol} at ₹{target().currentPrice.toFixed(2)}?</>}
+            </Show>
+          </Text>
+          <ToolbarRow gap={8} justify="flex-end">
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="paper-close-confirm-cancel"
+              disabled={closingAny()}
+              onClick={cancelClose}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              color="negative"
+              data-testid="paper-close-confirm-submit"
+              disabled={closingAny()}
+              loading={closingAny()}
+              onClick={() => void confirmClose()}
+            >
+              {closeTarget() ? "Close position" : "Close all positions"}
+            </Button>
+          </ToolbarRow>
+        </Stack>
+      </Modal>
     </Show>
   );
 }

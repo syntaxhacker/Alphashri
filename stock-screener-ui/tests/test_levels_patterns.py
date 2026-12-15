@@ -10,6 +10,8 @@ from sqlalchemy.orm import sessionmaker
 from api.levels_api.service import PATTERN_TIMEFRAMES, load_pattern_matrix
 from db.models.chart_patterns import PatternComputeJob, PatternHit
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def session_factory(test_engine, monkeypatch):
@@ -20,10 +22,15 @@ def session_factory(test_engine, monkeypatch):
     return factory
 
 
-def _job(job_id: str, timeframe: str, finished: datetime) -> PatternComputeJob:
+def _job(
+    job_id: str,
+    timeframe: str,
+    finished: datetime,
+    universe: str = "nifty50",
+) -> PatternComputeJob:
     return PatternComputeJob(
         id=job_id,
-        universe="nifty50",
+        universe=universe,
         timeframe=timeframe,
         status="completed",
         total=50,
@@ -32,7 +39,14 @@ def _job(job_id: str, timeframe: str, finished: datetime) -> PatternComputeJob:
     )
 
 
-def _hit(job_id: str, timeframe: str, pattern_id: str, confidence: float) -> PatternHit:
+def _hit(
+    job_id: str,
+    timeframe: str,
+    pattern_id: str,
+    confidence: float,
+    start_date: str | None = None,
+    status: str = "confirmed",
+) -> PatternHit:
     return PatternHit(
         job_id=job_id,
         symbol="RELIANCE",
@@ -41,9 +55,10 @@ def _hit(job_id: str, timeframe: str, pattern_id: str, confidence: float) -> Pat
         pattern_name=pattern_id.replace("_", " ").title(),
         family="classic",
         direction="bullish",
-        status="confirmed",
+        status=status,
         confidence=confidence,
         bars_ago=2,
+        start_date=start_date,
     )
 
 
@@ -90,3 +105,138 @@ def test_pattern_matrix_returns_six_timeframes_and_latest_job(session_factory):
         "scanned_at": None,
         "hits": [],
     }
+
+
+def test_pattern_matrix_cross_universe_identity_uses_store_max_id(session_factory):
+    """Latest-finished (B) must not beat the higher-id copy (A) for one identity.
+
+    Mirrors F4: both universes store the same (symbol, tf, pattern, start)
+    identity. The store's canonical rule is MAX(id) per identity, so the
+    all_equity copy — inserted later, hence higher id — wins even though the
+    nifty500 job finished later. The universe-scoped store read for
+    all_equity and the levels matrix must agree on that copy.
+    """
+    from chart_patterns import store
+
+    finished_b = datetime(2026, 12, 2, 15, 30)
+    finished_a = datetime(2026, 12, 1, 15, 30)
+    session = session_factory()
+    try:
+        session.add_all(
+            [
+                _job("b-1d", "1D", finished_b, universe="nifty500"),
+                _job("a-1d", "1D", finished_a, universe="all_equity"),
+            ]
+        )
+        # B's hit is inserted first (lower id) despite its later finished_at.
+        session.add_all(
+            [
+                _hit("b-1d", "1D", "double_bottom", 0.27,
+                     start_date="2026-10-23", status="failed"),
+                _hit("a-1d", "1D", "double_bottom", 0.48,
+                     start_date="2026-10-23", status="confirmed"),
+            ]
+        )
+        session.commit()
+        ids_by_job = {
+            hit.job_id: hit.id
+            for hit in session.query(PatternHit).order_by(PatternHit.id).all()
+        }
+    finally:
+        session.close()
+
+    matrix = load_pattern_matrix("RELIANCE")
+    bucket = matrix["1D"]
+    assert [hit["id"] for hit in bucket["hits"]] == [ids_by_job["a-1d"]]
+    assert bucket["hits"][0]["status"] == "confirmed"
+    assert bucket["job_id"] == "a-1d"
+    assert bucket["universe"] == "all_equity"
+    assert bucket["scanned_at"] == finished_a.isoformat()
+
+    store.set_session_factory(session_factory)
+    try:
+        items, total, _ = store.query_results(
+            {
+                "universe": "all_equity",
+                "timeframe": "1D",
+                "symbol": "RELIANCE",
+                "pattern_id": "double_bottom",
+            },
+            include_52w=False,
+        )
+    finally:
+        store.reset_session_factory()
+    assert total == 1
+    assert items[0]["id"] == bucket["hits"][0]["id"]
+
+
+def test_pattern_matrix_finished_at_tie_does_not_pool_universes(session_factory):
+    """An exact finished_at tie across universes yields one canonical copy."""
+    finished = datetime(2026, 12, 1, 15, 30)
+    session = session_factory()
+    try:
+        session.add_all(
+            [
+                _job("a-1d", "1D", finished, universe="all_equity"),
+                _job("b-1d", "1D", finished, universe="nifty500"),
+            ]
+        )
+        session.add_all(
+            [
+                _hit("a-1d", "1D", "double_bottom", 0.48,
+                     start_date="2026-10-23"),
+                _hit("b-1d", "1D", "double_bottom", 0.27,
+                     start_date="2026-10-23", status="failed"),
+            ]
+        )
+        session.commit()
+        ids_by_job = {
+            hit.job_id: hit.id
+            for hit in session.query(PatternHit).order_by(PatternHit.id).all()
+        }
+    finally:
+        session.close()
+
+    bucket = load_pattern_matrix("RELIANCE")["1D"]
+    # MAX(id) copy only (the nifty500 one, inserted second) — never both
+    # universes pooled under a single label.
+    assert [hit["id"] for hit in bucket["hits"]] == [ids_by_job["b-1d"]]
+    assert bucket["job_id"] == "b-1d"
+    assert bucket["universe"] == "nifty500"
+
+
+def test_pattern_matrix_merges_distinct_patterns_across_universes(session_factory):
+    """Distinct identities from each universe's canonical job both survive.
+
+    When the retained hits span jobs/universes the bucket must not claim a
+    single job/universe: job_id/universe are null and scanned_at is the
+    newest contributing job's finish.
+    """
+    finished_b = datetime(2026, 12, 2, 15, 30)
+    session = session_factory()
+    try:
+        session.add_all(
+            [
+                _job("a-1d", "1D", datetime(2026, 12, 1, 15, 30),
+                     universe="all_equity"),
+                _job("b-1d", "1D", finished_b, universe="nifty500"),
+            ]
+        )
+        session.add_all(
+            [
+                _hit("a-1d", "1D", "bull_flag", 0.7, start_date="2026-11-18"),
+                _hit("b-1d", "1D", "cup_handle", 0.6, start_date="2026-11-20"),
+            ]
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    bucket = load_pattern_matrix("RELIANCE")["1D"]
+    assert [hit["pattern_id"] for hit in bucket["hits"]] == [
+        "bull_flag",
+        "cup_handle",
+    ]
+    assert bucket["job_id"] is None
+    assert bucket["universe"] is None
+    assert bucket["scanned_at"] == finished_b.isoformat()

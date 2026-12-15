@@ -9,11 +9,46 @@ import type { CanvasSize } from "../layout";
 import type { WindowState } from "../types";
 import { WindowManager } from "../WindowManager";
 import { MARKET_HEATMAP_PANEL } from "./marketHeatmap";
+import {
+  MARKET_LIVE_POLL_MS,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS,
+} from "../../market/useMarketSnapshotSolid";
 
 const ctl = vi.hoisted(() => ({
   snapshotFetches: 0,
   dockOpen: vi.fn(),
 }));
+
+const streamCtl = vi.hoisted(() => ({
+  fetchWithAuth: vi.fn(),
+  channels: [] as Array<{
+    stream: ReadableStream<Uint8Array>;
+    enqueue: (text: string) => void;
+    close: () => void;
+  }>,
+}));
+
+vi.mock("@/state/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/state/auth")>();
+  return {
+    ...actual,
+    fetchWithAuth: (...args: unknown[]) => streamCtl.fetchWithAuth(...args),
+  };
+});
+
+function controllableStream() {
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  return {
+    stream,
+    enqueue: (text: string) => controller?.enqueue(new TextEncoder().encode(text)),
+    close: () => controller?.close(),
+  };
+}
 
 vi.mock("@/api/marketScreener", () => ({
   fetchMarketSnapshot: vi.fn(async () => {
@@ -85,6 +120,10 @@ afterEach(() => {
 beforeEach(() => {
   ctl.snapshotFetches = 0;
   ctl.dockOpen.mockClear();
+  streamCtl.channels = [];
+  // Default: stream never answers (dead stream → plain MARKET_LIVE_POLL_MS poll).
+  streamCtl.fetchWithAuth.mockReset();
+  streamCtl.fetchWithAuth.mockImplementation(() => new Promise(() => {}));
 });
 
 describe("PERF PROBE — real panel fetch counts", () => {
@@ -132,8 +171,54 @@ describe("PERF PROBE — real panel fetch counts", () => {
 
     expect(screen.queryByTestId("window-body-m0")).not.toBeInTheDocument();
     expect(screen.getByTestId("window-body-m1")).toBeInTheDocument();
-    // Steady state: one visible panel polls at MARKET_LIVE_POLL_MS=5s, so ~2
-    // requests per 11s. Two live panels would produce ~4 in the same window.
-    expect(afterMore - afterMinimize).toBeLessThanOrEqual(2);
+    // Steady state: the one visible panel polls at MARKET_LIVE_POLL_MS, so an
+    // 11s window holds floor..ceil(11s / cadence) ticks of a single cadence
+    // stream. Minimizing m0 must not add a second stream (which would double it).
+    const ticksInWindow = 11_000 / MARKET_LIVE_POLL_MS;
+    expect(afterMore - afterMinimize).toBeGreaterThanOrEqual(Math.floor(ticksInWindow));
+    expect(afterMore - afterMinimize).toBeLessThanOrEqual(Math.ceil(ticksInWindow));
+  });
+
+  it("(6) healthy SSE stream: snapshot requests stay at the 60s safety cadence", async () => {
+    vi.useFakeTimers();
+    streamCtl.fetchWithAuth.mockImplementation(async () => {
+      const channel = controllableStream();
+      streamCtl.channels.push(channel);
+      return { ok: true, status: 200, body: channel.stream } as unknown as Response;
+    });
+    render(() => (
+      <UIProvider>
+        <Desk />
+      </UIProvider>
+    ));
+    await vi.advanceTimersByTimeAsync(20);
+    const afterMount = ctl.snapshotFetches;
+
+    // Stream connects and seeds health; the push then owns freshness.
+    streamCtl.channels[0]?.enqueue(
+      'event: connected\ndata: {"universe":"all_equity","version":"v1","as_of":"v1","heartbeat_sec":15}\n\n',
+    );
+    await vi.advanceTimersByTimeAsync(20);
+
+    // Keep the stream genuinely healthy for the whole window: the server
+    // heartbeats every 15s and the hub watchdog (35s) demotes a silent
+    // stream to the live poll by design — a lone `connected` frame went
+    // silent at 35s previously, so the 2-3 extra fetches were the watchdog
+    // fallback + jittered reconnect, not a double safety fetch.
+    for (let elapsed = 0; elapsed < 60_000; elapsed += 15_000) {
+      await vi.advanceTimersByTimeAsync(15_000);
+      streamCtl.channels[0]?.enqueue('event: heartbeat\ndata: {}\n\n');
+    }
+    console.log("[PERF healthy-stream-fetch]", JSON.stringify({
+      afterMount,
+      after60s: ctl.snapshotFetches,
+      requestsIn60s: ctl.snapshotFetches - afterMount,
+    }));
+    // 60s of healthy stream: at most one safety tick (60s / safety cadence)
+    // after the mount fetch measured above — a dead stream would have polled
+    // every MARKET_LIVE_POLL_MS (~30x) in the same window.
+    expect(ctl.snapshotFetches - afterMount).toBeLessThanOrEqual(
+      60_000 / MARKET_SAFETY_POLL_WHEN_HEALTHY_MS,
+    );
   });
 });

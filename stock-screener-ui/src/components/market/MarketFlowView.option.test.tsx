@@ -29,16 +29,28 @@ vi.mock("@/components/charts/EChartsHost", () => ({
   },
 }));
 
-import { formatAmount, MarketFlowView } from "./MarketFlowView";
+import {
+  buildMarketFlowOption,
+  flowModeValue,
+  formatAmount,
+  MarketFlowView,
+  sectorFlowFromAggregates,
+  type MoneyFlowMode,
+} from "./MarketFlowView";
 
 // Signed-descending order (current CSS semantics): Alpha +1234, Beta −100, Gamma −7777.
 const AGGREGATES: MarketSnapshotAggregates = {
   sector_flow: [
-    { sector: "Gamma", turnover: 9000, signed_turnover: -7777, median_change: -4.25, advances: 2, declines: 9, missing: 3, members: 11 },
-    { sector: "Alpha", turnover: 4000, signed_turnover: 1234, median_change: 0.75, advances: 5, declines: 1, missing: 0 },
-    { sector: "Beta", turnover: 1000, signed_turnover: -100, median_change: -0.5, advances: 0, declines: 2, missing: 1, members: 2 },
+    { sector: "Gamma", turnover: 9000, signed_turnover: -7777, positive_turnover: 611.5, negative_turnover: 8388.5, median_change: -4.25, advances: 2, declines: 9, missing: 3, members: 11 },
+    { sector: "Alpha", turnover: 4000, signed_turnover: 1234, positive_turnover: 2617, negative_turnover: 1383, median_change: 0.75, advances: 5, declines: 1, missing: 0 },
+    { sector: "Beta", turnover: 1000, signed_turnover: -100, positive_turnover: 450, negative_turnover: 550, median_change: -0.5, advances: 0, declines: 2, missing: 1, members: 2 },
   ],
 };
+
+const groupsSortedFor = (mode: MoneyFlowMode) =>
+  [...sectorFlowFromAggregates(AGGREGATES.sector_flow)].sort(
+    (a, b) => flowModeValue(b, mode) - flowModeValue(a, mode) || a.sector.localeCompare(b.sector),
+  );
 
 const renderFlow = () => {
   captured.option = undefined;
@@ -74,24 +86,26 @@ describe("MarketFlowView — ECharts option", () => {
     const markLine = option.series[0].markLine;
     expect(markLine?.data).toEqual([expect.objectContaining({ xAxis: 0 })]);
     expect(markLine?.lineStyle?.color).toBe(palette.VIZ_MUTED);
+    expect(option.xAxis.axisLabel?.color).toBe(palette.VIZ_MUTED);
   });
 
-  test("sign-based colours come from the semantic viz palette tokens", () => {
+  test("sign-based colours come from the semantic viz palette tokens, with no background track", () => {
     const option = renderFlow();
     const colors = option.series[0].data.map((d: any) => d.itemStyle?.color);
     expect(colors).toEqual([palette.VIZ_UP, palette.VIZ_DOWN, palette.VIZ_DOWN]);
-    expect(option.series[0].showBackground).toBe(true);
-    expect(option.series[0].backgroundStyle?.color).toBe(palette.VIZ_GRID);
+    expect(option.series[0].showBackground).toBeFalsy();
+    expect(option.series[0].backgroundStyle).toBeUndefined();
+    expect(option.series[0].barWidth).toBe(14);
   });
 
-  test("animation is on with a nonzero poll-tied duration update inside the poll period", () => {
+  test("animation is off so poll updates land still, with no tween durations", () => {
     const option = renderFlow();
-    expect(option.animation).toBe(true);
-    expect(option.animationDuration).toBeGreaterThan(0);
-    // min(5s poll × 0.8, 800ms) — tween inside the poll, then hold.
-    expect(option.animationDurationUpdate).toBe(800);
-    expect(option.animationDurationUpdate).toBeGreaterThan(0);
-    expect(option.yAxis.animationDurationUpdate).toBeGreaterThan(0);
+    expect(option.animation).toBe(false);
+    expect(option.animationDuration).toBeUndefined();
+    expect(option.animationDurationUpdate).toBeUndefined();
+    expect(option.yAxis.animationDuration).toBeUndefined();
+    expect(option.yAxis.animationDurationUpdate).toBeUndefined();
+    expect(option.series[0].label?.valueAnimation).toBe(false);
     // Merge updates let ECharts diff bars by series id / datum name across polls.
     expect(captured.hostProps.notMerge).toBe(false);
   });
@@ -112,6 +126,7 @@ describe("MarketFlowView — ECharts option", () => {
     const text = option.tooltip.formatter({ data: option.series[0].data[2] });
     expect(text).toContain("Gamma");
     expect(text).toContain("signed turnover");
+    expect(text).toContain(`turnover ${formatAmount(9000, "INR")}`);
     expect(text).toContain("median change");
     expect(text).toContain("advances");
     expect(text).toContain("missing turnover");
@@ -130,10 +145,117 @@ describe("MarketFlowView — ECharts option", () => {
     expect(screen.getByTestId("market-flow-bars")).toHaveAttribute("role", "img");
   });
 
-  test("host keeps the PRIMARY_OVERRIDE testid and an explicit chart height", () => {
+  test("inflow mode: single-sided positive-leg values from zero, VIZ_UP, unsigned labels, empty markLine", () => {
+    const option = buildMarketFlowOption(groupsSortedFor("inflow"), { currency: "INR", mode: "inflow" });
+    const series = option.series[0] as any;
+    expect(series.data.map((d: any) => d.name)).toEqual(["Alpha", "Gamma", "Beta"]);
+    expect(series.data.map((d: any) => d.value)).toEqual([2617, 611.5, 450]);
+    expect(option.xAxis.min).toBe(0);
+    expect(option.xAxis.max).toBeGreaterThan(2617);
+    expect(series.markLine?.data).toEqual([]);
+    expect(series.data.map((d: any) => d.itemStyle?.color)).toEqual([
+      palette.VIZ_UP,
+      palette.VIZ_UP,
+      palette.VIZ_UP,
+    ]);
+    expect(series.data.map((d: any) => d.label?.position)).toEqual(["right", "right", "right"]);
+    const formatter = series.label.formatter;
+    expect(formatter({ value: 2617, data: series.data[0] })).toBe(formatAmount(2617, "INR"));
+    expect(formatter({ value: 2617, data: series.data[0] })).not.toContain("+");
+    const text = option.tooltip.formatter({ data: series.data[1] });
+    expect(text).toContain("Gamma");
+    expect(text).toContain("inflow");
+    expect(text).toContain("advancers");
+    expect(text).toContain("magnitude");
+    expect(text).toContain(`turnover ${formatAmount(9000, "INR")}`);
+    expect(text).toContain("median change");
+    expect(text).toContain("advances");
+    expect(text).toContain("3 missing turnover");
+  });
+
+  test("outflow mode: decliners' magnitude bars carry no minus sign anywhere in labels", () => {
+    const option = buildMarketFlowOption(groupsSortedFor("outflow"), { currency: "INR", mode: "outflow" });
+    const series = option.series[0] as any;
+    expect(series.data.map((d: any) => d.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+    expect(series.data.map((d: any) => d.value)).toEqual([8388.5, 1383, 550]);
+    expect(option.xAxis.min).toBe(0);
+    expect(series.markLine?.data).toEqual([]);
+    expect(series.data.map((d: any) => d.itemStyle?.color)).toEqual([
+      palette.VIZ_DOWN,
+      palette.VIZ_DOWN,
+      palette.VIZ_DOWN,
+    ]);
+    const formatter = series.label.formatter;
+    const label = formatter({ value: 8388.5, data: series.data[0] });
+    expect(label).toBe(formatAmount(8388.5, "INR"));
+    expect(label).not.toContain("-");
+    expect(label).not.toContain("−");
+    const axisLabel = (option.xAxis as any).axisLabel.formatter;
+    expect(axisLabel(8388.5)).not.toContain("-");
+    const text = option.tooltip.formatter({ data: series.data[0] });
+    expect(text).toContain("outflow");
+    expect(text).toContain("decliners");
+    expect(text).toContain("magnitude");
+    expect(text).toContain(`turnover ${formatAmount(9000, "INR")}`);
+  });
+
+  test("gross mode: advancers + decliners sums in the neutral token, axis min 0", () => {
+    const option = buildMarketFlowOption(groupsSortedFor("gross"), { currency: "INR", mode: "gross" });
+    const series = option.series[0] as any;
+    expect(series.data.map((d: any) => d.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+    expect(series.data.map((d: any) => d.value)).toEqual([9000, 4000, 1000]);
+    expect(option.xAxis.min).toBe(0);
+    expect(series.markLine?.data).toEqual([]);
+    expect(series.data.map((d: any) => d.itemStyle?.color)).toEqual([
+      palette.VIZ_MUTED,
+      palette.VIZ_MUTED,
+      palette.VIZ_MUTED,
+    ]);
+    const text = option.tooltip.formatter({ data: series.data[0] });
+    expect(text).toContain("gross");
+    expect(text).toContain("magnitude");
+    expect(text).toContain("median change");
+  });
+
+  test("every mode keeps all sectors, including zero-length bars with ₹0 labels", () => {
+    const groups = sectorFlowFromAggregates([
+      { sector: "Flat", turnover: 500, signed_turnover: 0, positive_turnover: 0, negative_turnover: 0, median_change: 0, advances: 0, declines: 0, missing: 1 },
+      { sector: "Rising", turnover: 800, signed_turnover: 800, positive_turnover: 800, negative_turnover: 0, median_change: 1, advances: 1, declines: 0, missing: 0 },
+    ]);
+    for (const mode of ["inflow", "outflow", "gross"] as MoneyFlowMode[]) {
+      const sorted = [...groups].sort(
+        (a, b) => flowModeValue(b, mode) - flowModeValue(a, mode) || a.sector.localeCompare(b.sector),
+      );
+      const option = buildMarketFlowOption(sorted, { currency: "INR", mode });
+      const series = option.series[0] as any;
+      expect(series.data.map((d: any) => d.name)).toEqual(
+        mode === "outflow" ? ["Flat", "Rising"] : ["Rising", "Flat"],
+      );
+      expect(series.markLine?.data).toEqual([]);
+      const flat = series.data.find((d: any) => d.name === "Flat");
+      expect(flat.value).toBe(0);
+      expect(series.label.formatter({ value: 0, data: flat })).toBe(formatAmount(0, "INR"));
+    }
+  });
+
+  test("gross initial mode renders the single-sided gross option through the host", () => {
+    captured.option = undefined;
+    captured.hostProps = undefined;
+    renderWithProviders(() => (
+      <MarketFlowView rows={[]} currency="INR" aggregates={AGGREGATES} initialMode="gross" />
+    ));
+    const option: any = captured.option;
+    expect(option).toBeDefined();
+    expect(option.xAxis.min).toBe(0);
+    expect(option.series[0].data.map((d: any) => d.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+    expect(option.series[0].data.map((d: any) => d.value)).toEqual([9000, 4000, 1000]);
+    expect(option.series[0].markLine?.data).toEqual([]);
+  });
+
+  test("host keeps the PRIMARY_OVERRIDE testid and flex-fills instead of a fixed height", () => {
     renderFlow();
     expect(captured.hostProps["data-testid"]).toBe("market-flow-bars");
-    const height = Number.parseFloat(String(captured.hostProps.style?.height));
-    expect(height).toBeGreaterThanOrEqual(280);
+    expect(captured.hostProps.style?.height).toBeUndefined();
+    expect(String(captured.hostProps.class ?? "")).toContain("mf-chart");
   });
 });

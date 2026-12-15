@@ -325,6 +325,8 @@ export function AgriFluctuationMatrix(props: AgriFluctuationMatrixProps) {
         dataTestId={testId()}
         className={MATRIX_TABLE_CLASS}
         bare
+        dense
+        fillContainer
         stickyHeader
         minTableWidth={MATRIX_WIDTH}
         rowWindowSize={80}

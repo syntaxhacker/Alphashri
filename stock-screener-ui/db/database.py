@@ -38,11 +38,10 @@ SQLALCHEMY_DATABASE_URL = _cfg.DATABASE_URL
 # that lock showed up as 3-7s stalls on the auth/config reads.
 # synchronous=NORMAL is the usual WAL pairing: it can lose the last transaction
 # on an OS crash, but not corrupt the file. cache_size is negative = KiB.
-# 8MB per connection, not 64MB: the default QueuePool keeps up to 15 SQLite
-# connections open (pool_size 5 + max_overflow 10), so 64MB each is a ~1GB
-# ceiling that a long-running API actually reaches. Local reads are served by
-# the OS page cache anyway; a measured 15-connection scan of the two biggest
-# tables was 188MB RSS at 64MB vs 140MB at 8MB.
+# 8MB per connection, not 64MB: at the tuned pool ceiling (DB_POOL_SIZE +
+# DB_POOL_OVERFLOW, default 10 + 20) that bounds worst-case cache memory,
+# whereas 64MB each reaches ~1GB on a long-running API. Local reads are
+# served by the OS page cache anyway.
 SQLITE_PRAGMAS: tuple[tuple[str, str | int], ...] = (
     ("journal_mode", "WAL"),
     ("busy_timeout", 5000),
@@ -72,15 +71,33 @@ def _attach_sqlite_pragmas(target_engine) -> None:
     event.listen(target_engine, "connect", apply_sqlite_pragmas)
 
 
+def _pool_int(name: str, default: int) -> int:
+    import os
+
+    try:
+        value = int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
 def _build_engine(url: str):
     engine_args = {}
     if _is_sqlite_url(url):
         engine_args["connect_args"] = {"check_same_thread": False}
+        # In-memory SQLite uses SingletonThreadPool, which rejects pool_size.
+        if ":memory:" not in url:
+            engine_args["pool_size"] = _pool_int("DB_POOL_SIZE", 10)
+            engine_args["max_overflow"] = _pool_int("DB_POOL_OVERFLOW", 20)
+            engine_args["pool_timeout"] = _pool_int("DB_POOL_TIMEOUT", 30)
         built = create_engine(url, **engine_args)
         _attach_sqlite_pragmas(built)
         return built
     engine_args["pool_pre_ping"] = True
     engine_args["pool_recycle"] = 300
+    engine_args["pool_size"] = _pool_int("DB_POOL_SIZE", 10)
+    engine_args["max_overflow"] = _pool_int("DB_POOL_OVERFLOW", 20)
+    engine_args["pool_timeout"] = _pool_int("DB_POOL_TIMEOUT", 30)
     return create_engine(url, **engine_args)
 
 

@@ -6,6 +6,9 @@ import { UIProvider } from "@/ui";
 
 const fetchUnderlying = vi.fn();
 const fetchChain = vi.fn();
+const fetchUnderlyings = vi.fn().mockResolvedValue([
+  { symbol: "NIFTY", name: "Nifty 50", instrumentKey: "NSE_INDEX|Nifty 50", lotSize: 65, tickSize: 0.05 },
+]);
 
 vi.mock("../../api/optionsDock", async () => {
   const actual = await vi.importActual<typeof import("../../api/optionsDock")>("../../api/optionsDock");
@@ -13,6 +16,7 @@ vi.mock("../../api/optionsDock", async () => {
     ...actual,
     fetchUnderlying: (...args: unknown[]) => fetchUnderlying(...args),
     fetchChain: (...args: unknown[]) => fetchChain(...args),
+    fetchUnderlyings: (...args: unknown[]) => fetchUnderlyings(...args),
   };
 });
 
@@ -336,7 +340,7 @@ describe("StrategyControl", () => {
     await fireEvent.click(screen.getByTestId("options-strategy"));
     expect(screen.getByTestId("options-strategy-menu")).toBeInTheDocument();
 
-    await fireEvent.mouseDown(screen.getByTestId("options-dock-symbol"));
+    await fireEvent.mouseDown(screen.getByTestId("options-dock-underlying-search"));
     await waitFor(() => expect(screen.queryByTestId("options-strategy-menu")).not.toBeInTheDocument());
     // Dismissing is not selecting: the legs are untouched.
     expect(optionsDockState.activePreset).toBeNull();

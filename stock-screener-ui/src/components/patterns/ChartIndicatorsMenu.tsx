@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { Button, Checkbox, Text } from "@/ui";
+import { Button, Checkbox, Text, Tooltip } from "@/ui";
 import { IconActivity } from "@/ui/icons";
 import type { ChartIndicators, SRZone } from "@/types/chartPatterns";
 import {
@@ -167,33 +167,36 @@ export function ChartIndicatorsMenu(props: ChartIndicatorsMenuProps) {
       className="relative inline-flex shrink-0"
       data-testid="chart-indicators-menu"
     >
-      <button
-        ref={(el) => {
-          triggerEl = el;
-        }}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open()}
-        aria-label={`Indicators ${activeCount()} active`}
-        data-testid="patterns-chart-indicators-trigger"
-        data-active-count={activeCount()}
-        class="inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-fin border border-fin-border bg-fin-surface px-1.5 text-ui-micro font-semibold text-fin-text transition-colors hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
-        style={{ height: "28px" }}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <IconActivity size={14} />
-        <Show when={!props.compact}>
-          <span>Indicators</span>
-          {" "}
-        </Show>
-        {/* Compact keeps the numeric state visible; only the word is hidden. */}
-        <span
-          className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-fin-surface-alt px-1 font-mono tabular-nums text-fin-text-muted"
-          data-testid="patterns-chart-indicators-count"
+      <Tooltip label={`Indicators ${activeCount()} active`}>
+        <button
+          ref={(el) => {
+            triggerEl = el;
+          }}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open()}
+          aria-label={`Indicators ${activeCount()} active`}
+          title={`Indicators ${activeCount()} active`}
+          data-testid="patterns-chart-indicators-trigger"
+          data-active-count={activeCount()}
+          class="inline-flex h-7 min-w-7 items-center justify-center gap-1 rounded-fin border border-fin-border bg-fin-surface px-1.5 text-ui-micro font-semibold text-fin-text transition-colors hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
+          style={{ height: "28px" }}
+          onClick={() => setOpen((prev) => !prev)}
         >
-          {activeCount()}
-        </span>
-      </button>
+          <IconActivity size={14} />
+          <Show when={!props.compact}>
+            <span>Indicators</span>
+            {" "}
+          </Show>
+          {/* Compact keeps the numeric state visible; only the word is hidden. */}
+          <span
+            className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-fin-surface-alt px-1 font-mono tabular-nums text-fin-text-muted"
+            data-testid="patterns-chart-indicators-count"
+          >
+            {activeCount()}
+          </span>
+        </button>
+      </Tooltip>
 
       <Show when={open()}>
         <div

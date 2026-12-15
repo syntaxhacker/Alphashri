@@ -28,7 +28,12 @@ def sma(close: pd.Series, length: int) -> pd.Series:
 
 
 def rsi(close: pd.Series, length: int = 14) -> pd.Series:
-    return _call(ta.rsi, close, length=length)
+    result = _call(ta.rsi, close, length=length)
+    if result is None:
+        return result
+    # RSI is mathematically in [0, 100]; upstream can exceed it by 1 ulp.
+    finite = result.notna() & (result.abs() < float("inf"))
+    return result.mask(finite, result.clip(lower=0.0, upper=100.0))
 
 
 def adx(high: pd.Series, low: pd.Series, close: pd.Series, length: int = 14) -> pd.DataFrame:

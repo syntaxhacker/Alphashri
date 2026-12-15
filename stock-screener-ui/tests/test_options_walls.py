@@ -29,9 +29,12 @@ NIFTY_TAPE = ROOT / "experiments" / "data" / "nifty_tape" / "2026-10-29.jsonl"
 RELIANCE_TAPE = ROOT / "experiments" / "data" / "options_tape" / "RELIANCE" / "2026-10-29.jsonl"
 DATE = "2026-10-29"
 
-pytestmark = pytest.mark.skipif(
-    not SENSEX_TAPE.exists(), reason="2026-10-29 SENSEX tape fixture is not present"
-)
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.skipif(
+        not SENSEX_TAPE.exists(), reason="2026-10-29 SENSEX tape fixture is not present"
+    ),
+]
 
 
 def _load(path: Path) -> list[dict]:
@@ -237,12 +240,27 @@ def test_endpoint_map_is_opt_in():
     assert with_map.json()["wall_map"] is not None
 
 
-def test_endpoint_404_for_a_day_with_no_tape():
+# Contract change: absence is not an error. No tape for a date (incl. a
+# non-trading day) is a 200-empty payload in the success shape, so the polled
+# walls card never logs a 404 network error for the quiet no-walls state
+# (tape #725 precedent). The pure compute_wall_state still raises 404 on
+# empty rows (test_empty_rows_raise_404) — only the endpoint converts it.
+def test_endpoint_no_tape_is_200_empty():
     response = _client().get(
         "/api/reports/options/SENSEX/walls", params={"date": "2020-01-01"}
     )
-    assert response.status_code == 404
-    assert "no SENSEX tape" in response.json()["detail"]["message"]
+    assert response.status_code == 200
+    data = response.json()
+    assert data["available"] is False
+    assert data["is_trading_day"] is False
+    assert data["date"] == "2020-01-01"
+    assert data["symbol"] == "SENSEX"
+    assert "no SENSEX tape for 2020-01-01" in data["message"]
+    assert data["calls"] == []
+    assert data["puts"] == []
+    assert data["call_wall"]["strike"] is None
+    assert data["put_wall"]["strike"] is None
+    assert data["freshness"]["rows"] == 0
 
 
 def test_empty_rows_raise_404():
@@ -314,10 +332,15 @@ def test_endpoint_at_cutoff_hides_future_events():
     assert any(event["kind"] == "BREAK" for event in late_data["events"])
 
 
-def test_endpoint_at_before_the_tape_is_404():
+def test_endpoint_at_before_the_tape_is_200_empty():
     client = _client()
     response = client.get(
         "/api/reports/options/SENSEX/walls",
         params={"date": DATE, "at": "09:16"},
     )
-    assert response.status_code == 404
+    assert response.status_code == 200
+    data = response.json()
+    assert data["available"] is False
+    assert data["calls"] == []
+    assert data["puts"] == []
+    assert "up to 09:16" in data["message"]

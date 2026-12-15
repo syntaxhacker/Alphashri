@@ -95,11 +95,18 @@ def upsert_52w_ranges(
     legacy 52W asset left in an older monthly release) must never roll the
     columns back behind the detector level in ``levels_json``.
 
-    Every entry is validated before any write: positive finite prices,
-    ``high > low`` and ``low <= close <= high``, an optional ``session`` equal
-    to ``as_of``, and an ``as_of`` that is not in the future. A violation
-    raises ``ValueError`` (the caller rolls back) rather than applying a
-    partial or mislabelled snapshot.
+    Every entry that will actually be written is validated before any write:
+    positive finite prices, ``high > low`` and ``low <= close <= high``, an
+    optional ``session`` equal to ``as_of``, and an ``as_of`` that is not in
+    the future. A violation raises ``ValueError`` (the caller rolls back)
+    rather than applying a partial or mislabelled snapshot.
+
+    The newer-row skip runs *before* validation: a stale payload row for a
+    symbol whose LevelBook row is already newer is ignored outright, so a
+    legacy ranges asset carrying an invalid row for such a symbol (e.g. ACE
+    ``high < close`` in an older monthly release, after a newer LevelBook
+    import) can neither raise nor roll the newer row back. Same-session rows
+    are still validated strictly.
     """
     if not symbols:
         return 0, 0
@@ -127,11 +134,14 @@ def upsert_52w_ranges(
                 current = existing.get(symbol)
                 if current is None:
                     continue
+                # Stale-payload skip first: a row that will not be written is
+                # never validated, so an invalid legacy row cannot abort the
+                # chunk when the LevelBook row is already newer than as_of.
+                if as_of and str(current.as_of)[:10] > str(as_of)[:10]:
+                    continue
                 high, low, close, days_ago = _checked_range(
                     symbol, symbols[symbol], as_of, today
                 )
-                if as_of and str(current.as_of)[:10] > str(as_of)[:10]:
-                    continue
                 if (
                     current.high_52w != high
                     or current.low_52w != low

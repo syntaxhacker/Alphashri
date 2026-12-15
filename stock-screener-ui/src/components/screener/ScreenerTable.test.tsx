@@ -296,6 +296,19 @@ describe("ScreenerTable", () => {
     expect(scrollport.style.minHeight).toBe("0px");
     expect(scrollport.style.overflow).toBe("auto");
 
+    // Screener-standard density (same as MarketScreenerPanel): dense metrics
+    // land on the table element and the header sticks.
+    const table = within(wrapper).getByTestId("screener-table") as HTMLElement;
+    expect(table.style.getPropertyValue("--tbl-row-h")).toBe("18px");
+    expect(table.style.getPropertyValue("--tbl-cell-pad")).toBe("1px 6px");
+    expect(table.querySelector("thead th")!.style.position).toBe("sticky");
+    const ths = table.querySelectorAll("thead th");
+    expect(ths[1].style.textAlign).toBe("left");
+    expect(ths[2].style.textAlign).toBe("center");
+    expect(ths[3].style.textAlign).toBe("right");
+    expect(ths[4].style.textAlign).toBe("right");
+    expect(ths[5].style.textAlign).toBe("left");
+
     // No column is dropped or clipped away to make the table fit 390px.
     expect(document.querySelectorAll("thead tr th").length).toBe(mockColumns.length + 1);
     expect(screen.getByTestId("number-cell-RELIANCE-tv_price")).toHaveTextContent("2.5K");
@@ -759,7 +772,7 @@ describe("ScreenerTable per-symbol copy", () => {
     expect(screen.getByTestId("symbol-tv-RELIANCE")).toBeInTheDocument();
   });
 
-  it("keeps narrow cell text at the 12px floor on the 8pt padding rhythm", () => {
+  it("keeps narrow cell text at the 12px floor on the dense padding rhythm", () => {
     const original = window.matchMedia;
     window.matchMedia = vi.fn((query: string) => ({
       matches: query.includes("899"),
@@ -776,7 +789,7 @@ describe("ScreenerTable per-symbol copy", () => {
       const css = document.querySelector("style")?.textContent ?? "";
       expect(css).toContain("font-size: 12px");
       expect(css).not.toContain("font-size: 11px");
-      expect(css).toContain("padding: 4px 8px");
+      expect(css).toContain("padding: 1px 6px");
     } finally {
       window.matchMedia = original;
     }

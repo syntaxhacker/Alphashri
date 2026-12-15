@@ -73,7 +73,7 @@ export function IntervalMoversTable(props: IntervalMoversTableProps) {
         </Box>
         <For each={movers()}>
           {(mover) => (
-            <Box className="grid grid-cols-[minmax(0,1fr)_44px_44px_52px] items-center gap-0.5 min-h-5 px-0.5 border-b border-fin-border">
+            <Box className="grid grid-cols-[minmax(0,1fr)_44px_44px_52px] items-center gap-0.5 min-h-[18px] px-0.5 border-b border-fin-border">
               {needsCanonicalLink(mover.symbol) ? (
                 <Box className="flex min-w-0 items-center gap-[2px]">
                   <SymbolAvatar symbol={mover.symbol} logo={symbolLogoUrl(mover.symbol)} size={16} />

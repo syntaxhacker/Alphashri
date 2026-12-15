@@ -146,12 +146,24 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
     ];
 
     for (const col of activeColumns()) {
+      const align =
+        col.align ??
+        (col.key === "symbol" || col.type === "string"
+          ? "left"
+          : col.type === "badge" || col.key === "score"
+            ? "center"
+            : "right");
       cols.push({
         id: col.key,
         header: () => {
           const isSymbolColumn = col.key === "symbol";
           return (
-            <Group gap={1} wrap="nowrap" align="center">
+            <Group
+              gap={1}
+              wrap="nowrap"
+              align="center"
+              justify={align === "right" ? "flex-end" : align === "center" ? "center" : "flex-start"}
+            >
               <Text fw={700} size="xs">
                 {narrow() ? narrowLabel(col) : col.label}
               </Text>
@@ -179,15 +191,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
         accessorKey: col.key as keyof Stock,
         enableSorting: col.sortable ?? true,
         size: columnWidths().get(col.key),
-        meta: {
-          align:
-            col.align ??
-            (col.key === "symbol" || col.type === "string"
-              ? "left"
-              : col.type === "badge" || col.key === "score"
-                ? "center"
-                : "right"),
-        },
+        meta: { align },
         cell: ({ row }) => {
           const stock = row.original;
           const value = stock[col.key as keyof Stock];
@@ -331,7 +335,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
         <style>{`
           [data-screener-narrow="true"] .paper-tanstack-cell,
           [data-screener-narrow="true"] .paper-tanstack-header-cell {
-            padding: 4px 8px !important;
+            padding: 1px 6px !important;
             font-size: ${typeSize("micro")}px !important;
             letter-spacing: 0.02em !important;
           }
@@ -378,6 +382,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
               onSortingChange={setSorting}
               stickyHeader
               fillContainer
+              dense
               className="w-full min-w-0"
               minTableWidth={tableMinWidth()}
               getRowTestId={(row) => `stock-row-${row.symbol}`}

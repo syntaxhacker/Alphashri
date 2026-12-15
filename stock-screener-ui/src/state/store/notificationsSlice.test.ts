@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   notificationsStore,
   addNotification,
@@ -146,6 +146,17 @@ describe("notificationsSlice", () => {
       // IST midnight is 18:30 UTC the previous day.
       expect(currentIstDayKey(Date.UTC(2026, 10, 15, 19, 0, 0))).toBe("2026-11-16");
       expect(currentIstDayKey(Date.UTC(2026, 10, 15, 18, 29, 0))).toBe("2026-11-15");
+    });
+
+    test("acknowledgement survives a reload (persisted per user and day)", async () => {
+      acknowledgeSurgeAlerts(5);
+      expect(unreadSurgeCount(5)).toBe(0);
+
+      // A reload rebuilds the module; only persisted state can keep the badge
+      // from resurrecting alerts the user already opened the panel for.
+      vi.resetModules();
+      const fresh = await import("./notificationsSlice");
+      expect(fresh.unreadSurgeCount(5)).toBe(0);
     });
   });
 });

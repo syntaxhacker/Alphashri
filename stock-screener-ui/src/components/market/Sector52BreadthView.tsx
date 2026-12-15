@@ -1,4 +1,5 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal, useContext } from "solid-js";
+import { RouterContext, useNavigate } from "@solidjs/router";
 import { Box, SegmentedControl, Text } from "@/ui";
 import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
 import type { VisRenderProps } from "./MarketMapView";
@@ -48,6 +49,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const countOf = (value: unknown): number =>
   isFiniteNumber(value) ? Math.max(0, Math.trunc(value)) : 0;
 
+/** Rank desc by the active mode's share; sector name asc breaks ties. */
+export function sortSectorBreadth(
+  rows: readonly SectorBreadthRow[],
+  mode: BreadthMode,
+): SectorBreadthRow[] {
+  const key = mode === "low" ? "nearLowPct" : "nearHighPct";
+  return [...rows].sort((a, b) => b[key] - a[key] || a.sector.localeCompare(b.sector));
+}
+
 /**
  * Presentation mapping of the backend's `sector_52w` aggregates (bare rows
  * array or the whole aggregates object carrying `sector_52w`). Shares and
@@ -96,7 +106,7 @@ export function sectorBreadthFromAggregates(input: unknown): SectorBreadthRow[] 
       medianChange,
     });
   }
-  return breadth.sort((a, b) => b.nearHighPct - a.nearHighPct || a.sector.localeCompare(b.sector));
+  return sortSectorBreadth(breadth, "high");
 }
 
 /** Green half of the P&L ramp for "near high", red half for "near low". */
@@ -110,13 +120,22 @@ const pctText = (value: number): string => `${value.toFixed(1)}%`;
 const rowKey = (sector: string): string => sector.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 export function Sector52BreadthView(props: VisRenderProps) {
+  // Same ruling as the sector-tailwind rows: `useNavigate` throws without a
+  // Router ancestor, so bare renders (unit tests) get inert rows instead of
+  // crashing; inside the app a row click drills into that sector's screener.
+  const router = useContext(RouterContext);
+  const navigate = router ? useNavigate() : undefined;
+  const onSelectSector = navigate
+    ? (sector: string) => navigate(`/screener/market?sector=${encodeURIComponent(sector)}`)
+    : undefined;
   const [mode, setMode] = createSignal<BreadthMode>("high");
   // Universe-level aggregates only — the filtered rows are never re-aggregated.
   const breadth = createMemo(() => sectorBreadthFromAggregates(props.aggregates));
+  const sortedBreadth = createMemo(() => sortSectorBreadth(breadth(), mode()));
   const extent = createMemo(() =>
     Math.max(
       1,
-      ...breadth().map((row) => (mode() === "high" ? row.nearHighPct : row.nearLowPct)),
+      ...sortedBreadth().map((row) => (mode() === "high" ? row.nearHighPct : row.nearLowPct)),
     ),
   );
 
@@ -152,7 +171,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
           data-testid="sector-52w-breadth"
         >
           {/* Sector aggregates only — no single symbol exists to brand, so no logo is fabricated here. */}
-          <For each={breadth()}>
+          <For each={sortedBreadth()}>
             {(row) => {
               const key = () => rowKey(row.sector);
               const value = () => (mode() === "high" ? row.nearHighPct : row.nearLowPct);
@@ -160,13 +179,16 @@ export function Sector52BreadthView(props: VisRenderProps) {
               const title = () =>
                 `${row.sector} · n ${row.n} · near high ${pctText(row.nearHighPct)} · ` +
                 `near low ${pctText(row.nearLowPct)} · median ${formatSignedPct(row.medianChange)}`;
-              return (
-                <Box
-                  title={title()}
-                  className="flex w-full flex-wrap items-center gap-2 rounded-fin border px-2 py-1"
-                  style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
-                  data-testid={`sector-52w-row-${key()}`}
-                >
+              const selectSector = () => onSelectSector?.(row.sector);
+              // Native button activation covers Enter/Space in a browser; the
+              // keydown fires the drill exactly once (and in happy-dom tests).
+              const onRowKeyDown = (event: KeyboardEvent) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                selectSector();
+              };
+              const rowContent = () => (
+                <>
                   <Text
                     span
                     size="xs"
@@ -207,6 +229,31 @@ export function Sector52BreadthView(props: VisRenderProps) {
                   >
                     n={row.n} · near-low {pctText(row.nearLowPct)}
                   </Text>
+                </>
+              );
+              const rowClass =
+                "flex w-full flex-wrap items-center gap-2 rounded-fin border px-2 py-1";
+              const rowStyle = { "border-color": VIZ_GRID, "background-color": VIZ_BG };
+              return onSelectSector ? (
+                <button
+                  type="button"
+                  title={title()}
+                  class={`${rowClass} cursor-pointer text-left`}
+                  style={rowStyle}
+                  data-testid={`sector-52w-row-${key()}`}
+                  onClick={selectSector}
+                  onKeyDown={onRowKeyDown}
+                >
+                  {rowContent()}
+                </button>
+              ) : (
+                <Box
+                  title={title()}
+                  className={rowClass}
+                  style={rowStyle}
+                  data-testid={`sector-52w-row-${key()}`}
+                >
+                  {rowContent()}
                 </Box>
               );
             }}

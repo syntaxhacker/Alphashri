@@ -104,12 +104,12 @@ describe("NiftyWallsExpanded", () => {
     expect(within(callTable as HTMLElement).getByText("dist")).toBeInTheDocument();
   });
 
-  it("gives expanded tables 12px headers, 13px values and 28px padded rows", () => {
+  it("gives expanded tables 12px headers, 13px values and 22px padded rows", () => {
     render(() => <NiftyWallsExpanded open walls={walls} onClose={() => {}} />);
     const table = screen.getByTestId("walls-table-call").querySelector("table") as HTMLElement;
     const headerRow = table.querySelector("thead tr") as HTMLElement;
     expect(headerRow.style.fontSize).toBe(`${REPORT_FONT.micro}px`);
-    expect(headerRow.style.height).toBe(`${REPORT_ROW.comfortable}px`);
+    expect(headerRow.style.height).toBe(`${REPORT_ROW.dense}px`);
     const cell = table.querySelector("tbody td") as HTMLElement;
     expect(cell.style.padding).toBe(`${REPORT_PAD.sm}px ${REPORT_PAD.md}px`);
     expect(table.style.fontSize).toBe(`${REPORT_FONT.sm}px`);

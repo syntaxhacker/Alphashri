@@ -26,6 +26,15 @@ vi.mock("../../../api/chartPatterns", async () => {
     streamResults: vi.fn(async (_query: unknown, handlers: { onError?: (e: Error) => void }) => {
       handlers.onError?.(new Error("stream unavailable"));
     }),
+    // pollJob checks `typeof streamJobStatus` then streams; without this
+    // export the mock proxy throws on access (unhandled rejection in
+    // triggerScan). Report unavailable so the store falls back to polling
+    // (fetchJob below never resolves, which is fine for bootstrap tests).
+    streamJobStatus: vi.fn(
+      async (_id: unknown, handlers: { onError?: (e: Error) => void } = {}) => {
+        handlers.onError?.(new Error("job stream unavailable"));
+      },
+    ),
   };
 });
 

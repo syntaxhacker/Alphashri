@@ -35,14 +35,36 @@ import {
   fetchSymbolDetail,
   fetchSymbolChart,
   streamResults,
+  streamJobStatus,
 } from "../api/chartPatterns";
+import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
+import { normalizeHomeMarket } from "../config/homeMarket";
+import { clampLookbackBars } from "../config/patterns";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
+import {
+  evictPatternMatrixCache,
+  getSharedPatternMatrixCache,
+} from "../pages/patterns/patternMatrix";
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
 /** Coalesce streamed `onItem` appends into one store patch per flush window. */
 const STREAM_FLUSH_MS = 50;
+/**
+ * Silence bound for `/results/stream`: the timer starts at subscribe and is
+ * reset by every `meta`/`item` frame, so a slow-but-progressing stream (a
+ * frame at least every 15s) never trips it — total duration is unbounded,
+ * inter-frame silence is not. Mirrors the 15s fetch bound in
+ * `src/api/chartPatterns.ts` (`RESULTS_FETCH_TIMEOUT_MS`, #720 precedent).
+ * On expiry the stream is aborted and the load falls through to the plain
+ * `GET /results` fetch (once, like every other stream failure): a stream
+ * that stalls pre-first-item under load (cold sole-1D probe: headers/meta,
+ * then >15s of enrichment silence) must not hard-fail the page when the
+ * non-streaming twin can still answer. If that fallback also fails, its
+ * error (e.g. its own 15s timeout) surfaces instead.
+ */
+export const RESULTS_STREAM_IDLE_TIMEOUT_MS = 15_000;
 export const DEFAULT_TIMEFRAME = "1D";
 /** Reserved universe id for a hand-picked symbol scan (no preset universe). */
 export const CUSTOM_UNIVERSE = "custom";
@@ -177,6 +199,7 @@ function createInitialState(): ChartPatternsState {
 let state: ChartPatternsState = createInitialState();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let pollToken = 0;
+let jobStreamController: AbortController | null = null;
 let inflight = 0;
 
 /**
@@ -197,6 +220,66 @@ let resultsStreamController: AbortController | null = null;
 let inFlightQuerySig: string | null = null;
 type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 
+/**
+ * In-flight single-flight joins (no TTL): an identical concurrent
+ * `loadResults`/`loadSummary`/`triggerScan` call shares the pending promise
+ * instead of issuing a second request, and `pollJob` for a job already being
+ * tracked joins instead of reopening its stream. Entries clear on settle, so
+ * a later sequential call always refetches. Distinct keys never join.
+ */
+const inFlightResults = new Map<string, Promise<void>>();
+const inFlightSummaries = new Map<string, Promise<void>>();
+const inFlightScans = new Map<string, Promise<void>>();
+let inFlightPoll: { jobId: string; promise: Promise<void> } | null = null;
+
+/**
+ * Last successful settle per loader, consulted ONLY by `loadCatalog`'s
+ * trailing pair: if the hydration pair for the identical query settled
+ * while the catalog fetch was in flight, the trailing load would refetch
+ * the same URL moments later (the summary endpoint settles faster than
+ * the registries; the stream usually still joins in-flight). This is
+ * bootstrap sequencing, not a loader cache — direct `loadResults` /
+ * `loadSummary` calls still always refetch after settle.
+ */
+let settleSeq = 0;
+let lastSettledResults: { key: string; seq: number } | null = null;
+let lastSettledSummary: { key: string; seq: number } | null = null;
+
+function recordResultsSettled(key: string): void {
+  settleSeq += 1;
+  lastSettledResults = { key, seq: settleSeq };
+}
+
+function recordSummarySettled(key: string): void {
+  settleSeq += 1;
+  lastSettledSummary = { key, seq: settleSeq };
+}
+
+/**
+ * Selection-batch state (see `batchSelectionLoads`): while a batch is open,
+ * reload-triggering setters record intent instead of fetching, and the
+ * outermost batch end fires one reload for the final query.
+ */
+let selectionBatchDepth = 0;
+let batchReloadPending = false;
+let batchLookbackScanPending = false;
+
+function joinInFlight(
+  map: Map<string, Promise<void>>,
+  key: string,
+  start: () => Promise<void>,
+): Promise<void> {
+  const existing = map.get(key);
+  if (existing) return existing;
+  const promise = start();
+  map.set(key, promise);
+  const clear = (): void => {
+    if (map.get(key) === promise) map.delete(key);
+  };
+  void promise.then(clear, clear);
+  return promise;
+}
+
 // Distance to trigger is backend-computed (`pct_to_trigger`); hits without
 // the field have no meaningful distance and sort last.
 function distanceOf(hit: PatternHitDTO): number | null {
@@ -210,7 +293,7 @@ function comparatorForSort(sort: string | undefined): HitComparator {
   const byId = (a: PatternHitDTO, b: PatternHitDTO) => (b.id ?? 0) - (a.id ?? 0);
   if (sort === "newest") {
     return (a, b) =>
-      (a.bars_ago ?? 0) - (b.bars_ago ?? 0) ||
+      (a.bars_ago ?? Number.POSITIVE_INFINITY) - (b.bars_ago ?? Number.POSITIVE_INFINITY) ||
       (b.confidence ?? 0) - (a.confidence ?? 0) ||
       byId(a, b);
   }
@@ -339,8 +422,24 @@ export function setTimeframes(timeframes: TFSpec[]): void {
   patch({ timeframes });
 }
 
+function clampedLookbackFor(
+  timeframe: string,
+  bars: number | null,
+  catalog: TFSpec[] = state.timeframes,
+): number | null {
+  return clampLookbackBars(bars, timeframe, catalog);
+}
+
 export function setTimeframe(timeframe: string): void {
-  patch({ timeframe, selectedTimeframes: [timeframe] });
+  // Minimum-one invariant: a blank primary would empty `selectedTimeframes`
+  // and strip `timeframe` from every results/summary/matrix query.
+  const resolved = timeframe?.trim() ? timeframe : DEFAULT_TIMEFRAME;
+  patch({
+    timeframe: resolved,
+    selectedTimeframes: [resolved],
+    // An over-cap lookback for the new primary would 422; clamp in the same patch.
+    lookbackBars: clampedLookbackFor(resolved, state.lookbackBars),
+  });
 }
 
 export function setUniverse(universe: string): void {
@@ -349,9 +448,19 @@ export function setUniverse(universe: string): void {
 
 /** Set the lookback window (null = Auto) and force a re-scan of the scope. */
 export function setLookbackBars(bars: number | null): void {
-  if (bars === state.lookbackBars) return;
+  // Clamp to the active timeframe's backend cap so no caller (toolbar, URL
+  // hydration, saved config) can put an over-cap value on the wire.
+  const clamped = clampLookbackBars(bars, state.timeframe, state.timeframes);
+  if (clamped === state.lookbackBars) return;
   const { universe, timeframe } = state;
-  patch({ lookbackBars: bars, error: null });
+  patch({ lookbackBars: clamped, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    // Never queue the batch-end scan for live: `batchSelectionLoads` would
+    // fire `triggerScan` and its fail-fast would patch a spurious error.
+    batchLookbackScanPending = universe !== LIVE_UNIVERSE;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
   // Lookback still scopes the live results query above; only the scan trigger
@@ -359,8 +468,17 @@ export function setLookbackBars(bars: number | null): void {
   if (universe !== LIVE_UNIVERSE) void triggerScan(true, { universe, timeframe });
 }
 
+/**
+ * Search text is trimmed on commit: padding typed around a query (and a
+ * spaces-only search box) must never reach the wire, the restrictive-filter
+ * check, or the URL — whitespace-only means no query at all.
+ */
+export function normalizeSearchQuery(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export function setFilters(filters: PatternFilters): void {
-  patch({ filters });
+  patch({ filters: { ...filters, q: normalizeSearchQuery(filters.q) } });
 }
 
 /**
@@ -389,7 +507,12 @@ export function setFilter<K extends keyof PatternFilters>(
   key: K,
   value: PatternFilters[K],
 ): void {
-  patchFilterAction({ filters: { ...state.filters, [key]: value }, error: null });
+  const nextValue = key === "q" ? normalizeSearchQuery(value) : value;
+  patchFilterAction({ filters: { ...state.filters, [key]: nextValue }, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -397,6 +520,10 @@ export function setFilter<K extends keyof PatternFilters>(
 /** Clear all filters back to defaults and reload results/summary. */
 export function resetFilters(): void {
   patchFilterAction({ filters: { ...DEFAULT_PATTERN_FILTERS }, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -409,7 +536,13 @@ export function resetFilters(): void {
  */
 export function applyFilters(filters: Partial<PatternFilters>): void {
   if (filterActionNotifying) return;
-  patchFilterAction({ filters: { ...DEFAULT_PATTERN_FILTERS, ...filters }, error: null });
+  const merged = { ...DEFAULT_PATTERN_FILTERS, ...filters };
+  merged.q = normalizeSearchQuery(merged.q);
+  patchFilterAction({ filters: merged, error: null });
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   void loadResults({ offset: 0 });
   void loadSummary();
 }
@@ -459,7 +592,7 @@ function baseQuery(): PatternsQuery {
     min_rr: state.filters.min_rr,
     symbol: state.filters.symbol,
     symbols: state.filters.symbols,
-    q: state.filters.q,
+    q: normalizeSearchQuery(state.filters.q),
     min_base_days: state.filters.min_base_days,
     max_range_pct: state.filters.max_range_pct,
     max_52w_gap: state.filters.max_52w_gap,
@@ -480,6 +613,7 @@ function baseQuery(): PatternsQuery {
 /** Load timeframe registry, universes and pattern catalog, then initial data.
  * `force` bypasses the API layer's registry cache (the Retry / admin-edit path). */
 export async function loadCatalog(force = false): Promise<void> {
+  const settleSeqAtStart = settleSeq;
   patch({ error: null });
   startLoading();
   try {
@@ -518,6 +652,8 @@ export async function loadCatalog(force = false): Promise<void> {
       timeframes,
       selectedTimeframes: liveFallback?.selectedTimeframes ?? (selected.length > 0 ? selected : [primary]),
       timeframe: liveFallback?.timeframe ?? primary,
+      // The catalog may have moved/validated the primary: clamp against it.
+      lookbackBars: clampedLookbackFor(liveFallback?.timeframe ?? primary, state.lookbackBars, timeframes),
       universes: universesWithLive,
       defaultUniverse: universes.default || state.defaultUniverse,
       universe: initialUniverse,
@@ -532,7 +668,24 @@ export async function loadCatalog(force = false): Promise<void> {
     finishLoading();
   }
 
-  await Promise.all([loadSummary(), loadResults({ offset: 0 }), loadActiveJobs()]);
+  // Skip a trailing loader whose identical query already settled during
+  // this catalog fetch (the hydration pair): refetching it here is the
+  // sequential duplicate the in-flight join cannot catch. A catalog patch
+  // that changed the effective query (default universe, validated primary)
+  // changes the key, so the trailing load still fires for the new query.
+  const summaryAlreadySettled =
+    !force &&
+    lastSettledSummary?.key === JSON.stringify(baseQuery()) &&
+    lastSettledSummary.seq > settleSeqAtStart;
+  const resultsAlreadySettled =
+    !force &&
+    lastSettledResults?.key === JSON.stringify(resolveResultsQuery({ offset: 0 })) &&
+    lastSettledResults.seq > settleSeqAtStart;
+  await Promise.all([
+    summaryAlreadySettled ? Promise.resolve() : loadSummary(),
+    resultsAlreadySettled ? Promise.resolve() : loadResults({ offset: 0 }),
+    loadActiveJobs(),
+  ]);
   maybeAutoScan();
 }
 
@@ -619,8 +772,25 @@ function hasClientResultFilter(
   );
 }
 
-/** Load the current result page for the active universe/timeframe/filters. */
-export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+function resolveResultsQuery(overrides: Partial<PatternsQuery> = {}): PatternsQuery {
+  // Setup filtering runs client-side after the page is fetched on every
+  // timeframe, so it needs the larger page before narrowing it.
+  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
+  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
+  return { ...baseQuery(), limit, offset: 0, ...overrides };
+}
+
+/**
+ * Load the current result page for the active universe/timeframe/filters.
+ * Identical concurrent calls join the in-flight load (see `joinInFlight`).
+ */
+export function loadResults(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+  return joinInFlight(inFlightResults, JSON.stringify(resolveResultsQuery(overrides)), () =>
+    loadResultsImpl(overrides),
+  );
+}
+
+async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<void> {
   // Custom scope with no symbols has nothing to show — and must never fall back
   // to an unscoped query, which would return every universe's hits.
   if (state.universe === CUSTOM_UNIVERSE && state.filters.symbols.length === 0) {
@@ -636,19 +806,10 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
   const timeframe = state.timeframe;
-  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
-  // Setup filtering runs client-side after the page is fetched on every
-  // timeframe, so it needs the larger page before narrowing it.
-  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
-  const query = {
-    ...baseQuery(),
-    limit,
-    offset: 0,
-    ...overrides,
-  };
+  const query = resolveResultsQuery(overrides);
   // Stable signature of the resolved query (key order is deterministic: it is
-  // always `baseQuery()` plus the same override spread). A duplicate call for
-  // the same query must not start a second stream or touch state.
+  // always `baseQuery()` plus the same override spread). The wrapper's join
+  // handles same-key duplicates; this guards a same-sig re-entry.
   const sig = JSON.stringify(query);
   if (sig === inFlightQuerySig) return;
 
@@ -711,46 +872,95 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
     flushScheduled = false;
     flushPending();
   };
+  // Stream idle bound (see `RESULTS_STREAM_IDLE_TIMEOUT_MS`): raced against
+  // the stream promise because aborting alone never settles a stream
+  // implementation that ignores the signal. Once abandoned, late frames from
+  // the raced-out stream must not patch state (generation alone cannot tell —
+  // the fallback/error path below is still this generation).
+  let streamTimedOut = false;
+  let streamAbandoned = false;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let fireIdleTimeout: (() => void) | null = null;
+  const idleTimeout = new Promise<"timeout">((resolve) => {
+    fireIdleTimeout = () => resolve("timeout");
+  });
+  const armIdleTimer = (): void => {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      streamTimedOut = true;
+      streamAbandoned = true;
+      controller.abort();
+      fireIdleTimeout?.();
+    }, RESULTS_STREAM_IDLE_TIMEOUT_MS);
+  };
+  const stopIdleTimer = (): void => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  };
   try {
     try {
-      await streamResults(query, {
-        signal: controller.signal,
-        onMeta: (meta) => {
-          if (generation !== resultsGeneration) return;
-          patch({
-            total: meta.total ?? 0,
-            summary: meta.summary ?? state.summary,
-            dataThrough: meta.data_through ?? state.dataThrough,
-          });
-          // Same-query reload whose stream reports nothing: the old results
-          // are stale, blank them now.
-          if (replaceOnFirstItem && (meta.total ?? 0) === 0) {
-            replaceOnFirstItem = false;
-            patch({ results: [] });
-          }
-        },
-        onItem: (item) => {
-          if (generation !== resultsGeneration) return;
-          if (!passesResultFilters(item, state.filters, timeframe)) return;
-          pendingItems.push(item);
-          scheduleFlush();
-        },
-        onDone: () => {
-          streamOk = true;
-          flushNow();
-          // Same-query reload with zero incoming items: nothing replaced the
-          // list, so clear the now-stale results.
-          if (replaceOnFirstItem) patch({ results: [] });
-        },
-        onError: () => {
-          streamFailed = true;
-          flushNow();
-        },
-      });
+      armIdleTimer();
+      const outcome = await Promise.race([
+        streamResults(query, {
+          signal: controller.signal,
+          onMeta: (meta) => {
+            if (generation !== resultsGeneration || streamAbandoned) return;
+            armIdleTimer();
+            patch({
+              total: meta.total ?? 0,
+              summary: meta.summary ?? state.summary,
+              dataThrough: meta.data_through ?? state.dataThrough,
+            });
+            // Same-query reload whose stream reports nothing: the old results
+            // are stale, blank them now.
+            if (replaceOnFirstItem && (meta.total ?? 0) === 0) {
+              replaceOnFirstItem = false;
+              patch({ results: [] });
+            }
+          },
+          onItem: (item) => {
+            if (generation !== resultsGeneration || streamAbandoned) return;
+            armIdleTimer();
+            if (!passesResultFilters(item, state.filters, timeframe)) return;
+            pendingItems.push(item);
+            scheduleFlush();
+          },
+          onDone: () => {
+            if (streamAbandoned) return;
+            streamOk = true;
+            flushNow();
+            // Same-query reload with zero incoming items: nothing replaced the
+            // list, so clear the now-stale results.
+            if (replaceOnFirstItem) patch({ results: [] });
+          },
+          onError: () => {
+            if (streamAbandoned) return;
+            streamFailed = true;
+            flushNow();
+          },
+        }).then(() => "stream" as const),
+        idleTimeout,
+      ]);
+      if (outcome === "timeout") streamFailed = true;
     } catch {
       streamFailed = true;
+    } finally {
+      stopIdleTimer();
     }
     if (generation !== resultsGeneration) return;
+    if (streamTimedOut) {
+      // Land any buffered items, then fall through to the GET fallback below
+      // (see `RESULTS_STREAM_IDLE_TIMEOUT_MS`): the idle bound aborted this
+      // controller, so the aborted guards there must not mistake this
+      // load's own timeout for a superseding load's cancel. The fallback
+      // payload replaces any partial streamed items wholesale, mirroring
+      // the mid-stream `onError` path. Clearing the controller ref here
+      // keeps late frames from the abandoned stream out of state.
+      flushNow();
+      if (resultsStreamController === controller) resultsStreamController = null;
+    }
     if (streamOk && !streamFailed) {
       if (resultsStreamController === controller) resultsStreamController = null;
       inFlightQuerySig = null;
@@ -760,11 +970,13 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         streaming: false,
         ...(hasClientResultFilter(state.filters, timeframe) ? { total: state.results.length } : {}),
       });
+      recordResultsSettled(sig);
       return;
     }
     // Aborted by a newer load: stay silent, the newer generation owns state
-    // (including `inFlightQuerySig`, which it already overwrote).
-    if (controller.signal.aborted) return;
+    // (including `inFlightQuerySig`, which it already overwrote). A timeout
+    // abort is this load's own doing, not a supersede — it falls through.
+    if (controller.signal.aborted && !streamTimedOut) return;
     // Fallback: plain non-streaming fetch (also covers stream-capable backends
     // that error mid-stream — the full payload still renders).
     try {
@@ -778,9 +990,12 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
         streaming: false,
       });
       inFlightQuerySig = null;
+      recordResultsSettled(sig);
     } catch (error) {
       if (generation !== resultsGeneration) return;
-      if (isAbortError(error) || controller.signal.aborted) return;
+      // Same timeout carve-out as above: this controller's aborted signal
+      // must not swallow the fallback's own failure after an idle timeout.
+      if (isAbortError(error) || (controller.signal.aborted && !streamTimedOut)) return;
       patch({ streaming: false, ...failurePatch(error, "Failed to load pattern results") });
       inFlightQuerySig = null;
     }
@@ -789,8 +1004,17 @@ export async function loadResults(overrides: Partial<PatternsQuery> = {}): Promi
   }
 }
 
-/** Load the aggregate summary for the active universe/timeframe/filters. */
-export async function loadSummary(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+/**
+ * Load the aggregate summary for the active universe/timeframe/filters.
+ * Identical concurrent calls join the in-flight load (see `joinInFlight`);
+ * distinct queries run independently and supersede via the generation guard.
+ */
+export function loadSummary(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+  const query = { ...baseQuery(), ...overrides };
+  return joinInFlight(inFlightSummaries, JSON.stringify(query), () => loadSummaryImpl(query));
+}
+
+async function loadSummaryImpl(query: PatternsQuery): Promise<void> {
   if (state.universe === CUSTOM_UNIVERSE && state.filters.symbols.length === 0) {
     patch({ summary: null, dataThrough: null });
     return;
@@ -798,9 +1022,10 @@ export async function loadSummary(overrides: Partial<PatternsQuery> = {}): Promi
   const generation = ++summaryGeneration;
   startLoading();
   try {
-    const summary = await fetchSummary({ ...baseQuery(), ...overrides });
+    const summary = await fetchSummary(query);
     if (generation !== summaryGeneration) return;
     patch({ summary, dataThrough: summary.data_through ?? state.dataThrough });
+    recordSummarySettled(JSON.stringify(query));
   } catch (error) {
     if (generation !== summaryGeneration) return;
     if (isAbortError(error)) return;
@@ -871,7 +1096,7 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
     filters.min_rr != null ||
     (filters.symbol != null && filters.symbol !== "") ||
     filters.symbols.length > 0 ||
-    (filters.q != null && filters.q !== "") ||
+    normalizeSearchQuery(filters.q) !== "" ||
     filters.min_base_days != null ||
     filters.max_range_pct != null ||
     filters.max_52w_gap != null ||
@@ -890,6 +1115,30 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
 }
 
 /**
+ * True for USA-alias pattern universes (`us`/`usa`/`america`, any case) —
+ * mirrors `isUsaPatternUniverse` in `pages/patterns/page/usePatternsPage.ts`
+ * exactly (same `normalizeHomeMarket` predicate). The backend `POST /scan`
+ * contract is a pinned 422 for unknown universes, so the store must never
+ * auto-scan these aliases; lenient 200-empty results/summary loads still run.
+ * Keyed on the store universe only — a USA home market with an Indian
+ * universe still auto-scans, so the USA guard's recovery path stays intact.
+ */
+export function isUsaPatternUniverse(value: unknown): boolean {
+  return normalizeHomeMarket(value) === "usa";
+}
+
+/**
+ * Stored-hit universe scope for a raw patterns universe: `custom` and
+ * USA-alias spellings have no backend universe (the list stays unscoped for
+ * custom — see `baseQuery`/`loadSymbolDetail`), and empty means no scope was
+ * ever chosen, so all three resolve to null (the unscoped newest-row read).
+ */
+export function patternUniverseScope(universe: string | null | undefined): string | null {
+  if (!universe || universe === CUSTOM_UNIVERSE || isUsaPatternUniverse(universe)) return null;
+  return universe;
+}
+
+/**
  * Auto-submit a scan for the active universe+timeframe when its last completed
  * scan is missing/stale — including when hits are present but were produced by
  * an older detector (those payloads lack pivots). Skips while a scan is already
@@ -898,8 +1147,16 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
  */
 function maybeAutoScan(): void {
   if (state.scanning) return;
+  // A just-failed load (e.g. results timeout) owns the surface: auto-scan
+  // would patch `error: null` at scan start and erase the error + Retry
+  // before they can be seen. Explicit user scans still clear it themselves.
+  if (state.error) return;
   const { universe, timeframe } = state;
   if (!universe || !timeframe) return;
+  // USA-alias universes have no backend scan universe (pinned 422): never
+  // auto-submit — this is the single guard for both the `loadCatalog` and
+  // `reloadSelection` auto-scan paths, which both funnel through here.
+  if (isUsaPatternUniverse(universe)) return;
   const custom = universe === CUSTOM_UNIVERSE;
   // A custom scope with no symbols has nothing to scan.
   if (custom && state.filters.symbols.length === 0) return;
@@ -984,25 +1241,77 @@ function jobFromScan(
  * Replay: explicit `asOfDate`/`fromDate` overrides win; otherwise the
  * `from_date`/`to_date` result filters double as the replay window and are
  * forwarded as `from_date`/`as_of_date` only when set. */
-export async function triggerScan(
-  force = false,
-  overrides: {
-    universe?: string;
-    timeframe?: string;
-    autoKey?: string;
-    refresh?: boolean;
-    /** Replay cutoff (ISO local datetime); falls back to `filters.to_date`. */
-    asOfDate?: string | null;
-    /** Replay window start (ISO local datetime); falls back to `filters.from_date`. */
-    fromDate?: string | null;
-    /** Snake-case aliases for the replay overrides (accepted for convenience). */
-    as_of_date?: string | null;
-    from_date?: string | null;
-  } = {},
-): Promise<void> {
+type TriggerScanOverrides = {
+  universe?: string;
+  timeframe?: string;
+  autoKey?: string;
+  refresh?: boolean;
+  /** Replay cutoff (ISO local datetime); falls back to `filters.to_date`. */
+  asOfDate?: string | null;
+  /** Replay window start (ISO local datetime); falls back to `filters.from_date`. */
+  fromDate?: string | null;
+  /** Snake-case aliases for the replay overrides (accepted for convenience). */
+  as_of_date?: string | null;
+  from_date?: string | null;
+};
+
+interface ScanScope {
+  universe: string;
+  timeframe: string;
+  symbols: string[] | undefined;
+  lookback: number | null;
+  refresh: boolean;
+  asOfValue: string | null;
+  fromValue: string | null;
+}
+
+function resolveScanScope(overrides: TriggerScanOverrides): ScanScope {
   const universe = overrides.universe ?? state.universe;
   const timeframe = overrides.timeframe ?? state.timeframe;
   const symbols = universe === CUSTOM_UNIVERSE ? state.filters.symbols : undefined;
+  const asOf = overrides.asOfDate ?? overrides.as_of_date ?? state.filters.to_date ?? null;
+  const from = overrides.fromDate ?? overrides.from_date ?? state.filters.from_date ?? null;
+  return {
+    universe,
+    timeframe,
+    symbols,
+    lookback: state.lookbackBars,
+    refresh: overrides.refresh ?? false,
+    asOfValue: typeof asOf === "string" && asOf !== "" ? asOf : null,
+    fromValue: typeof from === "string" && from !== "" ? from : null,
+  };
+}
+
+/**
+ * Identical concurrent scans (same universe/timeframe/force/refresh/scope)
+ * join the in-flight POST instead of submitting a second job — this closes
+ * the `maybeAutoScan` race where two post-load checks both pass before the
+ * first enqueue lands.
+ */
+export function triggerScan(force = false, overrides: TriggerScanOverrides = {}): Promise<void> {
+  const scope = resolveScanScope(overrides);
+  const key = JSON.stringify({
+    universe: scope.universe,
+    timeframe: scope.timeframe,
+    force,
+    refresh: scope.refresh,
+    symbols: scope.symbols ? [...scope.symbols].sort() : undefined,
+    lookback_bars: scope.lookback,
+    as_of_date: scope.asOfValue,
+    from_date: scope.fromValue,
+    min_rel_volume: state.filters.min_rel_volume,
+    min_volume_m: state.filters.min_volume_m,
+    min_avg_volume_10d: state.filters.min_avg_volume_10d,
+  });
+  return joinInFlight(inFlightScans, key, () => triggerScanImpl(force, overrides, scope));
+}
+
+async function triggerScanImpl(
+  force: boolean,
+  overrides: TriggerScanOverrides,
+  scope: ScanScope,
+): Promise<void> {
+  const { universe, timeframe, symbols, lookback, refresh, asOfValue, fromValue } = scope;
   // An empty custom scope would be sent as `universe:"custom", symbols:[]`,
   // which the API rejects with a 422 "unknown universe". Fail fast with a
   // friendly message instead of a network round-trip.
@@ -1018,12 +1327,6 @@ export async function triggerScan(
     });
     return;
   }
-  const lookback = state.lookbackBars;
-  const refresh = overrides.refresh ?? false;
-  const asOf = overrides.asOfDate ?? overrides.as_of_date ?? state.filters.to_date ?? null;
-  const from = overrides.fromDate ?? overrides.from_date ?? state.filters.from_date ?? null;
-  const asOfValue = typeof asOf === "string" && asOf !== "" ? asOf : null;
-  const fromValue = typeof from === "string" && from !== "" ? from : null;
   patch({ error: null });
   try {
     const response = await startScan({
@@ -1100,16 +1403,76 @@ function stopPolling(): void {
     clearInterval(pollTimer);
     pollTimer = null;
   }
+  jobStreamController?.abort();
+  jobStreamController = null;
 }
 
-/**
- * Poll a job every `POLL_INTERVAL_MS` while it is queued/running. On completion
- * (or failure) polling stops and the results/summary are refreshed.
- */
-export async function pollJob(jobId: string): Promise<void> {
-  stopPolling();
-  const token = pollToken;
+const JOB_STATUSES = new Set<JobStatus>(["queued", "running", "completed", "failed", "cancelled"]);
 
+function jobFromStatusFrame(frame: JobStatusFrame, jobId: string): JobDTO | null {
+  if (!frame || !JOB_STATUSES.has(frame.status)) return null;
+  const current = state.job?.job_id === jobId ? state.job : null;
+  const base: JobDTO = current ?? {
+    job_id: jobId,
+    universe: state.universe,
+    timeframe: state.timeframe,
+    status: frame.status,
+    total: 0,
+    done: 0,
+    failed: 0,
+    skipped: 0,
+    queue_position: null,
+    started_at: null,
+    finished_at: null,
+    data_through: null,
+    error: null,
+  };
+  const num = (value: unknown, fallback: number): number =>
+    typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  return {
+    ...base,
+    status: frame.status,
+    done: num(frame.done, base.done),
+    total: num(frame.total, base.total),
+    queue_position:
+      frame.queue_position !== undefined ? frame.queue_position : base.queue_position,
+    error: frame.error ?? null,
+    ...(frame.reused != null
+      ? {
+          reused: frame.reused,
+          reused_from: frame.reused_from ?? null,
+          reused_age_sec: frame.reused_age_sec ?? null,
+          reused_finished_at: frame.reused_finished_at ?? null,
+        }
+      : {}),
+  };
+}
+
+/** Fresh scan rewrote stored hits: drop the shared per-TF matrix entry so
+ *  the stamp-aware join cannot serve the pre-scan payload afterwards. */
+function evictMatrixForFreshScan(job: JobDTO): void {
+  evictPatternMatrixCache(getSharedPatternMatrixCache(), job.universe, job.timeframe);
+}
+
+async function finishTerminalJob(job: JobDTO): Promise<void> {
+  patch({ job });
+  stopPolling();
+  patch({ scanning: false });
+  if (job.status === "failed" && job.error) {
+    patch({ error: job.error });
+  }
+  // A reused completion wrote no new hits (backend short-circuit), so the
+  // results/summary already on screen are current — reloading would only
+  // duplicate the fetches that preceded the scan. Fresh scans still reload.
+  if (job.status === "completed" && !job.reused) {
+    evictMatrixForFreshScan(job);
+    if (job.universe === state.universe && job.timeframe === state.timeframe) {
+      await Promise.all([loadResults({ offset: 0 }), loadSummary()]);
+    }
+  }
+}
+
+async function runPollLoop(jobId: string, token: number): Promise<void> {
   const tick = async (): Promise<void> => {
     if (token !== pollToken) return;
     try {
@@ -1127,7 +1490,13 @@ export async function pollJob(jobId: string): Promise<void> {
           // Reload the combo the job actually scanned. If the user moved to a
           // different universe/timeframe while it ran, its payload belongs to
           // the old view — reloading it here would clobber the new combo.
-          if (job.universe === state.universe && job.timeframe === state.timeframe) {
+          // A reused job changed no hits, so the visible load is already current.
+          if (!job.reused) evictMatrixForFreshScan(job);
+          if (
+            !job.reused &&
+            job.universe === state.universe &&
+            job.timeframe === state.timeframe
+          ) {
             await Promise.all([loadResults({ offset: 0 }), loadSummary()]);
           }
         }
@@ -1152,6 +1521,63 @@ export async function pollJob(jobId: string): Promise<void> {
   }
 }
 
+/**
+ * Track a job: stream its status while the job stream is available, else fall
+ * back to polling every `POLL_INTERVAL_MS`. On completion (or failure) tracking
+ * stops and the results/summary are refreshed. The poll loop is unchanged.
+ */
+export function pollJob(jobId: string): Promise<void> {
+  if (inFlightPoll?.jobId === jobId) return inFlightPoll.promise;
+  const promise = pollJobImpl(jobId);
+  inFlightPoll = { jobId, promise };
+  const clear = (): void => {
+    if (inFlightPoll?.promise === promise) inFlightPoll = null;
+  };
+  void promise.then(clear, clear);
+  return promise;
+}
+
+async function pollJobImpl(jobId: string): Promise<void> {
+  stopPolling();
+  const token = pollToken;
+  if (typeof streamJobStatus !== "function") {
+    await runPollLoop(jobId, token);
+    return;
+  }
+  const controller = new AbortController();
+  jobStreamController = controller;
+  let terminalPromise: Promise<void> | null = null;
+  let sawTerminal = false;
+  try {
+    await streamJobStatus(jobId, {
+      signal: controller.signal,
+      onStatus: (frame) => {
+        if (token !== pollToken || sawTerminal) return;
+        if (frame?.job_id && frame.job_id !== jobId) return;
+        const job = jobFromStatusFrame(frame, jobId);
+        if (!job) return;
+        if (isTerminal(job.status)) {
+          sawTerminal = true;
+          terminalPromise = finishTerminalJob(job);
+        } else {
+          patch({ job });
+        }
+      },
+      onError: () => {},
+      onResync: () => {},
+    });
+  } catch {
+    // Transport never throws; a throwing stream must fall back to polling.
+  }
+  if (terminalPromise) {
+    await terminalPromise;
+    return;
+  }
+  if (token !== pollToken) return;
+  jobStreamController = null;
+  await runPollLoop(jobId, token);
+}
+
 /** Re-fetch results + summary, resuming polling if a job is still active. */
 export function refresh(): void {
   patch({ error: null });
@@ -1171,8 +1597,41 @@ export function forceRefresh(): void {
   void triggerScan(true, { refresh: true });
 }
 
+/**
+ * Run a multi-field selection adoption (URL hydration / popstate) with its
+ * loads deferred: setters inside still patch state immediately, but their
+ * per-setter reloads collapse into ONE pair for the final query at the end
+ * of the outermost batch — plus the lookback forced scan, if one was
+ * adopted. Intermediate queries never reach the network. Nested batches
+ * join the outer one.
+ */
+export function batchSelectionLoads(fn: () => void): void {
+  selectionBatchDepth += 1;
+  try {
+    fn();
+  } finally {
+    selectionBatchDepth -= 1;
+    if (selectionBatchDepth === 0) {
+      const reload = batchReloadPending;
+      const lookbackScan = batchLookbackScanPending;
+      batchReloadPending = false;
+      batchLookbackScanPending = false;
+      // Scan first so its POST lands before the reload pair's maybeAutoScan
+      // check (the same race the unbatched setters exposed).
+      if (lookbackScan && state.universe !== LIVE_UNIVERSE) {
+        void triggerScan(true, { universe: state.universe, timeframe: state.timeframe });
+      }
+      if (reload) void reloadSelection({});
+    }
+  }
+}
+
 /** Reload results+summary for a new selection, then auto-scan if still empty. */
 async function reloadSelection(overrides: Partial<PatternsQuery>): Promise<void> {
+  if (selectionBatchDepth > 0) {
+    batchReloadPending = true;
+    return;
+  }
   await Promise.all([loadResults({ ...overrides, offset: 0 }), loadSummary(overrides)]);
   maybeAutoScan();
 }
@@ -1200,6 +1659,9 @@ export function selectTimeframes(next: string[]): void {
   patch({
     selectedTimeframes: resolved,
     timeframe: primary,
+    // Clamp in the same patch that moves the primary, so the reload below
+    // (and the one URL write) only ever carry a within-cap lookback.
+    lookbackBars: clampedLookbackFor(primary, state.lookbackBars),
     ...(primaryChanged
       ? { selectedSymbol: null, detail: null, detailChart: null, error: null }
       : {}),
@@ -1245,6 +1707,11 @@ export function selectUniverse(universe: string): void {
   patch({
     universe,
     ...liveFallback,
+    // The 5m fallback moves the primary: clamp lookback to the 5m cap in the
+    // same patch so the reload never carries an over-cap value for 5m.
+    ...(liveFallback
+      ? { lookbackBars: clampedLookbackFor("5m", state.lookbackBars, state.timeframes) }
+      : {}),
     filters: { ...state.filters, symbols },
     selectedSymbol: null,
     detail: null,
@@ -1276,10 +1743,17 @@ export async function loadSymbolDetail(symbol: string, timeframe?: string): Prom
   const tf = timeframe ?? state.timeframe;
   patch({ selectedSymbol: symbol, detail: null, detailChart: null, error: null });
   startLoading();
-  const chartOpts = state.lookbackBars != null ? { lookbackBars: state.lookbackBars } : {};
+  // Mirror baseQuery: a custom symbol scope has no universe, so detail/chart
+  // stay unscoped (newest overall) instead of filtering to `custom` jobs.
+  const detailUniverse =
+    state.universe && state.universe !== CUSTOM_UNIVERSE ? state.universe : undefined;
+  const chartOpts = {
+    ...(state.lookbackBars != null ? { lookbackBars: state.lookbackBars } : {}),
+    ...(detailUniverse ? { universe: detailUniverse } : {}),
+  };
   try {
     const [detail, chart] = await Promise.all([
-      fetchSymbolDetail(symbol, tf),
+      fetchSymbolDetail(symbol, tf, detailUniverse ? { universe: detailUniverse } : undefined),
       fetchSymbolChart(symbol, tf, chartOpts),
     ]);
     if (state.selectedSymbol !== symbol) return;
@@ -1301,6 +1775,16 @@ export function resetChartPatternsState(): void {
   resultsGeneration = 0;
   summaryGeneration = 0;
   inFlightQuerySig = null;
+  inFlightResults.clear();
+  inFlightSummaries.clear();
+  inFlightScans.clear();
+  inFlightPoll = null;
+  settleSeq = 0;
+  lastSettledResults = null;
+  lastSettledSummary = null;
+  selectionBatchDepth = 0;
+  batchReloadPending = false;
+  batchLookbackScanPending = false;
   autoScanRequested.clear();
   catalogBootstrap = null;
   state = createInitialState();

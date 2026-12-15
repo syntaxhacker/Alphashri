@@ -58,6 +58,23 @@ describe("PatternFullscreenView as-of replay", () => {
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).not.toBeInTheDocument();
   });
 
+  test("docked: replay editors withheld even when wired, applied as-of still banners", () => {
+    render(() =>       <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        asOf="2026-09-30T14:30"
+        fromDate={null}
+        onAsOfChange={vi.fn()}
+      />);
+    expect(screen.queryByTestId("patterns-fullscreen-asof-controls")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-fullscreen-asof-from")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-fullscreen-asof-to")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent("Viewing as of 30 Sep, 14:30");
+  });
+
   test("renders From/To datetime inputs when replay is wired", () => {
     render(() =>       <PatternFullscreenView
         opened
@@ -90,7 +107,7 @@ describe("PatternFullscreenView as-of replay", () => {
         onAsOfChange={vi.fn()}
       />);
     const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
-    expect(banner).toHaveTextContent("Viewing as of 2026-09-30 14:30");
+    expect(banner).toHaveTextContent("Viewing as of 30 Sep, 14:30");
   });
 
   test("forwards appliedAsOf so a pending replay shows the loading form", () => {
@@ -106,7 +123,7 @@ describe("PatternFullscreenView as-of replay", () => {
         onAsOfChange={vi.fn()}
       />);
     const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
-    expect(banner).toHaveTextContent("Loading as-of 2026-09-30 14:30");
+    expect(banner).toHaveTextContent("Loading as-of 30 Sep, 14:30");
     expect(banner).not.toHaveTextContent("Viewing as of");
   });
 

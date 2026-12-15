@@ -33,7 +33,7 @@ describe("PatternsPage fullscreen chart", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     const select = await screen.findByTestId("patterns-fullscreen-timeframe");
     expect(select).toHaveValue("1h");
     expect(fetchSymbolChart).toHaveBeenCalledWith(
@@ -61,7 +61,7 @@ describe("PatternsPage fullscreen chart", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     await screen.findByTestId("patterns-fullscreen-modal");
     fetchSymbolChart.mockClear();
     // Phase 1 (candles only) then phase 2 (detection) — two-phase timeframe switch.
@@ -85,6 +85,8 @@ describe("PatternsPage fullscreen chart", () => {
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("IRCON", "1h", {
         detectPatterns: true,
+        signal: expect.any(AbortSignal),
+        universe: "nifty500",
       }),
     );
     await waitFor(() =>
@@ -107,7 +109,7 @@ describe("PatternsPage fullscreen chart", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     await screen.findByTestId("patterns-fullscreen-modal");
     expect(screen.getByTestId("patterns-fullscreen-modal")).toHaveTextContent("Falling Wedge");
     fetchSymbolChart.mockClear();
@@ -131,6 +133,8 @@ describe("PatternsPage fullscreen chart", () => {
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("IRCON", "1h", {
         detectPatterns: true,
+        signal: expect.any(AbortSignal),
+        universe: "nifty500",
       }),
     );
     await waitFor(() =>

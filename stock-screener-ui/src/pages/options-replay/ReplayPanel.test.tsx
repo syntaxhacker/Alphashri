@@ -2801,7 +2801,7 @@ describe("ReplayPanel", () => {
     expect(narrow.xAxis.axisLabel.formatter(replay.frames[1].t)).toBe("09:49");
   });
 
-  test("single-view layout: root fills its container and the header is one compact row", async () => {
+  test("single-view layout: root fills its container and the header wraps instead of clipping", async () => {
     setPendingOrder(request);
     render(() => <ReplayPanel />);
     const panel = await screen.findByTestId("options-replay-panel");
@@ -2813,7 +2813,9 @@ describe("ReplayPanel", () => {
     // One header row: back link, position badges and the Value-at exit inline.
     expect(meta.contains(screen.getByTestId("replay-back-to-positions"))).toBe(true);
     expect(meta.contains(await screen.findByTestId("replay-exit-time"))).toBe(true);
-    expect(meta.className).toContain("flex-nowrap");
+    // Wrapped, never nowrap-clipped: the exit summary must stay fully visible.
+    expect(meta.className).toContain("flex-wrap");
+    expect(meta.className.split(/\s+/)).not.toContain("flex-nowrap");
     expect(meta.className).toContain("min-h-9");
 
     const body = screen.getByTestId("replay-body");
@@ -2853,12 +2855,12 @@ describe("ReplayPanel", () => {
     const clock = screen.getByTestId("replay-clock");
     expect(clock.className).toContain("truncate");
     expect(clock).toHaveAttribute("title", "2026-11-17 09:48");
-    // Header exit segment shrinks instead of clipping at the viewport edge.
+    // Header exit segment shrinks and wraps instead of clipping at the edge.
     const exitRow = screen.getByTestId("replay-exit-row");
     expect(exitRow.className).toContain("min-w-0");
     expect(exitRow.className.split(/\s+/)).not.toContain("shrink-0");
     // The time pill wins over the summary: fixed 112px floor, never shrinks;
-    // the summary beside it is the segment that truncates.
+    // the summary beside it wraps to a second line rather than truncating.
     const pill = screen.getByTestId("replay-exit-time-pill");
     expect(pill.className).toContain("shrink-0");
     expect(pill.className).toContain("whitespace-nowrap");
@@ -2866,7 +2868,9 @@ describe("ReplayPanel", () => {
     expect(pill.contains(screen.getByTestId("replay-exit-time"))).toBe(true);
     const summary = screen.getByTestId("replay-exit-summary");
     expect(summary.className).toContain("min-w-0");
-    expect(summary.className).toContain("truncate");
+    expect(summary.className).toContain("whitespace-normal");
+    expect(summary.className).toContain("break-words");
+    expect(summary.className.split(/\s+/)).not.toContain("truncate");
     // The narration line is sr-only now — it must not cost a transport row.
     expect(screen.getByTestId("replay-transport-status").className).toContain("sr-only");
 
@@ -3665,8 +3669,8 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
       "If closed at 17:22 · premium move ₹0.00 − entry charges ₹77.50; exit charges not included · after session",
     );
     // Snapshot recordings warn on the coverage line, and the 17:22 bound is
-    // outside the session so the summary warns too. In the one-row header
-    // both are truncate-safe with the full text in their titles.
+    // outside the session so the summary warns too. Coverage truncates with
+    // its full text in the title; the summary wraps so its disclaimer shows.
     expect(screen.getByTestId("replay-exit-summary").className).toContain("text-fin-warning");
     expect(screen.getByTestId("replay-coverage").className).toContain("text-fin-warning");
     expect(screen.getByTestId("replay-coverage").className).toContain("truncate");
@@ -3674,7 +3678,9 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(screen.queryByTestId("replay-exit-echo")).toBeNull();
     expect(screen.queryByTestId("replay-exit-helper")).toBeNull();
     expect(screen.getByTestId("replay-exit-row").textContent).not.toContain("IST");
-    expect(screen.getByTestId("replay-exit-summary").className).toContain("truncate");
+    // The full summary (incl. the charges disclaimer) wraps, never truncates.
+    expect(screen.getByTestId("replay-exit-summary").className).toContain("whitespace-normal");
+    expect(screen.getByTestId("replay-exit-summary").className.split(/\s+/)).not.toContain("truncate");
     // The time pill is wide enough for the full PM glyph (112px field).
     expect((screen.getByTestId("replay-exit-time-field") as HTMLElement).style.width).toBe("112px");
     // Footnote sits in the one-row chart footer strip, truncate-safe with
@@ -3783,6 +3789,11 @@ describe("ReplayPanel honesty (recorded snapshots, pre-fill gating)", () => {
     expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent(
       "If closed at 09:49 · premium move ₹100.00; exit charges not included",
     );
+    // Regression: the clipped-at-the-right-edge hint must wrap, not truncate.
+    expect(screen.getByTestId("replay-exit-summary")).toHaveTextContent("exit charges not included");
+    expect(screen.getByTestId("replay-exit-summary").className).toContain("whitespace-normal");
+    expect(screen.getByTestId("replay-exit-summary").className.split(/\s+/)).not.toContain("truncate");
+    expect(screen.getByTestId("replay-meta").className).toContain("flex-wrap");
   });
 
   test("the commit caption books the recorded per-leg fills and entry charges", async () => {

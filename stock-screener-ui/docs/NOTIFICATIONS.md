@@ -43,9 +43,12 @@ duration. Clicking the toast body opens `/chart/<symbol>` via the
 
 - **Today/unread, never all-time.** The count is `today_count − acknowledged`,
   where `acknowledged` is what the user had seen when they last opened the panel
-  (`acknowledgeSurgeAlerts` on page 0, reset by the IST day key). A new session
-  starts fully unread; `resolveTodayCount` prefers the backend's bounded
-  `today_count` and only falls back to counting today's rows in the page.
+  (`acknowledgeSurgeAlerts` on page 0). The acknowledgement is persisted
+  per-user per-IST-day in `localStorage`
+  (`alphashri_surge_seen:<user.id ?? user.email ?? anon>`, `{count, day}`) and
+  rehydrated on reload, so a same-day reload stays acknowledged; only a new
+  IST day resets it to fully unread. `resolveTodayCount` prefers the backend's
+  bounded `today_count` and only falls back to counting today's rows in the page.
 - **Caps:** the badge text is capped at `9+` (`SURGE_BADGE_CAP`) so it cannot
   deform the icon; the aria-label/tooltip cap is `99+` (`SURGE_LABEL_CAP`).
 - **`total` is panel pagination only** — `hasMore = events.length < total`.

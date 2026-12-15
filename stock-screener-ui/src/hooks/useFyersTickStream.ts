@@ -9,8 +9,9 @@
  * One socket per symbol (the backend opens one hub subscription per client);
  * a module-level manager ref-counts consumers so a second mount of the same
  * symbol never opens a second socket. The broker token is resolved server-side
- * from the DB and an absent `token` is explicitly allowed, so no token is put
- * in the URL — none reaches proxy/access logs.
+ * from the DB; the app JWT is required by the backend handshake and sent as
+ * the `token` query param — the same mechanism the nifty report/burst
+ * streams use (re-read on every reconnect so a refreshed token is picked up).
  *
  * Poll precedence (for the chart lane): while `isLive()` is true the stream is
  * authoritative and the poll must be suppressed; on disconnected / reconnecting /
@@ -18,6 +19,7 @@
  */
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { API_BASE } from "@/api/config";
+import { getAccessToken } from "@/state/auth";
 
 const WS_PATH = "/ws/fyers/ticks";
 const MIN_RECONNECT_MS = 1_000;
@@ -27,10 +29,12 @@ export function fyersBackoffMs(attempt: number): number {
   return Math.min(MIN_RECONNECT_MS * 2 ** attempt, MAX_RECONNECT_MS);
 }
 
-/** Token-free on purpose — a JWT in a WS URL ends up in access logs. */
-export function buildFyersTicksUrl(base: string, symbol: string): string {
+/** App JWT goes in the `token` query param, mirroring the nifty WS streams. */
+export function buildFyersTicksUrl(base: string, symbol: string, token?: string | null): string {
   const wsBase = base.replace(/^http/, "ws").replace(/\/+$/, "");
-  return `${wsBase}${WS_PATH}?symbol=${encodeURIComponent(symbol)}`;
+  const params = new URLSearchParams({ symbol });
+  if (token) params.set("token", token);
+  return `${wsBase}${WS_PATH}?${params.toString()}`;
 }
 
 export interface FyersTick {
@@ -222,7 +226,7 @@ function connect(session: Session): void {
 
   let ws: WebSocket;
   try {
-    ws = new WebSocket(buildFyersTicksUrl(API_BASE, session.symbol));
+    ws = new WebSocket(buildFyersTicksUrl(API_BASE, session.symbol, getAccessToken()));
   } catch {
     scheduleReconnect(session);
     return;

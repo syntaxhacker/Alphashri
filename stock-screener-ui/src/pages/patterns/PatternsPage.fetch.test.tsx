@@ -31,7 +31,7 @@ describe("PatternsPage chart fetch ordering", () => {
     r(() => <PatternsPage {...makeProps({ results: [first, second], total: 2 })} />);
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
 
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     fireEvent.click(screen.getByTestId("patterns-card-RELIANCE-rising_wedge"));
     expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
 

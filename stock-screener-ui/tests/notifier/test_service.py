@@ -85,10 +85,14 @@ def _sr_isolation(monkeypatch):
         notifier_service._SR_BOOK_CACHE.update(
             {"date": None, "books": {}, "missing_at": {}, "logged_missing": set()}
         )
+        notifier_service.bust_nifty500_members_cache()
 
     _reset()
     monkeypatch.delenv("NOTIFIER_SR_SYMBOLS", raising=False)
     monkeypatch.delenv("NOTIFIER_SR_MAX_SYMBOLS", raising=False)
+    # NIFTY500 limb is covered in test_nifty500_move.py; stub membership empty
+    # here so legacy tick expectations (RELIANCE rows) stay focused.
+    monkeypatch.setattr(notifier_service, "_cached_nifty500_members", lambda: set())
     yield
     _reset()
 
@@ -501,7 +505,7 @@ def test_tick_pattern_detectors_seeds_then_transitions(session):
             _hit("INFY", "forming", breakout_level=1000.0, payload_json=infy_payload),
         ],
     )
-    seeded = tick_pattern_detectors(session, store, now=at(9, 10, 15))
+    seeded = tick_pattern_detectors(session, store, now=at(9, 10, 15), session_open=True)
     assert seeded["emitted"] == 0  # first job only seeds the baseline
     assert db_count(session) == 0
 
@@ -523,6 +527,7 @@ def test_tick_pattern_detectors_seeds_then_transitions(session):
     summary = tick_pattern_detectors(
         session, store, now=at(9, 10, 30),
         last_close_by_symbol={"INFY": 1020.0},  # +2% vs trigger 1000 (read-time)
+        session_open=True,
     )
     assert summary["emitted"] == 2
     rows = session.query(NotifierEvent).order_by(NotifierEvent.id).all()
@@ -537,9 +542,171 @@ def test_tick_pattern_detectors_seeds_then_transitions(session):
     assert payload["breakout_score"] >= 50
 
     # Watermark: re-ticking with no new completed job emits nothing new.
-    again = tick_pattern_detectors(session, store, now=at(9, 11, 0))
+    again = tick_pattern_detectors(session, store, now=at(9, 11, 0), session_open=True)
     assert again["emitted"] == 0
     assert db_count(session) == 2
+
+
+# --------------------------------------------------------------------------- #
+# Market-session gate for the pattern limb (no notifications while closed)
+# --------------------------------------------------------------------------- #
+#: Wednesday 2026-12-09 — a plain trading day, so the IST session bounds are
+#: the only gate in play. Weekday fixtures stay absolute: the suite's ``at()``
+#: helper is relative to "today", which drifts onto weekends.
+WED_OPEN = datetime(2026, 12, 9, 10, 15, tzinfo=IST)
+#: Saturday 2026-12-12 13:35 IST — the exact timestamp of the reported alert.
+SAT_ALERT = datetime(2026, 12, 12, 13, 35, tzinfo=IST)
+SUN_NOON = datetime(2026, 12, 13, 12, 0, tzinfo=IST)
+
+
+def _seed_pattern_baseline(session, store, *, now=WED_OPEN):
+    """Seed one confirmed pattern and return the store holding the baseline."""
+    _pattern_job(session, "job1", [_hit("RELIANCE", "confirmed")], universe="nifty50")
+    seeded = tick_pattern_detectors(session, store, now=now, session_open=True)
+    assert seeded["emitted"] == 0
+    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+    return store
+
+
+def _seed_failed_pattern_job(session):
+    _pattern_job(session, "job2", [_hit("RELIANCE", "failed")], universe="nifty50")
+    session.query(PatternComputeJob).filter_by(id="job2").update(
+        {PatternComputeJob.finished_at: datetime(2026, 12, 9, 10, 15)}
+    )
+    session.commit()
+
+
+def test_tick_pattern_detectors_closed_market_emits_nothing_and_keeps_baseline(session):
+    """A closed market must not produce pattern notifications.
+
+    Incident shape (2026-12-12): a closed-market rescan became a zero-hit
+    "reuse" scan job and the diff reported every confirmed pattern as
+    vanished — 14 alerts per rescan on a Saturday.
+    """
+    store = _seed_pattern_baseline(session, InMemoryDetectorStateStore())
+    _seed_failed_pattern_job(session)
+
+    closed = tick_pattern_detectors(session, store, now=SAT_ALERT)
+    assert closed["skipped"] is True and closed["reason"] == "market_closed"
+    assert closed["skipped_closed"] == 1
+    assert closed["emitted"] == 0
+    assert db_count(session) == 0
+    # No state write while closed: the baseline survives the closed window.
+    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+
+    # The diff resumes at the next open and reports the transition once.
+    reopened = tick_pattern_detectors(session, store, now=WED_OPEN, session_open=True)
+    assert reopened["emitted"] == 1
+    assert event_types(session) == ["pattern_failed"]
+
+
+def test_tick_pattern_detectors_closed_market_variants_emit_nothing(session):
+    """Weekend and off-hours windows are all closed."""
+    store = _seed_pattern_baseline(session, InMemoryDetectorStateStore())
+    _seed_failed_pattern_job(session)
+
+    for closed_at in (
+        SAT_ALERT,                                   # Saturday midday
+        SUN_NOON,                                    # Sunday midday
+        datetime(2026, 12, 9, 9, 14, tzinfo=IST),    # before the open
+        datetime(2026, 12, 9, 15, 31, tzinfo=IST),   # after the close
+        datetime(2026, 12, 9, 16, 30, tzinfo=IST),   # post-close reconcile window
+    ):
+        summary = tick_pattern_detectors(session, store, now=closed_at)
+        assert summary["skipped"] is True, closed_at
+        assert summary["reason"] == "market_closed", closed_at
+        assert summary["emitted"] == 0, closed_at
+    assert db_count(session) == 0
+    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+
+
+def test_tick_pattern_detectors_session_gate_boundaries(monkeypatch):
+    """The India session bounds are inclusive: 09:15 and 15:30 IST are open."""
+    monkeypatch.setattr("trading.utils.is_trading_holiday", lambda *a, **k: False)
+    assert is_universe_open("nifty50", datetime(2026, 12, 9, 9, 15, tzinfo=IST)) is True
+    assert is_universe_open("nifty50", datetime(2026, 12, 9, 15, 30, tzinfo=IST)) is True
+    assert is_universe_open("nifty50", datetime(2026, 12, 9, 9, 14, tzinfo=IST)) is False
+    assert is_universe_open("nifty50", datetime(2026, 12, 9, 15, 31, tzinfo=IST)) is False
+
+
+def test_tick_pattern_detectors_real_session_gate_defers_to_open(session, monkeypatch):
+    """The real gate (no injected session_open) defers a closed-window diff."""
+    monkeypatch.setattr("trading.utils.is_trading_holiday", lambda *a, **k: False)
+    store = _seed_pattern_baseline(session, InMemoryDetectorStateStore())
+    _seed_failed_pattern_job(session)
+
+    pre_open = tick_pattern_detectors(
+        session, store, now=datetime(2026, 12, 9, 9, 14, tzinfo=IST),
+    )
+    assert pre_open["skipped"] is True and pre_open["reason"] == "market_closed"
+    assert pre_open["emitted"] == 0 and db_count(session) == 0
+
+    at_close = tick_pattern_detectors(
+        session, store, now=datetime(2026, 12, 9, 15, 30, tzinfo=IST),
+    )
+    assert at_close["skipped"] is False
+    assert at_close["emitted"] == 1
+    assert event_types(session) == ["pattern_failed"]
+
+
+def test_tick_pattern_detectors_startup_during_closed_session_stays_silent(session):
+    """First evaluation after a boot during a closed session emits nothing."""
+    store = InMemoryDetectorStateStore()
+    _pattern_job(session, "job1", [_hit("RELIANCE", "confirmed")], universe="nifty50")
+
+    booted = tick_pattern_detectors(session, store, now=SAT_ALERT)
+    assert booted["skipped"] is True and booted["reason"] == "market_closed"
+    assert booted["emitted"] == 0 and db_count(session) == 0
+    # Nothing was seeded either — the baseline is built at the first open tick.
+    assert store.get("pattern:nifty50:1D") is None
+
+
+def test_tick_pattern_detectors_skips_reused_scan_job(session):
+    """A closed-market freshness reuse carries no hits of its own.
+
+    Diffing it against the baseline reports every confirmed pattern as
+    "vanished" — the false alert storm behind the reported notifications.
+    """
+    store = _seed_pattern_baseline(session, InMemoryDetectorStateStore())
+
+    reuse = PatternComputeJob(
+        id="reusejob",
+        universe="nifty50",
+        timeframe="1D",
+        status="completed",
+        total=100,
+        done=100,
+        params_json=json.dumps({"reused": True, "reused_from": "job1"}),
+    )
+    session.add(reuse)
+    session.commit()
+    session.query(PatternComputeJob).filter_by(id="reusejob").update(
+        {PatternComputeJob.finished_at: datetime(2026, 12, 12, 8, 4, 26)}
+    )
+    session.commit()
+
+    summary = tick_pattern_detectors(session, store, now=WED_OPEN, session_open=True)
+    assert summary["skipped_reused"] == 1
+    assert summary["emitted"] == 0
+    assert db_count(session) == 0
+    # The baseline still points at the last real scan.
+    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+
+
+def test_pattern_job_is_reuse_ignores_legacy_int_count():
+    """Legacy params stored the per-symbol reuse *count* (int) under ``reused``.
+
+    Mirrors ``chart_patterns/jobs.py::_overlay_persisted_extras``: only a
+    strict ``True`` (whole-scan short-circuit) or a ``reused_from`` source
+    job counts as a reuse.
+    """
+    is_reuse = notifier_service._pattern_job_is_reuse
+    job = lambda params: SimpleNamespace(params_json=json.dumps(params))  # noqa: E731
+    assert is_reuse(job({"reused": True})) is True
+    assert is_reuse(job({"reused_from": "job1"})) is True
+    assert is_reuse(job({"reused": 3})) is False
+    assert is_reuse(job({"reused": 0})) is False
+    assert is_reuse(job({})) is False
 
 
 def test_tick_eod_reconcile_after_16_once_per_day(session):
@@ -921,6 +1088,129 @@ def test_notifier_loop_threads_snapshot_close_into_pattern_tick(monkeypatch):
             )
         )
     assert captured["last_close_by_symbol"] == {"INFY": 1020.0}
+
+
+def _run_loop_once_with_pattern_summary(monkeypatch, pattern_summary):
+    """Run one loop iteration (raises _LoopDone at the first sleep)."""
+
+    class _FakeDb:
+        def close(self):
+            pass
+
+    class _LoopDone(Exception):
+        pass
+
+    async def fake_sleep(_seconds):
+        raise _LoopDone
+
+    monkeypatch.setattr(
+        notifier_service,
+        "tick_snapshot_detectors",
+        lambda _db, **_k: {"skipped": False, "last_close_by_symbol": {}},
+    )
+    monkeypatch.setattr(
+        notifier_service,
+        "tick_pattern_detectors",
+        lambda _db, **_k: pattern_summary,
+    )
+    monkeypatch.setattr(notifier_service, "tick_eod_reconcile", lambda _db: {"skipped": False})
+    monkeypatch.setattr(notifier_service, "tick_retention_prune", lambda _db: {"skipped": True})
+    monkeypatch.setattr(
+        notifier_service, "tick_index_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr(
+        notifier_service, "tick_watch_sma_detectors", lambda *_a, **_k: {"skipped": False}
+    )
+    monkeypatch.setattr("api.market_ticker.get_all_tickers", AsyncMock(return_value={}))
+    monkeypatch.setattr(notifier_service.asyncio, "sleep", fake_sleep)
+    monkeypatch.setenv("NOTIFIER_ENABLED", "1")
+    monkeypatch.setenv("NOTIFIER_US_WATCH_ENABLED", "0")
+
+    with pytest.raises(_LoopDone):
+        asyncio.run(
+            notifier_loop(
+                session_factory=_FakeDb,
+                snapshot_tick_sec=1,
+                pattern_poll_sec=1,
+                eod_poll_sec=1,
+            )
+        )
+
+
+def _pattern_skip_lines(caplog):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if "notifier pattern tick skipped" in record.getMessage()
+    ]
+
+
+def test_notifier_loop_logs_market_closed_pattern_skip_once(monkeypatch, caplog):
+    summary = {
+        "skipped": True,
+        "reason": "market_closed",
+        "skipped_closed": 1,
+        "skipped_reused": 0,
+        "combos": 0,
+    }
+    with caplog.at_level(logging.INFO, logger="api.notifier.service"):
+        _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    lines = _pattern_skip_lines(caplog)
+    assert len(lines) == 1
+    assert "reason=market_closed" in lines[0]
+    assert "skipped_closed=1" in lines[0]
+
+
+def test_notifier_loop_logs_skipped_reused_pattern_skip_once(monkeypatch, caplog):
+    summary = {
+        "skipped": False,
+        "reason": None,
+        "skipped_closed": 0,
+        "skipped_reused": 1,
+        "combos": 0,
+    }
+    with caplog.at_level(logging.INFO, logger="api.notifier.service"):
+        _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    lines = _pattern_skip_lines(caplog)
+    assert len(lines) == 1
+    assert "reason=skipped_reused" in lines[0]
+    assert "skipped_reused=1" in lines[0]
+
+
+def test_notifier_loop_open_pattern_tick_logs_no_skip_line(monkeypatch, caplog):
+    summary = {
+        "skipped": False,
+        "reason": None,
+        "skipped_closed": 0,
+        "skipped_reused": 0,
+        "combos": 1,
+    }
+    with caplog.at_level(logging.INFO, logger="api.notifier.service"):
+        _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    assert _pattern_skip_lines(caplog) == []
+
+
+def test_notifier_service_logger_info_enabled_by_default(monkeypatch, caplog):
+    # No caplog.at_level: the module-configured level must let INFO through,
+    # or the skip line is invisible in logs/alphashri.log live even though
+    # the tests above (which force INFO) pass.
+    assert notifier_service.logger.getEffectiveLevel() <= logging.INFO
+    assert notifier_service.logger.isEnabledFor(logging.INFO)
+    summary = {
+        "skipped": True,
+        "reason": "market_closed",
+        "skipped_closed": 1,
+        "skipped_reused": 0,
+        "combos": 0,
+    }
+    _run_loop_once_with_pattern_summary(monkeypatch, summary)
+
+    lines = _pattern_skip_lines(caplog)
+    assert len(lines) == 1
+    assert "reason=market_closed" in lines[0]
 
 
 # --------------------------------------------------------------------------- #
@@ -1441,7 +1731,7 @@ def test_tick_pattern_us_combo_explicit_gate(session):
     # SVC-5: a us pattern combo is skipped even on a confirmed->failed transition.
     store = InMemoryDetectorStateStore()
     _pattern_job(session, "usjob1", [_hit("RELIANCE", "confirmed")], universe="us")
-    seeded = tick_pattern_detectors(session, store, now=at(9, 10, 15))
+    seeded = tick_pattern_detectors(session, store, now=at(9, 10, 15), session_open=True)
     assert seeded["emitted"] == 0 and db_count(session) == 0
 
     _pattern_job(session, "usjob2", [_hit("RELIANCE", "failed")], universe="us")
@@ -1449,7 +1739,7 @@ def test_tick_pattern_us_combo_explicit_gate(session):
         {PatternComputeJob.finished_at: datetime(2026, 12, 9, 10, 15)}
     )
     session.commit()
-    summary = tick_pattern_detectors(session, store, now=at(9, 10, 30))
+    summary = tick_pattern_detectors(session, store, now=at(9, 10, 30), session_open=True)
     assert summary["emitted"] == 0
     assert db_count(session) == 0
 
@@ -4045,5 +4335,45 @@ def test_snapshot_pattern_trigger_persisted_exact_level_seeds_without_prev_side(
     assert summary["pattern_trigger_candidates"] == 0
     assert store.get("pattern:nifty500:1D")["identities"][ident]["trigger_emitted"] is False
     assert db_count(session) == 0
+
+
+def test_snapshot_tick_buffers_state_puts_until_write_phase(session, monkeypatch):
+    # V965: the sector-turn put (flushed pre-V965 before the velocity
+    # detector ran) must stay in memory during computation; only the
+    # closing replay may flush it.
+    model = notifier_service.NotifierDetectorState
+    seen_mid_tick = []
+    real_velocity = notifier_service.detect_sector_velocity_spike
+
+    def probing_velocity(*args, **kwargs):
+        seen_mid_tick.append(
+            session.query(model).filter_by(state_key="sector:BANKING").count()
+        )
+        return real_velocity(*args, **kwargs)
+
+    monkeypatch.setattr(notifier_service, "detect_sector_velocity_spike", probing_velocity)
+    envelope = snapshot_envelope(
+        [],
+        sector_flow=[
+            {
+                "sector": "BANKING",
+                "signed_turnover": -60 * CR,
+                "turnover": 6000 * CR,
+                "median_change": -0.3,
+            }
+        ],
+    )
+    summary = tick_snapshot_detectors(
+        session,
+        store=None,  # DbDetectorStateStore path (the prod limb)
+        now=at(9, 10, 0),
+        snapshot_fn=lambda _u, _l: envelope,
+        week52_refs={},
+        session_open=True,
+    )
+    assert summary["skipped"] is False
+    assert seen_mid_tick == [0]  # no flushed state row mid-computation
+    assert session.query(model).filter_by(state_key="sector:BANKING").count() == 1
+    assert DbDetectorStateStore(session).get("sector:BANKING", now=at(9, 10, 0)) is not None
 
 

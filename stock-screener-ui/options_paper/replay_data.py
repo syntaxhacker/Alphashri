@@ -312,6 +312,40 @@ class _SnapRow(NamedTuple):
     side: str
     ltp: Optional[float]
     spot: Optional[float]
+    quotes_live: bool = True
+
+
+def _clamp_view_stamp(ts: datetime, quotes_live: bool, session_date) -> datetime:
+    """Re-stamp a non-live view capture to its session's 15:30 close.
+
+    A ``quotes_live=False`` row is stamped at view time (e.g. a 16:46
+    capture carrying that day's closing prints) — the stamp lies about
+    when the prints happened, but the prints are real. Clamping to the
+    ``session_date`` close keeps them as the closing bar instead of
+    excluding them (which silently moved replays to the 15:02 print) or
+    leaving a fake evening bar. Pre-open stamps carrying the previous
+    session clamp to that session's close. In-session stamps and live
+    rows are untouched; a stamp already at 15:30 stays (idempotent).
+    """
+    if quotes_live:
+        return ts
+    day = None
+    if isinstance(session_date, datetime):
+        day = session_date.date()
+    elif isinstance(session_date, date):
+        day = session_date
+    elif session_date:
+        try:
+            day = date.fromisoformat(str(session_date)[:10])
+        except ValueError:
+            day = None
+    if day is None:
+        day = ts.date()
+    open_at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+    close_at = datetime(day.year, day.month, day.day, 15, 30, tzinfo=IST)
+    if ts > close_at or ts < open_at:
+        return close_at
+    return ts
 
 
 class SnapshotChainProvider:
@@ -402,12 +436,15 @@ class SnapshotChainProvider:
                     continue
                 if str(getattr(r, "expiry", "")) != key[1]:
                     continue
+                _quotes_live = bool(getattr(r, "quotes_live", True))
                 parsed.append(_SnapRow(
-                    ts=ts,
+                    ts=_clamp_view_stamp(
+                        ts, _quotes_live, getattr(r, "session_date", None)),
                     strike=_finite(getattr(r, "strike", None)),
                     side=str(getattr(r, "side", "")).upper(),
                     ltp=_finite(getattr(r, "ltp", None)),
                     spot=_finite(getattr(r, "spot", None)),
+                    quotes_live=_quotes_live,
                 ))
         finally:
             close = getattr(session, "close", None)
@@ -509,16 +546,19 @@ class SnapshotChainProvider:
         underlying = safe_underlying(underlying)
         side = str(opt).upper()
         observations = []
-        # Descending like the old ORDER BY ts DESC feed: ``_carry_series``
-        # lets the last observation of a minute win, so order is observable
-        # for duplicate-minute rows.
-        for r in reversed(self._parsed_rows(underlying, expiry, lo, hi)):
+        # Ascending: ``_carry_series`` lets the last observation of a
+        # minute win, so the latest print at/before minute-end is the
+        # minute's value — matching the file provider (the old descending
+        # feed wrongly kept the earliest print in the minute).
+        for r in self._parsed_rows(underlying, expiry, lo, hi):
             if r.strike is None or abs(r.strike - float(strike)) > 1e-6:
                 continue
             if r.side != side:
                 continue
             observations.append((r.ts, r.ltp))
-        return _carry_series(observations)
+        out = _carry_series(observations)
+        self.last_series_sources = {t: self.source for t, _px, _p in out}
+        return out
 
     def premium_candles(self, underlying: str, expiry: str, strike: float,
                         opt: str, from_ts: datetime, to_ts: datetime,
@@ -923,7 +963,9 @@ class FileChainProvider:
                     observations.append((ts, px))
             day += timedelta(days=1)
             count += 1
-        return _carry_series(observations)
+        out = _carry_series(observations)
+        self.last_series_sources = {t: self.source for t, _px, _p in out}
+        return out
 
     def premium_candles(self, underlying: str, expiry: str, strike: float,
                         opt: str, from_ts: datetime, to_ts: datetime,
@@ -1213,7 +1255,9 @@ class UpstoxChainProvider:
             t = _ist(ts)
             if lo <= t <= hi:
                 observations.append((t, px))
-        return _carry_series(observations)
+        out = _carry_series(observations)
+        self.last_series_sources = {t: self.source for t, _px, _p in out}
+        return out
 
     def premium_candles(self, underlying: str, expiry: str, strike: float,
                         opt: str, from_ts: datetime, to_ts: datetime,
@@ -1315,6 +1359,7 @@ class CompositeChainProvider:
         sorted ascending. No price is invented and no timestamp is duplicated.
         """
         merged: dict[datetime, tuple[float, bool]] = {}
+        merged_sources: dict[datetime, str] = {}
         contributed: list[str] = []
         for p in self.providers:
             # Upstox history is an opt-in network fallback behind the feature
@@ -1334,8 +1379,13 @@ class CompositeChainProvider:
                 contributed.append(source)
             for t, premium, priced in series:
                 # Earlier provider wins a duplicate; later ones add new marks.
-                merged.setdefault(_ist(t), (float(premium), bool(priced)))
+                key = _ist(t)
+                if key not in merged:
+                    merged[key] = (float(premium), bool(priced))
+                    merged_sources[key] = source
         self.last_sources["premium_series"] = "+".join(contributed)
+        # Winning tier per timestamp, for the engine's markSource field.
+        self.last_series_sources = dict(merged_sources)
         return [(t, merged[t][0], merged[t][1]) for t in sorted(merged)]
 
     def premium_candles(self, underlying: str, expiry: str, strike: float, opt: str,

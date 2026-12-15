@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
+import { getCachedSymbolChart } from "@/pages/patterns/patternsFullscreen";
 import { useLevelBook } from "@/hooks/useLevelBook";
 import type {
   ChartCandle,
@@ -32,6 +33,7 @@ import {
 } from "@/utils/chart/time";
 import { formatAgeLong } from "@/utils/ui-helpers";
 import { shortMonthName } from "@/utils/istChartTime";
+import { getChartPatternsState, patternUniverseScope } from "@/state/chartPatterns";
 
 /**
  * Session key from a LevelBook snapshot and whether it predates the current
@@ -399,6 +401,7 @@ function useSymbolPatternChartSolid(args: {
   asOf: () => string | null;
   fromDate: () => string | null;
   market: () => ChartMarket;
+  universe: () => string | null;
 }) {
   const [state, setState] = createSignal<ChartLoaderState>({
     symbol: args.symbol(),
@@ -463,10 +466,12 @@ function useSymbolPatternChartSolid(args: {
     const asOf = args.asOf();
     const fromDate = args.fromDate();
     const market = args.market();
+    const universe = market === "usa" ? null : args.universe();
     const baseOptions = {
       ...(asOf ? { asOf } : {}),
       ...(fromDate ? { fromDate } : {}),
       ...(refresh ? { refresh: true } : {}),
+      ...(universe ? { universe } : {}),
     };
 
     const applyChart = (
@@ -563,6 +568,21 @@ function useSymbolPatternChartSolid(args: {
       });
     };
 
+    // Cached-first paint: seed synchronously from the shared dock cache
+    // (exact symbol/tf/phase/lookback/asOf/fromDate/market key), then let the
+    // fetch below run as silent revalidation. A stale seed keeps its own
+    // freshness badges via `applyChart`; zero-candle entries never seed.
+    if (!refresh) {
+      const seed = getCachedSymbolChart(symbol, {
+        timeframe,
+        asOf,
+        fromDate,
+        market: market === "usa" ? "usa" : undefined,
+        universe,
+      });
+      if (seed && (seed.candles?.length ?? 0) > 0) applyChart(seed, market);
+    }
+
     // US is a single live-detection read: one call, no stored scan lookup and
     // no second fallback. The backend enables `detect_patterns` for the US
     // feed, so the returned hits/trend lines render like any other chart.
@@ -591,6 +611,9 @@ function useSymbolPatternChartSolid(args: {
           applyChart(chart, market);
           return;
         }
+        // Paint phase-1 candles/indicators now; detection runs behind them.
+        // A phase-2 failure keeps this painted frame (warning applied below).
+        if ((chart.candles?.length ?? 0) > 0) applyChart(chart, market);
         void fetchSymbolChart(symbol, timeframe, { ...baseOptions, detectPatterns: true })
           .then((chart) => applyChart(chart, market))
           .catch((err) => {
@@ -618,6 +641,7 @@ function useSymbolPatternChartSolid(args: {
     args.asOf();
     args.fromDate();
     args.market();
+    args.universe();
     load();
   });
 
@@ -715,6 +739,14 @@ const ChartView = () => {
     asOf: () => (isUS() ? null : asOf()),
     fromDate: () => (isUS() ? null : fromDate()),
     market,
+    // Stored hits resolve within the route universe when given, else the
+    // active patterns-store universe (the dock/list scope). Residual: a
+    // context-less deep link on a fresh session has neither and stays
+    // unscoped (newest-row) — no list row exists for it to contradict.
+    universe: () =>
+      patternUniverseScope(
+        firstParam(searchParams.universe) || getChartPatternsState().universe,
+      ),
   });
 
   // The fullscreen refresh must bypass the candle cache *and* recompute the

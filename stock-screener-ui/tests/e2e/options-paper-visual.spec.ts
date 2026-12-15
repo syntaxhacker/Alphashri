@@ -465,7 +465,10 @@ function replayResultRaw(overrides: Raw = {}): Raw {
  * end_ts past the last frame to that frame, so the panel's through-today
  * 23:59 bound (and the exact 15:00 deep link) carry the verified close
  * summary; an earlier bound answers with the stale 2026-12-05 10:03
- * numbers the audit found.
+ * numbers the audit found. Expiry is far-future on purpose: ReplayPanel's
+ * closedState() marks a known position expired once expiry < today
+ * (istTodayKey), replacing the bound summary with "Not applicable ·
+ * expired" — the unit suite uses the same 2030 idiom for this branch.
  */
 function exitBoundReplayRaw(url: URL): Raw {
   const endTs = url.searchParams.get("endTs") ?? "";
@@ -476,7 +479,7 @@ function exitBoundReplayRaw(url: URL): Raw {
   ];
   return replayResultRaw({
     position_id: 4,
-    expiry: "2026-12-11",
+    expiry: "2030-01-01",
     frames,
     coverage: { frames: frames.length, first: frames[0].t, last: frames[frames.length - 1].t, gaps: 0 },
     summary: {
@@ -596,7 +599,7 @@ async function openReplayRoute(
       body: JSON.stringify({
         positions: [
           paperPosition({ id: 9, entry_ts: "2026-11-17T09:15:00+05:30" }),
-          paperPosition({ id: 4, entry_ts: "2026-12-04T09:15:00+05:30", expiry: "2026-12-11" }),
+          paperPosition({ id: 4, entry_ts: "2026-12-04T09:15:00+05:30", expiry: "2030-01-01" }),
         ],
       }),
     });
@@ -766,7 +769,7 @@ for (const viewport of VIEWPORTS) {
       // "If closed at 15:00" above carries the bound; the old "mark 15:00"
       // suffix was dropped in the terse-copy pass (c2d59686).
       await expect(summary).not.toContainText("5,050.31");
-      await replayHeader(page, "RELIANCE", "2026-12-11");
+      await replayHeader(page, "RELIANCE", "2030-01-01");
       await capture(page, "replay-exit-bound-default", viewport);
       await page.goto("/options/replay/4?endTs=2026-12-04T15:00:00%2B05:30");
       await expect(page.getByTestId("replay-exit-time")).toHaveValue("15:00");

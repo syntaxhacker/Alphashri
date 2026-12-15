@@ -20,6 +20,8 @@ from trading.week52 import (
     is_within_52w_touch_gap,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestGapPct:
     def test_basic_gap_below_high(self):
@@ -179,7 +181,7 @@ class TestConfigTable:
 
     def test_turnover_default(self, monkeypatch):
         monkeypatch.delenv("SCREENER_52W_MIN_TURNOVER_CR", raising=False)
-        assert config.min_52w_turnover_cr() == 0.5
+        assert config.min_52w_turnover_cr() == 0.0
 
     def test_enrich_top_default(self, monkeypatch):
         monkeypatch.delenv("SCREENER_52W_ENRICH_TOP", raising=False)
@@ -263,7 +265,7 @@ class TestBatchAndCacheConfig:
             ("SCREENER_52W_TOUCH_EPS_PCT", config.touch_eps_pct, 0.5),
             ("SCREENER_RETEST_WINDOW_DAYS", config.retest_window_days, 5),
             ("SCREENER_52W_MIN_VOLUME_M", config.min_52w_volume_m, 0.0),
-            ("SCREENER_52W_MIN_TURNOVER_CR", config.min_52w_turnover_cr, 0.5),
+            ("SCREENER_52W_MIN_TURNOVER_CR", config.min_52w_turnover_cr, 0.0),
             ("SCREENER_52W_ENRICH_TOP", config.enrich_top_n, 80),
             ("SCREENER_TOUCH_BAND_GAP_PCT", config.touch_band_gap_pct, 5.0),
             ("SCREENER_TOUCH_LOOKBACK_TOP", config.touch_lookback_top, 120),

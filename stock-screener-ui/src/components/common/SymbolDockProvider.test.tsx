@@ -7,7 +7,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { useContext } from "solid-js";
 import { Router } from "@solidjs/router";
 import { UIProvider } from "@/ui";
-import { SymbolDockProvider } from "./SymbolDockProvider";
+import {
+  SymbolDockProvider,
+  __setPatternFullscreenLoaderForTests,
+  preloadPatternFullscreen,
+} from "./SymbolDockProvider";
 import {
   SymbolDockContext,
   chartHrefForSymbol,
@@ -18,16 +22,44 @@ import {
 import { ChartDockOutlet } from "./ChartDockOutlet";
 import { SymbolLink } from "./SymbolLink";
 
-const { mockRefreshSymbolChart } = vi.hoisted(() => ({
+const { mockRefreshSymbolChart, mockCloseFullscreen } = vi.hoisted(() => ({
   mockRefreshSymbolChart: vi.fn(),
+  mockCloseFullscreen: vi.fn(),
 }));
 
-// Routing is asserted, not followed: keep `Router` real but intercept navigate.
-const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
+// Routing is asserted, not followed: keep `Router` real but intercept navigate
+// and drive `useLocation` from signals so a test can simulate a route change
+// (pathname/search) without a real navigation.
+const routerMocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  pathname: "/screener",
+  search: "",
+  setPathname: null as ((value: string) => void) | null,
+  setSearch: null as ((value: string) => void) | null,
+}));
 
 vi.mock("@solidjs/router", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, useNavigate: () => routerMocks.navigate };
+  const { createSignal } = await import("solid-js");
+  const [pathname, setPathname] = createSignal(routerMocks.pathname);
+  const [search, setSearch] = createSignal(routerMocks.search);
+  routerMocks.setPathname = setPathname as (value: string) => void;
+  routerMocks.setSearch = setSearch as (value: string) => void;
+  return {
+    ...actual,
+    useNavigate: () => routerMocks.navigate,
+    useLocation: () => ({
+      get pathname() {
+        return pathname();
+      },
+      get search() {
+        return search();
+      },
+      get hash() {
+        return "";
+      },
+    }),
+  };
 });
 
 vi.mock("../../api/chartPatterns", () => ({
@@ -41,10 +73,17 @@ vi.mock("@/hooks/usePatternFullscreenSolid", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/usePatternFullscreenSolid")>();
   return {
     ...actual,
-    usePatternFullscreen: (...args: Parameters<typeof actual.usePatternFullscreen>) => ({
-      ...actual.usePatternFullscreen(...args),
-      refreshSymbolChart: mockRefreshSymbolChart,
-    }),
+    usePatternFullscreen: (...args: Parameters<typeof actual.usePatternFullscreen>) => {
+      const base = actual.usePatternFullscreen(...args);
+      return {
+        ...base,
+        refreshSymbolChart: mockRefreshSymbolChart,
+        closeFullscreen: () => {
+          mockCloseFullscreen();
+          base.closeFullscreen();
+        },
+      };
+    },
   };
 });
 
@@ -56,10 +95,12 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
       opened: boolean;
       symbol: string | null;
       loading?: boolean;
+      patternsLoading?: boolean;
       market?: string;
       onMaximize?: () => void;
       onClose?: () => void;
       onRefresh?: () => void;
+      onTimeframeChange?: (tf: string) => void;
       indicators?: unknown;
       srZones?: unknown[];
     }) => {
@@ -103,6 +144,7 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
         <div
           data-testid="patterns-chart-dock"
           data-loading={String(Boolean(props.loading))}
+          data-patterns-loading={String(Boolean(props.patternsLoading))}
           data-market={props.market ?? ""}
           data-indicators={String(Boolean(props.indicators))}
           data-sr-zones={String(props.srZones?.length ?? 0)}
@@ -129,6 +171,16 @@ vi.mock("@/components/patterns/PatternFullscreenView", async () => {
               refresh
             </button>
           ) : null}
+          {props.onTimeframeChange ? (
+            <button
+              type="button"
+              data-testid="patterns-dock-tf"
+              aria-label="Switch timeframe to 15m"
+              onClick={() => props.onTimeframeChange?.("15m")}
+            >
+              tf15
+            </button>
+          ) : null}
         </div>
       );
     },
@@ -148,6 +200,7 @@ vi.mock("@/state/optionsDock", async (importOriginal) => {
 import { __resetFullscreen } from "@/utils/patterns/fullscreenKey";
 import { __resetFullscreenChartCacheForTests } from "@/hooks/usePatternFullscreenSolid";
 import { fetchSymbolChart } from "../../api/chartPatterns";
+import { resetChartPatternsState, setUniverse } from "@/state/chartPatterns";
 
 const mockedFetchSymbolChart = vi.mocked(fetchSymbolChart);
 
@@ -250,6 +303,16 @@ function renderDock() {
   return render(() => (
     <Router root={() => <UIProvider><SymbolDockProvider><DockHarness /></SymbolDockProvider></UIProvider>} />
   ));
+}
+
+/** Simulate a router navigation by driving the mocked reactive location. */
+function navigateMockRoute(pathname: string, search = "") {
+  routerMocks.setPathname?.(pathname);
+  routerMocks.setSearch?.(search);
+}
+
+function resetMockRoute() {
+  navigateMockRoute("/screener");
 }
 
 // The shared chart cache is module-level (the page relies on it across hooks),
@@ -356,6 +419,190 @@ describe("SymbolDockProvider stale badge", () => {
     expect(mockRefreshSymbolChart).toHaveBeenCalledTimes(1);
   });
 
+});
+
+// F1: the app-wide dock reads the active patterns universe from the shared
+// chartPatterns store (the same state the Patterns list is scoped by), so a
+// dock opened over a universe-scoped surface cannot show another universe's
+// newest copy. F2: `custom` stays unscoped, mirroring the list.
+describe("SymbolDockProvider universe scope", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetChartPatternsState();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("dock open fetches with the active patterns universe from the store", async () => {
+    setUniverse("all_equity");
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(mockedFetchSymbolChart).toHaveBeenCalled();
+    for (const [, , opts] of mockedFetchSymbolChart.mock.calls) {
+      expect(opts).toMatchObject({ universe: "all_equity" });
+    }
+  });
+
+  test("a custom store universe stays unscoped, matching the list", async () => {
+    setUniverse("custom");
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(mockedFetchSymbolChart).toHaveBeenCalled();
+    for (const [, , opts] of mockedFetchSymbolChart.mock.calls) {
+      expect(opts).not.toHaveProperty("universe");
+    }
+  });
+});
+
+describe("SymbolDockProvider focus management", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // fireEvent.click does not focus like a real browser click / Enter keypress,
+  // so focus the opener first — that is the state `open()` captures.
+  test("explicit open moves focus into the dock; Escape closes and restores focus to the opener", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const opener = screen.getByTestId("open-ircon");
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+
+    await fireEvent.click(opener);
+
+    await waitFor(() => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"));
+    const dock = screen.getByTestId("symbol-dock");
+    expect(dock).toHaveAttribute("tabindex", "-1");
+    await waitFor(() => expect(document.activeElement).toBe(dock));
+
+    await fireEvent.keyDown(dock, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(opener);
+  });
+
+  test("close() from inside the dock restores focus, but never yanks focus from elsewhere on the page", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const opener = screen.getByTestId("open-ircon");
+    opener.focus();
+    await fireEvent.click(opener);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("symbol-dock")));
+
+    await fireEvent.click(screen.getByTestId("close-dock"));
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(opener);
+
+    // Reopen, move focus outside the dock, then Escape: the dock closes but
+    // focus stays where the user put it.
+    opener.focus();
+    await fireEvent.click(opener);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("symbol-dock")));
+    const elsewhere = screen.getByTestId("close-dock");
+    elsewhere.focus();
+    await fireEvent.keyDown(elsewhere, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  test("options-mode open also lands focus in the dock container, and close restores it", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const opener = screen.getByTestId("open-options");
+    opener.focus();
+    await fireEvent.click(opener);
+
+    const dock = await screen.findByTestId("symbol-dock");
+    expect(dock).toHaveAttribute("data-mode", "options");
+    await waitFor(() => expect(document.activeElement).toBe(dock));
+
+    await fireEvent.click(screen.getByTestId("close-dock"));
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("SymbolDockProvider preview focus", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  test("hover preview opens the dock without moving focus", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    const trigger = screen.getByTestId("preview-ircon");
+    trigger.focus();
+    fireEvent.mouseEnter(trigger, { relatedTarget: null });
+    vi.advanceTimersByTime(300);
+
+    await waitFor(() => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"));
+    expect(screen.getByTestId("symbol-dock")).toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 describe("SymbolDockProvider detection-as-of chip", () => {
@@ -588,8 +835,10 @@ describe("dock wrapper flex sizing", () => {
       resolve(process.cwd(), "src/components/common/SymbolDockProvider.tsx"),
       "utf8",
     );
+    // No closing quote: the two symbol-dock wrappers append focus-visible
+    // ring classes after this shared flex prefix.
     const wrapperClass =
-      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"';
+      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface';
     expect(source.split(wrapperClass).length - 1).toBe(3);
     expect(source).not.toContain("h-full");
   });
@@ -661,8 +910,10 @@ describe("dock sheet height + rail width (audit fixes)", () => {
   });
 
   test("the non-sheet dock wrappers are unchanged: flex-1 min-h-0, no h-full", () => {
+    // No closing quote: the two symbol-dock wrappers append focus-visible
+    // ring classes after this shared flex prefix.
     const wrapperClass =
-      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"';
+      'className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface';
     expect(source().split(wrapperClass).length - 1).toBe(3);
     expect(source()).not.toContain("h-full");
   });
@@ -1356,5 +1607,436 @@ describe("dock market forwarding to the chart view (V469 seam)", () => {
       "utf8",
     );
     expect(source).toContain("market={props.state.market}");
+  });
+});
+
+describe("chart chunk + intent prefetch (Lane C)", () => {
+  let loadCalls = 0;
+  let idleCallback: (() => void) | null = null;
+  const cancelIdle = vi.fn();
+
+  const stubMatchMedia = () =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+  // No onChartPrefetch prop: a non-Patterns surface (screener table etc.) whose
+  // only warming path is the dock context.
+  function renderLink(symbol = "SBIN", market?: string) {
+    return render(() => (
+      <Router
+        root={() => (
+          <UIProvider>
+            <SymbolDockProvider>
+              <SymbolLink symbol={symbol} market={market} testId="sym" chartTestId="sym-chart" />
+            </SymbolDockProvider>
+          </UIProvider>
+        )}
+      />
+    ));
+  }
+
+  beforeEach(() => {
+    __resetFullscreen();
+    stubMatchMedia();
+    loadCalls = 0;
+    idleCallback = null;
+    cancelIdle.mockClear();
+    __setPatternFullscreenLoaderForTests(() => {
+      loadCalls += 1;
+      return Promise.resolve({});
+    });
+    // Capture-only idle stub: mount must never schedule an idle warm-up, so
+    // `idleCallback` staying null is part of the lazy-on-click contract.
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      idleCallback = cb;
+      return 1;
+    });
+    vi.stubGlobal("cancelIdleCallback", cancelIdle);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    __setPatternFullscreenLoaderForTests(null);
+    vi.useRealTimers();
+  });
+
+  test("preloadPatternFullscreen dedupes repeated triggers to one chunk load", async () => {
+    const p1 = preloadPatternFullscreen();
+    const p2 = preloadPatternFullscreen();
+    const p3 = preloadPatternFullscreen();
+    expect(p2).toBe(p1);
+    expect(p3).toBe(p1);
+    await p1;
+    expect(loadCalls).toBe(1);
+  });
+
+  test("mount does not warm the chunk after idle/timers run; hover/focus intent preloads once and prefetches chart data", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    vi.useFakeTimers();
+    renderLink();
+
+    // Lazy-on-click contract: mounting the provider (present on every route)
+    // must not schedule or fire a chunk preload.
+    expect(idleCallback).toBeNull();
+    expect(loadCalls).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    expect(loadCalls).toBe(0);
+    vi.useRealTimers();
+
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    fireEvent.focus(screen.getByTestId("sym-chart"));
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    expect(loadCalls).toBe(1);
+
+    await waitFor(() =>
+      expect(mockedFetchSymbolChart).toHaveBeenCalledWith(
+        "SBIN",
+        "1D",
+        expect.objectContaining({ detectPatterns: false }),
+      ),
+    );
+    // Repeated intent joins the in-flight/cache copy — one network fetch.
+    expect(mockedFetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  test("without requestIdleCallback mount still does not fall back to a delayed preload timer", () => {
+    vi.stubGlobal("requestIdleCallback", undefined);
+    vi.useFakeTimers();
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderLink();
+
+    expect(loadCalls).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    expect(loadCalls).toBe(0);
+  });
+
+  test("US hover intent neither preloads the NSE chunk nor prefetches NSE chart data", () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderLink("AAPL", "NASDAQ");
+
+    fireEvent.mouseEnter(screen.getByTestId("sym-chart"));
+    fireEvent.focus(screen.getByTestId("sym-chart"));
+
+    expect(loadCalls).toBe(0);
+    expect(mockedFetchSymbolChart).not.toHaveBeenCalled();
+  });
+
+  test("patterns chip is hidden while detection runs behind already-painted candles", async () => {
+    let resolvePhase2!: (v: never) => void;
+    mockedFetchSymbolChart.mockReset();
+    mockedFetchSymbolChart.mockResolvedValueOnce(FRESH_CHART);
+    mockedFetchSymbolChart.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePhase2 = resolve;
+        }),
+    );
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveAttribute(
+        "data-patterns-loading",
+        "true",
+      ),
+    );
+    expect(screen.queryByTestId("dock-patterns-loading")).not.toBeInTheDocument();
+
+    resolvePhase2(FRESH_CHART);
+  });
+
+  test("patterns chip stays while detection runs with no candles painted yet", async () => {
+    const EMPTY_CHART = {
+      candles: [],
+      hits: [],
+      cached: false,
+      stale: false,
+    } as never;
+    let resolvePhase2!: (v: never) => void;
+    mockedFetchSymbolChart.mockReset();
+    mockedFetchSymbolChart.mockResolvedValueOnce(EMPTY_CHART);
+    mockedFetchSymbolChart.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePhase2 = resolve;
+        }),
+    );
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveAttribute(
+        "data-patterns-loading",
+        "true",
+      ),
+    );
+    const chip = screen.getByTestId("dock-patterns-loading");
+    expect(chip).toHaveTextContent("Computing patterns");
+
+    resolvePhase2(EMPTY_CHART);
+  });
+});
+
+describe("route-change cleanup (dock must not survive /chart)", () => {
+  beforeEach(() => {
+    __resetFullscreen();
+    resetMockRoute();
+    mockCloseFullscreen.mockClear();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("1200px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetMockRoute();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openDocked() {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    mockCloseFullscreen.mockClear();
+  }
+
+  async function openMaximized() {
+    await openDocked();
+    await fireEvent.click(screen.getByTestId("patterns-chart-expand"));
+    await screen.findByTestId("patterns-fullscreen-modal");
+    mockCloseFullscreen.mockClear();
+  }
+
+  test("maximized modal navigating to /chart/RELIANCE closes modal and dock via closeFullscreen", async () => {
+    await openMaximized();
+
+    navigateMockRoute("/chart/RELIANCE");
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(mockCloseFullscreen).toHaveBeenCalled();
+  });
+
+  test("open dock navigating to /chart removes the rail and back does not resurrect it", async () => {
+    await openDocked();
+
+    navigateMockRoute("/chart/IRCON");
+
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(mockCloseFullscreen).toHaveBeenCalled();
+
+    mockCloseFullscreen.mockClear();
+    navigateMockRoute("/screener");
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument();
+    expect(mockCloseFullscreen).not.toHaveBeenCalled();
+  });
+
+  test("a search-only change (?view=) leaves an open dock open", async () => {
+    await openDocked();
+
+    navigateMockRoute("/screener", "?view=heatmap");
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+    expect(screen.getByTestId("symbol-dock")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON");
+    expect(mockCloseFullscreen).not.toHaveBeenCalled();
+  });
+
+  test("maximized modal navigating to a non-chart route closes only the modal", async () => {
+    await openMaximized();
+
+    navigateMockRoute("/home");
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("symbol-dock")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-chart-expand")).toBeInTheDocument();
+    expect(mockCloseFullscreen).not.toHaveBeenCalled();
+  });
+
+  test("hover preview navigating to /chart is cleared", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    fireEvent.mouseEnter(screen.getByTestId("preview-ircon"), { relatedTarget: null });
+    await waitFor(
+      () => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+      { timeout: 1500 },
+    );
+    mockCloseFullscreen.mockClear();
+
+    navigateMockRoute("/chart/IRCON");
+
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+    expect(mockCloseFullscreen).toHaveBeenCalled();
+  });
+});
+
+// D2: a dock opened at ≥1200px has no rail below the breakpoint. A pinned
+// chart must hand off to its route instead of vanishing; a hover preview just
+// stays hidden (no navigation), and crossing back on the chart route must not
+// resurrect the dock the route owns now.
+describe("resize below the dock breakpoint (D2 handoff)", () => {
+  function stubResizingMatchMedia(initialDesktop: boolean) {
+    let desktop = initialDesktop;
+    const listeners = new Set<(event: { matches: boolean }) => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return query.includes("1200px") ? desktop : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: (cb: (event: { matches: boolean }) => void) => listeners.add(cb),
+      removeListener: (cb: (event: { matches: boolean }) => void) => listeners.delete(cb),
+      addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) =>
+        listeners.add(cb),
+      removeEventListener: (_type: string, cb: (event: { matches: boolean }) => void) =>
+        listeners.delete(cb),
+      dispatchEvent: vi.fn(),
+    }));
+    return {
+      setDesktop(next: boolean) {
+        desktop = next;
+        listeners.forEach((cb) => cb({ matches: next }));
+      },
+    };
+  }
+
+  let resize: ReturnType<typeof stubResizingMatchMedia>;
+
+  beforeEach(() => {
+    __resetFullscreen();
+    resetMockRoute();
+    routerMocks.navigate.mockClear();
+    mockCloseFullscreen.mockClear();
+    resize = stubResizingMatchMedia(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetMockRoute();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openPinned() {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+    await fireEvent.click(screen.getByTestId("open-ircon"));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    routerMocks.navigate.mockClear();
+  }
+
+  const flush = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+  test("a pinned dock crossing below 1200px navigates to the chart route", async () => {
+    await openPinned();
+
+    resize.setDesktop(false);
+
+    await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/IRCON"));
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a pinned dock on a non-default timeframe carries ?tf= to the route", async () => {
+    await openPinned();
+
+    await fireEvent.click(screen.getByTestId("patterns-dock-tf"));
+    await waitFor(() =>
+      expect(mockedFetchSymbolChart).toHaveBeenCalledWith(
+        "IRCON",
+        "15m",
+        expect.objectContaining({}),
+      ),
+    );
+    routerMocks.navigate.mockClear();
+
+    resize.setDesktop(false);
+
+    await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/IRCON?tf=15m"));
+  });
+
+  test("crossing back on the /chart route does not resurrect the dock", async () => {
+    await openPinned();
+
+    resize.setDesktop(false);
+    await waitFor(() => expect(routerMocks.navigate).toHaveBeenCalledWith("/chart/IRCON"));
+
+    // The router follows the navigation; route cleanup closes the dock there.
+    navigateMockRoute("/chart/IRCON");
+    await waitFor(() => expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument());
+
+    resize.setDesktop(true);
+    await flush();
+
+    expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument();
+    expect(routerMocks.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  test("a hover preview crossing below 1200px hides without navigating, and crossing back re-renders it", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    fireEvent.mouseEnter(screen.getByTestId("preview-ircon"), { relatedTarget: null });
+    await waitFor(
+      () => expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+      { timeout: 1500 },
+    );
+    routerMocks.navigate.mockClear();
+
+    resize.setDesktop(false);
+    await flush();
+
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("symbol-dock")).not.toBeInTheDocument();
+
+    resize.setDesktop(true);
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON"),
+    );
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+  });
+
+  test("an options dock crossing below 1200px keeps its sheet and never navigates", async () => {
+    mockedFetchSymbolChart.mockResolvedValue(FRESH_CHART);
+    renderDock();
+
+    await fireEvent.click(screen.getByTestId("open-options"));
+    await screen.findByTestId("options-dock-panel");
+    routerMocks.navigate.mockClear();
+
+    resize.setDesktop(false);
+    await flush();
+
+    expect(routerMocks.navigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("options-dock-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("options-dock-panel")).toBeInTheDocument();
   });
 });

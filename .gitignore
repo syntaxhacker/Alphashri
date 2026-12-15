@@ -132,6 +132,12 @@ db/alphashri.db-wal
 stock-screener-ui/db/alphashri.db-shm
 stock-screener-ui/db/alphashri.db-wal
 
+# Session artifact dirs (QA scripts/PNGs/logs, Playwright blob-report zips):
+# safety net against accidental commits; new artifacts belong under
+# /workspaces/test-rag/.agent-artifacts/ in Codespaces (see AGENTS.md).
+stock-screener-ui/.artifacts-pr658/
+stock-screener-ui/blob-report/
+
 # ---------------------------------------------------------------------------
 # Secrets and credentials (never commit)
 # ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ import { createMemo, createSignal, splitProps } from "solid-js";
 import { cn } from "../cn";
 import { typeSize } from "../typography";
 import { stripLegacyInputProps } from "./legacyProps";
+import { IconMinus, IconPlus } from "../icons";
 import { createFieldA11y } from "./fieldError";
 import { fieldBox } from "./fieldScale";
 import type { UINumberInputProps } from "../types";
@@ -312,6 +313,8 @@ export function NumberInput(props: UINumberInputProps) {
               data-part="number-steppers"
               style={{ "right": "2px", "top": "1px", "bottom": "1px", "width": `${STEPPER_GUTTER - 4}px` }}
             >
+              {/* Icon-only steppers (LegBuilder pattern): symbol-only text leaves axe
+                  label-content-name-mismatch permanently "unable to determine". */}
               <button
                 type="button"
                 tabindex={-1}
@@ -322,7 +325,7 @@ export function NumberInput(props: UINumberInputProps) {
                 className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
-                +
+                <IconPlus size={12} />
               </button>
               <button
                 type="button"
@@ -334,7 +337,7 @@ export function NumberInput(props: UINumberInputProps) {
                 className="flex flex-1 items-center justify-center enabled:hover:bg-fin-surface-alt enabled:active:bg-fin-surface"
                 style={stepperStyle()}
               >
-                −
+                <IconMinus size={12} />
               </button>
             </div>
           )}

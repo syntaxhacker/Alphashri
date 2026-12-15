@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from chart_patterns import features as F
+
+pytestmark = pytest.mark.unit
 
 
 def test_flat_boundary_tiebreak_uses_longest_span():

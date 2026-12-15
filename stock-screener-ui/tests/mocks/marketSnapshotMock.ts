@@ -210,6 +210,8 @@ function mockSnapshotAggSectorFlow(rows: readonly MockSnapshotAggRow[]) {
   const result = [...groups.entries()].map(([sector, members]) => {
     let turnover = 0;
     let signedTurnover = 0;
+    let positiveTurnover = 0;
+    let negativeTurnover = 0;
     let missingTurnover = 0;
     let advances = 0;
     let declines = 0;
@@ -224,6 +226,8 @@ function mockSnapshotAggSectorFlow(rows: readonly MockSnapshotAggRow[]) {
       if (traded !== null && Number.isFinite(traded)) {
         turnover += traded;
         signedTurnover += traded * (change > 0 ? 1 : change < 0 ? -1 : 0);
+        if (change > 0) positiveTurnover += traded;
+        else if (change < 0) negativeTurnover += traded;
       } else {
         missingTurnover += 1;
       }
@@ -236,6 +240,8 @@ function mockSnapshotAggSectorFlow(rows: readonly MockSnapshotAggRow[]) {
       members: members.length,
       turnover,
       signed_turnover: signedTurnover,
+      positive_turnover: positiveTurnover,
+      negative_turnover: negativeTurnover,
       median_change: medianChange,
       // Fixture-shape alias; flow readers use either name for the median.
       change: medianChange,
@@ -320,15 +326,27 @@ function mockSnapshotAggBreadth(rows: readonly MockSnapshotAggRow[]) {
     const rawLow = !inverted && close !== null && low52 !== null && low52 > 0;
     const toHigh = mockSnapshotAggFiniteNum(row.to_52w_high_pct);
     const fromLow = mockSnapshotAggFiniteNum(row.from_52w_low_pct);
+    // Session-touch NH/NL (mirrors snapshot.py _breadth): when the row
+    // carries day extremes they decide; the close/gap rule is the fallback.
+    const dayHigh = mockSnapshotAggFiniteNum(row.high);
+    const dayLow = mockSnapshotAggFiniteNum(row.low);
     if (rawHigh || toHigh !== null) {
       high52Covered += 1;
-      if ((rawHigh && close !== null && high52 !== null && close >= high52) || (toHigh !== null && toHigh >= 0)) {
+      if (!inverted && dayHigh !== null) {
+        if (high52 !== null && dayHigh >= high52) {
+          newHighs += 1;
+        }
+      } else if ((rawHigh && close !== null && high52 !== null && close >= high52) || (toHigh !== null && toHigh >= 0)) {
         newHighs += 1;
       }
     }
     if (rawLow || fromLow !== null) {
       low52Covered += 1;
-      if ((rawLow && close !== null && low52 !== null && close <= low52) || (fromLow !== null && fromLow <= 0)) {
+      if (!inverted && dayLow !== null) {
+        if (low52 !== null && dayLow <= low52) {
+          newLows += 1;
+        }
+      } else if ((rawLow && close !== null && low52 !== null && close <= low52) || (fromLow !== null && fromLow <= 0)) {
         newLows += 1;
       }
     }

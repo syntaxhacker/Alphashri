@@ -1,0 +1,142 @@
+"""Auth gates for the optional-token WS streams + news sentiment (sweep L8/L11).
+
+All three optional-token streams are gated: a missing, invalid, or
+non-access token is rejected at the handshake with HTTP 401 before any
+stream compute/subscription happens. A valid access token (the existing
+``?token=`` mechanism the nifty clients already use) is accepted.
+``GET /api/news/sentiment/{symbol}`` likewise requires ``get_current_user``:
+unauthenticated requests 401 before the aggregator/scraper/LLM path runs.
+"""
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import jwt
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from api.auth import JWT_ALGORITHM, JWT_SECRET_KEY, create_access_token, get_current_user
+from api.reports_api import fyers_ws, nifty_ws
+
+pytestmark = pytest.mark.unit
+
+_ACCESS_TOKEN, _ = create_access_token(1)
+
+
+def _refresh_type_token() -> str:
+    payload = {
+        "sub": "1",
+        "type": "refresh",
+        "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+    }
+    return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+
+
+def _make_client() -> TestClient:
+    app = FastAPI()
+    app.include_router(nifty_ws.router)
+    app.include_router(fyers_ws.router)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+class TestWsHandshakeGate:
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/ws/nifty/report",
+            "/ws/nifty/report?token=bad-token",
+            f"/ws/nifty/report?token={_refresh_type_token()}",
+            "/ws/nifty/bursts",
+            "/ws/nifty/bursts?token=bad-token",
+            "/ws/fyers/ticks?symbol=NIFTY",
+            "/ws/fyers/ticks?symbol=NIFTY&token=bad-token",
+        ],
+    )
+    def test_missing_or_invalid_token_rejected_401_at_handshake(self, path):
+        client = _make_client()
+        with pytest.raises(Exception) as exc_info:
+            with client.websocket_connect(path) as ws:
+                ws.receive_json()
+        # Pre-accept HTTPException(401) surfaces as a handshake denial.
+        assert getattr(exc_info.value, "status_code", None) == 401
+
+    def test_valid_token_accepted_on_nifty_report(self):
+        client = _make_client()
+        report = {"mode": "live", "spot": 22700.0, "fetched_at": "2026-10-16T10:00:00+05:30"}
+        with patch(
+            "api.reports_api.nifty._compute_live",
+            new=AsyncMock(return_value=report),
+        ):
+            with client.websocket_connect(f"/ws/nifty/report?token={_ACCESS_TOKEN}") as ws:
+                frame = ws.receive_json()
+        assert frame == {"type": "report", "data": report}
+
+    def test_valid_token_accepted_on_nifty_bursts(self):
+        client = _make_client()
+        with client.websocket_connect(f"/ws/nifty/bursts?token={_ACCESS_TOKEN}") as ws:
+            frame = ws.receive_json()
+        assert frame["type"] == "snapshot"
+
+    def test_valid_token_accepted_on_fyers_ticks(self, monkeypatch):
+        monkeypatch.setattr(fyers_ws, "_resolve_token", lambda: (None, "no_token"))
+        client = _make_client()
+        with client.websocket_connect(
+            f"/ws/fyers/ticks?symbol=NIFTY&token={_ACCESS_TOKEN}"
+        ) as ws:
+            frame = ws.receive_json()
+        assert frame["type"] == "status"
+        assert frame["state"] == "disconnected"
+
+
+class TestNewsSentimentGate:
+    @pytest.fixture(autouse=True)
+    def _app(self):
+        import api_server_fastapi
+
+        api_server_fastapi._news_available = True
+        api_server_fastapi._llm_available = True
+        yield api_server_fastapi.app
+
+    def test_unauthenticated_sentiment_401_and_no_llm_spend(self, _app):
+        cached = {"symbol": "RELIANCE", "status": "SUCCESS"}
+        override = _app.dependency_overrides.pop(get_current_user, None)
+        try:
+            with patch("cache.redis_client.cache_get", return_value=cached) as mock_get, \
+                 patch("cache.redis_client.is_cache_available", return_value=True), \
+                 patch("api_server_fastapi.article_analyzer") as mock_analyzer, \
+                 patch("api_server_fastapi.fetch_article_content") as mock_fetcher:
+                response = TestClient(_app, raise_server_exceptions=False).get(
+                    "/api/news/sentiment/RELIANCE"
+                )
+            assert response.status_code == 401
+            mock_get.assert_not_called()
+            mock_fetcher.assert_not_called()
+            mock_analyzer.analyze_article.assert_not_called()
+        finally:
+            if override is not None:
+                _app.dependency_overrides[get_current_user] = override
+
+    def test_authenticated_sentiment_200(self, _app):
+        cached = {
+            "symbol": "RELIANCE",
+            "status": "SUCCESS",
+            "sentiment_score": 40.0,
+            "sentiment_label": "BULLISH",
+            "articles_analyzed": 2,
+            "trade_ideas": [],
+        }
+        _app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id=1, email="test@example.com"
+        )
+        try:
+            with patch("cache.redis_client.cache_get", return_value=cached), \
+                 patch("cache.redis_client.is_cache_available", return_value=True):
+                response = TestClient(_app, raise_server_exceptions=False).get(
+                    "/api/news/sentiment/RELIANCE"
+                )
+            assert response.status_code == 200
+            assert response.json()["sentiment_label"] == "BULLISH"
+        finally:
+            _app.dependency_overrides.pop(get_current_user, None)

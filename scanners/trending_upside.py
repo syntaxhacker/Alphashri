@@ -6,12 +6,38 @@ import pandas as pd
 import time
 import sys
 import os
+from pathlib import Path
 
 # Add path to import utils modules
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from utils.tv_utils import clean_and_deduplicate, format_change, format_rsi
 
 console = Console()
+
+# Bound lazily by _resolve_tv_scanner_data(); the placeholder keeps
+# `import trending_upside` working before stock-screener-ui is on sys.path.
+TvCookiesUnavailable = None
+_TV_GET_SCANNER_DATA = None
+
+
+def _resolve_tv_scanner_data():
+    """Return api.tv.get_scanner_data, inserting the sibling app dir if needed."""
+    global TvCookiesUnavailable, _TV_GET_SCANNER_DATA
+    try:
+        from api.tv import get_scanner_data, TvCookiesUnavailable as _exc
+    except ImportError:
+        sibling = Path(__file__).resolve().parent.parent / "stock-screener-ui"
+        if str(sibling) not in sys.path:
+            sys.path.insert(0, str(sibling))
+        from api.tv import get_scanner_data, TvCookiesUnavailable as _exc
+    TvCookiesUnavailable = _exc
+    _TV_GET_SCANNER_DATA = get_scanner_data
+    return _TV_GET_SCANNER_DATA
+
+
+def _tv_scanner_data(query):
+    """Execute a Query through api.tv (cookies required; never anonymous)."""
+    return _resolve_tv_scanner_data()(query)
 
 SCREENER_PROFILES = {
     'price_surge': {
@@ -180,6 +206,21 @@ SCREENER_PROFILES = {
             'to_52w_high', 'high_52w', 'low_52w', 'days_ago', 'sector',
         ],
         'default_sort': {'column': 'to_52w_high', 'direction': 'asc'},
+        'query': {
+            'select': ['name', 'close'],
+            'filters': [],
+            'order_by': ('volume', False),
+        },
+    },
+    '52w_low': {
+        'label': '52W Low',
+        'description': 'Upstox 52-week low range',
+        'indicators': ['52W Low', '52W Low Gap %'],
+        'columns': [
+            'symbol', 'score', 'touched_52w', 'tv_price', 'upstox_price', 'day_change',
+            'from_52w_low_pct', 'low_52w', 'high_52w', 'days_ago', 'sector',
+        ],
+        'default_sort': {'column': 'from_52w_low_pct', 'direction': 'asc'},
         'query': {
             'select': ['name', 'close'],
             'filters': [],
@@ -776,10 +817,11 @@ def _score_by_profile(df, profile):
 
 def fetch_trending_stocks(limit=50, profile='trending'):
     """Unified query engine for all screener profiles."""
+    _resolve_tv_scanner_data()
     try:
         profile = profile if profile in SCREENER_PROFILES else 'trending'
         query = _query_by_profile(profile, limit)
-        _, df = query.get_scanner_data()
+        _, df = _tv_scanner_data(query)
         if df.empty:
             return df
 
@@ -790,6 +832,8 @@ def fetch_trending_stocks(limit=50, profile='trending'):
 
         df = _normalize_for_verifier(df)
         return df.head(limit)
+    except TvCookiesUnavailable:
+        raise
     except Exception as e:
         console.print(f"[red]Error fetching data: {e}[/red]")
         return pd.DataFrame()
@@ -797,6 +841,7 @@ def fetch_trending_stocks(limit=50, profile='trending'):
 
 def fetch_intraday_snapshot(limit=120, min_cap=50_000_000_000, min_rvol=0.5, min_price=20):
     """Fetch a single intraday snapshot for India stocks."""
+    _resolve_tv_scanner_data()
     try:
         query = (
             Query()
@@ -815,10 +860,12 @@ def fetch_intraday_snapshot(limit=120, min_cap=50_000_000_000, min_rvol=0.5, min
             .limit(limit)
         )
 
-        _, df = query.get_scanner_data()
+        _, df = _tv_scanner_data(query)
         if df.empty:
             return df
         return clean_and_deduplicate(df)
+    except TvCookiesUnavailable:
+        raise
     except Exception as e:
         console.print(f"[red]Error fetching intraday snapshot: {e}[/red]")
         return pd.DataFrame()

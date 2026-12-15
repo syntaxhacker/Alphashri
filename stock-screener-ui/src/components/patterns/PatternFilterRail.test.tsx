@@ -121,6 +121,48 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-reset")).toBeInTheDocument();
   });
 
+  // Every rail select/combobox/spinbutton needs an accessible name (axe
+  // `label` / `select-name`): the section headings are plain text, so each
+  // control carries its heading text as its aria-label.
+  test("every rail control is reachable by its section-heading accessible name", () => {
+    render(() => <PatternFilterRail {...makeProps()} />);
+    for (const name of [
+      "Presets",
+      "Pattern family",
+      "Direction",
+      "Status",
+      "Setup state",
+      "Shape quality",
+      "Formed within (bars)",
+      "Sort",
+      "Base length (days)",
+    ]) {
+      expect(screen.getByRole("combobox", { name }), name).toBeInTheDocument();
+    }
+    for (const name of [
+      "Range ≤ %",
+      "52W gap ≤ %",
+      "Range pos ≥ %",
+      "Score ≥",
+      "Breakout ≥",
+      "Rel vol ≥",
+      "Volume ≥ M",
+      "10d avg vol ≥ K",
+    ]) {
+      expect(screen.getByRole("spinbutton", { name }), name).toBeInTheDocument();
+    }
+    expect(screen.getByRole("textbox", { name: "Find a pattern" })).toBeInTheDocument();
+  });
+
+  test("sequence selects carry their visible text as accessible names", () => {
+    const props = makeProps({
+      filters: { ...FILTERS, pattern_id: ["consolidation", "rising_wedge"], sequence: true },
+    });
+    render(() => <PatternFilterRail {...props} />);
+    expect(screen.getByRole("combobox", { name: "Max gap" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Last step ≤" })).toBeInTheDocument();
+  });
+
   test("renders all 19 catalog pattern sub-filter chips", () => {
     render(() => <PatternFilterRail {...makeProps()} />);
     expect(screen.getAllByTestId(/^patterns-filter-pattern-/)).toHaveLength(19);
@@ -154,6 +196,21 @@ describe("PatternFilterRail", () => {
     }
   });
 
+  test("pattern chips carry the full pattern name as title (truncated label hover)", () => {
+    render(() => <PatternFilterRail {...makeProps()} />);
+    expect(screen.getByTestId("patterns-filter-pattern-ascending_channel")).toHaveAttribute(
+      "title",
+      "Ascending Channel",
+    );
+    expect(screen.getByTestId("patterns-filter-pattern-falling_wedge")).toHaveAttribute(
+      "title",
+      "Falling Wedge",
+    );
+    for (const chip of screen.getAllByTestId(/^patterns-filter-pattern-/)) {
+      expect(chip.getAttribute("title")?.length).toBeGreaterThan(0);
+    }
+  });
+
   test("prefers summary counts for pattern chips beyond the current page", () => {
     const props = makeProps({
       summary: {
@@ -173,6 +230,33 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-filter-pattern-falling_wedge")).toHaveTextContent(
       "Falling Wedge (300)",
     );
+  });
+
+  test("groups large pattern, family and selected counts", async () => {
+    const props = makeProps({
+      summary: {
+        scanned: 500,
+        patterns: 312,
+        in_view: 312,
+        confirmed: 200,
+        bullish: 150,
+        bearish: 80,
+        data_through: "2026-09-26",
+        pattern_counts: { falling_wedge: 1234567 },
+        family_counts: { reversal: 1234567 },
+      },
+      filters: {
+        ...FILTERS,
+        pattern_id: Array.from({ length: 1234 }, (_, i) => `pattern_${i}`),
+      },
+    });
+    render(() => <PatternFilterRail {...props} />);
+    expect(screen.getByTestId("patterns-filter-pattern-falling_wedge")).toHaveTextContent(
+      "Falling Wedge (12,34,567)",
+    );
+    expect(screen.getByText("1,234 selected")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId("patterns-family-select")).getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: "Reversal (12,34,567)" })).toBeInTheDocument();
   });
 
   test("prefers summary family counts and falls back to page counts per family", async () => {
@@ -239,6 +323,30 @@ describe("PatternFilterRail", () => {
     expect(props.setFilter).toHaveBeenCalledWith("status", ["confirmed"]);
   });
 
+  test("direction placeholder names a single staged direction instead of a count", () => {
+    const one = makeProps({ filters: { ...FILTERS, direction: ["bullish"] } });
+    render(() => <PatternFilterRail {...one} />);
+    expect(within(screen.getByTestId("patterns-direction-select")).getByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "Bullish",
+    );
+
+    cleanup();
+    const both = makeProps({ filters: { ...FILTERS, direction: ["bullish", "bearish"] } });
+    render(() => <PatternFilterRail {...both} />);
+    expect(within(screen.getByTestId("patterns-direction-select")).getByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "2 selected",
+    );
+
+    cleanup();
+    render(() => <PatternFilterRail {...makeProps()} />);
+    expect(within(screen.getByTestId("patterns-direction-select")).getByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "Any direction",
+    );
+  });
+
   test("toggles a setup-state value and removes an already-selected one", async () => {
     const props = makeProps();
     render(() => <PatternFilterRail {...props} />);
@@ -291,6 +399,15 @@ describe("PatternFilterRail", () => {
     render(() => <PatternFilterRail {...props} />);
     fireEvent.change(within(screen.getByTestId("patterns-filter-sort-select")).getByRole("combobox"), { target: { value: "confidence" } });
     expect(props.setFilter).toHaveBeenCalledWith("sort", "confidence");
+  });
+
+  test("selects the breakout (High conviction) sort", async () => {
+    const props = makeProps();
+    render(() => <PatternFilterRail {...props} />);
+    const combobox = within(screen.getByTestId("patterns-filter-sort-select")).getByRole("combobox") as HTMLSelectElement;
+    expect([...combobox.options].map((o) => o.textContent?.trim())).toContain("High conviction");
+    fireEvent.change(combobox, { target: { value: "breakout" } });
+    expect(props.setFilter).toHaveBeenCalledWith("sort", "breakout");
   });
 
   test("toggles volume confirmed and resets", async () => {
@@ -489,6 +606,24 @@ describe("PatternFilterRail", () => {
     render(() => <PatternFilterRail {...props} />);
     fireEvent.change(within(screen.getByTestId("patterns-filter-sort-select")).getByRole("combobox"), { target: { value: "distance" } });
     expect(props.setFilter).toHaveBeenCalledWith("sort", "distance");
+  });
+
+  test("shows an unmappable header sort honestly as a table-only option", async () => {
+    // The Filters modal seeds a `__header__:` pseudo value when the live
+    // table sort (here Age descending) has no rail equivalent.
+    const props = makeProps({
+      layout: "panel",
+      filters: { ...FILTERS, sort: "__header__:bars_ago:desc" as PatternFilters["sort"] },
+    });
+    render(() => <PatternFilterRail {...props} />);
+    const combo = within(screen.getByTestId("patterns-filter-sort-select")).getByRole("combobox") as HTMLSelectElement;
+    expect(combo.value).toBe("__header__:bars_ago:desc");
+    const optionTexts = Array.from(combo.options).map((o) => o.textContent ?? "");
+    expect(optionTexts).toContain("Age ▼ (table only)");
+    expect(optionTexts).toContain("Confidence");
+    // Picking a real rail sort writes it through as the modal draft sort.
+    fireEvent.change(combo, { target: { value: "confidence" } });
+    expect(props.setFilter).toHaveBeenCalledWith("sort", "confidence");
   });
 
   test("shows the match-in-order switch with 2+ patterns selected", () => {

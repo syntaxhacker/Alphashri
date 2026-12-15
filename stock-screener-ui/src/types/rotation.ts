@@ -30,6 +30,12 @@ export interface RotationMover {
   change: number;
 }
 
+export interface RotationTrailPoint {
+  period: string;
+  rs: number;
+  momentum: number;
+}
+
 export interface RotationRow {
   id: string;
   name: string;
@@ -50,6 +56,7 @@ export interface RotationRow {
   quadrant: RotationQuadrant;
   status: RotationStatus;
   top_movers: RotationMover[];
+  trail?: RotationTrailPoint[];
 }
 
 export interface RotationRegime {
@@ -73,6 +80,15 @@ export interface RotationOverviewResponse {
   rows: RotationRow[];
 }
 
+export interface ThemeMemberDetail {
+  symbol: string;
+  name?: string | null;
+  price?: number | null;
+  change?: number | null;
+  relative_volume?: number | null;
+  logoid?: string | null;
+}
+
 export interface ThemeDetailResponse {
   theme: {
     slug: string;
@@ -82,4 +98,5 @@ export interface ThemeDetailResponse {
     member_count: number;
   };
   constituents: string[];
+  members?: ThemeMemberDetail[];
 }

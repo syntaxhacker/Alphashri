@@ -21,6 +21,9 @@ from api.sector import (
     router,
 )
 
+# PR tier: these must run on develop/main PRs, not only the nightly sweep.
+pytestmark = pytest.mark.unit
+
 
 def _sample_df() -> pd.DataFrame:
     return pd.DataFrame({
@@ -78,6 +81,24 @@ def test_grouping_sector_vs_industry(groups_client):
     sector_module._group_cache.clear()
     by_industry = _get(groups_client, _sample_df(), classify="industry", period="1D").json()
     assert {g["name"] for g in by_industry["groups"]} == {"Software", "Banks", "Insurance"}
+
+
+def test_sector_and_industry_america_still_return_groups(groups_client):
+    # The India-only guard is scoped to classify=theme; sector/industry
+    # aggregation for the US universe is real and must be unchanged.
+    by_sector = _get(
+        groups_client, _sample_df(), classify="sector", period="1D", market="america"
+    ).json()
+    assert by_sector["market"] == "america"
+    assert {g["name"] for g in by_sector["groups"]} == {"Tech", "Bank"}
+
+    sector_module._group_cache.clear()
+    by_industry = _get(
+        groups_client, _sample_df(), classify="industry", period="1D", market="america"
+    ).json()
+    assert {g["name"] for g in by_industry["groups"]} == {
+        "Software", "Banks", "Insurance",
+    }
 
 
 def test_period_column_mapping_uses_perf_1m(groups_client):

@@ -59,6 +59,9 @@ class UpstoxAPI(BaseAPIClient):
 
     # Class-level so instances built via __new__ in tests still have a lock.
     _INDEX_LOCK = threading.Lock()
+    # Serializes the cold instruments load: without it every worker thread
+    # racing the first lookup re-parses the full master file itself.
+    _LOAD_LOCK = threading.Lock()
 
     def __init__(self, api_key: str, api_secret: str, quiet: bool = False):
         """
@@ -241,15 +244,18 @@ class UpstoxAPI(BaseAPIClient):
             return None
 
         if force_refresh:
-            self.instruments = []
-            self._download_and_cache_instruments()
-        elif not self.instruments:
-            if INSTRUMENT_CACHE_FILE.exists():
-                self._log("✅ Loading instruments from local cache...")
-                with open(INSTRUMENT_CACHE_FILE, 'r') as f:
-                    self.instruments = json.load(f)
-            else:
+            with self._LOAD_LOCK:
+                self.instruments = []
                 self._download_and_cache_instruments()
+        elif not self.instruments:
+            with self._LOAD_LOCK:
+                if not self.instruments:
+                    if INSTRUMENT_CACHE_FILE.exists():
+                        self._log("✅ Loading instruments from local cache...")
+                        with open(INSTRUMENT_CACHE_FILE, 'r') as f:
+                            self.instruments = json.load(f)
+                    else:
+                        self._download_and_cache_instruments()
 
         if not self.instruments:
             self._log("❌ Instrument list is empty. Cannot find key.")

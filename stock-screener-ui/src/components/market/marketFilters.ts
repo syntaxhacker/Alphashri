@@ -114,6 +114,19 @@ export interface MarketFilterState {
   fnoOnly: boolean;
   /** Exact sector match set; empty = all sectors. */
   sectors: string[];
+  /**
+   * Theme names for the client-side surfaced-rows predicate
+   * (`surfacedRows` in `./surfacedRows`); empty/absent = inactive.
+   * Optional so existing state literals stay valid across lanes.
+   */
+  themes?: string[];
+  /** Selected index id for the surfaced-rows predicate; null/absent = inactive. */
+  indexId?: string | null;
+  /**
+   * Persisted symbol query for the surfaced-rows predicate; absent = inactive.
+   * Distinct from the session-local `search` above, which is never persisted.
+   */
+  symbolQuery?: string;
   sort: MarketSortKey;
 }
 
@@ -161,6 +174,9 @@ export function defaultMarketFilters(
     aboveSma200: false,
     fnoOnly: false,
     sectors: [],
+    themes: [],
+    indexId: null,
+    symbolQuery: "",
     sort: DEFAULT_MARKET_SORT,
   };
 }
@@ -785,6 +801,18 @@ export function buildMarketFilterChips(
     if (!sector) continue;
     chips.push({ key: `sector:${sector}`, label: `Sector: ${sector}` });
   }
+  // Spotlight dimensions (client-side `surfacedRows` predicate, applied by
+  // the panel — never sent to the snapshot): one chip per theme, mirroring
+  // sectors, so each is visible and individually removable. The index chip
+  // carries the raw id: a human title would pull the spotlight api loaders
+  // into this pure model module for a label.
+  for (const theme of filters.themes ?? []) {
+    if (!theme) continue;
+    chips.push({ key: `theme:${theme}`, label: `Theme: ${theme}` });
+  }
+  if (filters.indexId) {
+    chips.push({ key: `index:${filters.indexId}`, label: `Index: ${filters.indexId}` });
+  }
 
   const mover = activeMoverPreset(filters);
   if (mover) chips.push({ key: `mover:${mover.id}`, label: `${mover.label} preset` });
@@ -890,10 +918,19 @@ export function clearMarketFilterChip(
       return { ...filters, fnoOnly: false };
     case "sector":
       return { ...filters, sectors: [] };
+    case "index":
+      return { ...filters, indexId: null };
     default:
       if (key.startsWith("sector:")) {
         const name = key.slice("sector:".length);
         return { ...filters, sectors: filters.sectors.filter((s) => s !== name) };
+      }
+      if (key.startsWith("theme:")) {
+        const name = key.slice("theme:".length);
+        return { ...filters, themes: (filters.themes ?? []).filter((t) => t !== name) };
+      }
+      if (key.startsWith("index:")) {
+        return { ...filters, indexId: null };
       }
       return filters;
   }

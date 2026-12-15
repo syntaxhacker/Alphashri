@@ -8,6 +8,7 @@ import {
   REPORT_FONT,
   REPORT_FONT_WEIGHT,
   REPORT_LETTER_SPACING,
+  REPORT_ROW,
 } from "./reportTokens";
 
 interface WallListProps {
@@ -75,13 +76,13 @@ export function WallList(props: WallListProps) {
                       props.onSelect(wall.key);
                     }
                   }}
-                  class="grid grid-cols-[minmax(0,1fr)_50px_46px_58px] gap-2 items-center min-h-[28px] px-2 cursor-pointer hover:bg-fin-surface-alt"
+                  class="grid grid-cols-[minmax(0,1fr)_50px_46px_58px] gap-2 items-center min-h-[22px] px-2 cursor-pointer hover:bg-fin-surface-alt"
                   style={{
                     display: "grid",
                     "grid-template-columns": "minmax(0,1fr) 50px 46px 58px",
                     "column-gap": "8px",
                     "align-items": "center",
-                    "min-height": "28px",
+                    "min-height": `${REPORT_ROW.dense}px`,
                     "margin-left": "2px",
                     "padding-left": "4px",
                     "padding-right": "4px",

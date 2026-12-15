@@ -1624,6 +1624,94 @@ def _attach_session_extras(
     return out[order] if order else out
 
 
+def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
+    # Mirrors chart_patterns.candles._resample_session_binned: IST bins anchored
+    # at each session's first bar, trailing <25% stub merged into the prior bin.
+    orig_tz = df.index.tz
+    if orig_tz is None:
+        ist_index = df.index.tz_localize("UTC").tz_convert(_IST)
+    else:
+        ist_index = df.index.tz_convert(_IST)
+    columns = list(df.columns)
+    diffs = pd.Series(ist_index).diff().dropna()
+    diffs = diffs[diffs > pd.Timedelta(0)]
+    step = diffs.median() if not diffs.empty else None
+    if step is not None and not (pd.notna(step) and step > pd.Timedelta(0)):
+        step = None
+    work = df.copy()
+    work.index = ist_index
+    width = pd.Timedelta(minutes=int(tf_minutes))
+    timestamps: list = []
+    rows: list = []
+    for _session_date, group in work.groupby(ist_index.date):
+        group = group.sort_index()
+        if group.empty:
+            continue
+        first = group.index[0]
+        last = group.index[-1]
+        bins = [int(delta // width) for delta in (group.index - first)]
+        bin_ids = sorted(set(bins))
+        merge_last = False
+        if len(bin_ids) > 1:
+            final_start = first + width * bin_ids[-1]
+            end = last + (step or width)
+            session_close = None
+            if 9 * 60 <= first.hour * 60 + first.minute <= 9 * 60 + 30:
+                try:
+                    from trading.utils import MARKET_CLOSE
+
+                    close_hour, close_minute = MARKET_CLOSE
+                except Exception:
+                    close_hour, close_minute = 15, 30
+                close = first.normalize() + pd.Timedelta(
+                    hours=close_hour, minutes=close_minute
+                )
+                if last <= close + (step or pd.Timedelta(0)):
+                    session_close = close
+            if session_close is not None and end >= session_close:
+                end = session_close
+            merge_last = (end - final_start) < width * 0.25
+        for position, bin_id in enumerate(bin_ids):
+            if merge_last and position >= len(bin_ids) - 2:
+                continue
+            chunk = group[[b == bin_id for b in bins]]
+            timestamps.append(first + width * bin_id)
+            rows.append(_aggregate_session_bin(chunk, columns))
+        if merge_last:
+            chunk = group[[b >= bin_ids[-2] for b in bins]]
+            timestamps.append(first + width * bin_ids[-2])
+            rows.append(_aggregate_session_bin(chunk, columns))
+    if not rows:
+        return df
+    out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=columns)
+    out = out.dropna(subset=["close"])
+    try:
+        if orig_tz is None:
+            out.index = out.index.tz_convert("UTC").tz_localize(None)
+        else:
+            out.index = out.index.tz_convert(orig_tz)
+    except Exception:
+        pass
+    return out
+
+
+def _aggregate_session_bin(chunk: pd.DataFrame, columns: list) -> dict:
+    row = {}
+    for name in columns:
+        values = chunk[name]
+        if name == "open":
+            row[name] = values.iloc[0]
+        elif name == "high":
+            row[name] = values.max()
+        elif name == "low":
+            row[name] = values.min()
+        elif name == "volume":
+            row[name] = values.sum()
+        else:
+            row[name] = values.iloc[-1]
+    return row
+
+
 def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     """Resample candles to ``tf_minutes``.
 
@@ -1635,8 +1723,12 @@ def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     on the delegated result with last-value-per-bin aggregation
     (:func:`_attach_session_extras`). A frame without ``close`` keeps the
     grid path, which fails loud, rather than the binner's silent
-    return-input-unchanged. Delegation failure logs a warning and falls
-    back to the grid. Daily+ widths always use the grid.
+    return-input-unchanged. Fallback chain: candles delegation ->
+    local session binner (:func:`_resample_session_binned`, which
+    aggregates every column itself) -> grid below; each failed stage
+    logs a warning. A non-numeric ``tf_minutes`` falls through to the
+    grid, whose ``_resample_rule`` raises as it always did. Daily+
+    widths always use the grid.
 
     Cost note: the session binner is O(bars x bins) per session via
     boolean masks, so bounded registry windows are fine while wide
@@ -1647,25 +1739,45 @@ def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     try:
         minutes = int(tf_minutes)
     except Exception:
-        minutes = tf_minutes
-    if minutes < 1440 and "close" in df.columns:
+        # Garbage width: fall through to the grid below, whose
+        # _resample_rule int() conversion raises as it always did.
+        minutes = None
+    if (
+        minutes is not None
+        and minutes < 1440
+        and isinstance(df.index, pd.DatetimeIndex)
+        and "close" in df.columns
+    ):
         # Lazy import: candles imports this module at top level, so an
-        # eager import here would cycle.
+        # eager import here would cycle. Fallback chain: candles session
+        # binner -> local mirror (_resample_session_binned) -> grid.
+        extras = [
+            column
+            for column in df.columns
+            if column not in ("open", "high", "low", "close", "volume")
+        ]
+        delegated = None
         try:
             from chart_patterns.candles import _resample as _session_resample
 
             delegated = _session_resample(df, minutes)
-            extras = [
-                column
-                for column in df.columns
-                if column not in ("open", "high", "low", "close", "volume")
-            ]
-            if extras:
-                return _attach_session_extras(df, delegated, extras)
-            return delegated
         except Exception as exc:
             logger.warning(
                 "market_data._resample: session-binned delegation "
+                "failed (%s); falling back to local session binner",
+                type(exc).__name__,
+            )
+        if delegated is not None:
+            if extras:
+                return _attach_session_extras(df, delegated, extras)
+            return delegated
+        try:
+            # The local binner aggregates every column itself (extras
+            # last-value), so no attach step is needed on this path.
+            return _resample_session_binned(df, minutes)
+        except Exception as exc:
+            logger.warning(
+                "market_data._resample: local session binner "
                 "failed (%s); falling back to pandas grid",
                 type(exc).__name__,
             )

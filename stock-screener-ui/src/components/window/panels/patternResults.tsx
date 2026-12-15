@@ -12,6 +12,7 @@ import {
 } from "@/state/chartPatterns";
 import { useSymbolDock } from "../../common/symbolDockContext";
 import { PatternListView } from "../../patterns/PatternListView";
+import { usePatternListSorting } from "../../patterns/usePatternListSorting";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 
 function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
@@ -31,6 +32,12 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
     version();
     return getChartPatternsState();
   });
+  // Lifted header sort: this panel swaps its list for an empty state when a
+  // timeframe settles with no rows, which would otherwise silently reset it.
+  const { sorting: listSorting, onSortingChange: setListSorting } = usePatternListSorting(
+    () => state().filters.sort,
+    () => "list",
+  );
 
   // The window can be opened on a desk where the patterns page never mounted,
   // so its registries are still empty. Trigger the store's single-flight
@@ -218,6 +225,8 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
               <PatternListView
                 hits={state().results}
                 sort={state().filters.sort}
+                sorting={listSorting()}
+                onSortingChange={setListSorting}
                 onSelect={(hit) => dock.open(hit.symbol)}
                 onSymbolOpen={(symbol) => dock.open(symbol)}
               />

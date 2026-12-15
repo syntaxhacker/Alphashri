@@ -19,11 +19,13 @@ describe("PatternsPage chart", () => {
     r(() => <PatternsPage {...makeProps()} />);
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
     expect(screen.queryByTestId("patterns-fullscreen-modal")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("patterns-card-expand-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-expand-IRCON-falling_wedge"));
     expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-chart")).toBeInTheDocument();
     expect(fetchSymbolChart).toHaveBeenCalledWith("IRCON", "1D", {
       detectPatterns: false,
+      signal: expect.any(AbortSignal),
+      universe: "nifty500",
     });
   });
 });

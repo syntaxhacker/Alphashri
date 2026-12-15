@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import re
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Callable, Literal, Optional
@@ -136,6 +137,15 @@ class MarketFiltersV1(BaseModel):
 
     universe: MarketUniverse = "all_equity"
     sectors: list[str] = Field(default_factory=list, max_length=200)
+    # Spotlight filters the frontend serializer writes alongside `sectors`.
+    # Without them every save carrying a Spotlight selection 422'd as
+    # `unknown_key` and the whole market payload failed to persist, so the
+    # bounds mirror `sectors` exactly: a capped list of short names, a
+    # bounded id, and a bounded free-text query. `symbolQuery` is not the
+    # transient `search` lookup above — it is a persisted surfaced-rows query.
+    themes: list[str] = Field(default_factory=list, max_length=200)
+    indexId: Optional[str] = Field(default=None, max_length=64)
+    symbolQuery: str = Field(default="", max_length=200)
     capTiers: list[CapTier] = Field(default_factory=list, max_length=len(ALL_CAP_TIERS))
     priceMin: Optional[float] = Field(default=None, ge=0, le=10_000_000)
     priceMax: Optional[float] = Field(default=None, ge=0, le=10_000_000)
@@ -191,7 +201,7 @@ class MarketFiltersV1(BaseModel):
     # pinned-open choice and must stay distinguishable from absent.
     railCollapsed: Optional[StrictBool] = None
 
-    @field_validator("sectors", "capTiers")
+    @field_validator("sectors", "capTiers", "themes")
     @classmethod
     def _dedupe(cls, values: list[str]) -> list[str]:
         return list(dict.fromkeys(values))
@@ -203,6 +213,38 @@ class MarketFiltersV1(BaseModel):
             if not 1 <= len(value) <= 64:
                 raise ValueError("each sector must be 1..64 characters")
         return values
+
+    @field_validator("themes", mode="before")
+    @classmethod
+    def _trim_themes(cls, values: Any) -> Any:
+        if isinstance(values, list):
+            return [value.strip() if isinstance(value, str) else value for value in values]
+        return values
+
+    @field_validator("themes")
+    @classmethod
+    def _theme_lengths(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if not 1 <= len(value) <= 64:
+                raise ValueError("each theme must be 1..64 characters")
+        return values
+
+    @field_validator("indexId", mode="before")
+    @classmethod
+    def _trim_index_id(cls, value: Any) -> Any:
+        # A blank selection is no selection: the frontend writes `null` for
+        # "no index", and a whitespace-only id must land on the same value.
+        if isinstance(value, str):
+            trimmed = value.strip()
+            return trimmed or None
+        return value
+
+    @field_validator("symbolQuery", mode="before")
+    @classmethod
+    def _trim_symbol_query(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
     @model_validator(mode="after")
     def _bounds_ordered(self) -> "MarketFiltersV1":
@@ -371,6 +413,157 @@ def default_report_window_payload() -> dict[str, Any]:
 def _unknown_report_window_keys(config: dict[str, Any]) -> list[str]:
     """Keys this scope must never store. Panels own their own `settings` bag."""
     return sorted(set(config) - REPORT_WINDOW_FIELD_NAMES)
+
+
+#: Mirror of the frontend's starter sections (`src/state/sections/presets.ts`
+#: `DEFAULT_SECTIONS`, descriptions/columns from `registry.ts`). The frontend
+#: substitutes its own defaults when a GET returns `saved: false`, so this is
+#: the wire shape of that same no-saved-config default, not a second source.
+DEFAULT_USER_SECTIONS: list[dict[str, Any]] = [
+    {
+        "id": "vwap-reclaim",
+        "name": "VWAP Reclaim",
+        "description": "Price reclaiming or holding above VWAP.",
+        "concept": "vwap_above",
+        "side": "long",
+        "conditions": [{"metric": "close", "op": "gt", "value": None}],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "VWAP", "change|1", "relative_volume_10d_calc"],
+        },
+        "refreshSec": 30,
+        "enabled": True,
+        "pinned": False,
+    },
+    {
+        "id": "vwap-reject",
+        "name": "VWAP Reject",
+        "description": "Price rejected at or trading below VWAP.",
+        "concept": "vwap_below",
+        "side": "short",
+        "conditions": [{"metric": "close", "op": "lt", "value": None}],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "VWAP", "change|1", "relative_volume_10d_calc"],
+        },
+        "refreshSec": 30,
+        "enabled": True,
+        "pinned": False,
+    },
+    {
+        "id": "momentum-5m-rvol",
+        "name": "Momentum 5m + RVOL≥1.5",
+        "description": "One-minute price momentum threshold.",
+        "concept": "momentum_5m",
+        "side": "long",
+        "conditions": [
+            {"metric": "change|5", "op": "gt", "value": 0},
+            {"metric": "relative_volume_10d_calc", "op": "gte", "value": 1.5},
+        ],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "change|5", "relative_volume_10d_calc"],
+        },
+        "refreshSec": 30,
+        "enabled": True,
+        "pinned": False,
+    },
+    {
+        "id": "volume-surge-5m",
+        "name": "Volume Surge 5m",
+        "description": "Five-minute volume expansion against average volume.",
+        "concept": "volume_surge_5m",
+        "side": "both",
+        "conditions": [{"metric": "volume_change|5", "op": "gt", "value": 100}],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "volume_change|5", "average_volume_10d_calc"],
+        },
+        "refreshSec": 30,
+        "enabled": True,
+        "pinned": False,
+    },
+    {
+        "id": "rvol-spike-2x",
+        "name": "RVOL Spike ×2",
+        "description": "Relative volume spike versus the 10-day baseline.",
+        "concept": "rvol_spike",
+        "side": "both",
+        "conditions": [{"metric": "relative_volume_10d_calc", "op": "gt", "value": 2}],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "relative_volume_10d_calc", "change|5"],
+        },
+        "refreshSec": 30,
+        "enabled": True,
+        "pinned": False,
+    },
+    {
+        "id": "52w-touch",
+        "name": "52W Touch",
+        "description": "Price testing its 52-week high or low band.",
+        "concept": "52w_touch",
+        "side": "long",
+        "conditions": [{"metric": "close", "op": "gte", "value": None}],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "price_52_week_high", "price_52_week_low", "change|5"],
+        },
+        "refreshSec": 300,
+        "enabled": True,
+        "pinned": False,
+    },
+    {
+        "id": "ema-cross",
+        "name": "EMA Cross",
+        "description": "EMA20 crossing EMA50 in either direction.",
+        "concept": "ema_cross",
+        "side": "long",
+        "conditions": [{"metric": "EMA20", "op": "crosses_above", "value": None}],
+        "render": {
+            "type": "table",
+            "columns": ["symbol", "close", "EMA20", "EMA50", "change|5"],
+        },
+        "refreshSec": 60,
+        "enabled": True,
+        "pinned": False,
+    },
+]
+
+
+class UserSectionsV1(BaseModel):
+    """The ``user.sections`` scope: the user's native signal sections.
+
+    Wire shape mirrors ``serializeSectionsConfig`` — a version marker ``v``
+    plus the section definitions. Deliberately permissive, like the desk
+    layouts: a section definition (conditions, render, ...) belongs to the
+    frontend, which sanitises/dedupes and caps the list at 100 before
+    writing, so items stay dicts and only the blob bound is enforced here.
+
+    Before this existed the home load mounted the sections store, received
+    ``404 unknown_scope``, and treated it as "config API absent — disabled":
+    every section edit silently never persisted.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    #: Version marker the client stamps on every write (``USER_SECTIONS_VERSION``).
+    v: int = Field(default=1, ge=1, le=99)
+    sections: list[dict[str, Any]] = Field(
+        default_factory=lambda: deepcopy(DEFAULT_USER_SECTIONS), max_length=100
+    )
+
+
+USER_SECTIONS_FIELD_NAMES: frozenset[str] = frozenset(UserSectionsV1.model_fields)
+
+
+def default_user_sections_payload() -> dict[str, Any]:
+    return UserSectionsV1().model_dump()
+
+
+def _unknown_user_sections_keys(config: dict[str, Any]) -> list[str]:
+    """Keys this scope must never store. Sections own their own definition bag."""
+    return sorted(set(config) - USER_SECTIONS_FIELD_NAMES)
 
 
 def default_table_prefs_payload() -> dict[str, Any]:
@@ -552,6 +745,18 @@ SCOPE_REGISTRY: dict[str, ScopeSpec] = {
         max_bytes=MAX_CONFIG_BYTES,
         unknown_keys=_unknown_window_keys,
     ),
+    # The USA desk. Identical wire shape to `window.home` (India keeps the
+    # legacy scope so saved layouts load byte-identical); without an entry
+    # here every USA save 404s as `unknown_scope`, which the client treats as
+    # "API absent" and swallows — the USA desk looked like it persisted and did not.
+    "window.home.usa": ScopeSpec(
+        scope="window.home.usa",
+        version=1,
+        schema=HomeWindowV1,
+        default=default_home_window_payload,
+        max_bytes=MAX_CONFIG_BYTES,
+        unknown_keys=_unknown_window_keys,
+    ),
     # The REPORT desk. One layout document (geometry + panel settings); without
     # an entry here every save 404s as `unknown_scope`, which the client treats as
     # "API absent" and swallows — the report desk looked like it persisted and did not.
@@ -562,6 +767,17 @@ SCOPE_REGISTRY: dict[str, ScopeSpec] = {
         default=default_report_window_payload,
         max_bytes=MAX_CONFIG_BYTES,
         unknown_keys=_unknown_report_window_keys,
+    ),
+    # User signal sections (`{v, sections}` wire shape). Without an entry
+    # here every save 404s as `unknown_scope`, which the client treats as
+    # "API absent — disabled" — section edits looked saved and never persisted.
+    "user.sections": ScopeSpec(
+        scope="user.sections",
+        version=1,
+        schema=UserSectionsV1,
+        default=default_user_sections_payload,
+        max_bytes=MAX_CONFIG_BYTES,
+        unknown_keys=_unknown_user_sections_keys,
     ),
     # Global notifier prefs (PLAN §2.5). Without an entry here the scope
     # 404s as `unknown_scope`; the notifier router writes this same scope
@@ -747,6 +963,20 @@ def _normalize_for_read(spec: ScopeSpec, raw: Any) -> Optional[dict[str, Any]]:
     sectors = cleaned.get("sectors")
     if isinstance(sectors, list):
         cleaned["sectors"] = [s for s in sectors if isinstance(s, str)]
+    themes = cleaned.get("themes")
+    if isinstance(themes, list):
+        cleaned["themes"] = [t for t in themes if isinstance(t, str)]
+    # Same item-wise rule for the scalar Spotlight fields: wrong-type junk
+    # drops to the field default instead of costing the whole payload.
+    # Length bounds stay with the validators, exactly as for sectors.
+    if (
+        "indexId" in cleaned
+        and cleaned["indexId"] is not None
+        and not isinstance(cleaned["indexId"], str)
+    ):
+        cleaned["indexId"] = None
+    if "symbolQuery" in cleaned and not isinstance(cleaned["symbolQuery"], str):
+        cleaned["symbolQuery"] = ""
 
     try:
         return (spec.read_schema or spec.schema).model_validate(cleaned).model_dump()

@@ -31,7 +31,7 @@ import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
-import type { ThemeDetailResponse } from "@/types/rotation";
+import type { ThemeDetailResponse, ThemeMemberDetail } from "@/types/rotation";
 import type { VisRenderProps } from "./MarketMapView";
 
 export const THEME_PERIODS = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"] as const;
@@ -161,9 +161,11 @@ interface ThemeMember {
   symbol: string;
   name: string;
   logoid: string | null;
+  price: number | null;
   change: number | null;
   cap: number | null;
   relVol: number | null;
+  hasQuote: boolean;
 }
 
 /** The columns the member join needs from the all-equity snapshot. */
@@ -361,40 +363,56 @@ export function ThemeBoard(props: VisRenderProps) {
     return label === "—" ? null : label;
   };
 
-  /** Join the theme's constituents to the all-equity snapshot. */
+  /**
+   * Members come from the detail payload itself (backend-enriched quotes);
+   * the snapshot row, when present, only enriches/overrides. A member with
+   * neither a backend quote nor a snapshot row stays listed as a dash tile.
+   */
   const members = createMemo(() => {
     const bySymbol = new Map<string, JoinRow>();
     for (const row of universe() ?? []) {
       if (typeof row?.symbol === "string") bySymbol.set(row.symbol.trim().toUpperCase(), row);
     }
+    const finiteOrNull = (value: unknown): number | null =>
+      typeof value === "number" && Number.isFinite(value) ? value : null;
+    const detailMembers = detail()?.members;
+    const base: ThemeMemberDetail[] =
+      detailMembers && detailMembers.length > 0
+        ? detailMembers.filter(
+            (member) => typeof member?.symbol === "string" && member.symbol.trim() !== "",
+          )
+        : (detail()?.constituents ?? []).map((symbol) => ({ symbol: String(symbol) }));
     const quoted: ThemeMember[] = [];
-    const noQuote: string[] = [];
-    for (const symbol of detail()?.constituents ?? []) {
+    const noQuote: ThemeMember[] = [];
+    for (const baseMember of base) {
+      const symbol = baseMember.symbol;
       const row = bySymbol.get(String(symbol).trim().toUpperCase());
-      if (!row) {
-        noQuote.push(symbol);
-        continue;
-      }
-      quoted.push({
+      const backendPrice = finiteOrNull(baseMember.price);
+      const backendChange = finiteOrNull(baseMember.change);
+      const backendRelVol = finiteOrNull(baseMember.relative_volume);
+      const hasQuote =
+        Boolean(row) || backendPrice !== null || backendChange !== null || backendRelVol !== null;
+      const member: ThemeMember = {
         symbol,
-        name: row.name || symbol,
-        logoid: row.logoid ?? null,
-        change: typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null,
-        cap:
-          typeof row.marketCapCr === "number" && Number.isFinite(row.marketCapCr)
-            ? row.marketCapCr
-            : null,
-        relVol:
-          typeof row.relativeVolume === "number" && Number.isFinite(row.relativeVolume)
-            ? row.relativeVolume
-            : null,
-      });
+        name: row?.name || baseMember.name || symbol,
+        logoid: row?.logoid ?? baseMember.logoid ?? null,
+        price:
+          row && typeof row.close === "number" && Number.isFinite(row.close)
+            ? row.close
+            : backendPrice,
+        change: finiteOrNull(row?.change) ?? backendChange,
+        cap: finiteOrNull(row?.marketCapCr),
+        relVol: finiteOrNull(row?.relativeVolume) ?? backendRelVol,
+        hasQuote,
+      };
+      (hasQuote ? quoted : noQuote).push(member);
     }
     const changeValue = (change: number | null): number => change ?? Number.NEGATIVE_INFINITY;
     quoted.sort(
       (a, b) => changeValue(b.change) - changeValue(a.change) || a.symbol.localeCompare(b.symbol),
     );
-    return { quoted, noQuote };
+    noQuote.sort((a, b) => a.symbol.localeCompare(b.symbol));
+    return { quoted, noQuote, all: [...quoted, ...noQuote] };
   });
 
   // Rows reconcile by theme key (a string), not by the group object: the
@@ -750,12 +768,24 @@ export function ThemeBoard(props: VisRenderProps) {
             when={displayGroups().length > 0}
             fallback={
               <Box
-                className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-4"
+                className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-1 p-4 text-center"
                 data-testid="theme-board-empty"
               >
-                <Text span size="sm" c={VIZ_MUTED}>
-                  No themes for this period.
-                </Text>
+                <Show
+                  when={isUs()}
+                  fallback={
+                    <Text span size="sm" c={VIZ_MUTED}>
+                      No themes for this period.
+                    </Text>
+                  }
+                >
+                  <Text span size="sm" c={VIZ_MUTED}>
+                    Themes are available for the India universe
+                  </Text>
+                  <Text span size="xs" c={VIZ_MUTED}>
+                    Switch to the India universe to explore curated sector themes.
+                  </Text>
+                </Show>
               </Box>
             }
           >
@@ -920,9 +950,9 @@ export function ThemeBoard(props: VisRenderProps) {
             </Text>
           </Box>
           {/* One scroll surface for the detail's own content: tiles grow to fit
-              their labels, and the no-quote line follows in normal flow. It is
-              flex-1/min-h-0 inside its (capped, on narrow) container, so the
-              container's height — not the tiles' content — bounds it. */}
+              their labels. It is flex-1/min-h-0 inside its (capped, on
+              narrow) container, so the container's height — not the tiles'
+              content — bounds it. */}
           <Box
             className="min-h-0 flex-1 overflow-auto"
             data-testid="theme-board-member-scroll"
@@ -937,7 +967,7 @@ export function ThemeBoard(props: VisRenderProps) {
               {/* Index keeps the tile (and its symbol text) nodes across a poll. `members()` returns
                   fresh objects on every snapshot, so a keyed For would replace
                   every tile and drop the keyboard focus mid-interaction. */}
-              <Index each={members().quoted}>
+              <Index each={members().all}>
                 {(member) => {
                   // Semantic P&L tones clear 4.5:1 as text on VIZ_PANEL where
                   // VIZ_DOWN (4.19:1) and mid-ramp fills do not — the signed
@@ -950,7 +980,9 @@ export function ThemeBoard(props: VisRenderProps) {
                     return VIZ_TEXT;
                   };
                   const label = () =>
-                    `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${memberChangeText(member().change)} · ${relVolTip(member().relVol)}`;
+                    `${member().name} (${displaySymbol(member().symbol)}) · ${themeName()} · ${
+                      member().hasQuote ? memberChangeText(member().change) : "—"
+                    } · ${relVolTip(member().relVol)}`;
                   return (
                     <button
                       type="button"
@@ -1013,7 +1045,7 @@ export function ThemeBoard(props: VisRenderProps) {
                             class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
                             style={{ color: changeTone() }}
                           >
-                            {memberChangeText(member().change)}
+                            {member().hasQuote ? memberChangeText(member().change) : "—"}
                           </Text>
                           <Text
                             span
@@ -1021,7 +1053,7 @@ export function ThemeBoard(props: VisRenderProps) {
                             class="min-w-0 shrink-0 overflow-hidden text-right font-mono tabular-nums"
                             style={{ color: VIZ_MUTED }}
                           >
-                            {relVolText(member().relVol)}
+                            {member().hasQuote ? relVolText(member().relVol) : "—"}
                           </Text>
                         </Box>
                       </Box>
@@ -1033,33 +1065,14 @@ export function ThemeBoard(props: VisRenderProps) {
                 }}
               </Index>
             </Box>
-            <Show when={members().noQuote.length > 0}>
+            <Show when={members().all.length === 0}>
               <Box
-                className="mt-1 flex flex-shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5"
-                style={{ color: VIZ_MUTED }}
-                data-testid="theme-board-no-quote"
+                className="flex items-center justify-center p-4"
+                data-testid="theme-board-members-empty"
               >
                 <Text span size="xs" c={VIZ_MUTED}>
-                  {"no quote: "}
+                  No members in this theme.
                 </Text>
-                <For each={members().noQuote}>
-                  {(symbol, idx) => (
-                    <Box className="inline-flex shrink-0 items-center gap-1">
-                      <div aria-hidden="true" class="contents">
-                        <SymbolAvatar
-                          size={18}
-                          symbol={symbol}
-                          name={displaySymbol(symbol)}
-                          logo={symbolLogoUrl(displaySymbol(symbol))}
-                        />
-                      </div>
-                      <Text span size="xs" c={VIZ_MUTED}>
-                        {displaySymbol(symbol)}
-                        {idx() < members().noQuote.length - 1 ? ", " : ""}
-                      </Text>
-                    </Box>
-                  )}
-                </For>
               </Box>
             </Show>
           </Box>

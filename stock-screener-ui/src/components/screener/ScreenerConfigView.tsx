@@ -17,6 +17,7 @@ import {
   typeSize,
 } from "@/ui";
 import * as palette from "@/ui/palette";
+import { IconRefresh, IconX } from "@/ui/icons";
 import { withAlpha } from "@/utils/color";
 import { fetchWithAuth } from "@/state/auth";
 import type { ScreenerOption, ProfileFilter } from "../../types";
@@ -34,6 +35,7 @@ const ALL_COLUMNS = [
   { key: "tv_price", label: "Price" },
   { key: "upstox_price", label: "LTP" },
   { key: "to_52w_high", label: "52W Gap %" },
+  { key: "from_52w_low_pct", label: "52W Low Gap %" },
   { key: "recent_return_5d", label: "Return 5D" },
   { key: "perf_w", label: "Perf W" },
   { key: "sector", label: "Sector" },
@@ -55,6 +57,7 @@ const INDICATOR_FILTER_KEYS: Record<string, string> = {
   RSI: "min_rsi",
   Volume: "min_volume_m",
   "52W Gap %": "max_52w_gap",
+  "52W Low Gap %": "max_52w_low_gap",
   Stochastic: "min_stoch_k",
   ATR: "min_atr_pct",
   Momentum: "min_move_pct",
@@ -112,11 +115,20 @@ function humanizeFilterKey(key: string): string {
     .replace(/\bcr\b/gi, "Cr");
 }
 
+// Labels for the 52W gap filters, mirroring the generated PROFILE_META labels
+// ("52W Gap ≤" / "52W Low Gap ≤"). Used only until the generated mirror carries
+// the key; the generated label still wins when present.
+const KNOWN_GAP_FILTER_LABELS: Record<string, string> = {
+  max_52w_gap: "52W Gap ≤",
+  max_52w_low_gap: "52W Low Gap ≤",
+};
+
 function labelForFilterKey(key: string, filters?: unknown): string {
   // Generated PROFILE_META label wins; saved-entry labels and humanized keys
   // remain the fallback for unknown/custom keys preserved inert on load.
   const generated = GENERATED_FILTER_BY_KEY[key];
   if (generated) return generated.label;
+  if (KNOWN_GAP_FILTER_LABELS[key]) return KNOWN_GAP_FILTER_LABELS[key];
   // Range pairs are split into `<base>_min` / `<base>_max`.
   const range = /^(.*)_(min|max)$/.exec(key);
   const generatedBase = range ? GENERATED_FILTER_BY_KEY[range[1]] : undefined;
@@ -223,7 +235,7 @@ export function ScreenerConfigView(props: Props) {
   const filterArr = createMemo(() => normalizeScreenerFilters(activeOption()?.filters));
 
   // Config preview: load once per screener selection (debounced, NOT on
-  // every filter keystroke — too many loaders). Manual reload via ↻ button.
+  // every filter keystroke — too many loaders). Manual reload via the refresh button.
   const [previewStocks, setPreviewStocks] = createSignal<Stock[]>([]);
   const [previewLoading, setPreviewLoading] = createSignal(true);
   let previewAbort: AbortController | null = null;
@@ -595,7 +607,7 @@ export function ScreenerConfigView(props: Props) {
               data-testid="preview-refresh-btn"
               style={{ height: "24px", "font-size": `${typeSize("micro")}px` }}
             >
-              ↻
+              <IconRefresh size={14} aria-hidden="true" />
             </Button>
           </Group>
         </Box>
@@ -604,7 +616,7 @@ export function ScreenerConfigView(props: Props) {
             <Stack gap={1}>
               <Box className="flex items-center justify-between gap-2 mb-1">
                 <Text fw={600} size="xs" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.5px", color: palette.TEXT_MUTED }}>{editModalOpen() ? "EDIT SCREENER" : "NEW SCREENER"}</Text>
-                <Button size="xs" variant="subtle" aria-label="Close screener form" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}>✕</Button>
+                <Button size="xs" variant="subtle" aria-label="Close screener form" onClick={() => { setCreateModalOpen(false); setEditModalOpen(false); setEditingScreener(null); setForm(EMPTY_FORM); }} style={{ height: "22px" }}><IconX size={12} aria-hidden="true" /></Button>
               </Box>
               <ToolbarRow gap={8} wrap={false}>
                 <Box className="flex-1 min-w-0">

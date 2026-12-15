@@ -23,6 +23,7 @@ import {
   BG,
 } from "../../config/colors";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { useSectorScreenerNavigate } from "./SectorTable";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import {
   SECTOR_LIGHT_GREEN,
@@ -45,6 +46,7 @@ export interface SectorHeatmapViewProps {
   loading?: boolean;
   error?: string | null;
   onSymbolClick?: (symbol: string) => void;
+  onSectorClick?: (sector: string) => void;
   /**
    * Real sector filter (null = all sectors) when the owner controls it, as
    * SectorPage does. Omitted = uncontrolled: the view keeps its own filter
@@ -811,6 +813,7 @@ export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean
 }
 
 export function SectorHeatmapView(props: SectorHeatmapViewProps) {
+  const navigateSector = useSectorScreenerNavigate();
   const { isDark } = useColorScheme();
   const compact = useMediaQuery("(max-width: 900px)", undefined, { noSsr: true });
   const descriptionId = `sector-heatmap-description-${createUniqueId()}`;
@@ -1066,8 +1069,11 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
       chart = lib.init(chartEl, null, { renderer: "canvas" }) as ECharts.ECharts;
       chart.on("click", (params: unknown) => {
         const p = params as { name?: string };
-        if (props.onSymbolClick && props.viewMode === "stock" && p?.name) {
-          activate(p.name);
+        if (!p?.name) return;
+        if (props.viewMode === "stock") {
+          if (props.onSymbolClick) activate(p.name);
+        } else {
+          (props.onSectorClick ?? navigateSector)?.(p.name);
         }
       });
     }

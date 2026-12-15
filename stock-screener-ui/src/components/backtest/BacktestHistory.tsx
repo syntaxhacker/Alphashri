@@ -1,5 +1,5 @@
 import { createEffect, createSignal, createMemo, Switch, Match } from "solid-js";
-import { Text, Button, Badge, ActionIcon, Tooltip, Alert, Group, Card, Stack } from "@/ui";
+import { Text, Button, ActionIcon, Tooltip, Alert, Group, Card, Stack } from "@/ui";
 import {
   IconTrash,
   IconExternalLink,
@@ -119,33 +119,33 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "date",
       header: "Date",
       accessorKey: "created_at",
-      meta: { align: "center" },
+      meta: { align: "left" },
       cell: ({ row }) => (
-        <div class="flex items-center justify-center"><Text size="sm" ta="center">{new Date(row.original.created_at).toLocaleString()}</Text></div>
+        <div class="flex items-center justify-start"><Text size="sm" ta="left">{new Date(row.original.created_at).toLocaleString()}</Text></div>
       ),
     },
     {
       id: "strategy",
       header: "Strategy",
       accessorKey: "strategy_name",
-      meta: { align: "center" },
+      meta: { align: "left" },
       cell: ({ row }) => (
-        <div class="flex items-center justify-center"><Badge variant="light" color="primary">
+        <div class="flex items-center justify-start"><Text size="sm" fw={500}>
           {row.original.strategy_name}
-        </Badge></div>
+        </Text></div>
       ),
     },
     {
       id: "symbols",
       header: "Symbols",
       accessorKey: "symbols",
-      meta: { align: "center" },
+      meta: { align: "left" },
       cell: ({ row }) => {
         const symbols = row.original.symbols ?? [];
         return (
-          <div class="flex items-center justify-center">
+          <div class="flex items-center justify-start">
           <Tooltip label={symbols.join(", ")}>
-            <Text size="sm" truncate maw={150} ta="center">
+            <Text size="sm" truncate maw={150} ta="left">
               {symbols.length} stocks: {symbols.slice(0, 3).join(", ")}
               {symbols.length > 3 ? "..." : ""}
             </Text>
@@ -158,18 +158,18 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "trades",
       header: "Trades",
       accessorFn: (row) => row.metrics.total_trades,
-      meta: { align: "center" },
-      cell: ({ row }) => <div class="flex items-center justify-center"><Text size="sm" ta="center">{row.original.metrics.total_trades}</Text></div>,
+      meta: { align: "right" },
+      cell: ({ row }) => <div class="flex items-center justify-end"><Text size="sm" ta="right">{row.original.metrics.total_trades}</Text></div>,
     },
     {
       id: "win_rate",
       header: "Win Rate",
       accessorFn: (row) => row.metrics.win_rate,
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.metrics.win_rate;
         return (
-          <div class="flex items-center justify-center"><Text size="sm" fw={500} c={val >= 50 ? "success" : "warning"} ta="center">
+          <div class="flex items-center justify-end"><Text size="sm" fw={500} c={val >= 50 ? "success" : "warning"} ta="right">
             {val.toFixed(1)}%
           </Text></div>
         );
@@ -179,11 +179,11 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "pnl",
       header: "Net P&L",
       accessorFn: (row) => row.metrics.total_pnl,
-      meta: { align: "center" },
+      meta: { align: "right" },
       cell: ({ row }) => {
         const item = row.original;
         return (
-          <div class="flex items-center justify-center"><Text size="sm" fw={700} c={getPnLTextColor(item.metrics.total_pnl)} ta="center">
+          <div class="flex items-center justify-end"><Text size="sm" fw={700} c={getPnLTextColor(item.metrics.total_pnl)} ta="right">
             ₹{item.metrics.total_pnl.toLocaleString()} (
             {item.metrics.total_pnl_pct.toFixed(2)}%)
           </Text></div>
@@ -304,7 +304,8 @@ export function BacktestHistory(props: BacktestHistoryProps) {
             </Group>
           </div>
           <TanStackTable<BacktestHistoryItem>
-            metricsPreset="paper"
+            dense
+            stickyHeader
             remountChangedRows
             data={history()}
             columns={columns()}

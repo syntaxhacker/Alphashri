@@ -1,5 +1,5 @@
 import { createComponent, type JSX } from "solid-js";
-import { cascadeRect, type CanvasSize } from "../../components/window/layout";
+import { geometryOf, placementForNewWindow, type CanvasSize } from "../../components/window/layout";
 import { lazyPanelSpec } from "../../components/window/panels/lazyPanel";
 import type { DockPanelSpec } from "../../components/dock/types";
 import type { WindowState } from "../../components/window/types";
@@ -132,19 +132,25 @@ export function reportPanelNeedsStore(id: string): boolean {
   );
 }
 
-/** Deterministic id so a restored layout can be reasoned about in tests. */
+/**
+ * Deterministic id so a restored layout can be reasoned about in tests.
+ * Placement searches past the windows already on the desk (see
+ * `placementForNewWindow`), same as the Home picker creators; without
+ * `existing` the historic cascade slot is used unchanged.
+ */
 export function createReportWindowFor(
   type: string,
   ordinal = 1,
   canvas: CanvasSize = { w: 1280, h: 800 },
   maxZ = 0,
+  existing: readonly WindowState[] = [],
 ): WindowState {
   const spec = getReportPanelSpec(type);
   return {
     id: `${type}-${ordinal}`,
     type,
     title: spec?.title ?? type,
-    ...cascadeRect(ordinal - 1, canvas),
+    ...placementForNewWindow(existing.map((w) => geometryOf(w, canvas)), canvas, ordinal - 1),
     z: maxZ + 1,
     minimized: false,
     maximized: false,

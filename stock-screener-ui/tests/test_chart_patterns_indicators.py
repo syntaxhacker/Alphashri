@@ -14,6 +14,8 @@ import pytest
 from chart_patterns import indicators
 from scripts.perf import bench_indicators
 
+pytestmark = pytest.mark.unit
+
 
 def _candle(t, price, volume=100.0, *, o=None, h=None, l=None, c=None):
     open_ = price if o is None else o

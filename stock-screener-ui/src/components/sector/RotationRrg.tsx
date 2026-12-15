@@ -1,11 +1,10 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Box, Text } from "@/ui";
 import { EChart } from "@/components/common/EChart";
 import { typeSize } from "@/ui/typography";
 import { useMediaQuery } from "@/ui/hooks";
 import {
   BORDER,
-  CHART_CROSSHAIR,
   CREAM,
   MONO,
   ROTATION_IMPROVING,
@@ -22,7 +21,17 @@ import { chartTooltip } from "@/utils/chart/tooltip";
 import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
 import { sectorTileName } from "./SectorHeatmapView";
 import { escapeHtml } from "./history/visuals/shared";
-import type { RotationQuadrant, RotationRow } from "@/types/rotation";
+import type { RotationQuadrant, RotationRow, RotationTrailPoint } from "@/types/rotation";
+
+/**
+ * JdK/StockCharts-style RRG: labelled heads on a 50-benchmark crosshair,
+ * quadrant-tinted fields, and the selected sector's trail drawn as a tapered
+ * tail (smooth bucketed curve + shrinking weekly dots) under the
+ * heads. Labels are placed by a normalized-coordinate de-collision engine
+ * (selected first, then most extreme); near-coincident heads in dense
+ * clusters receive a small deterministic display jitter so points and labels
+ * resolve — true percentile values stay untouched in the datum/tooltip.
+ */
 
 const QUADRANT_COLORS: Record<RotationQuadrant, string> = {
   leading: ROTATION_LEADING,
@@ -38,11 +47,14 @@ const QUADRANT_LABELS: Record<RotationQuadrant, string> = {
   lagging: "LAGGING",
 };
 
-const MAX_LABELS = 10;
-const COMPACT_LABELS = 5;
 const LABEL_FONT_SIZE = typeSize("micro");
-/** Plot gutters keep edge marks and axis ticks inside the chart box. */
-const GRID = { left: 46, right: 14, top: 20, bottom: 40 } as const;
+/** Plot gutters: tick labels left, axis title bottom, caption room top. */
+const GRID = { left: 44, right: 16, top: 28, bottom: 42 } as const;
+/** Uniform head size; the selected head is larger with a cream ring + halo. */
+const HEAD_SIZE = 11;
+const SELECTED_HEAD_SIZE = 16;
+/** Quadrant field tint: distinct at 0.13 over SURFACE, still restrained. */
+const QUADRANT_TINT_ALPHA = 0.13;
 
 /** A group with an unknown quadrant must not crash the RRG paint path. */
 function safeTint(color: string | null | undefined, opacity: number): string {
@@ -51,17 +63,69 @@ function safeTint(color: string | null | undefined, opacity: number): string {
 }
 
 /**
- * Data-driven domain that always contains the 50% benchmark line and stays
- * inside the 0–100 percentile range. The 14% pad gives edge dots room to render
- * without sitting half outside the plot.
+ * Data-driven domain with modest padding. NOT symmetric anymore: each axis
+ * spans its data (always containing the 50 benchmark line) plus ~10% pad,
+ * clamped to 0–100, with a 24-point minimum span so a tight cluster does not
+ * blow up to fill the frame. The 50 crosshair stays truthful at its data
+ * position; only the wasted equal-margin void is gone.
  */
 export function rrgDomainOf(values: number[]): { lo: number; hi: number } {
-  if (values.length === 0) return { lo: 25, hi: 75 };
-  const min = Math.min(50, ...values);
-  const max = Math.max(50, ...values);
-  const span = Math.max(8, max - min);
-  const pad = span * 0.14;
-  return { lo: Math.max(0, min - pad), hi: Math.min(100, max + pad) };
+  const finite = values.filter((value) => Number.isFinite(value));
+  if (finite.length === 0) return { lo: 25, hi: 75 };
+  const dataLo = Math.min(50, ...finite);
+  const dataHi = Math.max(50, ...finite);
+  const pad = Math.max(3, (dataHi - dataLo) * 0.1);
+  let lo = Math.max(0, Math.floor(dataLo - pad));
+  let hi = Math.min(100, Math.ceil(dataHi + pad));
+  if (hi - lo < 24) {
+    const need = 24 - (hi - lo);
+    lo = Math.max(0, lo - need / 2);
+    hi = Math.min(100, hi + need / 2);
+    if (hi - lo < 24) {
+      if (lo <= 0) hi = Math.min(100, lo + 24);
+      else if (hi >= 100) lo = Math.max(0, hi - 24);
+    }
+  }
+  return { lo, hi };
+}
+
+/**
+ * Clean a row's raw trail into the points the chart actually paints: finite
+ * in-range coordinates only, deduped by period (last wins), ascending by
+ * period string, capped at the last 12, with the final point pinned to the
+ * row head so the tail always lands exactly on the dot. Never synthesizes
+ * points — an absent/invalid trail stays heads-only.
+ */
+export function normalizeRotationTrail(row: RotationRow): RotationTrailPoint[] {
+  const raw = Array.isArray(row.trail) ? row.trail : [];
+  const byPeriod = new Map<string, RotationTrailPoint>();
+  for (const point of raw) {
+    if (!point || typeof point.period !== "string" || point.period.length === 0) continue;
+    const { rs, momentum } = point;
+    if (!Number.isFinite(rs) || !Number.isFinite(momentum)) continue;
+    if (rs < 0 || rs > 100 || momentum < 0 || momentum > 100) continue;
+    byPeriod.set(point.period, { period: point.period, rs, momentum });
+  }
+  const sorted = [...byPeriod.values()].sort((a, b) =>
+    a.period < b.period ? -1 : a.period > b.period ? 1 : 0,
+  );
+  const sliced = sorted.slice(-12);
+  if (
+    sliced.length > 0 &&
+    Number.isFinite(row.rs_pct) &&
+    Number.isFinite(row.mom_pct)
+  ) {
+    const last = sliced[sliced.length - 1];
+    sliced[sliced.length - 1] = { ...last, rs: row.rs_pct, momentum: row.mom_pct };
+  }
+  return sliced;
+}
+
+/** Signed 1-decimal delta for tooltips ("+24.0" / "-12.0", never "-0.0"). */
+function formatSigned1dp(value: number): string {
+  const fixed = value.toFixed(1);
+  const clean = fixed === "-0.0" ? "0.0" : fixed;
+  return value > 0 ? `+${clean}` : clean;
 }
 
 function extremity(row: RotationRow): number {
@@ -72,10 +136,81 @@ function shortName(name: string, max = 22): string {
   return name.length > max ? `${name.slice(0, max - 1)}…` : name;
 }
 
-/** Dot diameter grows with the group's member count (8–18px). */
-function dotDiameter(members: number | undefined): number {
-  const radius = 4 + Math.min(5, Math.sqrt(Math.max(1, members ?? 1)) * 0.55);
-  return radius * 2;
+/** Short direct-label text: the shared sector tile aliases, never a raw ellipsis at 390. */
+export function rrgLabelText(name: string, compact: boolean): string {
+  return shortName(sectorTileName(name, compact), compact ? 20 : 22);
+}
+
+export interface RrgDisplayPoint {
+  rs: number;
+  mom: number;
+}
+
+/**
+ * Display positions for heads: true percentile coordinates, except heads in a
+ * near-coincident cluster (within ~4% of plot width / 5% of plot height of a
+ * neighbour) which are spread deterministically on a golden-angle spiral
+ * around their cluster centroid (first head stays put). Offsets are at most a
+ * few percentile points. This is display-only: datum rs_pct/mom_pct and the
+ * tooltip always carry the true values.
+ */
+export function jitteredDisplayPoints(
+  rows: RotationRow[],
+  xDomain: { lo: number; hi: number },
+  yDomain: { lo: number; hi: number },
+): Map<string, RrgDisplayPoint> {
+  const out = new Map<string, RrgDisplayPoint>();
+  const spanX = Math.max(1e-9, xDomain.hi - xDomain.lo);
+  const spanY = Math.max(1e-9, yDomain.hi - yDomain.lo);
+  const nx = (row: RotationRow) => (row.rs_pct - xDomain.lo) / spanX;
+  const ny = (row: RotationRow) => (row.mom_pct - yDomain.lo) / spanY;
+
+  // Union-find over near-coincident pairs.
+  const parent = rows.map((_, index) => index);
+  const find = (i: number): number => {
+    let root = i;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[i] !== root) {
+      const next = parent[i];
+      parent[i] = root;
+      i = next;
+    }
+    return root;
+  };
+  for (let i = 0; i < rows.length; i += 1) {
+    for (let j = i + 1; j < rows.length; j += 1) {
+      if (
+        Math.abs(nx(rows[i]) - nx(rows[j])) <= 0.04 &&
+        Math.abs(ny(rows[i]) - ny(rows[j])) <= 0.05
+      ) {
+        parent[find(i)] = find(j);
+      }
+    }
+  }
+  const clusters = new Map<number, RotationRow[]>();
+  for (const row of rows) {
+    const root = find(rows.indexOf(row));
+    const group = clusters.get(root) ?? [];
+    group.push(row);
+    clusters.set(root, group);
+  }
+
+  for (const group of clusters.values()) {
+    const sorted = [...group].sort((a, b) => a.id.localeCompare(b.id));
+    sorted.forEach((row, index) => {
+      if (sorted.length === 1 || index === 0) {
+        out.set(row.id, { rs: row.rs_pct, mom: row.mom_pct });
+        return;
+      }
+      const angle = index * 2.399963;
+      const radiusN = Math.min(0.06, 0.02 * Math.sqrt(index));
+      out.set(row.id, {
+        rs: row.rs_pct + Math.cos(angle) * radiusN * spanX,
+        mom: row.mom_pct + Math.sin(angle) * radiusN * spanY,
+      });
+    });
+  }
+  return out;
 }
 
 export type RrgLabelPosition = "top" | "bottom" | "left" | "right";
@@ -102,53 +237,51 @@ const FLIPPED_SIDE: Record<RrgLabelPosition, RrgLabelPosition> = {
   right: "left",
 };
 
-/** Alternating pixel nudges tried (in order) before a label is suppressed. */
+/**
+ * Small pixel nudges tried (in order) before a label is suppressed. Deliberately
+ * short: every candidate must also pass the anchor rule in rrgLabelPlacements
+ * (pill nearest head == its own head), so far-flung offsets that read as
+ * belonging to a neighbouring head are never offered.
+ */
 const LABEL_OFFSET_LADDER: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
-  [0, -14],
-  [0, 14],
+  [0, -10],
+  [0, 10],
+  [-10, 0],
+  [10, 0],
+  [0, -18],
+  [0, 18],
+  [-14, -8],
+  [14, -8],
+  [-14, 8],
+  [14, 8],
+  [-18, 0],
+  [18, 0],
   [0, -26],
   [0, 26],
-  [-16, -10],
-  [16, -10],
-  [-16, 10],
-  [16, 10],
 ];
 
-/** Short direct-label text: the shared sector tile aliases, never a raw ellipsis at 390. */
-export function rrgLabelText(name: string, compact: boolean): string {
-  return shortName(sectorTileName(name, compact), compact ? 20 : 22);
-}
-
-function normTo(value: number, domain: { lo: number; hi: number }): number {
-  const span = domain.hi - domain.lo;
-  if (!Number.isFinite(span) || span <= 0) return 0.5;
-  return Math.min(1, Math.max(0, (value - domain.lo) / span));
-}
-
-/**
- * Estimated label box in domain-normalized plot coordinates (0..1). The
- * builder knows no pixel size, so widths are approximated from the text
- * length at each width tier; ECharts' labelLayout remains the pixel backstop.
- * Points themselves are never moved — only these boxes choose side/offset.
- */
+/** Estimated label box in domain-normalized plot coordinates (0..1). */
 export function rrgLabelBox(
-  row: RotationRow,
+  point: RrgDisplayPoint,
   placement: Pick<RrgLabelPlacement, "position" | "offset" | "text">,
   xDomain: { lo: number; hi: number },
   yDomain: { lo: number; hi: number },
   compact: boolean,
 ): RrgLabelBox {
-  const nx = normTo(row.rs_pct, xDomain);
-  const ny = normTo(row.mom_pct, yDomain);
-  // Deliberately generous (text + padding + background), sized for the
-  // SHORTEST real plot (~170-240px tall at 1600, >=180px at narrow): a
-  // rendered label is ~18px, i.e. ~0.09-0.11 of plot height. The earlier
-  // 0.052 estimate assumed a 480px plot, so Miscellaneous/Electronics
-  // "did not overlap" on paper while overlapping on screen.
-  const charW = compact ? 0.024 : 0.014;
-  const w = Math.min(0.48, placement.text.length * charW + 0.024);
-  const h = compact ? 0.11 : 0.09;
+  const normTo = (value: number, domain: { lo: number; hi: number }) => {
+    const span = domain.hi - domain.lo;
+    if (!Number.isFinite(span) || span <= 0) return 0.5;
+    return Math.min(1, Math.max(0, (value - domain.lo) / span));
+  };
+  const nx = normTo(point.rs, xDomain);
+  const ny = normTo(point.mom, yDomain);
+  // Estimates at real plot sizes (~900×470 story/tab): a 12px label is ~19px
+  // tall (~0.04 of plot height) and ~6.2px/char. The round-6 estimates assumed
+  // a ~240px-tall plot and over-suppressed labels that actually fit.
+  const charW = compact ? 0.02 : 0.0095;
+  const w = Math.min(0.48, placement.text.length * charW + 0.018);
+  const h = compact ? 0.09 : 0.06;
   let cx = nx;
   let cy = ny;
   if (placement.position === "top") cy = ny + h / 2 + 0.014;
@@ -169,41 +302,48 @@ function inflateBox(box: RrgLabelBox, mx: number, my: number): RrgLabelBox {
   return { x0: box.x0 - mx, y0: box.y0 - my, x1: box.x1 + mx, y1: box.y1 + my };
 }
 
-/** Dot box (largest symbol, 18px) used so a label never sits on another point. */
-function dotBoxOf(
-  row: RotationRow,
+function dotBoxAt(
+  rs: number,
+  mom: number,
   xDomain: { lo: number; hi: number },
   yDomain: { lo: number; hi: number },
   compact: boolean,
 ): RrgLabelBox {
-  const cx = normTo(row.rs_pct, xDomain);
-  const cy = normTo(row.mom_pct, yDomain);
-  const hw = compact ? 0.03 : 0.016;
-  const hh = compact ? 0.042 : 0.021;
+  const normTo = (value: number, domain: { lo: number; hi: number }) => {
+    const span = domain.hi - domain.lo;
+    if (!Number.isFinite(span) || span <= 0) return 0.5;
+    return Math.min(1, Math.max(0, (value - domain.lo) / span));
+  };
+  const cx = normTo(rs, xDomain);
+  const cy = normTo(mom, yDomain);
+  const hw = compact ? 0.02 : 0.01;
+  const hh = compact ? 0.03 : 0.014;
   return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
 }
 
-function firstWordOf(text: string): string {
-  return text.split(/[\s.]+/).filter(Boolean)[0]?.toLowerCase() ?? "";
-}
-
-function boxInsidePlot(box: RrgLabelBox): boolean {
-  return box.x0 >= -0.02 && box.x1 <= 1.02 && box.y0 >= -0.035 && box.y1 <= 1.035;
-}
-
 /**
- * Edge-aware preferred side in normalized coordinates (right-edge points
- * label to the left, top-edge points below, …); interior points alternate
- * top/bottom by priority rank so neighbouring labels take different sides.
+ * Pill BOXES (not just centres) must stay fully inside the plot rect with a
+ * small margin — overflow was clipping pills at the right edge and letting
+ * them strike through axis tick labels in the left gutter (round-7 dense
+ * nits). Rejected candidates simply fall through to the next side/offset.
  */
+function boxInsidePlot(box: RrgLabelBox): boolean {
+  return box.x0 >= 0.005 && box.x1 <= 0.995 && box.y0 >= 0.005 && box.y1 <= 0.995;
+}
+
+/** Edge-aware preferred side in normalized coordinates. */
 function preferredSide(
-  row: RotationRow,
+  point: RrgDisplayPoint,
   rank: number,
   xDomain: { lo: number; hi: number },
   yDomain: { lo: number; hi: number },
 ): RrgLabelPosition {
-  const nx = normTo(row.rs_pct, xDomain);
-  const ny = normTo(row.mom_pct, yDomain);
+  const normTo = (value: number, domain: { lo: number; hi: number }) => {
+    const span = domain.hi - domain.lo;
+    return span > 0 ? (value - domain.lo) / span : 0.5;
+  };
+  const nx = normTo(point.rs, xDomain);
+  const ny = normTo(point.mom, yDomain);
   if (nx >= 0.92) return "left";
   if (nx <= 0.08) return "right";
   if (ny >= 0.92) return "bottom";
@@ -212,90 +352,93 @@ function preferredSide(
 }
 
 /**
- * Greedy de-collision in priority order (selected first, then most extreme):
- * each candidate tries its preferred side with the alternating offset ladder,
- * then the flipped side, then the remaining sides. A candidate whose box
- * would overlap a placed label (with a separation margin), cover another
- * point, or leave the plot is suppressed instead — lesser labels give way at
- * narrow widths, where boxes are proportionally larger. Near-duplicate short
- * labels in one cluster are suppressed outright (the legend carries the full
- * name). The selected label always shows. Data values are never touched.
+ * De-collision placement for EVERY head, in priority order (selected first,
+ * then most extreme): each label tries its preferred side with the offset
+ * ladder, then the flipped side, then the remaining sides. A candidate whose
+ * box would overlap a placed label (with margin), cover another point, leave
+ * the plot, or sit under a quadrant caption is rejected. Suppression is the
+ * last resort — the label still shows on hover via emphasis. Points are never
+ * moved by placement (jitter already applied upstream in display coords).
  */
 export function rrgLabelPlacements(
   rows: RotationRow[],
+  display: Map<string, RrgDisplayPoint>,
   selectedId: string | null,
   compact: boolean,
   xDomain: { lo: number; hi: number },
   yDomain: { lo: number; hi: number },
 ): Map<string, RrgLabelPlacement> {
-  const labelled = labelledIds(rows, selectedId, compact);
-  const selected = selectedId ?? rows[0]?.id;
+  const selected = display.has(selectedId ?? "") ? (selectedId as string) : rows[0]?.id;
   const priority = [...rows].sort((a, b) => {
     if (a.id === selected) return -1;
     if (b.id === selected) return 1;
-    return extremity(b) - extremity(a);
+    return extremity(b) - extremity(a) || a.name.localeCompare(b.name);
   });
-  const placedLabels: Array<{
-    box: RrgLabelBox;
-    text: string;
-    cx: number;
-    cy: number;
-    rs: number;
-    mom: number;
-  }> = [];
-  const pointBoxes = new Map(rows.map((r) => [r.id, dotBoxOf(r, xDomain, yDomain, compact)]));
-  // Quadrant graphic captions (z10) paint OVER series labels (z5): reserve
-  // the corner zones they actually intrude into the plot (top captions sit
-  // mostly in the 20px top gutter — only ~2px enters the plot; bottom
-  // captions rise ~18px above the plot bottom). Without this, a label like
-  // Utilities' lands under the LAGGING caption and is struck through.
+  const pointOf = (row: RotationRow): RrgDisplayPoint =>
+    display.get(row.id) ?? { rs: row.rs_pct, mom: row.mom_pct };
+  const pointBoxes = new Map(rows.map((r) => [r.id, dotBoxAt(pointOf(r).rs, pointOf(r).mom, xDomain, yDomain, compact)]));
+  // Normalized head points for the anchor rule (nearest head must be owner).
+  const normTo = (value: number, domain: { lo: number; hi: number }) => {
+    const span = domain.hi - domain.lo;
+    return span > 0 ? (value - domain.lo) / span : 0.5;
+  };
+  const normPoints = new Map(
+    rows.map((r) => {
+      const p = pointOf(r);
+      return [r.id, { x: normTo(p.rs, xDomain), y: normTo(p.mom, yDomain) }] as const;
+    }),
+  );
+  const rectDistance = (box: RrgLabelBox, p: { x: number; y: number }): number => {
+    const dx = Math.max(box.x0 - p.x, 0, p.x - box.x1);
+    const dy = Math.max(box.y0 - p.y, 0, p.y - box.y1);
+    return Math.hypot(dx, dy);
+  };
+  // Quadrant caption zones (DOM pills hugging the four plot corners) — kept
+  // tight so labels may run close past them without striking through.
   const captionBoxes: RrgLabelBox[] = [
-    { x0: -0.02, y0: 0.99, x1: compact ? 0.22 : 0.14, y1: 1.035 },
-    { x0: compact ? 0.78 : 0.86, y0: 0.99, x1: 1.02, y1: 1.035 },
-    { x0: -0.02, y0: -0.035, x1: compact ? 0.22 : 0.14, y1: 0.1 },
-    { x0: compact ? 0.78 : 0.86, y0: -0.035, x1: 1.02, y1: 0.1 },
+    { x0: -0.02, y0: 0.955, x1: compact ? 0.22 : 0.15, y1: 1.03 },
+    { x0: compact ? 0.78 : 0.85, y0: 0.955, x1: 1.02, y1: 1.03 },
+    { x0: -0.02, y0: -0.03, x1: compact ? 0.22 : 0.15, y1: 0.07 },
+    { x0: compact ? 0.78 : 0.85, y0: -0.03, x1: 1.02, y1: 0.07 },
   ];
-  // Minimum separation between label boxes (1600 residual: the tighter
-  // margins still let near-duplicate clusters touch in the real render).
-  const marginX = compact ? 0.03 : 0.025;
-  const marginY = compact ? 0.055 : 0.045;
+  const marginX = compact ? 0.02 : 0.015;
+  const marginY = compact ? 0.045 : 0.03;
+  // Max pill-to-owner gap (normalized): the pill must hug its head.
+  const anchorMaxGap = compact ? 0.08 : 0.05;
+  const placedLabels: RrgLabelBox[] = [];
   const out = new Map<string, RrgLabelPlacement>();
   let rank = 0;
   for (const row of priority) {
+    const point = pointOf(row);
     const text = rrgLabelText(row.name, compact);
-    const preferred = preferredSide(row, rank, xDomain, yDomain);
+    // Preferred side: away from the nearest neighbouring head (so the pill
+    // sits on the far side of its owner from the crowd), unless an edge rule
+    // applies. This is what makes the pill read as belonging to its head.
+    const ownNorm = normPoints.get(row.id) ?? { x: 0.5, y: 0.5 };
+    let nearestOther: { x: number; y: number } | null = null;
+    let nearestDist = Number.POSITIVE_INFINITY;
+    for (const [otherId, otherNorm] of normPoints) {
+      if (otherId === row.id) continue;
+      const d = Math.hypot(otherNorm.x - ownNorm.x, otherNorm.y - ownNorm.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestOther = otherNorm;
+      }
+    }
+    let preferred = preferredSide(point, rank, xDomain, yDomain);
+    if (nearestOther && ownNorm.x > 0.08 && ownNorm.x < 0.92 && ownNorm.y > 0.08 && ownNorm.y < 0.92) {
+      const dx = nearestOther.x - ownNorm.x;
+      const dy = nearestOther.y - ownNorm.y;
+      preferred = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "left" : "right") : dy > 0 ? "bottom" : "top";
+    }
+    rank += 1;
     const base: RrgLabelPlacement = {
       show: false,
       position: preferred,
-      distance: 5,
+      distance: 7,
       offset: [0, 0],
       text,
     };
-    if (!labelled.has(row.id)) {
-      out.set(row.id, base);
-      continue;
-    }
-    rank += 1;
-    // Near-duplicate clusters: suppress the lesser label outright — the
-    // legend carries the full name and colour. Triggers when the point sits
-    // within 9 percentile points (both axes) of a placed label's point, or
-    // shares its first word ("Health Tech" / "Health") in a wider area.
-    // Pairs further apart than that (Miscellaneous/Electronics at
-    // Δrs≈4, Δmom≈13) are caught by the realistic label-box collision
-    // check below and pushed out along a leader offset instead.
-    const cx = normTo(row.rs_pct, xDomain);
-    const cy = normTo(row.mom_pct, yDomain);
-    const inPlacedCluster = placedLabels.some(
-      (placed) =>
-        (Math.abs(placed.rs - row.rs_pct) < 9 && Math.abs(placed.mom - row.mom_pct) < 9) ||
-        (firstWordOf(placed.text) === firstWordOf(text) &&
-          Math.abs(placed.cx - cx) < 0.1 &&
-          Math.abs(placed.cy - cy) < 0.1),
-    );
-    if (inPlacedCluster && row.id !== selected) {
-      out.set(row.id, base);
-      continue;
-    }
     const sides = [...new Set<RrgLabelPosition>([
       preferred,
       FLIPPED_SIDE[preferred],
@@ -308,25 +451,30 @@ export function rrgLabelPlacements(
     let chosenBox: RrgLabelBox | null = null;
     for (const side of sides) {
       for (const [ladderIndex, [dx, dy]] of LABEL_OFFSET_LADDER.entries()) {
-        // Leader distance grows with the ladder step: labels pushed away
-        // from a cluster sit further from their point, not just nudged.
         const candidate: RrgLabelPlacement = {
           ...base,
           position: side,
           offset: [dx, dy],
-          distance: 5 + ladderIndex * 3,
+          distance: 7 + ladderIndex * 3,
         };
-        const box = rrgLabelBox(row, candidate, xDomain, yDomain, compact);
+        const box = rrgLabelBox(point, candidate, xDomain, yDomain, compact);
         if (!boxInsidePlot(box)) continue;
-        if (
-          placedLabels.some((other) =>
-            boxesOverlap(inflateBox(other.box, marginX, marginY), box),
-          )
-        )
-          continue;
-        const coversOtherPoint = rows.some(
-          (other) =>
-            other.id !== row.id && boxesOverlap(pointBoxes.get(other.id)!, box),
+        // Anchor rule: the pill must hug its own head, and that head must be
+        // the nearest head to the pill — otherwise it reads as a neighbour's.
+        const ownerGap = rectDistance(box, ownNorm);
+        if (ownerGap > anchorMaxGap) continue;
+        let anchored = true;
+        for (const [otherId, otherNorm] of normPoints) {
+          if (otherId === row.id) continue;
+          if (rectDistance(box, otherNorm) <= ownerGap + 0.004) {
+            anchored = false;
+            break;
+          }
+        }
+        if (!anchored) continue;
+        if (placedLabels.some((other) => boxesOverlap(inflateBox(other, marginX, marginY), box))) continue;
+        const coversOtherPoint = [...pointBoxes.entries()].some(
+          ([key, obstacle]) => key !== row.id && boxesOverlap(obstacle, box),
         );
         if (coversOtherPoint) continue;
         if (captionBoxes.some((caption) => boxesOverlap(caption, box))) continue;
@@ -337,41 +485,24 @@ export function rrgLabelPlacements(
       if (chosen) break;
     }
     if (!chosen && row.id === selected) {
-      // Fallback (every candidate blocked): the selected label still shows,
-      // but its offset is clamped into the plot bounds — the ladder path
-      // checks bounds on every candidate, and this path must not be the one
-      // way a label gets clipped by the container (long name near an edge).
+      // The selected label always shows; clamp its offset into the plot.
       const refW = compact ? 340 : 640;
       const refH = compact ? 200 : 240;
       let [dx, dy] = base.offset;
-      const rawBox = rrgLabelBox(row, base, xDomain, yDomain, compact);
-      // Directional rounding so the clamped box lands inside, not 1px over.
-      if (rawBox.x0 < -0.02) dx = Math.ceil(dx + (-0.02 - rawBox.x0) * refW);
-      else if (rawBox.x1 > 1.02) dx = Math.floor(dx - (rawBox.x1 - 1.02) * refW);
-      if (rawBox.y0 < -0.035) dy = Math.floor(dy - (-0.035 - rawBox.y0) * refH);
-      else if (rawBox.y1 > 1.035) dy = Math.ceil(dy + (rawBox.y1 - 1.035) * refH);
+      const rawBox = rrgLabelBox(point, base, xDomain, yDomain, compact);
+      if (rawBox.x0 < 0.005) dx = Math.ceil(dx + (0.005 - rawBox.x0) * refW);
+      else if (rawBox.x1 > 0.995) dx = Math.floor(dx - (rawBox.x1 - 0.995) * refW);
+      if (rawBox.y0 < 0.005) dy = Math.floor(dy - (0.005 - rawBox.y0) * refH);
+      else if (rawBox.y1 > 0.995) dy = Math.ceil(dy + (rawBox.y1 - 0.995) * refH);
       chosen = { ...base, offset: [dx, dy] };
-      chosenBox = rrgLabelBox(row, chosen, xDomain, yDomain, compact);
+      chosenBox = rrgLabelBox(point, chosen, xDomain, yDomain, compact);
     }
     if (chosen && chosenBox) {
       out.set(row.id, { ...chosen, show: true });
-      placedLabels.push({ box: chosenBox, text: chosen.text, cx, cy, rs: row.rs_pct, mom: row.mom_pct });
+      placedLabels.push(chosenBox);
     } else {
       out.set(row.id, base);
     }
-  }
-  return out;
-}
-
-/** Selected first, then the most extreme groups, within the compact budget. */
-function labelledIds(rows: RotationRow[], selectedId: string | null, compact: boolean): Set<string> {
-  const out = new Set<string>();
-  const selected = selectedId ?? rows[0]?.id;
-  if (selected && rows.some((row) => row.id === selected)) out.add(selected);
-  const limit = compact ? COMPACT_LABELS : MAX_LABELS;
-  for (const row of [...rows].sort((a, b) => extremity(b) - extremity(a))) {
-    if (out.size >= limit) break;
-    out.add(row.id);
   }
   return out;
 }
@@ -380,35 +511,91 @@ export interface RotationRrgProps {
   rows: RotationRow[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  hiddenIds?: ReadonlySet<string> | readonly string[];
+}
+
+export interface BuildRotationRrgOptions {
+  hiddenIds?: ReadonlySet<string> | readonly string[];
 }
 
 /**
- * Pure option builder so the RRG contract (domains, label budget, quadrant
- * captions, tooltip) is testable without a canvas. `compact` mirrors the
- * 640px media query used by the component.
+ * Pure option builder so the RRG contract (data domain, all-heads labels,
+ * tapered selected trail, quadrant tints, centre crosshair, tooltip) is
+ * testable without a canvas. `compact` mirrors the 640px media query.
  */
 export function buildRotationRrgOption(
   rows: RotationRow[],
   selectedId: string | null,
   compact = false,
+  options: BuildRotationRrgOptions = {},
 ): Record<string, unknown> {
-  const xDomain = rrgDomainOf(rows.map((row) => row.rs_pct));
-  const yDomain = rrgDomainOf(rows.map((row) => row.mom_pct));
-  const placements = rrgLabelPlacements(rows, selectedId, compact, xDomain, yDomain);
+  const hidden = new Set(options.hiddenIds ?? []);
+  const visibleRows = rows.filter((row) => !hidden.has(row.id));
+  const effectiveSelectedId =
+    visibleRows.find((row) => row.id === selectedId)?.id ?? visibleRows[0]?.id ?? null;
 
-  const seriesData = rows.map((row) => {
-    const selected = row.id === selectedId;
+  const normalizedTrails = visibleRows.map((row) => normalizeRotationTrail(row));
+  const selectedIndex = visibleRows.findIndex((row) => row.id === effectiveSelectedId);
+  const selectedTrail = selectedIndex >= 0 ? normalizedTrails[selectedIndex] : [];
+  // Domains cover visible heads AND the drawn (selected) tail, padded.
+  const xDomain = rrgDomainOf([
+    ...visibleRows.map((row) => row.rs_pct),
+    ...selectedTrail.map((point) => point.rs),
+  ]);
+  const yDomain = rrgDomainOf([
+    ...visibleRows.map((row) => row.mom_pct),
+    ...selectedTrail.map((point) => point.momentum),
+  ]);
+  const display = jitteredDisplayPoints(visibleRows, xDomain, yDomain);
+  const placements = rrgLabelPlacements(
+    visibleRows,
+    display,
+    effectiveSelectedId,
+    compact,
+    xDomain,
+    yDomain,
+  );
+  const pointOf = (row: RotationRow): RrgDisplayPoint =>
+    display.get(row.id) ?? { rs: row.rs_pct, mom: row.mom_pct };
+  const selectedDisplay = effectiveSelectedId
+    ? display.get(effectiveSelectedId)
+    : undefined;
+  // Trail drawn to the (possibly jittered) displayed head.
+  const drawnTrail: RotationTrailPoint[] = selectedTrail.map((point, index) =>
+    index === selectedTrail.length - 1 && selectedDisplay
+      ? { ...point, rs: selectedDisplay.rs, momentum: selectedDisplay.mom }
+      : point,
+  );
+
+  const seriesData = visibleRows.map((row, rowIndex) => {
+    const selected = row.id === effectiveSelectedId;
+    const point = pointOf(row);
+    const trail = selected ? normalizedTrails[rowIndex] : [];
+    const trailDelta =
+      selected && trail.length >= 2
+        ? {
+            dRs: row.rs_pct - trail[0].rs,
+            dMom: row.mom_pct - trail[0].momentum,
+            from: trail[0].period,
+            to: trail[trail.length - 1].period,
+          }
+        : null;
     const placement = placements.get(row.id) ?? {
-      show: false,
+      show: true,
       position: "top" as RrgLabelPosition,
-      distance: 5,
+      distance: 7,
       offset: [0, 0] as [number, number],
       text: rrgLabelText(row.name, compact),
     };
     return {
       id: row.id,
       name: row.name,
-      value: [row.rs_pct, row.mom_pct],
+      // Display coords (jittered in clusters); true values ride along below.
+      value: [point.rs, point.mom],
+      rs_pct: row.rs_pct,
+      mom_pct: row.mom_pct,
+      selected,
+      trailDelta,
       members: row.members,
       quadrant: row.quadrant,
       category: row.category || row.kind,
@@ -418,8 +605,14 @@ export function buildRotationRrgOption(
       status: row.status,
       itemStyle: {
         color: QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED,
-        borderColor: selected ? CREAM : "transparent",
-        borderWidth: selected ? 2 : 0,
+        borderColor: selected ? CREAM : SURFACE,
+        borderWidth: selected ? 2 : 1.5,
+        ...(selected
+          ? {
+              shadowBlur: 10,
+              shadowColor: alpha(QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED, 0.75),
+            }
+          : {}),
       },
       label: {
         show: placement.show,
@@ -427,13 +620,15 @@ export function buildRotationRrgOption(
         distance: placement.distance,
         offset: placement.offset,
         formatter: placement.text,
-        color: selected ? TEXT : TEXT_MUTED,
+        color: TEXT,
         fontWeight: selected ? 700 : 500,
         fontSize: LABEL_FONT_SIZE,
-        lineHeight: 14,
-        backgroundColor: selected ? SURFACE_ALT : SURFACE,
-        padding: [1, 3],
-        borderRadius: 1,
+        lineHeight: 15,
+        backgroundColor: selected ? SURFACE_ALT : alpha(SURFACE, 0.78),
+        padding: [1, 4],
+        borderRadius: 2,
+        borderColor: selected ? CREAM : "transparent",
+        borderWidth: selected ? 1 : 0,
       },
     };
   });
@@ -441,46 +636,171 @@ export function buildRotationRrgOption(
   const tooltipFormatter = (params: { data?: Record<string, unknown> }): string => {
     const d = params.data;
     if (!d) return "";
+    const rowHtml = ([label, value]: [string, string]) =>
+      `<div style="display:flex;justify-content:space-between;gap:12px"><span style="opacity:.72">${label}</span><b>${value}</b></div>`;
+    // Trail dots carry period+age; heads never do, so shape alone branches.
+    if (
+      typeof d.period === "string" &&
+      typeof d.age === "number" &&
+      Array.isArray(d.value)
+    ) {
+      const [rs, momentum] = d.value as [unknown, unknown];
+      return [
+        `<div style="font-weight:600">${escapeHtml(`Sector trail · ${d.period}`)}</div>`,
+        `<div style="margin-top:4px">RS ${escapeHtml(Number(rs ?? 0).toFixed(1))} · Momentum ${escapeHtml(Number(momentum ?? 0).toFixed(1))}</div>`,
+        `<div style="opacity:.72">head-${escapeHtml(d.age)}</div>`,
+      ].join("");
+    }
     const returns = (d.returns ?? {}) as Record<string, number | undefined>;
+    const quadrantText =
+      QUADRANT_LABELS[d.quadrant as RotationQuadrant] ??
+      String(d.quadrant ?? "").toUpperCase();
+    const valuePair = Array.isArray(d.value) ? (d.value as [unknown, unknown]) : null;
+    const rsPct = Number(d.rs_pct ?? valuePair?.[0] ?? 0);
+    const momPct = Number(d.mom_pct ?? valuePair?.[1] ?? 0);
+    const topRowsHtml = [
+      ["Quadrant", escapeHtml(quadrantText)],
+      ["RS pct", rsPct.toFixed(1)],
+      ["Momentum pct", momPct.toFixed(1)],
+    ]
+      .map((entry) => rowHtml(entry as [string, string]))
+      .join("");
+    let deltaHtml = "";
+    const td = d.trailDelta as
+      | { dRs?: unknown; dMom?: unknown; from?: unknown; to?: unknown }
+      | null
+      | undefined;
+    if (
+      td &&
+      typeof td.dRs === "number" &&
+      Number.isFinite(td.dRs) &&
+      typeof td.dMom === "number" &&
+      Number.isFinite(td.dMom) &&
+      typeof td.from === "string" &&
+      typeof td.to === "string"
+    ) {
+      const deltaText = `RS ${formatSigned1dp(td.dRs)} · Mom ${formatSigned1dp(td.dMom)} over ${td.from}→${td.to}`;
+      deltaHtml = `<div style="margin-top:4px;opacity:.85">${escapeHtml(deltaText)}</div>`;
+    }
     const rowsHtml = [
       ["1D", formatPercentage(returns["1D"], 2, true)],
       ["1W", formatPercentage(returns["1W"], 2, true)],
       ["1M", formatPercentage(returns["1M"], 2, true)],
-      ["RS 1M", Number(d.rs_1m ?? 0).toFixed(2)],
       ["Breadth", `${Number(d.breadth ?? 0).toFixed(0)}%`],
       ["Status", String(d.status ?? "").toUpperCase()],
     ]
-      .map(
-        ([label, value]) =>
-          `<div style="display:flex;justify-content:space-between;gap:12px"><span style="opacity:.72">${label}</span><b>${value}</b></div>`,
-      )
+      .map((entry) => rowHtml(entry as [string, string]))
       .join("");
     return [
-      `<div style="font-weight:600">${escapeHtml(d.name)}</div>`,
-      `<div style="opacity:.72">${escapeHtml(d.category)} · ${Number(d.members ?? 0)} members</div>`,
-      `<div style="margin-top:6px;min-width:148px">${rowsHtml}</div>`,
+      `<div style="font-weight:600">${escapeHtml(String(d.name ?? ""))}</div>`,
+      `<div style="margin-top:6px;min-width:148px">${topRowsHtml}${deltaHtml}${rowsHtml}</div>`,
     ].join("");
   };
 
-  const caption = (
-    text: string,
-    anchors: Record<string, number | string>,
-  ) => ({
-    type: "text",
-    ...anchors,
-    text,
-    z: 10,
-    style: {
-      text,
-      fill: TEXT,
-      fontSize: LABEL_FONT_SIZE,
-      fontWeight: 600,
-      backgroundColor: SURFACE,
-      padding: [1, 4],
-    },
-  });
+  // Selected sector's trail only: smooth bucketed curve tapered by segment
+  // age (recent strongest/widest) with weekly dots shrinking/fading with age.
+  // No terminal arrowhead: rounds 7-11 proved ECharts path-symbol orientation
+  // (rotation or precomputed polygon) renders dy-mirrored in this stack, and
+  // direction already reads from the taper + dot shrink towards the head.
+  const TRAIL_BUCKETS = {
+    age1: { opacity: 0.95, width: 3 },
+    "age2-3": { opacity: 0.65, width: 2.2 },
+    "age4-6": { opacity: 0.42, width: 1.6 },
+    age7plus: { opacity: 0.24, width: 1.2 },
+  } as const;
+  type TrailBucket = keyof typeof TRAIL_BUCKETS;
+  const bucketOfAge = (age: number): TrailBucket =>
+    age <= 1 ? "age1" : age <= 3 ? "age2-3" : age <= 6 ? "age4-6" : "age7plus";
+  const trailDotOpacityOfAge = (age: number) => Math.max(0.35, 0.8 - (age - 1) * 0.06);
+  const trailDotSizeOfAge = (age: number) => Math.max(3.5, 6 - (age - 1) * 0.35);
+
+  const trailLineSeries: Record<string, unknown>[] = [];
+  const trailDotData: Array<Record<string, unknown>> = [];
+  if (selectedIndex >= 0 && drawnTrail.length >= 2) {
+    const row = visibleRows[selectedIndex];
+    const token = QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED;
+    const points = drawnTrail;
+    const segmentsByBucket = new Map<TrailBucket, number[]>();
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const bucket = bucketOfAge(points.length - 1 - i);
+      const segments = segmentsByBucket.get(bucket) ?? [];
+      segments.push(i);
+      segmentsByBucket.set(bucket, segments);
+    }
+    for (const [bucket, segmentIndexes] of segmentsByBucket) {
+      const style = TRAIL_BUCKETS[bucket];
+      const sortedSegments = [...segmentIndexes].sort((a, b) => a - b);
+      const vertices = [
+        points[sortedSegments[0]],
+        ...sortedSegments.map((i) => points[i + 1]),
+      ].map((point) => ({
+        id: row.id,
+        name: row.name,
+        value: [point.rs, point.momentum] as [number, number],
+      }));
+      trailLineSeries.push({
+        id: `${row.id}:trail:${bucket}`,
+        name: `${row.name} trail`,
+        type: "line",
+        data: vertices,
+        symbol: "none",
+        smooth: true,
+        connectNulls: false,
+        clip: false,
+        z: 2,
+        tooltip: { show: false },
+        lineStyle: { color: alpha(token, style.opacity), width: style.width },
+      });
+    }
+    points.slice(0, -1).forEach((point, i) => {
+      const age = points.length - 1 - i;
+      trailDotData.push({
+        id: row.id,
+        name: row.name,
+        period: point.period,
+        age,
+        value: [point.rs, point.momentum] as [number, number],
+        symbolSize: trailDotSizeOfAge(age),
+        itemStyle: {
+          color: alpha(token, trailDotOpacityOfAge(age)),
+          borderColor: alpha(SURFACE, 0.7),
+          borderWidth: 1,
+        },
+      });
+    });
+  }
+  const trailDotsSeries =
+    trailDotData.length > 0
+      ? {
+          name: "Sector trail points",
+          type: "scatter",
+          data: trailDotData,
+          symbolSize: (
+            _value: unknown,
+            params?: { data?: { symbolSize?: number; age?: number } },
+          ) => {
+            const datum = params?.data;
+            return typeof datum?.symbolSize === "number"
+              ? datum.symbolSize
+              : trailDotSizeOfAge(datum?.age ?? 1);
+          },
+          clip: false,
+          z: 3,
+          label: { show: false },
+        }
+      : null;
+  const quadrantArea = (
+    name: string,
+    token: string,
+    from: [number, number],
+    to: [number, number],
+  ) => [
+    { name, itemStyle: { color: safeTint(token, QUADRANT_TINT_ALPHA), borderColor: alpha(token, 0.35), borderWidth: 1 }, coord: from },
+    { coord: to },
+  ];
 
   return {
+    animation: false,
     backgroundColor: "transparent",
     textStyle: {
       color: TEXT_MUTED,
@@ -491,54 +811,68 @@ export function buildRotationRrgOption(
     grid: GRID,
     xAxis: {
       type: "value",
-      name: "RS 1M",
+      name: "RS percentile",
       nameLocation: "middle",
-      nameGap: 24,
-      nameTextStyle: { color: TEXT_MUTED, fontSize: LABEL_FONT_SIZE },
+      nameGap: 26,
+      nameTextStyle: { color: TEXT, fontSize: LABEL_FONT_SIZE, fontWeight: 600 },
       min: xDomain.lo,
       max: xDomain.hi,
-      splitLine: { show: false },
+      splitLine: {
+        show: true,
+        lineStyle: { color: alpha(TEXT_MUTED, 0.12), width: 1 },
+      },
       axisLine: { lineStyle: { color: BORDER } },
-      axisLabel: { color: TEXT_MUTED, fontFamily: MONO, fontSize: LABEL_FONT_SIZE },
+      axisLabel: {
+        color: TEXT_MUTED,
+        fontFamily: MONO,
+        fontSize: LABEL_FONT_SIZE,
+        formatter: (value: number) => String(Math.round(value)),
+      },
       axisTick: { show: false },
     },
     yAxis: {
       type: "value",
-      name: "Momentum",
+      name: "Momentum percentile",
       nameLocation: "middle",
-      nameGap: 34,
+      nameGap: 36,
       nameRotate: 90,
-      nameTextStyle: { color: TEXT_MUTED, fontSize: LABEL_FONT_SIZE },
+      nameTextStyle: { color: TEXT, fontSize: LABEL_FONT_SIZE, fontWeight: 600 },
       min: yDomain.lo,
       max: yDomain.hi,
-      splitLine: { show: false },
+      splitLine: {
+        show: true,
+        lineStyle: { color: alpha(TEXT_MUTED, 0.12), width: 1 },
+      },
       axisLine: { lineStyle: { color: BORDER } },
-      axisLabel: { color: TEXT_MUTED, fontFamily: MONO, fontSize: LABEL_FONT_SIZE },
+      axisLabel: {
+        color: TEXT_MUTED,
+        fontFamily: MONO,
+        fontSize: LABEL_FONT_SIZE,
+        formatter: (value: number) => String(Math.round(value)),
+      },
       axisTick: { show: false },
     },
-    graphic: [
-      caption("IMPROVING", { left: GRID.left, top: 6 }),
-      caption("LEADING", { right: GRID.right, top: 6 }),
-      caption("LAGGING", { left: GRID.left, bottom: GRID.bottom + 2 }),
-      caption("WEAKENING", { right: GRID.right, bottom: GRID.bottom + 2 }),
-    ],
     series: [
+      ...trailLineSeries,
+      ...(trailDotsSeries ? [trailDotsSeries] : []),
       {
         name: "Rotation groups",
         type: "scatter",
         data: seriesData,
-        symbolSize: (_value: unknown, params?: { data?: { members?: number } }) =>
-          dotDiameter(params?.data?.members),
+        symbolSize: (_value: unknown, params?: { data?: { id?: string } }) =>
+          params?.data?.id != null && params.data.id === effectiveSelectedId
+            ? SELECTED_HEAD_SIZE
+            : HEAD_SIZE,
         // Edge marks may extend into the reserved gutter, never outside the
         // chart box: GRID is wider than the largest dot radius.
         clip: false,
         z: 5,
-        // hideOverlap only — no shiftY: runtime shifting moved labels into
-        // fresh collisions (the 1600 "ghost" pair); placement above decides.
+        // Runtime backstop: if the normalized estimates missed a collision,
+        // ECharts hides the lesser label instead of stacking illegibly.
         labelLayout: { hideOverlap: true },
         emphasis: {
           focus: "self",
-          scale: 1.15,
+          scale: 1.18,
           label: { show: true },
         },
         // ECharts markArea data is pairs of opposite corners; the
@@ -546,49 +880,19 @@ export function buildRotationRrgOption(
         // filter and the scatter never paints.
         markArea: {
           silent: true,
-          // Quadrant names stay in the data as metadata; the graphic
-          // captions above are the visible labels.
           label: { show: false },
           data: [
-            [
-              {
-                name: "IMPROVING",
-                itemStyle: { color: safeTint(ROTATION_IMPROVING, 0.055) },
-                coord: [xDomain.lo, 50],
-              },
-              { coord: [50, yDomain.hi] },
-            ],
-            [
-              {
-                name: "LEADING",
-                itemStyle: { color: safeTint(ROTATION_LEADING, 0.055) },
-                coord: [50, 50],
-              },
-              { coord: [xDomain.hi, yDomain.hi] },
-            ],
-            [
-              {
-                name: "LAGGING",
-                itemStyle: { color: safeTint(ROTATION_LAGGING, 0.055) },
-                coord: [xDomain.lo, yDomain.lo],
-              },
-              { coord: [50, 50] },
-            ],
-            [
-              {
-                name: "WEAKENING",
-                itemStyle: { color: safeTint(ROTATION_WEAKENING, 0.055) },
-                coord: [50, yDomain.lo],
-              },
-              { coord: [xDomain.hi, 50] },
-            ],
+            quadrantArea("IMPROVING", ROTATION_IMPROVING, [xDomain.lo, 50], [50, yDomain.hi]),
+            quadrantArea("LEADING", ROTATION_LEADING, [50, 50], [xDomain.hi, yDomain.hi]),
+            quadrantArea("LAGGING", ROTATION_LAGGING, [xDomain.lo, yDomain.lo], [50, 50]),
+            quadrantArea("WEAKENING", ROTATION_WEAKENING, [50, yDomain.lo], [xDomain.hi, 50]),
           ],
         },
         markLine: {
           silent: true,
           symbol: "none",
           label: { show: false },
-          lineStyle: { color: CHART_CROSSHAIR, type: "dashed", width: 1 },
+          lineStyle: { color: alpha(TEXT, 0.55), type: "dashed", width: 1.5 },
           data: [{ xAxis: 50 }, { yAxis: 50 }],
         },
       },
@@ -596,39 +900,35 @@ export function buildRotationRrgOption(
   };
 }
 
+const CORNER_LABELS: Array<{
+  quadrant: RotationQuadrant;
+  style: Record<string, string>;
+}> = [
+  { quadrant: "improving", style: { left: `${GRID.left + 8}px`, top: "8px" } },
+  { quadrant: "leading", style: { right: `${GRID.right + 8}px`, top: "8px" } },
+  { quadrant: "lagging", style: { left: `${GRID.left + 8}px`, bottom: `${GRID.bottom + 8}px` } },
+  { quadrant: "weakening", style: { right: `${GRID.right + 8}px`, bottom: `${GRID.bottom + 8}px` } },
+];
+
 export function RotationRrg(props: RotationRrgProps) {
   const compact = useMediaQuery("(max-width: 640px)", undefined, { noSsr: true });
   const option = createMemo(() =>
-    buildRotationRrgOption(props.rows, props.selectedId, compact()),
+    buildRotationRrgOption(props.rows, props.selectedId, compact(), {
+      hiddenIds: props.hiddenIds,
+    }),
   );
 
+  const hiddenSet = createMemo(() => new Set(props.hiddenIds ?? []));
+  const visibleRows = createMemo(() => props.rows.filter((row) => !hiddenSet().has(row.id)));
   const selectedRow = createMemo(
-    () => props.rows.find((row) => row.id === props.selectedId) ?? props.rows[0] ?? null,
+    () =>
+      visibleRows().find((row) => row.id === props.selectedId) ??
+      visibleRows()[0] ??
+      null,
   );
-
-  const counts = createMemo(() => {
-    const base: Record<RotationQuadrant, number> = {
-      leading: 0,
-      improving: 0,
-      weakening: 0,
-      lagging: 0,
-    };
-    for (const row of props.rows) {
-      if (row.quadrant in base) base[row.quadrant] += 1;
-    }
-    return base;
-  });
-
-  // The full-name legend is collapsible: expanded by default at wide widths,
-  // collapsed at narrow widths so it cannot take the plot's height (NEW-8 —
-  // always-expanded at 390 squashed the plot to a ~50px strip).
-  const [legendOpen, setLegendOpen] = createSignal<boolean | null>(null);
-  const legendExpanded = () => legendOpen() ?? !compact();
 
   // ECharts lazy-loads: until its canvas has actually painted, the plot
-  // shows an explicit loading skeleton instead of a blank black rectangle
-  // (NEW-11 — a capture landing between mount and paint read as an empty
-  // chart even though the component and its legend had mounted).
+  // shows an explicit loading skeleton instead of a blank black rectangle.
   const [chartPainted, setChartPainted] = createSignal(false);
   let chartObserver: MutationObserver | undefined;
   let chartResizeObserver: ResizeObserver | undefined;
@@ -665,7 +965,7 @@ export function RotationRrg(props: RotationRrgProps) {
     check();
   };
   createEffect(() => {
-    if (props.rows.length === 0) setChartPainted(false);
+    if (visibleRows().length === 0) setChartPainted(false);
   });
   onCleanup(() => {
     chartObserver?.disconnect();
@@ -676,6 +976,12 @@ export function RotationRrg(props: RotationRrgProps) {
   return (
     <Box
       data-testid="rotation-rrg"
+      role="figure"
+      aria-label={
+        "Rotation map: RS percentile (horizontal) against momentum percentile (vertical), centred at the 50 benchmark. " +
+        "Every group is labelled by name; the selected group's trail shows its recent path, strongest near the head. " +
+        "Hover any point for its returns and breadth."
+      }
       className="flex w-full max-w-full flex-col flex-1 h-full min-h-0 min-w-0 overflow-hidden"
     >
       <Box
@@ -683,7 +989,7 @@ export function RotationRrg(props: RotationRrgProps) {
         className="relative w-full min-h-[180px] min-w-0 flex-1 overflow-hidden p-2 pb-[4px] lg:min-h-0"
       >
         <Show
-          when={props.rows.length > 0}
+          when={visibleRows().length > 0}
           fallback={
             <Box
               data-testid="rotation-rrg-empty"
@@ -708,6 +1014,23 @@ export function RotationRrg(props: RotationRrgProps) {
               class="flex-1 w-full max-w-full h-full min-w-0 min-h-0 overflow-hidden"
               data-testid="rotation-rrg-chart"
             />
+            {CORNER_LABELS.map((corner) => (
+              <span
+                data-testid={`rotation-rrg-corner-${corner.quadrant}`}
+                aria-hidden="true"
+                class="pointer-events-none absolute z-10 inline-flex items-center gap-1.5 rounded-[3px] px-1.5 py-[2px] text-ui-micro font-bold tracking-[0.6px] text-fin-text"
+                style={{
+                  ...corner.style,
+                  "background-color": alpha(SURFACE, 0.72),
+                }}
+              >
+                <span
+                  class="inline-block size-[7px] shrink-0 rounded-[1px]"
+                  style={{ "background-color": QUADRANT_COLORS[corner.quadrant] }}
+                />
+                {QUADRANT_LABELS[corner.quadrant]}
+              </span>
+            ))}
             <Show when={!chartPainted()}>
               <div
                 data-testid="rotation-rrg-chart-loading"
@@ -721,111 +1044,12 @@ export function RotationRrg(props: RotationRrgProps) {
         </Show>
       </Box>
 
-      <Show when={props.rows.length > 0}>
-        <Box
-          data-testid="rotation-rrg-compact-summary"
-          className="flex min-w-0 items-center gap-1.5 px-2 pb-1 xl:hidden"
-        >
-          <Show when={selectedRow()}>
-            {(row) => (
-              <>
-                <Box
-                  className="size-[6px] shrink-0 rounded-full"
-                  style={{ "background-color": QUADRANT_COLORS[row().quadrant] ?? TEXT_MUTED }}
-                />
-                <Text truncate className="min-w-0 text-ui-micro font-semibold text-fin-text">
-                  {row().name}
-                </Text>
-                <Text className="shrink-0 text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted">
-                  {QUADRANT_LABELS[row().quadrant] ?? ""}
-                </Text>
-              </>
-            )}
-          </Show>
-          <Box className="flex-1" />
-          <Text className="shrink-0 text-ui-micro text-fin-text-muted">
-            {props.rows.length} groups
-          </Text>
-        </Box>
-      </Show>
-
-      <Show when={props.rows.length > 0}>
-        <Box
-          component="button"
-          type="button"
-          data-testid="rotation-rrg-legend-toggle"
-          aria-expanded={legendExpanded()}
-          onClick={() => setLegendOpen(!legendExpanded())}
-          className="flex min-h-6 shrink-0 cursor-pointer items-center px-2 pb-1 text-left text-ui-micro text-fin-text-muted hover:text-fin-text focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-fin-text"
-        >
-          {legendExpanded()
-            ? "Hide legend"
-            : `Show legend · ${props.rows.length} groups`}
-        </Box>
-        <Show when={legendExpanded()}>
-        <Box
-          data-testid="rotation-rrg-legend"
-          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 pb-1"
-        >
-          <For each={props.rows}>
-            {(row) => (
-              <Box
-                component="button"
-                type="button"
-                data-testid={`rrg-legend-${row.id}`}
-                title={row.name}
-                aria-pressed={row.id === props.selectedId}
-                aria-label={`${row.name} — ${QUADRANT_LABELS[row.quadrant] ?? ""}`}
-                onClick={() => props.onSelect(row.id)}
-                className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-[2px] px-0.5 text-left hover:bg-fin-surface-alt focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-fin-text"
-              >
-                <Box
-                  className="size-[6px] shrink-0 rounded-full"
-                  style={{ "background-color": QUADRANT_COLORS[row.quadrant] ?? TEXT_MUTED }}
-                />
-                <Text truncate className="min-w-0 text-ui-micro text-fin-text-muted">
-                  {row.name}
-                </Text>
-              </Box>
-            )}
-          </For>
-        </Box>
-        </Show>
-      </Show>
-
-      <Show when={props.rows.length > 0}>
-        <Box
-          data-testid="rotation-rrg-footer"
-          className="flex w-full min-w-0 flex-col gap-y-0.5 px-2 pb-[6px] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-2"
-        >
-          <Text className="shrink-0 whitespace-nowrap text-ui-micro tracking-[0.6px] uppercase text-fin-text-muted">
-            RS 1M percentile
-          </Text>
-          <Box
-            data-testid="rotation-rrg-count-legend"
-            className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
-          >
-            <For each={["leading", "improving", "weakening", "lagging"] as RotationQuadrant[]}>
-              {(key) => (
-                <Box
-                  data-testid={`rotation-rrg-count-${key}`}
-                  className="inline-flex shrink-0 items-center gap-[3.2px]"
-                >
-                  <Box
-                    className="size-[5px] rounded-full shrink-0"
-                    style={{ "background-color": QUADRANT_COLORS[key] }}
-                  />
-                  <Text className="text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted">
-                    {QUADRANT_LABELS[key]}
-                  </Text>
-                  <Text className="font-mono text-ui-micro font-semibold text-fin-text-muted tabular-nums">
-                    {counts()[key]}
-                  </Text>
-                </Box>
-              )}
-            </For>
-          </Box>
-        </Box>
+      <Show when={selectedRow()}>
+        {(row) => (
+          <span class="sr-only" data-testid="rotation-rrg-selected">
+            {`${row().name}, ${QUADRANT_LABELS[row().quadrant] ?? ""}`}
+          </span>
+        )}
       </Show>
     </Box>
   );

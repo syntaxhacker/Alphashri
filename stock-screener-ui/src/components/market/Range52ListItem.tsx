@@ -1,14 +1,15 @@
 import { Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
-import { alpha, SCALE_CYAN, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, WARNING } from "@/ui/palette";
+import { alpha, POSITIVE, SCALE_CYAN, VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_TEXT, WARNING } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, symbolLogoUrl } from "@/config/logos";
 import { vizPnlColor as pnlScaleColor } from "./vis/visScale";
 import type { Range52Row, Range52RowDisplay, Range52Side } from "./range52Metrics";
 
 /**
- * One row of the range list: rail, plain selected-side distance, one touch statement.
+ * One row of the range list: rail, plain selected-side distance, one touch statement,
+ * plus the fast-glance gap chip and (high side) the snapshot-session new-high badge.
  * Every formatted string arrives precomputed on `display` (see range52RowDisplay) —
  * mounting a row does no currency-descriptor, Intl or metric-formatter work.
  * In the both-ends segment the touch statement names BOTH sides' dates so the
@@ -67,6 +68,41 @@ export function Range52ListItem(props: {
         >
           {displaySymbol(props.row.symbol)}
         </Text>
+        {/* Fast-glance gap chip: magnitude only ("0.8% to high"); the plain
+            distance column below carries direction, the title the full level. */}
+        <Show when={props.display.gapText !== "n/a"}>
+          <span
+            className="order-3 inline-flex flex-shrink-0 items-center whitespace-nowrap rounded-fin border px-1.5 py-0.5 font-mono text-xs tabular-nums sm:order-none"
+            style={{
+              "border-color": VIZ_GRID,
+              "background-color": alpha(VIZ_MUTED, 0.12),
+              color: VIZ_TEXT,
+            }}
+            title={props.display.gapTitle}
+            data-testid={`range52-gap-${props.row.symbol}`}
+          >
+            {props.display.gapText}
+          </span>
+        </Show>
+        {/* New-high badge (snapshot-session semantics, see isNewHighToday in
+            range52Metrics): touched the high on the bulk as-of date, or the
+            gap rounds to 0.0%. Visible text stays compact; the sr text and
+            title name the actual touch date. */}
+        <Show when={props.side === "high" && props.display.showNewHighBadge}>
+          <span
+            className="order-3 inline-flex flex-shrink-0 items-center whitespace-nowrap rounded-fin border px-1.5 py-0.5 text-xs font-semibold sm:order-none"
+            style={{
+              "border-color": alpha(POSITIVE, 0.45),
+              "background-color": alpha(POSITIVE, 0.12),
+              color: POSITIVE,
+            }}
+            title={props.display.newHighBadgeTitle}
+            data-testid={`range52-new-high-${props.row.symbol}`}
+          >
+            <span aria-hidden="true">New high today</span>
+            <span className="sr-only">{props.display.newHighBadgeTitle}</span>
+          </span>
+        </Show>
         {/* The L/H prices flank the track outside it at every width
             (order-4/6 around order-5 below sm; DOM order with sm:order-none
             at sm+): inside the bar they fused with the fill and the position

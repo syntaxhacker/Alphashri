@@ -77,9 +77,12 @@ export function useOptionsState() {
     return optionsState.getOptionsState();
   };
 
+  // Positions are fetched on first opening of the positions tab (see
+  // OptionsContainer), not here: the read 401s whenever the broker is not
+  // connected — a normal analytics-only state — so mounting it eagerly put
+  // that 401 in the console on every landing even with the panel hidden.
   onMount(() => {
     void optionsState.initOptionsState();
-    void optionsState.fetchPositions();
   });
 
   // Track only the (underlying, expiry) pair. An effect that read the whole
@@ -182,6 +185,7 @@ export function useOptionsState() {
     setExpiry: onSetExpiry,
     setFilters: onSetFilters,
     fetchChain: () => optionsState.fetchChain(),
+    fetchPositions: () => optionsState.fetchPositions(),
     refreshChain: () => optionsState.fetchChain(),
     onRowClick: onChainRowClick,
   };

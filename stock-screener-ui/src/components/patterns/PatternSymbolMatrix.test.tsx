@@ -284,6 +284,76 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[7]).toHaveTextContent("—");
   });
 
+  test("crafted row: symbol+name, grouped LTP, signed change, TF glyph/chip and formatted score/pos", () => {
+    const hit = makeHit({
+      id: 987654,
+      symbol: "ZZPRO",
+      name: "Zzprobe Distinctive Co Ltd",
+      timeframe: "15m",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      direction: "bearish",
+      status: "forming",
+      confidence: 87.346,
+      range_pos: 68.4,
+      base_days: 97,
+    });
+    const row = makeRow({
+      symbol: "ZZPRO",
+      name: "Zzprobe Distinctive Co Ltd",
+      ltp: 2345.6789,
+      day_change_pct: -3.4567,
+      hits: [hit],
+      best: hit,
+      hit_count: 1,
+      timeframes: {
+        "15m": makeCell({
+          direction: "bearish",
+          status: "forming",
+          confidence: 87.346,
+          patterns: ["Consolidation"],
+          best_id: 987654,
+        }),
+      },
+    });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["15m"]} onSelect={vi.fn()} />);
+    const rowEl = screen.getByTestId("patterns-matrix-row-ZZPRO");
+    expect(within(rowEl).getByText("ZZPRO")).toBeInTheDocument();
+    expect(within(rowEl).getByText("Zzprobe Distinctive Co Ltd")).toBeInTheDocument();
+    const cells = within(rowEl).getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("₹2,345.68");
+    expect(cells[2]).toHaveTextContent("-3.46%");
+    expect(cells[3]).toHaveTextContent("▼");
+    expect(cells[4]).toHaveTextContent("87.3");
+    expect(cells[5]).toHaveTextContent("68%");
+    expect(cells[6]).toHaveTextContent("Consolidation 15m");
+    expect(rowEl.textContent).not.toContain("2345.6789");
+    expect(rowEl.textContent).not.toContain("87.346");
+    expect(rowEl.textContent).not.toContain("-3.4567");
+  });
+
+  test("keeps a glyph column for a selected timeframe with no cells in any row", () => {
+    const { rowA } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "15m", "1D"]} onSelect={vi.fn()} />);
+
+    const table = screen.getByTestId("patterns-symbol-matrix");
+    expect(within(table).getAllByText("15m").length).toBeGreaterThanOrEqual(1);
+    const cells = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell");
+    // Symbol, LTP, Chg %, then the glyph columns in ladder order.
+    expect(cells[3]).toHaveTextContent("▲");
+    expect(cells[4]).toHaveTextContent("—");
+    expect(cells[5]).toHaveTextContent("▼");
+  });
+
+  test("single timeframe with no matching hits still renders its column header", () => {
+    const { rowA } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["15m"]} onSelect={vi.fn()} />);
+
+    const table = screen.getByTestId("patterns-symbol-matrix");
+    expect(within(table).getAllByText("15m").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("No patterns match the current filters.")).toBeInTheDocument();
+  });
+
   test("Pos % shows the real value only when the best hit is a base", () => {
     const baseHit = makeHit({
       id: 31,
@@ -303,9 +373,40 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
   });
 
-  test("renders a neutral no-candles marker by symbol when the best hit lacks candles", () => {
+  test("slim matrix hit without candle info renders its cell and makes no missing-candles claim", () => {
+    // Slim whitelist hits never carry `candles`, so their candle state is
+    // unknown — the cell renders (with its chip) and no marker claims otherwise.
     const { rowA } = fixtureRows();
-    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    const onSelect = vi.fn();
+    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D"]} onSelect={onSelect} />);
+    expect(screen.getByTestId("patterns-matrix-row-AAA")).toBeInTheDocument();
+    expect(screen.getByText("Double Bottom 5m")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-matrix-no-chart-AAA")).not.toBeInTheDocument();
+  });
+
+  test("pure slim hit (no candles/trendlines keys) renders its chip and selects by identity fields", () => {
+    const { trendlines: _trendlines, notes: _notes, ...slimHit } = makeHit({
+      id: 71,
+      symbol: "SLIM",
+      timeframe: "5m",
+      pattern_id: "double_bottom",
+      pattern_name: "Double Bottom",
+    });
+    const row = makeRow({ symbol: "SLIM", hits: [slimHit], best: slimHit, hit_count: 1 });
+    const onSelect = vi.fn();
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["5m"]} onSelect={onSelect} />);
+    fireEvent.click(screen.getByText("Double Bottom 5m"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    const selected = onSelect.mock.calls[0][0];
+    expect(selected).toMatchObject({ id: 71, symbol: "SLIM", timeframe: "5m", pattern_id: "double_bottom" });
+    expect("candles" in selected).toBe(false);
+    expect("trendlines" in selected).toBe(false);
+  });
+
+  test("renders a neutral no-candles marker by symbol when the enriched best hit carries empty candles", () => {
+    const hit = makeHit({ id: 40, symbol: "AAA", candles: [] });
+    const row = makeRow({ symbol: "AAA", hits: [hit], best: hit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["1D"]} onSelect={vi.fn()} />);
     const marker = screen.getByTestId("patterns-matrix-no-chart-AAA");
     expect(marker).toHaveTextContent("No candles");
     expect(marker.getAttribute("title")).toMatch(/No candle data/);
@@ -354,6 +455,63 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(hit1d);
   });
 
+  test("pattern chips use badge text-on-wash tokens instead of anchor ink on its own tint", () => {
+    // Axe flagged the raw POSITIVE ink on a 14% positive tint (CIPLA Ascending
+    // Channel) below AA at 12px; the badge ink/wash pairing is the AA-cleared
+    // precedent (contrast.test.ts) for every direction.
+    const { rowA } = fixtureRows();
+    const neutralHit = makeHit({
+      id: 61,
+      symbol: "CCC",
+      direction: "neutral",
+      pattern_name: "Ascending Channel",
+      timeframe: "1D",
+    });
+    const neutralRow = makeRow({
+      symbol: "CCC",
+      hits: [neutralHit],
+      best: neutralHit,
+      hit_count: 1,
+      timeframes: {
+        "1D": makeCell({ direction: "neutral", patterns: ["Ascending Channel"], best_id: 61 }),
+      },
+    });
+    render(() => <PatternSymbolMatrix rows={[rowA, neutralRow]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
+
+    const chipStyle = (name: string) =>
+      screen.getByRole("button", { name }).getAttribute("style") ?? "";
+    expect(chipStyle("Open Double Bottom 5m chart")).toContain("var(--ui-badge-positive-wash)");
+    expect(chipStyle("Open Double Bottom 5m chart")).toContain("var(--ui-badge-positive-text)");
+    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-negative-wash)");
+    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-negative-text)");
+    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-wash)");
+    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-text)");
+
+    // Timeframe glyphs sit directly on the row surface (no wash), so they use
+    // the badge-text ink: the raw NEGATIVE anchor is 4.48:1 on the
+    // PRIMARY@12% active-row tint, badge text clears AA there and on SURFACE.
+    const glyphStyle = (rowTestId: string, glyph: string) =>
+      within(screen.getByTestId(rowTestId)).getByText(glyph).parentElement?.getAttribute("style") ?? "";
+    expect(glyphStyle("patterns-matrix-row-AAA", "▲")).toContain("var(--ui-badge-positive-text)");
+    expect(glyphStyle("patterns-matrix-row-AAA", "▼")).toContain("var(--ui-badge-negative-text)");
+    expect(glyphStyle("patterns-matrix-row-CCC", "◆")).toContain("var(--ui-badge-muted-text)");
+
+    // The glyph is decorative for AT: direction rides sr-only text, never a
+    // bare ▲/▼/◆ announcement (and never aria-label on the generic span).
+    const glyphEl = within(screen.getByTestId("patterns-matrix-row-AAA")).getByText("▲");
+    expect(glyphEl).toHaveAttribute("aria-hidden", "true");
+    expect(glyphEl.parentElement?.querySelector(".sr-only")).toHaveTextContent("Bullish");
+    // Chip titles carry the canonical display-status label, not the raw status.
+    expect(screen.getByRole("button", { name: "Open Double Bottom 5m chart" })).toHaveAttribute(
+      "title",
+      "Double Bottom 5m — CONFIRMED",
+    );
+    expect(screen.getByRole("button", { name: "Open Head and Shoulders 1D chart" })).toHaveAttribute(
+      "title",
+      "Head and Shoulders 1D — FORMING",
+    );
+  });
+
   test("matrix chips are keyboard-activatable", async () => {
     const onSelect = vi.fn();
     const { rowA, rowB, hit1d } = fixtureRows();
@@ -376,6 +534,56 @@ describe("PatternSymbolMatrix", () => {
     fireEvent.click(screen.getByTestId("patterns-matrix-row-BBB"));
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(rowB.best);
+  });
+
+  test("multi-TF row: backend best wins on a conviction tie, chips cover both TFs, click and emitted order carry it", () => {
+    const onSelect = vi.fn();
+    const feedHit = makeHit({
+      id: 1206, symbol: "TECHM", timeframe: "1D", pattern_id: "falling_wedge",
+      pattern_name: "Falling Wedge", confidence: 80, bars_ago: 1,
+    });
+    const backendBest = makeHit({
+      id: 1299, symbol: "TECHM", timeframe: "15m", pattern_id: "consolidation",
+      pattern_name: "Consolidation", confidence: 80, bars_ago: 1, range_pos: 44,
+    });
+    const row = makeRow({
+      symbol: "TECHM",
+      hits: [feedHit, backendBest],
+      best: backendBest,
+      hit_count: 2,
+      timeframes: {
+        "15m": makeCell({ confidence: 80, patterns: ["Consolidation"], best_id: 1299 }),
+        "1D": makeCell({ confidence: 80, patterns: ["Falling Wedge"], best_id: 1206 }),
+      },
+    });
+    let emitted: PatternMatrixRow[] = [];
+    render(() => (
+      <PatternSymbolMatrix
+        rows={[row]}
+        timeframes={["15m", "1D"]}
+        onSelect={onSelect}
+        onRowsChange={(next) => { emitted = next; }}
+      />
+    ));
+
+    const rowEl = screen.getByTestId("patterns-matrix-row-TECHM");
+    // Chips for every TF cell, not only the primary-TF feed hit.
+    expect(within(rowEl).getByText("Consolidation 15m")).toBeInTheDocument();
+    expect(within(rowEl).getByText("Falling Wedge 1D")).toBeInTheDocument();
+    // Score/Pos come from the backend best (15m consolidation), and the
+    // emitted (post-sort) row the dock stepper reads carries the same best.
+    const cells = within(rowEl).getAllByRole("cell");
+    expect(cells[5]).toHaveTextContent("80.0");
+    expect(cells[6]).toHaveTextContent("44%");
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].best?.id).toBe(1299);
+
+    fireEvent.click(rowEl);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(backendBest);
+
+    fireEvent.click(within(rowEl).getByText("Consolidation 15m"));
+    expect(onSelect).toHaveBeenLastCalledWith(backendBest);
   });
 
   test("orders multi-hit rows by best conviction and selects that best hit", () => {
@@ -462,7 +670,7 @@ describe("PatternSymbolMatrix", () => {
 
     expect(screen.queryByTestId("patterns-matrix-row-OUT")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-matrix-row-EMPTY")).not.toBeInTheDocument();
-    expect(screen.getByText("No symbols match the current filters.")).toBeInTheDocument();
+    expect(screen.getByText("No patterns match the current filters.")).toBeInTheDocument();
   });
 
   test("keeps only the latest pattern per timeframe", () => {

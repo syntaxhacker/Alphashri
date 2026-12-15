@@ -28,7 +28,12 @@ from db.models.options_paper import OptionPaperLeg, OptionPaperPosition
 from db.models.trade import Trade
 from options_paper import structures
 from options_paper.costs import COSTS_VERSION, option_entry_cost, option_round_trip_cost
-from options_paper.multi_day_replay import ReplayResult, _coverage, build_replay
+from options_paper.multi_day_replay import (
+    ReplayResult,
+    _coverage,
+    _entry_cost_breakdown,
+    build_replay,
+)
 from options_paper.replay_data import (
     MAX_ROWS,
     MAX_WINDOW,
@@ -329,7 +334,7 @@ def _position_replay_cache_key(db, position):
                 str(getattr(position, "status", "")),
             ),
             _position_legs_fingerprint(position),
-            _lot_size(db, position.underlying),
+            _lot_size(db, position.underlying, position.expiry),
             COSTS_VERSION,
             data_fp,
         )
@@ -377,6 +382,11 @@ def _preview_cache_key(
 _MAX_SNAPSHOT_ROWS = 2000
 _MAX_EXPIRY_PAST = timedelta(days=365)
 _MAX_EXPIRY_FUTURE = timedelta(days=365 * 3)
+# A composite mark older than the providers' own 5-day lookback
+# (SnapshotChainProvider._SNAPSHOT_LOOKBACK / FileChainProvider file
+# lookback in replay_data) is flagged stale; a real print of any age
+# still marks, only a stored-price fallback counts as "no mark".
+_MARK_STALE_AFTER = timedelta(days=5)
 
 
 class OrderError(ValueError):
@@ -482,6 +492,28 @@ def _market_open_now() -> bool:
         return False
 
 
+def _market_closed_live(position, now: datetime) -> bool:
+    """True for a live-source booking made while the market was closed.
+
+    An explicit future entry time is the hatch and never flags; only a
+    proven-closed entry instant flags (calendar failure does not).
+    """
+    if str(getattr(position, "source", "") or "") != "live":
+        return False
+    raw_ts = getattr(position, "entry_ts", None)
+    if raw_ts is None:
+        return False
+    entry_at = _as_ist(raw_ts)
+    if entry_at > _as_ist(now):
+        return False
+    try:
+        from trading.utils import is_market_open
+
+        return not is_market_open(entry_at)
+    except Exception:
+        return False
+
+
 class _BorrowedSession:
     """Read-only view of the request session for the lazy domain providers.
 
@@ -512,16 +544,29 @@ def make_provider(db) -> CompositeChainProvider:
     ])
 
 
-def _lot_size(db, underlying: str) -> int:
+try:  # Lane D expiry-aware resolver; fall back until it lands.
+    from options_paper.spec import resolve_lot_size
+except Exception:  # pragma: no cover - import guard for parallel landing
+    resolve_lot_size = None  # type: ignore[assignment]
+
+
+def _lot_size(db, underlying: str, expiry: str | None = None) -> int:
     """Resolve the CURRENT lot; never invent one.
 
-    Precedence: ``options_paper.spec.get_lot`` (static tables, then the live
-    contract listing's default expiry, then the instruments master) and, only
-    when that has no answer, this request's ``db`` master rows. Both master
-    paths use ``_pick_master_lot``: the newest expiry encoded in
-    ``trading_symbol`` beats the smallest historical lot, and ``trading_symbol``
-    is searched alongside ``name`` because some NSE_FO rows have no name.
+    Precedence: the expiry-aware ``spec.resolve_lot_size`` when available
+    and an expiry is known, then ``options_paper.spec.get_lot`` (static
+    tables, then the live contract listing's default expiry, then the
+    instruments master) and, only when that has no answer, this request's
+    ``db`` master rows. Both master paths use ``_pick_master_lot``: the
+    newest expiry encoded in ``trading_symbol`` beats the smallest
+    historical lot, and ``trading_symbol`` is searched alongside ``name``
+    because some NSE_FO rows have no name.
     """
+    if resolve_lot_size is not None and expiry:
+        try:
+            return resolve_lot_size(underlying, expiry)
+        except Exception:
+            pass
     try:
         return get_lot(underlying)
     except KeyError:
@@ -696,18 +741,17 @@ def _shape_replay(result: ReplayResult, position_id: int | None = None) -> dict:
     payload.setdefault("source", "")
     # Wire slimming: the engine keeps every field, but the payload drops
     # what the client normaliser ignores — the per-frame equity curve
-    # (``path`` duplicates ``frames[].netPnl``), observed-at stamps, the
-    # frame-constant ``netDebit`` and frame ``equity`` (== ``netPnl``),
-    # the summary's duplicate coverage, ``stats``, and the top-level
-    # money duplicates (canonical values stay in ``summary``).
+    # (``path`` duplicates ``frames[].netPnl``), the frame-constant
+    # ``netDebit`` and frame ``equity`` (== ``netPnl``), the summary's
+    # duplicate coverage, ``stats``, and the top-level money duplicates
+    # (canonical values stay in ``summary``). Observed-at/source frame
+    # fields pass through verbatim (Lane B contract).
     payload.pop("path", None)
     payload.pop("stats", None)
     for duplicate in ("costsTotal", "realized", "unrealized", "total"):
         payload.pop(duplicate, None)
     summary.pop("coverage", None)
     for frame in payload.get("frames") or []:
-        frame.pop("spotObservedAt", None)
-        frame.pop("markObservedAt", None)
         frame.pop("equity", None)
         frame.pop("netDebit", None)
     return payload
@@ -781,7 +825,9 @@ def _replay_pricing(
     bound is ``_now()`` exactly as before, so live/position callers that pass
     nothing keep their existing behaviour.
     """
-    lot_size = _lot_size(db, underlying)
+    lot_size = _lot_size(db, underlying, expiry)
+    # Slippage arrives in TICKS; the engine adds points (1 tick = 0.05).
+    slippage_points = max(_finite(slippage_ticks), 0.0) * 0.05
     requested_end = _as_ist(end_ts) if end_ts is not None else None
     now = _now()
     # The cache stores the FULL build (to ``now``); a bound beyond the
@@ -831,7 +877,7 @@ def _replay_pricing(
             end_ts=build_end,
             provider=provider,
             lot_size=lot_size,
-            slippage_ticks=slippage_ticks,
+            slippage_ticks=slippage_points,
             costs=True,
             underlying=underlying,
             expiry=expiry,
@@ -867,7 +913,7 @@ def _replay_pricing(
         end_ts=requested_end,
         provider=make_provider(db),
         lot_size=lot_size,
-        slippage_ticks=slippage_ticks,
+        slippage_ticks=slippage_points,
         costs=True,
         underlying=underlying,
         expiry=expiry,
@@ -885,7 +931,7 @@ async def _live_pricing(
     chain = list(chain or [])
     spot = _require_spot(spot, f"live chain for {underlying} {expiry}")
     ladder = [row.get("strike") for row in chain if row.get("strike") is not None]
-    lot_size = _lot_size(db, underlying)
+    lot_size = _lot_size(db, underlying, expiry)
     try:
         resolved = structures.resolve_legs(specs, spot, ladder, lot_size)
     except ValueError as exc:
@@ -897,7 +943,8 @@ async def _live_pricing(
             contract = row.get(opt.lower()) or {}
             by_key[(float(row["strike"]), opt)] = contract
 
-    slip = max(_finite(slippage_ticks), 0.0)
+    # Slippage arrives in TICKS; fills are priced in points (1 tick = 0.05).
+    slip = max(_finite(slippage_ticks), 0.0) * 0.05
     filled = []
     keys = []
     for i, leg in enumerate(resolved):
@@ -991,6 +1038,7 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
     requested_end = (
         _as_ist(order.end_ts) if getattr(order, "end_ts", None) else None
     )
+    market_closed_live = False
 
     if order.source == "replay":
         # Replay pricing is a provider scan — always off the event-loop
@@ -1034,6 +1082,14 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
             )
         instrument_keys = [str(leg.instrument_key or "") for leg in order.legs]
     else:
+        # R6 decision (evidence: a hard gate broke 5 api pins incl. 3
+        # validation messages it pre-empted): flag after-hours live
+        # bookings instead of refusing them. An explicit future entry
+        # time is the exception hatch and is never flagged.
+        _future_entry = (
+            _as_ist(order.entry_ts) if order.entry_ts else None)
+        market_closed_live = not _market_open_now() and not (
+            _future_entry is not None and _future_entry > _now())
         entry_spot, resolved, filled, instrument_keys = await _live_pricing(
             db, specs, underlying, expiry, slippage, list(order.legs or [])
         )
@@ -1138,9 +1194,16 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
         )
     db.commit()
     db.refresh(position)
+    position_payload = serialize_position(db, position)
+    # No slippage column exists; the placement response carries the wire
+    # fields (later reads cannot recover them — see R8 report).
+    position_payload["slippageTicks"] = slippage
+    position_payload["slippagePoints"] = slippage * 0.05
+    if market_closed_live:
+        position_payload["marketClosed"] = True
     return {
         "dryRun": False,
-        "position": serialize_position(db, position),
+        "position": position_payload,
         "replay": None,
     }
 
@@ -1236,7 +1299,7 @@ async def add_leg(db, position, payload: AddLegRequest) -> dict:
         )
         try:
             resolved = structures.resolve_legs(
-                [spec], spot, quote.ladder, _lot_size(db, underlying)
+                [spec], spot, quote.ladder, _lot_size(db, underlying, expiry)
             )
         except ValueError as exc:
             raise OrderError(f"strike: {exc}") from None
@@ -1307,6 +1370,69 @@ def _latest_snapshot(db, position, leg, as_of: datetime | None = None):
     return query.order_by(OptionChainSnapshot.ts.desc()).first()
 
 
+def _file_latest_mark(position, leg, as_of: datetime, days: int):
+    """Latest priced recorded-file print for the held contract, or ``None``."""
+    try:
+        series = FileChainProvider().premium_series(
+            position.underlying, position.expiry, float(leg.strike),
+            str(leg.opt_type).upper(), as_of - timedelta(days=days), as_of,
+        ) or []
+    except Exception:
+        return None
+    best = None
+    for ts, premium, priced in series:
+        px = _finite(premium)
+        if priced and px > 0:
+            when = _as_ist(ts)
+            if when <= as_of:
+                best = (px, when)
+    return best
+
+
+def _mark_detail(
+    db, position, leg, as_of: datetime | None = None
+) -> dict:
+    """Composite mark for the held contract: snapshot first, file fills.
+
+    Candidates are the latest DB snapshot print (any age, as before) and
+    the latest priced recorded-file print; the newest observation wins,
+    ties go to the snapshot (replay composite precedence). The file is
+    searched over the providers' 5-day lookback, extended to
+    ``MAX_WINDOW`` when that finds nothing and the snapshot is missing
+    or older than the lookback. With no candidate the stored
+    mark/entry price is returned flagged ``stored`` — callers must not
+    silently book that as a market exit.
+    """
+    as_of = _as_ist(as_of or _now())
+    candidates = []  # (ts, priority, premium, source); lower priority wins ties
+    row = _latest_snapshot(db, position, leg, as_of=as_of)
+    snap_ts = None
+    if row is not None and row.ts is not None and _finite(row.ltp) > 0:
+        snap_ts = _as_ist(row.ts)
+        candidates.append((snap_ts, 0, _finite(row.ltp), "snapshot"))
+    file_hit = _file_latest_mark(position, leg, as_of, days=5)
+    if file_hit is not None:
+        candidates.append((file_hit[1], 1, file_hit[0], "file"))
+    elif snap_ts is None or snap_ts < as_of - _MARK_STALE_AFTER:
+        file_hit = _file_latest_mark(position, leg, as_of, days=MAX_WINDOW.days)
+        if file_hit is not None:
+            candidates.append((file_hit[1], 1, file_hit[0], "file"))
+    if candidates:
+        when, _prio, premium, source = max(
+            candidates, key=lambda c: (c[0], -c[1]))
+        age = max(0, int((as_of - when).total_seconds()))
+        return {
+            "premium": _finite(premium), "ts": when, "source": source,
+            "stale": age > _MARK_STALE_AFTER.total_seconds(), "ageSec": age,
+        }
+    stored = leg.mark_premium
+    return {
+        "premium": (_finite(stored) if stored is not None
+                    else _finite(leg.entry_premium)),
+        "ts": None, "source": "stored", "stale": True, "ageSec": None,
+    }
+
+
 def _mark_for(
     db, position, leg, as_of: datetime | None = None
 ) -> tuple[float, str | None]:
@@ -1315,14 +1441,9 @@ def _mark_for(
     ``as_of`` stops a backdated position from being marked with a print that
     did not exist yet. A replay read or close passes its own bound.
     """
-    row = _latest_snapshot(db, position, leg, as_of=as_of)
-    if row is not None:
-        premium = _finite(row.ltp)
-        if premium > 0:
-            return premium, row.ts.isoformat() if row.ts else None
-    stored = leg.mark_premium
-    return (_finite(stored) if stored is not None
-            else _finite(leg.entry_premium)), None
+    detail = _mark_detail(db, position, leg, as_of=as_of)
+    when = detail["ts"]
+    return detail["premium"], when.isoformat() if when else None
 
 
 def _dte(position) -> int:
@@ -1339,20 +1460,40 @@ def serialize_position(db, position) -> dict:
     legs = []
     for leg in position.legs:
         row = leg.to_dict()
-        if "entryTs" not in row:
+        if not row.get("entryTs"):
             ts = _leg_entry_time(position, leg)
             row["entryTs"] = ts.isoformat() if ts else None
         if position.status == "open":
-            premium, mark_ts = _mark_for(db, position, leg, as_of=now)
+            detail = _mark_detail(db, position, leg, as_of=now)
+            premium = detail["premium"]
+            mark_ts = detail["ts"].isoformat() if detail["ts"] else None
+            row["markSource"] = detail["source"]
+            row["markStale"] = detail["stale"]
+            row["markAgeSec"] = detail["ageSec"]
         else:
             premium = float(
                 leg.exit_premium if leg.exit_premium is not None
                 else (leg.mark_premium if leg.mark_premium is not None else leg.entry_premium)
             )
             mark_ts = row.get("markTs")
+            row["markSource"] = "stored"
+            row["markStale"] = False
+            row["markAgeSec"] = None
         row["markPremium"] = _r2(premium)
         if mark_ts:
             row["markTs"] = mark_ts
+        # R8/R12 wire: entry-cost shape from the STORED entry premium
+        # (same fields replay legs carry); fillTime falls back to the
+        # leg's effective entry time — no fill-time column exists.
+        _cost = option_entry_cost(
+            _finite(leg.entry_premium), int(leg.qty or 0),
+            is_short=str(leg.action).upper() == "SELL")
+        row["entryCosts"] = _r2(_cost["costs"])
+        row["costsVersion"] = str(_cost.get("costs_version") or COSTS_VERSION)
+        row["entryCostBreakdown"] = _entry_cost_breakdown(
+            _cost.get("breakdown"))
+        _fill_ts = _leg_entry_time(position, leg)
+        row["fillTime"] = _fill_ts.isoformat() if _fill_ts else row.get("entryTs")
         legs.append(row)
 
     gross = sum(
@@ -1385,15 +1526,36 @@ def serialize_position(db, position) -> dict:
     )
     mark_spot = (_finite(spot_row.spot) if spot_row and spot_row.spot
                  else _finite(position.entry_spot))
+    spot_observed_at = (
+        _as_ist(spot_row.ts)
+        if spot_row is not None and spot_row.spot and spot_row.ts else None)
+    # R11: composite spot (snapshot -> file) competes by observation time.
+    try:
+        got = make_provider(db).spot_at(
+            str(position.underlying), str(position.expiry), now)
+    except Exception:
+        got = None
+    if got is not None and got[0] and _finite(got[0]) > 0:
+        composite_at = _as_ist(got[1])
+        if spot_observed_at is None or composite_at > spot_observed_at:
+            mark_spot = _finite(got[0])
+            spot_observed_at = composite_at
+    # Stored costs_est surfaces when present; computed only for legacy
+    # rows missing it. Unrealized keeps the computed basis as before.
+    stored_costs = _finite(position.costs_est) if position.costs_est else 0.0
     base.update({
         "legs": legs,
-        "costsEst": _r2(costs),
+        "costsEst": _r2(stored_costs if stored_costs > 0 else costs),
         "unrealizedPnl": unrealized,
         "totalPnl": _r2(realized + unrealized),
         "markSpot": mark_spot,
+        "spotObservedAt": (
+            spot_observed_at.isoformat() if spot_observed_at else None),
         "markTs": max((leg["markTs"] for leg in legs if leg.get("markTs")), default=None),
         "dte": _dte(position),
     })
+    if _market_closed_live(position, now):
+        base["marketClosed"] = True
     return base
 
 
@@ -1456,10 +1618,8 @@ def _book_trade(db, position, leg, entry_px, exit_px, cost, now, reason, notes,
     )
 
 
-def _expiry_intrinsic(
-    db, position, leg, as_of: datetime | None = None
-) -> tuple[float, bool]:
-    """Settlement value is intrinsic at expiry, not the last traded premium."""
+def _expiry_spot(db, position, as_of: datetime | None = None) -> float | None:
+    """Latest usable spot print for the contract at/before ``as_of``."""
     query = db.query(OptionChainSnapshot).filter(
         OptionChainSnapshot.underlying == position.underlying,
         OptionChainSnapshot.expiry == position.expiry,
@@ -1470,10 +1630,53 @@ def _expiry_intrinsic(
         query = query.filter(OptionChainSnapshot.ts <= _wall(as_of))
     spot_row = query.order_by(OptionChainSnapshot.ts.desc()).first()
     if spot_row is None or not spot_row.spot or spot_row.spot <= 0:
+        return None
+    return _finite(spot_row.spot)
+
+
+def _expiry_intrinsic(
+    db, position, leg, as_of: datetime | None = None
+) -> tuple[float, bool]:
+    """Settlement value is intrinsic at expiry, not the last traded premium."""
+    spot = _expiry_spot(db, position, as_of)
+    if spot is None:
         return 0.0, False
     value = structures.intrinsic(str(leg.opt_type).upper(), float(leg.strike),
-                                 _finite(spot_row.spot))
+                                 spot)
     return float(value), True
+
+
+def _settlement_summary(db, position, as_of: datetime) -> tuple[float, float | None]:
+    """Expiry settlement net for a position, computed read-only.
+
+    Shares ``settle_expired``'s exact math (``_expiry_intrinsic`` per leg
+    plus ``option_round_trip_cost`` at the booked entry premium) without
+    claiming the row or booking trades, so replay shaping can reconcile
+    an expired-but-open position to the number settlement will book.
+    """
+    spot = _expiry_spot(db, position, as_of)
+    realized = 0.0
+    for leg in position.legs or []:
+        exit_px, _has_spot = _expiry_intrinsic(db, position, leg, as_of=as_of)
+        realized += float(option_round_trip_cost(
+            _finite(leg.entry_premium), exit_px, int(leg.qty),
+            is_short=(str(leg.action).upper() == "SELL"),
+        )["net_pnl"])
+    return _r2(realized), spot
+
+
+def _settlement_applies(position, now: datetime) -> bool:
+    """Settled, or open past expiry (settlement pending on next read)."""
+    status = str(getattr(position, "status", "") or "")
+    if status == "expired":
+        return True
+    if status != "open":
+        return False
+    try:
+        expiry_date = date.fromisoformat(str(position.expiry)[:10])
+    except (TypeError, ValueError):
+        return False
+    return expiry_date < _as_ist(now).date()
 
 
 def settle_expired(db, user_id: int | None = None) -> int:
@@ -1564,10 +1767,19 @@ def close_position(db, position, premiums: dict[str, float] | None) -> dict:
             override = _override_premium(leg, premium_map, index)
             if override is not None and (not math.isfinite(override) or override < 0):
                 raise OrderError("premiums: an exit premium cannot be negative or non-finite")
-            exit_px, _mark_ts = (
-                (override, now.isoformat()) if override is not None
-                else _mark_for(db, position, leg, as_of=now)
-            )
+            if override is not None:
+                exit_px = override
+            else:
+                detail = _mark_detail(db, position, leg, as_of=now)
+                if detail["source"] == "stored":
+                    raise OrderError(
+                        f"premiums: no market mark available for "
+                        f"{float(leg.strike):g} {leg.opt_type} "
+                        f"{position.underlying} at or before "
+                        f"{now.isoformat()}; refusing to book an exit at "
+                        f"the entry price"
+                    )
+                exit_px = detail["premium"]
             exit_px = _finite(exit_px)
             entry_px = _finite(leg.entry_premium)
             is_short = str(leg.action).upper() == "SELL"
@@ -1702,6 +1914,14 @@ def replay_for_position(
     never a future mark. An ``end_ts`` past the last recorded frame is
     clamped to that frame by the engine, and ``closedAt``/``endTs`` here
     carry the clamped bound, never the future request.
+
+    Default (no ``end_ts``) reconciliation: a closed position's replay
+    ends at ``closed_at`` with ``summary.realized``/``total`` set to the
+    net-if-closed figure at that frame; an expired position (settled, or
+    still open past expiry) reports the intrinsic settlement net as
+    realized/total with additive ``settled``/``settlementSpot`` fields.
+    Open unexpired positions keep the open-MTM shape exactly, and an
+    explicit ``end_ts`` always wins over both reconciliations.
     """
     explicit_end = end_ts is not None
     end = _as_ist(end_ts) if explicit_end else _now()
@@ -1723,27 +1943,38 @@ def replay_for_position(
         empty.skipped = "no legs"
         empty.skipped_code = "no_legs"
         return _shape_replay(empty, position.id)
+    closed_at = (
+        _as_ist(position.closed_at)
+        if getattr(position, "closed_at", None) is not None else None)
+    closed_default_end = (
+        closed_at if (not explicit_end and closed_at is not None
+                      and str(position.status) == "closed") else None)
     build_now = _now()
     cache_key = None
     if not explicit_end or end <= build_now:
         cache_key = _position_replay_cache_key(db, position)
 
     def _direct(bound):
+        # Saved position: the stored legs carry their booked entry premiums
+        # (evening/live fills) — replay must price from those, not reprice
+        # to the tape's fill-bar mark. Preview pricing stays flag-off.
         return build_replay(
             legs=legs,
             entry_ts=_as_ist(position.entry_ts),
             end_ts=bound,
             provider=make_provider(db),
-            lot_size=_lot_size(db, position.underlying),
+            lot_size=_lot_size(db, position.underlying, position.expiry),
             slippage_ticks=0.0,
             costs=True,
             underlying=position.underlying,
             expiry=position.expiry,
+            use_booked_entry_premiums=True,
         )
 
     try:
         if cache_key is None:
-            result = _direct(end)
+            result = _direct(
+                closed_default_end if closed_default_end is not None else end)
         else:
             def _build_full():
                 built = _direct(build_now)
@@ -1752,6 +1983,10 @@ def replay_for_position(
             full = _replay_cache_get_or_build(cache_key, _build_full)
             if explicit_end:
                 result = _truncate_replay(full, end, owned=True) or _direct(end)
+            elif closed_default_end is not None:
+                result = (
+                    _truncate_replay(full, closed_default_end, owned=True)
+                    or _direct(closed_default_end))
             else:
                 result = full
     except Exception as exc:
@@ -1783,6 +2018,29 @@ def replay_for_position(
         payload["summary"].update(_closed_at_view(result, effective_end))
     else:
         payload = _shape_replay(result, position.id)
+        if closed_default_end is not None and not result.skipped \
+                and result.frames:
+            view = _closed_at_view(result, closed_default_end)
+            if "netIfClosed" in view:
+                payload["summary"].update(view)
+                payload["summary"]["realized"] = view["netIfClosed"]
+                payload["summary"]["unrealized"] = 0.0
+                payload["summary"]["total"] = view["netIfClosed"]
+                payload["endTs"] = closed_default_end.isoformat()
+        elif not result.skipped and result.frames and (
+                _settlement_applies(position, build_now)):
+            if str(position.status) == "expired":
+                realized = _r2(float(
+                    getattr(position, "realized_pnl", 0.0) or 0.0))
+                spot = _expiry_spot(db, position, build_now)
+            else:
+                realized, spot = _settlement_summary(
+                    db, position, build_now)
+            payload["summary"]["realized"] = realized
+            payload["summary"]["unrealized"] = 0.0
+            payload["summary"]["total"] = realized
+            payload["settled"] = True
+            payload["settlementSpot"] = spot
     return payload
 
 

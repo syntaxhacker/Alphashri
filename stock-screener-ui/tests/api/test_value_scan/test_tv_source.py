@@ -22,6 +22,8 @@ from api.value_scan.tv_source import (
     frame_summary,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _entry(name, exchange="NSE", type_="stock", currency="INR",
            mcap=5e9, pe=12.0, **overrides):
@@ -67,7 +69,18 @@ class _FakeResponse:
         return self._payload
 
 
+def _stub_tv_cookies(monkeypatch):
+    # api.tv.client refuses anonymous scanner requests before posting, so a
+    # mocked requests.post alone is not hermetic when no env cookies exist.
+    import api.tv.client as tv_client
+
+    jar = {"sessionid": "test-session", "sessionid_sign": "test-sign"}
+    monkeypatch.setattr(tv_client, "get_tv_cookies", lambda: jar)
+    monkeypatch.setattr(tv_client, "refresh_tv_cookies", lambda: jar)
+
+
 def _mock_post(monkeypatch, payload=None, status_code=200):
+    _stub_tv_cookies(monkeypatch)
     calls = []
 
     def fake_post(url, json=None, headers=None, timeout=None, **kwargs):

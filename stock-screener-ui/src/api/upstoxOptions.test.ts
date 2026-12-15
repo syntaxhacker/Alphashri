@@ -11,6 +11,7 @@ import {
   getOptionChain,
   getSpotPrice,
   getPositions,
+  __resetPositionsAuthLatch,
 } from "./upstoxOptions";
 import { ApiError } from "./apiError";
 
@@ -18,6 +19,7 @@ const mockedFetch = vi.mocked(fetchWithAuth);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  __resetPositionsAuthLatch();
 });
 
 describe("getUnderlyings", () => {
@@ -358,5 +360,35 @@ describe("getPositions", () => {
     } as Response);
 
     await expect(getPositions()).rejects.toThrow("Failed to fetch positions");
+  });
+
+  it("returns quiet empty positions on upstox_auth_required 401, with no console.error", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({
+        detail: { code: "upstox_auth_required", detail: "Upstox token expired or invalid." },
+      }),
+    } as unknown as Response);
+
+    await expect(getPositions()).resolves.toEqual({ status: "ok", positions: [] });
+    expect(consoleSpy).not.toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
+
+  it("short-circuits repeat positions reads after an auth failure (no repeat 401)", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({ detail: { code: "upstox_auth_required", detail: "expired" } }),
+    } as unknown as Response);
+
+    await getPositions();
+    await getPositions();
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
   });
 });
