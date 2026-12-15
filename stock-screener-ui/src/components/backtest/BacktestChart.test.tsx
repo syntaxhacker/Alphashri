@@ -16,13 +16,14 @@ const tvMock = vi.hoisted(() => {
     zoomToIndexRange: (...args: unknown[]) => { calls.push({ method: "zoomToIndexRange", args }); },
     zoomToTimeRange: (...args: unknown[]) => { calls.push({ method: "zoomToTimeRange", args }); },
   };
-  return { delayMs: 30, calls, handle };
+  return { delayMs: 30, calls, handle, capturedRsiData: [] as unknown[] };
 });
 
 vi.mock("../chart/TradingViewChart", async () => {
   const { onMount, onCleanup } = await import("solid-js");
   return {
-    TradingViewChart: (props: { ref?: (h: unknown) => void }) => {
+    TradingViewChart: (props: { ref?: (h: unknown) => void; rsiData?: unknown }) => {
+      tvMock.capturedRsiData.push(props.rsiData);
       onMount(() => {
         const t = setTimeout(() => props.ref?.(tvMock.handle), tvMock.delayMs);
         onCleanup(() => clearTimeout(t));
@@ -131,9 +132,10 @@ describe("BacktestChart reactivity", () => {
 });
 
 describe("BacktestChart lazy handle registry (F1)", () => {
-  function chartDataFor(symbol: string): SymbolChartData {
+  function chartDataFor(symbol: string, withRsi = false): SymbolChartData {
     return {
       symbol,
+      ...(withRsi ? { rsi: { period: 14, data: [55] } } : {}),
       candles: [
         {
           time: "2026-05-07T09:15:00", date: "2026-05-07", time_str: "09:15",
@@ -189,5 +191,76 @@ describe("BacktestChart lazy handle registry (F1)", () => {
     await waitFor(() => {
       expect(tvMock.calls.some((c) => c.method === "fitContent")).toBe(true);
     });
+  });
+});
+
+describe("BacktestChart RSI pane gate", () => {
+  function rsiChartData(symbol: string): SymbolChartData {
+    return {
+      symbol,
+      rsi: { period: 14, data: [55] },
+      candles: [
+        {
+          time: "2026-05-07T09:15:00", date: "2026-05-07", time_str: "09:15",
+          open: 100, high: 101, low: 99, close: 100, volume: 1000,
+        },
+      ],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      trades: [
+        {
+          trade_id: 1, type: "entry", time: "2026-05-07T09:15:00", date: "2026-05-07",
+          candle_idx: 0, price: 100,
+          marker: { symbol: "triangle", color: "#00f", size: 10 },
+          trade: {
+            entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20,
+            gross_pnl_pct: 1.8, trading_costs: 2, net_pnl: 18, net_pnl_pct: 1.8,
+            exit_reason: "TP", hold_duration_minutes: 60, side: "BUY",
+            entry_time: "2026-05-07T09:15:00", exit_time: "2026-05-07T09:20:00",
+          },
+        },
+      ],
+      date_range: { start: "2026-05-07", end: "2026-05-07" },
+      total_candles: 1,
+      total_trades: 1,
+    } as unknown as SymbolChartData;
+  }
+
+  afterEach(() => {
+    tvMock.capturedRsiData.length = 0;
+  });
+
+  const lastRsi = () => tvMock.capturedRsiData[tvMock.capturedRsiData.length - 1];
+
+  test.each(["ema_cross", "orb", "52w_target"])(
+    "hides rsiData for non-RSI strategy %s",
+    async (strategyId) => {
+      const cd = rsiChartData("NETWEB");
+      render(() => <BacktestChart symbol="NETWEB" chartData={cd} strategyId={strategyId} />, {
+        wrapper: Wrapper,
+      });
+      expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+      expect(lastRsi()).toBeUndefined();
+    },
+  );
+
+  test.each(["rsi_thrust", "52w_chaser", "52W_CHASER"])(
+    "passes rsiData through for RSI strategy %s",
+    async (strategyId) => {
+      const cd = rsiChartData("NETWEB");
+      render(() => <BacktestChart symbol="NETWEB" chartData={cd} strategyId={strategyId} />, {
+        wrapper: Wrapper,
+      });
+      expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+      expect(lastRsi()).toMatchObject({ period: 14 });
+    },
+  );
+
+  test("hides rsiData when no strategyId is supplied (default-hide)", async () => {
+    const cd = rsiChartData("NETWEB");
+    render(() => <BacktestChart symbol="NETWEB" chartData={cd} />, { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    expect(lastRsi()).toBeUndefined();
   });
 });
