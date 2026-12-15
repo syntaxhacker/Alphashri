@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Alert, Box, Button, NumberInput, Select, Text, Textarea, typeSize } from "@/ui";
+import { Alert, Box, Button, NumberInput, Select, Text, Textarea } from "@/ui";
 import { IconPlayerPlay } from "@/components/common/Icons";
 import type { Strategy } from "../../types/backtest";
 import type {
@@ -178,14 +178,14 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
 
   return (
     <Box className="flex flex-col gap-2 p-4" data-testid="walkforward-panel">
-      <Text size="xs" c="dimmed" style={{ "font-size": `${typeSize("micro")}px` }}>
+      <Text size="xs" c="dimmed">
         Rolling walk-forward: parameters are picked on each train window only
         and applied to the following test window. Week-42 strategies are
         excluded in v1 (Option B).
       </Text>
 
       <Box className="flex flex-col gap-1 min-w-0">
-        <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+        <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
           Strategy
         </Text>
         <Select
@@ -201,7 +201,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
       </Box>
 
       <Box className="flex flex-col gap-1 min-w-0">
-        <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+        <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
           Symbols (comma list)
         </Text>
         <Textarea
@@ -217,7 +217,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
 
       <Box className="grid grid-cols-2 gap-2 items-start">
         <Box className="flex flex-col gap-1 min-w-0">
-          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
             Window mode
           </Text>
           <Select
@@ -233,7 +233,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           />
         </Box>
         <Box className="flex flex-col gap-1 min-w-0">
-          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
             Train {unit()}
           </Text>
           <NumberInput
@@ -247,7 +247,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           />
         </Box>
         <Box className="flex flex-col gap-1 min-w-0">
-          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
             Test {unit()}
           </Text>
           <NumberInput
@@ -261,7 +261,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           />
         </Box>
         <Box className="flex flex-col gap-1 min-w-0">
-          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}>
+          <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
             Step {unit()}
           </Text>
           <NumberInput

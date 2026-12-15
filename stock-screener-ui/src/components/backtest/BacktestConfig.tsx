@@ -1,5 +1,5 @@
 import { createMemo, createEffect, For, Show, onCleanup, type JSX } from "solid-js";
-import { Select, NumberInput, Checkbox, Button, Text, Box, Menu, typeSize } from "@/ui";
+import { Select, NumberInput, Checkbox, Button, Text, Box, Menu } from "@/ui";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
 import { DEFAULT_DAYS } from "../../state/backtest";
@@ -30,7 +30,7 @@ interface BacktestConfigProps {
 }
 
 function Field(props: { label?: string; span?: boolean; htmlFor?: string; children?: JSX.Element }) {
-  const labelStyle = { "letter-spacing": "0.5px", "text-transform": "uppercase", "font-size": `${typeSize("micro")}px`, "line-height": 1.2 };
+  const labelStyle = { "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 };
   return (
     <Box
       className="flex flex-col gap-1 min-w-0"
@@ -239,7 +239,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       </Field>
 
       <Box
-        className="col-span-2 flex min-w-0 flex-wrap items-center justify-start gap-2 max-w-[calc(100vw-12px)] sm:max-w-none sm:justify-end"
+        className="col-span-2 flex min-w-0 max-w-full flex-wrap items-center justify-start gap-2 sm:max-w-none sm:justify-end"
       >
         <Button
           variant="filled"

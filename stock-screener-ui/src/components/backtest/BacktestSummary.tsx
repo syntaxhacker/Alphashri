@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { Text, Stack, typeSize } from "@/ui";
+import { Text, Stack } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { BacktestTotals, SkippedStock } from "../../types/backtest";
 import { formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
@@ -99,7 +99,6 @@ const Metric = (props: {
       fw={600}
       c="dimmed"
       style={{
-        "font-size": `${typeSize("micro")}px`,
         "line-height": 1.1,
         "letter-spacing": "0.6px",
         "text-align": "center",
@@ -111,13 +110,12 @@ const Metric = (props: {
       {props.label}
     </Text>
     <Text
-      size="sm"
+      size="lg"
       fw={700}
       c={props.tone ?? "primary"}
       data-testid={props.testid}
       className="overflow-hidden text-ellipsis whitespace-nowrap"
       style={{
-        "font-size": `${typeSize("heading")}px`,
         "line-height": 1.15,
         "font-variant-numeric": "tabular-nums",
         overflow: "hidden",
@@ -133,7 +131,6 @@ const Metric = (props: {
         c="dimmed"
         className="overflow-hidden text-ellipsis whitespace-nowrap"
         style={{
-          "font-size": `${typeSize("micro")}px`,
           "line-height": 1.1,
           "text-align": "center",
           overflow: "hidden",
