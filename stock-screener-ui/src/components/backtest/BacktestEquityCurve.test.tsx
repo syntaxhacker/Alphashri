@@ -23,6 +23,7 @@ import {
   BacktestEquityCurve,
   buildEquityCurveOption,
   deriveEquityCurve,
+  niceDrawdownInterval,
   EQUITY_CHART_HEIGHT,
 } from "./BacktestEquityCurve";
 import type { PooledRawTrade } from "../../types/backtest";
@@ -176,6 +177,56 @@ describe("buildEquityCurveOption", () => {
       deriveEquityCurve([trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: 10 })]),
     ) as any;
     expect(noDd.series[1].markPoint).toBeUndefined();
+  });
+});
+
+describe("axis configuration (drawdown pane density)", () => {
+  test("niceDrawdownInterval targets ~3 intervals with 1/2/5 steps", () => {
+    expect(niceDrawdownInterval(15128)).toBe(10000);
+    expect(niceDrawdownInterval(999)).toBe(500);
+    expect(niceDrawdownInterval(150)).toBe(50);
+    expect(niceDrawdownInterval(0)).toBe(1);
+  });
+
+  test("drawdown axis: pinned at 0, explicit interval, compact ₹ labels", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    const ddAxis = opt.yAxis[1];
+    expect(ddAxis.max).toBe(0);
+    expect(ddAxis.interval).toBe(50); // FIXTURE maxDD = 150
+    expect(ddAxis.axisLabel.formatter(0)).toBe("₹0");
+    expect(ddAxis.axisLabel.formatter(-500)).toBe("₹-500");
+    expect(ddAxis.axisLabel.formatter(-5000)).toBe("₹-5.0K");
+    expect(ddAxis.axisLabel.formatter(-15128)).toBe("₹-15.1K");
+    // Equity axis uses the same compact formatter (full precision stays in tooltip/header).
+    expect(opt.yAxis[0].axisLabel.formatter(9200)).toBe("₹9.2K");
+    expect(opt.yAxis[0].axisLabel.formatter(-9200)).toBe("₹-9.2K");
+  });
+
+  test("grids reserve label space (containLabel) and the drawdown pane is taller", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    expect(opt.grid.map((g: any) => g.containLabel)).toEqual([true, true]);
+    // Rebalanced panes inside the fixed 260px host: equity 104px @top30, drawdown 68px @top156.
+    expect(opt.grid[0]).toMatchObject({ top: 30, height: 104 });
+    expect(opt.grid[1]).toMatchObject({ top: 156, height: 68 });
+  });
+
+  test("Max DD annotation flips inside the plot at the edges, full text kept", () => {
+    const posFor = (nets: number[]) => {
+      const series = deriveEquityCurve(
+        nets.map((net_pnl, i) =>
+          trade({ exit_time: `2026-01-${String(5 + i).padStart(2, "0")}T04:30:00Z`, net_pnl }),
+        ),
+      );
+      return (buildEquityCurveOption(series) as any).series[1].markPoint.label;
+    };
+    // Trough index 2 of 4 points (frac 0.67) -> label to the left of the point.
+    const late = posFor([100, -150, 100]);
+    expect(late.position).toBe("left");
+    expect(late.formatter).toBe("Max DD ₹150 (150.0% of peak)");
+    // Trough early (frac < 0.25) -> label to the right.
+    expect(posFor([1000, -500, ...Array(10).fill(10)]).position).toBe("right");
+    // Trough mid-plot -> above the point.
+    expect(posFor([100, 100, -150, 100, 100, 100]).position).toBe("top");
   });
 });
 

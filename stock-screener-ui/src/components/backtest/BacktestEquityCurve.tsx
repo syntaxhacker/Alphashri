@@ -14,6 +14,7 @@ import * as palette from "@/ui/palette";
 import { alpha } from "@/ui/alpha";
 import { EChartsHost } from "../charts/EChartsHost";
 import { sessionDateKey } from "../../utils/chart/time";
+import { formatCurrencyCompact } from "../../utils/ui-helpers";
 import type { PooledRawTrade } from "../../types/backtest";
 
 /** Fixed chart height (px): the host box keeps this size before ECharts lazy-loads, so the panel never shifts layout. */
@@ -218,6 +219,20 @@ function areaGradient(color: string, from: number, to: number) {
   };
 }
 
+/**
+ * Nice 1/2/5×10ⁿ tick step targeting ~3 intervals across the drawdown range.
+ * The drawdown pane is short (68px): ECharts' default ~5 splits put ticks
+ * ~11px apart and the ₹ labels garble; an explicit step guarantees spacing.
+ */
+export function niceDrawdownInterval(maxDrawdown: number): number {
+  if (!(maxDrawdown > 0)) return 1;
+  const raw = maxDrawdown / 3;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const n = raw / pow;
+  const factor = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return factor * pow;
+}
+
 /** Dual-grid ECharts option: equity pane on top, underwater drawdown pane below, shared category axis. */
 export function buildEquityCurveOption(series: EquityCurveSeries) {
   const points = series.points;
@@ -226,6 +241,10 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
   const splitLine = { lineStyle: { color: alpha(palette.TEXT_MUTED, 0.12) } };
   const axisLabel = { fontSize: typeSize("micro"), color: palette.TEXT_MUTED };
   const fmtPct = (v: number) => `${v.toFixed(1)}% of peak`;
+  // Keep the full Max DD text inside the plot: label beside the trough point,
+  // flipped at the edges instead of overflowing the right (or left) border.
+  const troughFrac = points.length > 1 ? series.maxDrawdownIndex / (points.length - 1) : 0;
+  const maxDdLabelPosition = troughFrac > 0.6 ? "left" : troughFrac < 0.25 ? "right" : "top";
 
   return {
     animation: false,
@@ -258,8 +277,8 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
       },
     },
     grid: [
-      { left: 64, right: 16, top: 30, height: 118 },
-      { left: 64, right: 16, top: 172, height: 56 },
+      { left: 56, right: 16, top: 30, height: 104, containLabel: true },
+      { left: 56, right: 16, top: 156, height: 68, containLabel: true },
     ],
     xAxis: [
       {
@@ -284,13 +303,17 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
         type: "value" as const,
         gridIndex: 0,
         splitLine,
-        axisLabel: { ...axisLabel, formatter: (v: number) => fmtSignedInr(v) },
+        axisLabel: { ...axisLabel, formatter: (v: number) => formatCurrencyCompact(v) },
       },
       {
         type: "value" as const,
         gridIndex: 1,
+        // Drawdown is ≤ 0 by construction: pin the top at ₹0 and step ticks
+        // explicitly so ≤4 labels fit the 68px pane without colliding.
+        max: 0,
+        interval: niceDrawdownInterval(series.maxDrawdown),
         splitLine,
-        axisLabel: { ...axisLabel, formatter: (v: number) => fmtSignedInr(v) },
+        axisLabel: { ...axisLabel, formatter: (v: number) => formatCurrencyCompact(v) },
       },
     ],
     series: [
@@ -331,6 +354,8 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
                 label: {
                   color: palette.NEGATIVE,
                   fontSize: typeSize("micro"),
+                  position: maxDdLabelPosition,
+                  distance: 6,
                   formatter: `Max DD ${fmtInr(series.maxDrawdown)} (${fmtPct(series.maxDrawdownPct)})`,
                 },
                 data: [
