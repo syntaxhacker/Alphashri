@@ -30,6 +30,8 @@ from upstox_trader.rate_limiter import (
 )
 from upstox_trader.queued_rate_limiter import QueuedRateLimiter
 
+pytestmark = pytest.mark.unit
+
 
 class FakeScript:
     """Executes the ACQUIRE_LUA check-and-add semantics against FakeRedis.
