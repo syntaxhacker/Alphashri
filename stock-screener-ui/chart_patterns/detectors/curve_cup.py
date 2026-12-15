@@ -213,5 +213,99 @@ def detect_cup_handle(df: pd.DataFrame, ctx: dict | None = None) -> list:
     ]
 
 
+def detect_inverse_cup_handle(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """Inverse Cup & Handle (bearish continuation / distribution pattern).
+
+    Mirror of the Cup & Handle: a rounded dome (concave-down quadratic fit,
+    vertex mid-dome, R² >= 0.5) followed by a shallow handle that drifts
+    sideways or upward. The dome low across the cup is the horizontal neckline;
+    depth = fitted dome peak - cup low. The handle must stay below the dome
+    midline (``peak - 0.5*depth``), span at most half the depth, and not decline
+    more than 5% from its starting close. The final close must sit in the lower
+    part of the dome (``<= peak - 0.55*depth``). Breakdown is a close below the
+    neckline; measured move = dome depth projected downward, stop above the
+    handle high (capped by the shared ATR stop rule).
+
+    Overlays mirror the bullish cup: (a) the fitted dome curve, (b) an upper
+    envelope following that curve but lifted clear of candle highs, (c) the
+    horizontal neckline at ``breakout_level`` across cup+handle, and (d) flat
+    handle upper/lower boundary lines across the handle. Swing pivots in the
+    span are attached for on-chart markers.
+    """
+    start, end = window_slice(df, LOOKBACK, 60) or (0, 0)
+    if end <= 0:
+        return []
+    n = end - start + 1
+    handle_bars = max(5, n // 8)
+    cup_end = end - handle_bars
+    if cup_end - start < 25:
+        return []
+    y = df["close"].iloc[start : cup_end + 1].to_numpy(dtype=float)
+    fitted, coeffs, r2, vertex = F.quadratic_fit(y)
+    if float(coeffs[0]) >= 0:
+        return []
+    m = len(y)
+    if not (0.15 * m <= vertex <= 0.85 * m):
+        return []
+    if r2 < 0.5:
+        return []
+    peak = float(fitted.max())
+    cup_low = float(df["low"].iloc[start : cup_end + 1].min())
+    depth = peak - cup_low
+    atr_val = F.atr_value(df)
+    if depth <= max(0.6 * atr_val, 0.6):
+        return []
+
+    h_high = float(df["high"].iloc[cup_end : end + 1].max())
+    h_low = float(df["low"].iloc[cup_end : end + 1].min())
+    if h_high > peak - 0.5 * depth:
+        return []
+    if (h_high - h_low) > 0.5 * depth:
+        return []
+    h_start = float(df["close"].iloc[cup_end])
+    h_end = float(df["close"].iloc[end])
+    if h_start > 0 and (h_start - h_end) / h_start > 0.05:
+        return []
+    if float(df["close"].iloc[end]) > peak - 0.55 * depth:
+        return []
+
+    neckline = cup_low
+    touches = 2
+    highs, lows = get_swings(df, ctx)
+    pivots = pivot_markers(df, highs, lows, start, end)
+    cup_upper_env = _outer_envelope_curve(
+        fitted,
+        df["high"].iloc[start : cup_end + 1].to_numpy(dtype=float),
+        "upper",
+    )
+    notes = (
+        f"inverse cup & handle; dome peak {peak:.4g}, neckline {neckline:.4g}, "
+        f"handle {h_low:.4g}-{h_high:.4g}, R2 {r2:.2f}"
+    )
+    return [
+        make_hit(
+            "inverse_cup_handle",
+            df,
+            start_pos=start,
+            end_pos=end,
+            breakout_level=neckline,
+            opposite_extreme=h_high,
+            pattern_height=depth,
+            touches=touches,
+            r2=r2,
+            trendlines=[
+                curve_points(df, start, fitted),
+                flat_line_points(df, neckline, start, end),
+                curve_points(df, start, cup_upper_env),
+                flat_line_points(df, h_high, cup_end, end),
+                flat_line_points(df, h_low, cup_end, end),
+            ],
+            notes=notes,
+            pivots=pivots,
+        )
+    ]
+
+
 register("curve_bearish", detect_curve_bearish)
 register("cup_handle", detect_cup_handle)
+register("inverse_cup_handle", detect_inverse_cup_handle)
