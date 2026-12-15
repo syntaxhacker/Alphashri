@@ -72,6 +72,7 @@ import logging
 import os
 import random
 import sys
+import threading
 import time
 
 logger = logging.getLogger(__name__)
@@ -320,6 +321,41 @@ redis.call('EXPIRE', consumer_key, 1800)
 return {1, 0}
 """
 
+# --- Fail-open alarm (throttled) ---
+# acquire() deliberately fails OPEN when Redis/the script is unavailable:
+# a dead limiter must not wedge every bot.  But fail-open with no signal
+# means ALL local limits are silently disabled while Upstox's upstream
+# 2000/30min cap still applies, so outages must be loud.  _warn_fail_open
+# logs at most once per _FAIL_OPEN_WARN_INTERVAL_SECONDS per process
+# (module-level timestamp, lock-guarded); a successful script execution
+# resets the throttle so the NEXT outage warns immediately.  Messages
+# carry only the consumer name and a reason category
+# (redis_unavailable / script_error) — never exception text, tokens,
+# headers or credentialed URLs.
+_FAIL_OPEN_WARN_INTERVAL_SECONDS = 60.0
+_fail_open_warn_lock = threading.Lock()
+_fail_open_last_warned_at = 0.0
+
+
+def _warn_fail_open(consumer: str, reason: str) -> None:
+    """Log a throttled fail-open warning for ``acquire()`` (see above)."""
+    global _fail_open_last_warned_at
+    now = time.time()
+    with _fail_open_warn_lock:
+        if now - _fail_open_last_warned_at < _FAIL_OPEN_WARN_INTERVAL_SECONDS:
+            return
+        _fail_open_last_warned_at = now
+    logger.warning(
+        "Upstox rate limiter fail-open (local limits DISABLED; upstream "
+        "caps still apply): consumer=%s reason=%s", consumer, reason)
+
+
+def _reset_fail_open_throttle() -> None:
+    """Reset the fail-open throttle after a successful script execution."""
+    global _fail_open_last_warned_at
+    with _fail_open_warn_lock:
+        _fail_open_last_warned_at = 0.0
+
 
 class UpstoxRateLimiter:
     """Redis-backed sliding window rate limiter shared across processes.
@@ -372,15 +408,23 @@ class UpstoxRateLimiter:
         30-min checks; the hit is recorded on both keys.
 
         Returns True if capacity acquired, False if timed out (caller should retry).
+
+        Fail-open: when Redis is unavailable or the Lua script cannot be
+        registered/executed, returns True (limits disabled) and emits a
+        throttled ``logger.warning`` via ``_warn_fail_open`` instead of
+        failing silently.  A successful script execution resets that
+        throttle.
         """
         client = self._get_redis()
         if client is None:
+            _warn_fail_open(self.consumer, "redis_unavailable")
             return True
 
         try:
             if self._script is None:
                 self._script = client.register_script(ACQUIRE_LUA)
         except Exception:
+            _warn_fail_open(self.consumer, "script_error")
             return True
 
         cap = resolve_consumer_cap(self.consumer)
@@ -396,8 +440,12 @@ class UpstoxRateLimiter:
                     args=[now, member, cap, global_30min_cap, consumer_30min_cap],
                 )
             except Exception:
+                _warn_fail_open(self.consumer, "script_error")
                 return True
 
+            # Script executed successfully (Redis healthy): re-arm the
+            # fail-open alarm so the next outage warns immediately.
+            _reset_fail_open_throttle()
             if allowed:
                 self._last_added = member
                 self._last_consumer_key = self._consumer_key
