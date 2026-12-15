@@ -426,3 +426,78 @@ describe("ResultsView refresh honesty", () => {
     expect(chip).not.toHaveTextContent("Showing previous results");
   });
 });
+
+describe("ResultsView live quick status chips", () => {
+  afterEach(() => cleanup());
+
+  const liveModel = (overrides: Partial<ResultsViewModel> = {}) =>
+    makeModel({
+      universe: () => "live",
+      setFilter: vi.fn(),
+      filters: () => ({ sort: "confidence", status: [] }) as never,
+      ...overrides,
+    });
+
+  test("live scope shows All/Confirmed/Forming/Failed with All active by default", () => {
+    render(() => <ResultsView model={liveModel()} />);
+    const row = screen.getByTestId("patterns-live-status-chips");
+    for (const id of ["all", "confirmed", "forming", "failed"]) {
+      expect(screen.getByTestId(`patterns-live-status-chip-${id}`)).toBeInTheDocument();
+    }
+    expect(row).toHaveTextContent("All");
+    expect(row).toHaveTextContent("Confirmed");
+    expect(row).toHaveTextContent("Forming");
+    expect(row).toHaveTextContent("Failed");
+    const all = screen.getByTestId("patterns-live-status-chip-all");
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(all.className).toContain("bg-fin-primary/12");
+    expect(screen.getByTestId("patterns-live-status-chip-confirmed")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("clicking a chip sets filters.status through the page setFilter action", () => {
+    const setFilter = vi.fn();
+    render(() => <ResultsView model={liveModel({ setFilter })} />);
+    fireEvent.click(screen.getByTestId("patterns-live-status-chip-confirmed"));
+    fireEvent.click(screen.getByTestId("patterns-live-status-chip-forming"));
+    fireEvent.click(screen.getByTestId("patterns-live-status-chip-failed"));
+    fireEvent.click(screen.getByTestId("patterns-live-status-chip-all"));
+    expect(setFilter).toHaveBeenNthCalledWith(1, "status", ["confirmed"]);
+    expect(setFilter).toHaveBeenNthCalledWith(2, "status", ["forming"]);
+    expect(setFilter).toHaveBeenNthCalledWith(3, "status", ["failed"]);
+    expect(setFilter).toHaveBeenNthCalledWith(4, "status", []);
+  });
+
+  test("the active chip follows filters.status", () => {
+    render(() => (
+      <ResultsView
+        model={liveModel({ filters: () => ({ sort: "confidence", status: ["forming"] }) as never })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-live-status-chip-forming")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("patterns-live-status-chip-forming").className).toContain(
+      "bg-fin-primary/12",
+    );
+    expect(screen.getByTestId("patterns-live-status-chip-all")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("patterns-live-status-chip-confirmed")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("non-live scope and missing universe keep the chips hidden", () => {
+    render(() => <ResultsView model={liveModel({ universe: () => "nifty50" })} />);
+    expect(screen.queryByTestId("patterns-live-status-chips")).not.toBeInTheDocument();
+    cleanup();
+    render(() => <ResultsView model={makeModel()} />);
+    expect(screen.queryByTestId("patterns-live-status-chips")).not.toBeInTheDocument();
+  });
+});
