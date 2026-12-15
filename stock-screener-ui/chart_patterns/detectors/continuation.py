@@ -787,6 +787,20 @@ def _converging_diverging_once(df: pd.DataFrame, ctx: dict, start: int, end: int
     if span is None:
         return None
     x0, x1 = span
+    # Re-fit each boundary to the pivots inside the shared span (same trick
+    # as _channel_once): the first-pass envelopes span each side's own pivot
+    # range, which on real data often barely overlap and corrupts the slope
+    # and width readings over the common span.
+    tol_env = envelope_tolerance(atr_val)
+    H2 = pivots_in(H, x0, x1)
+    L2 = pivots_in(L, x0, x1)
+    if (len(H2) != len(H) or len(L2) != len(L)) and len(H2) >= 2 and len(L2) >= 2:
+        eu2 = F.envelope_line(df, H2, "upper", tol_env)
+        el2 = F.envelope_line(df, L2, "lower", tol_env)
+        if eu2 is not None and el2 is not None:
+            span2 = envelope_common_span(eu2, el2)
+            if span2 is not None:
+                eu, el, (x0, x1) = eu2, el2, span2
     val = envelope_value
     mp = mean_price_fn(df, x0, x1)
     if mp <= 0:

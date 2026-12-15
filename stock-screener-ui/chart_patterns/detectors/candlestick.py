@@ -1,8 +1,9 @@
 """Candlestick pattern detectors (12 single- to three-bar patterns).
 
 Every detector is a pure ``detect(df, ctx) -> list[PatternHit]`` function over a
-normalised OHLCV frame.  The trailing window is scanned bar by bar and matching
-occurrences are returned most-recent-first.  Hit geometry follows the shared
+normalised OHLCV frame.  The trailing window is scanned bar by bar; in line
+with the engine's latest-structure convention only the most recent occurrence
+per pattern is returned.  Hit geometry follows the shared
 helper conventions in :mod:`chart_patterns.detectors.common`:
 
 * ``start_pos``/``end_pos`` span exactly the pattern's 1-3 candles,
@@ -167,7 +168,7 @@ def detect_hammer(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "hammer", i, i, h[i], "bullish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_shooting_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -201,7 +202,7 @@ def detect_shooting_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "shooting_star", i, i, l[i], "bearish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_bullish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -235,7 +236,7 @@ def detect_bullish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "bullish_engulfing", j, i, h[i], "bullish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_bearish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -269,7 +270,7 @@ def detect_bearish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "bearish_engulfing", j, i, l[i], "bearish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_morning_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -314,7 +315,7 @@ def detect_morning_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "morning_star", a, b, h[b], "bullish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_evening_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -359,7 +360,7 @@ def detect_evening_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "evening_star", a, b, l[b], "bearish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_bullish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -395,7 +396,7 @@ def detect_bullish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "bullish_harami", j, i, h[i], "bullish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_bearish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -431,7 +432,7 @@ def detect_bearish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "bearish_harami", j, i, l[i], "bearish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_piercing_line(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -468,7 +469,7 @@ def detect_piercing_line(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "piercing_line", j, i, h[i], "bullish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_dark_cloud_cover(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -505,7 +506,7 @@ def detect_dark_cloud_cover(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "dark_cloud_cover", j, i, l[i], "bearish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_three_white_soldiers(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -560,7 +561,7 @@ def detect_three_white_soldiers(df: pd.DataFrame, ctx: dict | None = None) -> li
         )
         hits.append(_emit(df, "three_white_soldiers", a, d, h[d], "bullish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 def detect_black_crows(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -615,7 +616,7 @@ def detect_black_crows(df: pd.DataFrame, ctx: dict | None = None) -> list:
         )
         hits.append(_emit(df, "black_crows", a, d, l[d], "bearish", notes))
     hits.reverse()
-    return hits
+    return hits[:1]
 
 
 register("hammer", detect_hammer)
