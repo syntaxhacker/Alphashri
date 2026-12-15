@@ -222,6 +222,7 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
     ...(bounds ? [{ x1: Math.max(0, bounds.width - PILL_AXIS_ZONE_W), y1: 0, x2: bounds.width, y2: bounds.height, blocked: true }] : []),
   ];
   const overflowByGroup = new Map<number, number[]>();
+  const gutterPlaced: Record<"above" | "below", number> = { above: 0, below: 0 };
   const result: PillPlacement[] = Array.from({ length: pills.length }) as PillPlacement[];
   for (const p of sorted) {
     const isCompact = compact[p.i];
@@ -233,6 +234,12 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       const space = above ? p.y - 14 - h : bounds.height - (p.y + 14) - h;
       return Math.max(0, Math.floor(space / step));
     };
+    // Iter5 gutter de-clutter: anchors within 96px of the plot left cascade
+    // rightward +7px per lane (diagonal instead of a vertical wall stuck to
+    // the edge), and at most 6 individual pills per side may occupy the
+    // gutter — further gutter pills overflow into the aggregate mechanism.
+    const isGutter = bounds != null && p.x < 96;
+    const cascadeFor = (lane: number) => (isGutter ? lane * 7 : 0);
     const rectFor = (above: boolean, lane: number, dx = 0) => {
       const rawBy = above ? p.y - 14 - h - lane * step : p.y + 14 + lane * step;
       if (!bounds) {
@@ -242,7 +249,7 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       // R06 residual: keep rects left of the price-axis gutter (clamp x),
       // then canvas-clamp y (and x for over-wide pills).
       const axisSafeBx = Math.min(
-        Math.max(p.x + dx - w / 2, 0),
+        Math.max(p.x + dx + cascadeFor(lane) - w / 2, 0),
         Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
       );
       const c = clampPillOrigin(axisSafeBx, rawBy, w, h, bounds.width, bounds.height);
@@ -257,10 +264,13 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         return r.x1 < q.x2 + e && r.x2 > q.x1 - e && r.y1 < q.y2 + e && r.y2 > q.y1 - e;
       });
     const trySide = (above: boolean, dx: number): PillPlacement | null => {
+      if (isGutter && gutterPlaced[above ? "above" : "below"] >= 6) return null;
       const maxLane = maxLaneFor(above);
       for (let lane = 0; lane <= maxLane; lane += 1) {
         const rect = rectFor(above, lane, dx);
-        if (!collides(rect)) return { lane, above, compact: isCompact, dx, rect };
+        if (!collides(rect)) {
+          return { lane, above, compact: isCompact, dx: dx + cascadeFor(lane), rect };
+        }
       }
       return null;
     };
@@ -303,6 +313,7 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
     }
     result[p.i] = chosen;
     placed.push(chosen.rect);
+    if (isGutter) gutterPlaced[chosen.above ? "above" : "below"] += 1;
   }
 
   // Iter3 pass 2: one aggregate pill per overflow group, placed at the next

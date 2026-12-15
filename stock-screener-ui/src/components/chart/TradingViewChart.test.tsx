@@ -990,11 +990,28 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
     return { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h };
   }
 
+  // Painted rects actually drawn: individuals via paintedRect mirror,
+  // aggregate members contribute their single shared aggregate rect once.
+  function uniquePaintedRects(
+    pills: { x: number; y: number; width: number }[],
+    placements: ReturnType<typeof pillPlacements>,
+    bounds: { width: number; height: number },
+  ) {
+    return [
+      ...new Map(
+        placements.map((pl, i) => {
+          const r = pl.aggregate ? pl.rect : paintedRect(pills[i], pl, bounds);
+          return [JSON.stringify(r), r] as const;
+        }),
+      ).values(),
+    ];
+  }
+
   test("REPRO iter2: left-edge ≥10 same-x cluster painted rects pairwise non-overlap", () => {
     const bounds = { width: 984, height: 900 };
     const pills = Array.from({ length: 10 }, () => ({ x: 25, y: 40, width: 40, above: true }));
     const placements = pillPlacements(pills, bounds);
-    const rects = placements.map((pl, i) => paintedRect(pills[i], pl, bounds));
+    const rects = uniquePaintedRects(pills, placements, bounds);
     let overlaps = 0;
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
@@ -1008,7 +1025,7 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
     const bounds = { width: 984, height: 900 };
     const pills = Array.from({ length: 10 }, (_, i) => ({ x: 25, y: 80 + i * 15, width: 40, above: true }));
     const placements = pillPlacements(pills, bounds);
-    const rects = placements.map((pl, i) => paintedRect(pills[i], pl, bounds));
+    const rects = uniquePaintedRects(pills, placements, bounds);
     let overlaps = 0;
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
@@ -1033,7 +1050,7 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
       ...Array.from({ length: 6 }, (_, i) => ({ x: 25, y: 160 + i * 18, width: 40, above: false })),
     ];
     const placements = pillPlacements(pills, bounds);
-    const rects = placements.map((pl, i) => paintedRect(pills[i], pl, bounds));
+    const rects = uniquePaintedRects(pills, placements, bounds);
     let overlaps = 0;
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
@@ -1041,6 +1058,33 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
       }
     }
     expect(overlaps).toBe(0);
+  });
+
+  test("iter5: gutter cap ≤6/side + cascade bx increasing with lane + paint parity", () => {
+    const bounds = { width: 984, height: 900 };
+    const pills = Array.from({ length: 14 }, () => ({ x: 20, y: 300, width: 40, above: true }));
+    const placements = pillPlacements(pills, bounds);
+    const individuals = placements.filter((p) => !p.aggregate);
+    expect(individuals.filter((p) => p.above).length).toBeLessThanOrEqual(6);
+    expect(individuals.filter((p) => !p.above).length).toBeLessThanOrEqual(6);
+    const rects = uniquePaintedRects(pills, placements, bounds);
+    let overlaps = 0;
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+    placements.forEach((pl, i) => {
+      if (!pl.aggregate) expect(paintedRect(pills[i], pl, bounds)).toEqual(pl.rect);
+    });
+    const aboveLanes = individuals
+      .filter((p) => p.above)
+      .sort((a, b) => a.lane - b.lane)
+      .slice(0, 3);
+    expect(aboveLanes.map((p) => p.lane)).toEqual([0, 1, 2]);
+    expect(aboveLanes[1].rect.x1).toBeGreaterThan(aboveLanes[0].rect.x1);
+    expect(aboveLanes[2].rect.x1).toBeGreaterThan(aboveLanes[1].rect.x1);
   });
 
   test("iter3: gutter fixture ≥12 same-side pills pairwise non-overlap (unique rects)", () => {
