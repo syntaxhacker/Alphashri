@@ -1,9 +1,10 @@
 // useBacktestLayout — right-rail layout state for the backtest page.
-// The rail holds three collapsible panels (Config / Results / Trades); the chart
-// is full-bleed to the left. Panel open-state and rail width are persisted.
+// The rail holds collapsible panels (Config / Results / Trades / Edge /
+// Walk-forward); the chart is full-bleed to the left. Panel open-state and
+// rail width are persisted.
 import { createEffect, createSignal } from "solid-js";
 
-export type BacktestPanelId = "config" | "results" | "trades" | "edge";
+export type BacktestPanelId = "config" | "results" | "trades" | "edge" | "walkforward";
 export type BacktestChartMode = "all" | "trades";
 
 export interface BacktestLayoutState {
@@ -23,6 +24,7 @@ const DEFAULT_PANELS: Record<BacktestPanelId, boolean> = {
   results: false,
   trades: false,
   edge: false,
+  walkforward: false,
 };
 
 function clampWidth(w: number): number {

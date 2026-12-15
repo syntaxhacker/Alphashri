@@ -4,8 +4,8 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 # ── Config ───────────────────────────────────────────────────────────
-API_PORT="${API_PORT:-8765}"
-API_HOST="${API_HOST:-127.0.0.1}"
+API_PORT="${API_PORT:-${PORT:-8765}}"
+API_HOST="${API_HOST:-${HOST:-127.0.0.1}}"
 UI_HOST="${UI_HOST:-127.0.0.1}"
 UI_PORT="${UI_PORT:-5173}"
 API_LOG="${API_LOG:-logs/alphashri.log}"
@@ -399,8 +399,8 @@ case "${1:-status}" in
     echo ""
     echo "Environment:"
     echo "  START_BOTS=true   Auto-start bots after API is ready"
-    echo "  API_PORT=8765     API server port"
-    echo "  API_HOST=127.0.0.1 API bind host"
+    echo "  API_PORT=8765     API server port (fallback: PORT, default 8765)"
+    echo "  API_HOST=127.0.0.1 API bind host (fallback: HOST, default 127.0.0.1)"
     echo "  API_LOG=path      Log file path"
     echo "  RELOAD_FLAG=--reload  Enable --reload (dev)"
     echo ""

@@ -106,6 +106,10 @@ components:
           default: true
           title: Include Costs
           type: boolean
+        log_to_journal:
+          default: false
+          title: Log To Journal
+          type: boolean
         params:
           additionalProperties: true
           default: {}
@@ -5083,6 +5087,127 @@ components:
       - type
       title: ValidationError
       type: object
+    WalkForwardRequest:
+      properties:
+        days:
+          default: 90
+          maximum: 365.0
+          minimum: 1.0
+          title: Days
+          type: integer
+        end:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: End
+        include_costs:
+          default: true
+          title: Include Costs
+          type: boolean
+        log_to_journal:
+          default: false
+          title: Log To Journal
+          type: boolean
+        param_grid:
+          items:
+            additionalProperties: true
+            type: object
+          title: Param Grid
+          type: array
+        params:
+          additionalProperties: true
+          default: {}
+          title: Params
+          type: object
+        save_to_history:
+          default: false
+          title: Save To History
+          type: boolean
+        score:
+          default: net_pnl
+          title: Score
+          type: string
+        score_preset:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Score Preset
+        start:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Start
+        step_bars:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Step Bars
+        step_days:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Step Days
+        strategy:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Strategy
+        strategy_id:
+          default: orb
+          title: Strategy Id
+          type: string
+        symbols:
+          items:
+            type: string
+          title: Symbols
+          type: array
+        test_bars:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Test Bars
+        test_days:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Test Days
+        train_bars:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Train Bars
+        train_days:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Train Days
+        variation_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Variation Id
+        warmup_bars:
+          anyOf:
+          - minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Warmup Bars
+        warmup_days:
+          anyOf:
+          - minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Warmup Days
+      required:
+      - symbols
+      title: WalkForwardRequest
+      type: object
     WatchAlertIn:
       additionalProperties: false
       properties:
@@ -6151,6 +6276,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Backtest Details
       tags:
       - backtest
@@ -6226,6 +6353,32 @@ paths:
               schema: {}
           description: Successful Response
       summary: Get Strategies
+      tags:
+      - backtest
+  /api/backtest/walkforward:
+    post:
+      operationId: run_walkforward_api_backtest_walkforward_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WalkForwardRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Run Walkforward
       tags:
       - backtest
   /api/bots:

@@ -576,3 +576,113 @@ class TestTvSymbolNormalization:
 
         assert symbols_api.normalize_tv_symbol is tv.normalize_tv_symbol
         assert symbols_api.to_tv_ticker is tv.to_tv_ticker
+
+
+# ---------------------------------------------------------------------------
+# Regression: NETWEB search + empty-load latch (symbol-search diagnosis)
+# ---------------------------------------------------------------------------
+
+NETWEB_ROW = {
+    "trading_symbol": "NETWEB",
+    "name": "NETWEB TECH INDIA LTD",
+    "isin": "INE0NT901020",
+    "segment": "NSE_EQ",
+    "instrument_type": "EQ",
+    "exchange": "NSE",
+}
+NETWEB_TUPLE = ("NETWEB", "NETWEB TECH INDIA LTD", "INE0NT901020", "NSE_EQ")
+
+
+class _FakeQuery:
+    def __init__(self, rows=None, exc=None):
+        self._rows = rows or []
+        self._exc = exc
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def all(self):
+        if self._exc is not None:
+            raise self._exc
+        return self._rows
+
+
+class _FakeSession:
+    """Each query() consumes the next queued result (rows-tuple list or exc)."""
+
+    def __init__(self, sequences):
+        self._seq = list(sequences)
+
+    def query(self, *cols):
+        nxt = self._seq.pop(0)
+        if isinstance(nxt, BaseException):
+            return _FakeQuery(exc=nxt)
+        return _FakeQuery(rows=nxt)
+
+    def close(self):
+        pass
+
+
+class TestSymbolSearchNetweb:
+    def test_netweb_search_returns_seeded_row(self, client):
+        instruments = [
+            NETWEB_ROW,
+            {
+                "trading_symbol": "RELIANCE",
+                "name": "Reliance Industries",
+                "isin": "INE002A01018",
+                "segment": "NSE_EQ",
+                "instrument_type": "EQ",
+                "exchange": "NSE",
+            },
+        ]
+        with patch("api_server_fastapi._instruments_cache", instruments):
+            with patch("api_server_fastapi._instruments_loaded", True):
+                response = client.get("/api/symbols/search?q=NETWEB")
+                assert response.status_code == 200
+                data = response.json()
+                assert [r["symbol"] for r in data["results"]] == ["NETWEB"]
+                assert data["total"] == 1
+                assert data["source"] == "local"
+
+                lower = client.get("/api/symbols/search?q=netweb")
+                assert [r["symbol"] for r in lower.json()["results"]] == ["NETWEB"]
+
+
+class TestLoadInstrumentsLatch:
+    """An empty/failed first load must not latch for the process lifetime:
+    after the instruments table is seeded, the next load (and thus search)
+    must pick the rows up without a restart.
+    """
+
+    def test_empty_first_load_retries_on_next_call(self, monkeypatch):
+        import api.symbols as symbols_api
+
+        monkeypatch.setattr(symbols_api, "_instruments_cache", [])
+        monkeypatch.setattr(symbols_api, "_instruments_loaded", False)
+        fake = _FakeSession([[], [NETWEB_TUPLE]])
+        monkeypatch.setattr(symbols_api, "SessionLocal", lambda: fake)
+
+        first = symbols_api._load_instruments()
+        assert first == []
+        assert symbols_api._instruments_loaded is False
+
+        second = symbols_api._load_instruments()
+        assert [r["trading_symbol"] for r in second] == ["NETWEB"]
+        assert symbols_api._instruments_loaded is True
+
+    def test_failed_first_load_retries_on_next_call(self, monkeypatch):
+        import api.symbols as symbols_api
+
+        monkeypatch.setattr(symbols_api, "_instruments_cache", [])
+        monkeypatch.setattr(symbols_api, "_instruments_loaded", False)
+        fake = _FakeSession([RuntimeError("db locked"), [NETWEB_TUPLE]])
+        monkeypatch.setattr(symbols_api, "SessionLocal", lambda: fake)
+
+        first = symbols_api._load_instruments()
+        assert first == []
+        assert symbols_api._instruments_loaded is False
+
+        second = symbols_api._load_instruments()
+        assert [r["trading_symbol"] for r in second] == ["NETWEB"]
+        assert symbols_api._instruments_loaded is True

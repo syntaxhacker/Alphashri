@@ -8,6 +8,8 @@ server-side test that does not look at the OPTIONS response itself.
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -21,8 +23,12 @@ from api_server_fastapi import (  # noqa: E402
     _add_vary_origin,
 )
 
+pytestmark = pytest.mark.unit
+
 ORIGIN = "http://localhost:5173"
 EVIL_ORIGIN = "https://evil.example"
+# GitHub Codespaces forwarded-port origin: hostname is per-codespace, port in subdomain
+CODESPACES_ORIGIN = "https://silver-palm-tree-v6v59wp7jv5qh9j7-5173.app.github.dev"
 
 
 def _header_tokens(value: str) -> list[str]:
@@ -70,6 +76,19 @@ class TestPreflight:
         exposed = _header_tokens(response.headers["access-control-expose-headers"])
         assert "etag" in exposed
         assert "retry-after" in exposed
+
+    def test_codespaces_origin_preflight_for_login(self, client):
+        response = client.options(
+            "/api/auth/login",
+            headers={
+                "Origin": CODESPACES_ORIGIN,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,authorization",
+            },
+        )
+        assert response.status_code == 204
+        assert response.headers["access-control-allow-origin"] == CODESPACES_ORIGIN
+        assert "origin" in _vary_tokens(response)
 
     def test_disallowed_origin_preflight_gets_no_cors_headers(self, client):
         response = client.options(

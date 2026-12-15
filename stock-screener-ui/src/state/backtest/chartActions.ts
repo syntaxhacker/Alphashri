@@ -1,5 +1,5 @@
 import type { SymbolChartData, ChartOptions } from "../../types/backtest";
-import { chartTradesToTrades } from "../../api/chartBuilder";
+import { buildChartData, chartTradesToTrades } from "../../api/chartBuilder";
 
 export type BacktestStateGetter = () => {
   chartData: Map<string, SymbolChartData>;
@@ -9,6 +9,40 @@ export type BacktestStateGetter = () => {
 };
 
 export type BacktestStateSetter = (patch: Record<string, any>) => void;
+
+const EMPTY_RAW_CANDLES = { index: [], open: [], high: [], low: [], close: [], volume: [] };
+
+/**
+ * M-10: history-loaded chart_data is the RAW producer shape
+ * `{ trades: flatRawTrade[], visuals }` (stored verbatim by save_backtest_result),
+ * not the built SymbolChartData the run path seeds. Convert raw payloads with
+ * the same buildChartData the single-run path uses, with an empty candle set:
+ * the stored payload carries no candles anywhere, so the chart honestly shows
+ * its empty state instead of fabricating bars, while the trade markers become
+ * real ChartTrades the trades panel can consume. Built payloads (candles
+ * array + marker trades) pass through untouched.
+ */
+function toSymbolChartData(symbol: string, data: SymbolChartData): SymbolChartData {
+  const trades = (data as { trades?: unknown })?.trades;
+  const tradesArr = Array.isArray(trades) ? trades : [];
+  const isBuilt =
+    Array.isArray((data as { candles?: unknown }).candles) &&
+    tradesArr.every(
+      (t) =>
+        t != null &&
+        typeof t === "object" &&
+        "trade" in (t as Record<string, unknown>) &&
+        "type" in (t as Record<string, unknown>),
+    );
+  if (isBuilt) return data;
+  const converted = buildChartData(symbol, EMPTY_RAW_CANDLES, tradesArr as never, data.orb_zones ?? undefined);
+  return {
+    ...converted,
+    ...(Array.isArray(data.pivot_levels) && data.pivot_levels.length ? { pivot_levels: data.pivot_levels } : {}),
+    ...(Array.isArray(data.week52_levels) && data.week52_levels.length ? { week52_levels: data.week52_levels } : {}),
+    ...(data.visuals ? { visuals: data.visuals } : {}),
+  };
+}
 
 export function createChartActions(getState: BacktestStateGetter, setState: BacktestStateSetter) {
   function setShowCharts(show: boolean) {
@@ -23,7 +57,7 @@ export function createChartActions(getState: BacktestStateGetter, setState: Back
     const s = getState();
     const newChartData = new Map(s.chartData);
     for (const [symbol, data] of Object.entries(dataMap)) {
-      newChartData.set(symbol, data);
+      newChartData.set(symbol, toSymbolChartData(symbol, data));
     }
     setState({ chartData: newChartData, chartLoading: false });
   }

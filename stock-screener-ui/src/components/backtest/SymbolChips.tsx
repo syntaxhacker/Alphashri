@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, Show, onCleanup } from "solid-js";
-import { MultiSelect, Tooltip, Badge, ActionIcon, Box, Group } from "@/ui";
+import { MultiSelect, Tooltip, Badge, ActionIcon, Box, Group, Button } from "@/ui";
 import { IconX, IconChevronDown, IconChevronUp } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import { searchSymbols } from "../../api/symbols";
@@ -38,8 +38,13 @@ export function SymbolChips(props: {
     onCleanup(() => clearTimeout(timer));
   });
 
+  // R10: the MultiSelect already renders every selected symbol as a tag
+  // (folding trailing ones itself), so the badge row must never repeat
+  // symbols it collided with at ≤5. Collapsed: overflow toggle only.
+  // Expanded: chips for the OVERFLOW symbols only (slice(MAX..)) — the
+  // first MAX_VISIBLE_CHIPS remain represented solely by MultiSelect tags.
   const visibleChips = () =>
-    symbolsExpanded() ? props.selectedSymbols : props.selectedSymbols.slice(0, MAX_VISIBLE_CHIPS);
+    symbolsExpanded() ? props.selectedSymbols.slice(MAX_VISIBLE_CHIPS) : [];
   const hiddenCount = () => props.selectedSymbols.length - MAX_VISIBLE_CHIPS;
   const hasOverflow = () => props.selectedSymbols.length > MAX_VISIBLE_CHIPS;
 
@@ -83,9 +88,14 @@ export function SymbolChips(props: {
           </Tooltip>
         </Show>
       </Group>
-      <Show when={props.selectedSymbols.length > 0}>
+      {/* Exactly one representation (D08/R10): the MultiSelect tags are the
+          selection display. This row exists only for overflow (>5) and holds
+          just the "+N more" toggle collapsed / overflow-only chips expanded —
+          never a second copy of symbols the MultiSelect already shows. */}
+      <Show when={hasOverflow()}>
         <Box
-          className={`config-symbols-chips ${symbolsExpanded() ? "expanded" : ""}`}
+          id="symbol-chips"
+          className={`config-symbols-chips flex flex-wrap gap-1 mt-1 ${symbolsExpanded() ? "expanded" : ""}`}
           data-testid="symbol-chips"
         >
           <For each={visibleChips()}>
@@ -111,33 +121,41 @@ export function SymbolChips(props: {
               </Badge>
             )}
           </For>
+          {/* A6: real <button> semantics (keyboard Enter/Space + focus) — a
+              clickable Badge <span> was unreachable by keyboard. */}
           <Show when={hasOverflow() && !symbolsExpanded()}>
-            <Badge
-              variant="light"
+            <Button
+              type="button"
+              size="xs"
+              variant="subtle"
               color="secondary"
-              size="sm"
               className="symbol-chip symbol-expand-toggle"
+              aria-expanded={symbolsExpanded()}
+              aria-controls="symbol-chips"
               onClick={() => setSymbolsExpanded(true)}
               rightSection={<IconChevronDown size={12} />}
               data-testid="symbol-expand-more-btn"
               style={{ color: palette.TEXT_MUTED }}
             >
               +{hiddenCount()} more
-            </Badge>
+            </Button>
           </Show>
           <Show when={symbolsExpanded() && hasOverflow()}>
-            <Badge
-              variant="light"
+            <Button
+              type="button"
+              size="xs"
+              variant="subtle"
               color="secondary"
-              size="sm"
               className="symbol-chip symbol-expand-toggle"
+              aria-expanded={symbolsExpanded()}
+              aria-controls="symbol-chips"
               onClick={() => setSymbolsExpanded(false)}
               rightSection={<IconChevronUp size={12} />}
               data-testid="symbol-expand-less-btn"
               style={{ color: palette.TEXT_MUTED }}
             >
               Less
-            </Badge>
+            </Button>
           </Show>
         </Box>
       </Show>

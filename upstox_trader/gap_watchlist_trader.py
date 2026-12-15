@@ -526,5 +526,11 @@ class GapWatchlistTrader:
             console.print("[green]✅ Gap Watchlist Trader stopped[/green]")
 
 if __name__ == "__main__":
+    try:
+        from api.log_redaction import install_error_redaction
+        install_error_redaction()
+    except Exception as e:
+        print(f"⚠️ Log redaction not installed: {e}")
+
     trader = GapWatchlistTrader()
     trader.run()

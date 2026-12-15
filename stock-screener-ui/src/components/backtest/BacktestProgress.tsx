@@ -19,8 +19,9 @@ export function BacktestProgress(props: BacktestProgressProps) {
   return (
     <Stack
       id="backtest-progress"
-      className="backtest-progress gap-2 p-1.5"
+      className="backtest-progress gap-2 p-2 rounded-fin border border-fin-border bg-fin-surface shadow-lg"
       spacing={1}
+      style={{ "min-width": "280px" }}
       data-testid="progress-container"
     >
       <Stack direction="row" align="center" spacing={1}>

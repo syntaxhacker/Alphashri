@@ -1,0 +1,308 @@
+{
+  "feature": "backtest-candle-engine",
+  "route": "/backtest",
+  "head": "c9fd2a34b01e0dbb092e6648a85e0222aeb33813",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "backtest-candle-engine-empty-1600.png": "f9d0b5b0e32dedc94c5a429bac3819c3c7b590121d6c9dc040f3625054cc88ca",
+    "backtest-candle-engine-loading-1600.png": "b82d6d2bec0855ca616378e7021a00d82ae0d0811231bc0cf63b1642d0d9d77a",
+    "backtest-candle-engine-results-1600.png": "f2361a05cd55c4ddfa203122f2e2a5f4b1117282430c3ede06186b5b4aa628d8",
+    "backtest-candle-engine-trades-1600.png": "915c54499b0c04df56d44b89aa268e3a74349af48b0c30c249714caa1682ea0a",
+    "backtest-candle-engine-52w-chaser-1600.png": "ddf6969ee428c3e2be525b9c7c56ec1f5cdb548fa3905d3481784599813e646b",
+    "backtest-candle-engine-52w-target-1600.png": "21264c1db881209652d5a5082d02f6533b1d9df0ed9ab76d4cbd6daeb44a7dff",
+    "backtest-candle-engine-accum-adx-gated-1600.png": "2a636c35bcf09eb5dd036e3a3d7ec3d75b12f574ec9483783b7850ef4e065495",
+    "backtest-candle-engine-accum-breakout-1600.png": "e452987b664047a7472e65f461ce6df66fc6d811f277e7527f04e85841473db7",
+    "backtest-candle-engine-adx-breakout-1600.png": "58beb82b279000119c9be5a93f6a78e5a8e12a6373529f7d6020f90ab02c5de7",
+    "backtest-candle-engine-adx-breakout-nogate-1600.png": "d793e4369779bb0cb943db957006a3da78f50ff7f3dbe245a2f12c453d2f5190",
+    "backtest-candle-engine-base-20d-1600.png": "364ee6295500619cb521ffaf20ea02e06a9305347a19f49ccb729c297c81488c",
+    "backtest-candle-engine-base-52w-1600.png": "2d34bf7cfd25b8a2189cf9867832f30ee46d0f2c8ee6705ef0bd4f5c6fa80c30",
+    "backtest-candle-engine-ema-cross-1600.png": "48b9854a36378136b9b7314792bcb210a10ed2f5513e50e1cf056d8aab86e0c9",
+    "backtest-candle-engine-ema-stack-1600.png": "49dc8d7562b2c855fa3ad74f39822ffc9d7734321099196d553d3bc508a0bc24",
+    "backtest-candle-engine-ema-stack-nogate-1600.png": "360a26844f21fa0f735f38f188f8f0bf2a7a8576fa498f2b11f6949320555b51",
+    "backtest-candle-engine-failed-breakdown-1600.png": "1bb026a2e6941084bfe8be8c0f16c9e7422280eb53929ea12244f70caba7511d",
+    "backtest-candle-engine-gap-and-go-1600.png": "9f6ac0609ff2f41aed46c8b61bc804a023320062baf7ca154e1a3c4bf2fa816d",
+    "backtest-candle-engine-high52w-vol-1600.png": "690c8e303896fbb5bf1b0d754e4385457c7c8f43096b05721252cfb91daaccbe",
+    "backtest-candle-engine-orb-1600.png": "df575448d99cdd6334db3fa6a4604f1c95f8ddceb2f958fa14564f0bedd87aaa",
+    "backtest-candle-engine-rsi-thrust-1600.png": "5f46fd040da27ade03579034655eadd39e8fd7b7aca04df20156a2e9178bb202",
+    "backtest-candle-engine-smc-1600.png": "b6da13c158ebfcb07e14fabb069e29feff9f40fe87495b15f0aa58a881f326f3",
+    "backtest-candle-engine-sr-breakout-1600.png": "a62c2552e85a08e4a1ae29db9ec56915e88d9d69c0e308255cef07c64dfd4189",
+    "backtest-candle-engine-walkforward-1600.png": "0c78cc6b685ac1110938af39d6623faa3dfc5f084a800bbab18e44cbd3a01f9d",
+    "backtest-candle-engine-walkforward-results-1600.png": "4c3b762bad7ad1e569e6953911363a9263bbf24ebbffcc84ce6ae623e27b783c",
+    "backtest-candle-engine-error-1600.png": "91df67b1fa807237b30ce73e79038f071b6d1cc940e6a9a9e3cbd8a57d837244",
+    "backtest-candle-engine-per-trade-1600.png": "10946db7b69b6bb9d94a9871688e1dbb3b15cb3fd5faf2f43de882f6bba75aaa",
+    "backtest-candle-engine-chips-overflow-1600.png": "7789cac228c00ac0fa114afb8eade94f3f1f6e9f4329ff9200173a83c8185805",
+    "backtest-candle-engine-costs-off-1600.png": "bbf6b358677b804e49b0874446e2db845690b280240ae7c6ec088e317708bd24",
+    "backtest-candle-engine-detail-1600.png": "1a4a15facc182e4ce4c66bb0fbf4b7450faed9d6c84edbd6dbb92600cf066dcc",
+    "backtest-candle-engine-disabled-1600.png": "61891b31404c9a7ffe2bbd9675d4374cc040182a6518fc01413f5a01ed211ee3",
+    "backtest-candle-engine-edge-1600.png": "165c50ca3e826f237f3f126f49805df314670e82435f96079a010179834421cb",
+    "backtest-candle-engine-history-1600.png": "40674c8ba1ac5b11b80981eaff81668e99f37e9b9224b1f52ffd15a10fcca4d1",
+    "backtest-candle-engine-picker-open-1600.png": "07a4bc31e7dc67ac7838a19b5e986b33e9824ea37c491263b3dc4bbc97307799",
+    "backtest-candle-engine-rail-min-1600.png": "cd1ae6bbbe0c6b83f5d146c4667d0f88454136c75fbf629ce585263ce0c57462",
+    "backtest-candle-engine-skipped-1600.png": "464d059663c83b02fe024618bd3ee43a892bde27d7c60d4cffa3cefbbe0f75e2",
+    "backtest-candle-engine-stale-1600.png": "b7ffa5caef21023230c108531101f9a3e50b8222dd4087a9c570e316c329cae5",
+    "backtest-candle-engine-walkforward-form-1600.png": "8bf79e8a10a38a48095238fa2ca3e4d9ed532d32e6aaa1521d34201cd914f506"
+  },
+  "states": [
+    {
+      "id": "empty",
+      "files": {
+        "1600": "backtest-candle-engine-empty-1600.png"
+      },
+      "covers": "Backtest page before run (ORB default params, NETWEB+SBILIFE preselected)."
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "backtest-candle-engine-loading-1600.png"
+      },
+      "covers": "Run in progress after clicking Run (Running… button state, post-D09)."
+    },
+    {
+      "id": "results",
+      "files": {
+        "1600": "backtest-candle-engine-results-1600.png"
+      },
+      "covers": "ORB results chart with BUY/TP/EOD markers and equity/drawdown panel visible (NETWEB, 90d live fetch)."
+    },
+    {
+      "id": "trades",
+      "files": {
+        "1600": "backtest-candle-engine-trades-1600.png"
+      },
+      "covers": "Expanded NETWEB trades table (30 trades) with Results summary and equity/drawdown panel visible."
+    },
+    {
+      "id": "strategy-52w_chaser",
+      "files": {
+        "1600": "backtest-candle-engine-52w-chaser-1600.png"
+      },
+      "covers": "52W Chaser - 52-Week High Breakout (Swing) backtest results (NETWEB+SBILIFE, 365d live fetch, 3 trades; equity/drawdown panel visible) captured from running app"
+    },
+    {
+      "id": "strategy-52w_target",
+      "files": {
+        "1600": "backtest-candle-engine-52w-target-1600.png"
+      },
+      "covers": "52W Target - Hold Until 52W High backtest results (NETWEB+SBILIFE, 365d live fetch, 3 trades; equity/drawdown panel visible) captured from running app"
+    },
+    {
+      "id": "strategy-accum_adx_gated",
+      "files": {
+        "1600": "backtest-candle-engine-accum-adx-gated-1600.png"
+      },
+      "covers": "Accumulation Breakout + ADX>=20 gate backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-accum_breakout",
+      "files": {
+        "1600": "backtest-candle-engine-accum-breakout-1600.png"
+      },
+      "covers": "Accumulation Breakout (OBV slope + vol + 20d-high) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-adx_breakout",
+      "files": {
+        "1600": "backtest-candle-engine-adx-breakout-1600.png"
+      },
+      "covers": "ADX Trend Breakout (ADX>=25 rising + 20d-high) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-adx_breakout_nogate",
+      "files": {
+        "1600": "backtest-candle-engine-adx-breakout-nogate-1600.png"
+      },
+      "covers": "ADX ABLATION (20d break only, no ADX gate) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-base_20d",
+      "files": {
+        "1600": "backtest-candle-engine-base-20d-1600.png"
+      },
+      "covers": "BASELINE: plain 20d-high break backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-base_52w",
+      "files": {
+        "1600": "backtest-candle-engine-base-52w-1600.png"
+      },
+      "covers": "BASELINE: 52w proximity (within 2%, no vol filter) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-ema_cross",
+      "files": {
+        "1600": "backtest-candle-engine-ema-cross-1600.png"
+      },
+      "covers": "EMA Crossover backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app"
+    },
+    {
+      "id": "strategy-ema_stack",
+      "files": {
+        "1600": "backtest-candle-engine-ema-stack-1600.png"
+      },
+      "covers": "EMA-stack Momentum Breakout (close>20EMA>50EMA) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-ema_stack_nogate",
+      "files": {
+        "1600": "backtest-candle-engine-ema-stack-nogate-1600.png"
+      },
+      "covers": "EMA-stack ABLATION (break+vol, no EMA gate) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-failed_breakdown",
+      "files": {
+        "1600": "backtest-candle-engine-failed-breakdown-1600.png"
+      },
+      "covers": "Failed-breakdown Reversal (reclaim on 1.5x vol) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-gap_and_go",
+      "files": {
+        "1600": "backtest-candle-engine-gap-and-go-1600.png"
+      },
+      "covers": "Gap-and-Go (>=3% over 20d high, enter open) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-high52w_vol",
+      "files": {
+        "1600": "backtest-candle-engine-high52w-vol-1600.png"
+      },
+      "covers": "52W-high + Volume (within 1%, 2x vol) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-orb",
+      "files": {
+        "1600": "backtest-candle-engine-orb-1600.png"
+      },
+      "covers": "ORB - Opening Range Breakout backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app"
+    },
+    {
+      "id": "strategy-rsi_thrust",
+      "files": {
+        "1600": "backtest-candle-engine-rsi-thrust-1600.png"
+      },
+      "covers": "RSI Momentum Thrust (cross 60 + 20d break) backtest run completed with no results (NETWEB+SBILIFE, 365d live fetch; empty result) captured from running app"
+    },
+    {
+      "id": "strategy-smc",
+      "files": {
+        "1600": "backtest-candle-engine-smc-1600.png"
+      },
+      "covers": "SMC — Smart Money (Biggest RR) backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app"
+    },
+    {
+      "id": "strategy-sr_breakout",
+      "files": {
+        "1600": "backtest-candle-engine-sr-breakout-1600.png"
+      },
+      "covers": "S/R Breakout - Support & Resistance Breakout backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app"
+    },
+    {
+      "id": "walkforward",
+      "files": {
+        "1600": "backtest-candle-engine-walkforward-1600.png"
+      },
+      "covers": "Walk-forward rail item collapsed/default on Backtest page (Config ORB, NETWEB+SBILIFE preselected; toggle keyboard-focused with orange focus indicator after Enter expand/collapse) captured from running app."
+    },
+    {
+      "id": "walkforward-results",
+      "files": {
+        "1600": "backtest-candle-engine-walkforward-results-1600.png"
+      },
+      "covers": "Walk-forward results after run on RELIANCE (panel defaults, Day windows): 39 windows, 20 OOS trades, net +2.2K, 1/1 symbols, windows table captured from running app."
+    },
+    {
+      "id": "error",
+      "files": {
+        "1600": "backtest-candle-engine-error-1600.png"
+      },
+      "covers": "Run error alert for invalid ORB params (SL>=TP) via UI run: 'Invalid parameters: Stop Loss must be less than Take Profit' (STOP LOSS % 1, TAKE PROFIT % 0.2) captured from running app."
+    },
+    {
+      "id": "per-trade",
+      "files": {
+        "1600": "backtest-candle-engine-per-trade-1600.png"
+      },
+      "covers": "Per-trade chart mode after ORB run (58 trades, NETWEB+SBILIFE; equity/drawdown panel visible) captured from running app."
+    },
+    {
+      "id": "detail",
+      "files": {
+        "1600": "backtest-candle-engine-detail-1600.png"
+      },
+      "covers": "Expanded per-symbol detail row (NETWEB) under ORB results: TP/SL 8/9, Expectancy, MaxDD, Avg W/L and Gross P/L with provenance line and equity/drawdown panel visible."
+    },
+    {
+      "id": "picker-open",
+      "files": {
+        "1600": "backtest-candle-engine-picker-open-1600.png"
+      },
+      "covers": "Strategy picker listbox open over Config before run (active ORB value retained with focus ring, template options visible)."
+    },
+    {
+      "id": "walkforward-form",
+      "files": {
+        "1600": "backtest-candle-engine-walkforward-form-1600.png"
+      },
+      "covers": "Walk-forward panel open in default form state (ORB, NETWEB,SBILIFE, Day windows train 10d/test 5d/step 5d, Run walk-forward button; no walk-forward run submitted in frame)."
+    },
+    {
+      "id": "edge",
+      "files": {
+        "1600": "backtest-candle-engine-edge-1600.png"
+      },
+      "covers": "Edge AI panel expanded for NETWEB (cropped/panned capture frame, left nav out of frame) showing best/worst window and symbol, SIDE Long, exits TP/SL/EOD and time/weekday/hold buckets with PF and expectancy per bucket."
+    },
+    {
+      "id": "history",
+      "files": {
+        "1600": "backtest-candle-engine-history-1600.png"
+      },
+      "covers": "History tab after ORB run (NETWEB+SBILIFE, 90d): provenance line, 2 backtests saved, history table scrolled to NET P&L / Sharpe / MaxDD % / Actions (Load) columns with Scroll affordance."
+    },
+    {
+      "id": "disabled",
+      "files": {
+        "1600": "backtest-candle-engine-disabled-1600.png"
+      },
+      "covers": "Disabled run state with 0 symbols selected (step 2 Pick symbols not done in ready card, Run buttons dimmed/disabled at both toolbar and Config sites)."
+    },
+    {
+      "id": "chips-overflow",
+      "files": {
+        "1600": "backtest-candle-engine-chips-overflow-1600.png"
+      },
+      "covers": "Symbol overflow with 6 chips selected (NETWEB, SBILIFE, RELIANCE, TCS, INFY, HDFCBANK): multiselect renders all 6 chips AND the badge row below repeats 5 chips plus '+1 more' (duplicated representation visible in frame)."
+    },
+    {
+      "id": "stale",
+      "files": {
+        "1600": "backtest-candle-engine-stale-1600.png"
+      },
+      "covers": "Stale results state (cropped/panned capture frame): Config DAYS edited to 60 while provenance line shows the 90d run, amber 'Settings changed — results from previous run are stale. Re-run to refresh.' badge and header dot visible."
+    },
+    {
+      "id": "costs-off",
+      "files": {
+        "1600": "backtest-candle-engine-costs-off-1600.png"
+      },
+      "covers": "ORB results with Include Costs unchecked (provenance 'Costs off'): Net +1.6K equals Gross, Costs 0.0K, equity/drawdown panel visible."
+    },
+    {
+      "id": "skipped",
+      "files": {
+        "1600": "backtest-candle-engine-skipped-1600.png"
+      },
+      "covers": "ORB Template run including invalid symbol ZZZINVALID999 alongside NETWEB+SBILIFE: live strip '1 skipped — ZZZINVALID999 (No data)' with 3 tested / 59 trades summary visible."
+    },
+    {
+      "id": "rail-min",
+      "files": {
+        "1600": "backtest-candle-engine-rail-min-1600.png"
+      },
+      "covers": "Results at minimum rail width (cropped/panned capture frame, left nav out of frame): narrow rail holds, stat labels truncate (e.g. Sharpe (per-tra…) with Scroll affordance over the per-symbol table) while values do not wrap."
+    }
+  ]
+}
