@@ -1,4 +1,4 @@
-import { createEffect, createMemo, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense } from "solid-js";
 import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { SymbolChartData, ChartTrade } from "../../types/backtest";
@@ -6,8 +6,15 @@ import type { MarketHoliday } from "../../types/holidays";
 import { normalizeTime } from "../../utils/ui-helpers";
 import { normalizeBacktest, getBacktestZoomStartIndex } from "../../utils/chart/normalizeBacktest";
 import type { MarkLineData } from "../../utils/chart/types";
-import { TradingViewChart } from "../chart/TradingViewChart";
 import type { TradingViewChartHandle } from "../chart/TradingViewChart";
+
+// L1 (bundle audit): lazy-load only the lightweight-charts wrapper, following
+// ReportWorkspace.tsx:23-25. BacktestChart (and its zoomToTrade handle
+// registry below) stays eager app code, so the registry API is unchanged;
+// the engine chunk downloads only once results actually render a chart.
+const TradingViewChart = lazy(() =>
+  import("../chart/TradingViewChart").then((m) => ({ default: m.TradingViewChart })),
+);
 import type { ReplayTrade } from "../../types/replay";
 import { canonicalSide } from "./tradeFilters";
 import {
@@ -214,13 +221,21 @@ interface BacktestChartProps {
 }
 
 export function BacktestChart(props: BacktestChartProps) {
-  let chartRef: TradingViewChartHandle | undefined;
+  // F1: the handle must be a signal — a plain closure variable set by the
+  // lazy child's ref after the chunk arrives is invisible to effects, so the
+  // first-displayed symbol never registered for zoomToTrade and the zoom
+  // preset timer could fire before any handle existed.
+  const [chartHandle, setChartHandle] = createSignal<TradingViewChartHandle | undefined>(undefined);
 
   createEffect(() => {
-    if (chartRef) chartHandles.set(props.symbol, chartRef);
-    onCleanup(() => {
-      chartHandles.delete(props.symbol);
-    });
+    const handle = chartHandle();
+    const symbol = props.symbol;
+    if (handle && symbol) {
+      chartHandles.set(symbol, handle);
+      onCleanup(() => {
+        if (chartHandles.get(symbol) === handle) chartHandles.delete(symbol);
+      });
+    }
   });
 
   const input = createMemo(() => {
@@ -254,18 +269,21 @@ export function BacktestChart(props: BacktestChartProps) {
     })),
   );
 
-  // zoom preset (All / 30D / 7D / 1D)
+  // zoom preset (All / 30D / 7D / 1D). Reading chartHandle() makes this
+  // effect re-run when the lazy chart registers after mount (F1), so a chunk
+  // slower than the 150ms timer no longer drops the preset.
   createEffect(() => {
+    const handle = chartHandle();
     const cd = props.chartData;
     const zv = props.zoomValue;
-    if (!cd || !zv || cd.candles.length === 0) return;
+    if (!handle || !cd || !zv || cd.candles.length === 0) return;
     const total = cd.candles.length;
     const startIdx = getBacktestZoomStartIndex(cd.candles, zv);
     const timer = setTimeout(() => {
       if (zv === "all") {
-        chartRef?.fitContent();
+        handle.fitContent();
       } else {
-        chartRef?.zoomToIndexRange(startIdx, total - 1, total);
+        handle.zoomToIndexRange(startIdx, total - 1, total);
       }
     }, 150);
     onCleanup(() => clearTimeout(timer));
@@ -299,19 +317,32 @@ export function BacktestChart(props: BacktestChartProps) {
           data-symbol={props.symbol}
           style={{ width: "100%", height: "100%", "min-height": 0, "min-width": 0, display: "flex", "background-color": palette.NT_BG }}
         >
-          <TradingViewChart
-            ref={(h) => (chartRef = h)}
-            theme="nt"
-            entryLabels
-            candles={candles()}
-            trades={trades()}
-            highlightedTradeId={props.highlightedTradeId ?? null}
-            showAllTrades={props.showAllTrades ?? true}
-            markLines={markLines()}
-            emaData={input()?.emaData}
-            rsiData={input()?.rsiData}
-            onTradeClick={props.onTradeClick}
-          />
+          <Suspense
+            fallback={
+              <Box
+                className="backtest-chart-loading flex items-center justify-center h-full rounded-fin"
+                data-testid="backtest-chart-loading"
+                style={{ height: "100%", "background-color": palette.SURFACE }}
+              >
+                <Text c="dimmed">Loading {props.symbol}...</Text>
+              </Box>
+            }
+          >
+            <TradingViewChart
+              ref={setChartHandle}
+              chartLabel={`Price chart for ${props.symbol} with trade markers`}
+              theme="nt"
+              entryLabels
+              candles={candles()}
+              trades={trades()}
+              highlightedTradeId={props.highlightedTradeId ?? null}
+              showAllTrades={props.showAllTrades ?? true}
+              markLines={markLines()}
+              emaData={input()?.emaData}
+              rsiData={input()?.rsiData}
+              onTradeClick={props.onTradeClick}
+            />
+          </Suspense>
         </Box>
       </Show>
     </>
