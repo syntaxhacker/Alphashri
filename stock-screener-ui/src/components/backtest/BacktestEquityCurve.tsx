@@ -220,13 +220,13 @@ function areaGradient(color: string, from: number, to: number) {
 }
 
 /**
- * Nice 1/2/5×10ⁿ tick step targeting ~3 intervals across the drawdown range.
- * The drawdown pane is short (68px): ECharts' default ~5 splits put ticks
- * ~11px apart and the ₹ labels garble; an explicit step guarantees spacing.
+ * Nice 1/2/5×10ⁿ tick step targeting ~2 intervals across the drawdown range.
+ * Iteration 1 (~3 intervals, ~17px pitch in the 68px pane) still crowded in
+ * practice; ~2 intervals gives ≥ ~34px pitch — readable at the 12px floor.
  */
 export function niceDrawdownInterval(maxDrawdown: number): number {
   if (!(maxDrawdown > 0)) return 1;
-  const raw = maxDrawdown / 3;
+  const raw = maxDrawdown / 2;
   const pow = 10 ** Math.floor(Math.log10(raw));
   const n = raw / pow;
   const factor = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
