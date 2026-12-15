@@ -7,6 +7,8 @@ import type {
   BacktestHistoryItem,
   BacktestHistoryDetails,
   BacktestTotals,
+  PooledRawTrade,
+  SkippedStock,
 } from "../types/backtest";
 import {
   setStrategies,
@@ -43,6 +45,56 @@ const EMPTY_TOTALS: BacktestTotals = {
   sharpe_ratio: null,
 };
 
+/**
+ * Pool raw trades from every symbol's chart payload, unwrapping marker
+ * envelopes (`{trade: {...}}`) where present and tagging each record with its
+ * symbol. Captured before the selective chart-store seeding in runBacktest,
+ * which only stores symbols carrying pivot/orb/week52 levels — a symbol
+ * without levels must still contribute its trades to the pooled set.
+ *
+ * Backend markers come in entry+exit PAIRS with byte-identical inner trades
+ * (backtest/chart_data.py) — keep only `type==="entry"` markers (the
+ * chartBuilder.chartTradesToTrades precedent) so each real trade pools once;
+ * entries without a string `type` are legacy raw trades and pass through.
+ */
+export function extractPooledTrades(
+  chartData: Record<string, { trades?: unknown } | undefined> | null | undefined,
+): PooledRawTrade[] {
+  if (!chartData) return [];
+  const pooled: PooledRawTrade[] = [];
+  for (const symbol of Object.keys(chartData)) {
+    const trades = chartData[symbol]?.trades;
+    if (!Array.isArray(trades)) continue;
+    for (const entry of trades) {
+      if (!entry || typeof entry !== "object") continue;
+      const markerType = (entry as { type?: unknown }).type;
+      if (typeof markerType === "string" && markerType !== "entry") continue;
+      const markerTrade = (entry as { trade?: unknown }).trade;
+      const raw =
+        markerTrade && typeof markerTrade === "object" ? markerTrade : entry;
+      pooled.push({ ...(raw as Record<string, unknown>), symbol });
+    }
+  }
+  return pooled;
+}
+
+/** Provenance captured from the last successful run response (no store field exists for these). */
+export interface LastBacktestRunCapture {
+  skipped_stocks: SkippedStock[];
+  pooled_trades: PooledRawTrade[];
+  // Route emits null when the producer omits config/run_time (52w_target).
+  config: BacktestResponse["config"] | null | undefined;
+  run_time: string | null | undefined;
+  saved_uuid: string | null | undefined;
+}
+
+let lastRunCapture: LastBacktestRunCapture | null = null;
+
+/** Latest run's preserved fields; `null` before any successful run. */
+export function getLastBacktestRunCapture(): LastBacktestRunCapture | null {
+  return lastRunCapture;
+}
+
 export async function fetchStrategies(): Promise<Strategy[]> {
   setStrategiesLoading(true);
 
@@ -78,10 +130,53 @@ export async function fetchVariations(): Promise<StrategyVariation[]> {
   }
 }
 
+/**
+ * FastAPI 422 bodies carry `detail` as an array of {loc, msg, ...} objects;
+ * stringifying that directly yields "[object Object]". Render each item as
+ * "<last loc segment>: <msg>" (mirrors walkforward.ts) and never fall
+ * through to object stringification. Prod 500/503 bodies instead nest the
+ * message as `detail: {code, detail}` — recurse into the inner `detail`
+ * (depth-guarded) so the actionable text renders instead of the generic
+ * status fallback.
+ */
+function formatErrorDetail(detail: unknown, depth = 0): string | null {
+  if (typeof detail === "string") return detail || null;
+  if (typeof detail === "number") return String(detail);
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item || null;
+        if (typeof item === "number") return String(item);
+        if (item && typeof item === "object") {
+          const rec = item as { loc?: unknown; msg?: unknown; message?: unknown };
+          const loc = Array.isArray(rec.loc) ? rec.loc : [];
+          const field = loc.length ? String(loc[loc.length - 1]) : "";
+          const text =
+            typeof rec.msg === "string" ? rec.msg : typeof rec.message === "string" ? rec.message : "";
+          if (field && text) return `${field}: ${text}`;
+          return text || field || null;
+        }
+        return null;
+      })
+      .filter((part): part is string => Boolean(part));
+    return parts.length ? parts.join("; ") : null;
+  }
+  if (detail && typeof detail === "object") {
+    const rec = detail as { msg?: unknown; message?: unknown; detail?: unknown };
+    if (typeof rec.msg === "string" && rec.msg) return rec.msg;
+    if (typeof rec.message === "string" && rec.message) return rec.message;
+    if (depth < 2) return formatErrorDetail(rec.detail, depth + 1);
+    return null;
+  }
+  return null;
+}
+
 export async function runBacktest(saveToHistory = false): Promise<BacktestResponse | null> {
   const state = getBacktestState();
 
   setError(null);
+  // A failed/no-results run must not leave the previous run's provenance readable.
+  lastRunCapture = null;
   setRunning(true);
   setProgress({ current: 0, total: state.selectedSymbols.length, message: "Starting..." });
 
@@ -106,7 +201,7 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
       let msg = `Request failed (${response.status})`;
       try {
         const errBody = await response.json();
-        msg = errBody.detail || errBody.error || msg;
+        msg = formatErrorDetail(errBody?.detail) ?? formatErrorDetail(errBody?.error) ?? msg;
       } catch {}
       setError(msg);
       showBacktestError(msg);
@@ -123,7 +218,26 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
     }
 
     if (data.results) {
-      const totals = data.totals ?? { ...EMPTY_TOTALS };
+      // Preserve what the old normaliser dropped: skipped symbols, the pooled
+      // raw trades (captured before selective chart-store seeding below, so
+      // level-less symbols are included), and config/run_time passthrough.
+      const skippedStocks: SkippedStock[] = Array.isArray(data.skipped_stocks)
+        ? data.skipped_stocks
+        : [];
+      const pooledTrades = extractPooledTrades(data.chart_data);
+      lastRunCapture = {
+        skipped_stocks: skippedStocks,
+        pooled_trades: pooledTrades,
+        config: data.config,
+        run_time: data.run_time,
+        saved_uuid: data.saved_uuid,
+      };
+      // Totals values stay backend-canonical (never recomputed); skipped_stocks
+      // rides along so BacktestSummary (totals-only prop) can surface it.
+      const totals: BacktestTotals = {
+        ...(data.totals ?? { ...EMPTY_TOTALS }),
+        skipped_stocks: skippedStocks,
+      };
       setResults(data.results, totals);
 
       if (data.chart_data) {
@@ -150,7 +264,13 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
         }
       }
 
-      return data;
+      const normalized: BacktestResponse = {
+        ...data,
+        totals,
+        skipped_stocks: skippedStocks,
+        pooled_trades: pooledTrades,
+      };
+      return normalized;
     }
 
     // 200 with no results and no error (e.g. unsupported strategy) — surface it

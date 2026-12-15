@@ -40,6 +40,18 @@ describe("resolveTotals", () => {
       winRate: 65.5,
       trades: 42,
       pf: null,
+      expectancy: null,
+      maxDrawdown: null,
+      sharpeRatio: null,
+      grossPnl: 0,
+      grossProfit: undefined,
+      grossLoss: undefined,
+      avgWin: null,
+      avgLoss: null,
+      wins: undefined,
+      losses: undefined,
+      breakeven: undefined,
+      netPnlPct: null,
     });
   });
 
@@ -57,6 +69,13 @@ describe("resolveTotals", () => {
       winRate: 0,
       trades: 0,
       pf: undefined,
+      expectancy: null,
+      maxDrawdown: null,
+      sharpeRatio: null,
+      grossPnl: 0,
+      avgWin: null,
+      avgLoss: null,
+      netPnlPct: null,
     });
   });
 });
@@ -167,6 +186,40 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("₹-5.0K");
   });
 
+  it("applies valid fin tones to signed values (D04: positive/negative tones silently rendered white)", () => {
+    const negativeTotals = { ...mockTotals, net_pnl: -5000 };
+    render(() => <BacktestSummary totals={negativeTotals} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-net-pnl")).toHaveClass("text-fin-negative");
+    expect(screen.getByTestId("summary-costs")).toHaveClass("text-fin-negative");
+  });
+
+  it("applies the positive fin tone to a positive net P&L (D04)", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-net-pnl")).toHaveClass("text-fin-positive");
+  });
+
+  it("labels WR scope as all-symbols with the BE-excluded definition (U11)", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.getByText("all symbols")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-wr")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-wr").closest("[title]")?.getAttribute("title")).toContain("all symbols");
+  });
+
+  it("shows the week42 signals caption only when totals carry both fields (R55)", () => {
+    render(
+      () => <BacktestSummary totals={{ ...mockTotals, n_signals: 42, n_unfilled_friday: 5 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-week42-caption")).toHaveTextContent(
+      "Oct 5–9 window · 42 signals · 5 unfilled (Fri)",
+    );
+  });
+
+  it("omits the week42 caption for non-week42 totals (R55 guard)", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-week42-caption")).not.toBeInTheDocument();
+  });
+
   it("handles zero values", () => {
     const zeroTotals = {
       net_pnl: 0,
@@ -186,6 +239,169 @@ describe("BacktestSummary", () => {
     expect(screen.getByText("WR")).toBeInTheDocument();
     expect(screen.getByText("PF")).toBeInTheDocument();
     expect(screen.getByText("Trades")).toBeInTheDocument();
+  });
+
+  const richTotals = {
+    net_pnl: 15000,
+    gross_pnl: 17500,
+    total_costs: 2500,
+    win_rate: 65.5,
+    trades: 42,
+    pf: 1.8,
+    expectancy: 357.14,
+    max_drawdown: { abs_inr: 2000, pct: 8.5, peak_inr: 23529.41 },
+    sharpe_ratio: 1.4,
+    wins: 27,
+    losses: 14,
+    breakeven: 1,
+    gross_profit: 20000,
+    // Backend gross_loss is a POSITIVE magnitude (stats.py) — never signed negative.
+    gross_loss: 5000,
+    avg_win: 740.74,
+    avg_loss: -357.14,
+    net_pnl_pct: 2.34,
+    stocks_tested: 5,
+  };
+
+  it("renders the expanded metric grid with correctly labelled semantics", () => {
+    render(() => <BacktestSummary totals={richTotals} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-expectancy")).toHaveTextContent("+₹0.4K");
+    expect(screen.getByTestId("summary-maxdd")).toHaveTextContent("₹2.0K");
+    expect(screen.getByText("Sharpe (per-trade)")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-sharpe")).toHaveTextContent("1.40");
+    expect(screen.getByTestId("summary-wlbe")).toHaveTextContent("27/14/1");
+    expect(screen.getByTestId("summary-gross")).toHaveTextContent("+₹17.5K");
+    expect(screen.getByTestId("summary-gross-profit")).toHaveTextContent("+₹20.0K");
+    expect(screen.getByTestId("summary-gross-loss")).toHaveTextContent("₹-5.0K");
+    expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("+₹0.7K");
+    expect(screen.getByTestId("summary-avg-loss")).toHaveTextContent("₹-0.4K");
+    expect(screen.getByText("Net ÷ traded")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-net-pct")).toHaveTextContent("+2.3%");
+    expect(screen.getByTestId("summary-payoff")).toHaveTextContent("2.07");
+    expect(screen.getByTestId("summary-grid")).toBeInTheDocument();
+  });
+
+  it("renders 0.0 backend sentinels as em dashes: no-win run", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{
+            ...richTotals,
+            wins: 0,
+            losses: 14,
+            breakeven: 0,
+            trades: 14,
+            pf: 0,
+            avg_win: 0,
+            gross_profit: 0,
+            gross_loss: 5000,
+            expectancy: -357.14,
+          }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-gross-profit")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-payoff")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-avg-loss")).toHaveTextContent("₹-0.4K");
+    expect(screen.getByTestId("summary-gross-loss")).toHaveTextContent("₹-5.0K");
+  });
+
+  it("renders 0.0 backend sentinels as em dashes: no-loss run (PF infinite)", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{
+            ...richTotals,
+            wins: 27,
+            losses: 0,
+            trades: 27,
+            pf: null,
+            avg_loss: 0,
+            gross_loss: 0,
+          }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("∞");
+    expect(screen.getByTestId("summary-avg-loss")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-gross-loss")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-payoff")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("+₹0.7K");
+  });
+
+  it("renders 0.0 backend sentinels as em dashes: no-trades run", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{
+            net_pnl: 0,
+            gross_pnl: 0,
+            total_costs: 0,
+            win_rate: 0,
+            trades: 0,
+            pf: 0,
+            expectancy: 0,
+            avg_win: 0,
+            avg_loss: 0,
+            wins: 0,
+            losses: 0,
+            breakeven: 0,
+            gross_profit: 0,
+            gross_loss: 0,
+            net_pnl_pct: 0,
+            max_drawdown: { abs_inr: 0, pct: null, peak_inr: 0 },
+          }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-expectancy")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-net-pct")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-maxdd")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-avg-loss")).toHaveTextContent("—");
+  });
+
+  it("renders em dashes (never 0) for metrics the payload omits", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    for (const id of ["summary-expectancy", "summary-sharpe", "summary-maxdd", "summary-wlbe", "summary-avg-win", "summary-avg-loss", "summary-net-pct", "summary-payoff"]) {
+      expect(screen.getByTestId(id)).toHaveTextContent("—");
+    }
+  });
+
+  it("surfaces skipped stocks from the prop with symbol and reason", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={mockTotals}
+          skippedStocks={[
+            { symbol: "BAD1", error: "No data" },
+            { symbol: "BAD2", error: "fetch failed" },
+          ]}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    const strip = screen.getByTestId("summary-skipped");
+    expect(strip).toHaveTextContent("2 skipped");
+    expect(strip).toHaveTextContent("BAD1 (No data)");
+    expect(strip).toHaveTextContent("BAD2 (fetch failed)");
+  });
+
+  it("surfaces skipped stocks attached to totals by the normaliser", () => {
+    render(
+      () => <BacktestSummary totals={{ ...mockTotals, skipped_stocks: [{ symbol: "ZZZ", error: "timeout" }] }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-skipped")).toHaveTextContent("ZZZ (timeout)");
+  });
+
+  it("renders no skipped strip when none were skipped", () => {
+    render(() => <BacktestSummary totals={{ ...mockTotals, skipped_stocks: [] }} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("summary-skipped")).not.toBeInTheDocument();
   });
 
   it("updates the DOM when the totals prop signal changes", () => {
