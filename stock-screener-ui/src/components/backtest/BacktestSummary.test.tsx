@@ -220,6 +220,15 @@ describe("BacktestSummary", () => {
     expect(screen.queryByTestId("summary-week42-caption")).not.toBeInTheDocument();
   });
 
+  it("constrains height container-relatively with internal scroll (layout fix)", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    const root = screen.getByTestId("results-summary");
+    expect(root.style.maxHeight).toContain("100cqh");
+    expect(root.className).toContain("overflow-y-auto");
+    // Uniform rhythm: subtext row reserved even when empty (NBSP placeholder).
+    expect(screen.getByTestId("summary-pf").closest("div")?.parentElement?.textContent).toContain("\u00A0");
+  });
+
   it("handles zero values", () => {
     const zeroTotals = {
       net_pnl: 0,
