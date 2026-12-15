@@ -642,6 +642,11 @@ class EMACrossStrategy(BaseStrategy):
         chart_data = {}
         all_candles = {}
         skipped_stocks = []
+        # Tested means fetched + simulated: incremented on the success path
+        # before the trades filter, so a zero-trade simulation counts even
+        # though it appends no result; fetch failures `continue` into
+        # skipped_stocks above and never reach the increment.
+        tested_count = 0
 
         from multiprocessing import Pool, cpu_count
 
@@ -665,6 +670,7 @@ class EMACrossStrategy(BaseStrategy):
                         continue
                     if result.get('candles'):
                         all_candles[result['symbol']] = result['candles']
+                    tested_count += 1
                     if result.get('result'):
                         results.append(result['result'])
                     if result.get('trade_list'):
@@ -683,6 +689,7 @@ class EMACrossStrategy(BaseStrategy):
                     continue
                 if result.get('candles'):
                     all_candles[result['symbol']] = result['candles']
+                tested_count += 1
                 if result.get('result'):
                     results.append(result['result'])
                 if result.get('trade_list'):
@@ -711,7 +718,7 @@ class EMACrossStrategy(BaseStrategy):
                 'net_pnl': pooled['net_pnl'],
                 'trades': pooled['trades'],
                 'win_rate': round(pooled['win_rate'], 1),
-                'stocks_tested': len(results) + len(skipped_stocks),
+                'stocks_tested': tested_count,
                 'wins': pooled['wins'],
                 'losses': pooled['losses'],
                 'breakeven': pooled['breakeven'],
