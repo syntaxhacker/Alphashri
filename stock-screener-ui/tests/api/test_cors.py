@@ -23,6 +23,8 @@ from api_server_fastapi import (  # noqa: E402
 
 ORIGIN = "http://localhost:5173"
 EVIL_ORIGIN = "https://evil.example"
+# GitHub Codespaces forwarded-port origin: hostname is per-codespace, port in subdomain
+CODESPACES_ORIGIN = "https://silver-palm-tree-v6v59wp7jv5qh9j7-5173.app.github.dev"
 
 
 def _header_tokens(value: str) -> list[str]:
@@ -70,6 +72,19 @@ class TestPreflight:
         exposed = _header_tokens(response.headers["access-control-expose-headers"])
         assert "etag" in exposed
         assert "retry-after" in exposed
+
+    def test_codespaces_origin_preflight_for_login(self, client):
+        response = client.options(
+            "/api/auth/login",
+            headers={
+                "Origin": CODESPACES_ORIGIN,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,authorization",
+            },
+        )
+        assert response.status_code == 204
+        assert response.headers["access-control-allow-origin"] == CODESPACES_ORIGIN
+        assert "origin" in _vary_tokens(response)
 
     def test_disallowed_origin_preflight_gets_no_cors_headers(self, client):
         response = client.options(

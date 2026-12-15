@@ -514,7 +514,7 @@ def clean_qa_data():
     from db.models import BacktestResult
     db = SessionLocal()
     try:
-        for bot_name in ["Multi-Strategy QA Bot", "Multi-ORB QA Bot", "Alpha Admin Bot"]:
+        for bot_name in ["Multi-Strategy QA Bot", "Multi-ORB QA Bot", "Alpha Admin Bot", "ORB High Beta Bot"]:
             bot = db.query(BotConfig).filter(BotConfig.name == bot_name).first()
             if bot:
                 db.execute(bot_strategies.delete().where(bot_strategies.c.bot_id == bot.id))
@@ -561,7 +561,7 @@ def seed_qa_data(seed_journals: bool = False):
         bot = create_bot(db, variations, user.id)
 
         console.print("\n[bold]Step 4: Creating Multi-Strategy Bot for Admin[/bold]")
-        admin_bot = create_bot(db, variations, 2, "Alpha Admin Bot")
+        admin_bot = create_bot(db, variations, user.id, "Alpha Admin Bot")
 
         console.print("\n[bold]Step 4b: Creating ORB High Beta Bot[/bold]")
         orb_hb = all_strategies.get('ORB High Beta')

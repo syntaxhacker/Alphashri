@@ -14,6 +14,15 @@ sys.path.insert(0, str(UI_DIR))
 import config  # noqa: E402 — path must be set up first
 
 
+def _reload_config_without_dotenv():
+    # Root config.py re-reads .env files (override=False) on exec, so clearing
+    # os.environ alone is repopulated from any local .env on reload. Patch
+    # dotenv.load_dotenv itself (not config's binding): the shim execs a fresh
+    # root module that re-imports it, so patching the old module would miss.
+    with patch("dotenv.load_dotenv", return_value=False):
+        importlib.reload(config)
+
+
 @pytest.mark.unit
 def test_import_config_from_ui_dir_resolves_ui_local_module():
     assert Path(config.__file__).resolve() == (UI_DIR / "config.py").resolve()
@@ -44,7 +53,7 @@ def test_all_shared_settings_are_reexported_from_root():
 @pytest.mark.unit
 def test_canonical_settings_are_shared_by_both_processes():
     with patch.dict(os.environ, {}, clear=True):
-        importlib.reload(config)
+        _reload_config_without_dotenv()
         assert config.ALLOWED_ORIGINS == config._root_config.ALLOWED_ORIGINS
         assert config.ALLOWED_ORIGIN_PATTERNS == config._root_config.ALLOWED_ORIGIN_PATTERNS
         assert "https://alphashri.pages.dev" in config.ALLOWED_ORIGINS
@@ -55,6 +64,10 @@ def test_canonical_settings_are_shared_by_both_processes():
             "http://localhost:5173",
             "http://127.0.0.1:8765",
             "http://192.168.1.42:5173",
+            # GitHub Codespaces forwarded-port origins (per-codespace hostnames)
+            "https://silver-palm-tree-v6v59wp7jv5qh9j7-5173.app.github.dev",
+            "https://silver-palm-tree-v6v59wp7jv5qh9j7-8765.app.github.dev",
+            "https://example-5173.preview.app.github.dev",
         ):
             assert config.is_origin_allowed(origin), origin
         assert not config.is_origin_allowed("https://evil.example")
@@ -67,7 +80,7 @@ def test_canonical_settings_are_shared_by_both_processes():
         }
 
     with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
-        importlib.reload(config)
+        _reload_config_without_dotenv()
         assert config.DATABASE_URL == f"sqlite:///{UI_DIR / 'db' / 'alphashri.db'}"
     importlib.reload(config)
 
@@ -76,7 +89,7 @@ def test_canonical_settings_are_shared_by_both_processes():
 def test_database_default_is_the_real_db_for_both_processes():
     real_db = UI_DIR / "db" / "alphashri.db"
     with patch.dict(os.environ, {}, clear=True):
-        importlib.reload(config)
+        _reload_config_without_dotenv()
         assert config.DATABASE_URL == config._root_config.DATABASE_URL
         assert config.DATABASE_URL == f"sqlite:///{real_db}"
         assert config.DATABASE_URL.endswith("stock-screener-ui/db/alphashri.db")
@@ -85,6 +98,6 @@ def test_database_default_is_the_real_db_for_both_processes():
             assert real_db.stat().st_size > 100_000
 
     with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
-        importlib.reload(config)
+        _reload_config_without_dotenv()
         assert config.DATABASE_URL == f"sqlite:///{real_db}"
     importlib.reload(config)
