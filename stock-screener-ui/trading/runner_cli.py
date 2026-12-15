@@ -5,6 +5,7 @@ Provides command-line interface for running the multi-strategy trading bot.
 """
 
 import argparse
+import logging
 
 from trading.runner_core import create_multi_strategy_runner
 
@@ -19,6 +20,13 @@ def main():
     parser.add_argument('--interval', type=int, default=30, help='Scan interval in seconds')
 
     args = parser.parse_args()
+
+    try:
+        from api.log_redaction import install_error_redaction
+
+        install_error_redaction()
+    except Exception as e:
+        logging.getLogger(__name__).exception("⚠️ Log redaction not installed")
 
     runner = create_multi_strategy_runner(
         bot_id=args.bot_id,
