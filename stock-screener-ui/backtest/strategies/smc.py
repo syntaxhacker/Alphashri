@@ -359,6 +359,16 @@ class SMCStrategy(BaseStrategy):
         errs=[]
         if float(params.get('sl_pct',1.2)) >= float(params.get('tp_pct',2.5)):
             errs.append("SL must be < TP")
+        _tf = params.get('timeframe', '5')
+        if isinstance(_tf, bool):
+            _tf_s = str(_tf)
+        else:
+            try:
+                _tf_s = str(int(_tf))
+            except (TypeError, ValueError):
+                _tf_s = str(_tf)
+        if _tf_s not in {'1', '5', '15'}:
+            errs.append("Timeframe must be one of 1, 5, 15")
         return errs
     def run(self, symbols: List[str], days: int, params: Dict, progress_callback=None) -> Dict:
         from api.upstox_token import get_upstox_token
