@@ -196,6 +196,10 @@ class PatternHit(Base):
             "trigger_lower": _payload_number("trigger_lower"),
             "pct_to_trigger": _payload_number("pct_to_trigger"),
             "display_status": derived_display if isinstance(derived_display, str) else None,
+            # Provisional (forming-bar/WS) detections: strict True only, so
+            # legacy/absent payloads read False. Promoted here so every read
+            # path funneling through to_dict surfaces the flag.
+            "provisional": payload.get("provisional") is True,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 
