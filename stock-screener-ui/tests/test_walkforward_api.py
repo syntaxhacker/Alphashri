@@ -669,6 +669,114 @@ class TestEmaCrossSynthetic(unittest.TestCase):
         json.dumps(result)
 
 
+class TestWalkForwardRouteContract(unittest.TestCase):
+    """Route-layer (HTTP) contract for POST /api/backtest/walkforward.
+
+    Direct-handler tests above mask route-layer shadowing/dropping
+    (M2/M3): WalkForwardRequest defaults materialised by model_dump()
+    must not shadow the handler's `strategy`/`score_preset` aliases, and
+    save_to_history/log_to_journal must reach the handler's deliberate
+    ValueError instead of being silently dropped.
+    """
+
+    def _route_client(self):
+        from types import SimpleNamespace
+
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from api.auth import get_current_user
+        from api.backtest_routes import router
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=7)
+        return TestClient(app, raise_server_exceptions=False)
+
+    def _base_payload(self, **over):
+        body = {"symbols": ["SYNTH"], "params": dict(EMA_BASE),
+                "train_bars": 100, "test_bars": 50, "step_bars": 50}
+        body.update(over)
+        return body
+
+    def _post_with_fake_handler(self, payload):
+        captured = {}
+
+        def fake_handler(body, progress_state=None):
+            captured["body"] = dict(body)
+            return {"strategy": body.get("strategy_id"),
+                    "requested_strategy": body.get("strategy"),
+                    "variation_id": None, "config": {}, "per_symbol": {},
+                    "oos_trades": [],
+                    "totals": {"oos_net_pnl": 0.0, "oos_gross_pnl": 0.0,
+                               "oos_trades": 0, "windows": 0, "symbols_tested": 1,
+                               "symbols_succeeded": 0, "symbols_skipped": 0},
+                    "skipped_symbols": [], "cache_key": "k",
+                    "run_time": "2026-01-01T00:00:00+05:30"}
+
+        with mock.patch("api.backtest_routes.get_upstox_token",
+                        return_value="test-token"), \
+                mock.patch("cache.redis_client.is_cache_available",
+                           return_value=False), \
+                mock.patch("api.backtest_routes.handle_run_walkforward",
+                           side_effect=fake_handler):
+            resp = self._route_client().post(
+                "/api/backtest/walkforward", json=payload)
+        self.assertEqual(resp.status_code, 200, resp.text)
+        return captured["body"], resp
+
+    def test_strategy_alias_only_honored(self):
+        body, resp = self._post_with_fake_handler(
+            self._base_payload(strategy="ema_cross"))
+        self.assertEqual(body["strategy_id"], "ema_cross")
+        self.assertEqual(resp.json()["strategy"], "ema_cross")
+
+    def test_explicit_strategy_id_wins_over_alias(self):
+        body, _resp = self._post_with_fake_handler(
+            self._base_payload(strategy_id="orb", strategy="ema_cross"))
+        self.assertEqual(body["strategy_id"], "orb")
+
+    def test_default_strategy_id_orb_when_neither_sent(self):
+        body, _resp = self._post_with_fake_handler(self._base_payload())
+        self.assertEqual(body["strategy_id"], "orb")
+
+    def test_score_preset_only_honored(self):
+        body, _resp = self._post_with_fake_handler(
+            self._base_payload(strategy_id="ema_cross",
+                               score_preset="bogus_preset_xyz"))
+        self.assertEqual(body["score"], "bogus_preset_xyz")
+
+    def test_explicit_score_wins_over_score_preset(self):
+        body, _resp = self._post_with_fake_handler(
+            self._base_payload(strategy_id="ema_cross", score="net_pnl",
+                               score_preset="bogus_preset_xyz"))
+        self.assertEqual(body["score"], "net_pnl")
+
+    def _post_real_handler_expecting_400(self, payload):
+        with mock.patch("api.backtest_routes.get_upstox_token",
+                        return_value="test-token"), \
+                mock.patch("cache.redis_client.is_cache_available",
+                           return_value=False):
+            return self._route_client().post(
+                "/api/backtest/walkforward", json=payload)
+
+    def test_save_to_history_true_rejected_via_http(self):
+        resp = self._post_real_handler_expecting_400(
+            self._base_payload(strategy_id="ema_cross", save_to_history=True))
+        self.assertEqual(resp.status_code, 400, resp.text)
+        self.assertIn(
+            "save_to_history=true is not supported for walk-forward v1",
+            resp.json()["detail"])
+
+    def test_log_to_journal_true_rejected_via_http(self):
+        resp = self._post_real_handler_expecting_400(
+            self._base_payload(strategy_id="ema_cross", log_to_journal=True))
+        self.assertEqual(resp.status_code, 400, resp.text)
+        self.assertIn(
+            "log_to_journal=true is not supported for walk-forward v1",
+            resp.json()["detail"])
+
+
 def _IST():
     from zoneinfo import ZoneInfo
 

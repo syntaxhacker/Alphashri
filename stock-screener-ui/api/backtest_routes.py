@@ -91,6 +91,7 @@ class BacktestRunRequest(BaseModel):
     days: int = Field(default=90, ge=1, le=365)
     include_costs: bool = True
     save_to_history: bool = False
+    log_to_journal: bool = False
 
 
 class WalkForwardRequest(BaseModel):
@@ -113,6 +114,9 @@ class WalkForwardRequest(BaseModel):
     warmup_days: Optional[int] = Field(default=None, ge=0)
     include_costs: bool = True
     score: str = 'net_pnl'
+    score_preset: Optional[str] = None
+    save_to_history: bool = False
+    log_to_journal: bool = False
 
 
 @router.get("/strategies")
@@ -186,7 +190,14 @@ async def run_backtest(
         detail = result['error']
         details = result.get('details')
         if details:
-            detail = f"{detail}: {details}"
+            # Handler `details` is a list of messages; join cleanly (mirrors
+            # walkforward_api's invalid-params join) instead of rendering
+            # the Python list repr into the wire string. A single string
+            # keeps the previous pass-through rendering.
+            if isinstance(details, (list, tuple)):
+                detail = f"{detail}: {'; '.join(str(d) for d in details)}"
+            else:
+                detail = f"{detail}: {details}"
         _backtest_handler.set_progress_done()
         raise HTTPException(status_code=400, detail=detail)
 
@@ -225,7 +236,7 @@ async def run_backtest(
     return _sanitize_for_json(response)
 
 
-@router.post("/walkforward", tags=["backtest"])
+@router.post("/walkforward")
 async def run_walkforward(
     request: WalkForwardRequest,
     current_user=Depends(get_current_user),
@@ -236,7 +247,30 @@ async def run_walkforward(
     from cache.redis_client import cache_get, cache_set, is_cache_available
 
     body = request.model_dump()
+    # model_dump() materialises defaults (strategy_id='orb', score='net_pnl'),
+    # which would shadow the handler's `strategy`/`score_preset` alias
+    # fallbacks. Restore alias precedence only when the alias was explicitly
+    # sent and the canonical field was not (handler semantics: canonical wins
+    # when both are explicit).
+    fields_set = request.model_fields_set
+    if "strategy" in fields_set and "strategy_id" not in fields_set and request.strategy is not None:
+        body['strategy_id'] = request.strategy
+    if "score_preset" in fields_set and "score" not in fields_set and request.score_preset is not None:
+        body['score'] = request.score_preset
     user_id = body['user_id'] = current_user.id
+    # The handler deliberately rejects these flags, but the cache key below
+    # excludes both — a repeat request must not leak a cached 200 past the
+    # rejection, so mirror the handler check (same flag order/message)
+    # before any cache lookup.
+    for _flag in ("save_to_history", "log_to_journal"):
+        if getattr(request, _flag, False):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{_flag}=true is not supported for walk-forward v1 "
+                    "(re-selected hypothetical trades are not saved/journaled)"
+                ),
+            )
     _merged_grid = [
         {**body.get('params', {}), **e, 'include_costs': body.get('include_costs', True)}
         for e in body.get('param_grid') or [{}]
@@ -405,13 +439,13 @@ async def list_history(current_user=Depends(get_current_user)):
 
 
 @router.get("/history/{uuid}")
-async def get_backtest_details(uuid: str):
+async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)):
     from cache.redis_client import cache_get, cache_set
-    _bd_key = f"backtest:detail:{uuid}"
+    _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
     _cached = cache_get(_bd_key)
     if _cached is not None:
         return _cached
-    details = get_backtest_history_details(uuid)
+    details = get_backtest_history_details(uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
     result = _sanitize_for_json(details)
@@ -421,10 +455,11 @@ async def get_backtest_details(uuid: str):
 
 @router.delete("/history/{uuid}")
 async def delete_backtest(uuid: str, current_user=Depends(get_current_user)):
-    success = delete_backtest_history(uuid)
+    success = delete_backtest_history(uuid, current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="Backtest not found or could not be deleted")
     from cache.redis_client import cache_delete
+    cache_delete(f"backtest:{current_user.id}:history:detail:{uuid}")
     cache_delete(f"backtest:detail:{uuid}")
     cache_delete(f"backtest:{current_user.id}:history:list")
     return {'status': 'success'}
