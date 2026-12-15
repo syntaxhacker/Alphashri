@@ -673,6 +673,13 @@ GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git push "https://x-access-token:${
 
 If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; do not wait.
 
+**Device-flow sign-in** — use this when `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows not logged in (or logged in as the wrong account):
+
+1. Agent starts the device flow in the background: `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --hostname github.com --git-protocol https --web` (background shell; it prints a one-time code + https://github.com/login/device; the clipboard warning is harmless in Codespaces).
+2. Agent relays **only** the one-time code + device URL to the user (never any token). The user signs in as `syntaxhacker` and authorizes; the code expires in ~15 min — if expired, restart the flow for a fresh code.
+3. Wait for the background `gh` process to report "Logged in as syntaxhacker", then verify `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows account `syntaxhacker` with repo scope (`repo`) before any push/PR.
+4. Never ask the user to paste a token; never print, commit, or log tokens. Push still uses `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false` with the token from `gh auth token` (the prescribed pattern above remains).
+
 ## Performance budgets and checks
 
 - **Last checked: 2026-12-12**
