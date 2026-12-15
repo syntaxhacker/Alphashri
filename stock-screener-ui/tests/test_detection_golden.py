@@ -80,6 +80,7 @@ def test_golden_sine_base():
     assert detect(_sine_base()) == [
         ["rectangle", "failed", None, 102.5, 85.0, "2024-01-16", "2024-05-05"],
         ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-16", "2024-02-25"],
+        ["inverse_w", "forming", None, 97.5, 75.0, "2024-01-26", "2024-05-05"],
     ]
 
 
@@ -99,6 +100,7 @@ def test_golden_base_then_breakdown():
     )
     assert detect(closes) == [
         ["consolidation", "failed", 115, 105.5, 75.4, "2024-01-07", "2024-05-01"],
+        ["inverse_w", "confirmed", None, 94.5, 75.0, "2024-01-31", "2024-05-02"],
         ["rectangle", "confirmed", None, 94.5, 73.6, "2024-03-19", "2024-04-12"],
     ]
 
@@ -122,8 +124,8 @@ def test_golden_seeded_random_walk():
     # The stricter both-halves oscillation check (see ``_range_bound_swings``)
     # now rejects it.
     assert detect(closes) == [
-        ["inverse_head_shoulders", "failed", None, 86.14, 59.3, "2024-06-23", "2024-09-20"],
-        ["head_shoulders", "failed", None, 84.0009, 55.8, "2024-07-12", "2024-08-15"],
+        ["inverse_w", "failed", None, 84.7441, 72.8, "2024-05-20", "2024-08-30"],
+        ["w_pattern", "failed", None, 87.9473, 71.1, "2024-09-07", "2024-09-30"],
     ]
 
 
@@ -177,6 +179,7 @@ def test_golden_daily_bar_dates_use_ist_session():
     assert sigs == [
         ["rectangle", "failed", None, 102.5, 85.0, "2024-01-17", "2024-05-06"],
         ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-17", "2024-02-26"],
+        ["inverse_w", "forming", None, 97.5, 75.0, "2024-01-27", "2024-05-06"],
     ]
 
 

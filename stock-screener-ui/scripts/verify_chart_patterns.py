@@ -90,6 +90,8 @@ CONTRACT_PATTERNS: List[Dict[str, str]] = [
     {"pattern_id": "diamond_bottom", "name": "Diamond Bottom", "family": "reversal", "direction": "bullish"},
     {"pattern_id": "triple_bottom", "name": "Triple Bottom", "family": "reversal", "direction": "bullish"},
     {"pattern_id": "double_bottom", "name": "Double Bottom", "family": "reversal", "direction": "bullish"},
+    {"pattern_id": "w_pattern", "name": "W Pattern", "family": "reversal", "direction": "bullish"},
+    {"pattern_id": "inverse_w", "name": "Inverse W", "family": "reversal", "direction": "bearish"},
     {"pattern_id": "head_shoulders", "name": "Head & Shoulders", "family": "reversal", "direction": "bearish"},
     {"pattern_id": "inverse_head_shoulders", "name": "Inverse H&S", "family": "reversal", "direction": "bullish"},
     {"pattern_id": "rounding_bottom", "name": "Rounding Bottom", "family": "reversal", "direction": "bullish"},

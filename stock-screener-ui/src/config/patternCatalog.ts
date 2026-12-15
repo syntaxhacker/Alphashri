@@ -36,6 +36,8 @@ export const PATTERN_FAMILIES: PatternFamilyGroup[] = [
       { id: "diamond_bottom", name: "Diamond Bottom", family: "reversal" },
       { id: "triple_bottom", name: "Triple Bottom", family: "reversal" },
       { id: "double_bottom", name: "Double Bottom", family: "reversal" },
+      { id: "w_pattern", name: "W Pattern", family: "reversal" },
+      { id: "inverse_w", name: "Inverse W", family: "reversal" },
       { id: "head_shoulders", name: "Head & Shoulders", family: "reversal" },
       { id: "inverse_head_shoulders", name: "Inverse H&S", family: "reversal" },
       { id: "rounding_bottom", name: "Rounding Bottom", family: "reversal" },
