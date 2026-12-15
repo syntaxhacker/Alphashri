@@ -1,0 +1,40 @@
+{
+  "feature": "w-pattern",
+  "route": "/patterns",
+  "head": "5325c866a25b06e39a406b75c2260e1061bd4716",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "w-pattern-grid-1600.png": "ca9733713676f635386e77f9a03e1eb1206dad572cf17e3777bd6cfffef20df1",
+    "w-pattern-hal-chart-1600.png": "0ff53d52c8d07183cd36224a1633bf09159fa37da76052ef510232edc50782b4",
+    "w-pattern-adanient-chart-1600.png": "8e3426efcb76f52114497a5a660d40ef52941f6ec9484af36bc9dbda08b63485"
+  },
+  "states": [
+    {
+      "id": "grid",
+      "files": {
+        "1600": "w-pattern-grid-1600.png"
+      },
+      "covers": "Patterns grid view with the two confirmed hits: HAL W Pattern (89.8, textbook, 8/9-bar legs) and ADANIENT Inverse W (88.6, textbook, 7/5-bar legs), mini-charts painted with detector trendlines.",
+      "mock": true
+    },
+    {
+      "id": "hal-chart",
+      "files": {
+        "1600": "w-pattern-hal-chart-1600.png"
+      },
+      "covers": "HAL W Pattern docked chart: 1D candles framed on the pattern (descent into B1, central peak at the neckline, second bottom B2, breakout follow-through) with neckline/support trendlines, pivot markers, CONFIRMED/TEXTBOOK badges, 89.8% confidence and detector notes.",
+      "mock": true
+    },
+    {
+      "id": "adanient-chart",
+      "files": {
+        "1600": "w-pattern-adanient-chart-1600.png"
+      },
+      "covers": "ADANIENT Inverse W docked chart: 1D candles framed on the pattern (rise into T1, central trough at the neckline, second top T2, breakdown follow-through) with neckline/resistance trendlines, pivot markers, CONFIRMED/TEXTBOOK badges, 88.6% confidence and detector notes.",
+      "mock": true
+    }
+  ],
+  "note": "Captured via tests/e2e/patterns-w-capture.spec.ts against the Vite app at the manifest head, with HTTP-layer fixtures carrying the detectors' real output (tests/mocks/wPatternEvidence.ts, regenerated from the Upstox 1D audit cache: HAL w_pattern confirmed 2026-10-26, legs 8/9 bars; ADANIENT inverse_w confirmed 2026-11-05, legs 7/5 bars). Candles framed 8 bars before the first pivot to 6 after the second so the W/M fills the chart. Viewport-only 1600x1000 captures."
+}

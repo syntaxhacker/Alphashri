@@ -144,6 +144,18 @@ def _triple_bottom():
     return frame(interp(anchors, n))
 
 
+def _w_pattern():
+    n = 72
+    anchors = [(0, 110), (10, 100), (25, 115), (40, 100), (55, 118), (n - 1, 121)]
+    return frame(interp(anchors, n))
+
+
+def _inverse_w():
+    n = 72
+    anchors = [(0, 110), (10, 120), (25, 105), (40, 120), (55, 102), (n - 1, 101)]
+    return frame(interp(anchors, n))
+
+
 def _head_shoulders():
     n = 70
     anchors = [(0, 105), (15, 115), (25, 105), (35, 130), (45, 104), (55, 114), (65, 100)]
@@ -193,6 +205,8 @@ GEOMETRIES = {
     "pennant": _pennant,
     "double_bottom": _double_bottom,
     "triple_bottom": _triple_bottom,
+    "w_pattern": _w_pattern,
+    "inverse_w": _inverse_w,
     "head_shoulders": _head_shoulders,
     "inverse_head_shoulders": _inverse_head_shoulders,
     "rounding_bottom": _rounding_bottom,

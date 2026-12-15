@@ -88,7 +88,7 @@ screener (`ScreenerPage`/`ScreenerContent`/`columns/*`/screener state) is reused
   only, in the engine's `_sigs` dict): the inline path lazily resolves
   `scan._source_sig` (SHA1 over tail stats + interior digest of
   close/high/low/volume bytes + detector version, currently
-  `SCAN_DETECTOR_VERSION` 6); the executor path under the default wiring
+  `SCAN_DETECTOR_VERSION` 7); the executor path under the default wiring
   (no injected `signature_fn`) uses `_sig_from_arrays` (a self-consistent
   SHA1 over the same close/high/low/volume columns plus tail components —
   it need not equal scan's persisted hex signature); and the tail tuple
@@ -119,6 +119,8 @@ screener (`ScreenerPage`/`ScreenerContent`/`columns/*`/screener state) is reused
 | `diamond_bottom` | Diamond Bottom | reversal | bullish |
 | `triple_bottom` | Triple Bottom | reversal | bullish |
 | `double_bottom` | Double Bottom | reversal | bullish |
+| `w_pattern` | W Pattern | reversal | bullish |
+| `inverse_w` | Inverse W | reversal | bearish |
 | `head_shoulders` | Head & Shoulders | reversal | bearish |
 | `inverse_head_shoulders` | Inverse H&S | reversal | bullish |
 | `rounding_bottom` | Rounding Bottom | reversal | bullish |
@@ -132,6 +134,7 @@ screener (`ScreenerPage`/`ScreenerContent`/`columns/*`/screener state) is reused
 | `descending_triangle` | Descending Triangle | continuation | bearish |
 | `curve_bearish` | Curve Pattern (Bearish) | curve_cup | bearish |
 | `cup_handle` | Cup & Handle | curve_cup | bullish |
+| `consolidation` | Consolidation | continuation | neutral |
 
 `chart_patterns/engine.py`: `detect_patterns(df, timeframe, symbol) -> list[PatternHit]`
 applies every detector, dedupes overlapping same-family hits, computes

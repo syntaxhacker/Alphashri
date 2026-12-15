@@ -368,6 +368,10 @@ def build_key_points(dto) -> list[dict]:
         return _kp_head_shoulders(points, True)
     if pattern_id == "double_bottom":
         return _kp_tops_bottoms(points, 2, False)
+    if pattern_id == "w_pattern":
+        return _kp_tops_bottoms(points, 2, False)
+    if pattern_id == "inverse_w":
+        return _kp_tops_bottoms(points, 2, True)
     if pattern_id == "double_top":
         return _kp_tops_bottoms(points, 2, True)
     if pattern_id == "triple_bottom":
