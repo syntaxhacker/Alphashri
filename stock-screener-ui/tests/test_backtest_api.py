@@ -245,7 +245,8 @@ class TestHandleRunBacktest:
         body = {'symbols': ['TCS']}
         result = handle_run_backtest(body)
         assert 'error' in result
-        assert result['error'] == 'Runtime error'
+        assert result['error'] == 'Backtest execution failed'
+        assert 'Runtime error' not in result['error']
 
     def test_successful_backtest(self, mock_get_strategy):
         mock_class, mock_instance = _make_mock_strategy(
