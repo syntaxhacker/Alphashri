@@ -22,12 +22,16 @@ vi.mock("@/components/patterns/ResultsSearch", () => ({
   ResultsSearch: () => <div data-testid="results-search" />,
 }));
 vi.mock("@/components/patterns/ReplayScanControl", () => ({
-  ReplayScanControl: () => <div data-testid="replay-scan-control" />,
+  // Forward `disabled` as a data attr: dropping it would make the live-scope
+  // gating assertion below unobservable.
+  ReplayScanControl: (p: { disabled?: boolean }) => (
+    <div data-testid="replay-scan-control" data-disabled={String(p.disabled ?? false)} />
+  ),
 }));
 
 import { ResultsToolbar, type ResultsToolbarProps } from "./ResultsToolbar";
 
-function props(): ResultsToolbarProps {
+function props(overrides: Partial<ResultsToolbarProps> = {}): ResultsToolbarProps {
   const noop = vi.fn();
   return {
     filters: () => ({} as PatternFilters),
@@ -60,6 +64,7 @@ function props(): ResultsToolbarProps {
     copyFailed: () => false,
     streaming: () => false,
     total: () => 0,
+    ...overrides,
   };
 }
 
@@ -144,6 +149,23 @@ describe("ResultsToolbar narrow layout", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  test("replay scan control is disabled in the live scope and enabled elsewhere", () => {
+    render(() => <ResultsToolbar {...props({ universe: () => "live" })} />);
+    expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "true");
+  });
+
+  test("replay scan control is disabled for a hand-crafted upper-case live universe", () => {
+    // Toolbar universe is the raw id; the shared helper also matches the
+    // upper-case form a hand-edited ?universe=LIVE URL would carry.
+    render(() => <ResultsToolbar {...props({ universe: () => "LIVE" })} />);
+    expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "true");
+  });
+
+  test("replay scan control stays enabled in a scannable scope", () => {
+    render(() => <ResultsToolbar {...props()} />);
+    expect(screen.getByTestId("replay-scan-control")).toHaveAttribute("data-disabled", "false");
   });
 
   test("overflow menu target carries the accessible name for its fallback trigger button", () => {

@@ -43,6 +43,34 @@ describe("UniverseBar", () => {
     expect(screen.getByTestId("patterns-universe-nifty500")).toBeInTheDocument();
   });
 
+  test("count badge is omitted when the label already ends with the count", () => {
+    render(() => (
+      <UniverseBar {...makeProps({ universes: [{ id: "nifty50", label: "NIFTY 50", count: 50 }] })} />
+    ));
+    // Label only — no repeated "50" badge span.
+    expect(screen.getByTestId("patterns-universe-nifty50").textContent).toBe("NIFTY 50");
+  });
+
+  test("count badge shows when the trailing label number differs from the count", () => {
+    render(() => (
+      <UniverseBar {...makeProps({ universes: [{ id: "nifty500", label: "NIFTY 500", count: 501 }] })} />
+    ));
+    expect(screen.getByTestId("patterns-universe-nifty500").textContent).toBe("NIFTY 500501");
+  });
+
+  test("count badge shows (formatted) for a non-numeric label", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [{ id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 3637 }],
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-universe-all_equity_tradeable").textContent).toBe(
+      "All NSE Tradeable Equity3,637",
+    );
+  });
+
   test("selecting a universe pill calls setUniverse", async () => {
     const props = makeProps();
     render(() => <UniverseBar {...props} />);
@@ -189,6 +217,74 @@ describe("UniverseBar", () => {
 
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab", shiftKey: true });
     expect(apply).toHaveFocus();
+  });
+
+  test("selecting the live pill calls setUniverse with live", async () => {
+    const props = makeProps({
+      universes: [...UNIVERSES, { id: "live", label: "Live Intraday", count: 2214 }],
+    });
+    render(() => <UniverseBar {...props} />);
+    fireEvent.click(screen.getByTestId("patterns-universe-live"));
+    expect(props.setUniverse).toHaveBeenCalledWith("live");
+  });
+
+  test("live scope disables the scan action, hides scan actions and shows the auto-update note", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [...UNIVERSES, { id: "live", label: "Live Intraday", count: 2214 }],
+          universe: "live",
+          scanActions: <div data-testid="probe-scan-actions" />,
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-universe-live")).toHaveTextContent("Live Intraday");
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+    // Live-disabled reads inactive: muted surface tokens, no orange fill.
+    expect(screen.getByTestId("patterns-scan-again").className).toContain("bg-fin-surface-alt");
+    expect(screen.getByTestId("patterns-scan-again").className).not.toContain("bg-fin-primary");
+    expect(screen.getByTestId("patterns-live-note")).toHaveTextContent(
+      "Live — updates automatically during market hours",
+    );
+    // A11y linkage: the note carries the id the disabled scan button points at.
+    expect(screen.getByTestId("patterns-live-note")).toHaveAttribute("id", "patterns-live-note-text");
+    expect(screen.getByTestId("patterns-scan-again")).toHaveAttribute(
+      "aria-describedby",
+      "patterns-live-note-text",
+    );
+    expect(screen.queryByTestId("probe-scan-actions")).not.toBeInTheDocument();
+  });
+
+  test("a custom liveUniverse id still gates the scan action and note linkage", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [{ id: "live2", label: "Live Two", count: 10 }],
+          universe: "live2",
+          liveUniverse: "live2",
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+    expect(screen.getByTestId("patterns-scan-again")).toHaveAttribute(
+      "aria-describedby",
+      "patterns-live-note-text",
+    );
+    expect(screen.getByTestId("patterns-live-note")).toHaveAttribute("id", "patterns-live-note-text");
+  });
+
+  test("non-live scope shows scan actions, enables scan and renders no live note", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({ scanActions: <div data-testid="probe-scan-actions" /> })}
+      />
+    ));
+    expect(screen.getByTestId("probe-scan-actions")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-live-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again").className).toContain("bg-fin-primary");
+    expect(screen.getByTestId("patterns-scan-again").className).not.toContain("bg-fin-surface-alt");
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-describedby");
   });
 
   test("closing the paste dialog returns focus to its trigger", async () => {

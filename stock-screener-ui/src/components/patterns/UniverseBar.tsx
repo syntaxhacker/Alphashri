@@ -11,6 +11,7 @@ import {
   IconX,
 } from "@/ui/icons";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
+import { LIVE_UNIVERSE } from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
 import { parseSymbolList } from "./parseSymbolList";
 
@@ -20,6 +21,8 @@ export interface UniverseBarProps {
   setUniverse: (value: string) => void;
   customUniverse?: string;
   customSymbolCount?: number;
+  /** Pseudo-universe id for live-loop hits; scanning is disabled for it. Defaults to `LIVE_UNIVERSE`. */
+  liveUniverse?: string;
   scan: () => void;
   scanning: boolean;
   job: JobDTO | null;
@@ -29,6 +32,14 @@ export interface UniverseBarProps {
   /** Scan-status controls rendered next to the scan button (cache, force re-run…). */
   scanActions?: JSX.Element;
   onPasteSymbols?: (symbols: string[]) => void;
+}
+
+/** Trailing integer of a registry label ("NIFTY 50" → 50), commas stripped. */
+function trailingLabelNumber(label: string): number | null {
+  const match = label.trim().match(/(\d[\d,]*)$/);
+  if (!match) return null;
+  const parsed = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function Spinner() {
@@ -165,7 +176,10 @@ export function UniverseBar(props: UniverseBarProps) {
   const showStatus = () =>
     props.scanning || (props.job != null && liveStatuses.has(props.job.status));
   const customActive = () => props.universe === customUniverse();
-  const scanDisabled = () => props.scanning || (customActive() && customSymbolCount() === 0);
+  const liveUniverse = () => props.liveUniverse ?? LIVE_UNIVERSE;
+  const liveActive = () => props.universe === liveUniverse();
+  const scanDisabled = () =>
+    props.scanning || liveActive() || (customActive() && customSymbolCount() === 0);
   const scanLabel = () =>
     customActive() && customSymbolCount() > 0
       ? `Scan ${customSymbolCount()} symbol${customSymbolCount() === 1 ? "" : "s"}`
@@ -209,7 +223,9 @@ export function UniverseBar(props: UniverseBarProps) {
                   )}
                 >
                   {u.label}
-                  <Show when={u.count > 0}>
+                  {/* Registry labels like "NIFTY 50" already carry the count;
+                      repeating it as a badge reads as "NIFTY 50 50". */}
+                  <Show when={u.count > 0 && trailingLabelNumber(u.label) !== u.count}>
                     <span
                       className={cn(
                         "text-ui-micro font-medium tabular-nums",
@@ -254,6 +270,18 @@ export function UniverseBar(props: UniverseBarProps) {
           </button>
         </Box>
 
+        <Show when={liveActive()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            id="patterns-live-note-text"
+            data-testid="patterns-live-note"
+            className="shrink-0 whitespace-nowrap"
+          >
+            Live — updates automatically during market hours
+          </Text>
+        </Show>
+
         <Show when={props.onPasteSymbols}>
           <Tooltip label="Paste a comma or newline separated symbol list">
             <button
@@ -281,13 +309,23 @@ export function UniverseBar(props: UniverseBarProps) {
               scanning={props.scanning}
             />
           </Box>
-          {props.scanActions}
+          {/* Scan actions (cache chip / force re-run) trigger scans, so they
+              must not render for the read-only live scope. */}
+          <Show when={!liveActive()}>{props.scanActions}</Show>
           <button
             type="button"
             onClick={() => props.scan()}
             disabled={scanDisabled()}
+            aria-describedby={liveActive() ? "patterns-live-note-text" : undefined}
             data-testid="patterns-scan-again"
-            className="inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin border-0 bg-fin-primary px-2 text-xs font-semibold text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className={cn(
+              "inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+              // Live scope is persistently disabled: muted surface tokens so it
+              // reads inactive instead of an orange fill at reduced opacity.
+              liveActive()
+                ? "border border-fin-border bg-fin-surface-alt text-fin-text-muted"
+                : "border-0 bg-fin-primary text-fin-bg hover:opacity-90 disabled:opacity-50",
+            )}
           >
             <Show when={props.scanning} fallback={<IconPlayerPlay size={14} />}>
               <Spinner />

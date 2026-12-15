@@ -52,6 +52,8 @@ import {
   selectUniverse,
   selectSymbols,
   CUSTOM_UNIVERSE,
+  LIVE_UNIVERSE,
+  isLiveUniverse,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -938,7 +940,12 @@ describe("loaders", () => {
     await loadCatalog();
     const state = getChartPatternsState();
     expect(state.timeframes).toHaveLength(1);
-    expect(state.universes).toHaveLength(1);
+    // The API list plus the client-side live pseudo-universe (count 0 here:
+    // this mock has no `all_equity_tradeable` entry to borrow the count from).
+    expect(state.universes).toEqual([
+      { id: "nifty500", label: "Nifty 500", count: 500 },
+      { id: "live", label: "Live Intraday", count: 0 },
+    ]);
     expect(state.defaultUniverse).toBe("nifty500");
     expect(state.universe).toBe("nifty500");
     expect(state.families).toHaveLength(1);
@@ -1826,6 +1833,103 @@ describe("typed API errors", () => {
 
     const state = getChartPatternsState();
     expect(state.apiError).toBeNull();
+    expect(state.error).toBeNull();
+  });
+});
+
+describe("live pseudo-universe", () => {
+  const TF_1D = { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 };
+
+  it("isLiveUniverse matches every live form (id, label, case, trim) and nothing else", () => {
+    for (const v of ["live", "LIVE", " Live ", "Live Intraday", "LIVE INTRADAY", " live intraday "]) {
+      expect(isLiveUniverse(v), JSON.stringify(v)).toBe(true);
+    }
+    for (const v of ["nifty50", "live2", "lives", "", "custom", "all_equity_tradeable", null, undefined]) {
+      expect(isLiveUniverse(v), JSON.stringify(v)).toBe(false);
+    }
+  });
+
+  it("loadCatalog appends the live pill with an honest zero count, keeping the backend default", async () => {
+    mocked.fetchTimeframes.mockResolvedValue([TF_1D]);
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [
+        { id: "nifty50", label: "Nifty 50", count: 50 },
+        { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      ],
+      default: "nifty50",
+    });
+
+    await loadCatalog();
+    const state = getChartPatternsState();
+    expect(LIVE_UNIVERSE).toBe("live");
+    expect(state.universes).toEqual([
+      { id: "nifty50", label: "Nifty 50", count: 50 },
+      { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      // Count 0 (pill renders no number): the live scope size is backend-mode
+      // dependent, so borrowing all_equity_tradeable's count would lie.
+      { id: "live", label: "Live Intraday", count: 0 },
+    ]);
+    expect(state.defaultUniverse).toBe("nifty50");
+    expect(state.universe).toBe("nifty50");
+  });
+
+  it("loadCatalog does not duplicate the live pill when the API already returns it", async () => {
+    mocked.fetchTimeframes.mockResolvedValue([TF_1D]);
+    const apiUniverses = [
+      { id: "nifty50", label: "Nifty 50", count: 50 },
+      { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      { id: "live", label: "Live Intraday", count: 77 },
+    ];
+    mocked.fetchUniverses.mockResolvedValue({ universes: apiUniverses, default: "nifty50" });
+
+    await loadCatalog();
+    const state = getChartPatternsState();
+    expect(state.universes).toEqual(apiUniverses);
+    expect(state.universes.filter((u) => u.id === "live")).toHaveLength(1);
+  });
+
+  it("selectUniverse(live) flows universe=live into results/summary and never auto-scans", async () => {
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(expect.objectContaining({ universe: "live" }));
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(expect.objectContaining({ universe: "live" }));
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("triggerScan refuses the live scope (current and pinned) without calling startScan", async () => {
+    setUniverse("live");
+    await triggerScan(true);
+    expect(mocked.startScan).not.toHaveBeenCalled();
+    expect(getChartPatternsState().error).toBe(
+      "Live Intraday updates automatically during market hours — scanning is not available for this scope.",
+    );
+    expect(getChartPatternsState().scanning).toBe(false);
+
+    mocked.fetchResults.mockClear();
+    await triggerScan(false, { universe: "live" });
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("setLookbackBars in the live scope reloads results with the new lookback but never scans or errors", async () => {
+    setUniverse("live");
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    mocked.startScan.mockClear();
+
+    setLookbackBars(250);
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.lookbackBars).toBe(250);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", lookback_bars: 250 }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
     expect(state.error).toBeNull();
   });
 });
