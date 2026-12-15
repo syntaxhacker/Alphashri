@@ -191,6 +191,221 @@ def _cup_handle():
     return frame(cup + list(handle[1:]))
 
 
+def _triple_top_geo():
+    from tests.test_chart_patterns_reversal2 import _triple_top
+
+    return _triple_top()
+
+
+def _diamond_top_geo():
+    from tests.test_chart_patterns_reversal2 import _diamond_top
+
+    return _diamond_top()
+
+
+def _v_bottom_geo():
+    from tests.test_chart_patterns_reversal2 import _v_bottom
+
+    return _v_bottom()
+
+
+def _v_top_geo():
+    from tests.test_chart_patterns_reversal2 import _v_top
+
+    return _v_top()
+
+
+def _one_two_three_geo():
+    from tests.test_chart_patterns_reversal2 import _one_two_three_bottom
+
+    return _one_two_three_bottom()
+
+
+def _symmetric_triangle_geo():
+    from tests.test_chart_patterns_symtri import SYM_UP, frame
+
+    return frame(SYM_UP)
+
+
+def _broadening_geo():
+    from tests.test_chart_patterns_symtri import BROAD_UP, frame
+
+    return frame(BROAD_UP)
+
+
+def _inverse_cup_geo():
+    from tests.test_chart_patterns_cupgaps import _inverse_cup_frame_df
+
+    return _inverse_cup_frame_df(True)
+
+
+def _island_geo():
+    from tests.test_chart_patterns_cupgaps import _island_top
+
+    return _island_top()
+
+
+def _breakaway_geo():
+    from tests.test_chart_patterns_cupgaps import _breakaway_up
+
+    return _breakaway_up()
+
+
+def _exhaustion_geo():
+    from tests.test_chart_patterns_cupgaps import _exhaustion_up_failed
+
+    return _exhaustion_up_failed()
+
+
+def _candle_df(bars):
+    from tests.test_chart_patterns_candlestick import make_df
+
+    return make_df(bars)
+
+
+def _hammer_geo():
+    from tests.test_chart_patterns_candlestick import _hammer_df
+
+    return _hammer_df()
+
+
+def _shooting_star_geo():
+    from tests.test_chart_patterns_candlestick import _shooting_star_df
+
+    return _shooting_star_df()
+
+
+def _bullish_engulfing_geo():
+    return _candle_df(
+        [
+            (100.0, 100.2, 97.8, 98.0),
+            (97.5, 100.8, 97.3, 100.5),
+            (100.6, 101.6, 100.5, 101.4),
+        ]
+    )
+
+
+def _bearish_engulfing_geo():
+    return _candle_df(
+        [
+            (98.0, 100.2, 97.8, 100.0),
+            (100.5, 100.8, 97.3, 97.5),
+            (97.5, 97.6, 96.6, 96.8),
+        ]
+    )
+
+
+def _morning_star_geo():
+    return _candle_df(
+        [
+            (104.0, 104.2, 98.8, 99.0),
+            (98.2, 98.7, 98.0, 98.4),
+            (98.8, 102.4, 98.6, 102.2),
+            (102.2, 103.2, 102.1, 103.0),
+        ]
+    )
+
+
+def _evening_star_geo():
+    return _candle_df(
+        [
+            (96.0, 101.2, 95.8, 101.0),
+            (101.8, 102.0, 101.5, 101.6),
+            (101.2, 101.4, 97.6, 97.8),
+            (97.8, 97.9, 96.8, 97.0),
+        ]
+    )
+
+
+def _bullish_harami_geo():
+    return _candle_df(
+        [
+            (104.0, 104.2, 98.8, 99.0),
+            (99.3, 100.2, 99.1, 100.0),
+            (100.0, 101.2, 99.9, 101.0),
+        ]
+    )
+
+
+def _bearish_harami_geo():
+    return _candle_df(
+        [
+            (99.0, 104.2, 98.8, 104.0),
+            (103.7, 103.9, 102.8, 103.0),
+            (103.0, 103.1, 101.8, 102.0),
+        ]
+    )
+
+
+def _piercing_line_geo():
+    return _candle_df(
+        [
+            (104.0, 104.2, 98.8, 99.0),
+            (98.3, 102.2, 98.1, 102.0),
+            (102.0, 103.0, 101.9, 102.8),
+        ]
+    )
+
+
+def _dark_cloud_cover_geo():
+    return _candle_df(
+        [
+            (99.0, 104.2, 98.8, 104.0),
+            (104.6, 104.8, 100.8, 101.0),
+            (101.0, 101.1, 100.0, 100.2),
+        ]
+    )
+
+
+def _three_white_soldiers_geo():
+    return _candle_df(
+        [
+            (100.0, 102.1, 99.9, 102.0),
+            (101.0, 103.15, 100.9, 103.0),
+            (102.0, 104.15, 101.9, 104.0),
+            (104.5, 105.2, 104.4, 105.0),
+        ]
+    )
+
+
+def _black_crows_geo():
+    return _candle_df(
+        [
+            (104.0, 104.1, 101.9, 102.0),
+            (103.0, 103.1, 100.85, 101.0),
+            (102.0, 102.1, 99.85, 100.0),
+            (99.5, 99.6, 98.8, 99.0),
+        ]
+    )
+
+
+def _harmonic_geo(prices_name):
+    from tests.test_chart_patterns_harmonics import anchors, zigzag_frame
+    import tests.test_chart_patterns_harmonics as htest
+
+    return zigzag_frame(anchors(getattr(htest, prices_name)))
+
+
+def _gartley_geo():
+    return _harmonic_geo("GARTLEY_UP")
+
+
+def _bat_geo():
+    return _harmonic_geo("BAT_UP")
+
+
+def _butterfly_geo():
+    return _harmonic_geo("BUTTERFLY_UP")
+
+
+def _crab_geo():
+    return _harmonic_geo("CRAB_UP")
+
+
+def _abcd_geo():
+    return _harmonic_geo("ABCD_UP")
+
+
 GEOMETRIES = {
     "falling_wedge": _falling_wedge,
     "rising_wedge": _rising_wedge,
@@ -213,6 +428,34 @@ GEOMETRIES = {
     "curve_bearish": _curve_bearish,
     "diamond_bottom": _diamond_bottom,
     "cup_handle": _cup_handle,
+    "triple_top": _triple_top_geo,
+    "diamond_top": _diamond_top_geo,
+    "v_bottom": _v_bottom_geo,
+    "v_top": _v_top_geo,
+    "one_two_three_reversal": _one_two_three_geo,
+    "symmetric_triangle": _symmetric_triangle_geo,
+    "broadening_formation": _broadening_geo,
+    "inverse_cup_handle": _inverse_cup_geo,
+    "island_reversal": _island_geo,
+    "breakaway_gap": _breakaway_geo,
+    "exhaustion_gap": _exhaustion_geo,
+    "hammer": _hammer_geo,
+    "shooting_star": _shooting_star_geo,
+    "bullish_engulfing": _bullish_engulfing_geo,
+    "bearish_engulfing": _bearish_engulfing_geo,
+    "morning_star": _morning_star_geo,
+    "evening_star": _evening_star_geo,
+    "bullish_harami": _bullish_harami_geo,
+    "bearish_harami": _bearish_harami_geo,
+    "piercing_line": _piercing_line_geo,
+    "dark_cloud_cover": _dark_cloud_cover_geo,
+    "three_white_soldiers": _three_white_soldiers_geo,
+    "black_crows": _black_crows_geo,
+    "gartley": _gartley_geo,
+    "bat": _bat_geo,
+    "butterfly": _butterfly_geo,
+    "crab": _crab_geo,
+    "abcd": _abcd_geo,
 }
 
 
@@ -244,7 +487,11 @@ def test_detector_fires_on_its_geometry(pattern_id):
     name, family, direction = PATTERN_CATALOG[pattern_id]
     assert hit.pattern_id == pattern_id
     assert hit.family == family
-    assert hit.direction == direction
+    if direction != "neutral":
+        assert hit.direction == direction
+    else:
+        # Neutral-catalog patterns resolve per-hit (bullish/bearish variant).
+        assert hit.direction in {"bullish", "bearish", "neutral"}
     assert 0 < hit.confidence <= 100
     assert hit.rr >= 0
     assert hit.status in {"forming", "confirmed", "failed", "marginal"}

@@ -75,7 +75,7 @@ SCAN_FRESH_SECONDS = int(os.environ.get("PATTERN_SCAN_FRESH_SEC", "300"))
 # Detector/data signature version for the freshness short-circuit. Bump when
 # any detector changes so a non-forced scan recomputes once instead of
 # silently reusing hits from the previous detector version.
-SCAN_DETECTOR_VERSION = 7
+SCAN_DETECTOR_VERSION = 8
 # Columns hashed for the frame-interior digest. Fixed order keeps the digest
 # deterministic; tail stats alone can't detect a historical correction/backfill
 # that leaves the last bar untouched.

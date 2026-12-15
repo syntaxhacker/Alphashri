@@ -81,6 +81,8 @@ def test_golden_sine_base():
         ["rectangle", "failed", None, 102.5, 85.0, "2024-01-16", "2024-05-05"],
         ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-16", "2024-02-25"],
         ["inverse_w", "forming", None, 97.5, 75.0, "2024-01-26", "2024-05-05"],
+        ["bullish_engulfing", "confirmed", None, 98.5979, 47.5, "2024-05-15", "2024-05-16"],
+        ["bearish_engulfing", "confirmed", None, 101.4021, 47.5, "2024-05-05", "2024-05-06"],
     ]
 
 
@@ -90,6 +92,9 @@ def test_golden_base_then_breakout():
     assert detect(closes) == [
         ["rectangle", "confirmed", None, 105.5, 85.0, "2024-01-19", "2024-04-12"],
         ["triple_bottom", "confirmed", None, 105.5, 75.0, "2024-01-19", "2024-04-30"],
+        ["v_top", "failed", None, 100.0, 61.6, "2024-03-31", "2024-04-19"],
+        ["bullish_engulfing", "confirmed", None, 95.6704, 47.5, "2024-04-24", "2024-04-25"],
+        ["bearish_engulfing", "failed", None, 104.3296, 47.5, "2024-04-12", "2024-04-13"],
     ]
 
 
@@ -102,6 +107,11 @@ def test_golden_base_then_breakdown():
         ["consolidation", "failed", 115, 105.5, 75.4, "2024-01-07", "2024-05-01"],
         ["inverse_w", "confirmed", None, 94.5, 75.0, "2024-01-31", "2024-05-02"],
         ["rectangle", "confirmed", None, 94.5, 73.6, "2024-03-19", "2024-04-12"],
+        ["v_bottom", "failed", None, 100.0, 60.4, "2024-03-19", "2024-04-07"],
+        ["island_reversal", "confirmed", None, 90.5, 52.8, "2024-05-03", "2024-05-05"],
+        ["breakaway_gap", "confirmed", None, 92.5, 51.0, "2024-04-22", "2024-05-04"],
+        ["bullish_engulfing", "forming", None, 91.5, 47.5, "2024-05-04", "2024-05-05"],
+        ["bearish_engulfing", "confirmed", None, 95.5, 47.5, "2024-04-30", "2024-05-01"],
     ]
 
 
@@ -124,8 +134,16 @@ def test_golden_seeded_random_walk():
     # The stricter both-halves oscillation check (see ``_range_bound_swings``)
     # now rejects it.
     assert detect(closes) == [
-        ["inverse_w", "failed", None, 84.7441, 72.8, "2024-05-20", "2024-08-30"],
-        ["w_pattern", "failed", None, 87.9473, 71.1, "2024-09-07", "2024-09-30"],
+        ["one_two_three_reversal", "failed", None, 80.6204, 74.8, "2024-08-15", "2024-10-23"],
+        ["one_two_three_reversal", "failed", None, 91.4521, 74.3, "2024-09-03", "2024-10-21"],
+        ["v_bottom", "failed", None, 91.7284, 58.2, "2024-07-22", "2024-08-14"],
+        ["breakaway_gap", "confirmed", None, 87.5896, 51.0, "2024-10-10", "2024-10-22"],
+        ["bullish_engulfing", "failed", None, 90.5606, 47.5, "2024-10-04", "2024-10-05"],
+        ["bearish_engulfing", "confirmed", None, 86.4261, 47.5, "2024-10-23", "2024-10-24"],
+        ["morning_star", "failed", None, 87.4015, 47.5, "2024-09-10", "2024-09-12"],
+        ["evening_star", "confirmed", None, 89.7228, 47.5, "2024-08-05", "2024-08-07"],
+        ["bullish_harami", "forming", None, 85.7116, 47.5, "2024-10-25", "2024-10-26"],
+        ["bearish_harami", "confirmed", None, 85.5189, 47.5, "2024-09-28", "2024-09-29"],
     ]
 
 
@@ -180,6 +198,8 @@ def test_golden_daily_bar_dates_use_ist_session():
         ["rectangle", "failed", None, 102.5, 85.0, "2024-01-17", "2024-05-06"],
         ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-17", "2024-02-26"],
         ["inverse_w", "forming", None, 97.5, 75.0, "2024-01-27", "2024-05-06"],
+        ["bullish_engulfing", "confirmed", None, 98.5979, 47.5, "2024-05-16", "2024-05-17"],
+        ["bearish_engulfing", "confirmed", None, 101.4021, 47.5, "2024-05-06", "2024-05-07"],
     ]
 
 

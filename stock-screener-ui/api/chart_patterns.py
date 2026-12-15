@@ -116,6 +116,8 @@ _FAMILIES = [
     {"id": "reversal", "label": "Reversal"},
     {"id": "continuation", "label": "Continuation"},
     {"id": "curve_cup", "label": "Curve & Cup"},
+    {"id": "candlestick", "label": "Candlestick"},
+    {"id": "harmonic", "label": "Harmonic"},
 ]
 
 _FALLBACK_PATTERNS = [
@@ -140,6 +142,34 @@ _FALLBACK_PATTERNS = [
     {"pattern_id": "curve_bearish", "name": "Curve Pattern (Bearish)", "family": "curve_cup", "direction": "bearish", "description": "Rounded top / dome; bearish curve pattern."},
     {"pattern_id": "cup_handle", "name": "Cup & Handle", "family": "curve_cup", "direction": "bullish", "description": "Rounded cup then shallow handle; bullish continuation."},
     {"pattern_id": "consolidation", "name": "Consolidation", "family": "continuation", "direction": "neutral", "description": "Long, tight sideways base; neutral continuation."},
+    {"pattern_id": "triple_top", "name": "Triple Top", "family": "reversal", "direction": "bearish", "description": "Three roughly equal highs with intervening pullbacks; bearish reversal."},
+    {"pattern_id": "diamond_top", "name": "Diamond Top", "family": "reversal", "direction": "bearish", "description": "Broadening then contracting range at a top; bearish reversal."},
+    {"pattern_id": "v_bottom", "name": "V Bottom", "family": "reversal", "direction": "bullish", "description": "Sharp V-shaped decline and recovery; bullish reversal."},
+    {"pattern_id": "v_top", "name": "V Top", "family": "reversal", "direction": "bearish", "description": "Sharp inverted-V rally and decline; bearish reversal."},
+    {"pattern_id": "one_two_three_reversal", "name": "1-2-3 Reversal", "family": "reversal", "direction": "neutral", "description": "Three-phase trend reversal: breakout, retest, and reversal confirmation."},
+    {"pattern_id": "broadening_formation", "name": "Broadening Formation", "family": "reversal", "direction": "neutral", "description": "Diverging trendlines with expanding swings; volatile reversal."},
+    {"pattern_id": "island_reversal", "name": "Island Reversal", "family": "reversal", "direction": "neutral", "description": "Gap away and gap back leaving an isolated price island; reversal."},
+    {"pattern_id": "exhaustion_gap", "name": "Exhaustion Gap", "family": "reversal", "direction": "neutral", "description": "Gap at the end of an extended move that fails to follow through."},
+    {"pattern_id": "symmetric_triangle", "name": "Symmetric Triangle", "family": "continuation", "direction": "neutral", "description": "Converging highs and lows with no directional bias; neutral continuation."},
+    {"pattern_id": "breakaway_gap", "name": "Breakaway Gap", "family": "continuation", "direction": "neutral", "description": "Gap out of a price base on strong volume; trend continuation."},
+    {"pattern_id": "inverse_cup_handle", "name": "Inverse Cup & Handle", "family": "curve_cup", "direction": "bearish", "description": "Rounded top (inverted cup) followed by a shallow handle; bearish continuation."},
+    {"pattern_id": "hammer", "name": "Hammer", "family": "candlestick", "direction": "bullish", "description": "Small body with long lower shadow after a decline; bullish reversal."},
+    {"pattern_id": "shooting_star", "name": "Shooting Star", "family": "candlestick", "direction": "bearish", "description": "Small body with long upper shadow after an advance; bearish reversal."},
+    {"pattern_id": "bullish_engulfing", "name": "Bullish Engulfing", "family": "candlestick", "direction": "bullish", "description": "Bullish candle whose body engulfs the prior bearish candle."},
+    {"pattern_id": "bearish_engulfing", "name": "Bearish Engulfing", "family": "candlestick", "direction": "bearish", "description": "Bearish candle whose body engulfs the prior bullish candle."},
+    {"pattern_id": "morning_star", "name": "Morning Star", "family": "candlestick", "direction": "bullish", "description": "Three-candle bottom reversal with a small middle star and strong close."},
+    {"pattern_id": "evening_star", "name": "Evening Star", "family": "candlestick", "direction": "bearish", "description": "Three-candle top reversal with a small middle star and weak close."},
+    {"pattern_id": "bullish_harami", "name": "Bullish Harami", "family": "candlestick", "direction": "bullish", "description": "Small bullish candle contained within the prior bearish candle body."},
+    {"pattern_id": "bearish_harami", "name": "Bearish Harami", "family": "candlestick", "direction": "bearish", "description": "Small bearish candle contained within the prior bullish candle body."},
+    {"pattern_id": "piercing_line", "name": "Piercing Line", "family": "candlestick", "direction": "bullish", "description": "Bullish candle opens below and closes above the midpoint of a prior bearish candle."},
+    {"pattern_id": "dark_cloud_cover", "name": "Dark Cloud Cover", "family": "candlestick", "direction": "bearish", "description": "Bearish candle opens above and closes below the midpoint of a prior bullish candle."},
+    {"pattern_id": "three_white_soldiers", "name": "Three White Soldiers", "family": "candlestick", "direction": "bullish", "description": "Three consecutive strong bullish candles with higher closes."},
+    {"pattern_id": "black_crows", "name": "Three Black Crows", "family": "candlestick", "direction": "bearish", "description": "Three consecutive strong bearish candles with lower closes."},
+    {"pattern_id": "abcd", "name": "ABCD", "family": "harmonic", "direction": "neutral", "description": "Four-point ABCD harmonic structure with measured AB=CD leg symmetry."},
+    {"pattern_id": "gartley", "name": "Gartley", "family": "harmonic", "direction": "neutral", "description": "Five-point Gartley harmonic pattern with 0.618 XA retracement."},
+    {"pattern_id": "bat", "name": "Bat", "family": "harmonic", "direction": "neutral", "description": "Five-point Bat harmonic pattern with 0.886 XA retracement."},
+    {"pattern_id": "butterfly", "name": "Butterfly", "family": "harmonic", "direction": "neutral", "description": "Five-point Butterfly harmonic pattern with 1.272-1.618 XA extension."},
+    {"pattern_id": "crab", "name": "Crab", "family": "harmonic", "direction": "neutral", "description": "Five-point Crab harmonic pattern with 1.618 XA extension."},
 ]
 
 _FALLBACK_UNIVERSES = [

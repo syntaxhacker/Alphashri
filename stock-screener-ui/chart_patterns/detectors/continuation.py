@@ -768,6 +768,138 @@ def detect_descending_triangle(df: pd.DataFrame, ctx: dict | None = None) -> lis
 
 
 
+def _converging_diverging_once(df: pd.DataFrame, ctx: dict, start: int, end: int, broadening: bool):
+    """Shared scan for the symmetric triangle (converging) and the broadening
+    formation (diverging): both boundaries drift toward (or away from) each
+    other by >=3% of price over the common envelope span, each side touched
+    >=2 times inside the envelope tolerance, penetration bounded. The
+    resolution side — and hence direction — comes from where the last close
+    sits relative to the two boundary values at the span end (rectangle
+    convention); an unresolved close takes the nearer boundary's side.
+    """
+    if end <= 0:
+        return None
+    setup = _fit_envelopes(df, ctx, start)
+    if setup is None:
+        return None
+    H, L, eu, el, atr_val, r2u, r2l = setup
+    span = envelope_common_span(eu, el)
+    if span is None:
+        return None
+    x0, x1 = span
+    # Re-fit each boundary to the pivots inside the shared span (same trick
+    # as _channel_once): the first-pass envelopes span each side's own pivot
+    # range, which on real data often barely overlap and corrupts the slope
+    # and width readings over the common span.
+    tol_env = envelope_tolerance(atr_val)
+    H2 = pivots_in(H, x0, x1)
+    L2 = pivots_in(L, x0, x1)
+    if (len(H2) != len(H) or len(L2) != len(L)) and len(H2) >= 2 and len(L2) >= 2:
+        eu2 = F.envelope_line(df, H2, "upper", tol_env)
+        el2 = F.envelope_line(df, L2, "lower", tol_env)
+        if eu2 is not None and el2 is not None:
+            span2 = envelope_common_span(eu2, el2)
+            if span2 is not None:
+                eu, el, (x0, x1) = eu2, el2, span2
+    val = envelope_value
+    mp = mean_price_fn(df, x0, x1)
+    if mp <= 0:
+        return None
+    width0 = val(eu, x0) - val(el, x0)
+    width1 = val(eu, x1) - val(el, x1)
+    if not (width0 > 0 and width1 > 0):
+        return None
+    su, sl = eu["slope"], el["slope"]
+    span_bars = x1 - x0
+    if broadening:
+        if F.relative_slope(su, span_bars, mp) < 0.03:
+            return None
+        if F.relative_slope(sl, span_bars, mp) > -0.03:
+            return None
+        if not width1 > width0 * 1.15:
+            return None
+    else:
+        if F.relative_slope(su, span_bars, mp) > -0.03:
+            return None
+        if F.relative_slope(sl, span_bars, mp) < 0.03:
+            return None
+        if not width1 < width0 * 0.85:
+            return None
+    res_x1, sup_x1 = val(eu, x1), val(el, x1)
+    if res_x1 <= sup_x1:
+        return None
+    touch_res = F.count_touches(H, eu["slope"], eu["intercept"], atr_val, tol_atr=0.6)
+    touch_sup = F.count_touches(L, el["slope"], el["intercept"], atr_val, tol_atr=0.6)
+    if touch_res < 2 or touch_sup < 2:
+        return None
+    if F.penetration_ratio(df, eu["slope"], eu["intercept"], x0, x1, "upper", atr_val) > PENETRATION_MAX:
+        return None
+    if F.penetration_ratio(df, el["slope"], el["intercept"], x0, x1, "lower", atr_val) > PENETRATION_MAX:
+        return None
+    r2 = min(r2u, r2l)
+    if r2 < 0.5:
+        return None
+    last = float(df["close"].iloc[-1])
+    tol = envelope_tolerance(atr_val)
+    if last >= res_x1 - tol:
+        breakout, opposite, direction = res_x1, sup_x1, "bullish"
+    elif last <= sup_x1 + tol:
+        breakout, opposite, direction = sup_x1, res_x1, "bearish"
+    elif last >= (res_x1 + sup_x1) / 2.0:
+        breakout, opposite, direction = res_x1, sup_x1, "bullish"
+    else:
+        breakout, opposite, direction = sup_x1, res_x1, "bearish"
+    height = width1 if broadening else width0
+    pid = "broadening_formation" if broadening else "symmetric_triangle"
+    kind = "broadening formation" if broadening else "symmetric triangle"
+    notes = (
+        f"{kind}; resistance slope {su:.4g}, support slope {sl:.4g}, "
+        f"width {width0:.4g} -> {width1:.4g}, touches {touch_sup}/{touch_res}"
+    )
+    return make_hit(
+        pid,
+        df,
+        start_pos=min(eu["x0"], el["x0"]),
+        end_pos=max(eu["x1"], el["x1"]),
+        breakout_level=breakout,
+        opposite_extreme=opposite,
+        pattern_height=height,
+        touches=touch_res + touch_sup,
+        r2=r2,
+        trendlines=[
+            segment_points(df, eu["x0"], eu["q0"], eu["x1"], eu["q1"]),
+            segment_points(df, el["x0"], el["q0"], el["x1"], el["q1"]),
+        ],
+        notes=notes,
+        direction=direction,
+        pivots=pivot_markers(df, H, L, x0, x1),
+    )
+
+
+def detect_symmetric_triangle(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """Symmetric Triangle (continuation, either direction).
+
+    Descending resistance and ascending support converging by >=3% of price
+    each over the span (end width < 85% of start width), >=2 touches per
+    side. Unlike the pennant there is no pole requirement. Direction follows
+    the resolved side: close through resistance is bullish, through support
+    bearish (unresolved closes take the nearer boundary's side). Measured
+    move = widest (start) width.
+    """
+    return scan_windows(df, ctx or {}, 30, _converging_diverging_once, WINDOWS, broadening=False)
+
+
+def detect_broadening_formation(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """Broadening Formation / megaphone (reversal, either direction).
+
+    Diverging boundaries: swing highs rise and swing lows fall by >=3% of
+    price each over the span (end width > 115% of start width), >=2 touches
+    per side. Direction follows the breakout side as in the symmetric
+    triangle. Measured move = end width.
+    """
+    return scan_windows(df, ctx or {}, 30, _converging_diverging_once, WINDOWS, broadening=True)
+
+
 register("ascending_channel", detect_ascending_channel)
 register("descending_channel", detect_descending_channel)
 register("bull_flag", detect_bull_flag)
@@ -776,3 +908,5 @@ register("pennant", detect_pennant)
 register("rectangle", detect_rectangle)
 register("ascending_triangle", detect_ascending_triangle)
 register("descending_triangle", detect_descending_triangle)
+register("symmetric_triangle", detect_symmetric_triangle)
+register("broadening_formation", detect_broadening_formation)
