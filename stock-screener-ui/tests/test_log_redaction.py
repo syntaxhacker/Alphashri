@@ -22,6 +22,8 @@ from api.log_redaction import (
     redact_sensitive as log_redact_sensitive,  # Bearer-aware wrapper
 )
 
+pytestmark = pytest.mark.unit
+
 RAW = (
     "Handshake status 403 Forbidden -+-+- {'date': 'Thu, 17 Sep 2026 07:31:03 GMT', "
     "'set-cookie': '__cf_bm=SECRETCOOKIEVALUE; HttpOnly; Secure; Path=/', "

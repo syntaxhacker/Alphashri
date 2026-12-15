@@ -8,6 +8,8 @@ server-side test that does not look at the OPTIONS response itself.
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -20,6 +22,8 @@ from api_server_fastapi import (  # noqa: E402
     CORS_EXPOSE_HEADERS,
     _add_vary_origin,
 )
+
+pytestmark = pytest.mark.unit
 
 ORIGIN = "http://localhost:5173"
 EVIL_ORIGIN = "https://evil.example"

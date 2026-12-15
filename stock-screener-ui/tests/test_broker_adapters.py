@@ -10,6 +10,8 @@ from api.broker_hub.adapters import (
 )
 from api.broker_hub.adapters.upstox import UpstoxAdapter
 
+pytestmark = pytest.mark.unit
+
 
 class TestRegistry:
     def test_upstox_is_registered(self):
