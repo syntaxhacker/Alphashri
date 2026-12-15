@@ -186,7 +186,10 @@ def test_patterns_endpoint(cp_client):
     families = {f["id"] for f in data["families"]}
     assert {"reversal", "continuation", "curve_cup"} <= families
     patterns = {p["pattern_id"]: p for p in data["patterns"]}
-    assert len(patterns) == 21
+    assert len(patterns) == 49
+    assert patterns["symmetric_triangle"]["family"] == "continuation"
+    assert patterns["hammer"]["family"] == "candlestick"
+    assert patterns["gartley"]["family"] == "harmonic"
     assert patterns["falling_wedge"]["family"] == "reversal"
     assert patterns["falling_wedge"]["direction"] == "bullish"
     assert patterns["consolidation"]["family"] == "continuation"

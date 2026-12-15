@@ -255,6 +255,11 @@ def detect_inverse_cup_handle(df: pd.DataFrame, ctx: dict | None = None) -> list
     atr_val = F.atr_value(df)
     if depth <= max(0.6 * atr_val, 0.6):
         return []
+    # A dome must actually dome: both fitted edges sit well below the peak.
+    # A straight trend fits a degenerate (a≈0) quadratic whose "peak" is an
+    # edge — that is a slope, not a rounded top.
+    if float(fitted[0]) > peak - 0.35 * depth or float(fitted[-1]) > peak - 0.35 * depth:
+        return []
 
     h_high = float(df["high"].iloc[cup_end : end + 1].max())
     h_low = float(df["low"].iloc[cup_end : end + 1].min())

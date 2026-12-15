@@ -43,7 +43,7 @@ def frame(anchors):
 # Converging zigzag: highs 116 -> 110 -> 104 falling, lows 94 -> 98 -> 101 rising.
 SYM_UP = [(0, 116), (12, 94), (24, 110), (36, 98), (48, 104), (60, 101), (68, 103), (72, 113)]
 SYM_DOWN = [(0, 84), (12, 106), (24, 90), (36, 102), (48, 96), (60, 99), (68, 97), (72, 87)]
-SYM_FORMING = [(0, 116), (12, 94), (24, 110), (36, 98), (48, 104), (60, 103), (72, 101)]
+SYM_FORMING = [(0, 116), (8, 92), (16, 112), (24, 95), (32, 108), (40, 98), (48, 104), (56, 100), (64, 100), (72, 100)]
 # Parallel oscillation (rectangle-like): neither converging nor diverging.
 PARALLEL = [(0, 110), (12, 90), (24, 110), (36, 90), (48, 110), (60, 90), (72, 110)]
 # Diverging zigzag: highs 104 -> 112 -> 120 rising, lows 96... wait lows fall.
