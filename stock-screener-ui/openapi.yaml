@@ -106,6 +106,10 @@ components:
           default: true
           title: Include Costs
           type: boolean
+        log_to_journal:
+          default: false
+          title: Log To Journal
+          type: boolean
         params:
           additionalProperties: true
           default: {}
@@ -5100,6 +5104,10 @@ components:
           default: true
           title: Include Costs
           type: boolean
+        log_to_journal:
+          default: false
+          title: Log To Journal
+          type: boolean
         param_grid:
           items:
             additionalProperties: true
@@ -5111,10 +5119,19 @@ components:
           default: {}
           title: Params
           type: object
+        save_to_history:
+          default: false
+          title: Save To History
+          type: boolean
         score:
           default: net_pnl
           title: Score
           type: string
+        score_preset:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Score Preset
         start:
           anyOf:
           - type: string
@@ -6259,6 +6276,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Backtest Details
       tags:
       - backtest
@@ -6361,7 +6380,6 @@ paths:
       - bearerAuth: []
       summary: Run Walkforward
       tags:
-      - backtest
       - backtest
   /api/bots:
     get:
