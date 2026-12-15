@@ -57,6 +57,35 @@ const EMPTY_SUMMARY = {
   bearish: 0,
 };
 
+/**
+ * Spec-local live-loop status (all tests): a fresh poll with seeding complete
+ * (seeded == total), so the health badge deterministically reads
+ * "poll 0s ago · seeded 3,637/3,637 · 42 det/min" with no seeding segment,
+ * and the SEEDED stat is 3,637 / 3,637 — never a mid-seed or stale variant.
+ */
+async function setupLiveStatusMock(page: Page): Promise<void> {
+  await page.route("**/api/chart-patterns/live/status", (route) => {
+    const now = new Date().toISOString();
+    return route.fulfill(
+      json({
+        enabled: true,
+        last_poll_at: now,
+        last_poll_duration_s: 1.2,
+        seeded_symbols: 3637,
+        total_symbols: 3637,
+        appended_last: 3637,
+        detections_last: 12,
+        detections_per_min: 42,
+        gaps_total: 0,
+        stale_total: 0,
+        executor_fallback_total: 0,
+        pool_workers: 4,
+        updated_at: now,
+      }),
+    );
+  });
+}
+
 /** Spec-local universes override — wins over `setupHomePatternMocks`. */
 async function setupLiveLaneUniverses(page: Page): Promise<void> {
   await page.route(apiRoute("chart-patterns/universes"), (route) =>
@@ -168,6 +197,7 @@ async function arrange(page: Page): Promise<string[]> {
   await setupHomePatternMocks(page);
   await setupPatternEvidenceMocks(page);
   await setupLiveLaneUniverses(page);
+  await setupLiveStatusMock(page);
   return consoleErrors;
 }
 
@@ -221,6 +251,10 @@ test("S2 captures the live universe selected (scan + matrix disabled)", async ({
   await expect(viewToggleButton(page, "matrix")).toBeDisabled();
   // Live auto-switches matrix -> grid (usePatternsPage); wait for painted cards.
   await expect(page.getByTestId("patterns-grid-scroll-region")).toBeVisible();
+  // Live health row: badge (fresh deterministic poll), delay hint, quick chips.
+  await expect(page.getByTestId("patterns-live-status")).toBeVisible();
+  await expect(page.getByTestId("patterns-live-delay-hint")).toBeVisible();
+  await expect(page.getByTestId("patterns-live-status-chips")).toBeVisible();
   // Mini-charts paint through an IntersectionObserver + async ECharts import,
   // so a visible grid region can still frame blank canvases. Poll until a
   // grid canvas actually has painted pixels (sampled colour diversity > 1).
