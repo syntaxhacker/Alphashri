@@ -58,6 +58,8 @@ import {
   lastValueTagTickOverlap,
   levelWithinAutoscale,
   visibleBarsRange,
+  pillLaneOffsets,
+  clampPillOrigin,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
 import { CHART_BG, NEGATIVE, POSITIVE, PRIMARY, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
@@ -893,5 +895,100 @@ describe("trade markers by side", () => {
     const calls = candle.createPriceLine.mock.calls.map(([opts]: any[]) => opts);
     expect(calls.map((opts) => opts.title)).toEqual(["Entry 25710", "TP 25740"]);
     expect(calls.some((opts) => opts.price === 0)).toBe(false);
+  });
+});
+
+describe("chart host text alternative (A5)", () => {
+  test("host is role=img with the fallback accessible name", () => {
+    const { container } = render(() => <TradingViewChart candles={CANDLES} />);
+    const host = container.querySelector('[data-testid="tradingview-chart"]');
+    expect(host).toHaveAttribute("role", "img");
+    expect(host).toHaveAttribute("aria-label", "Price chart");
+  });
+
+  test("chartLabel prop names the host per caller context", () => {
+    const { container } = render(() => (
+      <TradingViewChart candles={CANDLES} chartLabel="Price chart for NETWEB with trade markers" />
+    ));
+    const host = container.querySelector('[data-testid="tradingview-chart"]');
+    expect(host).toHaveAttribute("aria-label", "Price chart for NETWEB with trade markers");
+  });
+});
+
+describe("pillLaneOffsets (D05 collision avoidance)", () => {
+  test("colliding same-side pills stack into successive lanes by x order", () => {
+    const lanes = pillLaneOffsets([
+      { x: 100, y: 200, width: 40, above: false },
+      { x: 110, y: 200, width: 40, above: false },
+      { x: 120, y: 200, width: 40, above: false },
+    ]);
+    expect(lanes).toEqual([0, 1, 2]);
+  });
+
+  test("same x on opposite sides does not collide", () => {
+    const lanes = pillLaneOffsets([
+      { x: 100, y: 200, width: 40, above: true },
+      { x: 100, y: 200, width: 40, above: false },
+    ]);
+    expect(lanes).toEqual([0, 0]);
+  });
+
+  test("≥6 same-x same-side cluster caps at lane 5 without bounds (legacy fallback, F5)", () => {
+    const lanes = pillLaneOffsets(
+      Array.from({ length: 7 }, () => ({ x: 100, y: 200, width: 40, above: false })),
+    );
+    expect(lanes).toEqual([0, 1, 2, 3, 4, 5, 5]);
+  });
+
+  test("≥8 same-x cluster gets distinct height-bounded lanes (R06)", () => {
+    const pills = Array.from({ length: 8 }, () => ({ x: 400, y: 300, width: 40, above: false }));
+    const lanes = pillLaneOffsets(pills, { width: 984, height: 900 });
+    expect(lanes).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    // Rects reconstructed from lanes are pairwise non-overlapping.
+    const rects = lanes.map((lane) => {
+      const by = 300 + 14 + lane * 20;
+      return { x1: 380, x2: 420, y1: by, y2: by + 18 };
+    });
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const overlap =
+          rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 &&
+          rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1;
+        expect(overlap).toBe(false);
+      }
+    }
+  });
+
+  test("pills shift out of pane-title blocked zones (R06)", () => {
+    // Title zone at top-left (Volume strip): pill anchored under it must lane-shift.
+    const blocked = [{ x1: 6, y1: 590, x2: 76, y2: 604 }];
+    const lanes = pillLaneOffsets(
+      [
+        { x: 30, y: 560, width: 40, above: false },
+        { x: 400, y: 560, width: 40, above: false },
+      ],
+      { width: 984, height: 900, blocked },
+    );
+    expect(lanes[0]).toBeGreaterThan(0);
+    expect(lanes[1]).toBe(0);
+    const by = 560 + 14 + lanes[0] * 20;
+    expect(by + 18 <= blocked[0].y1 || by >= blocked[0].y2).toBe(true);
+  });
+
+  test("edge pill origins clamp inside the canvas rect (F5)", () => {
+    expect(clampPillOrigin(-80, -30, 40, 18, 200, 100)).toEqual({ bx: 0, by: 0 });
+    expect(clampPillOrigin(190, 95, 40, 18, 200, 100)).toEqual({ bx: 160, by: 82 });
+    expect(clampPillOrigin(50, 40, 40, 18, 200, 100)).toEqual({ bx: 50, by: 40 });
+    // Pill wider than the canvas: clamps to 0, never negative.
+    expect(clampPillOrigin(10, 10, 300, 18, 200, 100)).toEqual({ bx: 0, by: 10 });
+  });
+
+  test("well-separated pills all stay in lane 0, offsets indexed to input order", () => {
+    const lanes = pillLaneOffsets([
+      { x: 500, y: 200, width: 40, above: false },
+      { x: 100, y: 200, width: 40, above: false },
+      { x: 300, y: 200, width: 40, above: false },
+    ]);
+    expect(lanes).toEqual([0, 0, 0]);
   });
 });

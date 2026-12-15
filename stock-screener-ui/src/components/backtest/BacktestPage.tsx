@@ -1,7 +1,7 @@
-import { Alert, Text, Box } from "@/ui";
+import { Alert, Text, Box, Center, Loader } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconAlertCircle } from "@/components/common/Icons";
-import { createMemo, createSignal, createEffect, Show } from "solid-js";
+import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense } from "solid-js";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { useBacktestQueryParams } from "./useBacktestQueryParams";
@@ -10,9 +10,23 @@ import { BacktestLeftPanel } from "./BacktestPanels";
 import { BacktestToolbar } from "./BacktestToolbar";
 import { BacktestRightRail } from "./BacktestRightRail";
 import { CollapsiblePanel } from "./CollapsiblePanel";
-import { BacktestTradeCharts } from "./BacktestTradeCharts";
 import { ChartErrorBoundary } from "./ChartErrorBoundary";
 import { BacktestEdgePanel } from "./BacktestEdgePanel";
+
+// L2/L3 (bundle audit): non-default panels lazy-load on first use, following
+// OptionsAnalyticsPage.tsx:57-84 (panel() helper) + ReportWorkspace.tsx:23-25.
+// BacktestTradeCharts renders only in per-trade mode; WalkForwardPanel only
+// when its default-closed panel opens; BacktestEquityCurve only after a run
+// with pooled trades — none belong in the route chunk parse for the default view.
+const BacktestTradeCharts = lazy(() =>
+  import("./BacktestTradeCharts").then((m) => ({ default: m.BacktestTradeCharts })),
+);
+const WalkForwardPanel = lazy(() =>
+  import("./WalkForwardPanel").then((m) => ({ default: m.WalkForwardPanel })),
+);
+const BacktestEquityCurve = lazy(() =>
+  import("./BacktestEquityCurve").then((m) => ({ default: m.BacktestEquityCurve })),
+);
 import { DEFAULT_TRADE_FILTERS, type TradeFilters } from "./tradeFilters";
 import { useBacktestLayout } from "./useBacktestLayout";
 import { zoomToTrade } from "./BacktestChart";
@@ -37,10 +51,19 @@ import {
   fetchStrategies,
   fetchVariations,
   fetchChartData,
+  getLastBacktestRunCapture,
 } from "../../api/backtest";
-import type { BacktestStats } from "../../types/backtest";
+import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
 import { chartTradesToTrades } from "../../api/chartBuilder";
 import { getHolidayState, subscribeToHolidays, loadHolidays } from "../../state/holidays";
+/** Display fallback when the strategies list has not loaded yet: never show the raw slug (D07). */
+function humanizeStrategyId(id: string | null | undefined): string {
+  return (id ?? "")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
   if (!results) return [];
   return [...results].sort((a, b) => {
@@ -111,7 +134,10 @@ function highlightTradeRow(tradeNumber: number, scope?: ParentNode | null, doScr
   setTimeout(() => row.classList.remove("trade-row-highlighted"), 3000);
 }
 
-function useBacktestEffects(state: () => ReturnType<typeof getBacktestState>) {
+function useBacktestEffects(
+  state: () => ReturnType<typeof getBacktestState>,
+  onResultsSelection?: () => void,
+) {
   createEffect(() => {
     fetchStrategies();
     fetchVariations();
@@ -122,6 +148,8 @@ function useBacktestEffects(state: () => ReturnType<typeof getBacktestState>) {
     const s = state();
     if (s.results && s.results.length > 0 && !s.selectedChartSymbol) {
       const firstSymbol = s.results[0].symbol;
+      // F2: freshly arrived results reopen the trades view for the new symbol.
+      onResultsSelection?.();
       setSelectedChartSymbol(firstSymbol);
       const chartData = s.chartData.get(firstSymbol);
       setTradeHistory(chartData?.trades?.length ? chartTradesToTrades(chartData.trades) : [], firstSymbol);
@@ -142,6 +170,11 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
   // setResults (F12-owned state) stores only results/totals, so the top-level
   // response `stats` would be dropped; keep this run's copy page-local.
   const [runStats, setRunStats] = createSignal<BacktestStats | null>(null);
+  // Pooled raw trades preserved by the normaliser (entry-marker deduped);
+  // page-local like runStats so the equity curve never reads the chart store.
+  // Cleared at run start, kept across config edits so it follows the U08
+  // stale-results rule (previous run stays visible, badged stale).
+  const [runPooledTrades, setRunPooledTrades] = createSignal<PooledRawTrade[]>([]);
   const runConfigKey = (s: ReturnType<typeof getBacktestState>) =>
     JSON.stringify([s.selectedStrategy, s.selectedVariation, s.selectedSymbols, s.params, s.days, s.includeCosts]);
   let activeRunKey = runConfigKey(state());
@@ -153,20 +186,103 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
     }
   });
 
+  // U08: signature of the config the displayed results were produced with.
+  // When the current config diverges, the page marks them stale instead of
+  // presenting them as current. F3: the signature advances ONLY on a
+  // non-null response — a failed re-run leaves previous results displayed,
+  // so the previous key must stay (badge remains) until a run succeeds.
+  const [submittedConfigKey, setSubmittedConfigKey] = createSignal<string | null>(null);
+  const [runAttempted, setRunAttempted] = createSignal(false);
+
+  // R48: display parts of the submitted config, captured at run start and
+  // advanced with the signature (never derived from current config).
+  const [submittedSnapshot, setSubmittedSnapshot] = createSignal<{
+    strategyId: string;
+    variationId: string | null;
+    symbols: string[];
+    days: number;
+    includeCosts: boolean;
+    timeframe: string | null;
+    runTime: string | null;
+  } | null>(null);
+  const snapshotOf = (
+    s: ReturnType<typeof getBacktestState>,
+    runTime: string | null,
+  ) => ({
+    strategyId: s.selectedStrategy,
+    variationId: s.selectedVariation,
+    symbols: [...s.selectedSymbols],
+    days: s.days,
+    includeCosts: s.includeCosts,
+    timeframe: s.params.timeframe != null ? String(s.params.timeframe) : null,
+    runTime,
+  });
+  const isResultsStale = createMemo(
+    () => submittedConfigKey() != null && submittedConfigKey() !== runConfigKey(state()),
+  );
+
+  // F4a: results loaded without an in-page run (history load applies the
+  // saved config to the store, then setResults) seed the signature from the
+  // just-applied config, so later edits flag stale. Gated on !runAttempted
+  // so an in-page run's own results are never seeded here (mid-flight edits
+  // would otherwise seed the edited config). Exact capture-based seeding is
+  // deferred: lastRunCapture.config lacks the variation and history details
+  // lack include_costs, so neither reproduces this key shape faithfully.
+  createEffect(() => {
+    const s = state();
+    const has = Boolean(s.results?.length);
+    if (!has) {
+      if (runAttempted()) setRunAttempted(false);
+      if (submittedConfigKey() != null) setSubmittedConfigKey(null);
+      if (submittedSnapshot() != null) setSubmittedSnapshot(null);
+      return;
+    }
+    if (!runAttempted() && submittedConfigKey() == null) {
+      setSubmittedConfigKey(runConfigKey(s));
+      setSubmittedSnapshot(snapshotOf(s, null));
+    }
+  });
+
   const runWithStats = async (save: boolean) => {
     const keyAtRun = runConfigKey(getBacktestState());
+    const snapshotAtRun = snapshotOf(getBacktestState(), null);
+    setRunAttempted(true);
     setRunStats(null);
+    setRunPooledTrades([]);
     const response = await runBacktest(save);
-    // Ignore a response that lands after the run config changed mid-flight.
-    if (response && runConfigKey(getBacktestState()) === keyAtRun) {
-      setRunStats(response.stats ?? null);
+    if (response) {
+      // Results for keyAtRun are now displayed (api setResults already ran):
+      // advance the signature even if the user edited mid-flight — current
+      // config then correctly reads stale against them.
+      setSubmittedConfigKey(keyAtRun);
+      setSubmittedSnapshot({ ...snapshotAtRun, runTime: getLastBacktestRunCapture()?.run_time ?? null });
+      // Ignore stats/pooled trades that land after a mid-flight config edit.
+      if (runConfigKey(getBacktestState()) === keyAtRun) {
+        setRunStats(response.stats ?? null);
+        setRunPooledTrades(response.pooled_trades ?? []);
+      }
     }
+    // Failure (null response): submitted key intentionally unchanged (F3).
+  };
+
+  // F2: trades closed via the ✕ stay closed for that symbol only until the
+  // user picks a symbol tab (or new results select one) again.
+  const [closedTradesSymbol, setClosedTradesSymbol] = createSignal<string | null>(null);
+  const clearClosedTrades = () => setClosedTradesSymbol(null);
+  const closeTrades = (symbol: string | null) => setClosedTradesSymbol(symbol);
+
+  // F7: same derivation as the page's chartSymbol memo (selected ?? first
+  // result symbol), so zoom/TF actions can never act on a divergent symbol.
+  const currentChartSymbol = () => {
+    const s = state();
+    return s.selectedChartSymbol ?? s.results?.[0]?.symbol ?? null;
   };
 
   const handleRunBacktest = () => runWithStats(false);
   const handleRunAndSave = () => runWithStats(true);
 
   const handleViewChartAndTrades = (symbol: string) => {
+    clearClosedTrades();
     setSelectedChartSymbol(symbol);
     const currentState = getBacktestState();
     const chartData = currentState.chartData.get(symbol);
@@ -193,7 +309,7 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
       highlightTradeRow(tradeNumber, scroller, false);
       return;
     }
-    const symbol = state().selectedChartSymbol;
+    const symbol = currentChartSymbol();
     const chartData = symbol ? state().chartData.get(symbol) : undefined;
     zoomToTrade(symbol ?? "", tradeNumber, chartData);
     highlightTradeRow(tradeNumber, document.querySelector('[data-testid="trade-history-table"]'), false);
@@ -202,7 +318,7 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
   const handleTfChange = async (tf: string | null) => {
     const val = tf ?? "";
     setSelectedTf(val);
-    const symbol = state().selectedChartSymbol;
+    const symbol = currentChartSymbol();
     if (!symbol) return;
     const tfNum = val ? parseInt(val, 10) : undefined;
     await fetchChartData(symbol, tfNum);
@@ -210,6 +326,7 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
 
   return {
     saveToHistory, setSaveToHistory, resultsSort, tradeSort, sortedResults, runStats,
+    runPooledTrades, isResultsStale, submittedSnapshot, closedTradesSymbol, clearClosedTrades, closeTrades,
     handleRunBacktest, handleRunAndSave, handleViewChartAndTrades, handleZoomToTrade,
     selectedTf, handleTfChange,
   };
@@ -217,7 +334,7 @@ function useBacktestActions(state: () => ReturnType<typeof getBacktestState>, ch
 
 function EmptyPanel(props: { children?: string; testId?: string }) {
   return (
-    <Box className="p-1.5" data-testid={props.testId} style={{ padding: "12px" }}>
+    <Box className="p-4" data-testid={props.testId}>
       <Text size="xs" c="dimmed">{props.children}</Text>
     </Box>
   );
@@ -231,18 +348,83 @@ export function BacktestPage() {
   const [tradeFilters, setTradeFilters] = createSignal<TradeFilters>(DEFAULT_TRADE_FILTERS);
   const layout = useBacktestLayout();
   const actions = useBacktestActions(state, () => layout.chartMode());
-  useBacktestEffects(state);
+  useBacktestEffects(state, actions.clearClosedTrades);
   const { panels, togglePanel, openPanel } = layout;
   const symbols = createMemo(() => state().results?.map((r: any) => r.symbol) ?? []);
   const hasResults = () => Boolean(state().results && state().results!.length > 0);
-  const hasTrades = () => Boolean(state().tradeHistory && state().tradeHistorySymbol);
 
+  // Single-symbol invariant (D12): the chart symbol is the one source. The
+  // trades panel derives its symbol and rows from it instead of trusting the
+  // store's separate tradeHistorySymbol pair — an async setChartData for a
+  // non-selected symbol (chartActions) used to overwrite tradeHistorySymbol
+  // and pair SBILIFE trades with the NETWEB chart. The store pair is only a
+  // fallback before any chart selection exists (pre-results seeding).
+  const chartSymbol = createMemo(
+    () => state().selectedChartSymbol ?? symbols()[0] ?? null,
+  );
+  const tradesSymbol = createMemo(() => chartSymbol() ?? state().tradeHistorySymbol);
+  const selectedTrades = createMemo(() => {
+    const sym = tradesSymbol();
+    if (sym) {
+      const cd = state().chartData.get(sym);
+      if (cd) return chartTradesToTrades(cd.trades ?? []);
+      return state().tradeHistorySymbol === sym ? (state().tradeHistory ?? []) : [];
+    }
+    return state().tradeHistory ?? [];
+  });
+  const tradesVisible = () => tradesSymbol() != null && actions.closedTradesSymbol() !== tradesSymbol();
+  const hasTrades = () => Boolean(tradesSymbol());
+
+  // D11: opening results must not also open Trades (equal-third panels pushed
+  // the Config form off its segment). Trades stays collapsed with its badge
+  // count; the user opens it explicitly.
   createEffect(() => { if (hasResults()) openPanel("results"); });
-  createEffect(() => { if (hasTrades()) openPanel("trades"); });
 
   const strategyLabel = createMemo(() => {
+    // D07: human name from the strategies list, never the raw id/slug.
+    // F9: ids are guarded — a variation row without strategy_type must not
+    // crash the toolbar memo.
+    const nameFor = (id: string | null | undefined) => {
+      if (!id) return undefined;
+      return state().strategies.find((s: any) => s.id === id || s.id?.toLowerCase() === id.toLowerCase())?.name;
+    };
     const v = state().variations.find((x: any) => x.id === state().selectedVariation);
-    return v ? `${v.name} (${v.strategy_type})` : state().selectedStrategy;
+    if (v) {
+      const typeName = v.strategy_type
+        ? (nameFor(v.strategy_type) ?? humanizeStrategyId(v.strategy_type))
+        : "";
+      return typeName ? `${v.name} (${typeName})` : v.name;
+    }
+    return nameFor(state().selectedStrategy) ?? humanizeStrategyId(state().selectedStrategy);
+  });
+
+  // R48: provenance of the DISPLAYED results from the submitted snapshot —
+  // deliberately not current config, so it stays truthful while stale.
+  const provenanceLine = createMemo(() => {
+    const snap = actions.submittedSnapshot();
+    if (!snap) return null;
+    const nameFor = (id: string | null | undefined) => {
+      if (!id) return undefined;
+      return state().strategies.find((s: any) => s.id === id || s.id?.toLowerCase() === id.toLowerCase())?.name;
+    };
+    const v = snap.variationId
+      ? state().variations.find((x: any) => x.id === snap.variationId)
+      : undefined;
+    const strategy = v
+      ? v.name
+      : (nameFor(snap.strategyId) ?? humanizeStrategyId(snap.strategyId));
+    const tf = snap.timeframe
+      ? (/^\d+$/.test(snap.timeframe) ? `${snap.timeframe}m` : snap.timeframe)
+      : null;
+    const parts = [
+      `Ran ${strategy}`,
+      snap.symbols.join(", "),
+      `${snap.days}d`,
+      ...(tf ? [tf] : []),
+      `Costs ${snap.includeCosts ? "on" : "off"}`,
+      ...(snap.runTime ? [snap.runTime] : []),
+    ];
+    return parts.join(" · ");
   });
 
   const strategyType = createMemo(() => {
@@ -251,14 +433,14 @@ export function BacktestPage() {
   });
 
   const activeChartData = createMemo(() => {
-    const sym = state().selectedChartSymbol ?? symbols()[0];
+    const sym = chartSymbol();
     return sym ? state().chartData.get(sym) : undefined;
   });
 
   // Per-symbol stats describe the displayed trades; fall back to this run's
   // top-level response stats (page-local, cleared on run-config change).
   const edgeStats = createMemo(() => {
-    const symbol = state().tradeHistorySymbol;
+    const symbol = tradesSymbol();
     const perSymbol = symbol
       ? state().results?.find((r) => r.symbol === symbol)?.stats
       : undefined;
@@ -285,49 +467,56 @@ export function BacktestPage() {
       />
 
       <Box className="relative flex-1 min-h-0 min-w-0 flex" style={{ position: "relative", flex: 1, "min-height": 0, "min-width": 0, display: "flex" }}>
-        {/* Full-bleed chart */}
-        <Box className="relative flex-1 min-w-0 min-h-0" style={{ position: "relative", flex: 1, "min-width": 0, "min-height": 0 }}>
+        {/* Full-bleed chart — column so the post-run equity section sits below it */}
+        <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col" style={{ position: "relative", flex: 1, "min-width": 0, "min-height": 0, display: "flex", "flex-direction": "column" }}>
+          <Box className="relative flex-1 min-h-0 min-w-0">
           <Show
             when={hasResults()}
             fallback={
               <Box
-                className="h-full min-h-0 w-full overflow-auto"
-                style={{ height: "100%", "min-height": 0, overflow: "auto", "background-color": palette.BG }}
+                className="flex min-h-full w-full items-center justify-center overflow-auto p-4"
+                style={{ "background-color": palette.BG }}
                 data-testid="backtest-empty-state"
               >
+                {/* D09: suppressed while running — the centred progress
+                    overlay is the single progress surface. D10: steps derive
+                    from actual state (strategy/symbols already set). */}
+                <Show when={!state().isRunning}>
                 <Box
-                  className="mx-auto mt-6 max-w-md rounded-fin border border-fin-border bg-fin-surface p-4"
-                  style={{ "max-width": "420px", margin: "24px auto", padding: "16px", "border-radius": "6px" }}
+                  className="w-full max-w-md rounded-fin border border-fin-border bg-fin-surface p-4"
                 >
                   <Text size="sm" fw={700}>
-                    {state().isRunning ? "Running backtest…" : "Ready to backtest"}
+                    Ready to backtest
                   </Text>
                   <Text size="xs" c="dimmed" mt={4}>
-                    {state().isRunning
-                      ? "The chart appears as soon as the run completes."
-                      : "Three quick steps before results appear here."}
+                    Steps reflect what is already set in Config. Run when ready — results appear here.
                   </Text>
-                  <Show when={!state().isRunning}>
                     <ol
-                      className="mt-3 flex flex-col gap-2 m-0 p-0 list-none"
+                      className="mt-2 flex flex-col gap-2 m-0 p-0 list-none"
                       data-testid="backtest-empty-steps"
-                      style={{ margin: "12px 0 0", padding: 0, display: "flex", "flex-direction": "column", gap: "8px", "list-style": "none" }}
                     >
-                      <li className="flex items-center gap-2">
-                        <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-fin bg-fin-surface-alt text-ui-micro font-bold">1</span>
-                        <Text size="xs" span>Open Config</Text>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-fin bg-fin-surface-alt text-ui-micro font-bold">2</span>
-                        <Text size="xs" span>Pick symbols</Text>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-fin bg-fin-surface-alt text-ui-micro font-bold">3</span>
-                        <Text size="xs" span>Run</Text>
-                      </li>
+                      <For
+                        each={[
+                          { label: "Choose a strategy", done: Boolean(state().selectedStrategy) },
+                          { label: "Pick symbols", done: state().selectedSymbols.length > 0 },
+                          { label: "Run the backtest", done: false },
+                        ]}
+                      >
+                        {(step, index) => (
+                          <li className="flex items-center gap-2" data-done={step.done ? "true" : "false"}>
+                            <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-fin bg-fin-surface-alt text-ui-micro font-bold">
+                              {step.done ? "✓" : index() + 1}
+                            </span>
+                            <Text size="xs" span c={step.done ? "dimmed" : undefined}>
+                              {step.label}
+                              {step.done ? " — done" : ""}
+                            </Text>
+                          </li>
+                        )}
+                      </For>
                     </ol>
-                  </Show>
                 </Box>
+                </Show>
               </Box>
             }
           >
@@ -337,7 +526,7 @@ export function BacktestPage() {
                 fallback={
                   <BacktestChartTabs
                     symbols={symbols()}
-                    selectedSymbol={state().selectedChartSymbol}
+                    selectedSymbol={chartSymbol()}
                     onSymbolSelect={actions.handleViewChartAndTrades}
                     zoomValue={state().chartOptions.date_range}
                     onZoomChange={(value) => setChartOptions({ date_range: value as any })}
@@ -350,21 +539,47 @@ export function BacktestPage() {
                   />
                 }
               >
-                <BacktestTradeCharts
-                  chartData={activeChartData()}
-                  params={state().params}
-                  strategyType={strategyType()}
-                  filters={tradeFilters()}
-                  symbols={symbols()}
-                  selectedSymbol={state().selectedChartSymbol ?? symbols()[0]}
-                  onSymbolSelect={actions.handleViewChartAndTrades}
-                />
+                <Suspense
+                  fallback={
+                    <Center className="h-full" data-testid="trade-charts-loading">
+                      <Loader />
+                    </Center>
+                  }
+                >
+                  <BacktestTradeCharts
+                    chartData={activeChartData()}
+                    params={state().params}
+                    strategyType={strategyType()}
+                    filters={tradeFilters()}
+                    symbols={symbols()}
+                    selectedSymbol={chartSymbol() ?? symbols()[0]}
+                    onSymbolSelect={actions.handleViewChartAndTrades}
+                  />
+                </Suspense>
               </Show>
             </ChartErrorBoundary>
           </Show>
+          </Box>
+
+          <Show when={hasResults() && actions.runPooledTrades().length > 0}>
+            <Box className="shrink-0 border-t border-fin-border p-2" data-testid="backtest-equity-section">
+              <Suspense
+                fallback={
+                  <Box data-testid="backtest-equity-loading" className="flex items-center justify-center" style={{ height: "308px" }}>
+                    <Loader />
+                  </Box>
+                }
+              >
+                <BacktestEquityCurve trades={actions.runPooledTrades()} includeCosts={state().includeCosts} />
+              </Suspense>
+            </Box>
+          </Show>
 
           <Show when={state().isRunning}>
-            <Box style={{ position: "absolute", top: "8px", left: "50%", transform: "translateX(-50%)", "z-index": 5 }}>
+            <Box
+              data-testid="progress-overlay"
+              style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", "z-index": 5 }}
+            >
               <BacktestProgress progress={{ current: state().progress.current, total: state().progress.total, message: state().progress.message }} />
             </Box>
           </Show>
@@ -420,8 +635,41 @@ export function BacktestPage() {
             title="Results"
             open={panels().results}
             onToggle={() => togglePanel("results")}
-            badge={hasResults() ? state().results!.length : undefined}
+            badge={
+              hasResults() ? (
+                <span data-testid="results-badge">
+                  {state().results!.length}
+                  <Show when={actions.isResultsStale()}>
+                    <span
+                      data-testid="stale-results-header-dot"
+                      role="img"
+                      aria-label="Results stale"
+                      title="Settings changed — results are stale"
+                      style={{ color: palette.WARNING, "margin-left": "4px" }}
+                    >
+                      ●
+                    </span>
+                  </Show>
+                </span>
+              ) : undefined
+            }
           >
+            <Show when={hasResults() && provenanceLine()}>
+              <Box className="px-2 pt-2" data-testid="run-provenance-line">
+                <Text size="xs" c="dimmed">{provenanceLine()}</Text>
+              </Box>
+            </Show>
+            <Show when={hasResults() && actions.isResultsStale()}>
+              <Box
+                className="mx-2 mt-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-1"
+                data-testid="stale-results-badge"
+                role="note"
+              >
+                <Text size="xs" c="warning">
+                  Settings changed — results from previous run are stale. Re-run to refresh.
+                </Text>
+              </Box>
+            </Show>
             <Show
               when={hasResults()}
               fallback={<EmptyPanel testId="results-empty">Run a backtest to see results.</EmptyPanel>}
@@ -445,27 +693,34 @@ export function BacktestPage() {
 
           <CollapsiblePanel
             id="trades"
-            title={state().tradeHistorySymbol ? `Trades — ${state().tradeHistorySymbol}` : "Trades"}
+            title={tradesSymbol() ? `Trades — ${tradesSymbol()}` : "Trades"}
             open={panels().trades}
             onToggle={() => togglePanel("trades")}
-            badge={hasTrades() ? state().tradeHistory!.length : undefined}
+            badge={hasTrades() ? selectedTrades().length : undefined}
           >
             <Show
-              when={hasTrades() && state().tradeHistory!.length > 0}
+              when={tradesVisible() && selectedTrades().length > 0}
               fallback={
                 <EmptyPanel>
-                  {state().tradeHistorySymbol ? `No trades for ${state().tradeHistorySymbol}.` : "Select a symbol to see its trades."}
+                  {actions.closedTradesSymbol() === tradesSymbol() && selectedTrades().length > 0
+                    ? "Trades closed — pick the symbol tab to reopen."
+                    : tradesSymbol()
+                      ? `No trades for ${tradesSymbol()}.`
+                      : "Select a symbol to see its trades."}
                 </EmptyPanel>
               }
             >
               <TradeHistoryTable
-                symbol={state().tradeHistorySymbol!}
-                trades={state().tradeHistory!}
+                symbol={tradesSymbol()!}
+                trades={selectedTrades()}
                 sortColumn={actions.tradeSort.column()}
                 sortDirection={actions.tradeSort.direction()}
                 onSort={actions.tradeSort.handleSort}
                 onRowClick={actions.handleZoomToTrade}
-                onClose={() => setTradeHistory(null, null)}
+                onClose={() => {
+                  actions.closeTrades(tradesSymbol());
+                  setTradeHistory(null, null);
+                }}
                 filters={tradeFilters()}
                 onFiltersChange={setTradeFilters}
               />
@@ -474,17 +729,37 @@ export function BacktestPage() {
 
           <CollapsiblePanel
             id="edge"
-            title={state().tradeHistorySymbol ? `Edge AI — ${state().tradeHistorySymbol}` : "Edge AI"}
+            title={tradesSymbol() ? `Edge AI — ${tradesSymbol()}` : "Edge AI"}
             open={panels().edge}
             onToggle={() => togglePanel("edge")}
-            badge={hasTrades() ? state().tradeHistory!.length : undefined}
+            badge={hasTrades() ? selectedTrades().length : undefined}
           >
             <BacktestEdgePanel
-              symbol={state().tradeHistorySymbol ?? undefined}
-              trades={state().tradeHistory ?? []}
+              symbol={tradesSymbol() ?? undefined}
+              trades={selectedTrades()}
               filters={tradeFilters()}
               stats={edgeStats()}
+              pooledTrades={actions.runPooledTrades()}
             />
+          </CollapsiblePanel>
+
+          <CollapsiblePanel
+            id="walkforward"
+            title="Walk-forward"
+            open={panels().walkforward}
+            onToggle={() => togglePanel("walkforward")}
+          >
+            <ChartErrorBoundary resetKey={`walkforward:${panels().walkforward}`}>
+              <Suspense
+                fallback={
+                  <Center className="h-full" data-testid="walkforward-loading">
+                    <Loader />
+                  </Center>
+                }
+              >
+                <WalkForwardPanel strategies={state().strategies} initialSymbols={state().selectedSymbols} />
+              </Suspense>
+            </ChartErrorBoundary>
           </CollapsiblePanel>
         </BacktestRightRail>
       </Box>

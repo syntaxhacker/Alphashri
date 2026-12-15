@@ -67,6 +67,15 @@ describe("BacktestProgress", () => {
     expect(screen.getByTestId("progress-container")).toBeInTheDocument();
   });
 
+  it("carries its own surface (bg/border/shadow) so it never floats on the chart (D09)", () => {
+    render(() => <BacktestProgress progress={defaultProgress} />, { wrapper: Wrapper });
+    const el = screen.getByTestId("progress-container");
+    expect(el.className).toContain("bg-fin-surface");
+    expect(el.className).toContain("border-fin-border");
+    expect(el.className).toContain("shadow-lg");
+    expect(el.className).toContain("rounded-fin");
+  });
+
   it("displays the counter correctly", () => {
     render(() => <BacktestProgress progress={defaultProgress} />, { wrapper: Wrapper });
     expect(screen.getByTestId("progress-counter")).toHaveTextContent("5/10");

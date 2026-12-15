@@ -81,13 +81,13 @@ describe("BacktestConfig", () => {
     expect(screen.getByText("Test description")).toBeInTheDocument();
   });
 
-  it("renders SymbolChips with selected symbols", () => {
+  it("renders SymbolChips with selected symbols (single MultiSelect representation at ≤5 — D08)", () => {
     render(() => <BacktestConfig {...defaultProps({ selectedSymbols: ["TCS", "INFY"] })} />, {
       wrapper: Wrapper,
     });
     expect(screen.getByTestId("symbol-multiselect")).toBeInTheDocument();
-    expect(screen.getByTestId("chip-TCS")).toBeInTheDocument();
-    expect(screen.getByTestId("chip-INFY")).toBeInTheDocument();
+    expect(screen.queryByTestId("chip-TCS")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chip-INFY")).not.toBeInTheDocument();
   });
 
   it("renders param inputs from generated schema for orb, not runtime strategy params", async () => {
@@ -238,6 +238,17 @@ describe("BacktestConfig", () => {
     expect(screen.getByTestId("run-backtest-btn")).toBeDisabled();
   });
 
+  it("run button shows spinner and 'Running…' text while isRunning (D09 residual)", () => {
+    render(() => <BacktestConfig {...defaultProps({ isRunning: true, selectedSymbols: ["TCS"] })} />, {
+      wrapper: Wrapper,
+    });
+    const run = screen.getByTestId("run-backtest-btn");
+    expect(run).toBeDisabled();
+    expect(run).toHaveTextContent("Running…");
+    expect(run.querySelector(".animate-spin")).not.toBeNull();
+    expect(run).toHaveAttribute("data-loading", "true");
+  });
+
   it("run button disabled when no symbols selected", () => {
     render(() => <BacktestConfig {...defaultProps({ selectedSymbols: [] })} />, { wrapper: Wrapper });
     expect(screen.getByTestId("run-backtest-btn")).toBeDisabled();
@@ -270,6 +281,28 @@ describe("BacktestConfig", () => {
     });
     expect(screen.getByTestId("menu-run-save")).toBeInTheDocument();
     expect(screen.getByTestId("reset-btn")).toBeInTheDocument();
+  });
+
+  // R38 closure: trigger is ui Menu's (fixed) MenuTarget — disclosure ARIA must
+  // land on the rendered <button data-testid=run-menu-btn> itself, pre-open and
+  // flipped on open, with aria-controls resolving to the dropdown element.
+  it("run menu trigger carries disclosure aria and flips expanded on open (R38)", async () => {
+    render(() => <BacktestConfig {...defaultProps({ selectedSymbols: ["TCS"] })} />, {
+      wrapper: Wrapper,
+    });
+    const menuBtn = screen.getByTestId("run-menu-btn");
+    expect(menuBtn.tagName).toBe("BUTTON");
+    expect(menuBtn).toHaveAttribute("aria-haspopup", "menu");
+    expect(menuBtn).toHaveAttribute("aria-expanded", "false");
+    const controlsId = menuBtn.getAttribute("aria-controls");
+    expect(controlsId).toBeTruthy();
+
+    await fireEvent.click(menuBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId("menu-run-backtest")).toBeInTheDocument();
+      expect(menuBtn).toHaveAttribute("aria-expanded", "true");
+    });
+    expect(document.getElementById(controlsId!)).not.toBeNull();
   });
 
   it("selecting 'Run & Save to History' calls onSaveToHistoryChange and onRunAndSave", async () => {

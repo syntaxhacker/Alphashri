@@ -3,7 +3,8 @@
 // trade window. Reuses the NT TradingViewChart (lightweight-charts).
 import { createEffect, createMemo, createSignal, For, Show, onCleanup } from "solid-js";
 import * as palette from "@/ui/palette";
-import { Badge, Text, Card, Stack, typeSize } from "@/ui";
+import { Badge, Text, Card, Stack } from "@/ui";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 import { TradingViewChart } from "../chart/TradingViewChart";
 import type { MarkLineData } from "../../utils/chart/types";
 import type { SymbolChartData, ChartTrade } from "../../types/backtest";
@@ -182,23 +183,22 @@ function TradeChartRow(props: {
         direction="row"
         align="center"
         spacing={1}
-        px={1}
-        py="4px"
+        className="px-0 py-1"
         style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
       >
-        <Badge size="xs" style={{ height: "16px", "font-size": `${typeSize("micro")}px`, "background-color": palette.SURFACE_ALT, color: palette.TEXT }}>
+        <Badge size="sm" style={{ "background-color": palette.SURFACE_ALT, color: palette.TEXT }}>
           {`#${props.number}`}
         </Badge>
         <Badge
-          size="xs"
+          size="sm"
           data-testid={`trade-symbol-${props.index}`}
-          style={{ height: "16px", "font-size": `${typeSize("micro")}px`, "font-weight": 700, "background-color": palette.PRIMARY, color: palette.NT_BG }}
+          style={{ "font-weight": 700, "background-color": palette.PRIMARY, color: palette.NT_BG }}
         >
           {props.symbol}
         </Badge>
         <Badge
-          size="xs"
-          style={{ height: "16px", "font-size": `${typeSize("micro")}px`, "font-weight": 700 }}
+          size="sm"
+          style={{ "font-weight": 700 }}
           color={canonicalSide(props.trade.side) === "SHORT" ? "negative" : "positive"}
           variant="filled"
         >
@@ -213,7 +213,7 @@ function TradeChartRow(props: {
           {(props.trade.pnl ?? 0) >= 0 ? "+" : ""}{(props.trade.pnl ?? 0).toFixed(0)}
         </Text>
       </Stack>
-      <div ref={(el) => { containerRef = el; }} class="h-[340px] min-h-[340px] flex-shrink-0 flex" style={{ height: "340px", "min-height": "340px" }}>
+      <div ref={(el) => { containerRef = el; }} class="h-[340px] min-h-[340px] flex-shrink-0 flex">
         <Show
           when={inView()}
           fallback={<div class="flex-1" style={{ "background-color": palette.NT_BG }} />}
@@ -275,8 +275,7 @@ export function BacktestTradeCharts(props: {
         direction="row"
         align="center"
         spacing={0.5}
-        px={1}
-        py="4px"
+        className="px-0 py-1"
         data-testid="trade-charts-header"
         style={{
           position: "sticky",
@@ -287,23 +286,37 @@ export function BacktestTradeCharts(props: {
           "background-color": palette.SURFACE,
         }}
       >
-        <For each={symbolList()}>{(s) => (
-          <Badge
-            size="xs"
-            onClick={() => props.onSymbolSelect?.(s)}
-            data-testid={`trade-symbol-tab-${s}`}
-            variant={s === (props.selectedSymbol ?? symbol()) ? "filled" : "light"}
-            color={s === (props.selectedSymbol ?? symbol()) ? "primary" : "secondary"}
-            style={{
-              height: "18px",
-              "font-size": `${typeSize("micro")}px`,
-              "font-weight": 700,
-              cursor: props.onSymbolSelect ? "pointer" : "default",
-            }}
-          >
-            {s}
-          </Badge>
-        )}</For>
+        <For each={symbolList()}>{(s) => {
+          const isActive = () => s === (props.selectedSymbol ?? symbol());
+          return (
+            <button
+              type="button"
+              data-testid={`trade-symbol-tab-${s}`}
+              aria-pressed={isActive() ? "true" : "false"}
+              onClick={() => props.onSymbolSelect?.(s)}
+              className={`inline-flex rounded-[4px] ${FOCUS_RING_INSET}`}
+              style={{
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                cursor: props.onSymbolSelect ? "pointer" : "default",
+                display: "inline-flex",
+              }}
+            >
+              <Badge
+                size="md"
+                variant={isActive() ? "filled" : "light"}
+                color={isActive() ? "primary" : "secondary"}
+                style={{
+                  "font-weight": 700,
+                  cursor: props.onSymbolSelect ? "pointer" : "default",
+                }}
+              >
+                {s}
+              </Badge>
+            </button>
+          );
+        }}</For>
         <div class="flex-1" />
         <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }}>
           {trades().length}/{allTrades().length} trades · net{" "}

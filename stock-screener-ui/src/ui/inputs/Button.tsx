@@ -277,6 +277,7 @@ export function Button(props: UIButtonProps) {
         // One ring for every variant, shared with the rest of the kit. The
         // offset keeps it legible on a solid fill as well as on a hairline.
         FOCUS_RING,
+        // Inactive components are exempt from contrast minimums (WCAG 1.4.3); this opacity is the app-wide disabled treatment.
         "disabled:cursor-not-allowed disabled:opacity-[0.45]",
         known.radius == null ? "rounded-[6px]" : undefined,
         variantClass(known.variant, accent(), tinted()),
