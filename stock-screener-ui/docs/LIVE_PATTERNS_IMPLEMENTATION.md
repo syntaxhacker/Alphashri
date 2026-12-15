@@ -104,10 +104,17 @@ dict row; ≈**170 MB vs ≈2.8 GB** at 3,637 symbols). Detection frames come fr
 cache; rings are seeded via `candles.fetch_for_timeframe` then evolve purely from closed `prev`.
 Live-derived bars **replace** seeded bars at the same ts (authoritative). Accepted closed 1m bars
 are append-logged to `{log_dir}/bars-YYYYMMDD.jsonl` (IO failures logged/swallowed). Guards:
-- **Incomplete-bin:** a forming TF bar finalises only if first bar = bin's expected first bar, no
-internal gap, and (at roll/session-change) last bar = bin's expected last bar; else dropped (per-TF
+- **Incomplete-bin + boundary finalize:** a forming TF bar finalises only if first bar = bin's expected first bar, no
+internal gap, and last bar = bin's expected last bar; else dropped (per-TF
 `incomplete_dropped`, never stored/reported closed), including `1D` for a day with any missing
-minute. Present bars stay in the 1m ring.
+minute. Present bars stay in the 1m ring. **Boundary finalize (follow-up):** an intraday bin is
+judged **in the same append that delivers its expected last minute** (`bin_start + width − 1min`) —
+complete closes + reports closed that append (same-cycle detection), incomplete drops + counts once
+there (finalising clears forming, so no double-finalise/drop); the next-bin roll is only the fallback
+for bins that never saw that bar, `1D` is exempt (15:29 session-end only), and the next session's
+first bar is a completeness-bound safety net. Recorded pre-fix steady-state 5m latency was
+**min 63s / median ~126s under load** (detection waited for a next-bin bar); post-fix expectation is
+**~seconds after the bin close + the poll/detect cycle** — no post-fix measured numbers are claimed.
 - **Stale-`prev` (`poll_i1_once`):** `prev` not in today's IST session, before 09:15 open, >2 min
 future, or >10 min old is skipped **without advancing watermark**, counted `stale` (post-restart,
 yesterday's last `prev` must not overwrite seeded bars via session-end finaliser). Otherwise:
@@ -160,7 +167,13 @@ in tf→`_`), `universe="live"`, `completed`, `data_through`=max `end_date`,
 `total`/`done` = **distinct symbols with hits flushed today/TF** (not poll scope), so
 `/summary.scanned` for `live` reports hit-symbol count. Missing `name` enriched from cached
 instruments map (fail-soft). **Prune:** first flush of a new IST day/TF prunes prior days
-(`delete_hits_for`, keep today's job); failure logs + retries next flush, never blocks save. **JSONL
+(`delete_hits_for`, keep today's job); failure logs + retries next flush, never blocks save. **Identity
+dedupe (follow-up):** before insert, identities `(symbol, timeframe, pattern_id, start_date)` with a
+non-empty `start_date` are deleted under today's job (`store.delete_hits_by_identity`) and then
+re-inserted — a re-detection later today **replaces** its earlier row instead of duplicating it. Hits
+missing `start_date` **never dedupe** (always insert; the store also skips identities missing
+symbol/`start_date`); a dedupe failure logs `hit dedupe failed tf=…; continuing` and saving proceeds
+anyway (duplicates that flush only). Cross-day prune above still applies. **JSONL
 fallback:** any DB failure appends hits to `{log_dir}/hits-YYYYMMDD.jsonl`, returns 0, never raises
 into loop; cancelled flush re-buffers groups (§7 duplication window). **Shutdown `finally`** (inside
 lifespan 5 s budget): stop-event first → shielded final flush ≤2 s → pool shutdown ≤1 s → seed
@@ -178,7 +191,12 @@ to defaults (a stray `=20000` cannot recreate the breach). **Probes:** `remainin
 min(minute_remaining, 30min_remaining)`; new `remaining_30min_budget()`; probes fail-safe `0` if
 Redis down, `acquire()` fail-open except explicit refusal to timeout. **Chunk counting:**
 `fetch_ohlc_batch_i1` and `fetch_ohlc_batch` (1d) call `_ohlc_chunk_allowed()` (`consumer="api"`,
-timeout 2 s) per 500-key chunk pre-request; denied → skipped. **Queued:** `queued_rate_limiter.py`
+timeout 2 s) per 500-key chunk pre-request; denied → skipped. **Fail-open alarm (follow-up):** `acquire()` still fails open (dead Redis must not
+wedge every bot), but no longer silently — `_warn_fail_open` emits a throttled `logger.warning` (at
+most once per **60s** per process; a successful script execution resets the throttle so the next
+outage warns immediately) carrying **only** `consumer` + a reason category (`redis_unavailable` /
+`script_error`), never exception text, tokens, headers or credentialed URLs — local limits are
+disabled while the upstream cap still applies, so outages must be loud. **Queued:** `queued_rate_limiter.py`
 local denials raise `LocalRateLimitTimeout` (`requests.Timeout` subclass) and no longer record a 429
 circuit failure — local refusal is not upstream evidence.
 ### 4.7 Watch counting/live combos
@@ -212,7 +230,85 @@ to second line inside chip.
 (fallback `VITE_API_BASE_URL`, then `http://127.0.0.1:8765`). Client must stay same-origin:
 `VITE_API_BASE_URL` is also read client-side as absolute base, so pointing it at an alternate port
 (`API_PORT` 8876) makes the **browser dial that port directly — fails in Codespaces**. Use
-`VITE_PROXY_TARGET` for alternate port (§6).
+`VITE_PROXY_TARGET` for alternate port (§6). `start.sh` health waits are **60s** for both services
+(`wait_for "API" …/api/health 60`, `wait_for "UI" … 60` — a loaded box can starve uvicorn startup
+past shorter waits); its header alternate-port example is
+`API_PORT=8876 UI_PORT=5273 VITE_PROXY_TARGET=http://127.0.0.1:8876 ./start.sh dev`.
+### 4.11 Live status: registry + endpoint + FE badge (follow-up)
+`chart_patterns.live.LIVE_STATUS` is the process-global, lock-guarded in-memory snapshot (a restart
+resets it to defaults: `enabled=False`, null timestamps, zero counters), written after each poll by
+`record_poll_stats(stats, seeded_done_count, total_symbols, pool_workers, enabled=True)` (wiring
+`_pattern_live_record_status`, best-effort, never raises into the loop; also seeded once with empty
+stats at task start) and read via `live_status_snapshot()` — a copy whose `detections_per_min` is
+re-pruned on read over the trailing **300s** window, so the rate decays honestly between polls.
+Fields: `enabled`, `last_poll_at`, `last_poll_duration_s`, `seeded_symbols`, `total_symbols`,
+`appended_last`, `detections_last`, `detections_per_min`, `gaps_total`, `stale_total`,
+`executor_fallback_total`, `pool_workers`, `updated_at` (gaps/stale/fallback accumulate across polls;
+appended/detections are per-last-poll). **`GET /api/chart-patterns/live/status`** returns the sanitized
+snapshot, fail-soft `{}` on any exception. Frontend (`UniverseBar`): **only in Live scope**,
+`fetchLiveStatus()` polls every **60s** (`LIVE_STATUS_INTERVAL_MS`) and renders `patterns-live-status`
+(`Live loop: poll … ago · seeded …/… · … det/min`, `Live loop starting…` before the first poll); any
+failure or null response clears the signal and the badge **hides** — health is advisory, never an error
+surface.
+### 4.12 Alerts (opt-in): JSONL always + Telegram best-effort (follow-up)
+Driven from the poll loop, not the sink: `_pattern_live_maybe_alert(alert_hits, log_dir)` runs on the
+**pre-flush snapshot** after the flush (the shutdown finally-flush never alerts). Gates, all required:
+`PATTERN_LIVE_ALERTS` on (default **off**, re-read per flush via `pattern_live_alerts_enabled()`),
+hit `status == "confirmed"` (case-insensitive), symbol in the operator watchlist
+(`PATTERN_LIVE_WATCHLIST`; empty watchlist → no alerts), and `confidence >=
+PATTERN_LIVE_ALERT_MIN_CONFIDENCE` (default **90**, garbage falls back to 90). Deduped per IST day by
+`_PATTERN_LIVE_ALERT_SEEN` on `(date, symbol, timeframe, pattern_id, direction, start_date)`, added
+**before send** (the sink re-emits the same hit on every TF close); stale-day keys are pruned each
+call. Every alert that fires **always** appends to `{log_dir}/alerts-<YYYYMMDD>.jsonl`
+(ts/symbol/tf/pattern/status/confidence/target/stop) regardless of Telegram availability; Telegram
+delivery is best-effort fire-and-forget via `_pattern_live_send_telegram` →
+`trading.telegram_notifier.send_alert` (that module's own thread pool; gated by its `_is_available()`;
+never raises into the loop). Telegram env names only — `TELEGRAM_ENABLED` / `TELEGRAM_BOT_TOKEN` /
+`TELEGRAM_CHAT_ID` (root `config.TELEGRAM_CONFIG`, captured at import: **set before process start**).
+### 4.13 EOD outcomes + digest: once/day after 15:31 (follow-up)
+Checked each loop cycle **before** the poll gate (the grace gate closes at 15:39) by
+`_pattern_live_maybe_run_eod_outcomes`: runs **once per IST day after 15:31**, `state["last_date"]`
+set only on a completed digest — a missing grader or failed pass retries next cycle (bounded to that
+day). The sync pass (`_pattern_live_run_eod_outcomes_sync`, via `asyncio.to_thread`) loads **raw** rows
+via `store.query_live_hit_rows()` (no identity dedupe), keeps today's rows, and groups by identity
+`(symbol, timeframe, pattern_id, start_date)`: **entry levels from the latest row** per identity
+(max `(created_at, id)`), but the **grading anchor is first-seen `min(created_at)`** — re-detections
+share a created batch, so grading from the latest row would leave zero bars after it. Bars after the
+anchor come first from the in-memory `RingStore` 1m frame; symbols with no ring bars fall back to a
+**full-day** 1m `market_data.fetch_candles(symbol, 1, today, today)` (limiter-counted on that path,
+fail-soft `[]`). Grading is the pure `live.grade_hit_outcome(latest, bars)`: `target_hit` / `stop_hit`
+(both levels in one bar → conservative `stop_hit`) / `neither` / `unknown`, with level defects
+classified **before** racing bars — `missing_levels` (missing/non-positive entry/target/stop) and
+`invalid_levels` (wrong-side target/stop vs entry) are **distinct buckets, never folded into
+`ungraded`**. Outcomes (`outcome`, `outcome_at`, `mfe_pct`, `mae_pct`, `bars_after_count`) **merge**
+into the latest row's `payload_json` via `store.update_hit_payloads` (existing keys preserved). Digest
+written to `{log_dir}/digest-<YYYYMMDD>.json`: `date`, `total_hits` (identities graded),
+`distinct_symbols`, `by_pattern`, `by_outcome`, `top_confirmed` (top 10 `confirmed` by confidence
+desc: symbol/tf/pattern/confidence/outcome).
+### 4.14 WS provisional (opt-in, default off; follow-up)
+`PATTERN_LIVE_WS_PROVISIONAL` (default **off**; accessor re-reads env but the feed is captured **once**
+at startup — restart to change) gates `chart_patterns/live_ws.py`. `live_ws_factory` is a
+**process-wide singleton**: at most one `ProvisionalEngine` and one
+`MarketDataStreamerV3(mode="ltpc")` streamer per process (Upstox allows 2 connections/user — one
+long-lived connection, never per-viewer/request; disable/import/SDK failure yields `None`). Server
+wiring `_pattern_live_start_ws(tiers, store, hit_sink)` is lazy-defensive via the config accessor
+(disabled/unavailable → `None`, loop continues without provisional detections; handle stopped in the
+shutdown `finally`). The engine (5m only; tiers allowing `5m` — T0/T1/T2) folds LTPC ticks into a
+forming 5m bar and, at most once per IST minute per symbol, runs detection on closed 5m bars + the
+forming bar, flags hits **`provisional=True`**, and emits them via the same `hit_sink` buffer →
+daily-job flush. The flag is **persisted in `payload_json`** (`store._add_hit_rows`:
+`"provisional": bool(hit.get("provisional"))` — `False` for closed-bar hits; no schema change).
+**Retraction:** an identity that vanishes **while its 5m bin is still forming** is a retraction
+candidate (`sink_retract` when wired); an identity from a bin that has since closed simply ages out
+(closed-bar detection supersedes provisional state). Current server wiring passes only
+`sink=hit_sink` (no `sink_retract`), so retraction currently drops the identity from the engine's
+emitted set without a handler deleting an already-flushed row (§7). **LTPC volume caveat:** `ltq` is
+the quantity of the last trade/update, not a delta stream — summing it over ticks can double-count
+repeated updates and miss fills, so provisional volume is approximate and must not be trusted for
+volume-confirmation logic the way closed official bars are. **Frontend chip is present at edit time:**
+`PatternHitDTO.provisional?` is in `src/types/chartPatterns.ts` and `PatternCard` renders a muted
+`PROVISIONAL` chip (`patterns-card-provisional-<symbol>`, title "may change or retract when the bar
+closes") only when `hit.provisional === true`.
 ## 5. Verification evidence (recorded)
 Counts are recorded branch-tree results (changelog Verification/Data-Ops); lane runs overlapped — do
 not sum them; integrated tier numbers govern.
@@ -234,6 +330,11 @@ pill/note, auto-grid, Scan+Matrix disabled], `tradeable-selected` [3,637 pill, l
 disabled], `loading`); visible post-fixes: ticker two rows (SENSEX visible), full chip labels, muted
 disabled. **Evidence audit exit 0; independent verifier A+** (`UI_RULES.md` §7; no commit/push/PR
 before A+).
+- **Follow-up lanes (addendum, lane-reported; overlapping — do not sum):** Lane C combined **97**,
+Lane E **54**, WS **67**, FE badge **152+32**, limiter alarm **54**. Post-merge targeted gates
+supersede the pre-merge Tier-1 record above: backend targeted **556** + FE **455** (post-merge) are
+the current gates; the **578** run remains the authoritative **pre-merge** integration gate, not a
+post-merge count.
 ## 6. How to run/review locally
 From `stock-screener-ui/` in a worktree you own (Codespaces:
 `/workspaces/test-rag/.agent-worktrees/<task>/`).
@@ -257,7 +358,9 @@ API_PORT=8876 UI_PORT=5174 VITE_PROXY_TARGET=http://127.0.0.1:8876 ./start.sh
 ```
 `API_PORT`/`UI_PORT` move listeners off 8765/5173. **Do NOT set `VITE_API_BASE_URL` to the localhost
 alternate port** — client-side read makes browser dial it directly and fail in Codespaces (§4.10);
-leave client on same-origin proxy. `./start.sh restart` after backend edits (no `--reload`; stale
+leave client on same-origin proxy. `start.sh` waits **60s** for API health and UI startup (§4.10;
+header example: `API_PORT=8876 UI_PORT=5273 VITE_PROXY_TARGET=http://127.0.0.1:8876 ./start.sh`).
+`./start.sh restart` after backend edits (no `--reload`; stale
 process serves old code).
 ### 6.3 Review steps
 1. Open UI on `UI_PORT`; login **`qa@test.com`/`qa123` — local QA DB only** (exists only where
@@ -280,10 +383,24 @@ seeding not grace-gated but no live closes off-hours).
 | `retention prune failed tf=…; continuing` | prune retries next flush; saves unaffected |
 | `DB hit persist failed tf=…; falling back to JSONL` | hits in `hits-YYYYMMDD.jsonl` |
 | `forkserver unavailable (…); sequential detection` | degraded pool (never fork fallback) |
+| `hit dedupe failed tf=…; continuing` | identity dedupe failed that flush; hits still saved (duplicates possible) |
+| `alert path failed: …` | alerts sink failed soft; poll loop unaffected |
+| `digest <date>: total=… symbols=… outcomes=…` | EOD outcomes+digest written once/day after 15:31 (`digest-<date>.json`) |
+| `Upstox rate limiter fail-open … consumer=… reason=…` | limiter fail-open (local limits disabled); throttled ≤1/60s/process, consumer+reason only |
 ## 7. Known residuals/limits
-- **Duplicate hit rows (bounded):** cancelled flush re-buffers groups, but in-flight save thread is
-detached (`to_thread` cannot cancel running thread) and may still land same hits → retry duplicates
-that one group. Bounded by daily retention prune + read-side/UI dedupe collapsing duplicates.
+- **Duplicate hit rows (partially replaced by identity dedupe):** re-detections of the same identity
+`(symbol, timeframe, pattern_id, start_date)` later the same day now **replace** their earlier row in
+the daily job (delete-then-insert in the sink, §4.5) instead of accumulating; the cross-day retention
+prune still applies. Residual duplicates remain possible where identity cannot dedupe: hits missing
+`start_date` never dedupe (always insert), a failed dedupe delete logs and saves anyway, and a
+cancelled flush still re-buffers its groups while its in-flight save thread is detached
+(`to_thread` cannot cancel a running thread) and may land the same hits the retry then re-saves —
+read-side/UI dedupe still collapses those. Bounded, not eliminated.
+- **WS provisional retraction not wired + LTPC volume (opt-in):** the engine retracts identities that
+vanish inside their still-forming 5m bin via `sink_retract` **when wired**, but server wiring passes
+only `sink=hit_sink`, so no retract handler deletes an already-flushed provisional row (§4.14);
+LTPC `ltq` volume is approximate (summed last-trade quantities double-count/miss fills) and must not
+drive volume-confirmation.
 - **F3 watermark-before-dispatch at EOD:** phase-1 append advances watermark before phase-2
 dispatch; dispatch failure/stop on final session-end cycle drops that tick's detections (`errors`++)
 and watermark dedupe prevents re-dispatch next tick. Bar is in ring (not lost); only that close's
@@ -307,14 +424,15 @@ keep both sides, re-run touched suites (`AGENTS.md` release-PR recovery).
 | Slice | Key files | Notes |
 |---|---|---|
 | Bulk I1 fetch | `market_data/market_data.py` (`fetch_ohlc_batch_i1`, `_fetch_i1_chunk`, `_ohlc_chunk_allowed`) | 500-key chunks; `live`/`prev`/`last_price`; denied chunk skipped |
-| Live engine | `chart_patterns/live.py` (`RingStore`, `LiveEngine`, `poll_i1_once`, `seed_from_fetch`, `assign_tiers`, `_detect_jobs_batch`, `_worker_init_pdeathsig`) | Columnar rings/guards; append/detect split; signature skip; batch dispatch |
-| Server task/sink | `api_server_fastapi.py` (`pattern_live_task`, `_pattern_live_*`, `chart_patterns_bootstrap_task`) | Minute poll; seed/`seeded_done`; `cpj_live` sink/prune/JSONL; shutdown order |
-| Config/universes/store | `chart_patterns/config.py`, `universes.py`, `store.py`, `candles.py` | `PATTERN_LIVE_*` accessors; tradeable set (`live` absent); `save_job`/`save_hits_batch`/`delete_hits_for`/`attach_derived_fields`; seed fetcher/resampler |
-| Limiter | `upstox_trader/rate_limiter.py`, `queued_rate_limiter.py` | 1800 s `ACQUIRE_LUA`, clamps/probes; `LocalRateLimitTimeout` |
+| Live engine | `chart_patterns/live.py` (`RingStore`, `LiveEngine`, `poll_i1_once`, `seed_from_fetch`, `assign_tiers`, `_detect_jobs_batch`, `_worker_init_pdeathsig`, `LIVE_STATUS`/`record_poll_stats`, `grade_hit_outcome`) | Columnar rings/guards; boundary finalize; append/detect split; signature skip; batch dispatch; status registry; EOD grader |
+| WS provisional + live status | `chart_patterns/live_ws.py` (`ProvisionalEngine`, `live_ws_factory` singleton); `api/chart_patterns.py` (`GET /live/status`) | Opt-in (default off) singleton LTPC, 5m provisional, `provisional=True` in payload; status snapshot fail-soft `{}` |
+| Server task/sink | `api_server_fastapi.py` (`pattern_live_task`, `_pattern_live_*`, `chart_patterns_bootstrap_task`) | Minute poll; seed/`seeded_done`; `cpj_live` sink/prune/identity-dedupe/JSONL; alerts + EOD outcomes/digest + status recording + WS start/stop; shutdown order |
+| Config/universes/store | `chart_patterns/config.py`, `universes.py`, `store.py`, `candles.py` | `PATTERN_LIVE_*` accessors (alerts/WS envs included); tradeable set (`live` absent); `save_job`/`save_hits_batch`/`delete_hits_for`/`delete_hits_by_identity`/`query_live_hit_rows`/`update_hit_payloads`/`attach_derived_fields`; seed fetcher/resampler |
+| Limiter | `upstox_trader/rate_limiter.py`, `queued_rate_limiter.py` | 1800 s `ACQUIRE_LUA`, clamps/probes, throttled fail-open alarm (consumer+reason only); `LocalRateLimitTimeout` |
 | Watch | `chart_patterns/watch.py` (`_ltp_batch`, `_SNAPSHOT_UNIVERSES`) | Counted LTP + tape fallback; live combos, computed skipped |
-| Frontend | `src/state/chartPatterns.ts`; `src/components/patterns/{UniverseBar,PatternFilterRail}.tsx` + results surfaces; `src/components/layout/MarketTicker.tsx` | Pseudo-universe/auto-5m/muted-disabled; chips; ticker wrap |
-| Launch/proxy | `vite.config.ts`, `start.sh` | `VITE_PROXY_TARGET` split; `API_PORT`/`UI_PORT`, child kill on reclaim |
-| Scripts/tests/evidence | `scripts/{benchmark_detectors,fetch_instruments,seed_instruments,seed_qa_data}.py`; `tests/test_pattern_live_task.py`, `test_chart_patterns_live*.py`, `test_market_data_i1.py`, `test_rate_limiter_30min.py`, `test_watch_ltp_limiter.py`, `e2e/patterns-live-capture.spec.ts`; `docs/screenshots/live-patterns/` | Benchmark vs gates; seeding; lane suites; 8-state evidence + manifest |
+| Frontend | `src/state/chartPatterns.ts` (`fetchLiveStatus`); `src/components/patterns/{UniverseBar,PatternFilterRail,PatternCard}.tsx` + results surfaces; `src/components/layout/MarketTicker.tsx`; `src/types/chartPatterns.ts` | Pseudo-universe/auto-5m/muted-disabled; live-status badge (60s, Live scope, fail-soft hide); PROVISIONAL chip when `provisional===true`; chips; ticker wrap |
+| Launch/proxy | `vite.config.ts`, `start.sh` | `VITE_PROXY_TARGET` split; `API_PORT`/`UI_PORT`/`VITE_PROXY_TARGET` alternate-port example; 60s health waits; child kill on reclaim |
+| Scripts/tests/evidence | `scripts/{benchmark_detectors,fetch_instruments,seed_instruments,seed_qa_data}.py`; `tests/test_pattern_live_task.py`, `test_chart_patterns_live*.py`, `test_market_data_i1.py`, `test_rate_limiter_30min.py`, `test_watch_ltp_limiter.py`, `test_live_sink_outcomes.py`, `test_live_ws.py`, `test_rate_limiter_alarm.py`, `e2e/patterns-live-capture.spec.ts`; `docs/screenshots/live-patterns/` | Benchmark vs gates; seeding; lane suites; 8-state evidence + manifest |
 | Contract/changelog | `chart_patterns/CONTRACT.md`, `changelog/2026-12-15.md`, `docs/{MAP,AGENT_QUICKSTART}.md` | Frozen contract; dated record; pointers |
 **No DB migration** shipped: live hits reuse `pattern_compute_jobs`/`pattern_hits` under
 `universe="live"` daily jobs.
