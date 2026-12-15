@@ -79,6 +79,19 @@ _HEADER_RE = re.compile(
 )
 
 
+#: ``Bearer <token>`` must be redacted before the header regex runs: that
+#: regex stops at the space after the scheme, so ``Authorization: Bearer
+#: <token>`` kept the token in clear text. The token charset excludes
+#: brackets, so an already-redacted ``Bearer [redacted]`` never re-matches —
+#: which keeps this idempotent and lets the ``log_redaction`` wrapper's
+#: Bearer pre-pass compose as a no-op here.
+_BEARER_TOKEN_RE = re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/=\-]+")
+#: The header regex then consumes the scheme word itself
+#: (``Authorization: Bearer [redacted]`` -> ``Authorization: [redacted]
+#: [redacted]``); collapse that doubled placeholder back to one.
+_DOUBLED_REDACTED_RE = re.compile(r"(\[redacted\])(\s+\1)+")
+
+
 def redact_sensitive(text: object) -> str:
     """Remove credential-adjacent values, keeping the rest of the line.
 
@@ -86,10 +99,11 @@ def redact_sensitive(text: object) -> str:
     the Fyers SDK) log the raw HTTP handshake themselves — those lines never
     pass through our error handling, so only a filter can catch them.
     """
-    out = str(text or "")
+    out = _BEARER_TOKEN_RE.sub(r"\1 [redacted]", str(text or ""))
     out = _BLOB_RE.sub(" [redacted] ", out)
     out = _HEADER_RE.sub(r"\1\2[redacted]", out)
-    return re.sub(r"\s+", " ", out).strip()
+    out = re.sub(r"\s+", " ", out).strip()
+    return _DOUBLED_REDACTED_RE.sub(r"\1", out)
 
 
 #: How each broker is written in user-facing text.
