@@ -125,6 +125,9 @@ export function clampPillOrigin(
 export interface PillBounds {
   width: number;
   height: number;
+  /** X of the plot's left edge in placement coordinates (default 0). The
+   *  gutter zone is [plotLeft, plotLeft + PILL_GUTTER_ZONE_W). */
+  plotLeft?: number;
   /** Reserved rects pills must not cover (pane-title zones, R06). */
   blocked?: { x1: number; y1: number; x2: number; y2: number }[];
 }
@@ -145,12 +148,17 @@ export const PILL_H = 18;
 export const PILL_COMPACT_H = 14;
 /** Right price-axis gutter pills must never paint over (R06 residual). */
 export const PILL_AXIS_ZONE_W = 64;
+/** Left gutter zone width: rects starting left of plotLeft + this are zone rects. */
+export const PILL_GUTTER_ZONE_W = 96;
+/** Max individual pills per placed side whose rect lands in the gutter zone. */
+export const PILL_GUTTER_ZONE_BUDGET = 3;
 
 export interface PillPlacement {
   lane: number;
   above: boolean;
   compact: boolean;
-  /** Iter3 fan-out x offset (0 when undisplaced) — plumbed to drawPill for paint parity. */
+  /** Fan-out + gutter-cascade x offset (0 when undisplaced) — plumbed to
+   *  drawPill so the painted rect equals this placement rect. */
   dx: number;
   rect: { x1: number; y1: number; x2: number; y2: number };
   /** Iter3: set on pills replaced by ONE aggregate pill (overflow beyond
@@ -176,9 +184,13 @@ export function aggregatePillWidth(count: number, compact: boolean): number {
  * placement flips to the opposite side. Dense same-side clusters (>6
  * chain-overlapping pills anchored in the top/bottom plot region) use the
  * compact tier (height 14, narrower padding; font stays at the 12px
- * floor). Without bounds: legacy lane-only behavior, cap 5. Residual: a
- * cluster denser than both sides' plot height falls back to the preferred
- * side's last lane (clamped on-canvas, may overlap).
+ * floor). Without bounds: legacy lane-only behavior, cap 5. Gutter zone:
+ * rects starting left of plotLeft+96 carry a per-side budget of 3
+ * individuals (cascade +14px × zone index); gutter pills beyond budget
+ * aggregate into one "+N" pill per input side instead of escaping the
+ * zone individually. Residual: a cluster denser than both sides' plot
+ * height falls back to the preferred side's last lane (clamped
+ * on-canvas, may overlap).
  */
 export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds): PillPlacement[] {
   // Iter2: lane step = pillHeight + 4px gap (was +2) — at 2px the stroked
@@ -190,12 +202,9 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
     .sort((a, b) => a.x - b.x || a.y - b.y);
 
   const compact = Array.from({ length: pills.length }, () => false);
-  const groupIdOf = Array.from({ length: pills.length }, () => 0);
   if (bounds) {
     let group: typeof sorted = [];
-    let groupSeq = 0;
     const flush = () => {
-      for (const g of group) groupIdOf[g.i] = groupSeq;
       if (group.length > 6) {
         for (const g of group) {
           const inEdgeRegion = g.above ? g.y < bounds.height * 0.35 : g.y > bounds.height * 0.65;
@@ -203,7 +212,6 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         }
       }
       group = [];
-      groupSeq += 1;
     };
     for (const p of sorted) {
       const prev = group[group.length - 1];
@@ -221,8 +229,15 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
     ...(bounds?.blocked ?? []).map((b) => ({ ...b, blocked: true })),
     ...(bounds ? [{ x1: Math.max(0, bounds.width - PILL_AXIS_ZONE_W), y1: 0, x2: bounds.width, y2: bounds.height, blocked: true }] : []),
   ];
-  const overflowByGroup = new Map<number, number[]>();
-  const gutterPlaced: Record<"above" | "below", number> = { above: 0, below: 0 };
+  // Overflow aggregates per SIDE (not per chain group — distributed
+  // real-world anchors fragment chain groups into singleton "+1" pills).
+  const overflowBySide = new Map<boolean, number[]>();
+  // Gutter zone [plotLeft, plotLeft+96): budget counts placed INDIVIDUAL
+  // rects landing in the zone, per placed side. Real anchors are distributed
+  // along the first bars (each its own chain group), so a zone budget — not
+  // a cluster cap — is what stops the left-edge pill wall.
+  const zoneEnd = (bounds?.plotLeft ?? 0) + PILL_GUTTER_ZONE_W;
+  const zonePlaced: Record<"above" | "below", number> = { above: 0, below: 0 };
   const result: PillPlacement[] = Array.from({ length: pills.length }) as PillPlacement[];
   for (const p of sorted) {
     const isCompact = compact[p.i];
@@ -234,26 +249,27 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       const space = above ? p.y - 14 - h : bounds.height - (p.y + 14) - h;
       return Math.max(0, Math.floor(space / step));
     };
-    // Iter5/6 gutter de-clutter: anchors within 96px of the plot left cascade
-    // rightward +14px per lane (diagonal instead of a vertical wall stuck to
-    // the edge), and at most 3 individual pills per side may occupy the
-    // gutter — further gutter pills overflow into the aggregate mechanism.
-    const isGutter = bounds != null && p.x < 96;
-    const cascadeFor = (lane: number) => (isGutter ? lane * 14 : 0);
+    // Gutter cascade: a zone pill is offset rightward by zone-index × 14px
+    // (diagonal, not a vertical wall). dxTotal is solved from the desired bx
+    // so drawPill (which re-clamps x + dx − w/2) paints exactly this rect —
+    // adding the cascade to dx alone lets the left clamp absorb it at
+    // x ≈ w/2, painting pills left of their collision-checked rects.
     const rectFor = (above: boolean, lane: number, dx = 0) => {
       const rawBy = above ? p.y - 14 - h - lane * step : p.y + 14 + lane * step;
       if (!bounds) {
         const rawBx = p.x + dx - w / 2;
-        return { x1: rawBx, y1: rawBy, x2: rawBx + w, y2: rawBy + h };
+        return { rect: { x1: rawBx, y1: rawBy, x2: rawBx + w, y2: rawBy + h }, dxTotal: dx };
       }
       // R06 residual: keep rects left of the price-axis gutter (clamp x),
       // then canvas-clamp y (and x for over-wide pills).
-      const axisSafeBx = Math.min(
-        Math.max(p.x + dx + cascadeFor(lane) - w / 2, 0),
-        Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
-      );
-      const c = clampPillOrigin(axisSafeBx, rawBy, w, h, bounds.width, bounds.height);
-      return { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h };
+      const axisMaxBx = Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w);
+      const unclampedBx = p.x + dx - w / 2;
+      const baseBx = Math.min(Math.max(unclampedBx, 0), axisMaxBx);
+      const cascade = baseBx < zoneEnd ? zonePlaced[above ? "above" : "below"] * 14 : 0;
+      const desiredBx = Math.min(Math.max(baseBx + cascade, 0), axisMaxBx);
+      const dxTotal = desiredBx - (p.x - w / 2);
+      const c = clampPillOrigin(desiredBx, rawBy, w, h, bounds.width, bounds.height);
+      return { rect: { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h }, dxTotal };
     };
     // Blocked zones (titles/axis gutter) collide on strict overlap only:
     // rects clamped flush against a zone edge (x2 == zone x1) are legal.
@@ -263,13 +279,24 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         const e = q.blocked ? 0 : GAP;
         return r.x1 < q.x2 + e && r.x2 > q.x1 - e && r.y1 < q.y2 + e && r.y2 > q.y1 - e;
       });
+    // A gutter anchor (natural bx in the zone) may only place individually
+    // inside the zone, within its placed side's budget — fan-out/flip
+    // escapes to x ≥ zoneEnd would rebuild the wall just right of the zone,
+    // so over-budget gutter pills overflow to the per-side aggregate.
+    const gutterAnchor =
+      bounds != null &&
+      Math.min(
+        Math.max(p.x - w / 2, 0),
+        Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w),
+      ) < zoneEnd;
     const trySide = (above: boolean, dx: number): PillPlacement | null => {
-      if (isGutter && gutterPlaced[above ? "above" : "below"] >= 3) return null;
       const maxLane = maxLaneFor(above);
       for (let lane = 0; lane <= maxLane; lane += 1) {
-        const rect = rectFor(above, lane, dx);
+        const { rect, dxTotal } = rectFor(above, lane, dx);
+        if (bounds && rect.x1 < zoneEnd && zonePlaced[above ? "above" : "below"] >= PILL_GUTTER_ZONE_BUDGET) continue;
+        if (bounds && gutterAnchor && rect.x1 >= zoneEnd) continue;
         if (!collides(rect)) {
-          return { lane, above, compact: isCompact, dx: dx + cascadeFor(lane), rect };
+          return { lane, above, compact: isCompact, dx: dxTotal, rect };
         }
       }
       return null;
@@ -301,34 +328,38 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       if (!bounds) {
         // Legacy no-bounds contract: forced last lane (pillLaneOffsets tests).
         const lane = maxLaneFor(p.above);
-        chosen = { lane, above: p.above, compact: isCompact, dx: 0, rect: rectFor(p.above, lane) };
+        const { rect, dxTotal } = rectFor(p.above, lane);
+        chosen = { lane, above: p.above, compact: isCompact, dx: dxTotal, rect };
       } else {
-        // True overflow: collected for aggregation in pass 2 (never forced
-        // onto a colliding lane — the pre-iter3 fallback guaranteed overlap).
-        const arr = overflowByGroup.get(groupIdOf[p.i]) ?? [];
+        // True overflow: collected per SIDE for aggregation in pass 2 (never
+        // forced onto a colliding lane — the pre-iter3 fallback guaranteed
+        // overlap; per-group aggregates fragmented into singleton "+1"s).
+        const arr = overflowBySide.get(p.above) ?? [];
         arr.push(p.i);
-        overflowByGroup.set(groupIdOf[p.i], arr);
+        overflowBySide.set(p.above, arr);
         continue;
       }
     }
     result[p.i] = chosen;
     placed.push(chosen.rect);
-    if (isGutter) gutterPlaced[chosen.above ? "above" : "below"] += 1;
+    if (bounds && chosen.rect.x1 < zoneEnd) zonePlaced[chosen.above ? "above" : "below"] += 1;
   }
 
-  // Iter3 pass 2: one aggregate pill per overflow group, placed at the next
-  // free lane (either side) around the group's median anchor. Dominant side
-  // = majority preferred side among overflow pills.
-  for (const [gid, indices] of overflowByGroup) {
+  // Pass 2: ONE aggregate pill per overflowing SIDE, placed at the next
+  // free lane (either side) around the side's median anchor (clamped
+  // in-plot by rectForAgg); the draw loop paints it once at this rect with
+  // the dominant member color.
+  for (const [sideAbove, indices] of overflowBySide) {
+    const gid = sideAbove ? 0 : 1;
     const members = indices.map((i) => sorted.find((s) => s.i === i)!).filter(Boolean);
     if (!members.length) continue;
     const count = members.length;
     const label = `+${count}`;
     const ys = members.map((m) => m.y).sort((a, b) => a - b);
     const medianY = ys[Math.floor(ys.length / 2)];
-    const medianX = members.reduce((a, m) => a + m.x, 0) / members.length;
-    const aboveCount = members.filter((m) => m.above).length;
-    const preferredAbove = aboveCount >= count - aboveCount;
+    const xs = members.map((m) => m.x).sort((a, b) => a - b);
+    const medianX = xs[Math.floor(xs.length / 2)];
+    const preferredAbove = sideAbove;
     const isCompactAgg = members.some((m) => compact[m.i]);
     const h = isCompactAgg ? PILL_COMPACT_H : PILL_H;
     const w = aggregatePillWidth(count, isCompactAgg);
