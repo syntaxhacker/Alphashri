@@ -3,8 +3,10 @@ import type { Trade } from "../../types/backtest";
 import {
   backendEdgeBuckets,
   bestBucket,
+  bestWorstBySymbol,
   bucketBy,
   EDGE_ALIASES,
+  exitMixFromStats,
   entryHour,
   entryWeekday,
   exitReasonEdge,
@@ -188,6 +190,26 @@ describe("backendEdgeBuckets (stats.edge, optional)", () => {
     expect(winRate(out![0])).toBe(50);
   });
 
+  test("preserves backend profit_factor (incl. null = infinite) and expectancy", () => {
+    const stats = {
+      edge: {
+        byHour: [
+          { key: "09", label: "09–10", count: 4, wins: 4, losses: 0, breakeven: 0, net_pnl: 120, profit_factor: null, expectancy: 30 },
+          { key: "13", label: "13–14", count: 2, wins: 1, losses: 1, breakeven: 0, net_pnl: -40, profit_factor: 0.5, expectancy: -20 },
+          { key: "14", label: "14–15", count: 1, wins: 0, losses: 1, breakeven: 0, net_pnl: -10, profit_factor: "bad", expectancy: "bad" },
+        ],
+      },
+    };
+    const out = backendEdgeBuckets(stats, EDGE_ALIASES.hour);
+    // null PF is a value (infinite), not absence — must survive as an own property.
+    expect(out![0]).toHaveProperty("profitFactor", null);
+    expect(out![0]).toMatchObject({ expectancy: 30 });
+    expect(out![1]).toMatchObject({ profitFactor: 0.5, expectancy: -20 });
+    // Garbage values are dropped, not coerced.
+    expect(out![2]).not.toHaveProperty("profitFactor");
+    expect(out![2]).not.toHaveProperty("expectancy");
+  });
+
   test("derives losses when a backend bucket has breakeven_trades but no losses", () => {
     const stats = {
       edge: {
@@ -258,5 +280,49 @@ describe("best/worst bucket", () => {
     expect(worstBucket(buckets)?.key).toBe("b");
     expect(bestBucket([{ key: "n", label: "N", count: 1, wins: 0, netPnl: -1 }])).toBeNull();
     expect(worstBucket([{ key: "p", label: "P", count: 1, wins: 1, netPnl: 1 }])).toBeNull();
+  });
+});
+
+describe("bestWorstBySymbol (R51)", () => {
+  test("aggregates net per symbol and picks extremes", () => {
+    const { best, worst } = bestWorstBySymbol([
+      { symbol: "NETWEB", net_pnl: 100 },
+      { symbol: "NETWEB", net_pnl: 50 },
+      { symbol: "SBILIFE", net_pnl: -80 },
+      { symbol: "SBILIFE", net_pnl: -20 },
+      { symbol: "TCS", net_pnl: 10 },
+      { symbol: "", net_pnl: 999 },
+      { symbol: "INFY" },
+    ]);
+    expect(best).toEqual({ symbol: "NETWEB", count: 2, netPnl: 150 });
+    expect(worst).toEqual({ symbol: "SBILIFE", count: 2, netPnl: -100 });
+  });
+
+  test("empty pooled input yields nulls", () => {
+    expect(bestWorstBySymbol([])).toEqual({ best: null, worst: null });
+  });
+});
+
+describe("exitMixFromStats (R54)", () => {
+  test("normalizes cross-family exit keys into canonical order", () => {
+    expect(
+      exitMixFromStats({
+        exits: { TP: 3, SL: 4, EOD: 20, TRAILING_STOP: 1, MAX_HOLD: 2, CUSTOM_X: 5, tp: 1 },
+      }),
+    ).toEqual([
+      { label: "TP", count: 4 },
+      { label: "SL", count: 4 },
+      { label: "EOD", count: 20 },
+      { label: "Trailing stop", count: 1 },
+      { label: "Max hold", count: 2 },
+      { label: "CUSTOM_X", count: 5 },
+    ]);
+  });
+
+  test("absent/empty exits yield null (omit surface)", () => {
+    expect(exitMixFromStats(null)).toBeNull();
+    expect(exitMixFromStats({})).toBeNull();
+    expect(exitMixFromStats({ exits: {} })).toBeNull();
+    expect(exitMixFromStats({ exits: { TP: 0 } })).toBeNull();
   });
 });
