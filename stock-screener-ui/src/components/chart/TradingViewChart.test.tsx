@@ -1060,13 +1060,16 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
     expect(overlaps).toBe(0);
   });
 
-  test("iter5: gutter cap ≤6/side + cascade bx increasing with lane + paint parity", () => {
+  test("iter6: gutter cap ≤3/side + cascade bx increasing with lane + paint parity", () => {
     const bounds = { width: 984, height: 900 };
     const pills = Array.from({ length: 14 }, () => ({ x: 20, y: 300, width: 40, above: true }));
     const placements = pillPlacements(pills, bounds);
     const individuals = placements.filter((p) => !p.aggregate);
-    expect(individuals.filter((p) => p.above).length).toBeLessThanOrEqual(6);
-    expect(individuals.filter((p) => !p.above).length).toBeLessThanOrEqual(6);
+    expect(individuals.filter((p) => p.above).length).toBeLessThanOrEqual(3);
+    expect(individuals.filter((p) => !p.above).length).toBeLessThanOrEqual(3);
+    // Total gutter individuals + aggregate pills ≤8 (6 individuals + aggregates).
+    const aggIds = new Set(placements.filter((p) => p.aggregate).map((p) => p.aggregate!.id));
+    expect(individuals.length + aggIds.size).toBeLessThanOrEqual(8);
     const rects = uniquePaintedRects(pills, placements, bounds);
     let overlaps = 0;
     for (let i = 0; i < rects.length; i += 1) {
