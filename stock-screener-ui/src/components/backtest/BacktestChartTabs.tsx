@@ -88,7 +88,10 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
 
           <Group gap={8} align="center" className="flex items-center">
             {/* flex-none + min-w floor: as bare flex items the selects shrink below
-                their declared w (w only sets the root width), clipping "Native". */}
+                their declared w (w only sets the root width), clipping "Native".
+                No clearable here: its × button sits inside the select's adornments
+                row and ate 32px, leaving the native select at 72px of the 104px
+                root (measured live). "Native" is itself the cleared state. */}
             <Select
               data-testid="chart-tf-select"
               aria-label="Chart timeframe"
@@ -98,7 +101,6 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
               data={TF_OPTIONS}
               w={104}
               size="sm"
-              clearable
             />
             <Select
               id="chart-zoom-select"

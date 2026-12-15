@@ -98,6 +98,10 @@ describe("BacktestChartTabs chart branch", () => {
     const zoom = screen.getByTestId("chart-zoom-select");
     expect(zoom).toHaveClass("flex-none", "min-w-[80px]");
     expect((zoom as HTMLElement).style.width).toBe("80px");
+    // Live-measured root cause (R15 residual): a clear × inside the select's
+    // adornments row ate 32px, leaving the native select at 72px of the 104px
+    // root. "Native" is the cleared state, so no clear button may render.
+    expect(tf.querySelector('button[aria-label="clear"]')).toBeNull();
   });
 
   // R27/R29: empty states fill the flex panel (h-full), radius comes from the

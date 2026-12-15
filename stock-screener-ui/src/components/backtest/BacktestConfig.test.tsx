@@ -129,6 +129,24 @@ describe("BacktestConfig", () => {
     });
   });
 
+  // Polish: bare boolean checkbox (24px) centred in the 30px control band so
+  // its param row matches sibling number/select rows (measured 42.4 vs 48.4px).
+  it("centres boolean param in a 30px control band matching sibling inputs", () => {
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "orb",
+          selectedVariation: "var-1",
+          strategies: [mockStrategy({ id: "orb", name: "ORB" })],
+          variations: [mockVariation({ strategy_type: "orb" })],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const band = screen.getByTestId("param-enable_shorts-control");
+    expect(band).toHaveClass("flex", "min-h-[30px]", "items-center");
+    expect(within(band).getByTestId("param-enable_shorts")).not.toBeChecked();
+  });
+
   it("renders orb schema inputs when strategies fetch failed (strategies empty)", () => {
     render(() => <BacktestConfig
         {...defaultProps({
