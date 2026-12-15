@@ -368,7 +368,7 @@ describe("BacktestConfig", () => {
     const run = screen.getByTestId("run-backtest-btn");
     const footer = run.parentElement;
     expect(footer).toHaveClass("min-w-0", "flex-wrap", "justify-start");
-    expect(footer).toHaveClass("max-w-[calc(100vw-12px)]", "sm:max-w-none", "sm:justify-end");
+    expect(footer).toHaveClass("max-w-full", "sm:max-w-none", "sm:justify-end");
     expect(run).toHaveClass("w-full", "sm:w-auto");
   });
 });
