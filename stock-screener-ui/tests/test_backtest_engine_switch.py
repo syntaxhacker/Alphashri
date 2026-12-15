@@ -105,8 +105,15 @@ def test_sim_engine_installs_shim_and_exposes_strategies():
 def test_invalid_engine_is_rejected():
     proc = _run_child("import backtest.strategies", engine="bogus")
     assert proc.returncode != 0, "bogus BACKTEST_ENGINE must fail the import"
-    assert "must be 'nautilus' or 'sim'" in proc.stderr, (
-        f"expected validation error in stderr, got:\n{proc.stderr}"
+    assert "BACKTEST_ENGINE must be" in proc.stderr, (
+        f"expected BACKTEST_ENGINE validation error in stderr, got:\n{proc.stderr}"
+    )
+    for allowed in ("'candle'", "'sim'", "'nautilus'"):
+        assert allowed in proc.stderr, (
+            f"expected {allowed} among allowed engines in stderr, got:\n{proc.stderr}"
+        )
+    assert ", got 'bogus'" in proc.stderr, (
+        f"expected exact got-'bogus' suffix in stderr, got:\n{proc.stderr}"
     )
 
 
@@ -133,3 +140,6 @@ def test_nautilus_engine_fails_loudly_when_package_missing():
     assert "requires nautilus_trader" in proc.stderr, (
         f"expected a named error in stderr, got:\n{proc.stderr}"
     )
+    # Robust assert (normalize-dispatch Patch 6): prefix + all three quoted
+    # allowed values + exact got-'bogus' suffix; order-insensitive between
+    # values, so aligning the adapters-layer message (Patch 8) cannot break it.

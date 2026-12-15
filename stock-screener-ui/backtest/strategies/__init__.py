@@ -14,21 +14,29 @@ import os
 
 # The engine must be chosen before any strategy module is imported: the sim shim
 # injects nautilus_trader stand-ins into sys.modules, and each strategy binds its
-# base classes at import time. sim is the default and needs no external package;
+# base classes at import time. candle is the default and needs no external package;
 # nautilus is kept as an opt-in for A/B against the real engine.
-_ENGINE = os.environ.get("BACKTEST_ENGINE", "sim")
-if _ENGINE not in ("nautilus", "sim"):
+# This import-time RuntimeError is the canonical guard for a bogus
+# BACKTEST_ENGINE at process start. backtest.adapters.get_engine_name
+# re-reads the env dynamically and raises ValueError (same message) for
+# values changed after import; the two layers are intentionally distinct.
+_ENGINE = os.environ.get("BACKTEST_ENGINE", "candle")
+if _ENGINE not in ("nautilus", "sim", "candle"):
     raise RuntimeError(
-        f"BACKTEST_ENGINE must be 'nautilus' or 'sim', got {_ENGINE!r}"
+        f"BACKTEST_ENGINE must be 'nautilus' or 'sim' or 'candle', got {_ENGINE!r}"
     )
+# "candle" is the default per-strategy adapter path and must NOT install the
+# sim shim. sim (explicit only) installs the shim as legacy fallback (and the
+# compat shim for on_bar-poking tests during migration). The nautilus branch
+# below is unchanged.
 if _ENGINE == "sim":
     from backtest.sim import install as _install_sim
 
     _install_sim()
-elif importlib.util.find_spec("nautilus_trader") is None:
+elif _ENGINE == "nautilus" and importlib.util.find_spec("nautilus_trader") is None:
     raise RuntimeError(
         "BACKTEST_ENGINE=nautilus requires nautilus_trader, which is not installed. "
-        "Use the default sim engine, or reinstall the package to A/B against it."
+        "Use the default candle engine, or reinstall the package to A/B against it."
     )
 
 from .base import BaseStrategy, StrategyParam
