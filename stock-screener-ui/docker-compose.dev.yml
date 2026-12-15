@@ -15,7 +15,7 @@ services:
       - BACKEND_LOG_LEVEL=${BACKEND_LOG_LEVEL:-WARNING}
       - SEED_DATA=true
       - REDIS_URL=redis://redis:6379/0
-    # Optional: copy .env.dev.example to .env.dev to customise. Short syntax
+    # Optional: copy .env-dev.example to .env.dev to customise. Short syntax
     # (required by default) makes a missing .env.dev a fatal compose error.
     env_file:
       - path: .env.dev
