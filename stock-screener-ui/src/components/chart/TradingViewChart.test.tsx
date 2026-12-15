@@ -60,6 +60,7 @@ import {
   visibleBarsRange,
   pillLaneOffsets,
   pillPlacements,
+  aggregatePillWidth,
   clampPillOrigin,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
@@ -979,11 +980,11 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
 
   // Iter2 reproduction: painted rect must equal placement rect (drawPill
   // recomputes from x/y/lane/above/compact with its own clamp).
-  function paintedRect(p: { x: number; y: number; width: number }, pl: { lane: number; above: boolean; compact: boolean }, bounds: { width: number; height: number }) {
+  function paintedRect(p: { x: number; y: number; width: number }, pl: { lane: number; above: boolean; compact: boolean; dx?: number }, bounds: { width: number; height: number }) {
     const h = pl.compact ? 14 : 18;
     const padX = pl.compact ? 3 : 6;
     const w = p.width - 12 + padX * 2;
-    const axisSafeBx = Math.min(Math.max(p.x - w / 2, 0), Math.max(0, bounds.width - 64 - w));
+    const axisSafeBx = Math.min(Math.max(p.x + (pl.dx ?? 0) - w / 2, 0), Math.max(0, bounds.width - 64 - w));
     const rawBy = pl.above ? p.y - 14 - h - pl.lane * (h + 4) : p.y + 14 + pl.lane * (h + 4);
     const c = clampPillOrigin(axisSafeBx, rawBy, w, h, bounds.width, bounds.height);
     return { x1: c.bx, y1: c.by, x2: c.bx + w, y2: c.by + h };
@@ -1037,6 +1038,51 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
         if (rects[i].x1 < rects[j].x2 && rects[i].x2 > rects[j].x1 && rects[i].y1 < rects[j].y2 && rects[i].y2 > rects[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+  });
+
+  test("iter3: gutter fixture ≥12 same-side pills pairwise non-overlap (unique rects)", () => {
+    const bounds = { width: 984, height: 900 };
+    const pills = Array.from({ length: 12 }, (_, i) => ({
+      x: 8 + i * 3.6,
+      y: 60 + i * 10,
+      width: 40,
+      above: true,
+    }));
+    const placements = pillPlacements(pills, bounds);
+    const unique = [...new Map(placements.map((p) => [JSON.stringify(p.rect), p.rect])).values()];
+    let overlaps = 0;
+    for (let i = 0; i < unique.length; i += 1) {
+      for (let j = i + 1; j < unique.length; j += 1) {
+        if (unique[i].x1 < unique[j].x2 && unique[i].x2 > unique[j].x1 && unique[i].y1 < unique[j].y2 && unique[i].y2 > unique[j].y1) overlaps += 1;
+      }
+    }
+    expect(overlaps).toBe(0);
+  });
+
+  test("iter3: saturated gutter cluster aggregates overflow into one '+N' pill", () => {
+    const bounds = { width: 300, height: 180 };
+    const pills = Array.from({ length: 14 }, () => ({ x: 20, y: 90, width: 40, above: true }));
+    const placements = pillPlacements(pills, bounds);
+    const aggregated = placements.filter((p) => p.aggregate);
+    expect(aggregated.length).toBeGreaterThanOrEqual(2);
+    const agg = aggregated[0].aggregate!;
+    expect(agg.label).toBe(`+${aggregated.length}`);
+    expect(agg.count).toBe(aggregated.length);
+    // All aggregate members share one rect; kept pills keep labels (no aggregate flag).
+    for (const p of aggregated) expect(p.rect).toEqual(aggregated[0].rect);
+    expect(placements.some((p) => !p.aggregate)).toBe(true);
+    // Paint parity for the aggregate: rect dims match aggregatePillWidth tier.
+    const r = aggregated[0].rect;
+    expect(r.x2 - r.x1).toBe(aggregatePillWidth(agg.count, aggregated[0].compact));
+    // Unique rects pairwise non-overlapping.
+    const unique = [...new Map(placements.map((p) => [JSON.stringify(p.rect), p.rect])).values()];
+    let overlaps = 0;
+    for (let i = 0; i < unique.length; i += 1) {
+      for (let j = i + 1; j < unique.length; j += 1) {
+        if (unique[i].x1 < unique[j].x2 && unique[i].x2 > unique[j].x1 && unique[i].y1 < unique[j].y2 && unique[i].y2 > unique[j].y1) overlaps += 1;
       }
     }
     expect(overlaps).toBe(0);
