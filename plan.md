@@ -7,55 +7,49 @@ changelog — never archived here. No A+ or completion is claimed by this file.
 
 ## Current (2026-12-15)
 
-- Branch `fix/fast-candle-backtester` @ `aa0bf6c1b` (= origin at hygiene check).
-  PR #836 head; CI-green per parent report 2026-12-15 (hygiene lane could not
-  verify PR checks locally — no network/gh in that lane).
-- Working tree is **dirty / uncommitted** on top of `aa0bf6c1b`: hygiene check
-  found 45 modified + 34 untracked (79 entries); live re-check 2026-12-15 found
-  81 entries. Concentrated in backtest API/UI (`backtest_routes.py`, `symbols.py`,
-  `backtest/{api,walkforward_api}.py`, strategies), walkforward panel/API/UI,
-  `BacktestEquityCurve*`, new tests, `openapi.yaml`, and backtest-candle-engine
-  screenshots. Remote PR head does **not** yet include this wave; committed
-  screenshot evidence at HEAD is already being superseded in-flight.
-- In-flight / queued lanes (parent-stated 2026-12-15; only the dirty-wave files
-  above were locally corroborated by the hygiene lane): A+ fix2 (F1–F9),
-  equity registration, top-up recapture, independent regrade, integration
-  commits C1–C12 via executor, PR body v4, CI watch.
-- Running app (owner-testing, parent-stated 2026-12-15; not re-probed by this
-  docs lane): backend on `:8765`, frontend on `:5173`.
-- Disk critically full — ~92% per parent report 2026-12-15 (95% live-observed
-  on `/workspaces` during this lane). Deletions **halted**; no cleanup without
-  explicit owner approval.
-- This file was absent on this branch at `aa0bf6c1b` (no deletion marker);
-  created 2026-12-15 to restore the AGENTS.md §11 living doc.
+- Branch `fix/fast-candle-backtester` @ `9cf61da33`, committed and pushed
+  (= PR #836 head, verified locally via `gh` 2026-12-15). PR #836 OPEN to `main`.
+  Integration commits through wave-3 closure are landed (history: git log).
+- CI **red** at `9cf61da33` (25 success / 1 skipped / 5 failures): Python Unit
+  Tests (1/6), Frontend Lint & TypeCheck, E2E Full shards 3/16, 7/16, 9/16.
+  Fixes in flight (assertion / click / ratchet lanes); no gate to be weakened.
+- Wave-3 verifier: grade **A**, A+ not yet signed — sole blocker is evidence
+  freshness (below), not open defects. Wave-4 verifier regrade is in flight.
+- Evidence: 37 states @1600px captured at `61d7d8a7f`; manifest sha map matches
+  disk 37/37 and audit is green for this folder modulo stale-head (0 unlisted /
+  0 sha-mismatch; global stale heads remain). Refresh pending: closure commit
+  `9cf61da33` changed config chrome after capture, so 34 config-visible states
+  need topup3 recapture + manifest head bump before A+ can sign.
+- App: backend restarted on new code and restored after the `/tmp` wipe
+  incident — `http://127.0.0.1:8765/health` 200; frontend
+  `http://127.0.0.1:5173/` 200 (both probed 2026-12-15).
+- Disk: `/workspaces` 76% used (23G/32G, 7.3G free) after freeing 5.6GiB;
+  `/tmp` 12% used. Formerly critical-full state cleared.
+- In flight (2026-12-15): topup3 recapture; manifest head bump (queued on
+  topup3); verifier wave-4; CI fixes; PR body v4 apply (draft prepared,
+  apply to final head). Working tree carries uncommitted lane edits
+  (topup3 underway) — this file itself left uncommitted for the next push batch.
 
 ## Next
 
-- [ ] **A+ fix2 — F1–F9**: land all nine fixes; do not claim A+ on partial land.
-- [ ] **Equity registration**: land the registration lane (incl. the untracked
-      `BacktestEquityCurve` files in the dirty wave), then delete this item.
-- [ ] **Top-up recapture**: recapture the topped-up screenshot/evidence set
-      for the combined tree; refresh manifest/audit evidence as required.
-- [ ] **Independent regrade**: fresh-eyes verifier regrades against the gate;
-      A+ is claimed only if/when that regrade passes — not before.
-- [ ] **Integration commits C1–C12 via executor**: executor lane reviews/splits
-      the dirty wave into commits C1–C12, commits and pushes for PR #836.
-- [ ] **PR body v4**: update the PR #836 body to the combined tree (scope,
-      commits C1–C12, evidence, gate results) after the integration commits.
-- [ ] **CI watch**: watch PR #836 CI after push; fix failures without weakening
-      any gate; record the outcome here, then delete landed items above.
+- [ ] **Wave-4 A+ regrade**: verifier regrades refreshed evidence; A+ claimed
+      only on pass + approver sign.
+- [ ] **Approver sign**: sign A+ only after wave-4 pass.
+- [ ] **PR body v4 apply**: apply prepared v4 body to the final head.
+- [ ] **CI green final head**: land assertion/click/ratchet fixes, push, watch
+      CI to green without weakening any gate.
+- [ ] **Merge decision (owner)**: merge PR #836 only on owner decision.
 
 ### Owner-gated
 
-- [ ] **Seed + restart runbook — owner-gated**: checklist/preparation only until
-      the owner explicitly clears execution (seed, then restart `:8765`/`:5173`).
-      Do not run until cleared.
+- [ ] **Instruments seed + restart — owner-gated**: preparation/checklist only
+      until owner word; do not seed until cleared.
 
 ### Deferred
 
-- [ ] **Follow-ups pool / signoff**: deferred follow-ups remain pooled, not
-      blocking the queue above; signoff is pending until the independent
-      regrade and CI watch pass. Revisit explicitly — do not silently drop.
+- [ ] **Pool soak**: deferred.
+- [ ] **Wave-4 follow-up scope**: deferred (distinct from verifier wave-4 above).
+- [ ] **Tier B**: deferred.
 
 ### Maintenance
 
