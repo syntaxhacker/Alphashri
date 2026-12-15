@@ -156,7 +156,18 @@ export function PatternCard(props: PatternCardProps) {
                   {formatTfLabel(hit().timeframe)}
                 </Text>
               </Box>
-              <QualityBadge quality={hit().quality} variant="plain" />
+              <Box className="flex shrink-0 items-center gap-1">
+                <Show when={hit().provisional === true}>
+                  <span
+                    data-testid={`patterns-card-provisional-${hit().symbol}`}
+                    title="Provisional detection on the forming bar — may change or retract when the bar closes"
+                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
+                  >
+                    PROVISIONAL
+                  </span>
+                </Show>
+                <QualityBadge quality={hit().quality} variant="plain" />
+              </Box>
             </Box>
           </Box>
           <Box className="flex shrink-0 flex-col items-end gap-1">
