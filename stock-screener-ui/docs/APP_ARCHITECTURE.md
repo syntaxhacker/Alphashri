@@ -117,8 +117,8 @@ unauthenticated login screen. "Store" names a module under `src/state/`; "API" a
 ### 3.3 Trading, backtesting & automation
 
 #### Backtest — `/backtest`
-**Components:** [`BacktestPage.tsx`](../src/components/backtest/BacktestPage.tsx) via [`pages/backtest/index.tsx`](../src/pages/backtest/index.tsx); `BacktestConfig/ResultsTable/ChartTabs`.
-**Store:** [`backtest.ts`](../src/state/backtest.ts) (read reactively with `useStoreSnapshot`) · **API:** [`backtest.ts`](../src/api/backtest.ts) · **Backend:** [`api/backtest_routes.py`](../api/backtest_routes.py), engine [`backtest/engine.py`](../backtest/engine.py), costs [`backtest/costs.py`](../backtest/costs.py).
+**Components:** [`BacktestPage.tsx`](../src/components/backtest/BacktestPage.tsx) via [`pages/backtest/index.tsx`](../src/pages/backtest/index.tsx); `BacktestConfig/ResultsTable/ChartTabs`, [`WalkForwardPanel.tsx`](../src/components/backtest/WalkForwardPanel.tsx).
+**Store:** [`backtest.ts`](../src/state/backtest.ts) (read reactively with `useStoreSnapshot`) · **API:** [`backtest.ts`](../src/api/backtest.ts) · **Backend:** [`api/backtest_routes.py`](../api/backtest_routes.py) (incl. `POST /api/backtest/walkforward`), default engine [`backtest/candle_engine.py`](../backtest/candle_engine.py) + [`backtest/adapters/`](../backtest/adapters/__init__.py) (legacy [`backtest/engine.py`](../backtest/engine.py) retained for explicit-`sim` rollback), walk-forward [`backtest/walkforward_api.py`](../backtest/walkforward_api.py), costs [`backtest/costs.py`](../backtest/costs.py).
 
 #### Paper Trading — `/paper`
 **What:** Simulated portfolio, positions/trades, bot selector, live P&L and settings.
@@ -237,7 +237,7 @@ FastAPI version — use the checked-in [`openapi.yaml`](../openapi.yaml), regene
 - `db/`: [`database.py`](../db/database.py) (engine, Alembic upgrade at startup), models by domain in [`db/models/`](../db/models/__init__.py) (`user.py`, `trade.py`, `bot.py`, `broker.py`, `event.py`, `chat.py`, …). Never edit `db/alphashri.db` directly.
 - `trading/`: signal-generator hierarchy rooted at [`base_signals.py`](../trading/base_signals.py) → [`orb_signals.py`](../trading/orb_signals.py), [`sr_breakout_signals.py`](../trading/sr_breakout_signals.py), [`ema_cross_signals.py`](../trading/ema_cross_signals.py), and [`week52_utils.py`](../trading/week52_utils.py) → chaser/target/blind. Orchestration: [`runner_cli.py`](../trading/runner_cli.py) → [`runner_core.py`](../trading/runner_core.py) → [`strategy_runner.py`](../trading/strategy_runner.py); positions in [`shared_portfolio.py`](../trading/shared_portfolio.py); risk in [`global_risk_manager.py`](../trading/global_risk_manager.py). Bots persist to DB + Redis, not JSON snapshots.
 - `chart_patterns/`: [`engine.py`](../chart_patterns/engine.py), [`scan.py`](../chart_patterns/scan.py), [`candles.py`](../chart_patterns/candles.py), detectors in `detectors/`.
-- `backtest/`: [`engine.py`](../backtest/engine.py), [`costs.py`](../backtest/costs.py) (single source of truth for trading costs), strategies in `strategies/`.
+- `backtest/`: default candle engine [`candle_engine.py`](../backtest/candle_engine.py) + [`adapters/`](../backtest/adapters/__init__.py), [`walkforward_api.py`](../backtest/walkforward_api.py), [`costs.py`](../backtest/costs.py) (single source of truth for trading costs), strategies in `strategies/`; legacy [`engine.py`](../backtest/engine.py) retained for explicit-`sim` rollback.
 
 ---
 

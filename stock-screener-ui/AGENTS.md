@@ -145,7 +145,7 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 - **Package manager**: `uv` (faster than pip) — install deps with `uv pip install -r <requirements.txt>`
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
 - **`preciz` is skippable if unavailable** (verified 2026-12-05): `api/requirements.txt` pins `preciz @ git+https://github.com/syntaxhacker/preciz-agent.git@cli-sdk`, but the upstream `cli-sdk` ref no longer exists, so a full install fails at the fetch step (`couldn't find remote ref refs/tags/cli-sdk`). Nothing imports it — `grep -rn 'import preciz\|from preciz' api/ *.py` returns 0 hits. Skip it for local envs by installing from a filtered copy (`grep -v '^preciz' api/requirements.txt`); leave the line in `api/requirements.txt` untouched. Revisit only if something starts importing `preciz`.
-- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests run on the pure-Python engine in `backtest/sim/`; `BACKTEST_ENGINE=nautilus` is opt-in A/B and requires reinstalling the package.
+- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests default to the candle engine (`backtest/candle_engine.py` + `backtest/adapters/`; see Backtest Engine § below) — `BACKTEST_ENGINE=sim` rollback is explicit and needs a restart, and `BACKTEST_ENGINE=nautilus` is opt-in A/B requiring a reinstall of the package.
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
 - **Test login**: email `qa@test.com` / password `qa123`
 - **Get token for curl**:
@@ -312,6 +312,10 @@ src/
   unavailable. `nautilus-trader` remains **no longer a dependency**;
   `backtest/candle_engine.py` imports neither the shim nor any external
   trading package (NumPy/pandas/`backtest/costs.py` only).
+- **Pool stays off in production**: the `/run` path runs sequentially
+  (`PROCESS_POOL_ENABLED=False` for the run) and the pooled runner remains an
+  env-gated draft, default-off pending a Redis-up soak — pooling stays off
+  while the Redis-down limiter fail-opens.
 - **Env selection has two readers**: `backtest/strategies/__init__.py` reads
   `BACKTEST_ENGINE` **once at import** (validates `sim|candle|nautilus`,
   default `candle` (post-flip), and installs the `backtest/sim/` shim
