@@ -151,6 +151,17 @@ async function gotoBacktestWithParams(page: Page, payload: object) {
   await page.waitForLoadState("networkidle");
 }
 
+// D08/R10 (SymbolChips.tsx): at ≤5 selected symbols the MultiSelect tag is the
+// single representation — `chip-<symbol>` badges only render for overflow
+// (>5) symbols once expanded, so they never appear for these URL-param loads.
+async function expectSymbolSelected(page: Page, symbol: string) {
+  await expect(
+    page
+      .locator('[data-testid="symbol-multiselect"] [data-part="multiselect-tag"]')
+      .filter({ hasText: new RegExp(`^${symbol}`) }),
+  ).toBeVisible({ timeout: 10000 });
+}
+
 test.describe("Backtest - URL Query Params", () => {
   test.beforeEach(async ({ page }) => {
     await setupUrlParamMocks(page);
@@ -159,7 +170,7 @@ test.describe("Backtest - URL Query Params", () => {
   test("should load strategy and symbols from URL params", async ({ page }) => {
     await gotoBacktestWithParams(page, { s: "orb", y: ["RELIANCE"] });
 
-    await expect(page.locator('[data-testid="chip-RELIANCE"]')).toBeVisible({ timeout: 10000 });
+    await expectSymbolSelected(page, "RELIANCE");
 
     const variationSelect = page.locator('[data-testid="variation-select"]');
     await expect(variationSelect).toBeVisible();
@@ -172,7 +183,7 @@ test.describe("Backtest - URL Query Params", () => {
   test("should load 52W target strategy from URL params", async ({ page }) => {
     await gotoBacktestWithParams(page, { s: "52w_target", y: ["BHEL"] });
 
-    await expect(page.locator('[data-testid="chip-BHEL"]')).toBeVisible({ timeout: 10000 });
+    await expectSymbolSelected(page, "BHEL");
 
     // toContainText reads textContent, which is always empty for an <input>;
     // the selection lives in .value.
@@ -184,7 +195,7 @@ test.describe("Backtest - URL Query Params", () => {
   test("should load variation by ID from URL params", async ({ page }) => {
     await gotoBacktestWithParams(page, { v: "conservative", y: ["TCS"] });
 
-    await expect(page.locator('[data-testid="chip-TCS"]')).toBeVisible({ timeout: 10000 });
+    await expectSymbolSelected(page, "TCS");
 
     await expect(
       page.locator('[data-testid="variation-select"] [role="combobox"]'),
@@ -194,7 +205,7 @@ test.describe("Backtest - URL Query Params", () => {
   test("should load custom params from URL params", async ({ page }) => {
     await gotoBacktestWithParams(page, { s: "orb", y: ["RELIANCE"], r: { sl: 1.0, tp: 2.0 } });
 
-    await expect(page.locator('[data-testid="chip-RELIANCE"]')).toBeVisible({ timeout: 10000 });
+    await expectSymbolSelected(page, "RELIANCE");
 
     const urlPayload = await getUrlPayload(page);
     expect(urlPayload).not.toBeNull();
@@ -256,7 +267,7 @@ test.describe("Backtest - URL Query Params", () => {
   test("should preserve URL params on navigation away and back", async ({ page }) => {
     await gotoBacktestWithParams(page, { s: "orb", y: ["RELIANCE"] });
 
-    await expect(page.locator('[data-testid="chip-RELIANCE"]')).toBeVisible({ timeout: 10000 });
+    await expectSymbolSelected(page, "RELIANCE");
 
     await page.locator('[data-testid="nav-screener"]').click();
     await page.waitForLoadState("networkidle");
@@ -270,6 +281,6 @@ test.describe("Backtest - URL Query Params", () => {
     await page.waitForLoadState("networkidle");
     await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 10000 });
 
-    await expect(page.locator('[data-testid="chip-RELIANCE"]')).toBeVisible({ timeout: 10000 });
+    await expectSymbolSelected(page, "RELIANCE");
   });
 });
