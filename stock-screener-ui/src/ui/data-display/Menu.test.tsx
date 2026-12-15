@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Menu } from "./Menu";
+import { Button } from "../inputs/Button";
 
 afterEach(() => {
   cleanup();
@@ -736,6 +737,86 @@ describe("Menu — disclosure ARIA on the trigger", () => {
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.keyDown(trigger, { key: "Enter" });
     expect(screen.getByTestId("dropdown")).toBeInTheDocument();
+  });
+
+  // R38: the BacktestConfig pattern — a Button *component* trigger must carry
+  // the disclosure attrs on its rendered <button>, not on MenuTarget's wrapper.
+  test("a Button component trigger carries disclosure aria on the rendered button", () => {
+    const [disabled, setDisabled] = createSignal(false);
+    render(() => (
+      <Menu>
+        <Menu.Target>
+          <Button variant="filled" size="sm" disabled={disabled()} aria-label="Open run options menu" data-testid="run-menu-btn">
+            ▾
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Run Backtest</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    const trigger = screen.getByTestId("run-menu-btn");
+
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const controls = trigger.getAttribute("aria-controls");
+    expect(controls).toBeTruthy();
+    expect(trigger.parentElement).not.toHaveAttribute("aria-haspopup");
+
+    // Button re-renders (spread re-runs) must not strip the imperative attrs.
+    setDisabled(true);
+    setDisabled(false);
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("aria-controls", controls!);
+
+    fireEvent.click(trigger);
+    expect(screen.getByTestId("dropdown")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(controls!)).toBe(screen.getByTestId("dropdown"));
+  });
+
+  // Deferred children (Show / function) create their trigger after MenuTarget's
+  // body ran, so pre-mount capture misses them; attrs must still land on it.
+  test("a deferred Button child (Show) carries disclosure aria, wrapper does not", () => {
+    render(() => (
+      <Menu>
+        <Menu.Target>
+          <Show when={true}>
+            <Button variant="outline" data-testid="deferred-btn">
+              Open
+            </Button>
+          </Show>
+        </Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    const trigger = screen.getByTestId("deferred-btn");
+
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger.getAttribute("aria-controls")).toBeTruthy();
+    expect(trigger.parentElement).not.toHaveAttribute("aria-haspopup");
+    expect(trigger.parentElement).not.toHaveAttribute("aria-expanded");
+    expect(trigger.parentElement).not.toHaveAttribute("aria-controls");
+  });
+
+  test("a function-child Button carries disclosure aria on the rendered button", () => {
+    render(() => (
+      <Menu>
+        <Menu.Target>{() => <Button variant="outline" data-testid="fn-btn">Open</Button>}</Menu.Target>
+        <Menu.Dropdown data-testid="dropdown">
+          <Menu.Item>Action</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    ));
+    const trigger = screen.getByTestId("fn-btn");
+
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger.parentElement).not.toHaveAttribute("aria-haspopup");
   });
 
   // axe: nested-interactive. A component wrapper can return a generic span

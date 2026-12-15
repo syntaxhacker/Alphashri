@@ -135,15 +135,17 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 - **Version**: pinned via `.python-version` (3.12.13) — pyenv reads this automatically
 - **Virtual env**: `.venv/` (created with `uv venv --python 3.12.13`)
 - **Vendored `tradingview-screener`**: upstream PyPI (simple/JSON) and its GitHub repo were removed on 2026-12-02. The MIT 3.2.2 source is vendored at `stock-screener-ui/tradingview_screener/`; do **not** add it back to `requirements.txt` or any workflow. `PYTHONPATH` / the `stock-screener-ui` cwd resolves it. Provenance, per-file hashes and the archived `dist-info` are in `tradingview_screener/VENDORED.md` and `vendor/tradingview_screener-3.2.2.dist-info/`.
-- **Codespaces venv check order** (the repo-local venv is often absent in a fresh Codespace):
-  1. `stock-screener-ui/.venv/bin/python` — repo-local, gitignored, created by `uv venv --python 3.12.13`.
-  2. If absent: the task-scoped venv `/workspaces/test-rag/.agent-artifacts/<task>/venv/bin/python` (current task: `/workspaces/test-rag/.agent-artifacts/pr319/venv/bin/python`, Python 3.12.13).
-  3. If neither exists: create the task venv under `/workspaces/test-rag/.agent-artifacts/<task>/` with `uv venv --python 3.12.13`, then install `../requirements.txt` + `api/requirements.txt` via `uv pip install -r`. Never put venvs in `/tmp`, never commit them.
-  - Use the **absolute interpreter path** in commands; run backend tests with `CI_MODE=1 <python> -m pytest ...`. `start.sh` auto-activates `stock-screener-ui/.venv`, so when using the task venv invoke its python directly.
+- **Codespaces SINGLE-VENV RULE** (exactly one canonical venv per Codespace — duplicates caused a disk incident):
+  1. Canonical: `stock-screener-ui/.venv/bin/python` — create/repair **there first** (`uv venv --python 3.12.13`, then install `../requirements.txt` + `api/requirements.txt` via `uv pip install -r`) when absent or broken.
+  2. Rehearsal copies/clones/worktrees must **not** create their own venvs: invoke the canonical interpreter by absolute path with cwd/`PYTHONPATH` pointed at the copy, or symlink `<copy>/.venv` -> canonical `.venv`.
+  3. Task-scoped venv under `/workspaces/test-rag/.agent-artifacts/<task>/venv` only as a last resort when the canonical venv is unusable; the owner lane **must delete it at task end** (record the reason if kept).
+  - Use the **absolute interpreter path** in commands; run backend tests with `CI_MODE=1 <python> -m pytest ...`. `start.sh` auto-activates `stock-screener-ui/.venv`. Never put venvs in `/tmp`, never commit them. Cost: each venv is ≈1GB on a 32GB Codespace disk — 11 venvs once hit 95% full and needed a ~5.6GiB cleanup (2026-12-15).
+- **Codespaces CORS / forwarded origins**: Codespaces hostnames are per-codespace and change on recreate — never hardcode one. The backend allows them by pattern in root `config.py` (`https://*.app.github.dev` in the default `ALLOWED_ORIGIN_PATTERNS`); dev must leave `VITE_API_BASE_URL`/`VITE_WS_BASE_URL` **unset** in `.env` (see `.env.example`) so `src/api/config.ts` uses the page origin and Vite proxies `/api` + `/ws` server-side. Setting `http://localhost:8765` there breaks forwarded browsers (they call their own localhost, cross-origin). `start.sh` runs without `--reload`: after editing `config.py` or `.env`, run `./start.sh restart`.
+- **Fresh-clone QA login**: the shipped SQLite DB contains **no users**, so `qa@test.com`/`qa123` returns 401 until seeded. On a fresh checkout/Codespace run `.venv/bin/python -m alembic upgrade head` then `.venv/bin/python scripts/seed_qa_data.py` (idempotent; creates the QA admin, templates, and bots). Migration `sisc1a2b3c4d5e` added `strategy_configs.scan_interval_secs` (a model column that previously had no migration) — without it the seed dies at the templates step. `.devcontainer/post-create.sh` runs both steps.
 - **Package manager**: `uv` (faster than pip) — install deps with `uv pip install -r <requirements.txt>`
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
 - **`preciz` is skippable if unavailable** (verified 2026-12-05): `api/requirements.txt` pins `preciz @ git+https://github.com/syntaxhacker/preciz-agent.git@cli-sdk`, but the upstream `cli-sdk` ref no longer exists, so a full install fails at the fetch step (`couldn't find remote ref refs/tags/cli-sdk`). Nothing imports it — `grep -rn 'import preciz\|from preciz' api/ *.py` returns 0 hits. Skip it for local envs by installing from a filtered copy (`grep -v '^preciz' api/requirements.txt`); leave the line in `api/requirements.txt` untouched. Revisit only if something starts importing `preciz`.
-- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests run on the pure-Python engine in `backtest/sim/`; `BACKTEST_ENGINE=nautilus` is opt-in A/B and requires reinstalling the package.
+- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests default to the candle engine (`backtest/candle_engine.py` + `backtest/adapters/`; see Backtest Engine § below) — `BACKTEST_ENGINE=sim` rollback is explicit and needs a restart, and `BACKTEST_ENGINE=nautilus` is opt-in A/B requiring a reinstall of the package.
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
 - **Test login**: email `qa@test.com` / password `qa123`
 - **Get token for curl**:
@@ -307,13 +309,208 @@ src/
 - **Trading costs**: `backtest/costs.py:calculate_trading_costs()` is the single source of truth. Both `runner_signals.py` and `paper_portfolio.py` use it — never use flat `trade_value * 0.0006`.
 - **Background screener tasks**: the prewarm task is started in the lifespan and gated to market hours. The scheduled 52W range batch was removed — data arrives via the release-sync watcher or an admin-triggered hard refresh — see the dedicated 52W section.
 
-## Backtest Engine (`backtest/sim`)
+## Backtest Engine (`backtest/candle_engine` + `backtest/adapters`; `backtest/sim` legacy)
 
-- Backtests no longer use `nautilus_trader`. `backtest/sim/` registers the 14 `nautilus_trader.*` module paths the strategies import, so no strategy file changed. ~890 lines replace a ~600 MB Cython dependency.
-- `BACKTEST_ENGINE` is read once when `backtest/strategies/__init__.py` is imported: `sim` (default) or `nautilus` (opt-in A/B). A `nautilus` request without the package raises a named `RuntimeError` instead of silently leaving strategies unavailable.
-- Semantics the engine must keep: fill at the signal bar's **close**, one `on_bar` per frame row in index order, `ts_event` = raw index nanoseconds with **no** timezone conversion (`get_ist_time()` converts later), and each strategy's own same-bar SL/TP priority.
-- Parity is guarded by `tests/test_backtest_shim_parity.py` (both engines in separate subprocesses over one frozen frame, field-by-field diff, plus an IST session-window assertion). The real-engine leg skips when the package is absent, so the shim invariants still run.
-- `pyarrow` is still required (`scripts/wall_replay/hist_convert.py`); it was never a nautilus-only dependency.
+- **Default engine is `candle` (post-flip)**: with `BACKTEST_ENGINE` unset,
+  backtests run the array adapters (`backtest/candle_engine.py`) for every
+  strategy that has one — measured faster than legacy on large intraday
+  frames (small/daily frames are noise-scale; the week42 delegating adapter
+  claims no speedup — see its bullet below); results are identical to legacy
+  (see parity guarantee below), and apart from the two deliberate logging
+  changes noted below only the execution path/speed changes. `BACKTEST_ENGINE=sim` forces the legacy
+  path and is the rollback (restart the server after changing the env —
+  there is no reload). `nautilus` remains opt-in A/B only and requires
+  reinstalling the package — a `nautilus` request without it raises a
+  named `RuntimeError` at import instead of silently leaving strategies
+  unavailable. `nautilus-trader` remains **no longer a dependency**;
+  `backtest/candle_engine.py` imports neither the shim nor any external
+  trading package (NumPy/pandas/`backtest/costs.py` only).
+- **Pool stays off in production**: the `/run` path runs sequentially
+  (`PROCESS_POOL_ENABLED=False` for the run) and the pooled runner remains an
+  env-gated draft, default-off pending a Redis-up soak — pooling stays off
+  while the Redis-down limiter fail-opens.
+- **Env selection has two readers**: `backtest/strategies/__init__.py` reads
+  `BACKTEST_ENGINE` **once at import** (validates `sim|candle|nautilus`,
+  default `candle` (post-flip), and installs the `backtest/sim/` shim
+  **only for explicit `sim`** (post-flip); the real package is used only
+  for `nautilus`), while `backtest/adapters/__init__.py:get_engine_name()`
+  **re-reads the env on every call** (default `candle` (post-flip),
+  `ValueError` on a bogus value) and each strategy's dispatch checks it
+  per run — so tests toggle the path in-process with
+  `monkeypatch.setenv`, except that the import-time shim binding itself
+  cannot be retrofitted in-process (post-flip, a candle-start process has
+  no shim bound, so explicit-`sim` legs must run in a fresh
+  `BACKTEST_ENGINE=sim` subprocess). Bogus values fail loudly in both
+  layers (post-flip): `RuntimeError` at import, `ValueError` from
+  `get_engine_name()` (the ema/chaser helpers propagate it).
+- **CandleData semantics** (`backtest/candle_engine.py:CandleData.from_frame`):
+  flat `float64` OHLCV arrays (volume zeros if the column is absent), aligned
+  UTC `DatetimeIndex`, and precomputed `ist_hour`/`ist_minute`/`ist_date`.
+  **Invariant**: `ts_ns` is int64 UTC nanoseconds with **no other timezone
+  conversion** — a naive index is tagged UTC (`tz_localize`, never
+  reinterpreted as IST wall time), a tz-aware index is converted to UTC, and
+  the unit is normalised to ns; IST fields are the `Asia/Kolkata`
+  wall-clock components of that UTC index — computed in `from_frame` by
+  fixed +05:30 nanosecond arithmetic for instants >=
+  1945-10-14T17:30:00Z (with a `tz_convert("Asia/Kolkata")` fallback for
+  frames outside that guard), so they equal the pandas conversion — and
+  `ist_datetime(i)` matches the IST hour/minute/date components of
+  legacy `get_ist_time(ts_ns)` (`backtest/strategies/base.py`). Row order is
+  preserved (no sorting) — callers normalise/sort first, as the strategies do.
+  **NaT fail-fast**: an index containing NaT timestamps raises `ValueError`
+  (with the NaT count) instead of building corrupt arrays — timestamps are
+  never dropped or shifted. Direct `CandleData(...)` construction gets the
+  same dtypes via `__post_init__` but does not re-run the NaT check.
+- **Shared trade builder**: `backtest/candle_engine.py:build_trade_record()`
+  is field-identical to `NautilusBacktestMixin._build_common_trade_record` /
+  `_calc_pnl_and_costs` in `backtest/strategies/base.py` (costs via
+  `backtest/costs.py:calculate_trading_costs()`, called with no side argument
+  exactly as legacy; callers pass `sl_price`/`tp_price` explicitly). The
+  module helpers `ema_array`/`sma_array`/`first_hit` and
+  `CandleData.session_end()` are **keep-but-unused by the adapters,
+  deliberately**: legacy exits are close-based (a wick/level-fill
+  `first_hit` scan would change fills), and EMA Cross uses pandas-ta
+  SMA-seeded EMA, not `ema_array`'s `adjust=False` recurrence. Do not wire
+  them in without re-proving parity.
+- **Adapter port, registry, and params contract**
+  (`backtest/adapters/__init__.py`): `StrategyPort`
+  (`run_on_candles(candles, params, symbol) -> list[dict]`),
+  `register_adapter()` (raises `TypeError` without a callable
+  `run_on_candles`; re-registration overwrites), `get_adapter()` (returns
+  `None` if unregistered, performs **no engine gating** — dispatch checks
+  the env first), `registered_ids()`, `get_engine_name()`. The registry
+  package imports no strategy modules (no import cycles). The `params`
+  dict handed to `run_on_candles` is the **resolved** dict built by each
+  wrapper's `run_single_stock_*` — aliases are already resolved there
+  (e.g. ORB canonical `take_profit_pct` over legacy `tp_pct` via
+  `resolve_take_profit_pct`, `cooldown_minutes` converted to
+  `cooldown_bars`); direct port callers bypassing the wrapper must resolve
+  per strategy themselves (the ORB adapter additionally re-applies
+  canonical `take_profit_pct` precedence for direct callers). Adapter
+  `params.get(default)` fallbacks duplicate the wrapper `get_params()`
+  defaults. `include_costs` and `timeframe` are wrapper/fetch-side keys:
+  core adapters do not read `include_costs` (wrapper stats/summaries own
+  it), and `timeframe` only drives fetching (ema/smc dispatch pass it
+  through but their adapters ignore it) — week42 is the exception: its
+  adapter forwards `include_costs` as its only param.
+- **Registration and ids (post-flip)**: the six core adapters register at
+  strategy-module import — `orb`, `sr_breakout`, `ema_cross`, `smc`,
+  `52w_chaser`, `52w_target` (sr keeps its guarded registry import). The
+  week42 adapter registers its 12 ids when `backtest.adapters.week42` is
+  imported, which the week42 candle dispatch does with a local import on
+  first candle run — so `registered_ids()` includes week42 only after
+  that import/run, not after a bare `backtest.strategies` import.
+- **Per-strategy adapters (core six)**:
+  `backtest/adapters/{orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target}.py`
+  are array translations of each inner `*NautilusStrategy`
+  `on_bar`/`_check_entry`/`_manage`/`_exit`. Fills are at the **signal
+  bar's close**; each strategy's own same-bar SL/TP/EOD/trailing priority,
+  cooldown counting, and session resets are preserved, including legacy
+  quirks the shared builder alone would round away (unrounded PnL floats
+  restored in orb/sr/ema/smc exits, `bars_in_trade * 24 * 60` hold duration
+  in the 52W pair, open positions at end-of-data dropped, never
+  force-closed). Intraday adapters timestamp trades via `ist_datetime()`;
+  the 52W adapters format bar times from `ts_ns` in UTC (legacy
+  `get_date_from_ns`) — preserved deliberately, do not "normalise" it.
+  **SR grouping parity**: the SR adapter pools prior-day HLC by the frame
+  index's **UTC date** (not IST groups), matching legacy
+  `_get_previous_day_hlc`/`get_previous_day_data` (`df.index.date`
+  grouping); the resulting pivots are then applied by IST session date.
+- **Week42 delegating adapter** (`backtest/adapters/week42.py`, 12 ids:
+  `accum_breakout`, `accum_adx_gated`, `gap_and_go`, `high52w_vol`,
+  `failed_breakdown`, `ema_stack`, `ema_stack_nogate`, `adx_breakout`,
+  `adx_breakout_nogate`, `rsi_thrust`, `base_20d`, `base_52w`): the week42
+  strategies are pure-pandas frame functions, so this one parametrized
+  adapter **delegates** instead of reimplementing them — it reconstructs
+  the `fetch_daily`-shaped frame from `CandleData` (OHLCV arrays +
+  `candles.index` + `_sess` IST session dates via week42's own
+  `_ist_session_dates`) and calls the existing `_run_symbol`. Trade dicts
+  are returned verbatim in native week42 shape (do not normalise through
+  `build_trade_record`). `run_on_candles` is the plain trades-only port;
+  `run_symbol_result` is the documented extension the week42 `run()`
+  aggregation needs (`result`, last-30 `candles`, `n_signals`/`n_unfilled`).
+  A fresh strategy instance is used per call (deliberate: removes a legacy
+  cross-symbol `_last_adx` detail leak). `lookback_min` gating stays with
+  the caller (`run()` skips short frames before dispatch) and exceptions
+  propagate to dispatch's per-symbol `skipped_stocks` handling.
+- **Dispatch**: Core six (post-flip form, Commit-1 normalization landed)
+  (`backtest/strategies/{orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target}.py:run_single_stock_*`):
+  `get_engine_name() == "candle"` →
+  `get_adapter(id).run_on_candles(CandleData.from_frame(df_copy), resolved_params, symbol)`;
+  otherwise `_legacy_trades_on_frame(...)` — the legacy sim/nautilus engine
+  block extracted verbatim from each `run_single_stock_*`; the smc
+  nautilus-availability guard gates only this legacy branch, and the chaser
+  fallback candle classes are gone (direct `backtest.candle_engine` imports).
+  Week42 (`new_patterns_week42.py:_DailyBreakoutBase.run`): candle →
+  `get_adapter(self.strategy_id).run_symbol_result(CandleData.from_frame(df), params, sym)`;
+  otherwise the same `_run_symbol` directly on the fetched frame.
+  `nautilus` also falls through to the legacy blocks (the import-time
+  choice in `backtest/strategies/__init__.py` decides which
+  `nautilus_trader` they bind).
+- **Parity guarantee**: on the same frame + params, candle `trade_list` ==
+  legacy `trade_list` field-for-field (exact floats, times, costs, hold
+  duration, and strategy extras such as `pp`/`or_high`/`ema_*`/`52w_high`/`note`)
+  and the `result` dicts are equal. Guarded by `tests/test_candle_engine.py`
+  (CandleData semantics incl. NaT fail-fast, builder vs mixin, registry,
+  fresh-interpreter no-nautilus import), the seven
+  `tests/test_{orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target,week42}_candle_parity.py`
+  (post-flip the six core files assert embedded legacy goldens on the
+  candle leg; week42 still toggles sim↔candle in-process because its
+  legacy path is pure-pandas and needs no shim binding), retained
+  `tests/test_backtest_shim_parity.py` (explicit-`sim` vs real nautilus in
+  separate subprocesses; real leg skips when the package is absent), and
+  `tests/test_backtest_engine_switch.py` (subprocess env selection).
+- **Logging note**: the candle path accepts two deliberate logging changes
+  vs legacy. `week52_target`'s legacy inner class `print`s (started /
+  per-bar DEBUG / every-50 Bar / ENTER, ~1 line/bar/symbol into the server
+  log) are **dropped deliberately** — the adapter emits none; the lines
+  duplicated `trade_list` fields and are not a progress signal. The
+  `week52_chaser` filter-veto reasons are **retained** in the candle
+  adapter as `logger.debug` on the legacy logger name (`backtest.strategies.week52_chaser`:
+  indicators-not-precalculated / no-bar / ADX-NaN / RSI-NaN / volume-NaN);
+  threshold vetoes (ADX/RSI/volume) stay silent in both engines.
+  Lookup-error handling is also retained fail-closed: the adapter's
+  `filters_pass` try/except logs `logger.exception` ("lookup error
+  (fail closed)") and returns false, mirroring legacy.
+- **Legacy fallback / rollback**: explicit `BACKTEST_ENGINE=sim` forces
+  the legacy path for the six core strategies (and the direct
+  `_run_symbol` path for week42) — that is the rollback, no code change
+  needed beyond restarting the server with the env set. The shim and
+  legacy blocks are **retained for rollback through wave 3**; their
+  removal is the wave-4 cleanup tracked in the shim inventory
+  (`backtest/sim/` deletion only together with the legacy excision steps
+  that stop importing it — never while explicit-`sim` rollback is needed).
+- **Still legacy (compat — do not delete yet)**: the inner
+  `*NautilusStrategy`/`*Config` classes and `NautilusBacktestMixin` /
+  `Week52NautilusMixin` (`backtest/strategies/{base,orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target}.py`,
+  bound at import through the shim in explicit-`sim` processes (post-flip a
+  default/`candle` process binds no shim) and still poked by on_bar tests); the
+  `backtest/sim/` shim (installed only for explicit `sim` (post-flip));
+  and the nautilus helpers in `backtest/utils.py`
+  (`build_nautilus_equity_instrument`, `create_daily_bar_type`,
+  `wrangle_bars`, `make_backtest_engine`, `setup_venue_and_instrument`,
+  `add_bars_and_strategy` — used by the week52 legacy blocks; the intraday
+  legacy blocks inline the equivalent setup).
+- **Cleanup TODO (wave 4, only after the flip + soak)**: delete the
+  `_legacy_trades_on_frame` blocks, the inner classes/configs/mixins, and
+  the `backtest/utils.py` nautilus helpers; then delete `backtest/sim/`
+  with its shim tests; decide whether to keep or delete the
+  `BACKTEST_ENGINE` env itself; rename or alias
+  `normalize_df_for_nautilus` (shared by both paths today despite its
+  name — rename, do not delete).
+- **Walk-forward**: `POST /api/backtest/walkforward`
+  (`backtest/walkforward_api.py`, route in `api/backtest_routes.py`) runs
+  rolling walk-forward validation over the candle adapters — parameters
+  are selected on each train window only and applied to the following
+  test window (bar-based or IST-session-aligned day windows, warmup
+  filtered by bar index; no look-ahead in selection). Adapter outputs
+  are validated at the boundary (`validate_trades`); week-42 strategies
+  ignore `days` (full cached history, mirroring their `run()`) and their
+  date-only trades are attributed by session date. Tests:
+  `tests/test_walkforward_api.py`; schema in `openapi.yaml`.
+- `pyarrow` is still used by `scripts/wall_replay/hist_convert.py` (it was never a
+  nautilus-only dependency; not declared in the requirements files searched
+  2026-12-15).
 
 ## Signal Generator Architecture
 

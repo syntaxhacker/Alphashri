@@ -24,8 +24,8 @@ GENERATED_TS = REPO_ROOT / "src/config/backtestDefaults.generated.ts"
 def test_generated_ts_is_current(tmp_path: Path):
     target = tmp_path / "backtestDefaults.generated.ts"
     env = os.environ.copy()
-    # backtest.strategies reads BACKTEST_ENGINE at import; pin sim so inherited env cannot break/stall the child
-    env["BACKTEST_ENGINE"] = "sim"
+    # backtest.strategies reads BACKTEST_ENGINE at import; pin candle so inherited env cannot break/stall the child
+    env["BACKTEST_ENGINE"] = "candle"
     result = subprocess.run(
         [sys.executable, str(GENERATOR), "--out", str(target)],
         capture_output=True,

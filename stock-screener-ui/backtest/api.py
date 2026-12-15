@@ -262,6 +262,28 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
 
     params['include_costs'] = include_costs
 
+    # Validate days at handler level (route model enforces 1..365 for HTTP,
+    # but the legacy handler/direct callers bypass it; mirrors
+    # walkforward_api._parse_body). Integral floats are accepted as ints.
+    if isinstance(days, bool) or not isinstance(days, int):
+        if isinstance(days, float) and float(days).is_integer():
+            days = int(days)
+        else:
+            return {'error': 'days must be between 1 and 365'}
+    if days < 1 or days > 365:
+        return {'error': 'days must be between 1 and 365'}
+
+    # Dedupe symbols preserving order (mirrors walkforward_api._parse_body):
+    # results/chart_data are symbol-keyed, so duplicates otherwise produce
+    # two result entries but only one pooled totals contribution.
+    if isinstance(symbols, list):
+        symbols = list(dict.fromkeys(symbols))
+
+    # Mirror walkforward_api.MAX_SYMBOLS: bound symbols before any fetch so
+    # direct/HTTP callers cannot amplify per-symbol upstream calls unbounded.
+    if isinstance(symbols, list) and len(symbols) > 100:
+        return {'error': 'Too many symbols (max 100)'}
+
     # Validate
     if not symbols:
         return {'error': 'No symbols provided'}
@@ -272,9 +294,41 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     if not strategy_class:
         return {'error': f'Unknown strategy: {strategy_id}'}
 
-    # Validate params
+    # Timeframe guards (before dispatch):
+    # - a daily timeframe requested for an intraday-only strategy skips every
+    #   symbol loudly (aggregated skipped shape) instead of silently
+    #   producing a 0-trade success;
+    # - a garbage timeframe for a daily strategy (which ignores cadence by
+    #   design, e.g. week42 full-history) is rejected here, while any valid
+    #   enum/numeric timeframe is accepted and ignored by that strategy.
+    _tf = params.get('timeframe') if isinstance(params, dict) else None
+    if _tf is not None:
+        if isinstance(_tf, bool):
+            return {'error': 'Invalid parameters', 'details': [f'Invalid timeframe: {_tf!r}']}
+        _tf_token = str(_tf).strip().lower() if not isinstance(_tf, bool) else ''
+        if _tf_token in {'1d', '1day', '1440', 'daily', 'd'} and strategy_id in {'orb', 'sr_breakout', 'ema_cross', 'smc'}:
+            _skipped_tf = [{'symbol': s, 'error': f"daily timeframe {_tf!r} is not supported for intraday strategy {strategy_id!r}"} for s in symbols]
+            _detail_tf = "; ".join(f"{s.get('symbol')}: {s.get('error')}" for s in _skipped_tf)
+            return {'error': f'Backtest failed for all symbols: {_detail_tf}',
+                    'skipped_stocks': _skipped_tf}
+        _daily_strategy_ids = {'52w_chaser', '52w_target', 'accum_breakout', 'accum_adx_gated', 'gap_and_go', 'high52w_vol', 'failed_breakdown', 'ema_stack', 'ema_stack_nogate', 'adx_breakout', 'adx_breakout_nogate', 'rsi_thrust', 'base_20d', 'base_52w'}
+        if strategy_id in _daily_strategy_ids:
+            _valid_tf_tokens = {'1m', '3m', '5m', '6m', '10m', '15m', '30m', '60m', '1h', '2h', '3h', '4h', '1d', '1w', '1y', '1min', '5min', '10min', '15min', '30min', '60min', '1minute', '5minute', '10minute', '15minute', '30minute', '60minute', '1440m', '1440min', '1440minute', '1day', 'daily', 'd'}
+            _tf_valid = (
+                (isinstance(_tf, (int, float)) and not isinstance(_tf, bool) and float(_tf).is_integer() and _tf > 0)
+                or (isinstance(_tf, str) and (_tf_token in _valid_tf_tokens or (_tf_token.isdigit() and int(_tf_token) > 0)))
+            )
+            if not _tf_valid:
+                return {'error': 'Invalid parameters', 'details': [f'Invalid timeframe: {_tf!r}']}
+
+    # Validate params (some validate_params cast with int()/float() and raise
+    # on non-numeric strings, e.g. ema_cross timeframe='5minute'; mirror
+    # walkforward_api's wrap so that is an error dict, not an unhandled 500).
     strategy = strategy_class()
-    errors = strategy.validate_params(params)
+    try:
+        errors = strategy.validate_params(params)
+    except (TypeError, ValueError) as e:
+        return {'error': 'Invalid parameters', 'details': [str(e)]}
     if errors:
         return {'error': 'Invalid parameters', 'details': errors}
 
@@ -296,6 +350,15 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
             result = strategy.run(symbols, days, params, progress_callback)
         finally:
             PROCESS_POOL_ENABLED.reset(token)
+        # All-symbols-failed must surface as an aggregated error (routes turn
+        # 'error' into HTTP 400), not a success-shaped 0-trade payload.
+        # Partial failures keep the existing skipped_stocks success shape.
+        _skipped = result.get('skipped_stocks') or []
+        if symbols and len(_skipped) >= len(symbols):
+            _detail = "; ".join(
+                f"{s.get('symbol')}: {s.get('error')}" for s in _skipped if isinstance(s, dict))
+            return {'error': f'Backtest failed for all symbols: {_detail}',
+                    'skipped_stocks': _skipped}
         result['variation_id'] = variation_id
         # Promote canonical stats (incl. edge) to top-level for legacy-path
         # callers; FastAPI routes' _base_backtest_response does the same and
@@ -328,10 +391,23 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
                 result['saved_uuid'] = saved_uuid
 
         return _sanitize_for_json(result)
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return {'error': str(e)}
+    except Exception:
+        # Generic failures stay server-side: logger.exception keeps the
+        # traceback in logs (subject to api.log_redaction handler filters),
+        # the caller gets a generic message — never str(e), which leaks
+        # internal detail onto the wire via the route's 400 conversion.
+        # ``except Exception`` still lets KeyboardInterrupt/SystemExit
+        # (BaseException) propagate. Logging/redaction imports stay local
+        # so this branch is the only hunk in this file.
+        import logging
+
+        from api.log_redaction import redact_sensitive
+
+        logging.getLogger(__name__).exception(
+            "Backtest execution failed (strategy=%s)",
+            redact_sensitive(strategy_id),
+        )
+        return {'error': 'Backtest execution failed'}
 
 
 def handle_get_chart_data(symbol: str, backtest_cache: Dict) -> Dict:

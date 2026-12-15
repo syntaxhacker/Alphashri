@@ -48,6 +48,11 @@ from trading.week52.defaults import (
     ChaserDefaults,
 )
 
+from backtest.adapters import get_adapter, register_adapter
+from backtest.adapters.week52_chaser import Week52ChaserCandleAdapter
+
+register_adapter("52w_chaser", Week52ChaserCandleAdapter())
+
 
 class Week52HighIndicator(Week52HighTracker):
     """
@@ -321,20 +326,74 @@ else:
     Week52ChaserConfig = None
 
 
+def _legacy_trades_on_frame(df_copy, symbol, resolved_params):
+    """Legacy sim/nautilus engine block, extracted verbatim from run_single_stock_backtest."""
+    from backtest.utils import (
+        build_nautilus_equity_instrument, create_daily_bar_type, wrangle_bars,
+        make_backtest_engine, setup_venue_and_instrument, add_bars_and_strategy,
+    )
+
+    venue, instrument_id, instrument = build_nautilus_equity_instrument(symbol)
+    bar_type = create_daily_bar_type(instrument_id)
+    bars = wrangle_bars(bar_type, instrument, df_copy)
+
+    if not bars:
+        raise ValueError('No bars')
+
+    strategy_config = Week52ChaserConfig(
+        instrument_id=instrument_id,
+        bar_type=bar_type,
+        entry_threshold_pct=resolved_params['entry_threshold_pct'],
+        stop_loss_pct=resolved_params['stop_loss_pct'],
+        take_profit_pct=resolved_params['take_profit_pct'],
+        enable_trailing_stop=resolved_params['enable_trailing_stop'],
+        trailing_stop_pct=resolved_params['trailing_stop_pct'],
+        trailing_activation_pct=resolved_params['trailing_activation_pct'],
+        max_holding_days=resolved_params['max_holding_days'],
+        cooldown_days=resolved_params['cooldown_days'],
+        trade_size=resolved_params['trade_size'],
+        enable_filters=resolved_params['enable_filters'],
+        historical_df=df_copy,
+    )
+
+    engine = make_backtest_engine(trader_id="BACKTESTER-001")
+    setup_venue_and_instrument(engine, venue, instrument)
+    strategy = Week52ChaserNautilusStrategy(config=strategy_config)
+    add_bars_and_strategy(engine, bars, strategy)
+    engine.run()
+
+    trades = strategy.trades
+    engine.dispose()
+    return trades
+
+
+def _chaser_engine_name() -> str:
+    """Current BACKTEST_ENGINE via the registry; bogus values raise ValueError."""
+    from backtest.adapters import get_engine_name
+
+    return get_engine_name()
+
+
+def _run_chaser_candle_trades(df_copy, symbol, resolved_params):
+    from backtest.candle_engine import CandleData
+
+    return get_adapter("52w_chaser").run_on_candles(
+        CandleData.from_frame(df_copy), resolved_params, symbol
+    )
+
+
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
 
-    if not _NAUTILUS_AVAILABLE:
+    if _chaser_engine_name() != "candle" and not _NAUTILUS_AVAILABLE:
         return {'symbol': symbol, 'success': False, 'error': 'nautilus_trader not available (requires Rust toolchain)'}
 
     try:
         from backtest.utils import (
             get_upstox_client_from_db, get_upstox_client_with_token,
             get_52w_backtest_dates, normalize_df_for_nautilus,
-            filter_df_to_requested_range, build_nautilus_equity_instrument,
-            create_daily_bar_type, wrangle_bars, make_backtest_engine,
-            setup_venue_and_instrument, add_bars_and_strategy,
+            filter_df_to_requested_range,
             filter_trades_by_cutoff, build_candle_data, compute_52w_result_metrics,
         )
 
@@ -350,8 +409,6 @@ def run_single_stock_backtest(args):
         trade_size = int(params.get('trade_size', 100))
         enable_filters = bool(params.get('enable_filters', ChaserDefaults.enable_filters))
         include_costs = bool(params.get('include_costs', True))
-
-        venue, instrument_id, instrument = build_nautilus_equity_instrument(symbol)
 
         to_date, from_date, _fetch_days = get_52w_backtest_dates(days)
 
@@ -377,37 +434,27 @@ def run_single_stock_backtest(args):
         if df_for_backtest.empty:
             return {'symbol': symbol, 'success': False, 'error': 'No data in date range'}
 
-        # Create bar type / bars using shared
-        bar_type = create_daily_bar_type(instrument_id)
-        bars = wrangle_bars(bar_type, instrument, df_copy)
+        resolved_params = {
+            'entry_threshold_pct': entry_threshold_pct,
+            'stop_loss_pct': stop_loss_pct,
+            'take_profit_pct': take_profit_pct,
+            'enable_trailing_stop': enable_trailing_stop,
+            'trailing_stop_pct': trailing_stop_pct,
+            'trailing_activation_pct': trailing_activation_pct,
+            'max_holding_days': max_holding_days,
+            'cooldown_days': cooldown_days,
+            'trade_size': trade_size,
+            'enable_filters': enable_filters,
+        }
+        if _chaser_engine_name() == "candle":
+            from backtest.adapters import validate_trades
 
-        if not bars:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-
-        strategy_config = Week52ChaserConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-            entry_threshold_pct=entry_threshold_pct,
-            stop_loss_pct=stop_loss_pct,
-            take_profit_pct=take_profit_pct,
-            enable_trailing_stop=enable_trailing_stop,
-            trailing_stop_pct=trailing_stop_pct,
-            trailing_activation_pct=trailing_activation_pct,
-            max_holding_days=max_holding_days,
-            cooldown_days=cooldown_days,
-            trade_size=trade_size,
-            enable_filters=enable_filters,
-            historical_df=df_copy,
-        )
-
-        engine = make_backtest_engine(trader_id="BACKTESTER-001")
-        setup_venue_and_instrument(engine, venue, instrument)
-        strategy = Week52ChaserNautilusStrategy(config=strategy_config)
-        add_bars_and_strategy(engine, bars, strategy)
-        engine.run()
-
-        trades = strategy.trades
-        engine.dispose()
+            trades = _run_chaser_candle_trades(df_copy, symbol, resolved_params)
+            if trades is None:
+                raise ValueError("No bars")
+            trades = validate_trades(trades, context="week52_chaser")
+        else:
+            trades = _legacy_trades_on_frame(df_copy, symbol, resolved_params)
 
         if not trades:
             return empty_backtest_result(symbol, df_for_backtest)

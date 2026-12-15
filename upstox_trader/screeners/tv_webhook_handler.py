@@ -602,6 +602,12 @@ def main():
 
     args = parser.parse_args()
 
+    try:
+        from api.log_redaction import install_error_redaction
+        install_error_redaction()
+    except Exception as e:
+        print(f"⚠️ Log redaction not installed: {e}")
+
     console.print("[bold green]🚀 TradingView Webhook Handler[/bold green]")
 
     # Create handler

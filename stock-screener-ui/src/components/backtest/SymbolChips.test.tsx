@@ -37,37 +37,62 @@ describe("SymbolChips", () => {
     expect(screen.queryByTestId("symbol-chips")).not.toBeInTheDocument();
   });
 
-  it("renders chips for selected symbols", () => {
+  it("shows no second chip row at ≤5 symbols — MultiSelect chips are the single representation (D08)", () => {
     const symbols = ["TCS", "INFY", "RELIANCE"];
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
-    expect(screen.getByTestId("chip-TCS")).toBeInTheDocument();
-    expect(screen.getByTestId("chip-INFY")).toBeInTheDocument();
-    expect(screen.getByTestId("chip-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-chips")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("chip-TCS")).not.toBeInTheDocument();
+    expect(screen.getByTestId("symbol-multiselect")).toBeInTheDocument();
   });
 
-  it("shows only MAX_VISIBLE_CHIPS when not expanded", () => {
+  it("collapsed overflow shows only the toggle, no chip row (R10)", () => {
     const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
     const allChips = screen.getAllByTestId(/^(chip-|symbol-expand)/);
-    expect(allChips.length).toBe(6);
+    expect(allChips.length).toBe(1);
     expect(screen.getByTestId("symbol-expand-more-btn")).toBeInTheDocument();
+    expect(screen.queryByTestId(/^chip-/)).not.toBeInTheDocument();
   });
 
-  it("expands to show all chips when clicking expand button", async () => {
+  it("each symbol appears exactly once in the DOM at >5 symbols (R10)", () => {
+    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
+    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
+      wrapper: Wrapper,
+    });
+    for (const s of symbols) {
+      expect(screen.getAllByText(s)).toHaveLength(1);
+    }
+  });
+
+  it("overflow toggle is a real <button> with keyboard semantics (A6)", () => {
+    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
+    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
+      wrapper: Wrapper,
+    });
+    const btn = screen.getByTestId("symbol-expand-more-btn");
+    expect(btn.tagName).toBe("BUTTON");
+    expect(btn).toHaveAttribute("type", "button");
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(btn).toHaveAttribute("aria-controls", "symbol-chips");
+  });
+
+  it("expands to show overflow-only chips when clicking expand button (R10)", async () => {
     const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
     await fireEvent.click(screen.getByTestId("symbol-expand-more-btn"));
     await waitFor(() => {
+      expect(screen.getByTestId("chip-ICICI")).toBeInTheDocument();
       const allChips = screen.getAllByTestId(/^(chip-|symbol-expand)/);
-      expect(allChips.length).toBe(7);
+      expect(allChips.length).toBe(2);
     });
     expect(screen.getByTestId("symbol-expand-less-btn")).toBeInTheDocument();
+    expect(screen.getByTestId("symbol-expand-less-btn")).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByTestId("symbol-expand-more-btn")).not.toBeInTheDocument();
   });
 
@@ -83,24 +108,25 @@ describe("SymbolChips", () => {
     await fireEvent.click(screen.getByTestId("symbol-expand-less-btn"));
     await waitFor(() => {
       const allChips = screen.getAllByTestId(/^(chip-|symbol-expand)/);
-      expect(allChips.length).toBe(6);
+      expect(allChips.length).toBe(1);
     });
     expect(screen.getByTestId("symbol-expand-more-btn")).toBeInTheDocument();
   });
 
-  it("calls onSymbolsChange when clicking chip X button", async () => {
-    const symbols = ["TCS", "INFY", "RELIANCE"];
+  it("calls onSymbolsChange when clicking chip X button (expanded overflow row)", async () => {
+    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
-    const chipBadge = screen.getByTestId("chip-TCS");
+    await fireEvent.click(screen.getByTestId("symbol-expand-more-btn"));
+    const chipBadge = await screen.findByTestId("chip-ICICI");
     const svg = chipBadge.querySelector("svg");
     expect(svg).toBeInTheDocument();
     if (svg) {
       await fireEvent.click(svg);
     }
     await waitFor(() => {
-      expect(mockOnSymbolsChange).toHaveBeenCalledWith(["INFY", "RELIANCE"]);
+      expect(mockOnSymbolsChange).toHaveBeenCalledWith(["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC"]);
     });
   });
 
@@ -126,11 +152,12 @@ describe("SymbolChips", () => {
     expect(mockOnSymbolsChange).toHaveBeenCalledWith([]);
   });
 
-  it("renders single chip without expand button", () => {
+  it("renders no chip row for a single symbol (no expand button either)", () => {
     render(() => <SymbolChips selectedSymbols={["TCS"]} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
-    expect(screen.getByTestId("chip-TCS")).toBeInTheDocument();
+    expect(screen.queryByTestId("chip-TCS")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-chips")).not.toBeInTheDocument();
     expect(screen.queryByTestId("symbol-expand-more-btn")).not.toBeInTheDocument();
   });
 
@@ -139,8 +166,8 @@ describe("SymbolChips", () => {
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
-    const visibleChips = screen.getAllByTestId(/^chip-/);
-    expect(visibleChips.length).toBe(5);
-    expect(screen.getByTestId("symbol-expand-more-btn")).toBeInTheDocument();
+    const visibleChips = screen.queryAllByTestId(/^chip-/);
+    expect(visibleChips.length).toBe(0);
+    expect(screen.getByTestId("symbol-expand-more-btn")).toHaveTextContent("+15 more");
   });
 });

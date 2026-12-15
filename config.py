@@ -28,14 +28,20 @@ for _env_dir, _env_name in (
         load_dotenv(_env_file, override=False)
 
 PORT = int(os.getenv("PORT", 8765))
-ALLOWED_ORIGINS = os.getenv(
-    "ALLOWED_ORIGINS",
-    "https://alphashri.pages.dev,http://localhost:5173",
+# BACKEND_* aliases (templates/local .env): canonical wins, empty counts as
+# unset -- mirrors the UPSTOX_*/FYERS_* `or` chains below, and the compat
+# overwrite in stock-screener-ui/config.py (now redundant but idempotent).
+ALLOWED_ORIGINS = (
+    os.getenv("ALLOWED_ORIGINS")
+    or os.getenv("BACKEND_ALLOWED_ORIGINS")
+    or "https://alphashri.pages.dev,http://localhost:5173"
 ).split(",")
 ALLOWED_ORIGINS = [o.strip() for o in ALLOWED_ORIGINS if o.strip()]
+# *.app.github.dev covers GitHub Codespaces forwarded-port origins, whose
+# hostnames are per-codespace (e.g. https://<name>-5173.app.github.dev).
 ALLOWED_ORIGIN_PATTERNS = os.getenv(
     "ALLOWED_ORIGIN_PATTERNS",
-    "https://*.alphashri.pages.dev,http://localhost:*,http://127.0.0.1:*,http://192.168.*.*:*",
+    "https://*.alphashri.pages.dev,https://*.app.github.dev,http://localhost:*,http://127.0.0.1:*,http://192.168.*.*:*",
 ).split(",")
 ALLOWED_ORIGIN_PATTERNS = [p.strip() for p in ALLOWED_ORIGIN_PATTERNS if p.strip()]
 
@@ -63,7 +69,11 @@ else:
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "alphashri-dev-secret-key-do-not-use-in-production")
+JWT_SECRET_KEY = (
+    os.getenv("JWT_SECRET_KEY")
+    or os.getenv("BACKEND_JWT_SECRET")
+    or "alphashri-dev-secret-key-do-not-use-in-production"
+)
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
 REFRESH_TOKEN_EXPIRE_DAYS = 7

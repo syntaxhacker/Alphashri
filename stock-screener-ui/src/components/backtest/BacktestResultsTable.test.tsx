@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi, test } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestResultsTable } from "./BacktestResultsTable";
+import { BacktestResultsTable, RESULTS_TABLE_COLUMN_IDS, RESULTS_TABLE_MIN_WIDTH } from "./BacktestResultsTable";
 import type { BacktestResult } from "../../types/backtest";
 import "@testing-library/jest-dom/vitest";
 
@@ -19,12 +19,27 @@ function Wrapper({ children }: { children: JSX.Element }) {
 function mockResult(overrides: Partial<BacktestResult> = {}): BacktestResult {
   return {
     symbol: "TCS",
+    wins: 27,
+    losses: 14,
+    breakeven: 1,
+    gross_pnl: 17500,
+    total_costs: 2500,
     net_pnl: 15000,
     trades: 42,
     win_rate: 65.5,
     pf: 1.8,
+    expectancy: 357.14,
+    max_drawdown: { abs_inr: 2000, pct: 8.5, peak_inr: 23529.41 },
+    sharpe_ratio: 1.4,
+    gross_profit: 20000,
+    // Backend gross_loss is a POSITIVE magnitude (stats.py).
+    gross_loss: 5000,
+    avg_win: 740.74,
+    avg_loss: -357.14,
+    net_pnl_pct: 2.34,
     tp_exits: 10,
     sl_exits: 32,
+    eod_exits: 0,
     ...overrides,
   };
 }
@@ -65,7 +80,66 @@ describe("BacktestResultsTable", () => {
     expect(screen.getByText("Trades", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("WR%", { exact: false })).toBeInTheDocument();
     expect(screen.getByText("PF", { exact: false })).toBeInTheDocument();
-    expect(screen.getByText("TP/SL", { exact: false })).toBeInTheDocument();
+    // U11: PF abbreviation spelled out via tooltip on the header.
+    expect(screen.getByText("PF", { exact: true })).toHaveAttribute(
+      "title",
+      "Profit factor — gross profit ÷ |gross loss| (∞ when no losses)",
+    );
+    // TP/SL moved to the expandable row detail so the primary columns fit.
+    expect(screen.queryByText("TP/SL", { exact: false })).not.toBeInTheDocument();
+  });
+
+  it("keeps primary columns within the 427px rail budget in declared order", () => {
+    const results = [mockResult()];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    const table = screen.getByTestId("results-table");
+    const headerIds = Array.from(table.querySelectorAll("th[id^='paper-tanstack-header-']")).map((th) =>
+      th.id.replace("paper-tanstack-header-", ""),
+    );
+    expect(headerIds).toEqual([...RESULTS_TABLE_COLUMN_IDS]);
+    expect(RESULTS_TABLE_MIN_WIDTH).toBeLessThanOrEqual(427);
+  });
+
+  it("toggle exposes aria-expanded/aria-controls and sticky fill layout is applied", async () => {
+    const results = [mockResult()];
+    const { container } = render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    const toggle = screen.getByTestId("result-toggle-TCS");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "result-detail-TCS");
+    // fillContainer: Paper container flexes (no 65vh cap); stickyHeader sticks th.
+    const paper = container.querySelector<HTMLElement>(".paper-tanstack-container");
+    expect(paper?.style.flex).toContain("1 1 0%");
+    expect(paper?.style.maxHeight).toBe("");
+    const th = container.querySelector<HTMLElement>("th");
+    expect(th?.style.position).toBe("sticky");
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("result-detail-TCS")).toBeInTheDocument();
+  });
+
+  it("shows TP/SL, expectancy and max drawdown in the expandable detail", async () => {
+    const results = [mockResult()];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("detail-tpsl-TCS")).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("result-toggle-TCS"));
+    expect(screen.getByTestId("detail-tpsl-TCS")).toHaveTextContent("10/32");
+    expect(screen.getByTestId("detail-expectancy-TCS")).toHaveTextContent("+₹0.4K");
+    expect(screen.getByTestId("detail-maxdd-TCS")).toHaveTextContent("₹2.0K");
+    expect(screen.getByTestId("detail-maxdd-TCS")).toHaveTextContent("8.5% of peak");
+    expect(screen.getByTestId("detail-avgwl-TCS")).toHaveTextContent("+₹0.7K");
+    expect(screen.getByTestId("detail-grosspl-TCS")).toHaveTextContent("+₹20.0K");
+    expect(screen.getByTestId("detail-grosspl-TCS")).toHaveTextContent("₹-5.0K");
+  });
+
+  it("dashes 0.0 sentinels in detail: no-loss row shows no avg loss / gross loss", async () => {
+    const results = [mockResult({ losses: 0, avg_loss: 0, gross_loss: 0, pf: null })];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    await fireEvent.click(screen.getByTestId("result-toggle-TCS"));
+    expect(screen.getByTestId("detail-avgwl-TCS")).toHaveTextContent("+₹0.7K");
+    expect(screen.getByTestId("detail-avgwl-TCS")).toHaveTextContent("—");
+    expect(screen.getByTestId("detail-grosspl-TCS")).not.toHaveTextContent("₹0");
+    expect(screen.getByTestId("detail-grosspl-TCS")).toHaveTextContent("+₹20.0K / —");
   });
 
   it("renders rows for each result", () => {
@@ -84,7 +158,6 @@ describe("BacktestResultsTable", () => {
       ["trades count", { trades: 42 }, "trades-TCS", "42"],
       ["win rate rounded to integer percent", { win_rate: 65.5 }, "wr-TCS", "66%"],
       ["profit factor to one decimal", { pf: 1.823 }, "pf-TCS", "1.8"],
-      ["TP/SL exits as 10/32", { tp_exits: 10, sl_exits: 32 }, "tpsl-TCS", "10/32"],
       ["undefined win_rate as 0%", { win_rate: undefined }, "wr-TCS", "0%"],
       ["undefined pf as dash (not sent by backend)", { pf: undefined }, "pf-TCS", "—"],
       ["null pf as infinity (no losing trades)", { pf: null }, "pf-TCS", "∞"],

@@ -88,7 +88,7 @@ function Shell(props: { children?: JSX.Element }) {
       <SymbolDockProvider>
         <Notifications>
           <AppLayout>
-            <Suspense fallback={<Center><Loader /></Center>}>
+            <Suspense fallback={<Center className="flex-1 min-h-0" data-testid="route-loading"><Loader /></Center>}>
               <ErrorBoundary label="Page">{props.children}</ErrorBoundary>
             </Suspense>
             <NotificationContainer />

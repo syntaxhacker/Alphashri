@@ -34,6 +34,12 @@ add_project_root_to_path(__file__)
 from trading.week52.defaults import TargetDefaults
 from trading.week52_utils import calculate_52w_high, get_date_from_ns
 
+from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
+from backtest.adapters.week52_target import Week52TargetCandleAdapter
+from backtest.candle_engine import CandleData
+
+register_adapter("52w_target", Week52TargetCandleAdapter())
+
 
 if _NAUTILUS_AVAILABLE:
     class Week52TargetConfig(StrategyConfig, kw_only=True):
@@ -334,20 +340,58 @@ class Week52TargetStrategy(BaseStrategy):
         return []
 
 
+def _legacy_trades_on_frame(df_copy, symbol, resolved_params):
+    """Legacy nautilus/sim trades block, extracted mechanically from run_single_stock_week52_target.
+
+    Returns the strategy's trade list, or None when no bars could be built
+    (the caller preserves the legacy 'No bars' error shape).
+    """
+    from backtest.utils import (
+        build_nautilus_equity_instrument, create_daily_bar_type, wrangle_bars,
+        make_backtest_engine, setup_venue_and_instrument, add_bars_and_strategy,
+    )
+
+    venue, instrument_id, instrument = build_nautilus_equity_instrument(symbol)
+
+    # bars via shared
+    bar_type = create_daily_bar_type(instrument_id)
+    bars = wrangle_bars(bar_type, instrument, df_copy)
+
+    if not bars:
+        return None
+
+    # Create strategy config
+    strategy_config = Week52TargetConfig(
+        instrument_id=instrument_id,
+        bar_type=bar_type,
+        entry_threshold_pct=resolved_params['entry_threshold_pct'],
+        stop_loss_pct=resolved_params['stop_loss_pct'],
+        trailing_stop_pct=resolved_params['trailing_stop_pct'],
+        max_holding_days=resolved_params['max_holding_days'],
+        cooldown_days=resolved_params['cooldown_days'],
+        trade_size=resolved_params['trade_size'],
+    )
+
+    engine = make_backtest_engine()  # target used plain config (no trader_id)
+    setup_venue_and_instrument(engine, venue, instrument)
+    strategy = Week52TargetNautilusStrategy(config=strategy_config)
+    add_bars_and_strategy(engine, bars, strategy)
+    engine.run()
+
+    trades = strategy.trades
+    engine.dispose()
+    return trades
+
+
 def run_single_stock_week52_target(args):
     """Run backtest for a single stock with 52W Target strategy."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-    
-    if not _NAUTILUS_AVAILABLE:
-        return {'symbol': symbol, 'success': False, 'error': 'nautilus_trader not available (requires Rust toolchain)'}
-    
+
     try:
         from backtest.utils import (
             get_upstox_client_from_db, get_upstox_client_with_token,
             get_52w_backtest_dates, normalize_df_for_nautilus,
-            filter_df_to_requested_range, build_nautilus_equity_instrument,
-            create_daily_bar_type, wrangle_bars, make_backtest_engine,
-            setup_venue_and_instrument, add_bars_and_strategy,
+            filter_df_to_requested_range,
             filter_trades_by_cutoff, build_candle_data, compute_52w_result_metrics,
         )
 
@@ -360,7 +404,14 @@ def run_single_stock_week52_target(args):
         trade_size = int(params.get('trade_size', 100))
         include_costs = bool(params.get('include_costs', True))
 
-        venue, instrument_id, instrument = build_nautilus_equity_instrument(symbol)
+        resolved_params = {
+            'entry_threshold_pct': entry_threshold_pct,
+            'stop_loss_pct': stop_loss_pct,
+            'trailing_stop_pct': trailing_stop_pct,
+            'max_holding_days': max_holding_days,
+            'cooldown_days': cooldown_days,
+            'trade_size': trade_size,
+        }
 
         to_date, from_date, _fetch_days = get_52w_backtest_dates(days)
 
@@ -386,33 +437,19 @@ def run_single_stock_week52_target(args):
         if df_for_backtest.empty:
             return {'symbol': symbol, 'success': False, 'error': 'No data in date range'}
 
-        # bars via shared
-        bar_type = create_daily_bar_type(instrument_id)
-        bars = wrangle_bars(bar_type, instrument, df_copy)
-
-        if not bars:
-            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-
-        # Create strategy config
-        strategy_config = Week52TargetConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-            entry_threshold_pct=entry_threshold_pct,
-            stop_loss_pct=stop_loss_pct,
-            trailing_stop_pct=trailing_stop_pct,
-            max_holding_days=max_holding_days,
-            cooldown_days=cooldown_days,
-            trade_size=trade_size,
-        )
-        
-        engine = make_backtest_engine()  # target used plain config (no trader_id)
-        setup_venue_and_instrument(engine, venue, instrument)
-        strategy = Week52TargetNautilusStrategy(config=strategy_config)
-        add_bars_and_strategy(engine, bars, strategy)
-        engine.run()
-
-        trades = strategy.trades
-        engine.dispose()
+        if get_engine_name() == "candle":
+            trades = get_adapter("52w_target").run_on_candles(
+                CandleData.from_frame(df_copy), resolved_params, symbol
+            )
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+            trades = validate_trades(trades, context="week52_target")
+        else:
+            if not _NAUTILUS_AVAILABLE:
+                return {'symbol': symbol, 'success': False, 'error': 'nautilus_trader not available (requires Rust toolchain)'}
+            trades = _legacy_trades_on_frame(df_copy, symbol, resolved_params)
+            if trades is None:
+                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
 
         if not trades:
             return empty_backtest_result(symbol, df_for_backtest)

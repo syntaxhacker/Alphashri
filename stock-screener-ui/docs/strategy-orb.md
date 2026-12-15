@@ -318,7 +318,7 @@ graph TD
         ORBS["ORBStrategy\n(API wrapper)"]
         ORBN["ORBNautilusStrategy\n(Nautilus Trader)"]
         ORBC["ORBConfig"]
-        PU["Parallel Worker Pool"]
+        ORBCA["ORB candle adapter\n(backtest/adapters/orb.py)"]
     end
 
     subgraph LiveTrading["Live Trading"]
@@ -341,8 +341,7 @@ graph TD
     UI --> PT
 
     BT --> ORBS
-    ORBS --> PU
-    PU --> ORBN
+    ORBS -->|sequential run()| ORBCA
     ORBC --> ORBN
 
     PT --> MSR
@@ -364,7 +363,7 @@ graph TD
 
 | Component | File | Role |
 |---|---|---|
-| `ORBStrategy` | `backtest/strategies/orb.py` | API-facing wrapper; defines params, validation, runs parallel backtests |
+| `ORBStrategy` | `backtest/strategies/orb.py` | API-facing wrapper; defines params, validation, runs backtests sequentially via the candle adapter |
 | `ORBNautilusStrategy` | `backtest/strategies/orb.py` | Nautilus Trader strategy; processes bars, manages OR levels, entries, exits |
 | `ORBConfig` | `backtest/strategies/orb.py` | Pydantic config for Nautilus strategy (instrument, bar type, SL/TP, etc.) |
 | `ORBSignalGenerator` | `trading/orb_signals.py` | Live signal generation; calculates OR levels from candles, checks breakouts, manages exits |

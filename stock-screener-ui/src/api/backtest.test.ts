@@ -36,6 +36,8 @@ vi.mock("../state/auth", () => ({
 import { fetchWithAuth } from "../state/auth";
 import {
   runBacktest,
+  extractPooledTrades,
+  getLastBacktestRunCapture,
   fetchStrategies,
   fetchVariations,
   fetchChartData,
@@ -68,7 +70,7 @@ describe("runBacktest totals (backend canonical, never recomputed)", () => {
 
     await runBacktest();
 
-    expect(setResults).toHaveBeenCalledWith([{ symbol: "TCS" }], totals);
+    expect(setResults).toHaveBeenCalledWith([{ symbol: "TCS" }], { ...totals, skipped_stocks: [] });
   });
 
   it("uses a zero totals object when backend omits totals (no recompute from results)", async () => {
@@ -88,8 +90,122 @@ describe("runBacktest totals (backend canonical, never recomputed)", () => {
         trades: 0, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0,
         // pf 0 = canonical no-profits PF (stats.py), not null (null renders ∞)
         pf: 0, expectancy: null, max_drawdown: null, sharpe_ratio: null,
+        skipped_stocks: [],
       },
     );
+  });
+});
+
+describe("runBacktest normaliser preservation (skipped / pooled / provenance)", () => {
+  it("preserves skipped_stocks, config and run_time on the returned response and totals", async () => {
+    const { setResults } = await import("../state/backtest");
+    const config = { symbols: ["TCS", "BAD"], days: 30, params: {} };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "TCS" }],
+        totals: { trades: 3, gross_pnl: 300, total_costs: 0, net_pnl: 300, win_rate: 100, pf: null },
+        skipped_stocks: [{ symbol: "BAD", error: "No data" }],
+        config,
+        run_time: "1.23s",
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result?.skipped_stocks).toEqual([{ symbol: "BAD", error: "No data" }]);
+    expect(result?.config).toEqual(config);
+    expect(result?.run_time).toBe("1.23s");
+    expect(setResults).toHaveBeenCalledWith(
+      [{ symbol: "TCS" }],
+      expect.objectContaining({ skipped_stocks: [{ symbol: "BAD", error: "No data" }] }),
+    );
+    expect(getLastBacktestRunCapture()?.skipped_stocks).toEqual([{ symbol: "BAD", error: "No data" }]);
+    expect(getLastBacktestRunCapture()?.run_time).toBe("1.23s");
+  });
+
+  it("pools raw trades from ALL symbols unwrapped from markers, before selective chart seeding", async () => {
+    // Real backend shape (backtest/chart_data.py): each trade emits an entry
+    // AND an exit marker with the same trade_id and byte-identical inner trade.
+    const pair = (trade_id: number, inner: Record<string, unknown>) => [
+      { trade_id, type: "entry", time: inner.entry_time, trade: inner },
+      { trade_id, type: "exit", time: inner.exit_time, trade: { ...inner } },
+    ];
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "AAA" }, { symbol: "BBB" }],
+        totals: { trades: 3, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0, pf: 0 },
+        chart_data: {
+          // No levels on either symbol: neither is chart-store seeded, both must pool.
+          AAA: {
+            trades: [
+              ...pair(1, { net_pnl: 100, gross_pnl: 120 }),
+              ...pair(2, { net_pnl: -5, gross_pnl: -4 }),
+            ],
+          },
+          BBB: { trades: [...pair(1, { net_pnl: 7, gross_pnl: 9 })] },
+        },
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    // Each real trade counted ONCE (entry markers only) — no double-count.
+    expect(result?.pooled_trades).toHaveLength(3);
+    expect(result?.pooled_trades).toEqual([
+      { net_pnl: 100, gross_pnl: 120, symbol: "AAA" },
+      { net_pnl: -5, gross_pnl: -4, symbol: "AAA" },
+      { net_pnl: 7, gross_pnl: 9, symbol: "BBB" },
+    ]);
+    expect(
+      (result?.pooled_trades ?? []).reduce((sum, t) => sum + (t.net_pnl as number), 0),
+    ).toBe(102);
+    expect(getLastBacktestRunCapture()?.pooled_trades).toHaveLength(3);
+  });
+
+  it("drops exit markers from extractPooledTrades but passes untyped legacy entries through", () => {
+    const inner = { net_pnl: 100, gross_pnl: 120 };
+    expect(
+      extractPooledTrades({
+        AAA: {
+          trades: [
+            { trade_id: 1, type: "entry", trade: inner },
+            { trade_id: 1, type: "exit", trade: { ...inner } },
+            { net_pnl: 5 },
+          ],
+        },
+      }),
+    ).toEqual([
+      { net_pnl: 100, gross_pnl: 120, symbol: "AAA" },
+      { net_pnl: 5, symbol: "AAA" },
+    ]);
+  });
+
+  it("clears the captured provenance when a new run fails (no stale previous run)", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "TCS" }],
+        totals: { trades: 1, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0, pf: 0 },
+        run_time: "2025-01-01T00:00:00+05:30",
+      }),
+    } as Response);
+    await runBacktest();
+    expect(getLastBacktestRunCapture()).not.toBeNull();
+
+    mockedFetch.mockRejectedValue(new Error("Network error"));
+    await runBacktest();
+    expect(getLastBacktestRunCapture()).toBeNull();
+  });
+
+  it("extractPooledTrades tolerates missing/non-array payloads", () => {
+    expect(extractPooledTrades(null)).toEqual([]);
+    expect(extractPooledTrades(undefined)).toEqual([]);
+    expect(extractPooledTrades({ AAA: { trades: "nope" }, BBB: undefined })).toEqual([]);
+    expect(extractPooledTrades({ AAA: { trades: [null, 42, { net_pnl: 1 }] } })).toEqual([
+      { net_pnl: 1, symbol: "AAA" },
+    ]);
   });
 });
 
@@ -161,6 +277,83 @@ describe("runBacktest", () => {
 
     expect(result).toBeNull();
     expect(setError).toHaveBeenCalledWith("Upstox API credentials not configured");
+  });
+
+  it("renders a 422 array detail as joined field messages (not [object Object])", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({
+        detail: [
+          { loc: ["body", "days"], msg: "Input should be a valid integer", type: "int_parsing" },
+          { loc: ["body", "symbols"], msg: "Field required", type: "missing" },
+        ],
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith(
+      "days: Input should be a valid integer; symbols: Field required",
+    );
+  });
+
+  it("renders the inner message of a nested-detail 503 object (not the generic fallback)", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        detail: {
+          code: "upstox_credential_missing",
+          detail: "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+        },
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith(
+      "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+    );
+  });
+
+  it("renders the inner message of a nested-detail 500 object (not the generic fallback)", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({
+        detail: {
+          code: "internal_error",
+          detail: "Internal server error. Retry shortly; if it persists, check the server log.",
+        },
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith(
+      "Internal server error. Retry shortly; if it persists, check the server log.",
+    );
+  });
+
+  it("passes a 400 string detail through unchanged", async () => {
+    const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ detail: "Invalid parameters: Stop Loss must be less than Take Profit" }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith("Invalid parameters: Stop Loss must be less than Take Profit");
   });
 
   it("returns null with status message when error body has no detail", async () => {

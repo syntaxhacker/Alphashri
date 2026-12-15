@@ -4,7 +4,10 @@ import { describe, expect, test, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
-import { sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct } from "./TradeHistoryTable";
+import {
+  sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct, cumulativeByTrade,
+  TRADE_HISTORY_COLUMN_IDS, TRADE_HISTORY_MIN_WIDTH, TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO,
+} from "./TradeHistoryTable";
 import type { Trade } from "../../types/backtest";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import "@testing-library/jest-dom/vitest";
@@ -132,7 +135,8 @@ describe("tradePnlPct (backend net_pnl_pct only)", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultPropsForPct()} />, {
       wrapper: Wrapper,
     });
-    expect(screen.getByText("—")).toBeInTheDocument();
+    // net_pnl_pct dash plus SL/TP dashes on the same row.
+    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 
   function defaultPropsForPct() {
@@ -482,6 +486,59 @@ describe("TradeHistoryTable rendering", () => {
     expect(header).toHaveTextContent(/2/);
   });
 
+  test("aligns times left, numerics right, side/type centred — wrappers match meta (D14)", () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const headerWrapperOf = (text: string) =>
+      screen.getAllByText(text).find((el) => el.closest("th"))?.closest("div");
+    expect(headerWrapperOf("Entry Time")?.className).toContain("justify-start");
+    expect(headerWrapperOf("Exit Time")?.className).toContain("justify-start");
+    expect(headerWrapperOf("P&L")?.className).toContain("justify-end");
+    expect(headerWrapperOf("Side")?.className).toContain("justify-center");
+    expect(headerWrapperOf("Type")?.className).toContain("justify-center");
+    // Cell wrappers follow the header/meta alignment.
+    expect(screen.getByText(/09:30/).closest("div")?.className).toContain("justify-start");
+    for (const el of screen.getAllByText("₹95")) {
+      const td = el.closest("td");
+      if (td) expect(td.querySelector("div")?.className).toContain("justify-end");
+    }
+  });
+
+  test("sort headers use shared sortable th semantics (aria-sort, keyboard, click → onSort)", async () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const table = screen.getByTestId("trade-history-table");
+    const thOf = (id: string) => table.querySelector<HTMLElement>(`th[id="paper-tanstack-header-${id}"]`);
+    // defaultProps: sortColumn entry_time asc → aria-sort ascending; others none.
+    expect(thOf("entry_time")?.getAttribute("aria-sort")).toBe("ascending");
+    expect(thOf("exit_time")?.getAttribute("aria-sort")).toBe("none");
+    expect(thOf("exit_time")?.getAttribute("tabindex")).toBe("0");
+    // "#" stays non-interactive.
+    expect(thOf("#")?.getAttribute("aria-sort")).toBeNull();
+    expect(thOf("#")?.getAttribute("tabindex")).toBeNull();
+
+    // Keyboard: Enter on the Exit Time th sorts via props.onSort.
+    await fireEvent.keyDown(thOf("exit_time")!, { key: "Enter" });
+    expect(onSort).toHaveBeenCalledWith("exit_time");
+    vi.clearAllMocks();
+
+    // Click on the header label sorts via the shared th handler.
+    await fireEvent.click(screen.getByText("Exit Time"));
+    expect(onSort).toHaveBeenCalledWith("exit_time");
+  });
+
+  test("WR label carries filtered-scope definition tooltip (U11)", () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("WR")).toHaveAttribute(
+      "title",
+      "Win rate (filtered trades, TCS) — wins ÷ (wins + losses); breakeven trades excluded",
+    );
+  });
+
   test("summary row shows P&L, WR, Wins/Total", () => {
     const trades = [
       makeTrade({ net_pnl: 100 }),
@@ -495,6 +552,42 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByTestId("trade-summary-wr")).toBeInTheDocument();
     expect(screen.getByTestId("trade-summary-wins")).toBeInTheDocument();
     expect(screen.getByText(/Wins: 2\/3/)).toBeInTheDocument();
+  });
+
+  test("summary strip shows PF, expectancy and avg W/L over filtered trades (R53)", () => {
+    const trades = [
+      makeTrade({ net_pnl: 100 }),
+      makeTrade({ net_pnl: -50 }),
+      makeTrade({ net_pnl: 30 }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    // GP=130, GL=50 → PF 2.6; expectancy 80/3 = ₹27; avgW 65, avgL -50.
+    expect(screen.getByTestId("trade-summary-pf")).toHaveTextContent("2.6");
+    expect(screen.getByTestId("trade-summary-expectancy")).toHaveTextContent("₹27");
+    expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹65 / ₹-50");
+  });
+
+  test("summary strip PF is infinity with no losses; avg loss dashes (R53)", () => {
+    const trades = [makeTrade({ net_pnl: 100 }), makeTrade({ net_pnl: 40 })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("trade-summary-pf")).toHaveTextContent("∞");
+    expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹70 / —");
+  });
+
+  test("no outer scroll wrapper: TanStack owns the scroll region with fill+sticky (R20)", () => {
+    const trades = [makeTrade()];
+    const { container } = render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(container.querySelector(".trade-history-scroll")).toBeNull();
+    const paper = container.querySelector<HTMLElement>(".paper-tanstack-container");
+    expect(paper?.style.flex).toContain("1 1 0%");
+    expect(paper?.style.maxHeight).toBe("");
+    expect(container.querySelector<HTMLElement>("th")?.style.position).toBe("sticky");
   });
 
   test("summary excludes breakeven from wins and the WR denominator", () => {
@@ -690,5 +783,96 @@ describe("TradeHistoryTable rendering", () => {
     });
     await fireEvent.click(screen.getByRole("button", { name: "Loss" }));
     expect(screen.getByText("No trades match the current filters.")).toBeInTheDocument();
+  });
+});
+
+describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
+  const defaultProps = {
+    sortColumn: "entry_time",
+    sortDirection: "asc" as const,
+    onSort: () => {},
+    onRowClick: () => {},
+    onClose: () => {},
+  };
+
+  test("cumulativeByTrade sums in exit order over the full set", () => {
+    const t1 = makeTrade({ exit_time: "2025-06-15T10:45:00Z", net_pnl: 100 });
+    const t2 = makeTrade({ exit_time: "2025-06-14T10:45:00Z", net_pnl: -50 });
+    const t3 = makeTrade({ exit_time: "2025-06-16T10:45:00Z", net_pnl: 30 });
+    const cum = cumulativeByTrade([t1, t2, t3]);
+    expect(cum.get(t2)).toBe(-50);
+    expect(cum.get(t1)).toBe(50);
+    expect(cum.get(t3)).toBe(80);
+  });
+
+  test("renders gross, costs, cumulative and SL/TP prices; missing SL/TP render a dash", () => {
+    const trades = [
+      makeTrade({ net_pnl: 100, gross_pnl: 120, trading_costs: 7.5, sl_price: 90, tp_price: 130, exit_time: "2025-06-15T10:45:00Z" }),
+      makeTrade({ net_pnl: -50, gross_pnl: -40, trading_costs: 2, exit_time: "2025-06-16T10:45:00Z" }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("trade-gross-1")).toHaveTextContent("₹120");
+    expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("₹7.50");
+    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹100");
+    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹50");
+    expect(screen.getByTestId("trade-sl-1")).toHaveTextContent("₹90");
+    expect(screen.getByTestId("trade-tp-1")).toHaveTextContent("₹130");
+    expect(screen.queryByTestId("trade-sl-2")).not.toBeInTheDocument();
+    const thead = screen.getByTestId("trade-history-table").querySelector("thead");
+    expect(within(thead as HTMLElement).getByText("Gross")).toBeInTheDocument();
+    expect(within(thead as HTMLElement).getByText("Costs")).toBeInTheDocument();
+    expect(within(thead as HTMLElement).getByText("Cum. P&L")).toBeInTheDocument();
+  });
+
+  test("cumulative sort under a filter still orders by the FULL-set cumulative", async () => {
+    // A(+100) → X(−150, filtered out) → B(+100): full-set cum A=100, B=50 so
+    // desc = A,B. A filtered-subset recompute would give A=100, B=200 → B,A.
+    const trades = [
+      makeTrade({ net_pnl: 100, exit_time: "2025-06-13T10:00:00Z" }),
+      makeTrade({ net_pnl: -150, exit_time: "2025-06-14T10:00:00Z" }),
+      makeTrade({ net_pnl: 100, exit_time: "2025-06-15T10:00:00Z" }),
+    ];
+    render(
+      () => (
+        <TradeHistoryTable
+          symbol="TCS" trades={trades}
+          sortColumn="cumulative_pnl" sortDirection="desc"
+          onSort={() => {}} onRowClick={() => {}} onClose={() => {}}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Win" }));
+    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹100");
+    expect(screen.getByTestId("trade-cum-3")).toHaveTextContent("₹50");
+    const numbers = Array.from(
+      screen.getByTestId("trade-history-table").querySelectorAll<HTMLElement>("[data-trade-number]"),
+    ).map((r) => Number(r.getAttribute("data-trade-number")));
+    expect(numbers).toEqual([1, 3]);
+  });
+
+  test("gross/costs cells dash when the payload omits them (legacy trades)", () => {
+    const trades = [
+      makeTrade({
+        gross_pnl: undefined as unknown as number,
+        trading_costs: undefined as unknown as number,
+      }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("trade-gross-1")).toHaveTextContent("—");
+    expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("—");
+  });
+
+  test("column order matches the declared budget and SIDE prefix fits 427px", () => {
+    const trades = [makeTrade({ or_low: 90 })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
+    const table = screen.getByTestId("trade-history-table");
+    const headers = Array.from(table.querySelectorAll("th[id^='paper-tanstack-header-']"));
+    const ids = headers.map((th) => th.id.replace("paper-tanstack-header-", ""));
+    expect(ids).toEqual([...TRADE_HISTORY_COLUMN_IDS]);
+    const widths = headers.slice(0, 4).map((th) => parseFloat((th as HTMLElement).style.width));
+    expect(widths.every((w) => Number.isFinite(w))).toBe(true);
+    expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(427);
+    expect(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO - TRADE_HISTORY_MIN_WIDTH).toBe(76);
   });
 });

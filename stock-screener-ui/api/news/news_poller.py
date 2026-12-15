@@ -87,7 +87,7 @@ try:
     except ImportError as e:
         _llm_available = False
         article_analyzer = None
-        print(f"⚠️ LLM Analyzer module not available: {e}")
+        logging.getLogger("news_poller").exception("⚠️ LLM Analyzer module not available")
 
     _news_available = True
     print("✅ News API module loaded")
@@ -98,7 +98,7 @@ except ImportError as e:
     fetch_news = None
     fetch_article_content = None
     NEWS_SOURCES = []
-    print(f"⚠️ News API module not available: {e}")
+    logging.getLogger("news_poller").exception("⚠️ News API module not available")
 
 
 def _get_module_vars():
@@ -126,13 +126,13 @@ async def sector_poller_task():
                         "timestamp": datetime.now(IST).isoformat()
                     })
                 except Exception as e:
-                    print(f"⚠️ Error polling sector data for {market}: {e}")
+                    logging.getLogger("news_poller").warning("⚠️ Error polling sector data for %s: %s", market, e)
 
             await asyncio.sleep(60)
         except asyncio.CancelledError:
             break
         except Exception as e:
-            print(f"⚠️ Sector poller error: {e}")
+            logging.getLogger("news_poller").warning("⚠️ Sector poller error: %s", e)
             await asyncio.sleep(10)
 
 
@@ -182,7 +182,7 @@ def _do_prefetch_sync():
                         try:
                             analysis = article_analyzer.analyze_article(url, headline, content)
                         except Exception as e:
-                            print(f"LLM analysis failed for {url[:50]}: {e}")
+                            logging.getLogger("news_poller").warning("LLM analysis failed for %s: %s", url[:50], e)
 
                     persistence.save_article(
                         url=url,
@@ -203,7 +203,7 @@ def _do_prefetch_sync():
             print(f"📰 Prefetched from {source_id}")
 
         except Exception as e:
-            print(f"⚠️ Prefetch error for {source_id}: {e}")
+            logging.getLogger("news_poller").warning("⚠️ Prefetch error for %s: %s", source_id, e)
 
     print(f"📰 Prefetch complete: {total_saved} new articles saved")
 
@@ -231,6 +231,8 @@ async def news_poller_task():
         os.makedirs(log_dir, exist_ok=True)
         fh = logging.FileHandler(os.path.join(log_dir, 'news_poller.log'))
         fh.setFormatter(logging.Formatter('%(asctime)s | %(levelname)s | %(message)s'))
+        from api.log_redaction import add_redaction_filter  # lazy: avoids import-time cycle/cost
+        add_redaction_filter(fh)
         poller_logger.addHandler(fh)
 
     persistence = get_persistence_service()

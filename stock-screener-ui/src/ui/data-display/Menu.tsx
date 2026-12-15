@@ -458,11 +458,26 @@ export function MenuTarget(props: UIMenuTargetProps) {
     known.onMouseEnter?.(e);
   };
 
+  // Disclosure attrs belong on the focusable trigger itself. Resolve against
+  // the mounted subtree, not only the pre-mount capture: deferred children
+  // (Show, function children) create their trigger after this body ran, so
+  // capture misses them and the attrs would land on the wrapper instead.
+  let ariaEl: HTMLElement | undefined;
+  let ariaLabelApplied = false;
   createEffect(() => {
-    const el = interactiveChild ?? wrapperEl;
+    const mountedChild = wrapperEl?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    const el = interactiveChild ?? mountedChild ?? wrapperEl;
     if (!el) return;
-    if (interactiveChild && targetLabel && !interactiveChild.getAttribute("aria-label")) {
-      interactiveChild.setAttribute("aria-label", targetLabel);
+    if (ariaEl && ariaEl !== el) {
+      ariaEl.removeAttribute("aria-haspopup");
+      ariaEl.removeAttribute("aria-expanded");
+      ariaEl.removeAttribute("aria-controls");
+      if (ariaLabelApplied) ariaEl.removeAttribute("aria-label");
+      ariaLabelApplied = false;
+    }
+    if (targetLabel && !el.getAttribute("aria-label")) {
+      el.setAttribute("aria-label", targetLabel);
+      ariaLabelApplied = true;
     }
     el.setAttribute("aria-haspopup", "menu");
     el.setAttribute("aria-expanded", String(open()));
@@ -470,6 +485,7 @@ export function MenuTarget(props: UIMenuTargetProps) {
     // is a dangling IDREF (axe aria-valid-attr-value on every closed trigger).
     if (open()) el.setAttribute("aria-controls", dropdownId());
     else el.removeAttribute("aria-controls");
+    ariaEl = el;
   });
 
   // A focusable child keeps its own tab stop and carries the disclosure ARIA;
