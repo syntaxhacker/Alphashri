@@ -157,7 +157,25 @@ class _DailyBreakoutBase(BaseStrategy):
                 skipped.append({"symbol": sym, "error": "no data / short history"})
                 continue
             try:
-                res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
+                from ..adapters import get_adapter, get_engine_name
+
+                if get_engine_name() == "candle":
+                    # Local import only (cycle guard): the week42 candle
+                    # adapter resolves this module's classes lazily. The
+                    # import also registers all 12 week-42 adapters.
+                    from ..adapters import week42 as _week42_adapters  # noqa: F401
+                    from ..candle_engine import CandleData
+
+                    adapter = get_adapter(self.strategy_id)
+                    if adapter is None:
+                        raise LookupError(
+                            f"no candle adapter registered for week42 "
+                            f"strategy {self.strategy_id!r} (adapters.week42 "
+                            f"import registers only the 12 real ids)")
+                    res = adapter.run_symbol_result(
+                        CandleData.from_frame(df), params, sym)
+                else:
+                    res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
             except Exception as exc:  # never let one symbol kill the run
                 skipped.append({"symbol": sym, "error": str(exc)[:200]})
                 continue
