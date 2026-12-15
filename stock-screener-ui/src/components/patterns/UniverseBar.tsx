@@ -1,4 +1,4 @@
-import { formatNumberIN } from "@/utils/ui-helpers";
+import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip } from "@/ui";
@@ -11,7 +11,7 @@ import {
   IconX,
 } from "@/ui/icons";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
-import { LIVE_UNIVERSE } from "@/state/chartPatterns";
+import { LIVE_UNIVERSE, fetchLiveStatus, type LiveLoopStatus } from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
 import { parseSymbolList } from "./parseSymbolList";
 
@@ -34,6 +34,32 @@ export interface UniverseBarProps {
   /** Scan-status controls rendered next to the scan button (cache, force re-run…). */
   scanActions?: JSX.Element;
   onPasteSymbols?: (symbols: string[]) => void;
+}
+
+const LIVE_STATUS_INTERVAL_MS = 60_000;
+
+/** Compact live-loop health line; "" hides the badge (no status yet). */
+export function formatLiveStatusText(
+  status: LiveLoopStatus | null,
+  nowMs: number = Date.now(),
+): string {
+  if (!status) return "";
+  const lastPoll = status.last_poll_at ? parseUtcTimestampMs(status.last_poll_at) : NaN;
+  if (Number.isNaN(lastPoll)) return "Live loop starting…";
+  const agoSec = Math.max(0, Math.floor((nowMs - lastPoll) / 1000));
+  const ago = agoSec < 60 ? `${agoSec}s ago` : formatAgeLong(agoSec * 1000);
+  const parts = [`poll ${ago}`];
+  if (status.seeded_symbols != null) {
+    parts.push(
+      status.total_symbols != null
+        ? `seeded ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
+        : `seeded ${formatNumberIN(status.seeded_symbols)}`,
+    );
+  }
+  if (status.detections_per_min != null) {
+    parts.push(`${formatNumberIN(Math.round(status.detections_per_min))} det/min`);
+  }
+  return `Live loop: ${parts.join(" · ")}`;
 }
 
 /** Trailing integer of a registry label ("NIFTY 50" → 50), commas stripped. */
@@ -190,6 +216,32 @@ export function UniverseBar(props: UniverseBarProps) {
       ? `Scan ${customSymbolCount()} symbol${customSymbolCount() === 1 ? "" : "s"}`
       : "Scan again";
 
+  // Live-loop health: poll only while the live scope is active; any failure
+  // (or a null/non-ok response) clears the signal so the badge hides.
+  const [liveStatus, setLiveStatus] = createSignal<LiveLoopStatus | null>(null);
+  const liveStatusText = createMemo(() => formatLiveStatusText(liveStatus()));
+  createEffect(() => {
+    if (!liveActive()) {
+      setLiveStatus(null);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const status = await fetchLiveStatus();
+        if (!cancelled) setLiveStatus(status);
+      } catch {
+        if (!cancelled) setLiveStatus(null);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), LIVE_STATUS_INTERVAL_MS);
+    onCleanup(() => {
+      cancelled = true;
+      window.clearInterval(timer);
+    });
+  });
+
   return (
     <Box className="sticky top-0 z-[5] min-w-0 shrink-0 bg-fin-surface pb-1">
       <Box
@@ -286,6 +338,14 @@ export function UniverseBar(props: UniverseBarProps) {
           >
             Live — updates automatically during market hours
           </Text>
+          <Show when={liveStatusText()}>
+            <span
+              data-testid="patterns-live-status"
+              className="shrink-0 whitespace-nowrap text-ui-micro tabular-nums text-fin-text-muted"
+            >
+              {liveStatusText()}
+            </span>
+          </Show>
         </Show>
 
         <Show when={props.onPasteSymbols}>

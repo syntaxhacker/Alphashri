@@ -3,7 +3,15 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
-import { UniverseBar, type UniverseBarProps } from "./UniverseBar";
+vi.mock("@/state/chartPatterns", () => ({
+  LIVE_UNIVERSE: "live",
+  fetchLiveStatus: vi.fn(),
+}));
+
+import { fetchLiveStatus } from "@/state/chartPatterns";
+import { UniverseBar, formatLiveStatusText, type UniverseBarProps } from "./UniverseBar";
+
+const mockedFetchLiveStatus = vi.mocked(fetchLiveStatus);
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -32,7 +40,10 @@ function makeProps(overrides: Partial<UniverseBarProps> = {}): UniverseBarProps 
 }
 
 describe("UniverseBar", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedFetchLiveStatus.mockResolvedValue(null);
+  });
   afterEach(() => cleanup());
 
   test("renders a pill per universe", () => {
@@ -344,5 +355,85 @@ describe("UniverseBar", () => {
     await Promise.resolve();
     expect(screen.queryByTestId("patterns-paste-modal")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  describe("live loop health badge", () => {
+    const liveProps = () =>
+      makeProps({
+        universes: [...UNIVERSES, { id: "live", label: "Live Intraday", count: 0 }],
+        universe: "live",
+      });
+
+    test("formatLiveStatusText renders poll age, seeded counts and detections/min", () => {
+      const now = Date.parse("2026-12-15T10:00:12Z");
+      expect(
+        formatLiveStatusText(
+          {
+            last_poll_at: "2026-12-15T10:00:00Z",
+            seeded_symbols: 2140,
+            total_symbols: 3637,
+            detections_per_min: 42,
+          },
+          now,
+        ),
+      ).toBe("Live loop: poll 12s ago · seeded 2,140/3,637 · 42 det/min");
+      expect(
+        formatLiveStatusText({ last_poll_at: "2026-12-15T09:55:12Z" }, now),
+      ).toBe("Live loop: poll 5 min ago");
+      expect(formatLiveStatusText({ last_poll_at: null }, now)).toBe("Live loop starting…");
+      expect(formatLiveStatusText({ last_poll_at: "not-a-date" }, now)).toBe(
+        "Live loop starting…",
+      );
+      expect(formatLiveStatusText(null, now)).toBe("");
+    });
+
+    test("renders the health badge in live scope from the status fetch", async () => {
+      mockedFetchLiveStatus.mockResolvedValue({
+        last_poll_at: new Date(Date.now() - 12_000).toISOString(),
+        seeded_symbols: 2140,
+        total_symbols: 3637,
+        detections_per_min: 42,
+      });
+      render(() => <UniverseBar {...liveProps()} />);
+      const badge = await screen.findByTestId("patterns-live-status");
+      expect(badge).toHaveTextContent("seeded 2,140/3,637");
+      expect(badge).toHaveTextContent("42 det/min");
+      expect(badge.textContent).toMatch(/poll \d+s ago/);
+    });
+
+    test("hides the badge when the status fetch fails or returns null", async () => {
+      mockedFetchLiveStatus.mockRejectedValueOnce(new Error("down"));
+      render(() => <UniverseBar {...liveProps()} />);
+      expect(await screen.findByTestId("patterns-live-note")).toBeInTheDocument();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.queryByTestId("patterns-live-status")).not.toBeInTheDocument();
+
+      cleanup();
+      mockedFetchLiveStatus.mockResolvedValue(null);
+      render(() => <UniverseBar {...liveProps()} />);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.queryByTestId("patterns-live-status")).not.toBeInTheDocument();
+    });
+
+    test("polls every 60s while live and stops on unmount", async () => {
+      vi.useFakeTimers();
+      try {
+        mockedFetchLiveStatus.mockResolvedValue({ last_poll_at: null });
+        const { unmount } = render(() => <UniverseBar {...liveProps()} />);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(2);
+
+        unmount();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
