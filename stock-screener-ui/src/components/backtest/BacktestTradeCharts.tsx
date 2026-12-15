@@ -107,6 +107,11 @@ function observeRow(el: Element, cb: (visible: boolean) => void): () => void {
 
 const EMPTY_LEVELS: MarkLineData[] = [];
 
+// Only these adapters consume RSI (52w_chaser gates entries on it, rsi_thrust is
+// built on it); other strategies get no RSI pane — mirrors the all-trades gate in
+// BacktestChart, same set, so per-trade charts don't reserve a pane they never used.
+const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
+
 function TradeChartRow(props: {
   bars: { time: string; open: number; high: number; low: number; close: number; volume: number }[];
   barSecs: number[];
@@ -148,7 +153,9 @@ function TradeChartRow(props: {
   const tradeWindow = createMemo(() => {
     const bars = props.bars;
     const barSecs = props.barSecs;
-    const rsi = props.rsi;
+    // Gate here so both slice paths (empty-bars passthrough and window slice)
+    // agree: non-RSI strategies pass no rsiData to the chart at all.
+    const rsi = RSI_STRATEGIES.has((props.strategyType ?? "").toLowerCase()) ? props.rsi : undefined;
     if (barSecs.length === 0) return { bars, rsiData: rsi };
     const total = barSecs.length;
     const entryIdx = findIdx(barSecs, toSec(props.trade.entry_time));

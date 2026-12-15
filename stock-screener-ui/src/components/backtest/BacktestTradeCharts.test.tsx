@@ -9,8 +9,8 @@ import "@testing-library/jest-dom/vitest";
 // The real chart is heavy (lightweight-charts); stub it — this test covers the
 // per-trade row/list logic, not chart rendering.
 vi.mock("../chart/TradingViewChart", () => ({
-  TradingViewChart: (props: { markLines?: unknown }) => (
-    <div data-testid="tv" data-marklines={JSON.stringify(props.markLines ?? [])} />
+  TradingViewChart: (props: { markLines?: unknown; rsiData?: { period: number; data: (number | null)[] } }) => (
+    <div data-testid="tv" data-marklines={JSON.stringify(props.markLines ?? [])} data-rsi={JSON.stringify(props.rsiData?.data ?? null)} />
   ),
 }));
 
@@ -241,6 +241,21 @@ describe("BacktestTradeCharts", () => {
     );
     const tabBadge = screen.getByTestId("trade-symbol-tab-NETWEB").querySelector("[data-variant]") as HTMLElement;
     expect(tabBadge.style.height).toBe("18px");
+    cleanup();
+  });
+
+  test("RSI pane data is gated to RSI-using strategies (ema_cross omits, rsi_thrust keeps)", () => {
+    const data = {
+      ...makeChartData(),
+      rsi: { period: 14, data: [50, 51, 52, 53, 54, 55] },
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_cross" />, { wrapper: UIProvider });
+    expect(screen.getByTestId("tv").getAttribute("data-rsi")).toBe("null");
+    cleanup();
+
+    render(() => <BacktestTradeCharts chartData={data} strategyType="rsi_thrust" />, { wrapper: UIProvider });
+    // Window slice covers all 6 candles, so the RSI series passes through intact.
+    expect(screen.getByTestId("tv").getAttribute("data-rsi")).toBe("[50,51,52,53,54,55]");
     cleanup();
   });
 
