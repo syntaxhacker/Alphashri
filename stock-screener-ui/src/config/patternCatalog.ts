@@ -14,7 +14,7 @@ export interface PatternCatalogEntry {
   id: string;
   /** Human display name. */
   name: string;
-  /** Owning family id (`reversal` | `continuation` | `curve_cup`). */
+  /** Owning family id (`reversal` | `continuation` | `curve_cup` | `candlestick` | `harmonic`). */
   family: string;
 }
 
@@ -41,6 +41,14 @@ export const PATTERN_FAMILIES: PatternFamilyGroup[] = [
       { id: "head_shoulders", name: "Head & Shoulders", family: "reversal" },
       { id: "inverse_head_shoulders", name: "Inverse H&S", family: "reversal" },
       { id: "rounding_bottom", name: "Rounding Bottom", family: "reversal" },
+      { id: "triple_top", name: "Triple Top", family: "reversal" },
+      { id: "diamond_top", name: "Diamond Top", family: "reversal" },
+      { id: "v_bottom", name: "V Bottom", family: "reversal" },
+      { id: "v_top", name: "V Top", family: "reversal" },
+      { id: "one_two_three_reversal", name: "1-2-3 Reversal", family: "reversal" },
+      { id: "broadening_formation", name: "Broadening Formation", family: "reversal" },
+      { id: "island_reversal", name: "Island Reversal", family: "reversal" },
+      { id: "exhaustion_gap", name: "Exhaustion Gap", family: "reversal" },
     ],
   },
   {
@@ -56,6 +64,8 @@ export const PATTERN_FAMILIES: PatternFamilyGroup[] = [
       { id: "ascending_triangle", name: "Ascending Triangle", family: "continuation" },
       { id: "descending_triangle", name: "Descending Triangle", family: "continuation" },
       { id: "consolidation", name: "Consolidation", family: "continuation" },
+      { id: "symmetric_triangle", name: "Symmetric Triangle", family: "continuation" },
+      { id: "breakaway_gap", name: "Breakaway Gap", family: "continuation" },
     ],
   },
   {
@@ -64,6 +74,36 @@ export const PATTERN_FAMILIES: PatternFamilyGroup[] = [
     patterns: [
       { id: "curve_bearish", name: "Curve Pattern (Bearish)", family: "curve_cup" },
       { id: "cup_handle", name: "Cup & Handle", family: "curve_cup" },
+      { id: "inverse_cup_handle", name: "Inverse Cup & Handle", family: "curve_cup" },
+    ],
+  },
+  {
+    id: "candlestick",
+    label: "Candlestick",
+    patterns: [
+      { id: "hammer", name: "Hammer", family: "candlestick" },
+      { id: "shooting_star", name: "Shooting Star", family: "candlestick" },
+      { id: "bullish_engulfing", name: "Bullish Engulfing", family: "candlestick" },
+      { id: "bearish_engulfing", name: "Bearish Engulfing", family: "candlestick" },
+      { id: "morning_star", name: "Morning Star", family: "candlestick" },
+      { id: "evening_star", name: "Evening Star", family: "candlestick" },
+      { id: "bullish_harami", name: "Bullish Harami", family: "candlestick" },
+      { id: "bearish_harami", name: "Bearish Harami", family: "candlestick" },
+      { id: "piercing_line", name: "Piercing Line", family: "candlestick" },
+      { id: "dark_cloud_cover", name: "Dark Cloud Cover", family: "candlestick" },
+      { id: "three_white_soldiers", name: "Three White Soldiers", family: "candlestick" },
+      { id: "black_crows", name: "Three Black Crows", family: "candlestick" },
+    ],
+  },
+  {
+    id: "harmonic",
+    label: "Harmonic",
+    patterns: [
+      { id: "abcd", name: "ABCD", family: "harmonic" },
+      { id: "gartley", name: "Gartley", family: "harmonic" },
+      { id: "bat", name: "Bat", family: "harmonic" },
+      { id: "butterfly", name: "Butterfly", family: "harmonic" },
+      { id: "crab", name: "Crab", family: "harmonic" },
     ],
   },
 ];

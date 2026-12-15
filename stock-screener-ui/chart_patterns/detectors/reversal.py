@@ -1173,6 +1173,595 @@ def detect_rounding_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
 
 
 
+def detect_triple_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """Triple Top (bearish reversal).
+
+    Three swing highs within 4.5% of the window mean price, separated by at
+    least 4 bars each and bracketing two intervening trough pivots. The highs
+    must be the true tops of the full span (no higher intervening high),
+    mirroring the inverse-W safeguard. Neckline = lowest low across the
+    first..third top (a true horizontal lower envelope and ``breakout_level``);
+    a polyline through the three tops draws resistance. Measured move = top -
+    neckline, breakout is downward through the neckline at/after the third top,
+    and the stop is capped above the highest top by the shared ATR helper.
+    """
+    ctx = ctx or {}
+    win = window_slice(df, 150, 40)
+    if win is None:
+        return []
+    start, end = win
+    highs, lows = get_swings(df, ctx)
+    H = pivots_in(highs, start)
+    L = pivots_in(lows, start)
+    if len(H) < 3 or len(L) < 2:
+        return []
+    three = sorted(
+        sorted(H, key=lambda t: t[1], reverse=True)[:3], key=lambda t: t[0]
+    )
+    (p1, v1), (p2, v2), (p3, v3) = three
+    if p2 - p1 < 4 or p3 - p2 < 4:
+        return []
+    mean_price = mean_price_fn(df, start, end)
+    if mean_price <= 0:
+        return []
+    vals = [v1, v2, v3]
+    sim_pct = (max(vals) - min(vals)) / mean_price * 100.0
+    if sim_pct > 4.5:
+        return []
+    top = float(max(vals))
+    # The three selected highs must be the true tops of the span; a higher
+    # intervening high invalidates the triple top instead of being ignored.
+    span_high = float(df["high"].iloc[p1 : p3 + 1].max())
+    if span_high > top * (1.0 + 1e-4):
+        return []
+    # Require one intervening trough pivot between each adjacent pair of tops.
+    if not any(p1 < lp[0] < p2 for lp in L):
+        return []
+    if not any(p2 < lp[0] < p3 for lp in L):
+        return []
+    neck = float(df["low"].iloc[p1 : p3 + 1].min())
+    depth = top - neck
+    atr_val = F.atr_value(df)
+    if depth <= max(0.5 * atr_val, 0.5):
+        return []
+    if float(df["close"].iloc[end]) > top - 0.35 * depth:
+        return []
+    r2 = min(_similarity_r2(v1, v2, mean_price), _similarity_r2(v2, v3, mean_price))
+    if r2 < 0.5:
+        return []
+    br = _breakout_pos(df, 0.0, neck, "bearish", p3)
+    end_pos = br if br is not None else p3
+    trendlines = [
+        flat_line_points(df, neck, p1, p3),
+        _top_line_points(df, [(p1, v1), (p2, v2), (p3, v3)], bound=False),
+    ]
+    pivots = pivot_markers(df, H, L, p1, max(end_pos, p3))
+    notes = f"triple top; highs {vals}, neckline {neck:.4g}, spread {sim_pct:.2f}%"
+    return [
+        make_hit(
+            "triple_top",
+            df,
+            start_pos=p1,
+            end_pos=end_pos,
+            breakout_level=neck,
+            opposite_extreme=top,
+            pattern_height=depth,
+            touches=3,
+            r2=r2,
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+        )
+    ]
+
+
+def detect_diamond_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """Diamond Top (bearish reversal).
+
+    Mirror of Diamond Bottom: volatility first *expands* (upper boundary rising,
+    lower boundary falling) then *contracts* (converging) across two halves,
+    tracing a diamond lens. Four envelope lines bound the two halves so none cut
+    candles. Breakdown is a close below the right-hand descending lower envelope
+    (the neckline / ``breakout_level``); measured move = the widest lens width
+    (at least the full high-low range), and the stop is capped above the high.
+    """
+    ctx = ctx or {}
+    win = window_slice(df, 130, 40)
+    if win is None:
+        return []
+    start, end = win
+    highs, lows = get_swings(df, ctx)
+    H = pivots_in(highs, start)
+    L = pivots_in(lows, start)
+    if len(H) < 3 or len(L) < 3:
+        return []
+    mid = (start + end) // 2
+    H1 = pivots_in(H, 0, mid - 1)
+    L1 = pivots_in(L, 0, mid - 1)
+    H2 = pivots_in(H, mid)
+    L2 = pivots_in(L, mid)
+    if len(H1) < 2 or len(L1) < 2 or len(H2) < 2 or len(L2) < 2:
+        return []
+    atr_val = F.atr_value(df)
+    if atr_val <= 0:
+        return []
+    tol = envelope_tolerance(atr_val)
+    eu1 = F.envelope_line(df, H1, "upper", tol)
+    el1 = F.envelope_line(df, L1, "lower", tol)
+    eu2 = F.envelope_line(df, H2, "upper", tol)
+    el2 = F.envelope_line(df, L2, "lower", tol)
+    if not all([eu1, el1, eu2, el2]):
+        return []
+    left_span = envelope_common_span(eu1, el1, 4)
+    right_span = envelope_common_span(eu2, el2, 4)
+    if left_span is None or right_span is None:
+        return []
+    lx0, lx1 = left_span
+    rx0, rx1 = right_span
+    if rx1 <= lx1:
+        return []
+    su1, iu1 = _bound(df, eu1["slope"], eu1["intercept"], lx0, lx1, "upper")
+    sl1, il1 = _bound(df, el1["slope"], el1["intercept"], lx0, lx1, "lower")
+    su2, iu2 = _bound(df, eu2["slope"], eu2["intercept"], rx0, rx1, "upper")
+    sl2, il2 = _bound(df, el2["slope"], el2["intercept"], rx0, rx1, "lower")
+
+    # left half: expanding (upper rises, lower falls).
+    if not (su1 > 0 and sl1 < 0):
+        return []
+    w1_start = F.line_value(su1, iu1, lx0) - F.line_value(sl1, il1, lx0)
+    w1_end = F.line_value(su1, iu1, lx1) - F.line_value(sl1, il1, lx1)
+    if not (w1_end > w1_start):
+        return []
+    # right half: contracting (lines converge).
+    w2_start = F.line_value(su2, iu2, rx0) - F.line_value(sl2, il2, rx0)
+    w2_end = F.line_value(su2, iu2, rx1) - F.line_value(sl2, il2, rx1)
+    if not (w2_start > 0 and w2_end > 0 and w2_end < w2_start * 0.85):
+        return []
+    if not (su2 < sl2):
+        return []
+
+    r2 = min(
+        F.fit_pivot_line(H1)[2],
+        F.fit_pivot_line(L1)[2],
+        F.fit_pivot_line(H2)[2],
+        F.fit_pivot_line(L2)[2],
+    )
+    if r2 < MIN_R2:
+        return []
+
+    left0 = min(eu1["x0"], el1["x0"])
+    right1 = max(eu2["x1"], el2["x1"])
+    lu_s, lu_i = _bound(df, eu1["slope"], eu1["intercept"], left0, mid, "upper")
+    ll_s, ll_i = _bound(df, el1["slope"], el1["intercept"], left0, mid, "lower")
+    ru_s, ru_i = _bound(df, eu2["slope"], eu2["intercept"], mid, right1, "upper")
+    rl_s, rl_i = _bound(df, el2["slope"], el2["intercept"], mid, right1, "lower")
+
+    # Breakdown is below the right-hand lower envelope (the neckline).
+    br = _breakout_pos(df, rl_s, rl_i, "bearish", rx1)
+    end_pos = br if br is not None else right1
+    breakout = F.line_value(rl_s, rl_i, end_pos)
+    hi, lo, _, _ = F.swing_extremes(df, start, right1)
+    if not (breakout < hi):
+        end_pos = right1
+        breakout = F.line_value(rl_s, rl_i, end_pos)
+        if not (breakout < hi):
+            return []
+    height = max(w1_end - w1_start, w2_start - w2_end, hi - lo)
+    touches = F.count_touches(H2, ru_s, ru_i, atr_val) + F.count_touches(
+        L2, rl_s, rl_i, atr_val
+    )
+    trendlines = [
+        segment_points(df, left0, F.line_value(lu_s, lu_i, left0), mid, F.line_value(lu_s, lu_i, mid)),
+        segment_points(df, left0, F.line_value(ll_s, ll_i, left0), mid, F.line_value(ll_s, ll_i, mid)),
+        segment_points(df, mid, F.line_value(ru_s, ru_i, mid), right1, F.line_value(ru_s, ru_i, right1)),
+        segment_points(df, mid, F.line_value(rl_s, rl_i, mid), right1, F.line_value(rl_s, rl_i, right1)),
+    ]
+    pivots = pivot_markers(df, H, L, left0, max(end_pos, right1))
+    notes = (
+        f"diamond top; expand {w1_start:.3g}->{w1_end:.3g}, "
+        f"contract {w2_start:.3g}->{w2_end:.3g}"
+    )
+    return [
+        make_hit(
+            "diamond_top",
+            df,
+            start_pos=left0,
+            end_pos=end_pos,
+            breakout_level=breakout,
+            opposite_extreme=hi,
+            pattern_height=height,
+            touches=touches,
+            r2=r2,
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+        )
+    ]
+
+
+def _bounded_segment(
+    df: pd.DataFrame, x0: int, q0: float, x1: int, q1: float, side: str
+) -> list[dict]:
+    """Straight segment through two anchors shifted to a true ``side`` envelope."""
+    if x1 <= x0:
+        return []
+    slope = (q1 - q0) / (x1 - x0)
+    intercept = q0 - slope * x0
+    slope, intercept = _bound(df, slope, intercept, x0, x1, side)
+    return segment_points(
+        df, x0, F.line_value(slope, intercept, x0), x1, F.line_value(slope, intercept, x1)
+    )
+
+
+def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
+    win = window_slice(df, 120, 30)
+    if win is None:
+        return []
+    start, end = win
+    highs, lows = get_swings(df, ctx)
+    H = pivots_in(highs, start, end)
+    L = pivots_in(lows, start, end)
+    primary = L if bullish else H
+    if not primary:
+        return []
+    high_s = df["high"]
+    low_s = df["low"]
+    high_v = high_s.to_numpy(dtype=float, copy=False)
+    low_v = low_s.to_numpy(dtype=float, copy=False)
+    mean_price = mean_price_fn(df, start, end)
+    if mean_price <= 0:
+        return []
+    atr_val = F.atr_value(df)
+    if atr_val <= 0:
+        return []
+
+    best = None
+    for px, pq in primary:
+        if px <= start + 1:
+            continue
+        leg_lo = max(start, px - 20)
+        if bullish:
+            seg = high_v[leg_lo:px]
+            if seg.size == 0:
+                continue
+            x_leg = leg_lo + int(seg.argmax())
+            leg_extreme = float(seg.max())
+            leg_bars = px - x_leg
+            if leg_bars < 2 or leg_bars > 20 or leg_extreme <= 0:
+                continue
+            leg_pct = (leg_extreme - pq) / leg_extreme * 100.0
+            if leg_pct < 8.0:
+                continue
+            leg_height = leg_extreme - pq
+            # Single extreme pivot: no lower low on the descent or immediate
+            # reversal window (within a small ATR slack).
+            if float(low_v[x_leg : px + 1].min()) < pq - 0.25 * atr_val:
+                continue
+            rev_end = min(end, px + 15)
+            if rev_end <= px:
+                continue
+            post_extreme = float(high_v[px + 1 : rev_end + 1].max())
+            if float(low_v[px + 1 : rev_end + 1].min()) < pq - 0.25 * atr_val:
+                continue
+            level = pq + 0.5 * leg_height
+            if post_extreme < level:
+                continue
+            overshoot = (post_extreme - pq) / max(leg_height, 1e-9)
+        else:
+            seg = low_v[leg_lo:px]
+            if seg.size == 0:
+                continue
+            x_leg = leg_lo + int(seg.argmin())
+            leg_extreme = float(seg.min())
+            leg_bars = px - x_leg
+            if leg_bars < 2 or leg_bars > 20 or leg_extreme <= 0:
+                continue
+            leg_pct = (pq - leg_extreme) / leg_extreme * 100.0
+            if leg_pct < 8.0:
+                continue
+            leg_height = pq - leg_extreme
+            if float(high_v[x_leg : px + 1].max()) > pq + 0.25 * atr_val:
+                continue
+            rev_end = min(end, px + 15)
+            if rev_end <= px:
+                continue
+            post_extreme = float(low_v[px + 1 : rev_end + 1].min())
+            if float(high_v[px + 1 : rev_end + 1].max()) > pq + 0.25 * atr_val:
+                continue
+            level = pq - 0.5 * leg_height
+            if post_extreme > level:
+                continue
+            overshoot = (pq - post_extreme) / max(leg_height, 1e-9)
+        steep_score = min(1.0, max(0.0, (leg_pct - 8.0) / 7.0))
+        retrace_score = min(1.0, overshoot)
+        recency = (px - start) / max(1, end - start)
+        score = 0.45 * steep_score + 0.35 * retrace_score + 0.2 * recency
+        key = (score, leg_pct, overshoot, px)
+        if best is None or key > best["key"]:
+            best = {
+                "key": key,
+                "pivot_pos": px,
+                "pivot_price": float(pq),
+                "x_leg": int(x_leg),
+                "leg_extreme": float(leg_extreme),
+                "leg_bars": int(leg_bars),
+                "leg_pct": float(leg_pct),
+                "leg_height": float(leg_height),
+                "level": float(level),
+                "rev_end": int(rev_end),
+                "post_extreme": float(post_extreme),
+                "overshoot": float(overshoot),
+                "steep_score": steep_score,
+                "retrace_score": retrace_score,
+            }
+    if best is None:
+        return []
+
+    px = best["pivot_pos"]
+    pq = best["pivot_price"]
+    x_leg = best["x_leg"]
+    level = best["level"]
+    leg_height = best["leg_height"]
+    rev_end = best["rev_end"]
+    direction = "bullish" if bullish else "bearish"
+    br = _breakout_pos(df, 0.0, level, direction, px)
+    end_pos = br if br is not None else rev_end
+    draw_end = max(end_pos, px + 1)
+    draw_end = min(draw_end, len(df) - 1)
+
+    if bullish:
+        leg_line = _bounded_segment(df, x_leg, best["leg_extreme"], px, pq, "upper")
+        q_end = float(low_v[draw_end])
+        rev_line = _bounded_segment(df, px, pq, draw_end, q_end, "lower")
+        pivots = [
+            {"t": iso_ts(df.index[x_leg]), "price": round(float(best["leg_extreme"]), 4), "kind": "high"},
+            {"t": iso_ts(df.index[px]), "price": round(float(pq), 4), "kind": "low"},
+        ]
+        opposite = pq - atr_val
+        pid = "v_bottom"
+        notes = (
+            f"V bottom; leg -{best['leg_pct']:.2f}% over {best['leg_bars']} bars, "
+            f"50% retrace level {level:.4g}, overshoot {best['overshoot']:.2f}x"
+        )
+    else:
+        leg_line = _bounded_segment(df, x_leg, best["leg_extreme"], px, pq, "lower")
+        q_end = float(high_v[draw_end])
+        rev_line = _bounded_segment(df, px, pq, draw_end, q_end, "upper")
+        pivots = [
+            {"t": iso_ts(df.index[x_leg]), "price": round(float(best["leg_extreme"]), 4), "kind": "low"},
+            {"t": iso_ts(df.index[px]), "price": round(float(pq), 4), "kind": "high"},
+        ]
+        opposite = pq + atr_val
+        pid = "v_top"
+        notes = (
+            f"V top; leg +{best['leg_pct']:.2f}% over {best['leg_bars']} bars, "
+            f"50% retrace level {level:.4g}, overshoot {best['overshoot']:.2f}x"
+        )
+
+    r2 = float(
+        max(
+            0.5,
+            min(1.0, 0.5 + 0.3 * best["retrace_score"] + 0.2 * best["steep_score"]),
+        )
+    )
+    trendlines = [line for line in (leg_line, rev_line) if line]
+    return [
+        make_hit(
+            pid,
+            df,
+            start_pos=x_leg,
+            end_pos=end_pos,
+            breakout_level=level,
+            opposite_extreme=opposite,
+            pattern_height=leg_height,
+            touches=2,
+            r2=r2,
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+        )
+    ]
+
+
+def detect_v_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """V Bottom (bullish reversal).
+
+    A steep descent of >=8% into a single extreme swing low within <=20 bars,
+    followed by a sharp reversal that reclaims at least 50% of the leg within
+    <=15 bars of the pivot (measured on candle highs). The chosen breakout level
+    is the **50% retracement level** of the leg; a close above it confirms the
+    reversal. Target = leg height projected above the breakout; the raw stop is
+    one ATR beyond the pivot low (capped by the shared ATR helper). Pivots mark
+    the pre-leg high and the V low.
+    """
+    return _v_reversal_impl(df, ctx or {}, bullish=True)
+
+
+def detect_v_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
+    """V Top (bearish reversal).
+
+    Mirror of V Bottom: a steep ascent of >=8% into a single extreme swing high
+    within <=20 bars, followed by a sharp reversal that retraces at least 50% of
+    the leg within <=15 bars of the pivot (measured on candle lows). The chosen
+    breakout level is the **50% retracement level** of the leg; a close below it
+    confirms the breakdown. Target = leg height projected below the breakout; the
+    raw stop is one ATR beyond the pivot high (capped by the shared ATR helper).
+    Pivots mark the pre-leg low and the V high.
+    """
+    return _v_reversal_impl(df, ctx or {}, bullish=False)
+
+
+def _one_two_three_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
+    win = window_slice(df, 150, 40)
+    if win is None:
+        return []
+    start, end = win
+    highs, lows = get_swings(df, ctx)
+    H = pivots_in(highs, start, end)
+    L = pivots_in(lows, start, end)
+    primary = L if bullish else H
+    secondary = H if bullish else L
+    if len(primary) < 2 or len(secondary) < 1:
+        return []
+    mean_price = mean_price_fn(df, start, end)
+    if mean_price <= 0:
+        return []
+    atr_val = F.atr_value(df)
+    if atr_val <= 0:
+        return []
+    high_s = df["high"]
+    low_s = df["low"]
+    high_v = high_s.to_numpy(dtype=float, copy=False)
+    low_v = low_s.to_numpy(dtype=float, copy=False)
+    best = None
+    for p1 in primary:
+        if p1[0] <= start + 1:
+            continue
+        if bullish:
+            prior_extreme = float(high_v[start : p1[0] + 1].max())
+            if prior_extreme <= p1[1]:
+                continue
+        else:
+            prior_extreme = float(low_v[start : p1[0] + 1].min())
+            if prior_extreme >= p1[1]:
+                continue
+        for p2 in secondary:
+            if p2[0] - p1[0] < 3:
+                continue
+            if bullish:
+                if p2[1] <= p1[1]:
+                    continue
+                depth = p2[1] - p1[1]
+            else:
+                if p2[1] >= p1[1]:
+                    continue
+                depth = p1[1] - p2[1]
+            if depth <= max(0.5 * atr_val, 0.015 * mean_price):
+                continue
+            # Point 2 must be the true reaction extreme between points 1 and 3.
+            for p3 in primary:
+                if p3[0] - p2[0] < 3:
+                    continue
+                if bullish:
+                    # Point 3 is a higher low that does not undercut point 1,
+                    # and remains below point 2.
+                    if p3[1] <= p1[1] or p3[1] >= p2[1]:
+                        continue
+                    if float(low_v[p1[0] : p3[0] + 1].min()) < p1[1] * (1.0 - 1e-4):
+                        continue
+                    if float(high_v[p1[0] : p3[0] + 1].max()) > p2[1] * (1.0 + 1e-4):
+                        continue
+                    retrace = (p2[1] - p3[1]) / depth
+                    level = float(p2[1])
+                else:
+                    # Point 3 is a lower high that does not exceed point 1.
+                    if p3[1] >= p1[1] or p3[1] <= p2[1]:
+                        continue
+                    if float(high_v[p1[0] : p3[0] + 1].max()) > p1[1] * (1.0 + 1e-4):
+                        continue
+                    if float(low_v[p1[0] : p3[0] + 1].min()) < p2[1] * (1.0 - 1e-4):
+                        continue
+                    retrace = (p3[1] - p2[1]) / depth
+                    level = float(p2[1])
+                symmetry = max(0.0, min(1.0, 1.0 - abs(retrace - 0.5) * 2.0))
+                recency = (p3[0] - start) / max(1, end - start)
+                depth_score = min(1.0, depth / max(mean_price, 1e-9) / 0.06)
+                score = 0.45 * symmetry + 0.35 * depth_score + 0.2 * recency
+                key = (score, symmetry, depth, p3[0])
+                if best is None or key > best["key"]:
+                    best = {
+                        "key": key,
+                        "p1": p1,
+                        "p2": p2,
+                        "p3": p3,
+                        "level": level,
+                        "depth": float(depth),
+                        "retrace": float(retrace),
+                        "symmetry": float(symmetry),
+                        "depth_score": float(depth_score),
+                    }
+    if best is None:
+        return []
+
+    p1, p2, p3 = best["p1"], best["p2"], best["p3"]
+    level = best["level"]
+    depth = best["depth"]
+    direction = "bullish" if bullish else "bearish"
+    br = _breakout_pos(df, 0.0, level, direction, p3[0])
+    end_pos = br if br is not None else p3[0]
+    if bullish:
+        trendlines = [
+            flat_line_points(df, level, p2[0], p3[0]),
+            _bottom_line_points(df, [p1, p3], bound=True),
+        ]
+        pivots = [
+            {"t": iso_ts(df.index[int(p1[0])]), "price": round(float(p1[1]), 4), "kind": "low"},
+            {"t": iso_ts(df.index[int(p2[0])]), "price": round(float(p2[1]), 4), "kind": "high"},
+            {"t": iso_ts(df.index[int(p3[0])]), "price": round(float(p3[1]), 4), "kind": "low"},
+        ]
+        pid = "one_two_three_reversal"
+        notes = (
+            f"1-2-3 bottom; P1 {p1[1]:.4g}, P2 {p2[1]:.4g}, P3 {p3[1]:.4g}, "
+            f"confirm above {level:.4g}"
+        )
+    else:
+        trendlines = [
+            flat_line_points(df, level, p2[0], p3[0]),
+            _top_line_points(df, [p1, p3], bound=True),
+        ]
+        pivots = [
+            {"t": iso_ts(df.index[int(p1[0])]), "price": round(float(p1[1]), 4), "kind": "high"},
+            {"t": iso_ts(df.index[int(p2[0])]), "price": round(float(p2[1]), 4), "kind": "low"},
+            {"t": iso_ts(df.index[int(p3[0])]), "price": round(float(p3[1]), 4), "kind": "high"},
+        ]
+        pid = "one_two_three_reversal"
+        notes = (
+            f"1-2-3 top; P1 {p1[1]:.4g}, P2 {p2[1]:.4g}, P3 {p3[1]:.4g}, "
+            f"confirm below {level:.4g}"
+        )
+    r2 = float(max(0.5, min(1.0, 0.6 + 0.4 * best["symmetry"])))
+    return [
+        make_hit(
+            pid,
+            df,
+            start_pos=int(p1[0]),
+            end_pos=int(end_pos),
+            breakout_level=level,
+            opposite_extreme=float(p1[1]),
+            pattern_height=depth,
+            touches=3,
+            r2=r2,
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+            direction=direction,
+        )
+    ]
+
+
+def detect_one_two_three_reversal(
+    df: pd.DataFrame, ctx: dict | None = None
+) -> list:
+    """1-2-3 Reversal (bullish bottom and bearish top variants).
+
+    Classic 1-2-3 structure. Bottom variant: a prior decline into point 1 (the
+    extreme swing low), a reaction rally to point 2 (the highest high of the
+    span, which caps resistance), and a higher-low pullback to point 3 that
+    stays above point 1. Top variant mirrors it: point 1 is the extreme high,
+    point 2 the lowest reaction low, and point 3 a lower high below point 1
+    that does not undercut point 2. Confirmation is a close beyond the point-2
+    level (above its high for the bottom, below its low for the top). The
+    point-2 level is drawn as the horizontal breakout envelope and points 1/3
+    are joined by the opposite bounded envelope. Measured move = point 1 to
+    point 2 distance. The catalog direction is neutral and each hit carries its
+    variant direction explicitly.
+    """
+    ctx = ctx or {}
+    hits = _one_two_three_impl(df, ctx, bullish=True)
+    hits.extend(_one_two_three_impl(df, ctx, bullish=False))
+    return hits
+
+
 register("falling_wedge", detect_falling_wedge)
 register("rising_wedge", detect_rising_wedge)
 register("diamond_bottom", detect_diamond_bottom)
@@ -1183,3 +1772,9 @@ register("inverse_w", detect_inverse_w)
 register("head_shoulders", detect_head_shoulders)
 register("inverse_head_shoulders", detect_inverse_head_shoulders)
 register("rounding_bottom", detect_rounding_bottom)
+
+register("triple_top", detect_triple_top)
+register("diamond_top", detect_diamond_top)
+register("v_bottom", detect_v_bottom)
+register("v_top", detect_v_top)
+register("one_two_three_reversal", detect_one_two_three_reversal)

@@ -25,7 +25,7 @@ import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { cn } from "@/ui/cn";
 
-const FAMILY_ORDER = ["reversal", "continuation", "curve_cup"];
+const FAMILY_ORDER = ["reversal", "continuation", "curve_cup", "candlestick", "harmonic"];
 const FORMED_PRESETS = [1, 3, 5, 10, 20, 30, 60];
 const BASE_LENGTH_PRESETS = [30, 60, 90, 120, 180];
 
