@@ -169,12 +169,15 @@ export interface PillPlacement {
  * side's last lane (clamped on-canvas, may overlap).
  */
 export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds): PillPlacement[] {
-  const GAP = 2;
+  // Iter2: lane step = pillHeight + 4px gap (was +2) — at 2px the stroked
+  // pill borders visually merged in dense gutter stacks (frames), even
+  // though rects were technically disjoint.
+  const GAP = 4;
   const sorted = pills
     .map((p, i) => ({ ...p, i }))
     .sort((a, b) => a.x - b.x || a.y - b.y);
 
-  const compact = new Array(pills.length).fill(false);
+  const compact = Array.from({ length: pills.length }, () => false);
   if (bounds) {
     let group: typeof sorted = [];
     const flush = () => {
@@ -202,7 +205,7 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
     ...(bounds?.blocked ?? []),
     ...(bounds ? [{ x1: Math.max(0, bounds.width - PILL_AXIS_ZONE_W), y1: 0, x2: bounds.width, y2: bounds.height }] : []),
   ];
-  const result: PillPlacement[] = new Array(pills.length);
+  const result: PillPlacement[] = Array.from({ length: pills.length }) as PillPlacement[];
   for (const p of sorted) {
     const isCompact = compact[p.i];
     const h = isCompact ? PILL_COMPACT_H : PILL_H;
@@ -1369,11 +1372,17 @@ export function TradingViewChart(props: TradingViewChartProps) {
       const padX = compact ? 3 : 6;
       const h = compact ? PILL_COMPACT_H : PILL_H;
       const w = tw + padX * 2;
-      const rawBx = x - w / 2;
-      const rawBy = above ? y - 14 - h - lane * (h + 2) : y + 14 + lane * (h + 2);
+      // Iter2: painted rect must equal the placement rect — same axis-safe bx
+      // clamp as pillPlacements (right-edge pills previously painted over
+      // the price-axis labels despite placement avoiding the gutter).
+      const axisSafeBx = Math.min(
+        Math.max(x - w / 2, 0),
+        Math.max(0, rect.width - PILL_AXIS_ZONE_W - w),
+      );
+      const rawBy = above ? y - 14 - h - lane * (h + 4) : y + 14 + lane * (h + 4);
       // F5: clamp into the overlay so edge/lane-shifted pills stay visible
       // instead of drawing partly or fully off-canvas.
-      const { bx, by } = clampPillOrigin(rawBx, rawBy, w, h, rect.width, rect.height);
+      const { bx, by } = clampPillOrigin(axisSafeBx, rawBy, w, h, rect.width, rect.height);
       const r = 4;
       ctx.fillStyle = "rgba(8,8,8,0.92)";
       ctx.strokeStyle = color;
