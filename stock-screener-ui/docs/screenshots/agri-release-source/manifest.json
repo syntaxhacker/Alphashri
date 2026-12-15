@@ -1,7 +1,7 @@
 {
   "feature": "agri-release-source",
   "route": "/agri?source=release:data-2026-11",
-  "head": "adfb7e84668de4fb27f10f8d9f2142b018480718",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
   "viewports": [
     1600,
     390
