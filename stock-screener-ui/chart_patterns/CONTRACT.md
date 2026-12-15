@@ -110,35 +110,183 @@ screener (`ScreenerPage`/`ScreenerContent`/`columns/*`/screener state) is reused
 ## 2. Pattern catalog (v1)
 
 `chart_patterns/detectors/` — each detector is a pure function
-`detect(df, ctx) -> list[PatternHit]`. Family ids: `reversal`, `continuation`, `curve_cup`.
+`detect(df, ctx) -> list[PatternHit]`. Family ids: `reversal`, `continuation`, `curve_cup`, `candlestick`, `harmonic`.
 
-| pattern_id | name | family | direction |
-|---|---|---|---|
-| `falling_wedge` | Falling Wedge | reversal | bullish |
-| `rising_wedge` | Rising Wedge | reversal | bearish |
-| `diamond_bottom` | Diamond Bottom | reversal | bullish |
-| `triple_bottom` | Triple Bottom | reversal | bullish |
-| `double_bottom` | Double Bottom | reversal | bullish |
-| `w_pattern` | W Pattern | reversal | bullish |
-| `inverse_w` | Inverse W | reversal | bearish |
-| `head_shoulders` | Head & Shoulders | reversal | bearish |
-| `inverse_head_shoulders` | Inverse H&S | reversal | bullish |
-| `rounding_bottom` | Rounding Bottom | reversal | bullish |
-| `ascending_channel` | Ascending Channel | continuation | bullish |
-| `descending_channel` | Descending Channel | continuation | bearish |
-| `bull_flag` | Bull Flag | continuation | bullish |
-| `bear_flag` | Bear Flag | continuation | bearish |
-| `pennant` | Pennant | continuation | bullish |
-| `rectangle` | Rectangle (unresolved range) | continuation | neutral |
-| `ascending_triangle` | Ascending Triangle | continuation | bullish |
-| `descending_triangle` | Descending Triangle | continuation | bearish |
-| `curve_bearish` | Curve Pattern (Bearish) | curve_cup | bearish |
-| `cup_handle` | Cup & Handle | curve_cup | bullish |
-| `consolidation` | Consolidation | continuation | neutral |
+| pattern_id | name | family | direction | min_bars |
+|---|---|---|---|---|
+| `falling_wedge` | Falling Wedge | reversal | bullish | 30 |
+| `rising_wedge` | Rising Wedge | reversal | bearish | 30 |
+| `diamond_bottom` | Diamond Bottom | reversal | bullish | 40 |
+| `triple_bottom` | Triple Bottom | reversal | bullish | 40 |
+| `double_bottom` | Double Bottom | reversal | bullish | 30 |
+| `w_pattern` | W Pattern | reversal | bullish | 40 |
+| `inverse_w` | Inverse W | reversal | bearish | 40 |
+| `head_shoulders` | Head & Shoulders | reversal | bearish | 40 |
+| `inverse_head_shoulders` | Inverse H&S | reversal | bullish | 40 |
+| `rounding_bottom` | Rounding Bottom | reversal | bullish | 40 |
+| `ascending_channel` | Ascending Channel | continuation | bullish | 30 |
+| `descending_channel` | Descending Channel | continuation | bearish | 30 |
+| `bull_flag` | Bull Flag | continuation | bullish | 11 |
+| `bear_flag` | Bear Flag | continuation | bearish | 11 |
+| `pennant` | Pennant | continuation | bullish | 20 |
+| `rectangle` | Rectangle (unresolved range) | continuation | neutral | 40 |
+| `ascending_triangle` | Ascending Triangle | continuation | bullish | 30 |
+| `descending_triangle` | Descending Triangle | continuation | bearish | 30 |
+| `curve_bearish` | Curve Pattern (Bearish) | curve_cup | bearish | 40 |
+| `cup_handle` | Cup & Handle | curve_cup | bullish | 60 |
+| `consolidation` | Consolidation | continuation | neutral | 20 |
+| `triple_top` | Triple Top | reversal | bearish | 40 |
+| `diamond_top` | Diamond Top | reversal | bearish | 40 |
+| `v_bottom` | V Bottom | reversal | bullish | 30 |
+| `v_top` | V Top | reversal | bearish | 30 |
+| `one_two_three_reversal` | 1-2-3 Reversal | reversal | neutral | 40 |
+| `broadening_formation` | Broadening Formation | reversal | neutral | 40 |
+| `island_reversal` | Island Reversal | reversal | neutral | 30 |
+| `exhaustion_gap` | Exhaustion Gap | reversal | neutral | 30 |
+| `symmetric_triangle` | Symmetric Triangle | continuation | neutral | 30 |
+| `breakaway_gap` | Breakaway Gap | continuation | neutral | 30 |
+| `inverse_cup_handle` | Inverse Cup & Handle | curve_cup | bearish | 60 |
+| `hammer` | Hammer | candlestick | bullish | 20 |
+| `shooting_star` | Shooting Star | candlestick | bearish | 20 |
+| `bullish_engulfing` | Bullish Engulfing | candlestick | bullish | 20 |
+| `bearish_engulfing` | Bearish Engulfing | candlestick | bearish | 20 |
+| `morning_star` | Morning Star | candlestick | bullish | 20 |
+| `evening_star` | Evening Star | candlestick | bearish | 20 |
+| `bullish_harami` | Bullish Harami | candlestick | bullish | 20 |
+| `bearish_harami` | Bearish Harami | candlestick | bearish | 20 |
+| `piercing_line` | Piercing Line | candlestick | bullish | 20 |
+| `dark_cloud_cover` | Dark Cloud Cover | candlestick | bearish | 20 |
+| `three_white_soldiers` | Three White Soldiers | candlestick | bullish | 20 |
+| `black_crows` | Three Black Crows | candlestick | bearish | 20 |
+| `abcd` | ABCD | harmonic | neutral | 50 |
+| `gartley` | Gartley | harmonic | neutral | 50 |
+| `bat` | Bat | harmonic | neutral | 50 |
+| `butterfly` | Butterfly | harmonic | neutral | 50 |
+| `crab` | Crab | harmonic | neutral | 50 |
 
 `chart_patterns/engine.py`: `detect_patterns(df, timeframe, symbol) -> list[PatternHit]`
 applies every detector, dedupes overlapping same-family hits, computes
 status/target/stop/rr, sorts by confidence desc.
+
+### New pattern detector descriptions
+
+**Triple Top** (`triple_top`) — Three swing highs at a similar resistance
+level, each followed by a pullback, with a neckline through the intervening
+lows. Bearish on a close below the neckline; measured move projects the
+pattern height from the breakdown.
+
+**Diamond Top** (`diamond_top`) — Price first expands to a widening range then
+contracts through lower highs and higher lows, forming an end-on-diamond shape
+at a top. Bearish on a breakdown below the lower diamond boundary, with the
+widest swing setting the measured target.
+
+**V Bottom** (`v_bottom`) — A steep, near-vertical decline followed by a sharp
+symmetrical rally with little sideways time. Bullish once price reclaims the
+prior swing structure; the pattern depth sets the measured target.
+
+**V Top** (`v_top`) — A steep rally followed by an equally sharp decline with
+minimal consolidation. Bearish once price breaks the V's up-leg structure; the
+pattern height projects the downside target.
+
+**1-2-3 Reversal** (`one_two_three_reversal`) — A three-step reversal: first a
+trendline break (1), then a failed retest that holds beyond the old structure
+(2), then a break of the retest swing (3). The third leg confirms the reversal
+in either direction.
+
+**Broadening Formation** (`broadening_formation`) — Swing highs and lows both
+expand outward between diverging trendlines, with higher highs and lower lows.
+Neutral/volatile reversal pattern; a close beyond either diverging line signals
+the direction.
+
+**Island Reversal** (`island_reversal`) — A gap into an isolated cluster of
+price action followed later by a gap back out in the opposite direction,
+leaving an "island" separate from the surrounding bars. The gap structure
+defines the reversal trigger and stop.
+
+**Exhaustion Gap** (`exhaustion_gap`) — A gap in the direction of an extended
+move that stalls quickly and fails to make further progress. Neutral until the
+gap fills or reverses; a close back through the gap confirms exhaustion.
+
+**Symmetric Triangle** (`symmetric_triangle`) — Converging lower highs and
+higher lows between descending resistance and ascending support, showing
+compression without a directional bias. Neutral continuation; a breakout in
+either direction sets the trade side and measured target.
+
+**Breakaway Gap** (`breakaway_gap`) — A gap away from a well-formed base or
+consolidation on expanding volume, leaving a gap that does not fill. Neutral
+with the prevailing breakout direction; follow-through confirms continuation.
+
+**Inverse Cup & Handle** (`inverse_cup_handle`) — A rounded top (inverted cup)
+followed by a shallow upward handle near the rim. Bearish on a breakdown below
+the handle/rim support; the cup depth sets the measured move.
+
+**Hammer** (`hammer`) — A small real body near the top of the range with a long
+lower shadow after a downtrend. Bullish when the next bar confirms above the
+hammer's high; the lower shadow is the invalidation level.
+
+**Shooting Star** (`shooting_star`) — A small real body near the low of the
+range with a long upper shadow after an uptrend. Bearish when the next bar
+confirms below the star's low; the upper shadow marks the stop.
+
+**Bullish Engulfing** (`bullish_engulfing`) — A bullish candle whose real body
+covers the entire prior bearish candle's body, reversing short-term momentum.
+Bullish on a close above the engulfing candle's high.
+
+**Bearish Engulfing** (`bearish_engulfing`) — A bearish candle whose real body
+covers the entire prior bullish candle's body. Bearish on a close below the
+engulfing candle's low.
+
+**Morning Star** (`morning_star`) — Three candles: a long bearish candle, a
+small-bodied gap-down star, then a strong bullish candle closing into the first
+candle's body. Bullish reversal confirmed on the third candle's close.
+
+**Evening Star** (`evening_star`) — Three candles: a long bullish candle, a
+small-bodied gap-up star, then a strong bearish candle closing into the first
+candle's body. Bearish reversal confirmed on the third candle's close.
+
+**Bullish Harami** (`bullish_harami`) — A small bullish candle whose body is
+contained inside the prior large bearish candle's body, signaling selling
+exhaustion. Bullish on confirmation above the harami high.
+
+**Bearish Harami** (`bearish_harami`) — A small bearish candle whose body is
+contained inside the prior large bullish candle's body, signaling buying
+exhaustion. Bearish on confirmation below the harami low.
+
+**Piercing Line** (`piercing_line`) — A bullish candle that opens below the
+prior bearish candle's low and closes above the midpoint of that candle's
+body. Bullish reversal confirmed by the deep close-through.
+
+**Dark Cloud Cover** (`dark_cloud_cover`) — A bearish candle that opens above
+the prior bullish candle's high and closes below the midpoint of that candle's
+body. Bearish reversal confirmed by the deep close-through.
+
+**Three White Soldiers** (`three_white_soldiers`) — Three consecutive strong
+bullish candles with progressively higher closes and small upper shadows,
+following a decline. Bullish while price holds above the first soldier's low.
+
+**Three Black Crows** (`black_crows`) — Three consecutive strong bearish
+candles with progressively lower closes and small lower shadows, following an
+advance. Bearish while price holds below the first crow's high.
+
+**ABCD** (`abcd`) — Four alternating swing points (A-B-C-D) forming a measured
+AB=CD harmonic structure, with D completing the pattern. Neutral until the
+CD leg reaches its target reversal zone; AB=CD symmetry sets the projection.
+
+**Gartley** (`gartley`) — Five-point X-A-B-C-D harmonic pattern where B retraces
+0.618 of XA, C retraces 0.382–0.886 of AB, and D lands at the 0.786 XA
+retracement. Neutral until D shows reversal confirmation.
+
+**Bat** (`bat`) — Five-point X-A-B-C-D harmonic pattern with a 0.886 XA
+retracement at D and a 0.382–0.5 AB retracement at B. Neutral until D's
+reversal zone holds.
+
+**Butterfly** (`butterfly`) — Five-point X-A-B-C-D harmonic pattern whose D
+extends beyond X to the 1.272–1.618 XA extension, with B at 0.786 of XA.
+Neutral until the reversal zone at D confirms.
+
+**Crab** (`crab`) — Five-point X-A-B-C-D harmonic pattern with the deepest
+extension at D (1.618 XA) and a 0.382–0.618 AB retracement at B. Neutral until
+D's extreme reversal zone confirms.
 
 ### PatternHit (dataclass, `detectors/common.py`)
 ```python

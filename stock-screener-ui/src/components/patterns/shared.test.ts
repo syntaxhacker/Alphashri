@@ -70,12 +70,16 @@ describe("FAMILY_LABELS", () => {
     expect(FAMILY_LABELS.reversal).toBe("Reversal");
     expect(FAMILY_LABELS.continuation).toBe("Continuation");
     expect(FAMILY_LABELS.curve_cup).toBe("Curve & Cup");
+    expect(FAMILY_LABELS.candlestick).toBe("Candlestick");
+    expect(FAMILY_LABELS.harmonic).toBe("Harmonic");
   });
 
-  test("contains exactly the three known families", () => {
+  test("contains exactly the five known families", () => {
     expect(Object.keys(FAMILY_LABELS).sort()).toEqual([
+      "candlestick",
       "continuation",
       "curve_cup",
+      "harmonic",
       "reversal",
     ]);
   });
