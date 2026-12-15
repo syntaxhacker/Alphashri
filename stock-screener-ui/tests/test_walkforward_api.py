@@ -26,7 +26,7 @@ import json
 import os
 import sys
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -37,9 +37,12 @@ os.chdir(REPO_UI)  # repo imports (backtest.*, trading.*) resolve from cwd layou
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import backtest.walkforward_api as wfo
 from backtest.adapters import validate_trades  # native validator (must land before WFO)
+
+pytestmark = pytest.mark.unit
 
 
 def make_synthetic_df(n_days=60, bars_per_day=23, seed=42):
@@ -104,9 +107,14 @@ class RecordingAdapter:
             # warmup rogue: entered at slice first bar (filtered unless window
             # starts at bar 0, where warmup is clipped and it IS in-window)
             _t(0, min(1, n - 1), float(params.get("warmup_pnl", 0.0))),
-            # invalid: exit before entry (always dropped by window filter,
-            # though shape-valid for the trades validator)
-            {**_t(mid, 0, 999999.0)},
+            # out-of-window rogue: entered before the slice (always dropped
+            # by the window filter, though shape-valid for the trades
+            # validator -- an exit-before-entry rogue is now rejected by
+            # validate_trades D2 before filtering ever sees it)
+            {**_t(mid, min(mid + 1, n - 1), 999999.0),
+             "entry_time": _fmt(candles.ist_datetime(0) - timedelta(days=1)),
+             "exit_time": _fmt(candles.ist_datetime(0) - timedelta(days=1)
+                               + timedelta(minutes=15))},
             # main trade inside the slice's window portion
             _t(mid, min(mid + 1, n - 1), float(params.get("pnl", 0.0))),
         ]
@@ -481,6 +489,143 @@ class TestValidatorWrap(unittest.TestCase):
         with self.assertRaises(TypeError) as ctx:
             wfo._validated_adapter_trades({"bogus": 1}, "ema_cross")
         self.assertIn("expected list[dict]", str(ctx.exception))
+
+
+def _valid_core_trade_dict():
+    return {"entry_price": 100.0, "exit_price": 101.0, "quantity": 10,
+            "gross_pnl": 10.0, "trading_costs": 1.0, "net_pnl": 9.0,
+            "net_pnl_pct": 0.9, "exit_reason": "EOD", "side": "LONG",
+            "entry_time": "2026-12-14T09:15", "exit_time": "2026-12-14T15:30"}
+
+
+def _valid_week42_trade_dict():
+    return {"entry_price": 100.0, "exit_price": 101.0, "quantity": 10,
+            "gross_pnl": 10.0, "trading_costs": 1.0, "net_pnl": 9.0,
+            "exit_reason": "TARGET", "entry_date": "2026-12-11",
+            "exit_date": "2026-12-14"}
+
+
+class TestValidateTradesHardening(unittest.TestCase):
+    """D1-D5 hardening: strict-raise, matching validate_trades' established
+    semantics (same-object return on success, ValueError on bad records)."""
+
+    def test_valid_trades_pass_unchanged_both_profiles(self):
+        core = [_valid_core_trade_dict()]
+        self.assertIs(validate_trades(core, context="orb"), core)
+        week42 = [_valid_week42_trade_dict()]
+        self.assertIs(validate_trades(week42, context="accum_breakout"), week42)
+
+    def test_d1_negative_quantity_raises_both_profiles(self):
+        for ctx, make in (("orb", _valid_core_trade_dict),
+                          ("accum_breakout", _valid_week42_trade_dict)):
+            with self.subTest(ctx=ctx):
+                trade = make()
+                trade["quantity"] = -10
+                with self.assertRaises(ValueError) as cm:
+                    validate_trades([trade], context=ctx)
+                self.assertIn("negative quantity", str(cm.exception))
+
+    def test_zero_quantity_still_raises(self):
+        trade = _valid_core_trade_dict()
+        trade["quantity"] = 0
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([trade], context="orb")
+        self.assertIn("zero quantity", str(cm.exception))
+
+    def test_d2_exit_before_entry_raises_both_profiles(self):
+        core = _valid_core_trade_dict()
+        core["entry_time"], core["exit_time"] = "2026-12-14T15:30", "2026-12-14T09:15"
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([core], context="orb")
+        self.assertIn("is before entry time", str(cm.exception))
+        week42 = _valid_week42_trade_dict()
+        week42["entry_date"], week42["exit_date"] = "2026-12-14", "2026-12-11"
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([week42], context="accum_breakout")
+        self.assertIn("is before entry time", str(cm.exception))
+
+    def test_d2_equal_entry_exit_times_pass(self):
+        trade = _valid_core_trade_dict()
+        trade["exit_time"] = trade["entry_time"]
+        self.assertEqual(validate_trades([trade], context="orb"), [trade])
+
+    def test_d2_tz_mixed_exit_before_entry_raises(self):
+        trade = _valid_core_trade_dict()
+        trade["entry_time"] = "2026-12-14T15:30"
+        trade["exit_time"] = "2026-12-14T09:15+00:00"
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([trade], context="orb")
+        self.assertIn("is before entry time", str(cm.exception))
+
+    def test_d3_duplicate_trade_raises_both_profiles(self):
+        trade = _valid_core_trade_dict()
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([trade, trade], context="orb")
+        self.assertIn("duplicate trade", str(cm.exception))
+        week42 = _valid_week42_trade_dict()
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([week42, dict(week42)], context="accum_breakout")
+        self.assertIn("duplicate trade", str(cm.exception))
+
+    def test_d3_distinct_trades_pass(self):
+        first, second = _valid_core_trade_dict(), _valid_core_trade_dict()
+        second["quantity"] = 11
+        trades = [first, second]
+        self.assertIs(validate_trades(trades, context="orb"), trades)
+
+    def test_d4_nonpositive_prices_raise(self):
+        for key in ("entry_price", "exit_price"):
+            for bad in (-1.0, 0.0):
+                with self.subTest(key=key, bad=bad):
+                    trade = _valid_core_trade_dict()
+                    trade[key] = bad
+                    with self.assertRaises(ValueError) as cm:
+                        validate_trades([trade], context="orb")
+                    self.assertIn("must be positive", str(cm.exception))
+        week42 = _valid_week42_trade_dict()
+        week42["entry_price"] = -100.0
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([week42], context="accum_breakout")
+        self.assertIn("must be positive", str(cm.exception))
+
+    def test_d5_week42_optional_side_vocab(self):
+        bad = _valid_week42_trade_dict()
+        bad["side"] = "GARBAGE"
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([bad], context="accum_breakout")
+        self.assertIn("expected 'LONG'/'SHORT'", str(cm.exception))
+        for ok_side in ("LONG", "SHORT", "long"):
+            with self.subTest(side=ok_side):
+                trade = _valid_week42_trade_dict()
+                trade["side"] = ok_side
+                self.assertEqual(
+                    validate_trades([trade], context="accum_breakout"), [trade])
+        # Missing / None / empty optional side stays tolerated (week42 design).
+        for mutate in ("absent", None, ""):
+            with self.subTest(side=mutate):
+                trade = _valid_week42_trade_dict()
+                if mutate != "absent":
+                    trade["side"] = mutate
+                self.assertEqual(
+                    validate_trades([trade], context="accum_breakout"), [trade])
+
+    def test_nonfinite_numbers_still_raise(self):
+        trade = _valid_core_trade_dict()
+        trade["gross_pnl"] = float("nan")
+        with self.assertRaises(ValueError) as cm:
+            validate_trades([trade], context="orb")
+        self.assertIn("non-finite", str(cm.exception))
+
+    def test_100k_trades_validate_under_5s(self):
+        import time
+        trades = []
+        for i in range(100_000):
+            trade = _valid_core_trade_dict()
+            trade["quantity"] = i + 1
+            trades.append(trade)
+        start = time.perf_counter()
+        validate_trades(trades, context="orb")
+        self.assertLess(time.perf_counter() - start, 5.0)
 
 
 class TestEmaCrossSynthetic(unittest.TestCase):

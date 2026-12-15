@@ -199,6 +199,16 @@ def _check_number(value, where: str, key: str, idx: int) -> None:
         )
 
 
+def _parse_time_value(value: str) -> datetime:
+    """Datetime for an already-validated parseable time string."""
+    iso = value.strip()
+    if iso.endswith("Z"):
+        iso = iso[:-1] + "+00:00"
+    if "T" not in iso and " " in iso:
+        iso = iso.replace(" ", "T", 1)
+    return datetime.fromisoformat(iso)
+
+
 def _parseable_time(value, where: str, key: str, idx: int) -> None:
     """Str + fromisoformat-parseable (mirrors stats.py:91-110 / utils.py:218)."""
     if not isinstance(value, str):
@@ -209,11 +219,8 @@ def _parseable_time(value, where: str, key: str, idx: int) -> None:
     text = value.strip()
     if not text:
         raise ValueError(f"{where} trades[{idx}].{key}: empty time string")
-    iso = text.replace("Z", "+00:00") if text.endswith("Z") else text
-    if "T" not in iso and " " in iso:
-        iso = iso.replace(" ", "T", 1)
     try:
-        datetime.fromisoformat(iso)
+        _parse_time_value(text)
     except ValueError:
         raise ValueError(
             f"{where} trades[{idx}].{key}: unparseable ISO time {value!r}"
@@ -248,7 +255,7 @@ def _check_optional_number(trade, key, where, idx, *, none_allowed):
     _check_number(value, where, key, idx)
 
 
-def _check_optional_str(trade, key, where, idx, *, time_keys=()):
+def _check_optional_str(trade, key, where, idx, *, time_keys=(), require_side_vocab=False):
     if key not in trade:
         return
     value = trade[key]
@@ -261,6 +268,16 @@ def _check_optional_str(trade, key, where, idx, *, time_keys=()):
         )
     if key in time_keys:
         _parseable_time(value, where, key, idx)
+    if key == "side" and require_side_vocab:
+        # Optional side (week42): missing/None/empty tolerated by design,
+        # but a present non-empty value must be in the producer vocabulary
+        # (LONG/SHORT -- every trade builder emits only these; see
+        # candle_engine.build_trade_record / strategies/base.py).
+        stripped = value.strip()
+        if stripped and stripped.upper() not in _VALID_SIDES:
+            raise ValueError(
+                f"{where} trades[{idx}].side: expected 'LONG'/'SHORT', got {value!r}"
+            )
 
 
 def validate_trades(trades, context: str = ""):
@@ -274,7 +291,9 @@ def validate_trades(trades, context: str = ""):
     Raises ``TypeError`` for wrong types (non-list top level, non-dict
     element, str/bool where a number belongs, non-str time/side/reason)
     and ``ValueError`` for missing required keys, non-finite numbers,
-    empty/unparseable times, bad side vocabulary, and unknown context.
+    empty/unparseable times, bad side vocabulary, unknown context,
+    non-positive quantity/prices, exit-before-entry times, and duplicate
+    trades (same entry/exit times, prices, quantity and PnL).
     """
     profile_name = profile_for_context(context)  # ValueError on bad context
     profile = _PROFILES[profile_name]
@@ -297,7 +316,10 @@ def validate_trades(trades, context: str = ""):
     required_numeric = profile["required_numeric"]
     required_str = profile["required_str"]
     time_keys = profile["entry_keys"] + profile["exit_keys"]
+    entry_key = profile["entry_keys"][0]
+    exit_key = profile["exit_keys"][0]
 
+    seen_trade_keys = set()
     for idx, trade in enumerate(trades):
         if not isinstance(trade, dict):
             raise TypeError(
@@ -318,10 +340,47 @@ def validate_trades(trades, context: str = ""):
             raise ValueError(
                 f"{where} trades[{idx}].quantity: zero quantity is not a trade"
             )
+        if trade["quantity"] < 0:
+            raise ValueError(
+                f"{where} trades[{idx}].quantity: negative quantity is not a trade"
+            )
+        if trade["entry_price"] <= 0:
+            raise ValueError(
+                f"{where} trades[{idx}].entry_price: entry_price must be positive, "
+                f"got {trade['entry_price']!r}"
+            )
+        if trade["exit_price"] <= 0:
+            raise ValueError(
+                f"{where} trades[{idx}].exit_price: exit_price must be positive, "
+                f"got {trade['exit_price']!r}"
+            )
         for key in required_str:
             _check_required_str(
                 trade, key, where, idx, time_keys, profile["require_side_vocab"]
             )
+
+        entry_dt = _parse_time_value(trade[entry_key])
+        exit_dt = _parse_time_value(trade[exit_key])
+        try:
+            exit_before_entry = exit_dt < entry_dt
+        except TypeError:  # mixed tz-aware/naive producer strings
+            exit_before_entry = exit_dt.replace(tzinfo=None) < entry_dt.replace(tzinfo=None)
+        if exit_before_entry:
+            raise ValueError(
+                f"{where} trades[{idx}]: exit time {trade[exit_key]!r} "
+                f"is before entry time {trade[entry_key]!r}"
+            )
+        dup_key = (
+            trade[entry_key], trade[exit_key],
+            trade["entry_price"], trade["exit_price"], trade["quantity"],
+            trade.get("gross_pnl"), trade.get("net_pnl"),
+        )
+        if dup_key in seen_trade_keys:
+            raise ValueError(
+                f"{where} trades[{idx}]: duplicate trade (same entry/exit times, "
+                f"prices, quantity and PnL as an earlier trade)"
+            )
+        seen_trade_keys.add(dup_key)
 
         # SHOULD fields: checked when present-and-not-None; sl/tp prices
         # legitimately emit None when no level was armed
@@ -336,7 +395,7 @@ def validate_trades(trades, context: str = ""):
             # if a producer ever adds them, they must still be sane.
             _check_optional_str(trade, "entry_time", where, idx, time_keys=("entry_time",))
             _check_optional_str(trade, "exit_time", where, idx, time_keys=("exit_time",))
-            _check_optional_str(trade, "side", where, idx)
+            _check_optional_str(trade, "side", where, idx, require_side_vocab=True)
             _check_optional_number(trade, "net_pnl_pct", where, idx, none_allowed=False)
             _check_optional_number(trade, "gross_pnl_pct", where, idx, none_allowed=False)
 
