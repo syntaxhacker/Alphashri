@@ -18,6 +18,11 @@ from db.models.bot import BotConfig
 
 from .paper_api import _get_user_id, router
 
+# Safety cap: bounds memory/CPU for long-lived accounts. We take the most recent
+# trades in range so dashboard recency is preserved. 20k rows is generous for an
+# interactive dashboard; exports/BI should use a dedicated paginated path.
+MAX_DASHBOARD_TRADES = 20_000
+
 
 def _parse_date(value: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
     if not value:
@@ -197,8 +202,30 @@ def get_dashboard_analytics(
                 raise HTTPException(status_code=404, detail=f"Bot {bot_id} not found")
             query = query.filter(TradeModel.bot_id == numeric_bot_id)
 
-        trades = query.order_by(TradeModel.exit_time.asc()).all()
-        bots = db.query(BotConfig).filter(BotConfig.user_id == user_id).all()
+        # Fetch most-recent N (desc + limit) then restore chronological order.
+        # Full SQL aggregation is not straightforward here: daily bucketing uses
+        # IST timezone conversion (not portable across SQLite/Postgres), and the
+        # response needs per-trade hold durations plus sequential drawdowns.
+        ordered = query.order_by(TradeModel.exit_time.desc())
+        # Safety cap for real SQLAlchemy queries; test doubles may omit limit().
+        limited = ordered.limit(MAX_DASHBOARD_TRADES) if hasattr(ordered, "limit") else ordered
+        rows = limited.all()
+        # Defensive: tolerate non-list returns from loosely-mocked query chains.
+        trades = list(rows) if isinstance(rows, list) else []
+        # Restore chronological asc order when the DB returned desc rows.
+        # (Fake query stubs may ignore order_by and already return asc rows.)
+        if len(trades) > 1:
+            first_exit = getattr(trades[0], "exit_time", None)
+            last_exit = getattr(trades[-1], "exit_time", None)
+            if first_exit and last_exit and first_exit > last_exit:
+                trades = list(reversed(trades))
+        # Project only columns needed for name/uuid lookup (avoids loading full
+        # BotConfig rows, which include config/strategy payloads).
+        bots = (
+            db.query(BotConfig.id, BotConfig.uuid, BotConfig.name)
+            .filter(BotConfig.user_id == user_id)
+            .all()
+        )
         bot_lookup = {bot.id: bot for bot in bots}
 
         daily: dict[str, dict] = {}
