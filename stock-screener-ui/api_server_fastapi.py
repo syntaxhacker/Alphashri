@@ -564,7 +564,7 @@ def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
 _PATTERN_LIVE_SINK_LOCK = threading.Lock()
 _PATTERN_LIVE_PRUNED_DATES: dict[str, str] = {}  # tf -> IST date ("YYYYMMDD") last pruned
 _PATTERN_LIVE_DAY_SYMBOLS: dict[tuple[str, str], set[str]] = {}  # (date, tf) -> symbols flushed
-_PATTERN_LIVE_SYMBOL_NAMES: dict[str, str] | None = None  # symbol -> company name, built once
+_PATTERN_LIVE_SYMBOL_NAMES: dict[str, str | None] | None = None  # symbol -> name; None = queued, "" = no name
 # Alert dedupe keys: (IST date, symbol, timeframe, pattern_id, direction, start_date).
 _PATTERN_LIVE_ALERT_SEEN: set = set()
 
@@ -580,48 +580,81 @@ def _pattern_live_reset_sink_state() -> None:
 
 
 def _pattern_live_load_symbol_names() -> dict[str, str]:
-    """Load ``{trading_symbol_upper: name}`` for NSE_EQ instruments (one-shot).
+    """Load ``{trading_symbol_upper: name}`` for the symbols pending in the cache.
 
-    Mirrors the ``api/symbols.py`` instruments query. Raises on DB failure;
-    callers fail soft to ``{}``. Seam-patchable in tests.
+    ``_pattern_live_symbol_names`` seeds ``_PATTERN_LIVE_SYMBOL_NAMES`` with
+    the batch's symbols before calling this, so the symbol filter runs in SQL
+    (``func.upper(func.trim(...))``, as in ``market_data._ohlc_instrument_keys``)
+    instead of loading the whole NSE_EQ segment and filtering in Python. With
+    nothing pending it loads the whole NSE_EQ segment (legacy bare call).
+    Raises on DB failure; callers fail soft to the names already cached.
+    Seam-patchable in tests.
     """
     from db.database import SessionLocal
     from db.models.broker import Instrument
+    from sqlalchemy import func
 
+    pending = sorted(
+        sym
+        for sym, name in (_PATTERN_LIVE_SYMBOL_NAMES or {}).items()
+        if sym and name is None
+    )
     session = SessionLocal()
     try:
-        rows = (
-            session.query(Instrument.trading_symbol, Instrument.name)
-            .filter(Instrument.segment == "NSE_EQ")
-            .all()
+        query = session.query(Instrument.trading_symbol, Instrument.name).filter(
+            Instrument.segment == "NSE_EQ"
         )
+        if pending:
+            query = query.filter(
+                func.upper(func.trim(Instrument.trading_symbol)).in_(pending)
+            )
+        rows = query.all()
     finally:
         session.close()
     names: dict[str, str] = {}
     for sym, name in rows or []:
         if sym and name:
-            names[str(sym).upper()] = str(name)
+            names[str(sym).strip().upper()] = str(name)
     return names
 
 
-def _pattern_live_symbol_names() -> dict[str, str]:
-    """Cached symbol->name map, built on first sink use (never import time).
+def _pattern_live_symbol_names(wanted=None) -> dict[str, str | None]:
+    """Cached symbol->name map, filled on first sink use (never import time).
 
-    A loader failure returns ``{}`` without caching, so hits are saved
-    nameless and the next flush retries; a successful load is cached for
-    the process lifetime. Never raises.
+    Only ``wanted`` symbols not yet in the cache are queried -- one SQL
+    filter build, not a whole-segment load. A symbol the loader returns no
+    name for is cached as ``""`` and not retried. A loader failure drops the
+    queued entries and returns the names known so far, so the next flush
+    retries; successful lookups are cached for the process lifetime.
+    Never raises.
     """
     global _PATTERN_LIVE_SYMBOL_NAMES
     with _PATTERN_LIVE_SINK_LOCK:
-        if _PATTERN_LIVE_SYMBOL_NAMES is not None:
-            return _PATTERN_LIVE_SYMBOL_NAMES
+        names = _PATTERN_LIVE_SYMBOL_NAMES
+        if names is None:
+            names = _PATTERN_LIVE_SYMBOL_NAMES = {}
+        pending: list[str] = []
+        for raw in wanted or ():
+            sym = str(raw or "").strip().upper()
+            if sym and sym not in names:
+                names[sym] = None  # queued; the loader filters on these
+                pending.append(sym)
+        if not pending:
+            return names
         try:
             loaded = _pattern_live_load_symbol_names()
         except Exception as e:
+            for sym in pending:
+                names.pop(sym, None)
             print(f"[PatternsLive] symbol-name load failed ({e}); hits saved without names")
             return {}
-        _PATTERN_LIVE_SYMBOL_NAMES = dict(loaded or {})
-        return _PATTERN_LIVE_SYMBOL_NAMES
+        for sym, name in (loaded or {}).items():
+            if name:
+                names[str(sym).strip().upper()] = str(name)
+        for sym in pending:
+            if names.get(sym) is None:
+                names[sym] = ""  # looked up, no name -- do not retry
+        return names
 
 
 def _pattern_live_send_telegram(text: str) -> None:
@@ -769,7 +802,14 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     """
     tf = str(timeframe or "1m")[:8]
     normalized = []
-    names = _pattern_live_symbol_names()
+    # Only hits lacking a name need the instrument lookup; the cache queries
+    # just these symbols (SQL filter) instead of the whole NSE_EQ segment.
+    wanted = [
+        hit.get("symbol")
+        for hit in hits or []
+        if isinstance(hit, dict) and not hit.get("name")
+    ]
+    names = _pattern_live_symbol_names(wanted)
     for hit in hits or []:
         if isinstance(hit, dict):
             row = dict(hit)
@@ -2070,9 +2110,10 @@ async def lifespan(app: FastAPI):
         # Instruments are lazy-loaded on first symbol-search/use (_current_instruments
         # / _load_instruments) to avoid startup I/O and steady-state memory pressure.
         try:
-            from api.fyers_refresh import ensure_fyers_access_token
+            from api.fyers_refresh import ensure_fyers_access_token_async
 
-            ensure_fyers_access_token()
+            # Refresh may do bounded HTTP; keep it off the event loop.
+            await ensure_fyers_access_token_async()
             print("✅ Fyers access token ensured")
         except Exception as e:
             _server_logger.exception("⚠️ Fyers token ensure failed")
