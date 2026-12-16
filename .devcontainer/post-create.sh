@@ -81,6 +81,45 @@ echo "==> Applying DB migrations and seeding QA user"
 .venv/bin/python -m alembic upgrade head || echo "WARNING: alembic upgrade failed — QA seed may fail"
 .venv/bin/python scripts/seed_qa_data.py || echo "WARNING: QA seed failed — rerun scripts/seed_qa_data.py manually"
 
+# Instruments table: the api/symbols.py JSON-file fallback covers symbol
+# search only — bulk OHLC/I1, watch LTP and movers resolve instrument keys
+# from this table alone and degrade silently (empty results) without it.
+# The JSON is gitignored and absent on a fresh clone, so fetch it if absent,
+# then seed-if-empty (same count guard as docker-entrypoint.dev.sh).
+# seed_instruments.py drops/recreates the table, so it runs only when the
+# count is 0/missing AND the JSON exists. Non-fatal throughout: post-create
+# must never fail container creation over instruments.
+INSTRUMENTS_JSON="${INSTRUMENTS_JSON:-../upstox_trader/config_and_utils/nse_instruments.json}"
+if [ ! -f "$INSTRUMENTS_JSON" ]; then
+  echo "==> Instruments JSON absent ($INSTRUMENTS_JSON) — fetching"
+  if [ -f scripts/fetch_instruments.py ]; then
+    .venv/bin/python scripts/fetch_instruments.py \
+      || echo "WARNING: fetch_instruments failed — rerun scripts/fetch_instruments.py manually (search falls back to JSON once present; bulk-OHLC/watch/movers need the table seeded)"
+  else
+    echo "WARNING: scripts/fetch_instruments.py not found — skipping instruments fetch"
+  fi
+fi
+echo "==> Checking instruments table (seeding only if empty)"
+# Count via the app's own SessionLocal/config (same resolution
+# seed_instruments.py writes to, DATABASE_URL respected); a missing table
+# or DB errors here and falls into the seed branch below.
+if .venv/bin/python -c "
+from db.database import SessionLocal
+from db.models import Instrument
+db = SessionLocal()
+n = db.query(Instrument).count()
+db.close()
+exit(0 if n > 0 else 1)
+" 2>/dev/null; then
+  echo "Instruments table already seeded — skipping"
+elif [ -f "$INSTRUMENTS_JSON" ]; then
+  echo "==> Seeding instruments table"
+  .venv/bin/python scripts/seed_instruments.py \
+    || echo "WARNING: instrument seed failed — rerun scripts/seed_instruments.py manually (search falls back to JSON; bulk-OHLC/watch-LTP/movers need the table)"
+else
+  echo "WARNING: instruments JSON absent and fetch failed — run scripts/fetch_instruments.py then scripts/seed_instruments.py (bulk-OHLC/watch/movers stay empty until seeded)"
+fi
+
 echo ""
 echo "Alphashri ready:"
 echo "  cd stock-screener-ui && ./start.sh start  # API :8765 + UI :5173 (both forwarded)"

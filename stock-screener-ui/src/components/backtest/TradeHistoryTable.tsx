@@ -474,47 +474,48 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
           </ActionIcon>
         </Stack>
 
-        <Stack
-          direction="row"
-          align="center"
-          className="px-2 py-1 gap-1"
+        <div
+          className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-2 py-1"
           data-testid="trade-history-summary"
           style={{ flex: "0 0 auto", "border-bottom": `1px solid ${palette.BORDER_COLOR}` }}
         >
-          <Stack direction="row" gap="xs" align="baseline">
-            <Text size="xs" c="dimmed">P&L</Text>
-            <Text size="sm" fw={700} c={getPnLTextColor(totalPnl())} data-testid="trade-summary-pnl" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
+            <Text size="xs" c="dimmed" className="whitespace-nowrap">P&L</Text>
+            <Text size="sm" fw={700} c={getPnLTextColor(totalPnl())} data-testid="trade-summary-pnl" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono whitespace-nowrap">
               {`₹${totalPnl().toFixed(0)}`}
             </Text>
-          </Stack>
-          <Stack direction="row" gap="xs" align="baseline">
+          </div>
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
             <Text
               size="xs"
               c="dimmed"
+              className="whitespace-nowrap"
               title={`Win rate (filtered trades, ${props.symbol}) — wins ÷ (wins + losses); breakeven trades excluded`}
             >
               WR
             </Text>
-            <Text size="sm" fw={700} data-testid="trade-summary-wr" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">{winRate()}%</Text>
-          </Stack>
-          <Text size="xs" c="dimmed" data-testid="trade-summary-wins" className="font-mono tabular-nums">Wins: {wins()}/{decided()}</Text>
-          <Stack direction="row" gap="xs" align="baseline">
-            <Text size="xs" c="dimmed" title="Profit factor over filtered trades — gross profit ÷ |gross loss| (∞ when no losses)">PF</Text>
-            <Text size="sm" fw={700} data-testid="trade-summary-pf" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">{filteredPf()}</Text>
-          </Stack>
-          <Stack direction="row" gap="xs" align="baseline">
-            <Text size="xs" c="dimmed" title="Expectancy over filtered trades — average net P&L per trade">Exp</Text>
-            <Text size="sm" fw={700} c={getPnLTextColor(filteredExpectancy() ?? 0)} data-testid="trade-summary-expectancy" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">
+            <Text size="sm" fw={700} data-testid="trade-summary-wr" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono whitespace-nowrap">{winRate()}%</Text>
+          </div>
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
+            <Text size="xs" c="dimmed" data-testid="trade-summary-wins" className="font-mono tabular-nums whitespace-nowrap">Wins: {wins()}/{decided()}</Text>
+          </div>
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
+            <Text size="xs" c="dimmed" className="whitespace-nowrap" title="Profit factor over filtered trades — gross profit ÷ |gross loss| (∞ when no losses)">PF</Text>
+            <Text size="sm" fw={700} data-testid="trade-summary-pf" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono whitespace-nowrap">{filteredPf()}</Text>
+          </div>
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
+            <Text size="xs" c="dimmed" className="whitespace-nowrap" title="Expectancy over filtered trades — average net P&L per trade">Exp</Text>
+            <Text size="sm" fw={700} c={getPnLTextColor(filteredExpectancy() ?? 0)} data-testid="trade-summary-expectancy" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono whitespace-nowrap">
               {filteredExpectancy() != null ? `₹${filteredExpectancy()!.toFixed(0)}` : "—"}
             </Text>
-          </Stack>
-          <Stack direction="row" gap="xs" align="baseline">
-            <Text size="xs" c="dimmed" title="Average win / average loss over filtered trades (signed)">Avg W/L</Text>
-            <Text size="sm" fw={700} data-testid="trade-summary-avgwl" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">
+          </div>
+          <div className="flex items-baseline gap-1 whitespace-nowrap">
+            <Text size="xs" c="dimmed" className="whitespace-nowrap" title="Average win / average loss over filtered trades (signed)">Avg W/L</Text>
+            <Text size="sm" fw={700} data-testid="trade-summary-avgwl" style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono whitespace-nowrap">
               {`${filteredAvgWin() != null ? `₹${filteredAvgWin()!.toFixed(0)}` : "—"} / ${filteredAvgLoss() != null ? `₹${filteredAvgLoss()!.toFixed(0)}` : "—"}`}
             </Text>
-          </Stack>
-        </Stack>
+          </div>
+        </div>
 
         <Stack
           direction="row"

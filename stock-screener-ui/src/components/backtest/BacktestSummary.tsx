@@ -1,6 +1,6 @@
-import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, createUniqueId } from "solid-js";
 import { Text, Stack } from "@/ui";
-import { panelScrollCueVisible } from "./CollapsiblePanel";
+import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import type { BacktestTotals, SkippedStock } from "../../types/backtest";
 import { formatPnl as formatPnlShared, getPnLTextColor } from "../../utils/ui-helpers";
@@ -90,6 +90,8 @@ const Metric = (props: {
   subtext?: string;
   title?: string;
   testid: string;
+  /** Primary KPIs keep the large heading size; compact/expanded rows step down. */
+  valueSize?: "sm" | "md" | "lg";
 }) => (
   <Stack
     className="min-w-0 overflow-hidden px-1 py-1 gap-1 justify-center"
@@ -111,7 +113,7 @@ const Metric = (props: {
       {props.label}
     </Text>
     <Text
-      size="lg"
+      size={props.valueSize ?? "lg"}
       fw={700}
       c={props.tone ?? "primary"}
       data-testid={props.testid}
@@ -148,35 +150,14 @@ const Metric = (props: {
 );
 
 export function BacktestSummary(props: BacktestSummaryProps) {
-  // Layout fix (720p/1000p scrollport): the 16-cell grid (~324px) outgrew the
-  // results panel body, collapsing the results table scrollport to 0px. The
-  // summary now scrolls internally under a container-relative cap
-  // (100cqh = CollapsiblePanel body height): reserves room for the table
-  // scrollport at both gate heights, full 325px whenever the panel is tall.
-  // A2 pattern: keyboard-focusable region only while actually overflowing.
-  let scrollEl: HTMLDivElement | undefined;
-  const [sumOverflowing, setSumOverflowing] = createSignal(false);
-  const [sumAtBottom, setSumAtBottom] = createSignal(true);
-  const measureSummary = () => {
-    const el = scrollEl;
-    if (!el) return;
-    setSumOverflowing(el.scrollHeight - el.clientHeight > 2);
-    setSumAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
-  };
-  onMount(() => {
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureSummary) : null;
-    if (scrollEl && ro) ro.observe(scrollEl);
-    window.addEventListener("resize", measureSummary);
-    measureSummary();
-    onCleanup(() => {
-      ro?.disconnect();
-      window.removeEventListener("resize", measureSummary);
-    });
-  });
-  const onSummaryScroll = () => {
-    const el = scrollEl;
-    if (el) setSumAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
-  };
+  // Rail-UX redesign: the 16-cell grid (~324px) behind internal scroll hid
+  // WR/Costs/Gross below the fold at 720p. Primary KPIs + a compact second
+  // row are always fully visible; the remaining metrics stay in the DOM
+  // behind a "More stats" disclosure (index-report hero precedent) so every
+  // testid/sentinel semantic is preserved. No internal summary scroll: the
+  // surrounding panel body owns scrolling, as before this summary existed.
+  const [moreStatsOpen, setMoreStatsOpen] = createSignal(false);
+  const moreStatsId = `summary-more-stats-${createUniqueId()}`;
 
   return (
     <Show when={props.totals} keyed>
@@ -209,40 +190,40 @@ export function BacktestSummary(props: BacktestSummaryProps) {
             : "—";
         const costDrag =
           grossPnl !== 0 ? `${((totalCosts / Math.abs(grossPnl)) * 100).toFixed(1)}% of gross` : undefined;
+        const skippedText =
+          skipped.length > 0
+            ? `${skipped.length} skipped — ${skipped.map((s, i) => `${i > 0 ? ", " : ""}${s.symbol}${s.error ? ` (${s.error})` : ""}`).join("")}`
+            : null;
+        const week42Caption =
+          t.n_signals != null && t.n_unfilled_friday != null
+            ? `Oct 5–9 window · ${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`
+            : null;
         return (
           <div className="relative min-w-0">
           <div
-            ref={(el) => { scrollEl = el; measureSummary(); }}
             id="backtest-summary"
-            className="backtest-summary border-b border-fin-border min-w-0 overflow-y-auto"
+            className="backtest-summary border-b border-fin-border min-w-0"
             data-testid="results-summary"
-            role={sumOverflowing() ? "region" : undefined}
-            tabIndex={sumOverflowing() ? 0 : undefined}
-            aria-label={sumOverflowing() ? "Summary metrics — scroll for more" : undefined}
-            onScroll={onSummaryScroll}
-            style={{
-              "max-height": "clamp(48px, calc(100cqh - 330px), 325px)",
-            }}
           >
-            <Show when={skipped.length > 0}>
+            <Show when={skippedText}>
               <div
                 data-testid="summary-skipped"
                 role="note"
-                className="px-2 py-1 text-ui-micro"
-                style={{ color: palette.WARNING, "overflow-wrap": "anywhere" }}
+                title={skippedText ?? undefined}
+                className="px-2 py-1 text-ui-micro truncate"
+                style={{ color: palette.WARNING }}
               >
-                {`${skipped.length} skipped — `}
-                {skipped.map((s, i) => `${i > 0 ? ", " : ""}${s.symbol}${s.error ? ` (${s.error})` : ""}`).join("")}
+                {skippedText}
               </div>
             </Show>
             <div
               className="min-w-0"
               style={{
                 display: "grid",
-                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
+                "grid-template-columns": "repeat(4, minmax(0, 1fr))",
                 width: "100%",
               }}
-              data-testid="summary-grid"
+              data-testid="summary-primary-grid"
             >
               <Metric
                 label="Net PnL"
@@ -251,37 +232,10 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 testid="summary-net-pnl"
               />
               <Metric
-                label="Expectancy"
-                value={showExpectancy ? formatPnlShared(t.expectancy!) : "—"}
-                tone={showExpectancy ? toneFor(t.expectancy) : undefined}
-                title="Expectancy — average net P&L per trade"
-                testid="summary-expectancy"
-              />
-              <Metric
                 label="PF"
                 value={formatPf(t.pf !== undefined ? t.pf : t.profit_factor)}
                 title="Profit factor — gross profit ÷ |gross loss| (∞ when no losses)"
                 testid="summary-pf"
-              />
-              <Metric
-                label="MaxDD"
-                value={showMaxDD ? formatInrK(maxDD!.abs_inr) : "—"}
-                tone={showMaxDD ? "error" : undefined}
-                subtext={
-                  showMaxDD
-                    ? maxDD!.pct != null
-                      ? `${maxDD!.pct.toFixed(1)}% of peak`
-                      : "— of peak"
-                    : undefined
-                }
-                title="Max drawdown vs running peak cumulative profit — % is of peak profit, not of capital (no capital base)"
-                testid="summary-maxdd"
-              />
-              <Metric
-                label="Sharpe (per-trade)"
-                value={t.sharpe_ratio != null ? t.sharpe_ratio.toFixed(2) : "—"}
-                title="Sharpe (per-trade) — mean ÷ std of per-trade net P&L, unannualised; not comparable to annualised Sharpe"
-                testid="summary-sharpe"
               />
               <Metric
                 label="Trades"
@@ -296,6 +250,69 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 title="Win rate (all symbols) — wins ÷ (wins + losses); breakeven trades excluded"
                 testid="summary-wr"
               />
+            </div>
+            <div
+              className="min-w-0"
+              style={{
+                display: "grid",
+                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
+                width: "100%",
+              }}
+              data-testid="summary-secondary-grid"
+            >
+              <Metric
+                label="Expectancy"
+                value={showExpectancy ? formatPnlShared(t.expectancy!) : "—"}
+                tone={showExpectancy ? toneFor(t.expectancy) : undefined}
+                title="Expectancy — average net P&L per trade"
+                testid="summary-expectancy"
+                valueSize="sm"
+              />
+              <Metric
+                label="MaxDD"
+                value={showMaxDD ? formatInrK(maxDD!.abs_inr) : "—"}
+                tone={showMaxDD ? "error" : undefined}
+                subtext={
+                  showMaxDD
+                    ? maxDD!.pct != null
+                      ? `${maxDD!.pct.toFixed(1)}% of peak`
+                      : "— of peak"
+                    : undefined
+                }
+                title="Max drawdown vs running peak cumulative profit — % is of peak profit, not of capital (no capital base)"
+                testid="summary-maxdd"
+                valueSize="sm"
+              />
+              <Metric
+                label="Sharpe (per-trade)"
+                value={t.sharpe_ratio != null ? t.sharpe_ratio.toFixed(2) : "—"}
+                title="Sharpe (per-trade) — mean ÷ std of per-trade net P&L, unannualised; not comparable to annualised Sharpe"
+                testid="summary-sharpe"
+                valueSize="sm"
+              />
+            </div>
+            <button
+              type="button"
+              data-testid="summary-more-stats-toggle"
+              aria-expanded={moreStatsOpen()}
+              aria-controls={moreStatsId}
+              onClick={() => setMoreStatsOpen((open) => !open)}
+              className="flex w-full items-center justify-between gap-2 px-2 py-1 text-ui-micro font-semibold hover:text-fin-text transition-colors"
+              style={{ color: palette.TEXT_MUTED }}
+            >
+              <span>More stats</span>
+              {moreStatsOpen() ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+            </button>
+            <div
+              id={moreStatsId}
+              className="min-w-0"
+              style={{
+                display: moreStatsOpen() ? "grid" : "none",
+                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
+                width: "100%",
+              }}
+              data-testid="summary-grid"
+            >
               <Metric
                 label="W/L/BE"
                 value={
@@ -305,6 +322,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 }
                 title="Wins / losses / breakeven trade counts"
                 testid="summary-wlbe"
+                valueSize="md"
               />
               <Metric
                 label="Costs"
@@ -313,6 +331,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 subtext={costDrag}
                 title="Total trading costs paid"
                 testid="summary-costs"
+                valueSize="md"
               />
               <Metric
                 label="Gross"
@@ -320,6 +339,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 tone={toneFor(grossPnl)}
                 title="Gross P&L before trading costs"
                 testid="summary-gross"
+                valueSize="md"
               />
               <Metric
                 label="Gross Profit"
@@ -327,6 +347,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 tone={showGrossProfit ? "success" : undefined}
                 title="Sum of winning trades' net P&L"
                 testid="summary-gross-profit"
+                valueSize="md"
               />
               <Metric
                 label="Gross Loss"
@@ -335,18 +356,21 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 tone={showGrossLoss ? "error" : undefined}
                 title="Sum of losing trades' net P&L (backend magnitude, shown negative)"
                 testid="summary-gross-loss"
+                valueSize="md"
               />
               <Metric
                 label="Avg Win"
                 value={showAvgWin ? formatPnlShared(t.avg_win!) : "—"}
                 tone={showAvgWin ? "success" : undefined}
                 testid="summary-avg-win"
+                valueSize="md"
               />
               <Metric
                 label="Avg Loss"
                 value={showAvgLoss ? formatPnlShared(t.avg_loss!) : "—"}
                 tone={showAvgLoss ? "error" : undefined}
                 testid="summary-avg-loss"
+                valueSize="md"
               />
               <Metric
                 label="Net ÷ traded"
@@ -354,34 +378,27 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 tone={showNetPct ? toneFor(t.net_pnl_pct) : undefined}
                 title="Net P&L ÷ summed traded notional — not a return on capital"
                 testid="summary-net-pct"
+                valueSize="md"
               />
               <Metric
                 label="Payoff"
                 value={payoff}
                 title="Payoff ratio — avg win ÷ |avg loss|"
                 testid="summary-payoff"
+                valueSize="md"
               />
             </div>
-            <Show when={t.n_signals != null && t.n_unfilled_friday != null}>
+            <Show when={week42Caption}>
               <div
                 data-testid="summary-week42-caption"
-                className="px-2 py-1 text-ui-micro"
+                title={week42Caption ?? undefined}
+                className="px-2 py-1 text-ui-micro truncate"
                 style={{ color: palette.TEXT_MUTED }}
               >
-                {`Oct 5–9 window · ${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`}
+                {week42Caption}
               </div>
             </Show>
           </div>
-          <Show when={panelScrollCueVisible(sumOverflowing(), sumAtBottom())}>
-            <div
-              aria-hidden="true"
-              data-testid="summary-scroll-cue"
-              className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center pb-1"
-              style={{ background: `linear-gradient(to top, ${palette.BG} 15%, transparent 100%)` }}
-            >
-              <Text size="xs" c="dimmed">Scroll ↓</Text>
-            </div>
-          </Show>
           </div>
         );
       }}

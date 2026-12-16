@@ -416,6 +416,7 @@ test.describe("Backtest Features", () => {
     test("should display Costs in summary", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
+      await page.getByTestId("summary-more-stats-toggle").click();
       await expect(page.locator('[data-testid="summary-costs"]')).toBeVisible();
     });
 
