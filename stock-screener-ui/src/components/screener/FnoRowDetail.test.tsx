@@ -160,12 +160,20 @@ describe("FnoRowDetail", () => {
   });
 
   it("falls back to the UTC calc when expiries lack the selected date", async () => {
+    // Future-relative on the component's UTC basis (`expiryYearsFrom` truncates
+    // to UTC midnight): a fixed date decays into the decoy's 4 days. UTC+11 for
+    // the selected expiry vs a UTC+4 decoy stays distinct at any run date.
+    const now = new Date();
+    const utcPlusDays = (days: number) =>
+      new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) + days * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
     render(() => (
       <UIProvider>
         <FnoRowDetail
           row={rowA}
-          expiry="2026-12-20"
-          expiries={[{ date: "2026-12-13", days_to_expiry: 4 }]}
+          expiry={utcPlusDays(11)}
+          expiries={[{ date: utcPlusDays(4), days_to_expiry: 4 }]}
         />
       </UIProvider>
     ));
