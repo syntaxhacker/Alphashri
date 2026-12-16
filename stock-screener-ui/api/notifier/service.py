@@ -34,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Mapping, Optional, Protocol
 
 import config
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
 from .detectors import (
@@ -263,7 +264,15 @@ def _is_expired(expires_at: Optional[datetime], now: Optional[datetime] = None) 
 
 
 class DbDetectorStateStore:
-    """``NotifierDetectorState`` upsert; flushes only (the tick commits)."""
+    """``NotifierDetectorState`` upsert; flushes only (the tick commits).
+
+    ``preload`` turns a tick's per-key reads into one namespace query: the
+    rows are kept in memory and ``get``/``put`` are served from that map.
+    ``put`` then records the change instead of flushing per key, and
+    ``flush_pending`` writes the batch with a single flush (the tick
+    commits). Without a preload the store keeps its original per-key
+    get/flush behaviour.
+    """
 
     def __init__(self, db: Any) -> None:
         if NotifierDetectorState is None:
@@ -272,23 +281,79 @@ class DbDetectorStateStore:
                 "has not landed; prev-state needs the DB store (PLAN §2.2)."
             )
         self._db = db
+        # key -> {"payload_json", "expires_at", "row"}; row is None until the
+        # key is first written. Values are snapshotted so a read-txn commit
+        # (which expires ORM instances) never turns a get into a reload.
+        self._preloaded: Optional[dict[str, dict[str, Any]]] = None
+        self._preload_prefixes: tuple[str, ...] = ()
+        self._pending: dict[str, tuple[str, Optional[datetime]]] = {}
 
-    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]:
-        row = self._db.get(NotifierDetectorState, key)
-        if row is None or _is_expired(row.expires_at, now):
-            return None
+    def preload(self, prefixes: Iterable[str]) -> None:
+        """Load every state row whose key starts with one of ``prefixes``."""
+        wanted = tuple(str(prefix) for prefix in prefixes if prefix)
+        if not wanted:
+            return
+        rows = (
+            self._db.query(NotifierDetectorState)
+            .filter(
+                or_(*[NotifierDetectorState.state_key.startswith(prefix) for prefix in wanted])
+            )
+            .all()
+        )
+        preloaded: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            preloaded[str(row.state_key)] = {
+                "payload_json": row.payload_json,
+                "expires_at": row.expires_at,
+                "row": row,
+            }
+        self._preloaded = preloaded
+        self._preload_prefixes = wanted
+        self._pending = {}
+
+    def _preload_covers(self, key: str) -> bool:
+        return self._preloaded is not None and any(
+            key.startswith(prefix) for prefix in self._preload_prefixes
+        )
+
+    @staticmethod
+    def _decode_payload(key: str, payload_json: Any) -> Optional[dict]:
         try:
-            payload = json.loads(row.payload_json or "{}")
+            payload = json.loads(payload_json or "{}")
         except (TypeError, ValueError):
             logger.warning("notifier detector state %s payload corrupt; reseeding", key)
             return None
         return payload if isinstance(payload, dict) else None
 
+    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]:
+        if self._preload_covers(key):
+            entry = (self._preloaded or {}).get(key)
+            if entry is None:
+                return None
+            if _is_expired(entry["expires_at"], now):
+                return None
+            return self._decode_payload(key, entry["payload_json"])
+        row = self._db.get(NotifierDetectorState, key)
+        if row is None or _is_expired(row.expires_at, now):
+            return None
+        return self._decode_payload(key, row.payload_json)
+
     def put(
         self, key: str, payload: Mapping[str, Any], *, expires_at: Optional[datetime] = None
     ) -> None:
-        row = self._db.get(NotifierDetectorState, key)
         text = json.dumps(dict(payload), default=str)
+        if self._preload_covers(key):
+            entry = (self._preloaded or {}).get(key)
+            if entry is None:
+                entry = {"payload_json": text, "expires_at": expires_at, "row": None}
+                assert self._preloaded is not None
+                self._preloaded[key] = entry
+            else:
+                entry["payload_json"] = text
+                entry["expires_at"] = expires_at
+            self._pending[key] = (text, expires_at)
+            return
+        row = self._db.get(NotifierDetectorState, key)
         if row is None:
             self._db.add(
                 NotifierDetectorState(state_key=key, payload_json=text, expires_at=expires_at)
@@ -296,6 +361,29 @@ class DbDetectorStateStore:
         else:
             row.payload_json = text
             row.expires_at = expires_at
+        self._db.flush()
+
+    def flush_pending(self) -> None:
+        """Persist preload-served puts with one flush (no per-key flush)."""
+        if not self._pending:
+            return
+        preloaded = self._preloaded or {}
+        for key, (text, expires_at) in self._pending.items():
+            entry = preloaded.get(key)
+            row = entry.get("row") if entry is not None else None
+            if row is None:
+                row = NotifierDetectorState(
+                    state_key=key, payload_json=text, expires_at=expires_at
+                )
+                self._db.add(row)
+                if entry is not None:
+                    entry["row"] = row
+            else:
+                # Assignment on an expired instance records the change
+                # without reloading the old value; flush uses the cached PK.
+                row.payload_json = text
+                row.expires_at = expires_at
+        self._pending.clear()
         self._db.flush()
 
 
@@ -373,11 +461,23 @@ class _BufferedDetectorStateStore:
     ) -> None:
         self._puts[key] = (self._copy(payload) or {}, expires_at)
 
+    def preload(self, prefixes: Iterable[str]) -> None:
+        """Forward a namespace preload to the underlying store when supported."""
+        preload = getattr(self._underlying, "preload", None)
+        if callable(preload):
+            preload(tuple(prefixes))
+            self._reads.clear()
+
     def replay(self) -> None:
         for key in list(self._puts):
             payload, expires_at = self._puts[key]
             self._underlying.put(key, payload, expires_at=expires_at)
             del self._puts[key]
+        # A preloaded Db store batches its writes: one flush for the batch
+        # instead of one flush per key. Plain stores have no such hook.
+        flush_pending = getattr(self._underlying, "flush_pending", None)
+        if callable(flush_pending):
+            flush_pending()
 
 
 def _buffered_store(db: Any, store: Optional[DetectorStateStore]) -> _BufferedDetectorStateStore:
@@ -439,16 +539,11 @@ def _bounded_dedupe_key(key: str) -> str:
     return f"{key[:140]}:{digest}"
 
 
-def create_event(db: Any, candidate: Mapping[str, Any]) -> tuple[Any, bool]:
-    """Insert one candidate event; ``(None, False)`` when the dedupe key exists."""
-    if NotifierEvent is None:
-        raise RuntimeError(
-            "NotifierEvent unavailable: V498 db/models/notifier.py has not "
-            "landed; events cannot be stored without the notifier schema."
-        )
+def _event_from_candidate(candidate: Mapping[str, Any]) -> Any:
+    """Build one ``NotifierEvent`` row from a candidate (shared by both paths)."""
     payload = candidate.get("payload") or {}
     occurred = candidate.get("occurred_at") or _now_ist()
-    event = NotifierEvent(
+    return NotifierEvent(
         event_type=str(candidate["event_type"]),
         entity_kind=str(candidate["entity_kind"]),
         entity_id=str(candidate["entity_id"]),
@@ -464,6 +559,16 @@ def create_event(db: Any, candidate: Mapping[str, Any]) -> tuple[Any, bool]:
         source_job_id=candidate.get("source_job_id"),
         occurred_at=occurred,
     )
+
+
+def create_event(db: Any, candidate: Mapping[str, Any]) -> tuple[Any, bool]:
+    """Insert one candidate event; ``(None, False)`` when the dedupe key exists."""
+    if NotifierEvent is None:
+        raise RuntimeError(
+            "NotifierEvent unavailable: V498 db/models/notifier.py has not "
+            "landed; events cannot be stored without the notifier schema."
+        )
+    event = _event_from_candidate(candidate)
     try:
         with db.begin_nested():
             db.add(event)
@@ -473,6 +578,49 @@ def create_event(db: Any, candidate: Mapping[str, Any]) -> tuple[Any, bool]:
     return event, True
 
 
+# IN-query chunk for the pre-emit dedupe pre-check (SQLite's bound-parameter
+# limit is the tightest supported backend).
+_EVENT_DEDUPE_CHUNK = 500
+
+
+def _existing_dedupe_keys(db: Any, keys: Iterable[str]) -> set[str]:
+    """Existing dedupe keys for ``keys`` via chunked IN queries (one batch)."""
+    existing: set[str] = set()
+    chunk: list[str] = []
+    for key in keys:
+        chunk.append(key)
+        if len(chunk) >= _EVENT_DEDUPE_CHUNK:
+            existing.update(_existing_dedupe_chunk(db, chunk))
+            chunk = []
+    if chunk:
+        existing.update(_existing_dedupe_chunk(db, chunk))
+    return existing
+
+
+def _existing_dedupe_chunk(db: Any, chunk: list[str]) -> set[str]:
+    # NotifierEvent-first query keeps the shape of a model query (the
+    # dedupe column is projected via with_entities, not queried directly).
+    rows = (
+        db.query(NotifierEvent)
+        .with_entities(NotifierEvent.dedupe_key)
+        .filter(NotifierEvent.dedupe_key.in_(chunk))
+        .all()
+    )
+    return {str(key) for (key,) in rows}
+
+
+def _insert_events(db: Any, candidates: list[dict]) -> Optional[list]:
+    """Insert a batch in one savepoint/flush; ``None`` when a unique key raced."""
+    events = [_event_from_candidate(candidate) for candidate in candidates]
+    try:
+        with db.begin_nested():
+            db.add_all(events)
+            db.flush()
+    except IntegrityError:
+        return None
+    return events
+
+
 def _emit_candidates(
     db: Any, candidates: list[dict], now: datetime
 ) -> tuple[int, int, int, list]:
@@ -480,11 +628,17 @@ def _emit_candidates(
 
     Returns the created events alongside the counts so each tick can fan
     out Telegram *after* its own commit succeeds (PLAN §3.3 post-commit):
-    :func:`create_event` only flushes inside a savepoint, so dispatching
-    here would send alerts for rows a later tick rollback could erase.
+    events only flush inside a savepoint, so dispatching here would send
+    alerts for rows a later tick rollback could erase.
+
+    Dedupe keys are pre-checked in one IN batch and eligible events are
+    inserted with a single savepoint/flush. The breaker walk (suppress
+    before dedupe) is unchanged; a unique-key race falls back to the
+    original per-candidate path so the counts stay exact.
     """
     created = duplicates = suppressed = 0
     created_events: list = []
+    recent = 0
     if NotifierEvent is not None and candidates:
         cutoff = now - timedelta(minutes=1)
         try:
@@ -495,18 +649,63 @@ def _emit_candidates(
             )
         except Exception:
             recent = 0
+    existing_keys: Optional[set[str]] = None
+    if NotifierEvent is not None and candidates:
+        try:
+            existing_keys = _existing_dedupe_keys(
+                db,
+                (_bounded_dedupe_key(str(c.get("dedupe_key"))) for c in candidates),
+            )
+        except Exception:
+            existing_keys = None
+    if existing_keys is None:
+        # Original per-candidate path (and the no-schema path, where
+        # create_event raises its dependency error).
+        for candidate in candidates:
+            if recent + created >= MAX_EVENTS_PER_MINUTE:
+                suppressed += 1
+                continue
+            event, ok = create_event(db, candidate)
+            if ok:
+                created += 1
+                created_events.append(event)
+            else:
+                duplicates += 1
     else:
-        recent = 0
-    for candidate in candidates:
-        if recent + created >= MAX_EVENTS_PER_MINUTE:
-            suppressed += 1
-            continue
-        event, ok = create_event(db, candidate)
-        if ok:
+        seen = set(existing_keys)
+        eligible: list[dict] = []
+        for candidate in candidates:
+            if recent + created >= MAX_EVENTS_PER_MINUTE:
+                suppressed += 1
+                continue
+            dedupe_key = _bounded_dedupe_key(str(candidate.get("dedupe_key")))
+            if dedupe_key in seen:
+                duplicates += 1
+                continue
+            seen.add(dedupe_key)
+            eligible.append(candidate)
             created += 1
-            created_events.append(event)
-        else:
-            duplicates += 1
+        if eligible:
+            events = _insert_events(db, eligible)
+            if events is None:
+                # A concurrent insert took a key between the pre-check and
+                # the batch flush: the savepoint rolled the batch back, so
+                # replay the sequential path to keep breaker/dedupe
+                # accounting identical to the pre-bulk behaviour.
+                created = duplicates = suppressed = 0
+                created_events = []
+                for candidate in candidates:
+                    if recent + created >= MAX_EVENTS_PER_MINUTE:
+                        suppressed += 1
+                        continue
+                    event, ok = create_event(db, candidate)
+                    if ok:
+                        created += 1
+                        created_events.append(event)
+                    else:
+                        duplicates += 1
+            else:
+                created_events.extend(events)
     if suppressed:
         logger.warning(
             "notifier_suppressed_total=%d circuit-breaker at %d events/min",
@@ -523,7 +722,7 @@ def _stored_telegram_opted_in(config_blob: Any, event_type: str) -> bool:
     """Cheap pre-check on a stored ``notifier.prefs`` blob (optimisation only).
 
     The gate of record is ``api/notifier/telegram.py`` at send time; this
-    only avoids an ``_effective_prefs`` load for rows that cannot opt in.
+    only avoids building effective prefs for rows that cannot opt in.
     """
     if not isinstance(config_blob, dict):
         return False
@@ -563,18 +762,57 @@ def _event_payload_dict(event: Any) -> dict:
     return {}
 
 
+def _effective_prefs_from_row(row: Any, defaults: Optional[dict] = None) -> dict:
+    """Catalog defaults overlaid with one already-fetched prefs row.
+
+    Field-for-field mirror of ``router._effective_prefs`` without its
+    per-user query: fan-out already holds the rows, so it derives the same
+    effective dict in one pass instead of re-querying each candidate.
+    """
+    from api.notifier.router import PREFS_VERSION, _default_prefs
+    from api.notifier.telegram import SEVERITY_RANK
+
+    base = defaults if defaults is not None else _default_prefs()
+    effective = {
+        "types": {type_id: dict(pref) for type_id, pref in base["types"].items()},
+        "cooldown_scale": base["cooldown_scale"],
+        "telegram_chat_ref": base["telegram_chat_ref"],
+    }
+    if row is None or row.version != PREFS_VERSION or not isinstance(row.config, dict):
+        return effective
+    stored_types = row.config.get("types")
+    if isinstance(stored_types, dict):
+        for type_id, pref in stored_types.items():
+            if type_id not in effective["types"] or not isinstance(pref, dict):
+                continue
+            for field in ("enabled", "toast", "telegram"):
+                if isinstance(pref.get(field), bool):
+                    effective["types"][type_id][field] = pref[field]
+            floor = pref.get("min_severity")
+            if floor in SEVERITY_RANK:
+                effective["types"][type_id]["min_severity"] = floor
+    scale = row.config.get("cooldown_scale")
+    if isinstance(scale, (int, float)) and not isinstance(scale, bool) and 0.05 <= scale <= 20:
+        effective["cooldown_scale"] = float(scale)
+    chat_ref = row.config.get("telegram_chat_ref")
+    if isinstance(chat_ref, str) and chat_ref:
+        effective["telegram_chat_ref"] = chat_ref
+    return effective
+
+
 def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
     """``(user_id, effective_prefs)`` pairs that may receive ``event``.
 
     Enumeration only: global events (``user_id IS NULL``) go to users with
     a ``notifier.prefs`` row; user-scoped events go to their owner alone.
-    Authoritative prefs come from ``router._effective_prefs`` (catalog
-    defaults overlaid with the stored blob, router.py:306) — never a
-    second defaults copy here. Severity is pre-filtered at the channel
-    floor (``max(per-type, high)``, telegram.py) so below-high events cost
-    no prefs queries at all; ``.telegram`` re-gates every pair regardless.
+    Effective prefs are the catalog defaults overlaid with the stored blob
+    (the same overlay as ``router._effective_prefs``) derived from the rows
+    fetched here in one pass, never a per-user query. Severity is
+    pre-filtered at the channel floor (``max(per-type, high)``, telegram.py)
+    so below-high events cost no prefs queries at all; ``.telegram``
+    re-gates every pair regardless.
     """
-    from api.notifier.router import PREFS_SCOPE, _effective_prefs
+    from api.notifier.router import PREFS_SCOPE, _default_prefs, _get_prefs_row
     from api.notifier.telegram import DEFAULT_TELEGRAM_MIN_SEVERITY, SEVERITY_RANK
     from db.models import UserSavedConfig
 
@@ -589,6 +827,7 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
         return []
 
     owner_id = getattr(event, "user_id", None)
+    rows_by_user: dict[Any, Any] = {}
     if owner_id is not None:
         # BACKEND §2.6.3 watch branch (before the per-type checks): an
         # explicit per-user rule implies enabled, so per-type prefs never
@@ -616,7 +855,7 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
             )
             if severity_rank < max(SEVERITY_RANK[floor_name], channel_floor):
                 return []
-            effective = _effective_prefs(db, owner_id)
+            effective = _effective_prefs_from_row(_get_prefs_row(db, owner_id))
             chat_ref = effective.get("telegram_chat_ref")
             if (
                 not isinstance(chat_ref, str)
@@ -636,6 +875,7 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
             }
             return [(owner_id, synthetic)]
         candidate_ids = [owner_id]
+        rows_by_user[owner_id] = _get_prefs_row(db, owner_id)
     else:
         rows = (
             db.query(UserSavedConfig)
@@ -645,6 +885,9 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
             )
             .all()
         )
+        for row in rows:
+            # .first() semantics: the first stored row per user wins.
+            rows_by_user.setdefault(row.user_id, row)
         candidate_ids = [
             row.user_id
             for row in rows
@@ -652,8 +895,9 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
         ]
 
     recipients: list[tuple[Any, dict]] = []
+    defaults = _default_prefs()
     for user_id in candidate_ids:
-        effective = _effective_prefs(db, user_id)
+        effective = _effective_prefs_from_row(rows_by_user.get(user_id), defaults)
         type_pref = (effective.get("types") or {}).get(str(event_type))
         if not isinstance(type_pref, dict):
             continue
@@ -2663,6 +2907,17 @@ def tick_snapshot_detectors(
     watch_evaluated = 0
     watch_cap_logged = False
 
+    # One namespace preload for every state key this tick touches (symbol
+    # incl. S/R, nifty500, volume and watch sub-keys; watch keys; sector and
+    # pattern states when the global limbs run): the row loop then serves
+    # get/put from memory, and replay persists the changed rows with one
+    # flush instead of a PK get + flush per key.
+    state_prefixes = ["symbol:", "watch:"]
+    if run_globals:
+        state_prefixes.append("sector:")
+        if params.key == "india":
+            state_prefixes.append("pattern:")
+    store.preload(state_prefixes)
     _release_read_txn(db)
     candidates: list[dict] = []
     if nifty500_digest:
