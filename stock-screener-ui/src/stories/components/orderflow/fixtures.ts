@@ -157,6 +157,46 @@ export function storyFootprintModel(): FootprintModel {
   return buildFootprint(STORY_ORDERFLOW_PAYLOAD);
 }
 
+/** Model built from the zeroed payload, exactly as the page would before the first tick. */
+export function emptyFootprintModel(): FootprintModel {
+  return buildFootprint(EMPTY_ORDERFLOW_PAYLOAD);
+}
+
 export const EMPTY_BIG_ORDERS: BigOrdersModel = { walls: [], prints: [], wallCut: 0, printCut: 0 };
+
+/**
+ * The same contract with no tape yet: zeroed session, no bars/profile/book.
+ * This is the payload shape the candle/footprint surfaces must survive
+ * before the first tick lands (their loading-adjacent empty state).
+ */
+export const EMPTY_ORDERFLOW_PAYLOAD: OrderFlowPayload = {
+  ...STORY_ORDERFLOW_PAYLOAD,
+  session: {
+    ...STORY_ORDERFLOW_PAYLOAD.session,
+    first_ts: null,
+    last_ts: null,
+    open: 0,
+    high: 0,
+    low: 0,
+    last: 0,
+    prev_close: null,
+    change_pct: 0,
+    day_volume: 0,
+    volume: 0,
+    buy: 0,
+    sell: 0,
+    unknown: 0,
+    delta: 0,
+    cvd: 0,
+    prints: 0,
+    coalesced: 0,
+    unknown_pct: 0,
+  },
+  bars: [],
+  profile: [],
+  big_prints: [],
+  book: null,
+  book_series: [],
+};
 
 export const ORDERFLOW_SNAPSHOT_LABEL = "Frozen tape · NIFTY26DECFUT · 2026-12-03 09:15–09:26 IST · 12 one-minute bars";

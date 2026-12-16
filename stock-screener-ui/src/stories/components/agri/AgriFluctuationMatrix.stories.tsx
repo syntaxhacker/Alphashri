@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
+import { Stack, Text } from "@/ui";
 import { AgriFluctuationMatrix } from "@/pages/agri/AgriFluctuationMatrix";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import { AGRI_AS_OF, MATRIX_ROWS } from "./fixtures";
+import { Frame, Section } from "./storyFrame";
 
 const meta: Meta = {
   title: "App/Agri/Fluctuation Matrix",
@@ -15,7 +16,7 @@ const meta: Meta = {
           "Pure-props commodity fluctuation matrix from src/pages/agri/AgriFluctuationMatrix.tsx: " +
           "1W/1M/3M/6M signed changes (em dash for a gap, never zero), coverage tier and sample badges, " +
           "and row selection. Fixtures are the AgriFluctuationMatrix.test.tsx rows. AgriPage, which feeds " +
-          "this matrix from /api/agri/prices, is excluded — see Agri Coverage Notes.",
+          "this matrix from /api/agri/prices, is storied in AgriPage.stories.tsx — see Agri Coverage Notes.",
       },
     },
   },
@@ -30,17 +31,17 @@ export const Loaded: Story = {
       description: {
         story:
           "Onion carries Tier B, 42m sample and 89% coverage; wheat derives Tier C · thin from 8 mandis; " +
-          "tomato's non-finite changes dash out instead of printing NaN.",
+          "tomato's non-finite changes dash out instead of printing NaN. Framed at the 1024px width the matrix gets inside AgriPage.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Fluctuation matrix · vegetables" testId="story-agri-matrix-frame">
+      <Frame width={1024}>
+        <Section label="Fluctuation matrix · vegetables" note={`As of ${AGRI_AS_OF} · gaps dash, never zero · tomato's non-finite reads are all gaps`}>
           <AgriFluctuationMatrix rows={MATRIX_ROWS} group="vegetables" asOf={AGRI_AS_OF} />
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };
 
@@ -51,7 +52,7 @@ export const SelectedInteractive: Story = {
       description: {
         story:
           "Row clicks (and Enter on a row) drive a real signal, so the selected row highlights with " +
-          "data-selected=true exactly as in AgriPage.",
+          "data-selected=true exactly as in AgriPage; the readout line under the matrix proves the selection moved.",
       },
     },
   },
@@ -59,42 +60,46 @@ export const SelectedInteractive: Story = {
     solidStory(() => {
       const [selected, setSelected] = createSignal<string | null>("onion");
       return (
-        <DemoStack width={880}>
-          <DemoPanel title="Fluctuation matrix · selected" testId="story-agri-matrix-selected-frame">
-            <AgriFluctuationMatrix
-              rows={MATRIX_ROWS}
-              group="vegetables"
-              asOf={AGRI_AS_OF}
-              selected={selected()}
-              onSelect={(key) => setSelected(key)}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Frame width={1024}>
+          <Section label="Fluctuation matrix · selected" note="Click a row — selection is a real signal, not a pinned prop">
+            <Stack gap="sm">
+              <AgriFluctuationMatrix
+                rows={MATRIX_ROWS}
+                group="vegetables"
+                asOf={AGRI_AS_OF}
+                selected={selected()}
+                onSelect={(key) => setSelected(key)}
+              />
+              <Text size="xs" c="secondary" aria-live="polite">selected={selected() ?? "none"}</Text>
+            </Stack>
+          </Section>
+        </Frame>
       );
     }),
 };
 
-export const Loading: Story = {
-  name: "Loading · empty rows",
+export const LoadingAndEmpty: Story = {
+  name: "Loading · empty",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Both no-data states in labelled sections at the same width: `loading` with empty rows, then the plain empty matrix — the header/as-of chrome stays so the frame never reads as a crash.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Fluctuation matrix · loading" testId="story-agri-matrix-loading-frame">
-          <AgriFluctuationMatrix rows={[]} loading asOf={AGRI_AS_OF} />
-        </DemoPanel>
-      </DemoStack>
-    )),
-};
-
-export const Empty: Story = {
-  name: "Empty",
-  render: () =>
-    solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Fluctuation matrix · empty" testId="story-agri-matrix-empty-frame">
-          <AgriFluctuationMatrix rows={[]} asOf={AGRI_AS_OF} />
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={1024}>
+        <Stack gap="md">
+          <Section label="Loading · empty rows" note="rows=[] + loading — skeleton/loading branch">
+            <AgriFluctuationMatrix rows={[]} loading asOf={AGRI_AS_OF} />
+          </Section>
+          <Section label="Empty" note="rows=[] without loading — empty-state branch">
+            <AgriFluctuationMatrix rows={[]} asOf={AGRI_AS_OF} />
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };
 
@@ -111,8 +116,8 @@ export const ErrorRetry: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Fluctuation matrix · error" testId="story-agri-matrix-error-frame">
+      <Frame width={1024}>
+        <Section label="Fluctuation matrix · error" note="Error alert replaces the table; retry is a no-op here (AgriPage owns refetch)">
           <AgriFluctuationMatrix
             rows={MATRIX_ROWS}
             group="vegetables"
@@ -120,7 +125,7 @@ export const ErrorRetry: Story = {
             error="fluctuation payload failed"
             onRetry={() => undefined}
           />
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };

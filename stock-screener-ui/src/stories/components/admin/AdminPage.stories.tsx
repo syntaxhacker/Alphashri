@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { onCleanup, type JSX } from "solid-js";
-import { Box, UIProvider } from "@/ui";
+import { Box, Stack, Text, UIProvider } from "@/ui";
 import AdminPage from "@/pages/AdminPage";
 import { AuthContext, type User } from "@/components/auth/AuthProvider";
 import type { NewsAnalysisQueueStatusResponse } from "@/types/admin";
@@ -186,21 +186,35 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-function adminPageStory(user: User, fetchWithAuth: StubFetchWithAuth) {
+function adminPageStory(user: User, fetchWithAuth: StubFetchWithAuth, label: string, note: string) {
   const restore = stubPatternImagesFetch();
   return solidStory(() => {
     onCleanup(restore);
     return (
       <UIProvider>
         <DemoStack width={1180}>
-          <Box
-            data-testid="story-admin-page-frame"
-            style={{ height: "760px", "min-height": 0, "min-width": 0 }}
-          >
-            <PageAuth user={user} fetchWithAuth={fetchWithAuth}>
-              <AdminPage />
-            </PageAuth>
-          </Box>
+          <Stack gap="sm">
+            <Stack gap="xs">
+              <Text size="xs" fw={700} tt="uppercase" c="primary">{label}</Text>
+              <Text size="xs" c="dimmed" style={{ "line-height": 1.5 }}>{note}</Text>
+            </Stack>
+            <Box
+              data-testid="story-admin-page-frame"
+              style={{
+                height: "760px",
+                "min-height": 0,
+                "min-width": 0,
+                border: "1px solid var(--color-fin-border)",
+                "border-radius": "4px",
+                "background-color": "var(--color-fin-surface)",
+                overflow: "hidden",
+              }}
+            >
+              <PageAuth user={user} fetchWithAuth={fetchWithAuth}>
+                <AdminPage />
+              </PageAuth>
+            </Box>
+          </Stack>
         </DemoStack>
       </UIProvider>
     );
@@ -218,7 +232,13 @@ export const AdminLoaded: Story = {
         "(TIMEFRAMES rows) and Pattern images (empty catalog) against the same stubs.",
     },
   },
-  render: () => adminPageStory(ADMIN_USER, adminFetch),
+  render: () =>
+    adminPageStory(
+      ADMIN_USER,
+      adminFetch,
+      "Admin page · LLM stats tab (default)",
+      "Real AdminPage at 1180×760 · AuthContext boundary stubbed · all five tabs live against frozen fixtures",
+    ),
 };
 
 export const DeniedNonAdmin: Story = {
@@ -230,7 +250,8 @@ export const DeniedNonAdmin: Story = {
         "no tabs or panel controls, with the Back to dashboard link.",
     },
   },
-  render: () => adminPageStory(USER, adminFetch),
+  render: () =>
+    adminPageStory(USER, adminFetch, "Admin page · denied (non-admin)", "is_admin: false · Access denied view, no tabs"),
 };
 
 export const AdminLoading: Story = {
@@ -242,5 +263,11 @@ export const AdminLoading: Story = {
         "the default LLM tab holds its Loading LLM stats… state.",
     },
   },
-  render: () => adminPageStory(ADMIN_USER, neverResolvingFetch),
+  render: () =>
+    adminPageStory(
+      ADMIN_USER,
+      neverResolvingFetch,
+      "Admin page · loading",
+      "fetchWithAuth never settles · chrome + tabs render, LLM tab holds its loader",
+    ),
 };
