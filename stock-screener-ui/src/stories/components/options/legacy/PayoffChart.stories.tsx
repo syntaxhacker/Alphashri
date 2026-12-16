@@ -5,7 +5,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { SPOT, TRACKER_LEGS } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/Payoff Chart",
+  title: "App/Options/Legacy/Payoff Chart",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -21,6 +21,14 @@ export default meta;
 type Story = StoryObj;
 
 export const TwoLegSpread: Story = {
+  name: "PayoffChart · bull call spread",
+  parameters: {
+    docs: {
+      description: {
+        story: "Buy 24,350 CE @142.5 / sell 24,500 CE @68.2 expiry curve: zero line, breakeven guides and spot marker at 24,350 (±8% window).",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={880}>
@@ -32,6 +40,14 @@ export const TwoLegSpread: Story = {
 };
 
 export const NoSpot: Story = {
+  name: "PayoffChart · no spot",
+  parameters: {
+    docs: {
+      description: {
+        story: "spot null: the window falls back to the first leg strike and no spot marker is drawn.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={880}>
@@ -43,6 +59,14 @@ export const NoSpot: Story = {
 };
 
 export const NoLegs: Story = {
+  name: "PayoffChart · empty (no legs)",
+  parameters: {
+    docs: {
+      description: {
+        story: "No legs: the add-a-leg affordance instead of a fabricated flat curve.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={880}>

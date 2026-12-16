@@ -5,7 +5,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { CHAIN_ROWS, CHAIN_SUMMARY, SPOT } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/OI Analysis",
+  title: "App/Options/Legacy/OI Analysis",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -21,6 +21,14 @@ export default meta;
 type Story = StoryObj;
 
 export const FullAnalysis: Story = {
+  name: "OIAnalysis · full (PCR 1.14)",
+  parameters: {
+    docs: {
+      description: {
+        story: "Deep-OI tab at full width: spike list, IV skew, OI-change distribution and the PCR read over the frozen chain.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1280}>
@@ -32,6 +40,14 @@ export const FullAnalysis: Story = {
 };
 
 export const NoSummary: Story = {
+  name: "OIAnalysis · PCR unavailable",
+  parameters: {
+    docs: {
+      description: {
+        story: "Summary omitted: market context reads PCR unavailable while the OI panels still paint.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1280}>
@@ -43,6 +59,14 @@ export const NoSummary: Story = {
 };
 
 export const NoSpikes: Story = {
+  name: "OIAnalysis · no OI builds (empty spikes)",
+  parameters: {
+    docs: {
+      description: {
+        story: "Every row has prev_oi equal to oi: empty spike list and empty distribution, summary still shown.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1280}>

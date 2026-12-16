@@ -11,7 +11,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { EXPIRY_LABEL, SPOT } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/Chain Controls",
+  title: "App/Options/Legacy/Chain Controls",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -27,6 +27,15 @@ export default meta;
 type Story = StoryObj;
 
 export const SelectorsAndFilters: Story = {
+  name: "ChainControls · selectors and filters (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Underlying/expiry selectors plus option-type/moneyness filters at page-band width; every selection is a story-local signal.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [underlying, setUnderlying] = createSignal("NIFTY");
@@ -51,6 +60,14 @@ export const SelectorsAndFilters: Story = {
 };
 
 export const GuideModal: Story = {
+  name: "ChainControls · guide modal open",
+  parameters: {
+    docs: {
+      description: {
+        story: "The sentiment/indicator guide modal opened over the band; closing returns to the Open guide button.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [opened, setOpened] = createSignal(true);
@@ -66,6 +83,14 @@ export const GuideModal: Story = {
 };
 
 export const LegendAndScrollActions: Story = {
+  name: "ChainControls · legend and scroll actions",
+  parameters: {
+    docs: {
+      description: {
+        story: "Table legend footer with scroll-to-ATM/edge actions; the buttons are inert no-ops in the story.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const theme = useTheme();

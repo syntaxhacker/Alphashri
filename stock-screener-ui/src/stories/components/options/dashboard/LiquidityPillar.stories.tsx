@@ -6,7 +6,7 @@ import { solidStory } from "@/stories/solidStory";
 import { FIRST_EXPIRY, PILLAR_HEIGHT, PILLAR_WIDTH, PillarSpecimen, useStoryExpiry } from "./dashboardStoryFixtures";
 
 const meta: Meta = {
-  title: "Options/Dashboard/Liquidity Pillar",
+  title: "App/Options/Dashboard/Liquidity Pillar",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -39,9 +39,26 @@ function renderPillar(data: OptionsDashboardData) {
 }
 
 export const FullFixture: Story = {
+  name: "LiquidityPillar · full fixture (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Bid-ask spread heatmap by strike × expiry with volume/OI bars at page width; the front expiry's null spread cell reads as no two-sided quote.",
+      },
+    },
+  },
   render: () => renderPillar(fullFixture()),
 };
 
 export const EmptyPayload: Story = {
+  name: "LiquidityPillar · empty payload",
+  parameters: {
+    docs: {
+      description: {
+        story: "Empty DTO: fail-soft reasons per frame. Loading/error belong to the page container, not this prop-only pillar.",
+      },
+    },
+  },
   render: () => renderPillar(emptyFixture()),
 };

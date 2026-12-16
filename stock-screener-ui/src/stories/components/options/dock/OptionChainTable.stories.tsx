@@ -4,7 +4,7 @@ import { Box, Text } from "@/ui";
 import type { ChainLeg, ChainRow } from "@/api/optionsDock";
 import { OptionChainTable } from "@/components/options-dock/OptionChainTable";
 import { solidStory } from "@/stories/solidStory";
-import { NARROW, Specimen } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, NARROW, Specimen } from "../workspace/workspaceStoryFixtures";
 import { DOCK_EXPIRY, DOCK_SPOT, dockLevels, dockRowsForExpiry, withNarrowMatchMedia } from "./dockStoryFixtures";
 
 const meta: Meta = {
@@ -62,7 +62,7 @@ export const LoadedWide: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={520}>
+      <Specimen width={DOCK_W} height={520}>
         <Chain rows={dockRowsForExpiry()} />
       </Specimen>
     )),
@@ -75,7 +75,7 @@ export const Loading: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={240}>
+      <Specimen width={DOCK_W} height={240}>
         <Chain rows={[]} loading />
       </Specimen>
     )),
@@ -88,7 +88,7 @@ export const Empty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={240}>
+      <Specimen width={DOCK_W} height={240}>
         <Chain rows={[]} />
       </Specimen>
     )),

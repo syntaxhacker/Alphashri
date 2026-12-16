@@ -4,7 +4,7 @@ import { solidStory } from "@/stories/solidStory";
 import { fullPosition, PaperSpecimen, paperPosition } from "./paperStoryFixtures";
 
 const meta: Meta = {
-  title: "Options/Paper/Add Leg Dialog",
+  title: "App/Options/Paper/Add Leg Dialog",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -24,6 +24,15 @@ export default meta;
 type Story = StoryObj;
 
 export const OpenWithStructure: Story = {
+  name: "AddLegDialog · open, two-leg structure",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Bull call spread (buy 24,350 CE @142.5, sell 24,500 CE @68.2) as leg chips with the strike field empty: ADD LEG surfaces inline validation only, never a POST.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <PaperSpecimen width={640}>
@@ -33,6 +42,15 @@ export const OpenWithStructure: Story = {
 };
 
 export const FullStructure: Story = {
+  name: "AddLegDialog · full iron condor (cap reached)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Four-leg iron condor (sell PE 24,250 / buy PE 24,100, sell CE 24,500 / buy CE 24,650): the MAX_LEGS cap state disables adding.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <PaperSpecimen width={640}>
@@ -42,6 +60,14 @@ export const FullStructure: Story = {
 };
 
 export const NoPositionSelected: Story = {
+  name: "AddLegDialog · no position selected",
+  parameters: {
+    docs: {
+      description: {
+        story: "position={null}: the dialog asks for a selected position instead of painting empty inputs.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <PaperSpecimen width={640}>
@@ -49,3 +75,4 @@ export const NoPositionSelected: Story = {
       </PaperSpecimen>
     )),
 };
+
