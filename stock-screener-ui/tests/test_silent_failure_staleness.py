@@ -20,6 +20,8 @@ import market_data.market_data as md
 
 pytest.importorskip("trading.timezone")
 
+pytestmark = pytest.mark.unit
+
 
 def _make_df(n: int = 10) -> pd.DataFrame:
     idx = pd.date_range("2026-09-01", periods=n, freq="D", tz="UTC")
@@ -180,8 +182,9 @@ def test_historical_fetch_error_is_logged_with_context(caplog):
 
 
 def test_db_query_failure_is_logged_with_context(monkeypatch, caplog):
-    """A DB error inside a read currently renders 'no patterns found' with no
-    operator signal: fail-soft is fine, invisible is not.
+    """A DB error inside a read must not masquerade as 'no patterns found':
+    store.query_results logs it with context and propagates, so the API
+    layer answers 503 instead of an honest-looking empty 200.
     """
 
     class BrokenSession:
@@ -193,8 +196,8 @@ def test_db_query_failure_is_logged_with_context(monkeypatch, caplog):
 
     monkeypatch.setattr(store, "_new_session", BrokenSession)
     with caplog.at_level(logging.WARNING, logger="chart_patterns.store"):
-        items, total, summary = store.query_results({"universe": "nifty50"})
-    assert items == [] and total == 0
+        with pytest.raises(RuntimeError, match="db connection lost"):
+            store.query_results({"universe": "nifty50"})
     assert "db connection lost" in caplog.text
 
 
