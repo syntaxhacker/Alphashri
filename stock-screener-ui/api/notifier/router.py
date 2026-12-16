@@ -31,7 +31,7 @@ import config
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -663,16 +663,31 @@ def list_events(
         # First page (id DESC) is therefore the same newest-first order
         # the old (created_at, id) DESC gave for monotonic inserts.
         query = query.filter(NotifierEvent.id < _decode_cursor_id(cursor))
-    rows = query.order_by(NotifierEvent.id.desc()).limit(limit + 1).all()
+    # The unread badge is independent of the page filters (type/entity/cursor/
+    # unread_only), so it rides along as a scalar subquery instead of a second
+    # round trip; SQLite hoists the uncorrelated subquery out of the row loop.
+    unread_count_sq = (
+        _unread_query(db, user, effective)
+        .with_entities(func.count(NotifierEvent.id))
+        .scalar_subquery()
+    )
+    rows = (
+        query.add_columns(unread_count_sq.label("unread_count"))
+        .order_by(NotifierEvent.id.desc())
+        .limit(limit + 1)
+        .all()
+    )
     page = rows[:limit]
     has_more = len(rows) > limit
     next_cursor = None
     if has_more and page:
         last_event = page[-1][0]
         next_cursor = _encode_cursor(last_event.id)
-    unread_count = _unread_query(db, user, effective).count()
+    # An empty page can still have unread events (cursor past the oldest id),
+    # so the count only comes free when at least one row was returned.
+    unread_count = int(rows[0][2]) if rows else _unread_query(db, user, effective).count()
     return {
-        "events": [_event_dict(event, read_at) for event, read_at in page],
+        "events": [_event_dict(event, read_at) for event, read_at, _ in page],
         "unread_count": unread_count,
         "next_cursor": next_cursor,
     }
@@ -684,16 +699,22 @@ def unread_count(
     db: Session = Depends(get_db),
 ):
     effective = _effective_prefs(db, user.id)
-    unread = _unread_query(db, user, effective).count()
     # IST midnight bound as naive UTC: created_at storage is naive UTC
     # (TimestampMixin server default), so an aware bind would compare wall
     # clocks across timezones on SQLite.
     ist_midnight = datetime.now(config.IST).replace(hour=0, minute=0, second=0, microsecond=0)
     today_start = ist_midnight.astimezone(timezone.utc).replace(tzinfo=None)
-    today_count = _unread_query(db, user, effective).filter(
-        NotifierEvent.created_at >= today_start
-    ).count()
-    return {"unread": unread, "today_count": today_count}
+    # today_count is a subset of unread, so one conditional aggregate over the
+    # same query replaces the second full count scan.
+    unread, today_count = (
+        _unread_query(db, user, effective)
+        .with_entities(
+            func.count(NotifierEvent.id),
+            func.count(case((NotifierEvent.created_at >= today_start, NotifierEvent.id))),
+        )
+        .one()
+    )
+    return {"unread": int(unread or 0), "today_count": int(today_count or 0)}
 
 
 @router.post("/events/read-all", response_model=ReadAllOut, summary="Mark all visible notifier events read")
