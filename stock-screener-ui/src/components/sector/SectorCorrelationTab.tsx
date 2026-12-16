@@ -130,30 +130,33 @@ function ErrorState(props: { error: string }) {
 }
 
 export function SectorCorrelationTab() {
-  const store = useStoreSnapshot(subscribeToState, () => ({
-    market: sectorMarket,
-    lookbackDays,
-    data: stateDataRaw,
-    isLoading: stateLoadingFlag,
-    error: stateErrorRaw,
-  }));
+  // Subscribe per field so an unrelated store update (e.g. isLoading toggling)
+  // doesn't rebuild a combined snapshot object and force every downstream memo
+  // to recompute. Each selector is a primitive/ref compared by ===.
+  const market = useStoreSnapshot(subscribeToState, () => sectorMarket);
+  const lookback = useStoreSnapshot(subscribeToState, () => lookbackDays);
+  const data = useStoreSnapshot(subscribeToState, () => stateDataRaw);
+  const isLoading = useStoreSnapshot(subscribeToState, () => stateLoadingFlag);
+  const error = useStoreSnapshot(subscribeToState, () => stateErrorRaw);
   const { colorScheme } = useColorScheme();
   const isDark = () => colorScheme() === "dark";
 
   const sortedSectors = createMemo<SectorRow[]>(() => {
-    const d = store().data;
+    const d = data();
     if (!d?.sectors) return [];
     return [...d.sectors].sort((a, b) => a.rank_current - b.rank_current);
   });
 
   onMount(() => {
-    if (!store().data && !store().isLoading) void fetchCorrelationData();
+    if (!data() && !isLoading()) void fetchCorrelationData();
   });
 
-  const showLoading = () => store().isLoading && !store().data;
-  const showError = () => !!store().error && !showLoading();
-  const showEmpty = () =>
-    !showLoading() && !showError() && (!store().data || !store().data!.sector_names || store().data!.sector_names.length === 0);
+  const showLoading = () => isLoading() && !data();
+  const showError = () => !!error() && !showLoading();
+  const showEmpty = () => {
+    const d = data();
+    return !showLoading() && !showError() && (!d || !d.sector_names || d.sector_names.length === 0);
+  };
 
   return (
     <Box
@@ -161,7 +164,7 @@ export function SectorCorrelationTab() {
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <Show when={!showLoading()} fallback={<LoadingState />}>
-        <Show when={!showError()} fallback={<ErrorState error={store().error ?? ""} />}>
+        <Show when={!showError()} fallback={<ErrorState error={error() ?? ""} />}>
           <Show
             when={!showEmpty()}
             fallback={
@@ -173,9 +176,9 @@ export function SectorCorrelationTab() {
             }
           >
             <CorrelationHeader
-              currentMarket={store().market}
-              currentLookback={store().lookbackDays}
-              lastUpdated={store().data?.last_updated}
+              currentMarket={market()}
+              currentLookback={lookback()}
+              lastUpdated={data()?.last_updated}
             />
             <Box data-testid="sector-correlation-scroll" className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-1">
               <Stack spacing={0.5} className="w-full min-w-0">
@@ -199,8 +202,8 @@ export function SectorCorrelationTab() {
                   >
                     <Box className="w-full min-w-0 p-1">
                       <CorrelationMatrixBoard
-                        matrix={store().data!.correlation_matrix}
-                        symbols={store().data!.sector_names}
+                        matrix={data()!.correlation_matrix}
+                        symbols={data()!.sector_names}
                         isDark={isDark()}
                       />
                     </Box>
@@ -217,7 +220,7 @@ export function SectorCorrelationTab() {
                     <Box className="flex min-h-0 w-full flex-1 p-1">
                       <SectorBetaChart
                         sectors={sortedSectors()}
-                        benchmark={store().market === "india" ? "NIFTY 50" : "SPY"}
+                        benchmark={market() === "india" ? "NIFTY 50" : "SPY"}
                         isDark={isDark()}
                       />
                     </Box>
