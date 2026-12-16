@@ -1,0 +1,85 @@
+{
+  "feature": "live-patterns",
+  "route": "/patterns",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "live-patterns-default-1600.png": "8600c389636226dd567c463d503d1f1c1a8187d1abd182177e36f17362808972",
+    "live-patterns-live-selected-1600.png": "85e948a6eafabaeb257493668f5f36ae0630ac2f78c7aaa7222588333ae000ad",
+    "live-patterns-tradeable-selected-1600.png": "cd3dfc3ee8b73968dd741ceb09e5a3aacc66133ab7d481607faf80fc7a29733f",
+    "live-patterns-live-filters-1600.png": "ffda4edf04babbdba41ea452d9ce8b7281638d248de3abd2ae3cd6dd62d3f393",
+    "live-patterns-matrix-tradeable-1600.png": "4346d3b9ad353e8d50e105840d7e13a8149692aae995b4fb57794f8c6f0445c4",
+    "live-patterns-live-empty-1600.png": "b0e132e63f7f545dc8467b03ea9d98a97c854805ec69b25fdaeea50692ab73a7",
+    "live-patterns-live-error-1600.png": "4147db0b5f27b4827dd82c027742163b63a76d714bb5d0da2bc76c4a182c9103",
+    "live-patterns-loading-1600.png": "735f39658ef47b2772ba98b6d3015418b35d13a38cf3758aee61f4c9a609b759"
+  },
+  "states": [
+    {
+      "id": "default",
+      "files": {
+        "1600": "live-patterns-default-1600.png"
+      },
+      "covers": "Default Patterns page in the matrix view (NIFTY 50 scope active) with three mocked result rows painted.",
+      "mock": true
+    },
+    {
+      "id": "live-selected",
+      "files": {
+        "1600": "live-patterns-live-selected-1600.png"
+      },
+      "covers": "Live Intraday scope selected (count-less live pill, live note, fresh health badge, bell toggle, delay hint and quick status chips) with Scan again and the Matrix segment disabled.",
+      "mock": true
+    },
+    {
+      "id": "tradeable-selected",
+      "files": {
+        "1600": "live-patterns-tradeable-selected-1600.png"
+      },
+      "covers": "All NSE Tradeable Equity scope selected (3,637 pill active) with the three mocked hits painted in list view.",
+      "mock": true
+    },
+    {
+      "id": "live-filters",
+      "files": {
+        "1600": "live-patterns-live-filters-1600.png"
+      },
+      "covers": "Live scope with the Filters modal open in panel layout, showing the Replay scan section at the foot of column 3 with its toggle disabled.",
+      "mock": true
+    },
+    {
+      "id": "matrix-tradeable",
+      "files": {
+        "1600": "live-patterns-matrix-tradeable-1600.png"
+      },
+      "covers": "Matrix view explicitly selected in the All NSE Tradeable Equity scope with the three mocked matrix rows settled.",
+      "mock": true
+    },
+    {
+      "id": "live-empty",
+      "files": {
+        "1600": "live-patterns-live-empty-1600.png"
+      },
+      "covers": "Live scope with zero hits showing the empty placeholder (Live Intraday auto-update copy) with its Scan 1D now action disabled.",
+      "mock": true
+    },
+    {
+      "id": "live-error",
+      "files": {
+        "1600": "live-patterns-live-error-1600.png"
+      },
+      "covers": "Live scope whose results reload fails, showing the error state (friendly load-failure copy) with its Retry button disabled.",
+      "mock": true
+    },
+    {
+      "id": "loading",
+      "files": {
+        "1600": "live-patterns-loading-1600.png"
+      },
+      "covers": "Initial Patterns load with results and matrix responses held, showing the Loading patterns placeholder and skeleton cards.",
+      "mock": true
+    }
+  ],
+  "note": "Captured via tests/e2e/patterns-live-capture.spec.ts against the running Vite app with the repo's standard mocked fixtures (setupApiMocks, loginAsTestUser, setupHomePatternMocks, setupPatternEvidenceMocks). Spec-local overrides: registry-shaped universes (all_equity 2812, all_equity_tradeable 3637, nifty50); a deterministic live/status payload (fresh poll, seeded 3637/3637, 42 det/min) registered for all tests so the health badge reads 'poll 0s ago · seeded 3,637/3,637 · 42 det/min' and the SEEDED stat is 3,637 / 3,637; zero-hit results/summary for universe=live (live-empty); for live-error the same override flipped to a 500 after the empty load cleared prior rows, then Refresh (PatternsErrorCopy maps it to 'Patterns could not be loaded. Try again.'); for loading a ~4s delay before falling through. Viewport-only 1600x1000 captures. Mock limitation: evidence hits carry no pct_to_trigger, so trigger-distance bars do not render and TO TRIGGER reads '—'; aged dimming is inapplicable to 1D hits by design (hitIsAged never ages 1D) and is not evidenced in this all-1D set (unit-tested)."
+}

@@ -4,6 +4,7 @@ import { Anchor, Card, Code, Divider, Flex, List, Paper, Stack, Text, Title } fr
 import { DENSITY_TOKENS } from "@/ui";
 import { sp } from "@/ui/layout/spacing";
 import * as palette from "@/ui/palette";
+import { BundledFonts } from "./FamilyLanding";
 import { overviewDocsPage } from "./OverviewDocsPage";
 
 const meta: Meta = {
@@ -155,6 +156,7 @@ const groups: Array<{ title: string; id: string; description: string; stories: A
 export const Overview: Story = {
   render: () =>
     solidStory(() => (
+      <BundledFonts>
       <Stack gap="lg" style={{ "max-width": "1120px", margin: "0 auto", padding: "8px 4px 24px" }}>
         <Paper
           p="lg"
@@ -309,5 +311,6 @@ export const Overview: Story = {
           <Code>src/ui/layout/Card.tsx</Code>, <Code>src/ui/density.tsx</Code>.
         </Text>
       </Stack>
+      </BundledFonts>
     )),
 };

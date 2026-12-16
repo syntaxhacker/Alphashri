@@ -276,6 +276,9 @@ describe("SymbolAutocomplete — combobox keyboard", () => {
     expect(combo).toHaveAttribute("aria-expanded", "false");
     expect(combo).toHaveAttribute("aria-haspopup", "listbox");
     expect(combo).toHaveAttribute("aria-autocomplete", "list");
+    // No listbox is mounted while closed, so aria-controls must be absent —
+    // naming it is a dangling IDREF (axe aria-valid-attr-value).
+    expect(combo).not.toHaveAttribute("aria-controls");
     expect(combo).not.toHaveAttribute("aria-activedescendant");
 
     await fireEvent.focus(combo);

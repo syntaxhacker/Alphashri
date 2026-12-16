@@ -44,6 +44,12 @@ describe("PatternFilterRail formed-between dates", () => {
     const to = screen.getByTestId("patterns-filter-to-date");
     expect(from).toHaveAttribute("type", "datetime-local");
     expect(to).toHaveAttribute("type", "datetime-local");
+    // The visible From/To text is not associated with the inputs, so each
+    // datetime-local needs its own accessible name (axe `label`).
+    expect(from).toHaveAttribute("aria-label", "From date");
+    expect(to).toHaveAttribute("aria-label", "To date");
+    expect(screen.getByLabelText("From date")).toBe(from);
+    expect(screen.getByLabelText("To date")).toBe(to);
     expect(from).toHaveValue("");
     expect(to).toHaveValue("");
   });

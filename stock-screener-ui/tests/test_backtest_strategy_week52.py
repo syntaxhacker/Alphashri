@@ -126,6 +126,7 @@ class TestCalculateADX:
 
     def test_adx_values_in_valid_range(self):
         """Test: ADX values are between 0 and 100."""
+        np.random.seed(42)
         df = create_mock_candle_data(100)
         adx = calculate_adx(df["high"], df["low"], df["close"])
         valid_adx = adx.dropna()
@@ -183,6 +184,7 @@ class TestCalculateRSI:
 
     def test_rsi_values_in_valid_range(self):
         """Test: RSI values are between 0 and 100."""
+        np.random.seed(42)
         df = create_mock_candle_data(100)
         rsi = calculate_rsi(df["close"])
         valid_rsi = rsi.dropna()

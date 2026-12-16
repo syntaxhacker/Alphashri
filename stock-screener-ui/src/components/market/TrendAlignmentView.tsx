@@ -1,22 +1,38 @@
 /**
  * Market → Vis "Trend alignment".
  *
- * Chart form: the D3 gallery "Dot matrix" / "Heatmap" — a compact matrix of
- * discrete states, one row per stock, with three MA-status dots, a rank count
- * and a signed day change. Reference:
- * https://observablehq.com/@d3/gallery (Dot matrix plot and Heatmap).
- * Data inks come from VIZ_*; none of the app's amber chrome is reused here.
+ * Default form: a scatter (D3 gallery "Scatterplot", via ECharts) — x is the
+ * % distance of close vs SMA200, y is the 1D change, colour is the alignment
+ * count (0/3 red → 3/3 green) and area is √market cap, with the RSI×ADX
+ * logo-overlay tiers over the largest caps. The Table form below it is the
+ * D3 gallery "Dot matrix" / "Heatmap": one row per stock, three MA-status
+ * dots, a rank count and a signed day change.
+ * Reference: https://observablehq.com/@d3/gallery (Scatterplot, Dot matrix
+ * plot and Heatmap). Data inks come from VIZ_*; none of the app's amber
+ * chrome is reused here.
  */
-import { For, Show, createMemo, createSignal } from "solid-js";
-import { Box, Text, ToolbarRow } from "@/ui";
-import { VIZ_BG, VIZ_DOWN, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT, VIZ_UP } from "@/ui/palette";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
+import {
+  alpha,
+  VIZ_BG,
+  VIZ_DOWN,
+  VIZ_GRID,
+  VIZ_MUTED,
+  VIZ_PANEL,
+  VIZ_SCALE_PNL,
+  VIZ_TEXT,
+  VIZ_UP,
+} from "@/ui/palette";
+import { contrastRatio } from "@/utils/contrast";
+import { loadEchartsMini } from "@/utils/loadEcharts";
 import { displaySymbol } from "@/config/tvSymbols";
-import { symbolLogoUrl } from "@/config/logos";
+import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { SymbolAvatar } from "../screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
-import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { formatSignedPct } from "./vis/visScale";
+import { VIS_EMPTY_CLASS, VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
+import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
 
 export { formatSignedPct as formatTrendChange } from "./vis/visScale";
 
@@ -37,6 +53,10 @@ export const TREND_FILTERS: ReadonlyArray<{ value: TrendFilter; label: string }>
 
 export interface TrendAlignmentRow {
   symbol: string;
+  /** Company name when the row carries one, else the bare display symbol. */
+  name: string;
+  /** TradingView logoid (slug) for the stored logo; null when absent. */
+  logoid: string | null;
   /** Finite day change in percent; null when the source has no quote. */
   change: number | null;
   /** MA states in MA_PERIODS order: 20-day, 50-day, 200-day. */
@@ -46,6 +66,43 @@ export interface TrendAlignmentRow {
   label: string;
   /** False when all three MAs are missing — there is nothing to align. */
   hasData: boolean;
+  close: number | null;
+  sma200: number | null;
+  /** ((close − sma200) / sma200) × 100; null when either leg is unusable. */
+  dist200: number | null;
+  /** Effective cap for chart size/logo rank (₹ Cr; USD rows converted). */
+  cap: number | null;
+}
+
+export type TrendViewMode = "chart" | "table";
+/** Local-storage key for the Chart/Table choice; absent/invalid reads as chart. */
+export const TREND_VIEW_STORAGE_KEY = "trend-alignment-view";
+export const TREND_VIEW_OPTIONS: ReadonlyArray<{ value: TrendViewMode; label: string }> = [
+  { value: "chart", label: "Chart" },
+  { value: "table", label: "Table" },
+];
+
+export function normalizeTrendView(raw: unknown): TrendViewMode {
+  return raw === "table" ? "table" : "chart";
+}
+
+export function readTrendViewPreference(): TrendViewMode {
+  try {
+    return normalizeTrendView(
+      typeof localStorage !== "undefined" ? localStorage.getItem(TREND_VIEW_STORAGE_KEY) : null,
+    );
+  } catch {
+    // Storage can throw in private modes; the chart default still applies.
+    return "chart";
+  }
+}
+
+export function writeTrendViewPreference(view: TrendViewMode): void {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(TREND_VIEW_STORAGE_KEY, view);
+  } catch {
+    // A failed write only loses persistence for this session.
+  }
 }
 
 const EMPTY: MarketRow[] = [];
@@ -60,18 +117,56 @@ export function maState(close: number | null | undefined, ma: number | null | un
   return price > average ? "above" : "below";
 }
 
+/** % distance of close vs SMA200; null when either leg is missing/non-finite or SMA200 ≤ 0. */
+export function trendDist200Pct(
+  close: number | null | undefined,
+  sma200: number | null | undefined,
+): number | null {
+  const price = finite(close);
+  const average = finite(sma200);
+  if (price === null || average === null || average <= 0) return null;
+  const dist = ((price - average) / average) * 100;
+  return Number.isFinite(dist) ? dist : null;
+}
+
+/**
+ * Cap used for chart area and logo rank. This is the marketCapCr field the
+ * RSI×ADX/Swing scatters already size by; USD rows carry marketCapUsdB with
+ * marketCapCr null (see MarketRow), so those convert at ~₹8,300 Cr per $1B —
+ * only relative ranking within one universe matters, and a USD-only set
+ * scales uniformly under that factor.
+ */
+const USD_B_TO_CR = 8300;
+export function trendCapOf(row: MarketRow): number | null {
+  const cr = finite(row?.marketCapCr);
+  if (cr !== null && cr > 0) return cr;
+  const usdB = finite(row?.marketCapUsdB);
+  if (usdB !== null && usdB > 0) return usdB * USD_B_TO_CR;
+  return null;
+}
+
 export function toAlignmentRow(row: MarketRow): TrendAlignmentRow {
   const states = MA_PERIODS.map((period) =>
     maState(row?.close, row?.[`sma${period}` as "sma20" | "sma50" | "sma200"]),
   );
   const count = states.filter((state) => state === "above").length;
+  const symbol = typeof row?.symbol === "string" ? row.symbol : "";
+  const close = finite(row?.close);
+  const sma200 = finite(row?.sma200);
   return {
-    symbol: typeof row?.symbol === "string" ? row.symbol : "",
+    symbol,
+    name:
+      typeof row?.name === "string" && row.name.trim() !== "" ? row.name : displaySymbol(symbol),
+    logoid: typeof row?.logoid === "string" ? row.logoid : null,
     change: finite(row?.change),
     states,
     count,
     label: `${count}/${MA_PERIODS.length}`,
     hasData: states.some((state) => state !== "null"),
+    close,
+    sma200,
+    dist200: trendDist200Pct(close, sma200),
+    cap: trendCapOf(row),
   };
 }
 
@@ -123,6 +218,489 @@ function changeColor(value: number | null): string {
   return value > 0 ? VIZ_UP : value < 0 ? VIZ_DOWN : VIZ_TEXT;
 }
 
+/** Alignment-count ink: 0/3 red → 3/3 green over the shared P&L ramp stops. */
+export function trendCountColor(count: number): string {
+  if (count >= 3) return VIZ_UP;
+  if (count === 2) return VIZ_SCALE_PNL[6]!;
+  if (count === 1) return VIZ_SCALE_PNL[2]!;
+  return VIZ_DOWN;
+}
+
+export const TREND_CHART_FIXED_SIZE = 10;
+export const TREND_POINT_MIN_SIZE = 7;
+export const TREND_POINT_MAX_SIZE = 26;
+/** Circles sit under the opaque logo overlay; a slight fade keeps both readable. */
+export const TREND_CIRCLE_OPACITY = 0.85;
+/**
+ * Logo overlay rule, mirroring RSI×ADX: the TREND_LOGO_LIMIT largest caps with
+ * a valid logoid draw over their circles, density managed only by rank tiers
+ * (1–40: 18px, 41–150: 14px, 151+: 11px; narrower under 480px). Unlike RSI×ADX
+ * the circle set is every eligible filtered row — the filter chips already
+ * bound it — so the cap gates logos only, never plotted points.
+ */
+export const TREND_LOGO_LIMIT = 300;
+export const TREND_LOGO_LARGE_LIMIT = 40;
+export const TREND_LOGO_MID_LIMIT = 150;
+export const TREND_LOGO_SIZE_LARGE = 18;
+export const TREND_LOGO_SIZE_SMALL = 14;
+export const TREND_LOGO_SIZE_MIN = 11;
+export const TREND_LOGO_SIZE_LARGE_NARROW = 14;
+export const TREND_LOGO_SIZE_SMALL_NARROW = 10;
+export const TREND_LOGO_SIZE_MIN_NARROW = 8;
+export const TREND_NARROW_WIDTH = 480;
+
+const clampNum = (value: number, low: number, high: number): number =>
+  Math.max(low, Math.min(high, value));
+
+/** Area ∝ √cap, mirroring the RSI×ADX/Swing √cap sizing; unusable cap gets the fixed marker. */
+export function trendPointSize(cap: number | null | undefined, maxCap: number): number {
+  if (!isFiniteNumber(cap) || cap <= 0) return TREND_CHART_FIXED_SIZE;
+  const peak = isFiniteNumber(maxCap) && maxCap > 0 ? maxCap : cap;
+  return (
+    TREND_POINT_MIN_SIZE +
+    (TREND_POINT_MAX_SIZE - TREND_POINT_MIN_SIZE) * Math.sqrt(clampNum(cap / peak, 0, 1))
+  );
+}
+
+/** A throwing logos helper must never take the chart down: degrade to no logo. */
+function safeLogoid(logoid: unknown): string | null {
+  try {
+    return hasLogo(logoid) ? logoid.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TrendScatterPoint {
+  name: string;
+  sym: string;
+  /** Series-1 symbol is always "circle"; logos ride the overlay series. */
+  symbol: string;
+  symbolSize: number;
+  cap: number | null;
+  logoid: string | null;
+  company: string;
+  value: [number, number];
+  dist200: number;
+  change: number;
+  count: number;
+  label: string;
+  states: MaState[];
+  itemStyle: { color: string };
+}
+
+/**
+ * Chart-eligible rows (finite dist200 and day change) become points; the rest
+ * are counted so the footer can disclose them. Input order (the table sort:
+ * count desc, then change desc) is preserved in the plotted series.
+ */
+export function buildTrendScatterPoints(rows: TrendAlignmentRow[]): {
+  points: TrendScatterPoint[];
+  excludedCount: number;
+  total: number;
+} {
+  const all = rows ?? [];
+  const eligible = all.filter(
+    (row) =>
+      row &&
+      typeof row.symbol === "string" &&
+      row.symbol.trim() !== "" &&
+      isFiniteNumber(row.dist200) &&
+      isFiniteNumber(row.change),
+  );
+  const maxCap = Math.max(0, ...eligible.map((row) => row.cap ?? 0));
+  const points: TrendScatterPoint[] = eligible.map((row) => ({
+    name: row.symbol,
+    sym: row.symbol,
+    symbol: "circle",
+    symbolSize: trendPointSize(row.cap, maxCap),
+    cap: row.cap,
+    logoid: safeLogoid(row.logoid),
+    company: row.name || displaySymbol(row.symbol),
+    value: [row.dist200!, row.change!],
+    dist200: row.dist200!,
+    change: row.change!,
+    count: row.count,
+    label: row.label,
+    states: row.states,
+    itemStyle: { color: trendCountColor(row.count) },
+  }));
+  return { points, excludedCount: all.length - eligible.length, total: all.length };
+}
+
+const escapeHtml = (value: string): string =>
+  String(value ?? "").replace(/[&<>"']/g, (ch) => {
+    const escaped: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return escaped[ch] ?? ch;
+  });
+
+const logoHrefCache = new Map<string, string>();
+const resolveLogoHref = (logoid: string): string => {
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const key = `${origin}|${logoid}`;
+  const cached = logoHrefCache.get(key);
+  if (cached !== undefined) return cached;
+  const href = origin ? new URL(logoUrl(logoid), origin).href : logoUrl(logoid);
+  logoHrefCache.set(key, href);
+  return href;
+};
+
+/** Axis extent snapped outward to `step`, always spanning 0 so the crosshair is visible. */
+function trendAxisExtent(values: number[], step: number): [number, number] {
+  const finiteValues = values.filter(isFiniteNumber);
+  if (finiteValues.length === 0) return [-step, step];
+  const lo = Math.min(0, ...finiteValues);
+  const hi = Math.max(0, ...finiteValues);
+  const snappedLo = Math.floor(lo / step) * step;
+  const snappedHi = Math.ceil(hi / step) * step;
+  if (snappedLo === snappedHi) return [snappedLo - step, snappedHi + step];
+  return [snappedLo, snappedHi];
+}
+
+/** X-axis tick step (%) the full extent and the initial window both snap to. */
+export const TREND_X_AXIS_STEP = 5;
+/** Below this many plotted points p2/p98 are just min/max — show the full extent. */
+export const TREND_X_WINDOW_MIN_POINTS = 20;
+/** The initial window always spans at least ±this many percent (when the extent does). */
+export const TREND_X_WINDOW_FLOOR = 5;
+
+// Linear-interpolation percentile over an ascending array — same convention as
+// percentileOfSorted in MarketMapView (not imported: that module imports this one).
+function trendPercentileOfSorted(sorted: number[], p: number): number {
+  const rank = p * (sorted.length - 1);
+  const lo = Math.floor(rank);
+  const hi = Math.ceil(rank);
+  if (lo === hi) return sorted[lo]!;
+  return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (rank - lo);
+}
+
+/**
+ * Initial X zoom window: p2–p98 of the plotted dist200 values snapped outward
+ * to TREND_X_AXIS_STEP, expanded to span 0 with a ±TREND_X_WINDOW_FLOOR guard,
+ * then clamped inside the full extent. A +40% outlier therefore stays in the
+ * data (and reachable via slider/zoom) without stretching the opening view.
+ * Small/empty inputs fall back to the full extent.
+ */
+export function trendInitialXWindow(
+  values: readonly number[],
+  fullExtent: readonly [number, number],
+): [number, number] {
+  const [fullLo, fullHi] = fullExtent;
+  const sorted = values.filter(isFiniteNumber).slice().sort((a, b) => a - b);
+  if (sorted.length < TREND_X_WINDOW_MIN_POINTS) return [fullLo, fullHi];
+  const snappedLo =
+    Math.floor(trendPercentileOfSorted(sorted, 0.02) / TREND_X_AXIS_STEP) * TREND_X_AXIS_STEP;
+  const snappedHi =
+    Math.ceil(trendPercentileOfSorted(sorted, 0.98) / TREND_X_AXIS_STEP) * TREND_X_AXIS_STEP;
+  const lo = Math.max(fullLo, Math.min(0, snappedLo, -TREND_X_WINDOW_FLOOR));
+  const hi = Math.min(fullHi, Math.max(0, snappedHi, TREND_X_WINDOW_FLOOR));
+  return lo < hi ? [lo, hi] : [fullLo, fullHi];
+}
+
+/**
+ * ECharts re-reads dataZoom start/endValue from settledOption on every merge,
+ * so carrying the initial window in poll updates would snap a user's zoom shut
+ * (RSI×ADX preserves its window by merge — see RsiAdxCanvas). Strip the window
+ * after the first setOption: the opening window (and toolbox/footer restore,
+ * which recreates from the first option) keeps the clamped values, while later
+ * merges leave the current window untouched.
+ */
+export function withoutTrendInitialXWindow(
+  option: ReturnType<typeof buildTrendOption>,
+): ReturnType<typeof buildTrendOption> {
+  return {
+    ...option,
+    dataZoom: option.dataZoom.map((zoom) => {
+      if ((zoom as { xAxisIndex?: number }).xAxisIndex !== 0) return zoom;
+      const next: Record<string, unknown> = { ...(zoom as Record<string, unknown>) };
+      delete next.startValue;
+      delete next.endValue;
+      return next;
+    }),
+  } as ReturnType<typeof buildTrendOption>;
+}
+
+export const TREND_MARK_LABEL_COLOR =
+  contrastRatio(VIZ_MUTED, VIZ_PANEL) >= 4.5 ? VIZ_MUTED : VIZ_TEXT;
+
+/**
+ * Pure ECharts option builder. Series 1 is every eligible filtered row as a
+ * √cap circle coloured by alignment count; series 2 is the logo overlay for
+ * the TREND_LOGO_LIMIT largest caps with a valid logoid (RSI×ADX tiers).
+ */
+export function buildTrendOption(points: TrendScatterPoint[], narrow = false) {
+  const data = points ?? [];
+  const logoSizeForRank = (rankIndex: number): number => {
+    if (narrow) {
+      if (rankIndex < TREND_LOGO_LARGE_LIMIT) return TREND_LOGO_SIZE_LARGE_NARROW;
+      if (rankIndex < TREND_LOGO_MID_LIMIT) return TREND_LOGO_SIZE_SMALL_NARROW;
+      return TREND_LOGO_SIZE_MIN_NARROW;
+    }
+    if (rankIndex < TREND_LOGO_LARGE_LIMIT) return TREND_LOGO_SIZE_LARGE;
+    if (rankIndex < TREND_LOGO_MID_LIMIT) return TREND_LOGO_SIZE_SMALL;
+    return TREND_LOGO_SIZE_MIN;
+  };
+  const rankedByCap = [...data].sort(
+    (a, b) =>
+      (b.cap ?? 0) - (a.cap ?? 0) ||
+      Math.abs(b.change) - Math.abs(a.change) ||
+      a.sym.localeCompare(b.sym),
+  );
+  const logoData: TrendScatterPoint[] = rankedByCap.flatMap((point, rankIndex) => {
+    if (rankIndex >= TREND_LOGO_LIMIT || !point.logoid) return [];
+    let href: string;
+    try {
+      href = resolveLogoHref(point.logoid);
+    } catch {
+      return [];
+    }
+    if (!href) return [];
+    return [{ ...point, symbol: "image://" + href, symbolSize: logoSizeForRank(rankIndex) }];
+  });
+  const [xMin, xMax] = trendAxisExtent(
+    data.map((point) => point.dist200),
+    TREND_X_AXIS_STEP,
+  );
+  // Opening view is clamped to the bulk (p2–p98); the axis/slider keep the
+  // full extent so outliers stay reachable. Y is unchanged/full.
+  const [xWindowLo, xWindowHi] = trendInitialXWindow(
+    data.map((point) => point.dist200),
+    [xMin, xMax],
+  );
+  const [yMin, yMax] = trendAxisExtent(
+    data.map((point) => point.change),
+    1,
+  );
+  const axisLabel = { color: VIZ_MUTED, fontSize: typeSize("micro") };
+  const splitLine = { show: true, lineStyle: { color: VIZ_GRID, type: "dashed" as const } };
+  const markLabel = {
+    show: true,
+    color: TREND_MARK_LABEL_COLOR,
+    fontSize: typeSize("micro"),
+    backgroundColor: VIZ_PANEL,
+    padding: [2, 4] as [number, number],
+    borderRadius: 4,
+  };
+  return {
+    backgroundColor: VIZ_BG,
+    animation: false,
+    grid: { left: 16, right: 12, top: 24, bottom: 48, containLabel: true },
+    dataZoom: [
+      {
+        type: "inside",
+        xAxisIndex: 0,
+        // Seed only: the axis keeps its full extent, so the slider/wheel can
+        // still reveal outliers beyond this percentile window.
+        startValue: xWindowLo,
+        endValue: xWindowHi,
+        zoomOnMouseWheel: true,
+        moveOnMouseMove: true,
+        moveOnMouseWheel: false,
+        preventDefaultMouseMove: true,
+      },
+      {
+        type: "inside",
+        yAxisIndex: 0,
+        zoomOnMouseWheel: true,
+        moveOnMouseMove: true,
+        moveOnMouseWheel: false,
+        preventDefaultMouseMove: true,
+      },
+      {
+        type: "slider",
+        xAxisIndex: 0,
+        startValue: xWindowLo,
+        endValue: xWindowHi,
+        height: 18,
+        bottom: 6,
+        showDetail: false,
+        brushSelect: false,
+        borderColor: VIZ_GRID,
+        fillerColor: alpha(VIZ_MUTED, 0.15),
+        handleStyle: { color: VIZ_MUTED, borderColor: VIZ_GRID },
+        textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
+      },
+    ],
+    toolbox: {
+      right: 8,
+      top: 2,
+      itemSize: 14,
+      itemGap: 6,
+      feature: {
+        restore: {
+          title: "Reset view",
+          iconStyle: { borderColor: VIZ_MUTED },
+        },
+      },
+    },
+    tooltip: {
+      trigger: "item",
+      backgroundColor: VIZ_PANEL,
+      borderColor: VIZ_GRID,
+      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      formatter: (params: { data?: TrendScatterPoint }) => {
+        const point = params?.data;
+        if (!point) return "";
+        const maText = MA_PERIODS.map(
+          (period, index) => `${period}D ${stateLabel(point.states[index] ?? "null")}`,
+        ).join(" · ");
+        return (
+          `<b>${escapeHtml(displaySymbol(point.sym))}</b> · ${escapeHtml(point.company)}` +
+          `<br/>${escapeHtml(point.label)} above · ${escapeHtml(maText)}` +
+          `<br/>vs SMA200 ${formatSignedPct(point.dist200)} · 1D ${formatSignedPct(point.change)}`
+        );
+      },
+    },
+    xAxis: {
+      type: "value",
+      min: xMin,
+      max: xMax,
+      name: "Close vs SMA200 %",
+      nameLocation: "middle",
+      nameGap: 22,
+      nameTextStyle: axisLabel,
+      axisLabel: { ...axisLabel, formatter: "{value}%" },
+      axisLine: { lineStyle: { color: VIZ_GRID } },
+      splitLine,
+    },
+    yAxis: {
+      type: "value",
+      min: yMin,
+      max: yMax,
+      name: "1D change %",
+      nameLocation: "middle",
+      nameGap: 18,
+      nameTextStyle: axisLabel,
+      axisLabel: { ...axisLabel, margin: 28 },
+      axisLine: { lineStyle: { color: VIZ_GRID } },
+      splitLine,
+    },
+    series: [
+      {
+        id: "trend-chart-points",
+        type: "scatter",
+        data,
+        itemStyle: { opacity: TREND_CIRCLE_OPACITY },
+        emphasis: { scale: 1.35, itemStyle: { opacity: 1 } },
+        label: { show: false },
+        clip: false,
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: VIZ_GRID, type: "dashed" as const, width: 1 },
+          label: markLabel,
+          data: [
+            {
+              xAxis: 0,
+              label: {
+                formatter: "at SMA200",
+                position: "insideEndTop" as const,
+                rotate: 0,
+                align: "left" as const,
+              },
+            },
+            { yAxis: 0, label: { show: false } },
+          ],
+        },
+      },
+      {
+        id: "trend-chart-logos",
+        type: "scatter",
+        data: logoData,
+        z: 10,
+        clip: false,
+        label: { show: false },
+        emphasis: { scale: 1.25 },
+      },
+    ],
+  };
+}
+
+type TrendClickParams = { data?: TrendScatterPoint };
+
+/** Owns the ECharts instance; the option builder stays pure for tests. */
+function TrendScatterCanvas(props: {
+  option: ReturnType<typeof buildTrendOption>;
+  onSymbolClick?: (symbol: string) => void;
+  onWidthChange?: (width: number) => void;
+  onChartReady?: (chart: any) => void;
+}) {
+  let chartEl: HTMLDivElement | undefined;
+  let chart: any = null;
+  // True once the mount setOption (carrying the initial X window) has run:
+  // later merges strip start/endValue so poll ticks preserve the live window,
+  // matching the RSI×ADX merge precedent (RsiAdxCanvas).
+  let initialWindowApplied = false;
+  let disposed = false;
+  let resizeFrame = 0;
+  let observer: ResizeObserver | null = null;
+
+  const handleClick = (params: TrendClickParams) => {
+    const symbol = params?.data?.sym ?? params?.data?.name;
+    if (typeof symbol === "string" && symbol !== "circle") {
+      props.onSymbolClick?.(symbol);
+    }
+  };
+
+  onMount(() => {
+    if (chartEl && chartEl.clientWidth > 0) {
+      props.onWidthChange?.(chartEl.clientWidth);
+    }
+    void loadEchartsMini().then((lib) => {
+      if (disposed || !lib || !chartEl) return;
+      chart = lib.init(chartEl, undefined, { renderer: "canvas" });
+      chart.setOption(props.option);
+      initialWindowApplied = true;
+      props.onChartReady?.(chart);
+      if (props.onSymbolClick) chart.on("click", handleClick);
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver((entries) => {
+          const rect = entries[entries.length - 1]?.contentRect;
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          props.onWidthChange?.(rect.width);
+          if (resizeFrame) return;
+          resizeFrame = requestAnimationFrame(() => {
+            resizeFrame = 0;
+            chart?.resize();
+          });
+        });
+        observer.observe(chartEl);
+      }
+    });
+  });
+
+  createEffect(() => {
+    const next = props.option;
+    chart?.setOption(initialWindowApplied ? withoutTrendInitialXWindow(next) : next);
+  });
+
+  onCleanup(() => {
+    disposed = true;
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    observer?.disconnect();
+    observer = null;
+    props.onChartReady?.(null);
+    chart?.dispose();
+    chart = null;
+  });
+
+  return (
+    <Box className="relative flex-1 min-w-0 min-h-0 flex p-2" style={{ "min-height": "320px" }}>
+      <div
+        ref={(el) => (chartEl = el)}
+        data-testid="trend-chart-canvas"
+        style={{ height: "100%", width: "100%" }}
+      />
+    </Box>
+  );
+}
+
 /**
  * A row is a native button so Enter/Space open the chart and a screen reader
  * announces the symbol; the dots carry text alternatives, not colour alone.
@@ -130,6 +708,22 @@ function changeColor(value: number | null): string {
 export function TrendAlignmentView(props: VisRenderProps) {
   const [filter, setFilter] = createSignal<TrendFilter>("all");
   const [limit, setLimit] = createSignal(TREND_ROW_LIMIT);
+  // Chart is the default form; the Table choice persists across reloads.
+  // (Sibling Market→Vis controls such as the heatmap group/logo toggles are
+  // session-only signals in MarketMapView — no localStorage precedent there;
+  // the brief's fallback key is used so a Table pick survives a reload.)
+  const [view, setView] = createSignal<TrendViewMode>(readTrendViewPreference());
+  const selectView = (value: string) => {
+    const next = normalizeTrendView(value);
+    setView(next);
+    writeTrendViewPreference(next);
+  };
+  const isChart = createMemo(() => view() === "chart");
+  const [narrow, setNarrow] = createSignal(false);
+  const [chartInstance, setChartInstance] = createSignal<any>(null);
+  const resetChartView = () => {
+    chartInstance()?.dispatchAction?.({ type: "restore" });
+  };
 
   const aligned = createMemo(() =>
     sortTrendRows(
@@ -140,6 +734,29 @@ export function TrendAlignmentView(props: VisRenderProps) {
   );
   const filtered = createMemo(() => filterTrendRows(aligned(), filter()));
   const shown = createMemo(() => filtered().slice(0, limit()));
+  const chartBuilt = createMemo(() => buildTrendScatterPoints(filtered()));
+  // Poll ticks arrive as fresh arrays; cache the option by a value signature
+  // (as RSI×ADX/Swing do) so identical polls do not re-run setOption.
+  let optionCache: { signature: string; option: ReturnType<typeof buildTrendOption> } | null =
+    null;
+  const chartOption = createMemo(() => {
+    const points = chartBuilt().points;
+    const isNarrow = narrow();
+    const signature =
+      points
+        .map(
+          (point) =>
+            `${point.sym}|${point.company}|${point.logoid ?? ""}|${point.dist200}|${point.change}|${point.count}|${point.cap ?? ""}`,
+        )
+        .join("\n") + `|${isNarrow ? "narrow" : "wide"}`;
+    if (optionCache && optionCache.signature === signature) return optionCache.option;
+    const built = buildTrendOption(points, isNarrow);
+    optionCache = { signature, option: built };
+    return built;
+  });
+  const handleChartReady = (instance: any) => {
+    setChartInstance(instance ?? null);
+  };
   const filterCounts = createMemo(() => {
     const all = aligned();
     return {
@@ -175,7 +792,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
   const hasMore = () => limit() < Math.min(filtered().length, TREND_ROW_MAX);
   const atCeiling = () => limit() >= TREND_ROW_MAX;
   const countTitle = () =>
-    `Showing ${shown().length} of ${aligned().length} · visible cap ${limit()} (max ${TREND_ROW_MAX}). ` +
+    `Showing ${shown().length} of ${filtered().length} · visible cap ${limit()} (max ${TREND_ROW_MAX}). ` +
     (hasMore()
       ? `Use Load more to reveal the next ${TREND_ROW_LIMIT} matches.`
       : atCeiling()
@@ -223,6 +840,15 @@ export function TrendAlignmentView(props: VisRenderProps) {
             )}
           </For>
         </Box>
+        <SegmentedControl
+          size="xs"
+          value={view()}
+          data={TREND_VIEW_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+          onChange={selectView}
+          aria-label="Trend alignment view"
+          data-testid="trend-view-toggle"
+          className="shrink-0"
+        />
       </ToolbarRow>
 
       <Box
@@ -233,6 +859,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
         }
       >
         <Box className="flex min-h-0 min-w-0 flex-col">
+          <Show when={!isChart()}>
           <Box
             className="w-full flex-shrink-0"
             style={{ "border-bottom": `1px solid ${VIZ_GRID}` }}
@@ -259,7 +886,10 @@ export function TrendAlignmentView(props: VisRenderProps) {
               </Text>
             </Box>
           </Box>
+          </Show>
 
+      <Show when={isChart()} fallback={
+        <>
       <Show
         when={aligned().length > 0}
         fallback={
@@ -331,7 +961,8 @@ export function TrendAlignmentView(props: VisRenderProps) {
                   <SymbolAvatar
                     symbol={item.symbol}
                     name={displaySymbol(item.symbol)}
-                    logo={symbolLogoUrl(displaySymbol(item.symbol))}
+                    logo={hasLogo(item.logoid) ? undefined : symbolLogoUrl(displaySymbol(item.symbol))}
+                    logoid={item.logoid ?? undefined}
                     size={18}
                   />
                   <Text
@@ -423,6 +1054,48 @@ export function TrendAlignmentView(props: VisRenderProps) {
           </Box>
         </Show>
       </Show>
+        </>
+      }>
+        <Show
+          when={aligned().length > 0}
+          fallback={
+            <Box className={VIS_EMPTY_CLASS} data-testid="trend-empty">
+              <Text size="sm" c="dimmed">
+                No moving-average data.
+              </Text>
+            </Box>
+          }
+        >
+          <Show
+            when={chartBuilt().points.length > 0}
+            fallback={
+              <Show
+                when={filtered().length === 0}
+                fallback={
+                  <Box className={VIS_EMPTY_FILL_CLASS} data-testid="trend-chart-empty">
+                    <Text size="sm" c="dimmed">
+                      No stocks with close, SMA200 and 1D change for this filter.
+                    </Text>
+                  </Box>
+                }
+              >
+                <Box className={VIS_EMPTY_CLASS} data-testid="trend-empty-filter">
+                  <Text size="sm" c="dimmed">
+                    No stocks match this filter.
+                  </Text>
+                </Box>
+              </Show>
+            }
+          >
+            <TrendScatterCanvas
+              option={chartOption()}
+              onSymbolClick={props.onSymbolClick}
+              onWidthChange={(width) => setNarrow(width <= TREND_NARROW_WIDTH)}
+              onChartReady={handleChartReady}
+            />
+          </Show>
+        </Show>
+      </Show>
 
           <ToolbarRow
             gap={8}
@@ -430,24 +1103,62 @@ export function TrendAlignmentView(props: VisRenderProps) {
             style={{ "border-top": `1px solid ${VIZ_GRID}` }}
             data-testid="trend-footer"
           >
-            <Text
-              size="xs"
-              c="dimmed"
-              className="min-w-0 truncate"
-              title={countTitle()}
-              data-testid="trend-showing"
+            <Show
+              when={isChart()}
+              fallback={
+                <>
+                  <Text
+                    size="xs"
+                    c="dimmed"
+                    className="min-w-0 truncate"
+                    title={countTitle()}
+                    data-testid="trend-showing"
+                  >
+                    showing {shown().length} of {filtered().length}
+                  </Text>
+                  <Box className="flex-1 min-w-0" />
+                  <Show when={hasMore()}>
+                    <button
+                      type="button"
+                      data-testid="trend-load-more"
+                      className="h-6 shrink-0 whitespace-nowrap rounded border border-fin-border px-2 text-ui-micro font-semibold text-fin-text hover:text-fin-primary"
+                      onClick={() => setLimit((value) => Math.min(value + TREND_ROW_LIMIT, TREND_ROW_MAX))}
+                    >
+                      Load more
+                    </button>
+                  </Show>
+                </>
+              }
             >
-              showing {shown().length} of {aligned().length}
-            </Text>
-            <Box className="flex-1 min-w-0" />
-            <Show when={hasMore()}>
+              <Text
+                size="xs"
+                c="dimmed"
+                className="min-w-0 truncate"
+                title={countTitle()}
+                data-testid="trend-showing"
+              >
+                plotted {chartBuilt().points.length} of {filtered().length} filtered
+              </Text>
+              <Show when={chartBuilt().excludedCount > 0}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  className="min-w-0 truncate"
+                  data-testid="trend-chart-excluded"
+                >
+                  excluded {chartBuilt().excludedCount} · missing close/SMA200/1D change
+                </Text>
+              </Show>
+              <Box className="flex-1 min-w-0" />
               <button
                 type="button"
-                data-testid="trend-load-more"
+                data-testid="trend-chart-zoom-reset"
+                aria-label="Reset zoom"
+                title="Reset view"
+                onClick={resetChartView}
                 className="h-6 shrink-0 whitespace-nowrap rounded border border-fin-border px-2 text-ui-micro font-semibold text-fin-text hover:text-fin-primary"
-                onClick={() => setLimit((value) => Math.min(value + TREND_ROW_LIMIT, TREND_ROW_MAX))}
               >
-                Load more
+                Reset view
               </button>
             </Show>
           </ToolbarRow>
@@ -542,25 +1253,54 @@ export function TrendAlignmentView(props: VisRenderProps) {
               HOW TO READ
             </Text>
             <Box className="mt-2 flex flex-col gap-1.5">
-              <Box className="flex items-center gap-2">
-                <Box className="h-4 w-6 shrink-0 rounded" style={{ "background-color": VIZ_UP }} />
-                <Text size="xs" c="dimmed">close above MA</Text>
-              </Box>
-              <Box className="flex items-center gap-2">
-                <Box className="h-4 w-6 shrink-0 rounded" style={{ "background-color": VIZ_DOWN }} />
-                <Text size="xs" c="dimmed">close below MA</Text>
-              </Box>
-              <Box className="flex items-center gap-2">
-                <Box
-                  className="h-4 w-6 shrink-0 rounded"
-                  style={{ "background-color": VIZ_MUTED, opacity: 0.35 }}
-                />
-                <Text size="xs" c="dimmed">no data (n/a)</Text>
-              </Box>
+              <Show
+                when={isChart()}
+                fallback={
+                  <>
+                    <Box className="flex items-center gap-2">
+                      <Box className="h-4 w-6 shrink-0 rounded" style={{ "background-color": VIZ_UP }} />
+                      <Text size="xs" c="dimmed">close above MA</Text>
+                    </Box>
+                    <Box className="flex items-center gap-2">
+                      <Box className="h-4 w-6 shrink-0 rounded" style={{ "background-color": VIZ_DOWN }} />
+                      <Text size="xs" c="dimmed">close below MA</Text>
+                    </Box>
+                    <Box className="flex items-center gap-2">
+                      <Box
+                        className="h-4 w-6 shrink-0 rounded"
+                        style={{ "background-color": VIZ_MUTED, opacity: 0.35 }}
+                      />
+                      <Text size="xs" c="dimmed">no data (n/a)</Text>
+                    </Box>
+                  </>
+                }
+              >
+                <For each={[3, 2, 1, 0]}>
+                  {(count) => (
+                    <Box className="flex items-center gap-2">
+                      <Box
+                        className="h-4 w-6 shrink-0 rounded"
+                        style={{ "background-color": trendCountColor(count) }}
+                      />
+                      <Text size="xs" c="dimmed">{count}/3 above</Text>
+                    </Box>
+                  )}
+                </For>
+              </Show>
             </Box>
-            <Text size="xs" c="dimmed" className="mt-2 block leading-relaxed">
-              Cells left to right: 20D, 50D, 200D. Sorted by alignment, then 1D change.
-            </Text>
+            <Show
+              when={isChart()}
+              fallback={
+                <Text size="xs" c="dimmed" className="mt-2 block leading-relaxed">
+                  Cells left to right: 20D, 50D, 200D. Sorted by alignment, then 1D change.
+                </Text>
+              }
+            >
+              <Text size="xs" c="dimmed" className="mt-2 block leading-relaxed">
+                Chart points: x is close vs SMA200 %, y is 1D change %, colour is the alignment
+                count (0/3 red → 3/3 green) and area is √market cap.
+              </Text>
+            </Show>
           </Box>
         </Show>
       </Box>
@@ -570,6 +1310,10 @@ export function TrendAlignmentView(props: VisRenderProps) {
         style={{ "border-top": `1px solid ${VIZ_GRID}`, "background-color": VIZ_PANEL }}
         data-testid="trend-legend"
       >
+        <Show
+          when={isChart()}
+          fallback={
+            <>
         <Text
           size="xs"
           span
@@ -606,6 +1350,30 @@ export function TrendAlignmentView(props: VisRenderProps) {
             alignment
           </Text>
         </Box>
+            </>
+          }
+        >
+          <For each={[3, 2, 1, 0]}>
+            {(count) => (
+              <Box className="flex items-center gap-1">
+                <Box
+                  component="span"
+                  className="size-2 rounded-full"
+                  style={{ "background-color": trendCountColor(count) }}
+                />
+                <Text size="xs" c="dimmed" className="whitespace-nowrap">
+                  {count}/3
+                </Text>
+              </Box>
+            )}
+          </For>
+          <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="trend-chart-size-note">
+            area ∝ √market cap
+          </Text>
+          <Text size="xs" c="dimmed" className="whitespace-nowrap">
+            x: close vs SMA200 % · y: 1D change %
+          </Text>
+        </Show>
       </Box>
     </Box>
   );

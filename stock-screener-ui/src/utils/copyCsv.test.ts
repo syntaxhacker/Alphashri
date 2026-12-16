@@ -43,6 +43,11 @@ describe("toCsv", () => {
     const csv = toCsv([{ a: null, b: undefined }], [{ key: "a" }, { key: "b" }]);
     expect(csv).toBe("a,b\n,");
   });
+
+  test("renders false as the literal false, not an empty cell", () => {
+    const csv = toCsv([{ volume_confirmed: false }], [{ key: "volume_confirmed" }]);
+    expect(csv).toBe("volume_confirmed\nfalse");
+  });
 });
 
 describe("toSymbolList", () => {
@@ -83,6 +88,22 @@ describe("toSymbolList", () => {
 
   test("returns an empty string for no rows", () => {
     expect(toSymbolList([])).toBe("");
+  });
+
+  test("dedupes symbols keeping first occurrence, after TV normalization", () => {
+    // Matrix-All flattens one symbol per section; a TradingView paste list
+    // is a set, so repeats (incl. the same symbol written as a Yahoo
+    // suffix) collapse to their first occurrence in order.
+    expect(
+      toSymbolList([
+        { symbol: "RELIANCE" },
+        { symbol: "TCS" },
+        { symbol: "RELIANCE.NS" },
+        { symbol: "RELIANCE" },
+        { symbol: "INFY" },
+        { symbol: "TCS" },
+      ]),
+    ).toBe("NSE:RELIANCE,NSE:TCS,NSE:INFY");
   });
 });
 

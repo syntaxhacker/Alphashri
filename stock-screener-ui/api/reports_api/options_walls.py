@@ -1098,7 +1098,12 @@ def get_options_walls(
     top: int = Query(default=DEFAULT_TOP, ge=1, le=10),
     map: bool = Query(default=False, description="include the strike x time wall map"),
 ) -> dict[str, Any]:
-    """Backend-computed wall erosion / pin state for one underlying."""
+    """Backend-computed wall erosion / pin state for one underlying.
+
+    No tape rows for the date (or none up to ``at``) is an expected absence:
+    a 200-empty payload (``available: False``) mirroring the success shape,
+    never a 404 — see the empty branch below.
+    """
     symbol = _symbol(underlying)
     date_str = _validate_date(date or _today())
     path = _tape_path(symbol, date_str)
@@ -1117,12 +1122,62 @@ def get_options_walls(
         else:
             rows = [row for row in rows if str(row.get("t", "")) <= cutoff]
     if not rows:
-        raise HTTPException(status_code=404, detail={
-            "is_trading_day": False,
+        # Expected absence (non-trading day / `at` before the first tape row):
+        # 200-empty in the success shape, never 404 — this endpoint is polled
+        # on every live report tick, and a 404 logs a browser network error
+        # each time for a state the UI renders quietly (tape #725 precedent).
+        # The empty shape mirrors compute_wall_state's payload so consumers
+        # never crash on missing fields; `available: False` still lets the
+        # frontend map it back to its null ("no walls") state.
+        return {
+            "symbol": symbol,
             "date": date_str,
             "at": at,
+            "available": False,
+            "is_trading_day": False,
             "message": f"no {symbol} tape for {date_str}" + (f" up to {at}" if at else ""),
-        })
+            "expiry": expiry,
+            "dte": None,
+            "spot": 0.0,
+            "max_pain": 0.0,
+            "max_pain_drift": 0.0,
+            "atm": 0.0,
+            "net_gex": None,
+            "flip": None,
+            "regime": None,
+            "read": None,
+            "gex_degraded": False,
+            "pin_distance_pts": 0.0,
+            "pin_distance_pct": 0.0,
+            "state": "QUIET",
+            "expiry_day": False,
+            "alert_eligible": False,
+            "alert": None,
+            "reasons": [],
+            "call_wall": {"strike": None, "oi": 0.0},
+            "put_wall": {"strike": None, "oi": 0.0},
+            "tracked_call_erosion_30m": None,
+            "tracked_call_erosion_5m": None,
+            "tracked_put_build_30m": None,
+            "near": False,
+            "cross": False,
+            "calls": [],
+            "puts": [],
+            "nearest_call": None,
+            "nearest_put": None,
+            "events": [],
+            "history": [],
+            "wall_map": None,
+            "freshness": {
+                "last_t": "",
+                "age_sec": 0.0,
+                "stale": True,
+                "rows": 0,
+                "gaps": [],
+            },
+            "window_min": window_min,
+            "top": top,
+        }
     # Historical/EOD data must be evaluated as of its own last tick, not the
     # wall clock (otherwise every closed-market request looks stale and the
     # state collapses to QUIET). Live requests keep the real clock.

@@ -308,8 +308,10 @@ function SectorPulse(props: { onRetry: () => void; market: HomeMarketDescriptor 
     return Math.max(0, Math.min(100, (adv / all) * 100));
   };
 
+  // min-h reserves the settled height (header + 4 rows + breadth bar) so the
+  // loading state cannot push SectorLeaders down when data lands (CLS).
   return (
-    <MonitorPanel title="SECTOR PULSE" testId="monitor-auto-pulse" heading className="shrink-0">
+    <MonitorPanel title="SECTOR PULSE" testId="monitor-auto-pulse" heading className="min-h-[134px] shrink-0">
       <Switch>
         <Match when={store.error() && !data()}>
           <RegionError
@@ -425,8 +427,10 @@ function SessionPlan(props: {
     );
   });
 
+  // min-h reserves the settled height (header + 6 check rows) so the loading
+  // state cannot push CatalystNews down when data lands (CLS).
   return (
-    <MonitorPanel title="SESSION PLAN" testId="home-session-plan" heading className="shrink-0">
+    <MonitorPanel title="SESSION PLAN" testId="home-session-plan" heading className="min-h-[179px] shrink-0">
       <Switch>
         <Match when={store.error() && !data()}>
           <RegionError

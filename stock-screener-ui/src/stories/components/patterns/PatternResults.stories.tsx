@@ -9,6 +9,7 @@ import { PatternListView } from "@/components/patterns/PatternListView";
 import { PatternMiniChart } from "@/components/patterns/PatternMiniChart";
 import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults";
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
+import { PATTERNS_EMPTY_COPY } from "@/components/patterns/patternFormat";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
 import {
@@ -153,7 +154,7 @@ export const SymbolMatrixAndFullscreenList: Story = {
               rows={[]}
               timeframes={STORY_MATRIX_TIMEFRAMES}
               loading
-              emptyMessage="No symbols match the current filters."
+              emptyMessage={PATTERNS_EMPTY_COPY}
               onSelect={(hit) => setSelected(hitLabel(hit))}
             />
           </DemoPanel>

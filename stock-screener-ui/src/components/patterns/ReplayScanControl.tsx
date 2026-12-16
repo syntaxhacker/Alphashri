@@ -91,6 +91,7 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 size="sm"
                 w={narrow() ? "100%" : 190}
                 disabled={disabled()}
+                aria-label="As of"
                 data-testid={`${testIdPrefix()}-asof`}
               />
               <Show when={asOf() === ""}>
@@ -110,6 +111,7 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
                 size="sm"
                 w={narrow() ? "100%" : 190}
                 disabled={disabled()}
+                aria-label="From"
                 data-testid={`${testIdPrefix()}-from`}
               />
             </Box>

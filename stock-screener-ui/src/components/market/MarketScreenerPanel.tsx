@@ -51,6 +51,7 @@ import {
   countByCapTier,
   resetUniverseSpecificFilters,
   sortMarketRows,
+  DEFAULT_MARKET_SORT,
   MARKET_SORT_OPTIONS,
   universeHasFno,
   clearMarketFilterChip,
@@ -68,6 +69,7 @@ import {
 import { usePatternSummary } from "./usePatternSummary";
 import { alpha, PRIMARY } from "@/ui/palette";
 import { MarketFilterRail } from "./MarketFilterRail";
+import { VisEchartsPreload } from "./VisEchartsPreload";
 import {
   MARKET_VIEW_OPTIONS,
   VIS_DATA_SCOPE,
@@ -92,11 +94,23 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import {
+  acquireMarketSnapshot,
+  marketSnapshotStreamState,
+  releaseMarketSnapshot,
+} from "../window/panels/marketSnapshotHub";
 import { setSidebarMarketUniverse } from "../layout/MarketTicker";
 import {
+  BREADTH_ADVANCER_DAY_MIN,
+  BREADTH_DECLINER_DAY_MAX,
   MarketBreadthStrip,
   breadthTitleSentence,
   formatBreadthStatus,
+  isBreadthFilterDisabled,
+  nextBreadthDayBounds,
+  type BreadthDayBoundKind,
+  type BreadthFilterKind,
+  type BreadthTouchKind,
 } from "./MarketBreadthStrip";
 import { computeMarketBreadth } from "./marketBreadth";
 import { useSymbolDock } from "../common/symbolDockContext";
@@ -104,6 +118,24 @@ import { defaultMarketConfig, useMarketConfig, type MarketConfigValue } from "./
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { useSectionsConfig } from "../../state/sections/config";
 import { useWatchlistStore } from "../../state/watchlistStore";
+import { SpotlightPalette } from "@/components/search/SpotlightPalette";
+import {
+  takePendingSpotlightPatch,
+  type MarketSpotlightOpener,
+} from "@/components/search/GlobalSpotlightHost";
+import { buildSpotlightIndex, updateSpotlightIndex } from "@/components/search/spotlightIndex";
+import { loadSpotlightCache, saveSpotlightCache } from "@/components/search/spotlightCache";
+import { loadRecents, pushRecent } from "@/components/search/spotlightRecents";
+import { mergeSectors, mergeThemes, spotlightApplyPatch } from "@/components/search/spotlightApply";
+import { fetchSpotlightThemes, fetchSpotlightThemeMembers } from "@/components/search/spotlightThemes";
+import type {
+  SpotlightApplyPatch,
+  SpotlightIndex,
+  SpotlightItem,
+  SpotlightThemeInput,
+} from "@/components/search/spotlightTypes";
+import { SPOTLIGHT_INDICES, loadSpotlightIndexMembers } from "@/config/spotlightIndices";
+import { surfacedRows, type SurfacedRowsFilters } from "@/components/market/surfacedRows";
 
 // Value owns its own scan pipeline; load it only when the Value view is opened.
 const ValueView = lazy(() =>
@@ -124,21 +156,53 @@ const SECTION_TABS: { value: string; label: string }[] = [
 ];
 type ScreenerTab = MarketViewMode | "sections";
 
-// Only the two treemaps size their tiles. Every other Vis mode owns its own
-// scale (ranks, periods, coefficients), so a Size by control there is a lie.
-const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector"]);
+/**
+ * Breadth-stat filter ticks live in `MarketBreadthStrip` beside the toggle
+ * helper that produces them (`nextBreadthDayBounds`): the backend range
+ * gate is inclusive on both bounds, so advancers (`change > 0`) cannot be
+ * expressed as `change_min=0` — the 0.01 tick is the smallest positive
+ * value at the rail's 2-decimal display precision (see the constants
+ * there). Rows with 0 < change < 0.01 read as flat and are the only ones
+ * this bound drops.
+ */
+
+/** Session-local breadth kinds (client-side predicates, never persisted) live in `MarketBreadthStrip` as `BreadthTouchKind`. */
+const BREADTH_TOUCH_LABELS: Record<BreadthTouchKind, string> = {
+  newHighs: "At 52W high",
+  newLows: "At 52W low",
+  upVolume: "Up volume ≥ avg",
+  downVolume: "Down volume ≥ avg",
+};
+
+// Only the heatmap sizes its tiles (flat or grouped by sector). Every other
+// Vis mode owns its own scale (ranks, periods, coefficients), so a Size by
+// control there is a lie.
+const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 
 // Vis height contract (F11 residual). Canvas modes below host an ECharts div
-// at height:100% over a px floor (treemaps/scatter 320px, bar race 280px), so
-// they need a definite full height or the chart collapses to that floor. Every
-// other mode (themes, 52W range, sector breadth/period, trend, relative
-// volume, correlation, money flow) is a list/table whose body already owns
+// at height:100% over a px floor (treemaps/scatter 320px, bar race 280px,
+// connections sankey/chord 380/440px), so they need a definite full height
+// or the chart collapses to that floor. Money flow joined them when it
+// became chart-only: its flex-1 ECharts host has no intrinsic height or
+// scrolling body, so a content-sized region collapses the chart to zero.
+// Swing (Extension × Strength) is the same canvas shape as RSI × ADX — a
+// flex-1 scatter host over a 320px floor — so it fills rather than collapsing
+// to that floor in a content-sized region.
+// Every other mode (themes, 52W range, sector breadth/period, trend,
+// relative volume, correlation) is a list/table whose body already owns
 // bounded internal scrolling, so its region follows content — capped at the
 // available height — instead of stretching a short list over the full frame
 // height and leaving a 35-55% empty tail at 1600px. Range52View already
 // shrinks its own body to content at ≥900px and records the residual space
 // below it as parent-owned; that parent height is decided here, not there.
-const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set(["heatmap", "sector", "rsiadx", "race"]);
+const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set([
+  "heatmap",
+  "rsiadx",
+  "race",
+  "connections",
+  "flow",
+  "swing",
+]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
 // default payload carries the legacy `change_pct` size metric. Only a payload
@@ -509,6 +573,14 @@ export function MarketGrid(props: {
   onSortedRowsChange?: (rows: MarketRow[]) => void;
   /** A preset owns the ordering; the grid must not re-sort the data it is given. */
   presetOwnsOrder?: boolean;
+  /** A header click took over the ordering, so a preset no longer owns it. */
+  onSortingChange?: () => void;
+  /** Index/theme member-load failure copy; replaces the generic no-match message. */
+  membersErrorMessage?: string | null;
+  /** Re-invokes the failed member loader(s); shown as the empty state's action. */
+  onRetryMembers?: () => void;
+  /** Active index/theme members are still loading: table loader, not empty copy. */
+  membersLoading?: boolean;
 }) {
   const { prefs, setSorting, setColumnPrefs } = useTablePrefs("market.grid");
   // Empty saved prefs keep the historical first-load order; the store writes
@@ -519,7 +591,11 @@ export function MarketGrid(props: {
   // re-sorted those presets and three of them rendered identical rows.
   const sorting = (): SortEntry[] => {
     if (props.presetOwnsOrder) return [];
-    return prefs().sorting.length > 0 ? prefs().sorting : DEFAULT_TABLE_SORTING;
+    // Single-sort grid: a restored prefs payload may carry stale secondary
+    // entries from the table's multi-sort clicks — only the primary orders
+    // (and is announced in the header), the rest are dropped on read.
+    const primary = prefs().sorting[0];
+    return primary ? [primary] : DEFAULT_TABLE_SORTING;
   };
   return (
     <Box
@@ -554,6 +630,7 @@ export function MarketGrid(props: {
         dataTestId="market-grid"
         ariaLabel="Market screener results"
         rowWindowSize={80}
+        virtualize
         fillContainer
         dense
         minTableWidth={props.narrow ? MARKET_NARROW_PRIMARY_WIDTH : 1000}
@@ -572,17 +649,45 @@ export function MarketGrid(props: {
         // order, so hiding one would leave the first screen unreadable.
         lockVisible={props.narrow ? NARROW_LOCKED_COLUMNS : ["symbol"]}
         sorting={sorting()}
-        onSortingChange={setSorting}
+        onSortingChange={(next) => {
+          // Persist the single primary only: the table emits [clicked, ...previous]
+          // (previous may be the synthesized default), which must not become
+          // stale marked secondaries in the saved grid config.
+          setSorting(next.slice(0, 1));
+          props.onSortingChange?.();
+        }}
         onRowClick={props.onRowClick}
         getRowStyle={props.getRowStyle}
         getRowTestId={props.getRowTestId}
         onVisibleRowsChange={props.onVisibleRowsChange}
         onSortedRowsChange={props.onSortedRowsChange}
+        loading={props.membersLoading ?? false}
+        loadingMessage="Loading members…"
         emptyMessage={
-          props.hasActiveFilters ? "No rows match the current filters" : "No market data"
+          props.membersErrorMessage ??
+          (props.hasActiveFilters ? "No rows match the current filters" : "No market data")
         }
         emptyAction={
-          props.hasActiveFilters ? (
+          props.membersErrorMessage && props.onRetryMembers ? (
+            <Box className="flex items-center gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={props.onRetryMembers}
+                data-testid="market-members-retry"
+              >
+                Retry
+              </Button>
+              <Button
+                size="xs"
+                variant="subtle"
+                onClick={props.onResetFilters}
+                data-testid="market-empty-reset"
+              >
+                Reset filters
+              </Button>
+            </Box>
+          ) : props.hasActiveFilters ? (
             <Button
               size="xs"
               variant="subtle"
@@ -605,9 +710,10 @@ export interface MarketScreenerPanelProps {
   initialVis?: VisMode;
   onVisChange?: (vis: VisMode) => void;
   /**
-   * Deep-linked sector (`?sector=` from a notification): drilled into once,
-   * after saved-config hydration and only when the loaded snapshot knows the
-   * name (exact, then case-insensitive). Unknown names are ignored silently.
+   * Deep-linked sector (`?sector=` from a notification or an in-page Vis /
+   * Tailwind drill): drilled into once per distinct value, after saved-config
+   * hydration and only when the loaded snapshot knows the name (exact, then
+   * case-insensitive). Unknown names are ignored silently.
    */
   initialSector?: string;
   /**
@@ -778,6 +884,217 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     if (event.key === "Escape") clearSearchSuggestions();
   };
   const [filters, setFilters] = createSignal<MarketFilterState>(defaultMarketFilters());
+  // Session-local breadth touch filter (52W / up-down volume clicks on the
+  // breadth strip): deliberately NOT a `MarketFilterState` field — it is
+  // never persisted or sent to the snapshot endpoint, and runs through the
+  // client-side `surfacedRows` predicate (`breadthKind`) instead.
+  const [breadthTouch, setBreadthTouch] = createSignal<BreadthTouchKind | null>(null);
+
+  // Spotlight palette: the search modules own index/recents/themes data; the
+  // panel owns only the open flag, the loaded membership sets the
+  // `surfacedRows` predicate needs, and applying a picked item. ⌘K lives in
+  // GlobalSpotlightHost, which reaches this palette through the window
+  // opener registered below. The palette universe collapses every India
+  // universe to "india" (its cache/TTL and recents keys are per market, not
+  // per universe pick).
+  const spotlightUniverse = (): "india" | "usa" => (universe() === "us" ? "usa" : "india");
+  const [paletteOpen, setPaletteOpen] = createSignal(false);
+  const [spotlightThemes, setSpotlightThemes] = createSignal<SpotlightThemeInput[]>([]);
+  const [spotlightThemeMembers, setSpotlightThemeMembers] =
+    createSignal<ReadonlyMap<string, ReadonlySet<string>> | null>(null);
+  // Member-load failures are panel-local state, kept apart from the member
+  // sets themselves: `null` members mean "still loading" to `surfacedRows`,
+  // so without these the grid cannot tell a failed load from a pending one
+  // (or from a loaded set that intersects nothing). The theme flag latches
+  // until a retry or a spotlight-universe reload; it only surfaces while a
+  // themes filter is active (derived below), so clearing the chip hides it.
+  const [spotlightThemeMembersError, setSpotlightThemeMembersError] = createSignal(false);
+  const [spotlightIndexMembersErrorId, setSpotlightIndexMembersErrorId] = createSignal<
+    string | null
+  >(null);
+  const [spotlightIndex, setSpotlightIndex] = createSignal<SpotlightIndex | null>(
+    loadSpotlightCache(spotlightUniverse()),
+  );
+  // Recents storage is shared with the global palette, whose page/action
+  // rows are dead here (`spotlightApplyPatch` is null for them in the
+  // market context), so only market kinds may enter this palette's Recent
+  // group. Filter at every inflow to the signal below; the shared
+  // storage itself is left untouched for the global palette.
+  const MARKET_RECENT_KINDS: ReadonlySet<SpotlightItem["kind"]> = new Set([
+    "stock",
+    "etf",
+    "sector",
+    "theme",
+    "index",
+  ]);
+  const filterMarketRecents = (items: readonly SpotlightItem[]): SpotlightItem[] =>
+    Array.isArray(items)
+      ? items.filter((item) => Boolean(item) && MARKET_RECENT_KINDS.has(item.kind))
+      : [];
+  const loadMarketRecents = (u: "india" | "usa"): SpotlightItem[] =>
+    filterMarketRecents(loadRecents(u));
+  const [spotlightRecents, setSpotlightRecents] = createSignal<SpotlightItem[]>(
+    loadMarketRecents(spotlightUniverse()),
+  );
+  const [spotlightIndexMembers, setSpotlightIndexMembers] = createSignal<{
+    id: string;
+    members: ReadonlySet<string>;
+  } | null>(null);
+  let spotlightIndexLoadSeq = 0;
+  // Wholesale indexId replacements (chip clear, reset, universe switch,
+  // hydrated config) invalidate any in-flight members load: bumping the
+  // sequence drops its resolution, and nulling the set keeps the predicate
+  // fail-closed until the loader effect fetches the current indexId.
+  const invalidateSpotlightIndexLoad = () => {
+    spotlightIndexLoadSeq += 1;
+    setSpotlightIndexMembers(null);
+    setSpotlightIndexMembersErrorId(null);
+  };
+
+  // Loaded once per spotlight universe (the memo keeps india-internal
+  // universe switches from refetching): the theme list feeds the index
+  // builder, the member map is the themes predicate's membership set. The
+  // fetcher short-circuits USA to []/empty Map without fetching (the curated
+  // taxonomy is India-only). Themes degrade to [] on failure; members stay
+  // null (fail-closed per `surfacedRows`) and the failure is recorded so the
+  // grid can say so instead of reading as "no matches".
+  const spotlightUniverseMemo = createMemo(() => spotlightUniverse());
+  createEffect(() => {
+    const u = spotlightUniverseMemo();
+    let disposed = false;
+    onCleanup(() => {
+      disposed = true;
+    });
+    // A spotlight-universe switch starts a fresh load, so a failure latched
+    // for the previous universe must not carry into it.
+    setSpotlightThemeMembersError(false);
+    void fetchSpotlightThemes(undefined, { universe: u })
+      .then((themes) => {
+        if (!disposed) setSpotlightThemes(themes);
+      })
+      .catch(() => {
+        if (!disposed) setSpotlightThemes([]);
+      });
+    void fetchSpotlightThemeMembers(undefined, { universe: u })
+      .then((members) => {
+        if (!disposed) {
+          setSpotlightThemeMembers(members);
+          setSpotlightThemeMembersError(false);
+        }
+      })
+      .catch(() => {
+        if (!disposed) {
+          setSpotlightThemeMembers(null);
+          setSpotlightThemeMembersError(true);
+        }
+      });
+  });
+
+  // Recents and the cached (pre-first-rows) index are keyed by spotlight
+  // universe, so an india<->usa switch reloads both; a built index for the
+  // incoming universe is kept (the debounced rebuild below refreshes it).
+  createEffect(() => {
+    const u = spotlightUniverse();
+    setSpotlightRecents(loadMarketRecents(u));
+    setSpotlightIndex((prev) => (prev?.universe === u ? prev : loadSpotlightCache(u)));
+  });
+
+  // Index members for a restored/externally-set `indexId` (saved config): a
+  // hydrated indexId arrives without a load — and `surfacedRows` is
+  // fail-closed for an active index with no member set, so without this the
+  // table would stay empty. The sequence token drops a stale resolution on a
+  // newer pick; the loader itself memoises per id, so the apply path's own
+  // load and this effect's load share one fetch.
+  createEffect(() => {
+    const indexId = filters().indexId;
+    if (!indexId || spotlightIndexMembers()?.id === indexId) return;
+    // A latched failure for this id stops the effect re-loading it on every
+    // unrelated filter change; only the grid's Retry (or a fresh pick/chip
+    // clear via `invalidateSpotlightIndexLoad`) starts another attempt.
+    // Read untracked so recording the failure cannot itself re-run this.
+    if (untrack(spotlightIndexMembersErrorId) === indexId) return;
+    const seq = ++spotlightIndexLoadSeq;
+    void loadSpotlightIndexMembers(indexId)
+      .then((members) => {
+        if (seq !== spotlightIndexLoadSeq) return;
+        setSpotlightIndexMembers({ id: indexId, members: new Set(members) });
+        setSpotlightIndexMembersErrorId(null);
+      })
+      .catch(() => {
+        if (seq !== spotlightIndexLoadSeq) return;
+        // Leave members untouched (still null): recording {id, ∅} would
+        // satisfy the guard above and read as a loaded-but-empty index.
+        setSpotlightIndexMembersErrorId(indexId);
+      });
+  });
+
+  // Which active membership dimensions failed / are still pending, derived
+  // from the filters plus the signals above. Inactive dimensions never
+  // surface either state, so clearing a chip (or resetting filters) exits
+  // the error/loading copy immediately.
+  const failedMembersDimensions = createMemo<Array<"index" | "theme">>(() => {
+    const f = filters();
+    const dims: Array<"index" | "theme"> = [];
+    if (f.indexId && spotlightIndexMembersErrorId() === f.indexId) dims.push("index");
+    if ((f.themes?.length ?? 0) > 0 && spotlightThemeMembersError()) dims.push("theme");
+    return dims;
+  });
+  const membersLoadFailureText = createMemo<string | null>(() => {
+    const dims = failedMembersDimensions();
+    if (dims.length === 0) return null;
+    const label =
+      dims.length > 1 ? "Index and theme" : dims[0] === "index" ? "Index" : "Theme";
+    return `Couldn’t load ${label} members`;
+  });
+  const membersLoadPending = createMemo(() => {
+    const f = filters();
+    const failed = failedMembersDimensions();
+    const indexPending =
+      !!f.indexId &&
+      spotlightIndexMembers()?.id !== f.indexId &&
+      !failed.includes("index");
+    const themePending =
+      (f.themes?.length ?? 0) > 0 &&
+      spotlightThemeMembers() === null &&
+      !failed.includes("theme");
+    return indexPending || themePending;
+  });
+
+  // Re-invokes the same loader(s) that failed. Manual only — a failed retry
+  // simply re-latches the error, so there is no retry loop.
+  const retrySpotlightMembersLoad = () => {
+    const dims = failedMembersDimensions();
+    const indexId = filters().indexId;
+    if (dims.includes("index") && indexId) {
+      const seq = ++spotlightIndexLoadSeq;
+      setSpotlightIndexMembersErrorId(null);
+      setSpotlightIndexMembers(null);
+      void loadSpotlightIndexMembers(indexId)
+        .then((members) => {
+          if (seq !== spotlightIndexLoadSeq) return;
+          setSpotlightIndexMembers({ id: indexId, members: new Set(members) });
+        })
+        .catch(() => {
+          if (seq !== spotlightIndexLoadSeq) return;
+          setSpotlightIndexMembersErrorId(indexId);
+        });
+    }
+    if (dims.includes("theme")) {
+      const u = spotlightUniverse();
+      setSpotlightThemeMembersError(false);
+      setSpotlightThemeMembers(null);
+      void fetchSpotlightThemeMembers(undefined, { universe: u })
+        .then((members) => {
+          if (untrack(spotlightUniverse) !== u) return;
+          setSpotlightThemeMembers(members);
+        })
+        .catch(() => {
+          if (untrack(spotlightUniverse) !== u) return;
+          setSpotlightThemeMembers(null);
+          setSpotlightThemeMembersError(true);
+        });
+    }
+  };
   // The persisted rail preference. `undefined` means the user has never
   // toggled the desktop rail: the effective state then defaults to collapsed
   // (see `railCollapsed` below) and that default is never written back as
@@ -883,6 +1200,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       ? value.filters
       : { ...value.filters, fnoOnly: false };
     batch(() => {
+      invalidateSpotlightIndexLoad();
       // Announce the hydrated universe to the reset effect before the signal
       // moves: restoring nifty500 must not wipe the sectors restored with it.
       prevUniverse = value.universe;
@@ -1004,6 +1322,14 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     ),
   );
 
+  // One gate definition shared by the direct hooks below, their hub stream
+  // lifetime acquires, and their version-driven refreshes — they must not
+  // drift apart.
+  const primarySnapshotEnabled = () =>
+    viewMode() !== "value" && !sectionsActive() && configReady();
+  const overallSnapshotEnabled = () =>
+    VIS_DATA_SCOPE[visMode()] === "overall" && primarySnapshotEnabled();
+
   const {
     snapshot,
     rows,
@@ -1016,28 +1342,113 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     stale: cachedStale,
     ageSec,
     warming,
+    snapshotVersion: primarySnapshotVersion,
   } = useMarketSnapshotSolid(universe, {
     // Wait for `market.filters` so the first snapshot is the saved universe,
     // not defaults followed by a second fetch when hydration lands.
-    enabled: () => viewMode() !== "value" && !sectionsActive() && configReady(),
+    enabled: primarySnapshotEnabled,
     deferCacheUntilEnabled: true,
     wireFormat,
     // Reactive getter (mirrors `MarketSnapshotParams.filters`): the hook
     // tracks it like the universe, so any filter/search change refetches.
     filters: snapshotFilterParams,
+    // While the hub SSE for this universe is healthy the push drives
+    // freshness, so the poll is only a 60s safety net; absent/dead stream
+    // keeps the hook's 5s live cadence. The wrapper re-reads the current
+    // universe so a universe switch subscribes to that universe's stream.
+    safetyPollWhenHealthyMs: 60000,
+    streamHealthy: () => marketSnapshotStreamState?.(universe())?.healthy() ?? false,
   });
 
   // Themes joins curated members that can sit outside the selected universe, so
   // it alone reads the all-equity snapshot. Every other vis stays on the
   // selected universe — no second scan for sector treemap, heatmap or tables.
-  const { rows: overallRows } = useMarketSnapshotSolid(() => "all_equity", {
-    enabled: () =>
-      VIS_DATA_SCOPE[visMode()] === "overall" &&
-      viewMode() !== "value" &&
-      !sectionsActive() &&
-      configReady(),
+  const {
+    rows: overallRows,
+    snapshotVersion: overallSnapshotVersion,
+    isLoading: overallIsLoading,
+    refresh: overallRefresh,
+  } = useMarketSnapshotSolid(() => "all_equity", {
+    enabled: overallSnapshotEnabled,
     deferCacheUntilEnabled: true,
     wireFormat,
+    // Same safety-poll contract as the primary hook, for the all-equity
+    // stream the breadth pill's hub entry already keeps alive.
+    safetyPollWhenHealthyMs: 60000,
+    streamHealthy: () => marketSnapshotStreamState?.("all_equity")?.healthy() ?? false,
+  });
+
+  // The direct hooks above own the data (wire override + enabled gates), but
+  // the hub SSE only runs inside acquireMarketSnapshot entries — without an
+  // entry for a non-pill universe (e.g. nifty50) its streamState.healthy
+  // stays forever false and the safety poll never demotes. Acquire purely
+  // to own stream lifetime (`streamOnly`: entry data unused here, and its
+  // hook must not duplicate the direct hook's fetch for the same universe).
+  // onCleanup inside the effect releases on gate/universe change and on
+  // unmount; the hub refcounts, so a pill-held all_equity entry is shared.
+  createEffect(() => {
+    if (!primarySnapshotEnabled()) return;
+    const entry = acquireMarketSnapshot(universe(), {
+      deferCacheUntilEnabled: true,
+      streamOnly: true,
+    });
+    onCleanup(() => releaseMarketSnapshot(entry));
+  });
+  createEffect(() => {
+    if (!overallSnapshotEnabled()) return;
+    const entry = acquireMarketSnapshot("all_equity", {
+      deferCacheUntilEnabled: true,
+      streamOnly: true,
+    });
+    onCleanup(() => releaseMarketSnapshot(entry));
+  });
+
+  // Push bridging: the demoted 60s safety poll would otherwise lag hub
+  // delta frames by up to a minute. A hub stream version the direct hook
+  // has not applied yet triggers one conditional refresh; the fetch lands
+  // on that version, so the comparison then stops it (no loop). While a
+  // fetch is in flight the jump is ignored — tracking isLoading re-runs
+  // this effect when it settles, and the same comparison decides there.
+  // refresh() itself only nudges the hook's fetch effect, which re-checks
+  // `enabled`, but the gates are applied here too so a disabled hook's
+  // nonce is never churned.
+  createEffect(() => {
+    const version = marketSnapshotStreamState?.(universe())?.version() ?? null;
+    if (!version || !primarySnapshotEnabled() || isLoading()) return;
+    if (version !== primarySnapshotVersion()) refresh(false);
+  });
+  createEffect(() => {
+    const version = marketSnapshotStreamState?.("all_equity")?.version() ?? null;
+    if (!version || !overallSnapshotEnabled() || overallIsLoading()) return;
+    if (version !== overallSnapshotVersion()) overallRefresh(false);
+  });
+
+  // Debounced spotlight rebuild from the snapshot rows the panel already
+  // has. Any rows/universe/themes change re-runs this effect and its cleanup
+  // drops the pending build, so only the settled frame is indexed + cached.
+  createEffect(() => {
+    const currentRows = rows();
+    const u = spotlightUniverse();
+    const themeInputs = spotlightThemes();
+    if (currentRows.length === 0) return;
+    const timer = setTimeout(() => {
+      if (untrack(spotlightUniverse) !== u) return;
+      const opts = {
+        universe: u,
+        themes: themeInputs,
+        indices: SPOTLIGHT_INDICES,
+      };
+      // Reuse unchanged item objects across polls (ranking caches key on
+      // identity); a first build — or a universe switch — builds fresh.
+      const prev = untrack(spotlightIndex);
+      const built =
+        prev && prev.universe === u
+          ? updateSpotlightIndex(prev, untrack(rows), opts)
+          : buildSpotlightIndex(untrack(rows), opts);
+      setSpotlightIndex(built);
+      saveSpotlightCache(built);
+    }, 250);
+    onCleanup(() => clearTimeout(timer));
   });
 
   // Filters belong to one universe's snapshot; carrying them across a universe
@@ -1049,6 +1460,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     // saved sectors survive. Firing here would reset them.
     if (u !== prevUniverse) {
       prevUniverse = u;
+      invalidateSpotlightIndexLoad();
       // Keep the unit-neutral conditions (day/RSI/relvol/SMA/sort); drop every
       // bound whose unit or vocabulary belonged to the previous universe.
       setFilters((f) => resetUniverseSpecificFilters(f, u));
@@ -1083,11 +1495,41 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     ),
   );
 
-  // Rows arrive already filtered by the backend (see `snapshotFilterParams`);
-  // the only client-side pass left is ordering. `presetOwnsOrder` still works
-  // through this memo + the grid: a preset sort with no table column clears
-  // the table sort, so this order stands.
-  const filteredRows = createMemo(() => sortMarketRows(rows(), filters().sort));
+  // Rows arrive already filtered by the backend for the bounds it owns (see
+  // `snapshotFilterParams`); themes and indices are client-only membership
+  // sets with no snapshot param, so `surfacedRows` is the one predicate every
+  // consumer reads through this memo — the grid, every Vis renderer (Money
+  // flow, SectorPeriod, …), the match count and keyboard stepping. Membership
+  // is fail-closed (`surfacedRows`): an active themes/index bound with a
+  // pending load (null map/set) surfaces no rows until the load lands — the
+  // optimistic index pick lands in exactly that state on purpose (chip
+  // already swapped, rows pending), as does a themes pick raced ahead of the
+  // mount-time member load or a restored indexId (loader effect above).
+  // Ordering stays last: `presetOwnsOrder` still works through this memo + the
+  // grid (a preset sort with no table column clears the table sort).
+  const filteredRows = createMemo(() => {
+    const f = filters();
+    const loadedIndex = spotlightIndexMembers();
+    const surfacedFilters: SurfacedRowsFilters = {
+      sectors: f.sectors,
+      themes: f.themes,
+      indexId: f.indexId ?? null,
+      // Committed tokens own the search semantics server-side (they suppress
+      // `q` in the builder), so a residual text tail must not predicate over
+      // the token rows the backend already returned.
+      symbolQuery: searchTokens().length > 0 ? "" : search(),
+      breadthKind: breadthTouch(),
+    };
+    return sortMarketRows(
+      surfacedRows(
+        rows(),
+        surfacedFilters,
+        spotlightThemeMembers(),
+        loadedIndex && loadedIndex.id === f.indexId ? loadedIndex.members : null,
+      ),
+      f.sort,
+    );
+  });
   // Vis views take a bare symbol; the panel alone knows which listing that
   // symbol came from, so it resolves the exchange at click time. The selected
   // universe wins over the overall snapshot a Themes member may sit in.
@@ -1110,6 +1552,23 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const activeCount = createMemo(
     () => countActiveMarketFilters({ ...filters(), search: searchForChips() }, universe()),
   );
+  // Per-dimension active kinds for the strip/cluster `aria-pressed` states:
+  // the persisted day bounds, the session-local touch signal (`breadthTouch`,
+  // passed directly below) and the sort (medianSort only while day-desc is
+  // active) are independent filters that combine, so each reports its own
+  // pressed state — Adv + NewH must read pressed on both buttons.
+  const activeDayKind = createMemo<BreadthDayBoundKind | null>(() => {
+    const f = filters();
+    if (f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null) {
+      return "advancers";
+    }
+    if (f.dayChangeMin === null && f.dayChangeMax === BREADTH_DECLINER_DAY_MAX) {
+      return "decliners";
+    }
+    if (f.dayChangeMin === 0 && f.dayChangeMax === 0) return "unchanged";
+    return null;
+  });
+  const activeMedianSort = createMemo(() => filters().sort === "day_desc");
   // Facets describe the universe before filtering, so sector options and
   // cap-tier counts stay complete under an active filter. The api mapper
   // yields `[]`/`{}` when a facet is absent (old cache), which is exactly
@@ -1159,9 +1618,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       : `${label} · ${formatNumberIN(rows().length)} rows${time}`;
   };
   const sortSummaryText = (): string => {
-    const label =
-      MARKET_SORT_OPTIONS.find((option) => option.value === filters().sort)?.label ??
-      filters().sort;
+    // Derived from the state that actually orders the grid — the table
+    // prefs primary (or the synthesized default when prefs are empty) —
+    // not `filters().sort`, a second enum the latched mirror can leave
+    // stale (after Reset, on restore, for unmappable directions). Only a
+    // preset that owns the order ([] grid sort) is described by it.
+    let label: string;
+    if (presetOwnsOrder()) {
+      label =
+        MARKET_SORT_OPTIONS.find((option) => option.value === filters().sort)?.label ??
+        filters().sort;
+    } else {
+      const primary = tablePrefs().sorting[0] ?? DEFAULT_TABLE_SORTING[0];
+      const mapped = sortEntryToMarketSort([primary]);
+      if (mapped) {
+        label = MARKET_SORT_OPTIONS.find((option) => option.value === mapped)?.label ?? mapped;
+      } else {
+        const column = columns().find((c) => c.id === primary.id);
+        const name = typeof column?.header === "string" ? column.header : primary.id;
+        label = `${name} ${primary.desc ? "↓" : "↑"}`;
+      }
+    }
     const n = activeCount();
     return `Sorted by ${label}${n > 0 ? ` · ${n} filter${n === 1 ? "" : "s"}` : ""}`;
   };
@@ -1263,6 +1740,33 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     return undefined;
   });
   const hideSector = createMemo(() => filters().sectors.length > 0);
+  // Header cells are invoked once by the table renderer, so plain booleans
+  // captured there freeze. This component's prop getters re-read the signals
+  // inside Checkbox's memos, so the header tracks selections without
+  // rebuilding the column list (which would remount every row).
+  const BulkSelectAllHeader = () => {
+    const pageSymbols = () => visibleRows().map((row) => row.symbol);
+    const allSelected = () => {
+      const page = pageSymbols();
+      const selected = bulkSelected();
+      return page.length > 0 && page.every((symbol) => selected.includes(symbol));
+    };
+    const someSelected = () => {
+      const page = pageSymbols();
+      const selected = bulkSelected();
+      return page.some((symbol) => selected.includes(symbol));
+    };
+    return (
+      <Checkbox
+        size="xs"
+        aria-label="Select all visible rows"
+        data-testid="market-bulk-select-all"
+        checked={allSelected()}
+        indeterminate={someSelected() && !allSelected()}
+        onChange={(checked) => toggleSelectAllVisible(checked)}
+      />
+    );
+  };
   const columns = createMemo(() => {
     const built = buildMarketColumns({
       onSymbolOpen: selectAndOpen,
@@ -1276,25 +1780,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       universe: universe(),
       narrow: narrow(),
     });
-    const pageSymbols = () => visibleRows().map((row) => row.symbol);
     const selectColumn: ColumnDef<MarketRow> = {
       id: "__bulk_select",
-      header: () => {
-        const page = pageSymbols();
-        const selected = bulkSelected();
-        const all = page.length > 0 && page.every((symbol) => selected.includes(symbol));
-        const some = page.some((symbol) => selected.includes(symbol));
-        return (
-          <Checkbox
-            size="xs"
-            aria-label="Select all visible rows"
-            data-testid="market-bulk-select-all"
-            checked={all}
-            indeterminate={some && !all}
-            onChange={(checked) => toggleSelectAllVisible(checked)}
-          />
-        );
-      },
+      header: () => <BulkSelectAllHeader />,
       size: 36,
       enableSorting: false,
       accessorFn: (row) => row.symbol,
@@ -1326,22 +1814,206 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const patchFilters = (patch: Partial<MarketFilterState>) =>
     setFilters((f) => ({ ...f, ...patch }));
 
-  // Notification deep link (`?sector=`): drill into that sector's stocks
-  // exactly once. Gated on configReady() so saved-config hydration (which
-  // replaces the whole filter set, sectors included) lands first and cannot
-  // clobber the seed; the guard keeps poll updates and later user navigation
-  // (chip removal, universe switch) from ever re-seeding. An unknown name —
-  // wrong universe, stale shard name — is ignored, never an error state.
-  const initialSector = props.initialSector?.trim() || undefined;
-  let initialSectorSeeded = false;
+  // Breadth-stat clicks: advancers/decliners/unchanged ride the persisted
+  // day-change bounds (surfacing as the existing Day chip), the 52W/volume
+  // kinds toggle the session-local `breadthTouch` signal, and medianSort
+  // cycles the day-change sort desc -> asc -> default. The sort cycle drives
+  // the table prefs as well as `filters.sort` (same pairing `applyPreset`
+  // uses) — `filters.sort` alone would be re-sorted away by the grid.
+  const handleBreadthFilter = (kind: BreadthFilterKind) => {
+    const f = filters();
+    // A null stat (thin coverage / malformed aggregates) never starts a
+    // filter — the strip button is already disabled, this guards any other
+    // emitter. Toggling an active dimension off stays allowed so a count
+    // turning null cannot trap its own filter; medianSort counts either
+    // day-sort direction as active (aria-pressed only marks day-desc).
+    const kindActive =
+      kind === "advancers"
+        ? f.dayChangeMin === BREADTH_ADVANCER_DAY_MIN && f.dayChangeMax === null
+        : kind === "decliners"
+          ? f.dayChangeMin === null && f.dayChangeMax === BREADTH_DECLINER_DAY_MAX
+          : kind === "unchanged"
+            ? f.dayChangeMin === 0 && f.dayChangeMax === 0
+            : kind === "medianSort"
+              ? f.sort === "day_desc" || f.sort === "day_asc"
+              : breadthTouch() === kind;
+    if (isBreadthFilterDisabled(breadthInfo(), kind, kindActive)) return;
+    switch (kind) {
+      case "advancers":
+      case "decliners":
+      case "unchanged":
+        patchFilters(nextBreadthDayBounds(f, kind));
+        break;
+      case "newHighs":
+      case "newLows":
+      case "upVolume":
+      case "downVolume":
+        setBreadthTouch((current) => (current === kind ? null : kind));
+        break;
+      case "medianSort": {
+        const next: MarketSortKey =
+          f.sort === "day_desc"
+            ? "day_asc"
+            : f.sort === "day_asc"
+              ? DEFAULT_MARKET_SORT
+              : "day_desc";
+        const entry = marketSortToSortEntry(next);
+        setPresetOwnsOrder(entry == null);
+        if (entry) setTableSorting([entry]);
+        patchFilters({ sort: next });
+        break;
+      }
+    }
+  };
+
+  // Spotlight apply: the palette closes itself (its applyAndClose calls
+  // onApply then onClose); the panel translates the picked item into the
+  // existing filter/search state. An index pick patches the filter
+  // synchronously and nulls the member set first: the backend fetch can take
+  // seconds, and leaving the previous index applied until it lands reads as
+  // "the new index didn't replace the old one". Fail-closed empty rows are
+  // the honest pending state; the loader effect (memoised per id) shares the
+  // fetch this handler starts, and the sequence drops stale resolutions.
+  // Shared by the local palette, the global host's opener call, and the
+  // one-shot pending patch handed over on navigation — all three land here.
+  const applySpotlightPatch = (patch: SpotlightApplyPatch) => {
+    switch (patch.type) {
+      case "symbol":
+        setSearch(patch.symbol);
+        break;
+      case "sectors":
+        patchFilters({ sectors: mergeSectors(filters().sectors, patch) });
+        break;
+      case "themes":
+        patchFilters({ themes: mergeThemes(filters().themes ?? [], patch) });
+        break;
+      case "index": {
+        const seq = ++spotlightIndexLoadSeq;
+        setSpotlightIndexMembers(null);
+        // Cleared before the filter patch so the loader effect's untracked
+        // failure guard does not skip the load this pick starts.
+        setSpotlightIndexMembersErrorId(null);
+        patchFilters({ indexId: patch.indexId });
+        void loadSpotlightIndexMembers(patch.indexId)
+          .then((members) => {
+            if (seq !== spotlightIndexLoadSeq) return;
+            setSpotlightIndexMembers({ id: patch.indexId, members: new Set(members) });
+          })
+          .catch(() => {
+            if (seq !== spotlightIndexLoadSeq) return;
+            // A rejection is a failure, not a loaded-but-empty index: keep
+            // members null and latch the error for the grid's Retry.
+            setSpotlightIndexMembersErrorId(patch.indexId);
+          });
+        break;
+      }
+    }
+  };
+
+  const handleSpotlightApply = (item: SpotlightItem) => {
+    const patch = spotlightApplyPatch(item);
+    if (!patch) return;
+    const u = spotlightUniverse();
+    const pushed = pushRecent(item, u);
+    setSpotlightRecents(filterMarketRecents(Array.isArray(pushed) ? pushed : loadRecents(u)));
+    applySpotlightPatch(patch);
+  };
+
+  // GlobalSpotlightHost reaches this palette through the window opener: a
+  // no-arg call is the ⌘K toggle (the host owns the chord), an item call is
+  // a global pick for a market kind. Registration is effect-scoped so
+  // unmount removes only our own registration, never a successor panel's.
   createEffect(() => {
-    if (initialSectorSeeded || !initialSector || !configReady()) return;
+    if (typeof window === "undefined") return;
+    const opener: MarketSpotlightOpener = (item?: SpotlightItem, itemUniverse?: "india" | "usa") => {
+      if (item) {
+        // The host stamps delegation with its own universe (items carry
+        // none): a cross-universe pick declines here rather than applying
+        // verbatim; returning false lets the host fall through to its
+        // stamped pending patch, which the take below drops cross-universe.
+        if (itemUniverse && itemUniverse !== spotlightUniverse()) return false;
+        handleSpotlightApply(item);
+      } else setPaletteOpen((open) => !open);
+      return true;
+    };
+    const openerWindow = window as Window & {
+      __alphashriMarketSpotlightOpener?: MarketSpotlightOpener;
+    };
+    openerWindow.__alphashriMarketSpotlightOpener = opener;
+    onCleanup(() => {
+      if (openerWindow.__alphashriMarketSpotlightOpener === opener) {
+        delete openerWindow.__alphashriMarketSpotlightOpener;
+      }
+    });
+  });
+
+  // One-shot pending patch from the global palette (stored before navigating
+  // here while no panel was mounted). Gated on configReady() like the sector
+  // seed below, so a late saved-config hydration cannot clobber it; the
+  // consumed latch plus the store's clear-on-take make it exactly-once.
+  // Precedence (G05e ruling): a `?sector=` URL seed (effect below) wins over
+  // this patch. This effect MERGES sectors (mergeSectors in
+  // applySpotlightPatch) and takes at configReady(), while the URL effect
+  // REPLACEs sectors once sectors are known, i.e. after this take — so the
+  // patch is still consumed/cleared here but its sectors do not survive a
+  // URL seed. The URL is the shareable source of truth and the later
+  // navigation intent; without `?sector=`, this merge is the apply.
+  let pendingSpotlightConsumed = false;
+  // The sector seed below gates on this signal so the G05e ordering (pending
+  // MERGE first, URL REPLACE after) holds regardless of effect flush order
+  // when both gates open in the same flush.
+  const [pendingSpotlightTaken, setPendingSpotlightTaken] = createSignal(false);
+  createEffect(() => {
+    if (pendingSpotlightConsumed || !configReady()) return;
+    pendingSpotlightConsumed = true;
+    setPendingSpotlightTaken(true);
+    // Universe-filtered take: a patch stamped for the other universe is
+    // dropped (and cleared) instead of applying verbatim; legacy unstamped
+    // patches still apply.
+    const pending = takePendingSpotlightPatch(spotlightUniverse());
+    if (pending) applySpotlightPatch(pending);
+  });
+
+  // Notification deep link (`?sector=`): drill into that sector's stocks
+  // once per distinct param value. Gated on configReady() so saved-config
+  // hydration (which replaces the whole filter set, sectors included) lands
+  // first and cannot clobber the seed. The prop is read inside the effect
+  // (never captured at mount): in-page Vis/Tailwind rows navigate to
+  // `?sector=` while this panel stays mounted, and that NEW URL intent must
+  // re-seed. `lastSeededSector` is the once-per-value latch — poll updates,
+  // same-value re-renders and later user navigation (chip removal, universe
+  // switch) cannot re-seed on its own, while a changed value REPLACEs the
+  // sectors. The latch resets only when the param itself goes away (below):
+  // chip-remove / Reset clear `?sector=` in the URL, so drilling the SAME
+  // sector again arrives as undefined → value and re-applies — without that
+  // reset the identical URL would re-seed nothing. A param removed by
+  // Back/forward also resets the latch but deliberately does NOT clear the
+  // live chip: the in-place filter stays (acceptable, kept on purpose). An
+  // unknown name — wrong universe, stale shard name — is ignored, never an
+  // error state, and is latched too so a later facet refresh cannot apply it.
+  // Precedence (G05e ruling): this REPLACE deliberately outranks the pending
+  // global-palette patch effect above (MERGE + one-shot take at
+  // configReady). The patch lands first, then this replace drops its
+  // sectors rather than merging them in — the URL is the shareable source
+  // of truth and the later intent in navigation chronology (see the
+  // pending-patch effect above). A URL change arriving before the pending
+  // take is consumed keeps that ordering: this gate also waits for
+  // `pendingSpotlightTaken()`, and neither latch marks until configReady()
+  // and a known sector list, so the replace still runs after the merge.
+  let lastSeededSector: string | undefined;
+  createEffect(() => {
+    const sectorParam = props.initialSector?.trim() || undefined;
+    if (!sectorParam) {
+      lastSeededSector = undefined;
+      return;
+    }
+    if (sectorParam === lastSeededSector || !configReady() || !pendingSpotlightTaken()) return;
     const known = sectors();
     if (known.length === 0) return;
-    initialSectorSeeded = true;
+    lastSeededSector = sectorParam;
     const matched =
-      known.find((s) => s === initialSector) ??
-      known.find((s) => s.toLowerCase() === initialSector.toLowerCase());
+      known.find((s) => s === sectorParam) ??
+      known.find((s) => s.toLowerCase() === sectorParam.toLowerCase());
     if (matched) patchFilters({ sectors: [matched] });
   });
 
@@ -1370,16 +2042,48 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     const signature = tableSortForMap();
     if (!configReady() || signature === appliedTableSort) return;
     const sorting = untrack(() => tablePrefs().sorting);
-    if (sorting.length === 0) return;
+    // Empty prefs still order the grid (the synthesized default), so a
+    // signature change *to* empty — the user cleared their sort — mirrors
+    // the default, not nothing. The seeded default signature above still
+    // stops a never-sorted empty prefs from clobbering a restored sort.
+    const effective = sorting.length > 0 ? sorting : DEFAULT_TABLE_SORTING;
     appliedTableSort = signature;
-    const mapped = sortEntryToMarketSort(sorting);
+    const mapped = sortEntryToMarketSort(effective);
     // Ascending RSI (and any other direction without an enum) maps to null.
     // Skip it: the map keeps its last defined sort instead of becoming null.
     if (mapped) patchFilters({ sort: mapped });
   });
 
+  // Drop only `?sector=` (replace, so Back cannot resurrect it) while
+  // rebuilding from the live query so view/vis/tab/etc survive untouched.
+  // The seed effect above applies nothing for an undefined param, so this
+  // navigation cannot loop or re-apply a just-cleared chip.
+  const clearSectorSearchParam = () => {
+    if (typeof window === "undefined") return;
+    const urlSector = new URLSearchParams(window.location.search).get("sector")?.trim();
+    if (!urlSector && !props.initialSector?.trim()) return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete("sector");
+    const query = params.toString();
+    navigate(`${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`, {
+      replace: true,
+    });
+  };
+
   const resetFilters = () => {
+    invalidateSpotlightIndexLoad();
     setFilters(defaultMarketFilters());
+    clearSectorSearchParam();
+    // `defaultMarketFilters().sort` is mcap desc, and Reset has always
+    // meant "back to defaults" for the sort too — but the grid orders from
+    // the table prefs, which Reset never wrote, so the rows and headers
+    // kept the user's sort while the footer (filters) claimed the default.
+    // Write the same default to the prefs that own the grid, and drop any
+    // preset's claim on the order.
+    setPresetOwnsOrder(false);
+    setTableSorting(DEFAULT_TABLE_SORTING);
+    // The session-local breadth touch is a filter too — Reset clears it.
+    setBreadthTouch(null);
     setSearch("");
     setSearchTokens([]);
     clearSearchSuggestions();
@@ -1395,7 +2099,27 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     // One owner for chip removal: `clearMarketFilterChip` covers every key,
     // including the value-filter chips and the deep-value preset, so this no
     // longer needs a parallel switch that silently ignored unknown keys.
-    setFilters((f) => clearMarketFilterChip(f, key));
+    if (key === "index" || key.startsWith("index:")) invalidateSpotlightIndexLoad();
+    const next = clearMarketFilterChip(filters(), key);
+    setFilters(next);
+    // A sector chip that drops the drilled sector (or empties the set) must
+    // drop `?sector=` with it, or a same-sector re-drill is a no-op (above).
+    // Removing some other sector while the drilled one stays keeps the param.
+    if (key === "sector" || key.startsWith("sector:")) {
+      const paramSector = (
+        props.initialSector?.trim() ||
+        (typeof window === "undefined"
+          ? ""
+          : new URLSearchParams(window.location.search).get("sector")?.trim() || "")
+      ).toLowerCase();
+      if (
+        !paramSector ||
+        next.sectors.length === 0 ||
+        !next.sectors.some((s) => s.toLowerCase() === paramSector)
+      ) {
+        clearSectorSearchParam();
+      }
+    }
   };
 
   const handleToggleRail = (event?: MouseEvent) => {
@@ -1533,6 +2257,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
 
   const waitingForConfig = () => !configReady() && viewMode() !== "value";
   const showInitialLoading = () => (waitingForConfig() || isLoading()) && rows().length === 0;
+  // Refetch with stale rows on screen: the table/vis stay mounted, so the
+  // overlay below is the only signal that the view is updating.
+  const showUpdatingOverlay = () => isLoading() && rows().length > 0 && showMarketChrome();
   const showError = () => error() !== null && rows().length === 0;
   const showErrorBanner = () => error() !== null && !isLoading() && rows().length > 0;
 
@@ -1713,6 +2440,21 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             </Show>
           </Box>
         </Show>
+        <Show when={showMarketChrome()}>
+          <Button
+            size="xs"
+            variant="subtle"
+            style={{ height: "28px" }}
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Search ⌘K — spotlight search (Command K)"
+            data-testid="spotlight-trigger"
+          >
+            Search
+            <span className="ml-1 inline-flex h-[18px] items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none">
+              ⌘K
+            </span>
+          </Button>
+        </Show>
         {/* The toolbar sits directly under the tab strip: a default "top"
             tooltip renders above the viewport and is clipped. */}
         <Show when={viewMode() !== "value" && !sectionsActive()}>
@@ -1754,7 +2496,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
             strip band below renders only in the <1024px stacked layout. */}
         <Show when={!isNarrow() && showMarketChrome()}>
-          {/* Fixed-width slot: the cluster keeps its full text at 1600px
+          {/* Fixed-width slot: the cluster keeps its full text at ≥1700px
               while the tab strip (now a cued scrollport) and search shrink. */}
           <Box data-testid="market-breadth-cluster-slot" className="flex-shrink-0">
           <Show
@@ -1784,6 +2526,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               breadth={snapshot()?.aggregates?.breadth}
               asOf={asOf()}
               isLoading={isLoading() || waitingForConfig()}
+              filtered={hasActiveFilters()}
+              onBreadthFilter={handleBreadthFilter}
+              activeDayKind={activeDayKind()}
+              activeTouchKind={breadthTouch()}
+              activeMedianSort={activeMedianSort()}
             />
           </Show>
           </Box>
@@ -1824,6 +2571,24 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                 +{chips().length - 1} more
               </Box>
             </Show>
+          </Box>
+        </Show>
+        {/* Session-local breadth touch chip: the 52W/volume predicates are
+            not persisted filters, so they surface here instead of through
+            `buildMarketFilterChips` (adv/dec/unch ride the Day chip). */}
+        <Show when={!isNarrow() && viewMode() !== "value" && !sectionsActive() && breadthTouch() != null}>
+          <Box
+            component="button"
+            type="button"
+            onClick={() => setBreadthTouch(null)}
+            aria-label={`Remove filter ${BREADTH_TOUCH_LABELS[breadthTouch()!]}`}
+            data-testid="market-breadth-chip"
+            className="inline-flex h-[22px] flex-shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[11px] border border-fin-border bg-fin-surface px-1.5 text-fin-text text-ui-micro leading-none hover:border-fin-primary hover:text-fin-primary"
+          >
+            <Text size="xs" className="leading-none">
+              {BREADTH_TOUCH_LABELS[breadthTouch()!]}
+            </Text>
+            <IconX size={12} />
           </Box>
         </Show>
         <Show when={showMarketChrome()}>
@@ -2014,6 +2779,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             breadth={snapshot()?.aggregates?.breadth}
             asOf={asOf()}
             isLoading={isLoading() || waitingForConfig()}
+            filtered={hasActiveFilters()}
+            onBreadthFilter={handleBreadthFilter}
+            activeDayKind={activeDayKind()}
+            activeTouchKind={breadthTouch()}
+            activeMedianSort={activeMedianSort()}
           />
         </Paper>
       </Show>
@@ -2067,9 +2837,24 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       <Show when={isNarrow() && viewMode() !== "value" && !sectionsActive()}>
         <FilterStatusRow
           testId="market-active-chips"
-          hasFilters={chips().length > 0}
+          hasFilters={chips().length > 0 || breadthTouch() != null}
           className="flex-shrink-0"
         >
+          <Show when={breadthTouch() != null}>
+            <Box
+              component="button"
+              type="button"
+              onClick={() => setBreadthTouch(null)}
+              aria-label={`Remove filter ${BREADTH_TOUCH_LABELS[breadthTouch()!]}`}
+              data-testid="market-breadth-chip"
+              className="inline-flex items-center gap-1 h-[22px] px-1.5 rounded-[11px] border border-fin-border bg-fin-surface text-fin-text text-ui-micro leading-none cursor-pointer hover:border-fin-primary hover:text-fin-primary"
+            >
+              <Text size="xs" className="leading-none">
+                {BREADTH_TOUCH_LABELS[breadthTouch()!]}
+              </Text>
+              <IconX size={12} />
+            </Box>
+          </Show>
           <For each={chips()}>{(chip) => (
             <Box
               component="button"
@@ -2210,6 +2995,12 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
               </Box>
             </Show>
           </Box>
+          {/* Vis-only idle ECharts preload: mounted the moment Vis is selected
+              (even while the snapshot skeleton shows, so the chunk fetch
+              overlaps the snapshot wait on a deep link), never on Table. */}
+          <Show when={viewMode() === "vis"}>
+            <VisEchartsPreload />
+          </Show>
           {sectionsActive() ? (
             <SectionsView
               market={universe() === "us" ? "america" : "india"}
@@ -2277,6 +3068,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       reset TanStack's internal sorting state, so Table → Map →
                       Table silently lost the user's sort. */}
                   <Box
+                    data-testid="market-content-region"
+                    aria-busy={showUpdatingOverlay() ? "true" : undefined}
+                    className="relative flex-1 min-w-0 min-h-0 flex flex-col"
+                  >
+                  <Box
                     // One busy flag for the whole table: the PATTERNS lookup is
                     // supplementary, so it must never mount a per-row spinner.
                     aria-busy={patterns.loading() ? "true" : undefined}
@@ -2300,6 +3096,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       onVisibleRowsChange={setVisibleRows}
                       onSortedRowsChange={setSortedRows}
                       presetOwnsOrder={presetOwnsOrder()}
+                      onSortingChange={() => setPresetOwnsOrder(false)}
+                      membersErrorMessage={membersLoadFailureText()}
+                      onRetryMembers={retrySpotlightMembersLoad}
+                      membersLoading={membersLoadPending()}
                     />
                   </Box>
                   <Show when={viewMode() === "vis"}>
@@ -2333,18 +3133,34 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                         component={VIS_RENDERERS[visMode()]}
                         rows={filteredRows()}
                         overallRows={overallRows()}
+                        hasActiveFilters={hasActiveFilters()}
                         onSymbolClick={(symbol) => selectAndOpen(symbol, visExchangeBySymbol().get(symbol))}
                         currency={currency()}
                         sizeBy={sizeBy()}
                         onSizeByChange={setSizeBy}
                         showSizeControl={false}
+                        showGroupControls={true}
                         onLegend={setVisLegend}
                         aggregates={
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
                         }
+                        asOf={asOf()}
                       />
                     </Box>
                   </Show>
+                  <Show when={showUpdatingOverlay()}>
+                    <Box className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center pt-3">
+                      <Box
+                        role="status"
+                        data-testid="market-updating-overlay"
+                        className="flex items-center gap-2 bg-fin-surface border border-fin-border rounded-full px-3 py-1 text-ui-micro shadow-sm"
+                      >
+                        <Loader size={12} />
+                        Updating…
+                      </Box>
+                    </Box>
+                  </Show>
+                  </Box>
                 </Show>
               }
             >
@@ -2516,6 +3332,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Box>
       </Show>
+
+      <SpotlightPalette
+        open={paletteOpen()}
+        universe={spotlightUniverse()}
+        index={spotlightIndex()}
+        recents={spotlightRecents()}
+        onClose={() => setPaletteOpen(false)}
+        onApply={handleSpotlightApply}
+      />
     </Box>
   );
 }

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
+  formatFixed2,
+  formatGroupedFixed2,
   formatMatrixPct,
   formatMatrixPrice,
   formatOneDecimal,
@@ -7,13 +9,23 @@ import {
   formatScore,
   formatSignedPct1,
   hitChangePct,
+  hitKnownMissingCandles,
   hitLastPrice,
   hitMissingCandles,
   isBaseHit,
+  PATTERNS_EMPTY_COPY,
   patternAgeLabel,
   patternAgeTooltip,
+  patternFreshnessBucket,
+  patternFreshnessText,
 } from "./patternFormat";
-import type { PatternHitDTO } from "@/types/chartPatterns";
+import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
+
+describe("PATTERNS_EMPTY_COPY", () => {
+  test("is the single no-results copy for every patterns surface", () => {
+    expect(PATTERNS_EMPTY_COPY).toBe("No patterns match the current filters.");
+  });
+});
 
 describe("formatScore", () => {
   test("renders one decimal for finite scores", () => {
@@ -71,6 +83,14 @@ describe("isBaseHit", () => {
   test("missing hits are not bases", () => {
     expect(isBaseHit(null)).toBe(false);
     expect(isBaseHit(undefined)).toBe(false);
+  });
+
+  test("slim matrix hits (no base_days) are bases by pattern id only", () => {
+    const slim = (pattern_id: string): PatternMatrixHitDTO =>
+      ({ pattern_id }) as PatternMatrixHitDTO;
+    expect(isBaseHit(slim("consolidation"))).toBe(true);
+    expect(isBaseHit(slim("double_bottom"))).toBe(false);
+    expect(isBaseHit(slim("rectangle"))).toBe(false);
   });
 });
 
@@ -155,6 +175,20 @@ describe("hitMissingCandles", () => {
   });
 });
 
+describe("hitKnownMissingCandles", () => {
+  const candle = { t: "2026-01-01", o: 1, h: 1, l: 1, c: 1, v: 1 };
+  const slim = { pattern_id: "consolidation" } as PatternMatrixHitDTO;
+
+  test("only hits carrying candle info can be known-missing", () => {
+    expect(hitKnownMissingCandles({ candles: [] })).toBe(true);
+    expect(hitKnownMissingCandles({ candles: [candle] })).toBe(false);
+    // Slim whitelist hits carry no candles key: unknown, never missing.
+    expect(hitKnownMissingCandles(slim)).toBe(false);
+    expect(hitKnownMissingCandles(null)).toBe(false);
+    expect(hitKnownMissingCandles(undefined)).toBe(false);
+  });
+});
+
 describe("hitChangePct", () => {
   const hit = (overrides: Partial<PatternHitDTO>) =>
     ({
@@ -179,12 +213,17 @@ describe("hitChangePct", () => {
   test("is null when the start price is zero instead of fabricating 0%", () => {
     expect(hitChangePct(hit({ start_price: 0, end_price: 110, day_change_pct: null }))).toBeNull();
   });
+
+  test("slim matrix hits (no day_change_pct key) read as null, never fabricated", () => {
+    expect(hitChangePct({ pattern_id: "consolidation" } as PatternMatrixHitDTO)).toBeNull();
+  });
 });
 
 describe("formatMatrixPrice", () => {
-  test("renders rupees with two decimals and thousands separators", () => {
+  test("renders rupees with two decimals and Indian grouping", () => {
     expect(formatMatrixPrice(1234.5)).toBe("₹1,234.50");
-    expect(formatMatrixPrice(1234567.891)).toBe("₹1,234,567.89");
+    expect(formatMatrixPrice(1234567.891)).toBe("₹12,34,567.89");
+    expect(formatMatrixPrice(100000)).toBe("₹1,00,000.00");
     expect(formatMatrixPrice(0)).toBe("₹0.00");
     expect(formatMatrixPrice(-12.3)).toBe("₹-12.30");
     expect(formatMatrixPrice(99)).toBe("₹99.00");
@@ -196,6 +235,24 @@ describe("formatMatrixPrice", () => {
     expect(formatMatrixPrice(Number.NaN)).toBe("—");
     expect(formatMatrixPrice(Number.POSITIVE_INFINITY)).toBe("—");
     expect(formatMatrixPrice(Number.NEGATIVE_INFINITY)).toBe("—");
+  });
+});
+
+describe("formatFixed2 / formatGroupedFixed2", () => {
+  test("formatFixed2 keeps two decimals without grouping (ratios)", () => {
+    expect(formatFixed2(2.345)).toBe("2.35");
+    expect(formatFixed2(1)).toBe("1.00");
+    expect(formatFixed2(-12.345)).toBe("-12.35");
+    expect(formatFixed2(null)).toBe("—");
+    expect(formatFixed2(Number.NaN)).toBe("—");
+  });
+
+  test("formatGroupedFixed2 groups large readings in the Indian locale", () => {
+    expect(formatGroupedFixed2(1234567.891)).toBe("12,34,567.89");
+    expect(formatGroupedFixed2(123.456)).toBe("123.46");
+    expect(formatGroupedFixed2(100000)).toBe("1,00,000.00");
+    expect(formatGroupedFixed2(undefined)).toBe("—");
+    expect(formatGroupedFixed2(Number.POSITIVE_INFINITY)).toBe("—");
   });
 });
 
@@ -227,51 +284,115 @@ const ageHit = (overrides: Partial<AgeHit> = {}): AgeHit => ({
 });
 
 describe("patternAgeLabel", () => {
-  test("daily patterns anchor the date and count days", () => {
-    expect(patternAgeLabel(ageHit({ bars_ago: 6 }))).toBe("26 Sep · 6d ago");
-    expect(patternAgeLabel(ageHit({ bars_ago: 1 }))).toBe("26 Sep · 1d ago");
-    expect(patternAgeLabel(ageHit({ bars_ago: 0 }))).toBe("26 Sep · latest");
-    // A daily bar stamped 18:30Z belongs to the next IST session date; the
-    // anchor must stay a date even though the input carries a time.
+  test("latest-bar hits: still-forming reads 'forming now', formed reads 'just formed'", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 0, status: "forming" }))).toBe("forming now");
+    expect(patternAgeLabel(ageHit({ bars_ago: 0, status: "confirmed" }))).toBe("just formed");
+    expect(patternAgeLabel(ageHit({ bars_ago: 0 }))).toBe("just formed");
+  });
+
+  test("a formed-but-waiting base (raw forming + armed) never reads 'forming now'", () => {
     expect(
-      patternAgeLabel(ageHit({ end_date: "2026-09-26T18:30:00+00:00" })),
-    ).toBe("27 Sep · 6d ago");
+      patternAgeLabel(ageHit({ bars_ago: 0, status: "forming", display_status: "armed" })),
+    ).toBe("just formed");
+    expect(
+      patternAgeLabel(ageHit({ bars_ago: 2, status: "forming", display_status: "armed" })),
+    ).toBe("just formed · 2d");
   });
 
-  test("weekly patterns count weeks", () => {
-    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 2 }))).toBe("26 Sep · 2w ago");
-    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 0 }))).toBe("26 Sep · latest");
+  test("1–2 bars read 'just formed · N' with the timeframe unit", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 1 }))).toBe("just formed · 1d");
+    expect(patternAgeLabel(ageHit({ bars_ago: 2 }))).toBe("just formed · 2d");
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 2 }))).toBe("just formed · 2w");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1 }))).toBe("just formed · 1 bar");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 2 }))).toBe("just formed · 2 bars");
   });
 
-  test("intraday patterns with a timestamp anchor the bar time and count bars", () => {
+  test("a still-forming hit 1–2 bars back reads 'forming · N', never 'just formed'", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 2, status: "forming" }))).toBe("forming · 2d");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1, status: "forming" }))).toBe(
+      "forming · 1 bar",
+    );
+  });
+
+  test("a raw-failed hit reads 'failed · N' at any age (no 'ago'), never 'just formed'", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 2, status: "failed" }))).toBe("failed · 2d");
+    expect(patternAgeLabel(ageHit({ bars_ago: 0, status: "failed" }))).toBe("failed · just now");
+    expect(patternAgeLabel(ageHit({ bars_ago: 6, status: "failed" }))).toBe("failed · 6d");
+    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1, status: "failed" }))).toBe(
+      "failed · 1 bar",
+    );
+    // The screenshot case: intraday failures must fit the Age cell whole.
+    expect(patternAgeLabel(ageHit({ timeframe: "15m", bars_ago: 13, status: "failed" }))).toBe(
+      "failed · 13 bars",
+    );
+    // Case-insensitive raw status.
+    expect(patternAgeLabel(ageHit({ bars_ago: 2, status: "FAILED" }))).toBe("failed · 2d");
+    // But a backend setup state overrides the raw status (the pill reads
+    // FORMED · WAITING for an armed base), so the age stays formed-base
+    // wording — armed hits are unchanged by the failed rule.
+    expect(
+      patternAgeLabel(ageHit({ bars_ago: 2, status: "failed", display_status: "armed" })),
+    ).toBe("just formed · 2d");
+  });
+
+  test("3–15 and >15 bars read 'formed N ago', never the bare neutral bucket", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 6 }))).toBe("formed 6d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 15 }))).toBe("formed 15d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 16 }))).toBe("formed 16d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 129, timeframe: "15m" }))).toBe("formed 129 bars ago");
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 3 }))).toBe("formed 3w ago");
+    // A formed-but-waiting base (raw forming + armed) stays formed past 2 bars.
+    expect(
+      patternAgeLabel(ageHit({ bars_ago: 6, status: "forming", display_status: "armed" })),
+    ).toBe("formed 6d ago");
+  });
+
+  test("a still-forming hit >2 bars back reads 'forming · N ago', symmetric with 'formed'", () => {
+    expect(patternAgeLabel(ageHit({ bars_ago: 6, status: "forming" }))).toBe("forming · 6d ago");
+    expect(patternAgeLabel(ageHit({ timeframe: "15m", bars_ago: 42, status: "forming" }))).toBe(
+      "forming · 42 bars ago",
+    );
+    expect(patternAgeLabel(ageHit({ timeframe: "15m", bars_ago: 129, status: "forming" }))).toBe(
+      "forming · 129 bars ago",
+    );
+    expect(patternAgeLabel(ageHit({ timeframe: "1W", bars_ago: 3, status: "forming" }))).toBe(
+      "forming · 3w ago",
+    );
+  });
+
+  test("worst-realistic labels fit the 168px Age cell (156px content box at 12px mono)", () => {
+    // Live-measured mono advance ≈7.22px/char: 21ch ≈152px is the widest
+    // label the cell must hold whole (2-digit intraday forming). 22ch
+    // (≥100-bar intraday forming) ellipsises with the verb intact.
+    const widest = patternAgeLabel(ageHit({ timeframe: "15m", bars_ago: 99, status: "forming" }));
+    expect(widest).toBe("forming · 99 bars ago");
+    expect(widest.length).toBeLessThanOrEqual(21);
+    expect(patternAgeLabel(ageHit({ timeframe: "15m", bars_ago: 129, status: "failed" })).length).toBe(
+      17,
+    );
+    expect(patternAgeLabel(ageHit({ timeframe: "15m", bars_ago: 129 })).length).toBeLessThanOrEqual(19);
+    expect(patternAgeLabel(ageHit({ bars_ago: 365, status: "forming" })).length).toBeLessThanOrEqual(21);
+  });
+
+  test("the clock/date anchor moved to the tooltip; the label is bucket text only", () => {
     expect(
       patternAgeLabel(
         ageHit({ timeframe: "5m", bars_ago: 6, end_date: "2026-09-26T09:20:00+05:30" }),
       ),
-    ).toBe("09:20 · 6 bars ago");
+    ).toBe("formed 6 bars ago");
     expect(
-      patternAgeLabel(
-        ageHit({ timeframe: "5m", bars_ago: 1, end_date: "2026-09-26T09:20:00+05:30" }),
+      patternAgeTooltip(
+        ageHit({ timeframe: "5m", bars_ago: 6, end_date: "2026-09-26T09:20:00+05:30" }),
       ),
-    ).toBe("09:20 · 1 bar ago");
-    expect(
-      patternAgeLabel(
-        ageHit({ timeframe: "5m", bars_ago: 0, end_date: "2026-09-26T09:20:00+05:30" }),
-      ),
-    ).toBe("09:20 · latest");
+    ).toBe("Pattern completed 26 Sep, 09:20 — 6 5m bars before the latest scanned bar");
   });
 
-  test("intraday patterns without a timestamp anchor the compact date", () => {
-    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 6 }))).toBe("26 Sep · 6 bars ago");
-    expect(patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 1 }))).toBe("26 Sep · 1 bar ago");
-  });
-
-  test("an unusable end_date falls back to the relative age only", () => {
-    expect(patternAgeLabel(ageHit({ end_date: "not-a-date" }))).toBe("6d ago");
-    expect(patternAgeLabel(ageHit({ end_date: "" }))).toBe("6d ago");
+  test("an unusable end_date still yields the bucket text (date lives in the tooltip)", () => {
+    expect(patternAgeLabel(ageHit({ end_date: "not-a-date" }))).toBe("formed 6d ago");
+    expect(patternAgeLabel(ageHit({ end_date: "" }))).toBe("formed 6d ago");
     expect(
       patternAgeLabel(ageHit({ timeframe: "5m", bars_ago: 3, end_date: "not-a-date" })),
-    ).toBe("3 bars ago");
+    ).toBe("formed 3 bars ago");
   });
 
   test("a non-finite bars_ago renders an em dash", () => {
@@ -286,9 +407,9 @@ describe("patternAgeLabel", () => {
   });
 
   test("large ages stay in days without inventing years or weeks", () => {
-    expect(patternAgeLabel(ageHit({ bars_ago: 365 }))).toBe("26 Sep · 365d ago");
+    expect(patternAgeLabel(ageHit({ bars_ago: 365 }))).toBe("formed 365d ago");
     expect(patternAgeTooltip(ageHit({ bars_ago: 365 }))).toBe(
-      "Pattern completed 26 Sep 2026 — 365 1D bars before the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — 365 1D days before the latest scanned bar",
     );
   });
 });
@@ -296,10 +417,31 @@ describe("patternAgeLabel", () => {
 describe("patternAgeTooltip", () => {
   test("explains the gap back to the latest scanned bar", () => {
     expect(patternAgeTooltip(ageHit({ bars_ago: 6 }))).toBe(
-      "Pattern completed 26 Sep 2026 — 6 1D bars before the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — 6 1D days before the latest scanned bar",
     );
     expect(patternAgeTooltip(ageHit({ bars_ago: 1 }))).toBe(
-      "Pattern completed 26 Sep 2026 — 1 1D bar before the latest scanned bar",
+      "Pattern completed 26 Sep 2026 — 1 1D day before the latest scanned bar",
+    );
+  });
+
+  test("the gap unit matches the visible label: 1D days, 1W weeks, intraday bars", () => {
+    expect(patternAgeTooltip(ageHit({ bars_ago: 2, timeframe: "1D" }))).toBe(
+      "Pattern completed 26 Sep 2026 — 2 1D days before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 1, timeframe: "1D" }))).toBe(
+      "Pattern completed 26 Sep 2026 — 1 1D day before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 3, timeframe: "1W" }))).toBe(
+      "Pattern completed 26 Sep 2026 — 3 1W weeks before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 1, timeframe: "1W" }))).toBe(
+      "Pattern completed 26 Sep 2026 — 1 1W week before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 6, timeframe: "15m" }))).toBe(
+      "Pattern completed 26 Sep 2026 — 6 15m bars before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 1, timeframe: "15m" }))).toBe(
+      "Pattern completed 26 Sep 2026 — 1 15m bar before the latest scanned bar",
     );
   });
 
@@ -309,10 +451,100 @@ describe("patternAgeTooltip", () => {
     );
   });
 
+  test("a still-forming hit says so instead of claiming completion", () => {
+    expect(patternAgeTooltip(ageHit({ bars_ago: 0, status: "forming" }))).toBe(
+      "Still forming — last bar 26 Sep 2026, the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 3, status: "forming" }))).toBe(
+      "Still forming — last bar 26 Sep 2026 — 3 1D days before the latest scanned bar",
+    );
+    // Armed (formed base) keeps the completed wording.
+    expect(
+      patternAgeTooltip(ageHit({ bars_ago: 0, status: "forming", display_status: "armed" })),
+    ).toBe("Pattern completed 26 Sep 2026 — on the latest scanned bar");
+  });
+
+  test("a raw-failed hit says the pattern failed, anchored on its last bar", () => {
+    expect(patternAgeTooltip(ageHit({ bars_ago: 2, status: "failed" }))).toBe(
+      "Pattern failed — last bar 26 Sep 2026 — 2 1D days before the latest scanned bar",
+    );
+    expect(patternAgeTooltip(ageHit({ bars_ago: 0, status: "failed" }))).toBe(
+      "Pattern failed — last bar 26 Sep 2026, the latest scanned bar",
+    );
+  });
+
   test("unusable input reports the age as unavailable", () => {
     expect(patternAgeTooltip(ageHit({ end_date: "not-a-date" }))).toBe(
       "Pattern age unavailable",
     );
     expect(patternAgeTooltip(ageHit({ bars_ago: Number.NaN }))).toBe("Pattern age unavailable");
+  });
+});
+
+describe("patternFreshnessBucket", () => {
+  test("≤2 fresh, 3–15 recent, >15 stale, unusable unknown", () => {
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 0 }))).toBe("fresh");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 2 }))).toBe("fresh");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 3 }))).toBe("recent");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 15 }))).toBe("recent");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 16 }))).toBe("stale");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 129 }))).toBe("stale");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: Number.NaN }))).toBe("unknown");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: null as unknown as number }))).toBe("unknown");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: -1 }))).toBe("unknown");
+  });
+
+  test("a raw-failed hit is the muted failed bucket regardless of bars", () => {
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 0, status: "failed" }))).toBe("failed");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 2, status: "failed" }))).toBe("failed");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: 30, status: "failed" }))).toBe("failed");
+    expect(patternFreshnessBucket(ageHit({ bars_ago: Number.NaN, status: "failed" }))).toBe(
+      "failed",
+    );
+    // An armed base (setup state overrides raw failed) keeps its age bucket.
+    expect(
+      patternFreshnessBucket(ageHit({ bars_ago: 2, status: "failed", display_status: "armed" })),
+    ).toBe("fresh");
+  });
+});
+
+describe("patternFreshnessText (dot sr-only sentence)", () => {
+  test("forming now only for a still-forming latest-bar hit", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 0, status: "forming" }))).toBe("forming now");
+    expect(
+      patternFreshnessText(ageHit({ bars_ago: 0, status: "forming", display_status: "armed" })),
+    ).toBe("just formed");
+  });
+
+  test("formed hits spell the unit out; unknown bars are honest", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 1, timeframe: "15m" }))).toBe("formed 1 bar ago");
+    expect(patternFreshnessText(ageHit({ bars_ago: 12, timeframe: "15m" }))).toBe(
+      "formed 12 bars ago",
+    );
+    expect(patternFreshnessText(ageHit({ bars_ago: 6 }))).toBe("formed 6 days ago");
+    expect(patternFreshnessText(ageHit({ bars_ago: 2, timeframe: "1W" }))).toBe("formed 2 weeks ago");
+    expect(patternFreshnessText(ageHit({ bars_ago: Number.NaN }))).toBe("formation time unknown");
+  });
+
+  test("a raw-failed hit reads as failed at any age", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 2, status: "failed" }))).toBe(
+      "failed 2 days ago",
+    );
+    expect(patternFreshnessText(ageHit({ bars_ago: 0, status: "failed" }))).toBe(
+      "failed just now",
+    );
+    expect(patternFreshnessText(ageHit({ bars_ago: Number.NaN, status: "failed" }))).toBe(
+      "failed, formation time unknown",
+    );
+    // Setup-state override: an armed base reads as formed, not failed.
+    expect(
+      patternFreshnessText(ageHit({ bars_ago: 2, status: "failed", display_status: "armed" })),
+    ).toBe("formed 2 days ago");
+  });
+
+  test("a stale still-forming hit does not claim freshness", () => {
+    expect(patternFreshnessText(ageHit({ bars_ago: 25, timeframe: "15m", status: "forming" }))).toBe(
+      "forming, last bar 25 bars ago",
+    );
   });
 });

@@ -305,7 +305,7 @@ export function Modal(props: ModalProps) {
                   onClick={() => known.onClose?.()}
                   className="absolute right-3 top-1/2 -translate-y-1/2 flex size-7 items-center justify-center rounded text-fin-text-muted hover:text-fin-text hover:bg-fin-state-hover transition-colors duration-[var(--motion-duration-fast)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none"
                 >
-                  ×
+                  <span aria-hidden="true">×</span>
                 </button>
               )}
             </div>

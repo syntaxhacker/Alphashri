@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { ScanStats } from "./ScanStats";
 
@@ -10,6 +10,19 @@ vi.mock("@/ui", async () => {
   const { typeSize } = await import("@/ui/typography");
   return { ...mockSolidUi(), typeSize };
 });
+
+vi.mock("@/state/chartPatterns", () => ({
+  fetchLiveStatus: vi.fn(),
+  // Same normalization as the real helper: raw id, registry label, case/trim.
+  isLiveUniverse: (value: string | null | undefined) => {
+    const v = value?.trim().toLowerCase();
+    return v === "live" || v === "live intraday";
+  },
+}));
+
+import { fetchLiveStatus } from "@/state/chartPatterns";
+
+const mockedFetchLiveStatus = vi.mocked(fetchLiveStatus);
 
 const SUMMARY: PatternSummary = {
   scanned: 500,
@@ -41,6 +54,10 @@ function makeJob(overrides: Partial<JobDTO> = {}): JobDTO {
 }
 
 describe("ScanStats", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedFetchLiveStatus.mockResolvedValue(null);
+  });
   afterEach(() => cleanup());
 
   test("renders every stat key", () => {
@@ -63,7 +80,7 @@ describe("ScanStats", () => {
   test("formats the bull/bear and data-through values", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("7 / 3");
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("2026-09-30");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("30 Sep 2026");
   });
 
   test("renders placeholders when summary is null", () => {
@@ -189,6 +206,23 @@ describe("ScanStats", () => {
     expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1,23,456");
   });
 
+  test("renders loaded-item counts when handed a paginated recount", () => {
+    // Audit shape: server total 971, first page 200 loaded with 87 confirmed.
+    // `summarizeDisplay` hands ScanStats the recount; the strip must show it
+    // verbatim rather than any server total.
+    render(() => (
+      <ScanStats
+        summary={{ ...SUMMARY, patterns: 200, in_view: 200, confirmed: 87, bullish: 120, bearish: 80 }}
+      />
+    ));
+    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("200");
+    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("200");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("87");
+    expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("120 / 80");
+    // Scan-level facts still come from the summary.
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
+  });
+
   test("shows hour and day granularity for the last scan age", () => {
     const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000).toISOString();
     render(() => <ScanStats summary={{ ...SUMMARY, last_scan_at: threeHoursAgo }} />);
@@ -233,10 +267,10 @@ describe("ScanStats", () => {
         summary={SUMMARY}
         job={makeJob({ data_through: "2026-10-02" })}
       />);
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("2026-10-02");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("02 Oct 2026");
     cleanup();
     render(() => <ScanStats summary={SUMMARY} job={makeJob({ data_through: null })} />);
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("2026-09-30");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("30 Sep 2026");
   });
 
   test("a completed job keeps the summary behavior", () => {
@@ -247,5 +281,88 @@ describe("ScanStats", () => {
       />);
     expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
     expect(screen.getByTestId("patterns-stat-last_scan")).toHaveTextContent("12 min ago");
+  });
+
+  test("narrow widths give the clickable stat cells the 24px touch floor", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <ScanStats summary={SUMMARY} onSelect={vi.fn()} />);
+      // min-h-6 = the xs control step; the cell text alone is ~11px tall.
+      expect(screen.getByTestId("patterns-stat-confirmed").className).toContain("min-h-6");
+      expect(screen.getByTestId("patterns-stat-bullish").className).toContain("min-h-6");
+      expect(screen.getByTestId("patterns-stat-bullish").className).toContain("min-w-6");
+      expect(screen.getByTestId("patterns-stat-bearish").className).toContain("min-h-6");
+      expect(screen.getByTestId("patterns-stat-bearish").className).toContain("min-w-6");
+      // Non-clickable cells stay compact.
+      expect(screen.getByTestId("patterns-stat-scanned").className).not.toContain("min-h-6");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("live scope shows SEEDED with seeded/total from fetchLiveStatus", async () => {
+    mockedFetchLiveStatus.mockResolvedValue({ seeded_symbols: 1943, total_symbols: 3637 });
+    render(() => <ScanStats summary={SUMMARY} universe={() => "live"} />);
+    // Re-query inside waitFor: the For list recreates cell nodes when the
+    // live status lands, so a captured element would go stale.
+    await waitFor(() => expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("1,943 / 3,637"));
+    const cell = screen.getByTestId("patterns-stat-scanned");
+    expect(cell).toHaveTextContent("Seeded");
+    expect(cell).not.toHaveTextContent("Scanned");
+    expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(1);
+  });
+
+  test("live scope accepts the registry-label universe form", async () => {
+    mockedFetchLiveStatus.mockResolvedValue({ seeded_symbols: 10, total_symbols: 20 });
+    render(() => <ScanStats summary={SUMMARY} universe={() => "Live Intraday"} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("10 / 20"),
+    );
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("Seeded");
+  });
+
+  test("live scope falls back to Scanned when the live status is null", async () => {
+    mockedFetchLiveStatus.mockResolvedValue(null);
+    render(() => <ScanStats summary={SUMMARY} universe={() => "live"} />);
+    await waitFor(() => expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(1));
+    const cell = screen.getByTestId("patterns-stat-scanned");
+    expect(cell).toHaveTextContent("Scanned");
+    expect(cell).toHaveTextContent("500");
+    expect(cell).not.toHaveTextContent("Seeded");
+  });
+
+  test("live scope falls back to Scanned when fetchLiveStatus rejects", async () => {
+    mockedFetchLiveStatus.mockRejectedValue(new Error("network down"));
+    render(() => <ScanStats summary={SUMMARY} universe={() => "live"} />);
+    await waitFor(() => expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(1));
+    const cell = screen.getByTestId("patterns-stat-scanned");
+    expect(cell).toHaveTextContent("Scanned");
+    expect(cell).toHaveTextContent("500");
+  });
+
+  test("non-live scope keeps Scanned and never fetches the live status", async () => {
+    render(() => <ScanStats summary={SUMMARY} universe={() => "nifty50"} />);
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("Scanned");
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
+    // Let any mount effect settle before asserting the fetch stayed idle.
+    await Promise.resolve();
+    expect(mockedFetchLiveStatus).not.toHaveBeenCalled();
+  });
+
+  test("live scope refetches the seeded counts on the 60s interval", async () => {
+    vi.useFakeTimers();
+    try {
+      mockedFetchLiveStatus.mockResolvedValue({ seeded_symbols: 1, total_symbols: 2 });
+      render(() => <ScanStats summary={SUMMARY} universe={() => "live"} />);
+      await vi.waitFor(() => expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

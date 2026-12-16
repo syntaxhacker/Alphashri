@@ -53,6 +53,9 @@ test.describe("route smoke", () => {
       if (route === "/report/index") {
         await expect(page.getByTestId("nifty-report-panel")).toBeVisible({ timeout: 20000 });
       }
+      if (route === "/patterns") {
+        await expect(page.getByTestId("patterns-page")).toBeVisible({ timeout: 20000 });
+      }
       expect(errors, `${route} threw:\n${errors.join("\n")}`).toEqual([]);
     });
   }

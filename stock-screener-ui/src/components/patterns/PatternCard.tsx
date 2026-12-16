@@ -1,12 +1,13 @@
 import { createMemo, Show } from "solid-js";
 import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
-import { formatPercentage } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
+import { toEpochMs } from "@/utils/chart/time";
 import { formatChartPrice } from "./chartFormat";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import {
@@ -21,21 +22,47 @@ import {
   patternAgeLabel,
   patternAgeTooltip,
 } from "./patternFormat";
-import { changeTextTone, directionGlyph } from "./patternTone";
+import { changeTextTone } from "./patternTone";
+import { formatTfLabel } from "./symbolMatrix";
 import { QualityBadge } from "./QualityBadge";
 import { StatusBadge } from "./StatusBadge";
-import { hasTag } from "./rowBadges";
+import { DirectionGlyph, hasTag } from "./rowBadges";
 import { PatternMiniChart } from "./PatternMiniChart";
 import { ChartDataBadge } from "./ChartDataBadge";
+import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
+  /** Clock override for the ageing check (tests); defaults to `Date.now()` at render. */
+  nowMs?: number;
   selected?: boolean;
   onClick?: (hit: PatternHitDTO) => void;
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
+}
+
+/** Intraday timeframe length in minutes (`5m`, `15m`, `1h`…); null for daily/weekly/unknown. */
+function timeframeMinutes(timeframe: string | null | undefined): number | null {
+  const m = /^(\d+)(M|H)$/.exec(String(timeframe ?? "").trim().toUpperCase());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return m[2] === "H" ? n * 60 : n;
+}
+
+/**
+ * Wall-clock ageing: the pattern's last bar (`end_date`, parsed IST via
+ * `toEpochMs` like every other pattern timestamp) is stale when it ended
+ * more than `max(15min, 3 × timeframe)` ago. Daily/weekly/unknown timeframes
+ * and unparseable dates are never aged — `1D` is never aged intraday.
+ */
+function hitIsAged(hit: PatternHitDTO, nowMs: number): boolean {
+  const minutes = timeframeMinutes(hit.timeframe);
+  if (minutes == null) return false;
+  const endMs = hit.end_date ? toEpochMs(hit.end_date) : NaN;
+  if (!Number.isFinite(endMs)) return false;
+  return nowMs - endMs > Math.max(15, 3 * minutes) * 60_000;
 }
 
 function Metric(props: { label: string; value: string; testId?: string }) {
@@ -64,7 +91,6 @@ export function PatternCard(props: PatternCardProps) {
 
   const lastPrice = createMemo(() => hitLastPrice(hit()));
   const changePct = createMemo(() => hitChangePct(hit()));
-  const direction = createMemo(() => directionGlyph(hit().direction));
   const baseDays = createMemo(() => hit().base_days ?? 0);
   // Trigger levels and % to trigger are backend-computed (`trigger_upper` /
   // `trigger_lower` / `pct_to_trigger`); the card only formats them.
@@ -79,28 +105,23 @@ export function PatternCard(props: PatternCardProps) {
     const v = hit().pct_to_trigger;
     return v != null && Number.isFinite(v) ? v : null;
   });
+  const aged = createMemo(() => hitIsAged(hit(), props.nowMs ?? Date.now()));
+  // Trigger-distance fill: 0% distance (at the trigger) = full bar.
+  const triggerFillPct = createMemo(() => {
+    const pct = pctToTrigger();
+    return pct == null ? null : Math.min(100, Math.max(0, 100 - Math.abs(pct)));
+  });
   const display = createMemo(() => displayStatusForHit(hit()));
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
 
+  // Mouse click selects (whole-card); keyboard activation is the labelled
+  // overlay button on the chart area below. The card itself is NOT
+  // role=button: that nested the focusable SymbolLink/expand/Members
+  // controls inside an interactive element (axe nested-interactive).
   return (
     <Card
       data-testid={`patterns-card-${hit().symbol}-${hit().pattern_id}`}
       onClick={() => props.onClick?.(hit())}
-      role={props.onClick ? "button" : undefined}
-      tabIndex={props.onClick ? 0 : undefined}
-      onKeyDown={
-        props.onClick
-          ? (e: KeyboardEvent) => {
-              // Inner controls (Members, expand) own their own keys; a bubbled
-              // Enter must not also select the card.
-              if (e.target !== e.currentTarget) return;
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                props.onClick?.(hit());
-              }
-            }
-          : undefined
-      }
       className={`flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
         // A missing candle payload is routine, not a failure: keep the card
         // border neutral and let the availability marker carry the state.
@@ -111,7 +132,7 @@ export function PatternCard(props: PatternCardProps) {
         // Offscreen containment: the browser skips layout/paint for cards
         // outside the visible area while the user scrolls a long results grid.
         "content-visibility": "auto",
-        "contain-intrinsic-size": "194px 196px",
+        "contain-intrinsic-size": "194px 206px",
       }}
     >
       <Box
@@ -137,19 +158,13 @@ export function PatternCard(props: PatternCardProps) {
             </Box>
             <Box className="flex min-w-0 items-center justify-between gap-1">
               <Box className="flex min-w-0 items-center gap-1">
-                <Text
-                  component="span"
+                <DirectionGlyph
+                  direction={hit().direction}
                   data-testid={`patterns-card-direction-${hit().symbol}`}
-                  title={direction().label}
-                  aria-label={direction().label}
-                  c={direction().tone}
-                  fw={700}
-                  size="xs"
-                  className="shrink-0"
+                  className="shrink-0 font-bold"
                   style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
-                >
-                  {direction().glyph}
-                </Text>
+                />
+                <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
                 <Text
                   size="xs"
                   c="dimmed"
@@ -160,20 +175,51 @@ export function PatternCard(props: PatternCardProps) {
                 >
                   {hit().pattern_name}
                 </Text>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  data-testid={`patterns-card-tf-${hit().symbol}-${hit().pattern_id}`}
+                  title={hit().timeframe}
+                  className="shrink-0"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+                >
+                  {formatTfLabel(hit().timeframe)}
+                </Text>
               </Box>
-              <QualityBadge quality={hit().quality} variant="plain" />
+              <Box className="flex shrink-0 items-center gap-1">
+                <Show when={hit().provisional === true}>
+                  <span
+                    data-testid={`patterns-card-provisional-${hit().symbol}`}
+                    title="Provisional detection on the forming bar — may change or retract when the bar closes"
+                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
+                  >
+                    PROVISIONAL
+                  </span>
+                </Show>
+                <QualityBadge quality={hit().quality} variant="plain" />
+              </Box>
             </Box>
           </Box>
           <Box className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge
-              status={hit().status}
-              display={display()}
-              size="xs"
-              uppercase
-              tooltip={display().tooltip}
-              style={{ border: "0", "text-transform": "none", "letter-spacing": "normal" }}
-              data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
-            />
+            <Box className="flex items-center gap-1">
+              <Show when={aged()}>
+                <span
+                  data-testid={`patterns-card-aged-${hit().symbol}`}
+                  title="Aged — the pattern's last bar ended well before the latest bars for this timeframe"
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
+                >
+                  AGED
+                </span>
+              </Show>
+              <StatusBadge
+                status={hit().status}
+                display={display()}
+                size="xs"
+                tooltip={display().tooltip}
+                data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
+              />
+            </Box>
             <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
               <Text
                 data-testid={`patterns-card-age-${hit().symbol}`}
@@ -230,8 +276,41 @@ export function PatternCard(props: PatternCardProps) {
           </Show>
         </Box>
 
-        <Box className="relative min-w-0 flex-1 overflow-hidden bg-fin-bg">
+        <Show when={triggerFillPct() != null}>
+          <Box className="px-1.5 pb-1">
+            <Box
+              className="h-1 w-full overflow-hidden rounded bg-fin-border"
+              title={`Trigger distance ${formatSignedPct1(pctToTrigger()!)} (full bar = at the trigger)`}
+            >
+              <Box
+                data-testid={`patterns-card-trigger-bar-${hit().symbol}`}
+                className="h-full rounded bg-fin-primary"
+                style={{ width: `${triggerFillPct()!}%` }}
+              />
+            </Box>
+          </Box>
+        </Show>
+
+        <Box
+          data-aged={aged() ? "true" : undefined}
+          className={`relative min-w-0 flex-1 overflow-hidden bg-fin-bg ${aged() ? "opacity-60" : ""}`}
+        >
           <PatternMiniChart hit={hit()} />
+          <Show when={props.onClick}>
+            {/* Keyboard/mouse activation for the whole card, stretched over
+                the (non-interactive) mini chart. Sibling of the expand
+                button, which stays on top via z-[1]. */}
+            <button
+              type="button"
+              data-testid={`patterns-card-open-${hit().symbol}-${hit().pattern_id}`}
+              aria-label={`Open ${hit().symbol} ${hit().pattern_name} chart`}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onClick?.(hit());
+              }}
+              className="absolute inset-0 z-0 cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+            />
+          </Show>
           <Box
             className="absolute right-[2px] top-[2px] z-[1] flex items-center gap-[2px]"
           >
@@ -256,7 +335,11 @@ export function PatternCard(props: PatternCardProps) {
         </Box>
 
         <Show when={bounds()}>
-          <Box className="flex h-5 min-w-0 items-center gap-2 px-1.5">
+          {/* Range and breakout levels stack on separate lines: on one row
+              they competed for the card width and the range values clipped
+              mid-number. Numbers are shrink-0/nowrap and never truncate;
+              only the "Range" label may ellipsize. */}
+          <Box className="flex min-w-0 flex-col justify-center gap-[2px] px-1.5 py-[3px]">
             <Box
               data-testid={`patterns-card-range-${hit().symbol}`}
               className="flex min-w-0 items-center gap-1"
@@ -273,8 +356,12 @@ export function PatternCard(props: PatternCardProps) {
               <Text
                 size="xs"
                 fw={600}
-                truncate
-                className="font-mono tabular-nums"
+                title={
+                  bounds()?.lo != null && bounds()?.hi != null
+                    ? `${formatChartPrice(bounds()!.lo!)} – ${formatChartPrice(bounds()!.hi!)}`
+                    : undefined
+                }
+                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
               >
                 {bounds()?.lo != null && bounds()?.hi != null
@@ -284,14 +371,13 @@ export function PatternCard(props: PatternCardProps) {
             </Box>
             <Box
               data-testid={`patterns-card-breakout-both-${hit().symbol}`}
-              className="ml-auto flex shrink-0 items-center gap-1.5"
+              className="flex shrink-0 items-center gap-1.5"
             >
               <Text
                 size="xs"
                 fw={600}
-                truncate
                 c="success"
-                className="font-mono tabular-nums"
+                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 style={{ "font-size": `${typeSize("micro")}px` }}
               >
                 ↑ {bounds()?.hi != null ? formatChartPrice(bounds()!.hi!) : "—"}
@@ -299,9 +385,8 @@ export function PatternCard(props: PatternCardProps) {
               <Text
                 size="xs"
                 fw={600}
-                truncate
                 c="error"
-                className="font-mono tabular-nums"
+                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
                 style={{ "font-size": `${typeSize("micro")}px` }}
               >
                 ↓ {bounds()?.lo != null ? formatChartPrice(bounds()!.lo!) : "—"}
@@ -321,8 +406,8 @@ export function PatternCard(props: PatternCardProps) {
                 style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
               >
                 {hit().range_pct != null
-                  ? `Base ${baseDays()}d · ${formatOneDecimal(hit().range_pct!)}%`
-                  : `Base ${baseDays()}d`}
+                  ? `Base ${formatNumberIN(baseDays())}d · ${formatOneDecimal(hit().range_pct!)}%`
+                  : `Base ${formatNumberIN(baseDays())}d`}
               </Text>
             </Show>
             <Show when={hit().to_52w_high != null}>

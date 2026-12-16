@@ -225,7 +225,7 @@ def _closed_market_session(monkeypatch):
 
     The live-TTL tests flip these predicates (or ``_universe_is_live``)
     themselves; without this default, running the suite during market hours
-    would silently switch every existing test onto the 30s window.
+    would silently switch every existing test onto the 5s window.
     """
     import market_data.providers.sessions as sessions_mod
     import trading.utils as trading_utils
@@ -774,7 +774,7 @@ def _wait_for(predicate, timeout: float = 5.0) -> bool:
 
 def test_ttl_constants_and_predicate_mapping(monkeypatch):
     assert OFF_TTL_SECONDS == 60.0
-    assert LIVE_TTL_SECONDS == 30.0
+    assert LIVE_TTL_SECONDS == 5.0
 
     import market_data.providers.sessions as sessions_mod
     import trading.utils as trading_utils
@@ -817,18 +817,19 @@ def test_live_age_4s_is_warm_hit(client, mock_tv, monkeypatch):
     assert body["age_sec"] >= 4.0
 
 
-def test_live_age_6s_is_warm_hit_under_tick_aligned_ttl(client, mock_tv, monkeypatch):
-    """A 6s-old live frame is fresh under the 30s TTL: hit, no scan."""
+def test_live_age_just_under_ttl_is_warm_hit(client, mock_tv, monkeypatch):
+    """A live frame just under the 5s TTL is fresh: hit, no scan."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
-    _seed_entry(key, 6.0)
+    age = LIVE_TTL_SECONDS - 1.0
+    _seed_entry(key, age)
 
     body = build_snapshot("all_equity", MAX_LIMIT)
 
     assert mock_tv.call_count == 0
     assert body["cached"] is True and body["stale"] is False
     assert body["rows"][0]["symbol"] == "SEEDED"
-    assert body["age_sec"] >= 6.0
+    assert body["age_sec"] >= age
     assert key not in _inflight
 
 
@@ -852,7 +853,7 @@ def test_live_age_past_ttl_serves_stale_and_refreshes_in_background(client, mock
 
 
 def test_live_transition_ignores_pre_open_expires_at(client, mock_tv, monkeypatch):
-    """An entry cached pre-open (60s ``expires_at``) is stale on the live 30s TTL."""
+    """An entry cached pre-open (60s ``expires_at``) is stale on the live 5s TTL."""
     key = ("all_equity", MAX_LIMIT)
     entry = _seed_entry(key, LIVE_TTL_SECONDS + 1.0)
     assert entry["expires_at"] > time()  # the stored diagnostic still says fresh
@@ -876,7 +877,7 @@ def test_force_with_expired_live_frame_still_scans(client, mock_tv, monkeypatch)
     """force=1 never takes the live stale path, even inside the window."""
     monkeypatch.setattr(snapshot_mod, "_universe_is_live", lambda universe: True)
     key = ("all_equity", MAX_LIMIT)
-    _seed_entry(key, 6.0)
+    _seed_entry(key, 2.0)  # inside the 5s live TTL
     mock_tv.return_value = _frame([dict(RELIANCE_ROW, name="NSE:FORCED")])
 
     body = build_snapshot("all_equity", MAX_LIMIT, force=True)
@@ -1356,9 +1357,10 @@ def test_401_self_heal_refreshes_cookies_and_retries_once():
 
 
 def test_delayed_feed_self_heal_retries_once():
-    """Delayed feed -> refresh cookies once + retry once; still reports delayed."""
+    """Genuinely delayed surfaced frame -> refresh once + retry once."""
+    delayed_row = dict(RELIANCE_ROW, update_mode="delayed_streaming_900")
     with patch("api.market_screen.snapshot.scan_frame",
-               return_value=_frame([RELIANCE_ROW])) as scan, \
+               return_value=_frame([delayed_row])) as scan, \
             patch("api.market_screen.snapshot.tv_feed_status",
                   return_value={"mode": "delayed_streaming_900"}), \
             patch("api.market_screen.snapshot.refresh_tv_cookies") as refresh:
@@ -1380,6 +1382,52 @@ def test_streaming_feed_triggers_no_cookie_heal():
     assert scan.call_count == 1
     assert refresh.call_count == 0
     assert out["cached"] is False and out["stale"] is False
+
+
+def test_us_surfaced_streaming_mode_ignores_dropped_otc_delayed_rows():
+    """OTC delayed rows dropped by US hygiene must not poison update_mode.
+
+    The raw america frame mixes OTC ``delayed_streaming_900`` with NASDAQ/NYSE
+    ``streaming``, so the global feed status is the mixed string. The surfaced
+    (post-filter) frame is all streaming, so the snapshot reports ``streaming``
+    and no cookie heal / rescan fires.
+    """
+    raw = _us_frame([
+        dict(_us_row("OTCCO", "OTC", 1e10), update_mode="delayed_streaming_900"),
+        _us_row("AAPL", "NASDAQ", 2e12),
+        _us_row("MSFT", "NYSE", 1e12),
+    ])
+    with patch("api.market_screen.snapshot.scan_frame",
+               return_value=raw) as scan, \
+            patch("api.market_screen.snapshot.tv_feed_status",
+                  return_value={"mode": "delayed_streaming_900,streaming"}), \
+            patch("api.market_screen.snapshot.refresh_tv_cookies") as refresh:
+        out = build_snapshot("us", MAX_LIMIT)
+
+    assert scan.call_count == 1
+    assert refresh.call_count == 0
+    assert out["update_mode"] == "streaming"
+    assert [r["symbol"] for r in out["rows"]] == ["AAPL", "MSFT"]
+
+
+def test_frame_update_mode_derives_from_surfaced_frame():
+    """Helper joins a genuinely mixed surfaced frame; empty/missing -> None."""
+    streaming = dict(RELIANCE_ROW)
+    delayed = dict(RELIANCE_ROW, update_mode="delayed_streaming_900")
+    assert snapshot_mod._frame_update_mode(_frame([streaming])) == "streaming"
+    assert snapshot_mod._frame_update_mode(_frame([delayed])) == "delayed_streaming_900"
+    assert snapshot_mod._frame_update_mode(
+        _frame([streaming, delayed])
+    ) == "delayed_streaming_900,streaming"
+    assert snapshot_mod._frame_update_mode(
+        pd.DataFrame({"update_mode": [None, float("nan")]})
+    ) is None
+    assert snapshot_mod._frame_update_mode(
+        pd.DataFrame({"update_mode": []})
+    ) is None
+    assert snapshot_mod._frame_update_mode(
+        pd.DataFrame({"close": [1.0]})
+    ) is None
 
 
 
@@ -1733,14 +1781,19 @@ def test_us_cold_start_serves_disk_stale_and_refreshes(client, mock_tv):
         "us", MAX_LIMIT, time() - 120, "2026-01-05T00:00:00+05:30",
         "streaming", [{"symbol": "STALE", "currency": "USD"}],
     )
-    mock_tv.return_value = _us_frame([_us_row("AAPL", "NASDAQ", 2e12)])
-    out = build_snapshot("us", MAX_LIMIT)
-    assert out["stale"] is True and out["cached"] is False
-    assert out["rows"][0]["symbol"] == "STALE"
-
     key = ("us", MAX_LIMIT)
-    assert key in _inflight
-    _inflight[key]["event"].wait(timeout=5)
+    with _gated_tv_scan() as (scan, started, release, outcome):
+        outcome["rows"] = _us_frame([_us_row("AAPL", "NASDAQ", 2e12)])
+        out = build_snapshot("us", MAX_LIMIT)
+        assert out["stale"] is True and out["cached"] is False
+        assert out["rows"][0]["symbol"] == "STALE"
+
+        assert started.wait(timeout=5)
+        assert key in _inflight
+        entry = _inflight[key]
+        release.set()
+        assert entry["event"].wait(timeout=5), "refresh never signalled"
+
     assert key not in _inflight
 
     fresh = build_snapshot("us", MAX_LIMIT)
@@ -2178,6 +2231,53 @@ def test_shape_rows_logoid_normalized_for_stdlib_json():
         assert "NaN" not in json.dumps(row, allow_nan=False)
 
 
+def test_build_snapshot_warms_symbol_logoids_on_fresh_frame(client, mock_tv, monkeypatch):
+    calls: list[list[tuple[str, str]]] = []
+
+    def fake_warm(pairs, db=None):
+        calls.append(list(pairs))
+        return len(pairs)
+
+    monkeypatch.setattr(snapshot_mod, "warm_symbol_logoids", fake_warm)
+    mock_tv.return_value = _frame([
+        dict(RELIANCE_ROW, name="NSE:RELIANCE",
+             logoid="reliance-industrial-infrastructure"),
+        dict(RELIANCE_ROW, name="NSE:TCS", logoid="tcs"),
+        dict(RELIANCE_ROW, name="NSE:NOLOGO"),
+    ])
+
+    body = client.get("/api/market/snapshot").json()
+    assert [row["symbol"] for row in body["rows"]] == ["RELIANCE", "TCS", "NOLOGO"]
+    assert calls == [[
+        ("RELIANCE", "reliance-industrial-infrastructure"),
+        ("TCS", "tcs"),
+    ]]
+
+    # Warm cache hit: no fresh frame is built, so warming must not fire again.
+    body2 = client.get("/api/market/snapshot").json()
+    assert body2["cached"] is True
+    assert calls == [[
+        ("RELIANCE", "reliance-industrial-infrastructure"),
+        ("TCS", "tcs"),
+    ]]
+
+
+def test_build_snapshot_survives_warm_failure(client, mock_tv, monkeypatch):
+    def boom(pairs, db=None):
+        raise RuntimeError("warm boom")
+
+    monkeypatch.setattr(snapshot_mod, "warm_symbol_logoids", boom)
+    mock_tv.return_value = _frame([
+        dict(RELIANCE_ROW, name="NSE:RELIANCE", logoid="reliance-industries"),
+    ])
+
+    resp = client.get("/api/market/snapshot")
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert row["symbol"] == "RELIANCE"
+    assert row["logoid"] == "reliance-industries"
+
+
 # --------------------------------------------------------------------------- #
 # Snapshot filters, facets and aggregates (lane18/lane27)
 # --------------------------------------------------------------------------- #
@@ -2510,23 +2610,23 @@ def _agg_raw_rows():
         return base
 
     return [
-        row("E1", "Energy", close=100.0, change=-4.0, **{"Perf.W": -2.0, "Perf.1M": -6.0},
+        row("E1", "Energy", close=100.0, change=-4.0, high=100.0, low=90.0, **{"Perf.W": -2.0, "Perf.1M": -6.0},
             price_52_week_high=100.0, price_52_week_low=50.0,
             **{"Value.Traded": 1000.0}, volume=10.0, average_volume_10d_calc=10.0,
             market_cap_basic=3e11),
-        row("E2", "Energy", close=90.0, change=-2.0, **{"Perf.W": 0.0, "Perf.1M": -2.0},
+        row("E2", "Energy", close=90.0, change=-2.0, high=95.0, low=85.0, **{"Perf.W": 0.0, "Perf.1M": -2.0},
             price_52_week_high=100.0, price_52_week_low=50.0,
             **{"Value.Traded": 2000.0}, volume=5.0, average_volume_10d_calc=10.0,
             market_cap_basic=2e11),
-        row("E3", "Energy", close=80.0, change=0.0, **{"Perf.W": 2.0, "Perf.1M": 0.0},
+        row("E3", "Energy", close=80.0, change=0.0, high=90.0, low=80.0, **{"Perf.W": 2.0, "Perf.1M": 0.0},
             price_52_week_high=100.0, price_52_week_low=76.0,
             **{"Value.Traded": None}, volume=50.0, average_volume_10d_calc=10.0,
             market_cap_basic=1e11),
-        row("T1", "Technology", close=200.0, change=2.0, **{"Perf.W": 4.0, "Perf.1M": 3.0},
+        row("T1", "Technology", close=200.0, change=2.0, high=210.0, low=190.0, **{"Perf.W": 4.0, "Perf.1M": 3.0},
             price_52_week_high=400.0, price_52_week_low=100.0,
             **{"Value.Traded": 3000.0}, volume=20.0, average_volume_10d_calc=10.0,
             market_cap_basic=4e11),
-        row("T2", "Technology", close=200.0, change=100.0, **{"Perf.W": 10.0, "Perf.1M": 20.0},
+        row("T2", "Technology", close=200.0, change=100.0, high=210.0, low=190.0, **{"Perf.W": 10.0, "Perf.1M": 20.0},
             price_52_week_high=400.0, price_52_week_low=100.0,
             **{"Value.Traded": None}, volume=0.0, average_volume_10d_calc=10.0,
             market_cap_basic=5e11),
@@ -2570,8 +2670,13 @@ def test_snapshot_aggregates_over_pre_gate_frame(client, mock_tv):
     assert [g["sector"] for g in agg["sector_flow"]] == ["Energy", "Technology"]
     assert flow["Energy"]["turnover"] == 7000.0  # 1000+2000+50*80 fallback
     assert flow["Energy"]["signed_turnover"] == -3000.0
+    # Zero-change E3 fallback (4000) is in turnover but in neither leg.
+    assert flow["Energy"]["positive_turnover"] == 0.0
+    assert flow["Energy"]["negative_turnover"] == 3000.0
     assert flow["Energy"]["missing_turnover"] == 0
     assert flow["Technology"]["signed_turnover"] == 3000.0
+    assert flow["Technology"]["positive_turnover"] == 3000.0
+    assert flow["Technology"]["negative_turnover"] == 0.0
     # FE sectorFlowFromAggregates reads median_change only (no `change` key).
     assert flow["Energy"]["median_change"] == -2.0
     assert flow["Technology"]["median_change"] == 51.0
@@ -2615,11 +2720,35 @@ def test_compute_aggregates_sector_flow_skips_and_fallbacks():
     assert [g["sector"] for g in flow] == ["Energy", "Unclassified"]
     assert flow[0]["members"] == 2
     assert flow[0]["turnover"] == 100.0 and flow[0]["signed_turnover"] == 100.0
+    assert flow[0]["positive_turnover"] == 100.0 and flow[0]["negative_turnover"] == 0.0
     assert flow[0]["missing_turnover"] == 1
     assert flow[0]["median_change"] == 1.5
     assert "change" not in flow[0] and "change" not in flow[1]
     assert flow[1]["median_change"] == -1.0
     assert flow[1]["turnover"] == 50.0 and flow[1]["signed_turnover"] == -50.0
+    assert flow[1]["positive_turnover"] == 0.0 and flow[1]["negative_turnover"] == 50.0
+
+
+def test_compute_aggregates_sector_flow_legs_zero_change_and_missing():
+    rows = [
+        {"sector": "Alpha", "change": 1.0, "value_traded": 100.0, "volume": None, "close": None},
+        {"sector": "Alpha", "change": -1.0, "value_traded": 40.0, "volume": None, "close": None},
+        # Zero-change traded value: turnover only, neither leg, signed contribution 0.
+        {"sector": "Alpha", "change": 0.0, "value_traded": 70.0, "volume": None, "close": None},
+        # Missing traded value: counted missing, contributes to no leg.
+        {"sector": "Alpha", "change": 2.0, "value_traded": None, "volume": None, "close": None},
+        # Non-finite change: skipped entirely.
+        {"sector": "Alpha", "change": None, "value_traded": 999.0, "volume": None, "close": None},
+    ]
+    flow = snapshot_mod.compute_aggregates(rows)["sector_flow"]
+    assert len(flow) == 1
+    assert flow[0]["members"] == 4
+    assert flow[0]["turnover"] == 210.0
+    assert flow[0]["signed_turnover"] == 60.0
+    assert flow[0]["positive_turnover"] == 100.0
+    assert flow[0]["negative_turnover"] == 40.0
+    assert flow[0]["missing_turnover"] == 1
+    assert flow[0]["advances"] == 2 and flow[0]["declines"] == 1
 
 
 def test_compute_aggregates_breadth_unreliable_coverage_is_null():

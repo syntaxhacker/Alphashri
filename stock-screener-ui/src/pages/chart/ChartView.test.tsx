@@ -15,10 +15,12 @@ import ChartView, { levelBookFreshness } from "./ChartView";
 import type { LevelBookLevel } from "@/types/levels";
 import { fetchSymbolChart, fetchTimeframes } from "@/api/chartPatterns";
 import { fetchLevelBook } from "@/api/levels";
+import { resetChartPatternsState, setUniverse } from "@/state/chartPatterns";
 
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: vi.fn(),
   fetchTimeframes: vi.fn(),
+  fetchPatternHit: vi.fn(),
 }));
 
 vi.mock("@/api/levels", () => ({
@@ -59,11 +61,14 @@ vi.mock("@/components/patterns/ChartTimeframeSelect", () => ({
 // empty state slot). The banner mirrors the real body's applied-frame logic:
 // while a fetch is in flight for a different as-of it reads "Loading as-of",
 // and only the applied frame earns "Viewing as of".
-vi.mock("@/components/patterns/PatternChartBody", () => ({
+vi.mock("@/components/patterns/PatternChartBody", async () => {
+  const { formatIstDateStamp } = await import("@/components/patterns/datetime");
+  return {
   PatternChartBody: (props: any) => {
     const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
     const pending = () => props.loading === true && (props.asOf ?? "") !== (appliedAsOf() ?? "");
-    const labelFor = (v: any) => (typeof v === "string" && v !== "" ? v.replace("T", " ") : null);
+    const labelFor = (v: any) =>
+      typeof v === "string" && v !== "" ? formatIstDateStamp(v) : null;
     const banner = () => {
       const requested = labelFor(props.asOf);
       if (pending()) return requested ? `Loading as-of ${requested}` : "Loading live";
@@ -98,7 +103,8 @@ vi.mock("@/components/patterns/PatternChartBody", () => ({
       </div>
     );
   },
-}));
+  };
+});
 
 // PatternChartToolbar is Solid-compilable but renders @/ui Box (broken). Stub
 // it to expose the same slots/testids the page wires into it.
@@ -258,6 +264,7 @@ describe("ChartView (pattern workspace)", () => {
     // resetAllMocks (not clearAllMocks) also drops queued mockResolvedValueOnce
     // values so a test that never reaches its fallback cannot leak into another.
     vi.resetAllMocks();
+    resetChartPatternsState();
     vi.mocked(fetchTimeframes).mockResolvedValue(TIMEFRAMES);
     vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload());
   });
@@ -346,6 +353,39 @@ describe("ChartView (pattern workspace)", () => {
 
   it("loads stored hits first with detection off", async () => {
     renderPage();
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", STORED_OPTIONS),
+    );
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  // F1: a chart page reached from a universe-scoped list must read that
+  // universe's stored copy, not the newest copy across universes.
+  it("sends the route universe on the stored-first fetch", async () => {
+    renderPage("/chart/TEST?universe=all_equity");
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", {
+        detectPatterns: false,
+        universe: "all_equity",
+      }),
+    );
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the active patterns-store universe when the route carries none", async () => {
+    setUniverse("nifty500");
+    renderPage();
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", {
+        detectPatterns: false,
+        universe: "nifty500",
+      }),
+    );
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a custom route universe as unscoped, matching the list", async () => {
+    renderPage("/chart/TEST?universe=custom");
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", STORED_OPTIONS),
     );
@@ -444,7 +484,7 @@ describe("ChartView (pattern workspace)", () => {
     expect(body).toHaveAttribute("data-loading", "true");
     expect(body).toHaveAttribute("data-applied-asof", "");
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
-      "Loading as-of 2026-09-20 15:30",
+      "Loading as-of 20 Sep, 15:30",
     );
     expect(screen.getByTestId("patterns-fullscreen-asof-banner")).not.toHaveTextContent(
       "Viewing as of",
@@ -453,7 +493,7 @@ describe("ChartView (pattern workspace)", () => {
     replay.resolve(chartPayload());
     await waitFor(() =>
       expect(screen.getByTestId("patterns-fullscreen-asof-banner")).toHaveTextContent(
-        "Viewing as of 2026-09-20 15:30",
+        "Viewing as of 20 Sep, 15:30",
       ),
     );
     expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(
@@ -895,6 +935,80 @@ describe("ChartView freshness contract", () => {
     expect(screen.queryByTestId("chart-error")).toBeNull();
     expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-hits", "0");
+  });
+
+  it("paints phase-1 candles before phase-2 resolves, and keeps them when phase-2 fails", async () => {
+    const phase2 = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart)
+      .mockResolvedValueOnce(
+        chartPayload({ hits: [], indicators: INDICATORS, sr_zones: SR_ZONES }),
+      )
+      .mockImplementationOnce(() => phase2.promise);
+    renderPage();
+
+    // Phase 1 lands painted while detection is still in flight: no loader,
+    // candles + indicators on screen, hits still empty.
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+    expect(screen.queryByTestId("chart-loading")).toBeNull();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-candle-timeframe", "1D");
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-hits", "0");
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-indicators", "ready");
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute("data-sr-zones", "1");
+
+    phase2.reject(new Error("detect down"));
+    await waitFor(() =>
+      expect(screen.getByTestId("chart-warning-text")).toHaveTextContent("detect down"),
+    );
+    expect(screen.queryByTestId("chart-error")).toBeNull();
+    expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-candle-timeframe", "1D");
+  });
+
+  it("seeds instantly from the dock chart cache, then revalidates", async () => {
+    const { prefetchSymbolChart, __resetFullscreenChartCacheForTests } = await import(
+      "@/pages/patterns/patternsFullscreen"
+    );
+    __resetFullscreenChartCacheForTests();
+    const seededHit = { ...HIT, id: 99, pattern_name: "Seeded Wedge" };
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) =>
+      chartPayload({
+        hits:
+          typeof opts === "object" && (opts as { detectPatterns?: boolean })?.detectPatterns
+            ? [seededHit]
+            : [],
+        stale: true,
+        data_source: "cache",
+        cache_through: "2026-09-26T10:00:00+05:30",
+      }),
+    );
+    await prefetchSymbolChart("TEST", { timeframe: "1D" });
+
+    const revalidation = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => revalidation.promise);
+
+    renderPage();
+    // Seeded frame paints (with its stale badge facts) before the fetch lands.
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-list-item-0")).toHaveTextContent(
+        "Seeded Wedge",
+      ),
+    );
+    expect(screen.queryByTestId("chart-loading")).toBeNull();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-data-source", "cache");
+    expect(screen.getByTestId("chart-view")).toHaveAttribute(
+      "data-cache-through",
+      "2026-09-26T10:00:00+05:30",
+    );
+    expect(fetchSymbolChart).toHaveBeenCalled();
+
+    revalidation.resolve(chartPayload({ hits: [HIT] }));
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-list-item-0")).toHaveTextContent(
+        "Falling Wedge",
+      ),
+    );
+    __resetFullscreenChartCacheForTests();
   });
 
   it("a failed timeframe switch clears the old candles instead of showing them under the new frame", async () => {

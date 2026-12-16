@@ -22,6 +22,7 @@ export function ValueTable(props: ValueTableProps) {
       loadingMessage="Scanning for deep value…"
       emptyMessage="No deep-value matches for these filters"
       enableSorting
+      dense
       stickyHeader
       onRowClick={props.onRowClick}
       getRowTestId={(row) => `value-row-${row.symbol}`}

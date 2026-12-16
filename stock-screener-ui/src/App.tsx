@@ -4,6 +4,7 @@ import { Navigate, Route, Router, useLocation } from "@solidjs/router";
 import { AuthProvider, useAuth } from "./components/auth/AuthProvider";
 import { LoginForm, RegisterForm } from "./components/auth/LoginForm";
 import { NotificationContainer } from "./components/notifications/NotificationContainer";
+import { GlobalSpotlightHost } from "./components/search/GlobalSpotlightHost";
 import { PreviewChartProvider } from "./components/common/PreviewChartProvider";
 import { SymbolDockProvider } from "./components/common/SymbolDockProvider";
 import { useSymbolDock } from "./components/common/symbolDockContext";
@@ -91,6 +92,7 @@ function Shell(props: { children?: JSX.Element }) {
               <ErrorBoundary label="Page">{props.children}</ErrorBoundary>
             </Suspense>
             <NotificationContainer />
+            <GlobalSpotlightHost />
           </AppLayout>
         </Notifications>
       </SymbolDockProvider>

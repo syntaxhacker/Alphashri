@@ -7,13 +7,7 @@ import type {
   Trendline,
 } from "@/types/chartPatterns";
 import { PATTERN_SERIES_COLORS } from "@/config/patterns";
-import {
-  NEGATIVE,
-  PIVOT_OR_HIGH,
-  PIVOT_OR_LOW,
-  POSITIVE,
-  WARNING,
-} from "@/ui/palette";
+import { NEGATIVE, POSITIVE, WARNING } from "@/ui/palette";
 import type { LevelBookLevel, LevelBookPayload } from "@/types/levels";
 import { withAlpha } from "@/utils/color";
 import { toEpochSeconds } from "@/utils/chart/time";
@@ -244,7 +238,7 @@ export function buildPatternTVData({
 
   // The precomputed LevelBook is the single source for reference levels.
   // Chart-pattern indicators/trendlines stay separate; every S/R, 52W,
-  // session, pivot and VWAP line comes from this one payload.
+  // pivot and VWAP line comes from this one payload.
   const levelBookLevels = levelBook?.levels ?? [];
   for (const level of levelBookLevels) {
     if (level.geometry !== "horizontal") continue;
@@ -266,13 +260,6 @@ export function buildPatternTVData({
             ? (label ?? "52W High")
             : (label ?? (level.kind ? String(level.kind) : role));
       addLevel(level.price, WARNING, title);
-    } else if (level.source === "session") {
-      if (role !== "PDH" && role !== "PDL") continue;
-      addLevel(
-        level.price,
-        role === "PDH" ? PIVOT_OR_HIGH : PIVOT_OR_LOW,
-        label ?? role,
-      );
     }
   }
 

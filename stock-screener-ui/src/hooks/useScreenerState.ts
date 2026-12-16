@@ -1,4 +1,4 @@
-import { createEffect, createMemo } from "solid-js";
+import { createMemo, onMount } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { useSymbolDock } from "../components/common/symbolDockContext";
 import * as state from "../state";
@@ -69,14 +69,12 @@ export function useScreenerState(initialScreener?: string) {
   // first makes every memo/getter below re-run when the store notifies.
   const storeVersion = useStoreSubscription(subscribe);
 
-  let initialLoadDone = false;
-
-  // Load data on mount — only once. `createEffect` with no reactive read runs
-  // exactly once, which is what the React `[]` dependency array meant here.
-  createEffect(() => {
-    if (initialLoadDone) return;
-    initialLoadDone = true;
-
+  // Load data on mount — only once. `onMount` (not `createEffect`) so the
+  // initial fetch is tied to the container actually mounting: a deep-link
+  // hard load mounts the container directly, exactly like landing on the
+  // default tab and switching in-app (which reused data fetched while the
+  // container sat mounted on the Market tab).
+  onMount(() => {
     const useUrlScreener =
       initialScreener && (!state.screenerOptions.length || initialScreener !== state.activeScreener);
     if (useUrlScreener) {
@@ -94,7 +92,11 @@ export function useScreenerState(initialScreener?: string) {
         })
         .catch((err) => {
           console.error("Failed to load screeners:", err);
-          initialLoadDone = false;
+          // Never wedge on an empty skeleton: fetch with whatever screener
+          // is current so the page settles to data or its error panel
+          // (whose Refresh can retry), instead of an unrecoverable loading.
+          fetchScreener(undefined, undefined, state.activeScreener);
+          setupAutoRefresh();
         });
     } else {
       fetchScreener(undefined, undefined, state.activeScreener);

@@ -93,6 +93,7 @@ Rules:
 - Wait on the app, not the clock: `expect.poll`, `waitForResponse`, `toBeVisible`; **no `waitForTimeout`**.
 - E2E auth is seeded by `loginAsTestUser` (`addInitScript`), not a global setup.
 - Always pass a file filter, `--workers=2` or `4`, and `--output=/workspaces/test-rag/.agent-artifacts/<task>/pw-<name>` (Codespaces: never `/tmp`).
+- If Playwright launch fails missing a browser build (e.g. python playwright expects `chromium_headless_shell-1259` while the cache has `1208` from node playwright), check `~/.cache/ms-playwright` first and either align versions or pass `executable_path` to the existing `chrome-headless-shell`; do not blindly reinstall.
 - `tests/e2e/backtest-features.spec.ts` and `all-strategies-backtest.spec.ts` have known stale-selector failures; do not chase them unless the task touches those screens.
 
 ## 5. Backend tests
@@ -101,6 +102,9 @@ Rules:
 - Use `CI_MODE=1` for API app tests; never point at `db/alphashri.db`.
 - In-memory SQLite via the `test_engine` fixture; never write the real DB.
 - Target the files you touched; full backend suite is CI-only.
+- Patterns/live targeted tests (run only the lane you touched):
+  `CI_MODE=1 python -m pytest tests/test_chart_patterns_live.py tests/test_pattern_live_task.py tests/test_market_data_i1.py tests/test_rate_limiter_30min.py tests/test_watch_ltp_limiter.py tests/test_chart_patterns_universes_live.py tests/test_chart_patterns_universes_fallback.py -q`
+  (full list in `chart_patterns/CONTRACT.md` §7).
 - Backtest tests: `CI_MODE=1 python -m pytest tests/test_candle_engine.py tests/test_*_candle_parity.py tests/test_walkforward_api.py -q`.
 - `BACKTEST_ENGINE` unset defaults to `candle`; run explicit-`sim` legs in a fresh `BACKTEST_ENGINE=sim` subprocess (import-time shim), not in-process — see `AGENTS.md` Backtest Engine §.
 - If a route/schema changes, regenerate `openapi.yaml` and run the contract test:
@@ -116,7 +120,10 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 |---|---|
 | Add/fix an API endpoint | `openapi.yaml` → the tag’s router → its test |
 | Add a page/route | `docs/MAP.md` → nearest `src/pages/<feature>` |
+| Change global search (⌘K Spotlight) | `src/App.tsx` Shell → `src/components/search/GlobalSpotlightHost.tsx` (a mounted Market panel registers the opener that owns the chord/picks; `SpotlightPalette.tsx` is the Market palette) |
+| Change Home desk presets (incl. Intraday Desk) | `src/pages/home/homePanels.ts` (`PRESETS`; `intraday` is India-only) → `src/components/window/panelRegistry.ts` |
 | Change a table | `../TABLE_CHECKLIST.md` → `TanStackTable` / `tableCells` |
+| Change table windowing (`virtualize`) | `TanStackTable` (`src/components/common/TanStackTable.tsx`) → `src/components/common/table/windowing.ts`; Market opts in in `MarketScreenerPanel.tsx` (`rowWindowSize={80}`) |
 | Change colours | `docs/COLOR_SEMANTICS.md` → `src/utils/contrast.ts` |
 | Change layout height/spacing | `docs/LAYOUT_INVARIANTS.md` |
 | Add a chart | nearest `components/<feature>` + `loadEcharts` mock in unit tests |
@@ -124,6 +131,7 @@ source .venv/bin/activate && CI_MODE=1 python -m pytest tests/contract/test_open
 | Chart a US symbol (`/chart/:symbol?market=usa`) | `src/pages/chart/ChartView.tsx` → `market=usa` feed selector in `src/api/chartPatterns.ts` |
 | Change the Market Value view (`Table / Vis / Deep Value / Sections`) | `docs/market-screener.md` → `src/components/market/MarketMapView.tsx` → lazy `ValuePanel` in `src/components/value/` |
 | Add E2E coverage | copy the closest `tests/e2e/*.spec.ts` + fixtures above |
+| Chart patterns / live loop | `chart_patterns/CONTRACT.md` (frozen contract) → `chart_patterns/live.py` (`RingStore`/`LiveEngine`/`TIER_TIMEFRAMES`) + `pattern_live_task` in `api_server_fastapi.py` → `tests/test_chart_patterns_live.py`, `tests/test_pattern_live_task.py` |
 
 ## 7. Reading budget
 

@@ -12,7 +12,13 @@ import { setMobileDrawerOpen } from "@/state/ui";
 import { fetchSectionScan, type SectionScanResult } from "../../api/sections";
 import { defaultSectionsConfig } from "../../state/sections/config";
 import { HomePage } from "./HomePage";
-import { HOME_PANELS, normalizeHomeConfig, type HomeWindowConfig } from "./homePanels";
+import {
+  HOME_PANELS,
+  normalizeHomeConfig,
+  PRESETS,
+  presetWindows,
+  type HomeWindowConfig,
+} from "./homePanels";
 import { resetSectionPanels } from "./homeSectionPanels";
 
 vi.mock("../../api/sections", () => ({ fetchSectionScan: vi.fn() }));
@@ -22,7 +28,9 @@ const sectionScan = vi.mocked(fetchSectionScan);
 const CANVAS: CanvasSize = { w: 1280, h: 800 };
 
 /** Path + query are the contract: a wrong universe or cap would no longer match. */
-const SNAPSHOT_URL = /\/api\/market\/snapshot\?universe=all_equity&limit=4000$/;
+const SNAPSHOT_URL = /\/api\/market\/snapshot\?universe=all_equity&limit=4000(?:&format=columns)?$/;
+/** The snapshot hub's SSE probe: a 404 keeps the hub poll-only for its lifetime. */
+const SNAPSHOT_STREAM_URL = /\/api\/market\/snapshot\/stream\?/;
 const CHAIN_URL = /\/api\/options\/chain\//;
 /** The options panels now pick an expiry from the real listing instead of a text field. */
 const EXPIRIES_URL = /\/api\/(reports\/nifty\/expiries|options\/expiries\/)/;
@@ -130,6 +138,15 @@ function makeFetchMock() {
         updated_at: "rev-0",
         config: sectionsPayload,
       });
+    }
+    if (SNAPSHOT_STREAM_URL.test(url)) {
+      return {
+        ok: false,
+        status: 404,
+        headers: { get: () => null },
+        json: () => Promise.resolve({}),
+        text: () => Promise.resolve(""),
+      } as unknown as Response;
     }
     if (SNAPSHOT_URL.test(url)) return jsonResponse(MARKET_SNAPSHOT_PAYLOAD);
     if (SNAPSHOT_ANY_URL.test(url)) return jsonResponse(MARKET_SNAPSHOT_PAYLOAD);
@@ -299,6 +316,77 @@ describe("HOME window desk", () => {
       "options.chain",
       "sector.detail",
     ]);
+  });
+
+  it("(reopen) closing a preset window and reopening it via the picker reuses the freed cell on the measured canvas", async () => {
+    // No canvas prop: exactly the real app, where the size arrives from
+    // WindowManager's measurement (happy-dom reports 0, so the viewport stub
+    // is the measured box). The 1280x800 fallback would size the cascade
+    // 666px wide; the measured 1538 box gives the freed cell's 770px.
+    const canvas: CanvasSize = { w: 1538, h: 780 };
+    stubViewport(canvas.w, canvas.h);
+    const intraday = PRESETS.find((preset) => preset.id === "intraday")!;
+    const cells = presetWindows(intraday, canvas);
+    const types = ["sector.detail", "sector.table", "sector.movers", "market.heatmap"];
+    const windows: WindowState[] = cells.map((cell, index) => ({
+      ...cell,
+      id: `${types[index]}-${index + 1}`,
+      type: types[index],
+      title: types[index],
+    }));
+    const { transport, put } = makeTransport(config([{ name: "Main", windows }], "Main"));
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} />
+      </UIProvider>
+    ));
+    goDesk();
+    await screen.findByTestId("sector-detail-panel");
+
+    fireEvent.click(screen.getByTestId("window-close-sector.detail-1"));
+    await waitFor(() => expect(screen.queryByTestId("sector-detail-panel")).not.toBeInTheDocument());
+
+    selectOption(screen.getByLabelText("Add window"), "sector.detail");
+    await screen.findByTestId("sector-detail-panel");
+
+    const reopened = box("sector.detail-4");
+    const rect = {
+      x: Number.parseFloat(reopened.style.left),
+      y: Number.parseFloat(reopened.style.top),
+      w: Number.parseFloat(reopened.style.width),
+      h: Number.parseFloat(reopened.style.height),
+    };
+    // All four cells: [board TL, tailwind BL, patterns TR, alerts BR].
+    expect(rect).toEqual({
+      x: cells[0].x,
+      y: cells[0].y,
+      w: cells[2].x - cells[0].x,
+      h: cells[1].y - cells[0].y,
+    });
+    expect(rect.x + rect.w).toBeLessThanOrEqual(canvas.w);
+    expect(rect.y + rect.h).toBeLessThanOrEqual(canvas.h);
+    for (const neighbour of windows.slice(1)) {
+      const el = box(neighbour.id);
+      const other = {
+        x: Number.parseFloat(el.style.left),
+        y: Number.parseFloat(el.style.top),
+        w: Number.parseFloat(el.style.width),
+        h: Number.parseFloat(el.style.height),
+      };
+      const overlaps =
+        rect.x < other.x + other.w &&
+        other.x < rect.x + rect.w &&
+        rect.y < other.y + other.h &&
+        other.y < rect.y + rect.h;
+      expect(overlaps, neighbour.id).toBe(false);
+      // Neighbour rects are the preset cells, untouched by the reopen.
+      expect(other).toEqual({ x: neighbour.x, y: neighbour.y, w: neighbour.w, h: neighbour.h });
+    }
+
+    await waitFor(() => expect(put).toHaveBeenCalled(), { timeout: 3000 });
+    const saved = put.mock.lastCall![1] as unknown as HomeWindowConfig;
+    const reopenedSaved = saved.layouts[0].windows.find((w) => w.id === "sector.detail-4")!;
+    expect(reopenedSaved).toMatchObject(rect);
   });
 
   it("(h) named layout tabs persist and restore their windows separately", async () => {
@@ -867,27 +955,55 @@ describe("HOME market switcher", () => {
     );
   });
 
-  it("(desk) USA desk seeds heatmap + sector table under the usa scope, with no options chain", async () => {
+  it("(desk) USA desk seeds the USA Monitor preset under the usa scope, with no options chain", async () => {
     const { transport, put } = makeTransport();
     mountHome(transport);
     goDesk();
-    await screen.findByTestId("market-heatmap-panel");
+    await screen.findByTestId("market-heatmap-panel", {}, { timeout: 5000 });
 
     selectOption(marketSelect(), "usa");
 
-    // deskKey carries the market, so the frames rebuild on the switch.
-    await screen.findByTestId("window-sector.table-2");
+    // deskKey carries the market, so the frames rebuild on the switch. The
+    // fresh USA seed is the USA Monitor preset: radar, heatmap, sector
+    // heatmap and sector table (never the India-only news.feed).
+    await screen.findByTestId("window-catalyst.radar-1");
+    await screen.findByTestId("window-market.heatmap-2");
+    await screen.findByTestId("window-sector.heatmap-3");
+    await screen.findByTestId("window-sector.table-4");
     expect(screen.queryByTestId("window-options.chain-2")).not.toBeInTheDocument();
     expect(screen.queryByTestId("options-chain-window")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("window-news.feed-4")).not.toBeInTheDocument();
+    // The heatmap follows the USA ctx universe.
+    await waitFor(
+      () => expect(requestedUrls().some((url) => url.includes("universe=us"))).toBe(true),
+      { timeout: 3000 },
+    );
+
+    // The picker offers no options panels on a market without options.
+    const pickerValues = Array.from(
+      (screen.getByLabelText("Add window") as HTMLSelectElement).options,
+    ).map((option) => option.value);
+    expect(pickerValues.some((value) => value.startsWith("options."))).toBe(false);
+    expect(pickerValues).toContain("sector.table");
+
+    // The preset menu offers USA Monitor, not the India Monitor.
+    fireEvent.click(await screen.findByTestId("home-preset-menu-trigger"));
+    expect(await screen.findByTestId("home-preset-usa-monitor")).toBeInTheDocument();
+    expect(screen.queryByTestId("home-preset-monitor")).toBeNull();
 
     selectOption(screen.getByLabelText("Add window"), "sector.detail");
     await screen.findByTestId("sector-detail-panel");
-    await waitFor(() => expect(put).toHaveBeenCalled(), { timeout: 3000 });
+    await waitFor(() => {
+      const saved = put.mock.lastCall?.[1] as unknown as HomeWindowConfig | undefined;
+      expect(saved?.layouts[0].windows.map((w) => w.type)).toContain("sector.detail");
+    }, { timeout: 3000 });
     const [scope, payload] = put.mock.lastCall!;
     expect(scope).toBe("window.home.usa");
     const saved = payload as unknown as HomeWindowConfig;
     expect(saved.layouts[0].windows.map((w) => w.type)).toEqual([
+      "catalyst.radar",
       "market.heatmap",
+      "sector.heatmap",
       "sector.table",
       "sector.detail",
     ]);

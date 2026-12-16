@@ -73,6 +73,13 @@ describe("Window — truncated title hover affordance", () => {
 });
 
 describe("Window — title-bar controls and stacked height", () => {
+  it("pop-out control is labelled as a snapshot (aria-label and title agree)", () => {
+    renderWindow("OPTIONS CHAIN");
+    const popout = screen.getByTestId("window-popout-a");
+    expect(popout).toHaveAttribute("aria-label", "Pop out snapshot OPTIONS CHAIN");
+    expect(popout).toHaveAttribute("title", "Pop out snapshot OPTIONS CHAIN");
+  });
+
   it("every title-bar control is at least a 24px target (h-6 w-6)", () => {
     renderWindow("OPTIONS CHAIN");
 

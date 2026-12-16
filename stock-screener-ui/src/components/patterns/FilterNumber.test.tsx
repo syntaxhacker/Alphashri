@@ -62,6 +62,12 @@ describe("FilterNumber", () => {
     expect(input).toHaveAttribute("step", "0.5");
   });
 
+  test("forwards aria-label so the spinbutton has an accessible name", () => {
+    render(() => <FilterNumber testId="fn" onChange={vi.fn()} aria-label="Score ≥" />);
+    expect(screen.getByRole("spinbutton", { name: "Score ≥" })).toBeInTheDocument();
+    expect(inputOf("fn")).toHaveAttribute("aria-label", "Score ≥");
+  });
+
   test("forwards disabled to the underlying input", () => {
     render(() => <FilterNumber testId="fn" onChange={vi.fn()} disabled />);
     expect(inputOf("fn")).toBeDisabled();

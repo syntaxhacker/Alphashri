@@ -19,6 +19,9 @@ vi.mock("../api/chartPatterns", async () => {
     streamResults: vi.fn(async (_query: unknown, handlers: { onError?: (e: Error) => void }) => {
       handlers.onError?.(new Error("stream unavailable"));
     }),
+    streamJobStatus: vi.fn(async (_id: unknown, handlers: { onError?: (e: Error) => void }) => {
+      handlers.onError?.(new Error("job stream unavailable"));
+    }),
   };
 });
 
@@ -124,7 +127,8 @@ describe("chartPatterns catalog bootstrap", () => {
 
     const state = getChartPatternsState();
     expect(state.timeframes.map((tf) => tf.id)).toEqual(["1D"]);
-    expect(state.universes.map((universe) => universe.id)).toEqual(["nifty50"]);
+    // API universes plus the client-side live pseudo-universe pill.
+    expect(state.universes.map((universe) => universe.id)).toEqual(["nifty50", "live"]);
     expect(state.patterns.map((pattern) => pattern.pattern_id)).toEqual(["falling_wedge"]);
     expect(mocked.fetchTimeframes).toHaveBeenCalledTimes(1);
     expect(mocked.fetchUniverses).toHaveBeenCalledTimes(1);

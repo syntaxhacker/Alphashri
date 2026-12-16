@@ -3,8 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, screen } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { render } from "solid-js/web";
-import { VIZ_BG, VIZ_TEXT } from "@/ui/palette";
-import { contrastRatio, parseColor } from "@/utils/contrast";
+import { POSITIVE, VIZ_BG, VIZ_TEXT } from "@/ui/palette";
+import { compositeOver, contrastRatio, parseColor } from "@/utils/contrast";
 import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import { Range52ListItem } from "./Range52ListItem";
 import { range52RowDisplay, type Range52Row } from "./range52Metrics";
@@ -316,6 +316,64 @@ describe("Range52ListItem plain-language row", () => {
     }
     const dot = screen.getByTestId("range52-dot-TEST");
     expect(dot.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("gap chip shows the compact gap to the high with the full level in its title", () => {
+    // 119.04 vs 120 = 0.8% below the high.
+    renderItem(makeRow({ close: 119.04, high52w: 120 }), "high");
+    const chip = screen.getByTestId("range52-gap-TEST");
+    expect(chip).toHaveTextContent("0.8% to high");
+    expect(chip.getAttribute("title")).toBe("0.8% below 52-week high of ₹120");
+    expect(chip.className).toContain("tabular-nums");
+    // The plain distance column still carries the direction words.
+    expect(screen.getByTestId("range52-distance-TEST")).toHaveTextContent("0.8% below high");
+  });
+
+  test("gap chip on the low side reads above the low", () => {
+    renderItem(makeRow(), "low");
+    const chip = screen.getByTestId("range52-gap-TEST");
+    expect(chip).toHaveTextContent("25.0% above low");
+    expect(chip.getAttribute("title")).toBe("25.0% above 52-week low of ₹80");
+  });
+
+  test("no gap chip when the distance is n/a", () => {
+    renderItem(makeRow({ close: null, high52w: null, low52w: null }), "high");
+    expect(screen.queryByTestId("range52-gap-TEST")).not.toBeInTheDocument();
+  });
+
+  test("new-high badge renders for a touch on the snapshot (as-of) date, even when the close fell away", () => {
+    renderItem(makeRow({ close: 100, highLastTouch: "2026-12-05" }), "high", "2026-12-05");
+    const badge = screen.getByTestId("range52-new-high-TEST");
+    expect(badge).toHaveTextContent("New high today");
+    expect(badge.getAttribute("title")).toContain("5 Dec");
+    expect(badge.getAttribute("title")).toContain("snapshot date");
+    // sr text names the date; the visible label stays compact.
+    expect(badge.querySelector(".sr-only")?.textContent).toContain("5 Dec");
+    // POSITIVE ink on its 12% tint over the row background clears AA text.
+    expect(contrastRatio(POSITIVE, compositeOver(POSITIVE, VIZ_BG, 0.12))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("new-high badge also renders at a 0.0% gap with an old touch", () => {
+    renderItem(makeRow({ close: 120, high52w: 120, highLastTouch: "2026-01-01" }), "high", "2026-12-05");
+    expect(screen.getByTestId("range52-new-high-TEST")).toHaveTextContent("New high today");
+    expect(screen.getByTestId("range52-new-high-TEST").getAttribute("title")).toContain("0.0% gap");
+  });
+
+  test("no new-high badge for a yesterday touch, and none on the low side", () => {
+    renderItem(makeRow({ close: 100, highLastTouch: "2026-12-04" }), "high", "2026-12-05");
+    expect(screen.queryByTestId("range52-new-high-TEST")).not.toBeInTheDocument();
+    cleanup();
+    renderItem(makeRow({ symbol: "TEST2", lowLastTouch: "2026-12-05", highLastTouch: "2026-12-05" }), "low", "2026-12-05");
+    expect(screen.queryByTestId("range52-new-high-TEST2")).not.toBeInTheDocument();
+  });
+
+  test("DRREDDY regression: days_ago=0 beside a Jun exact touch gets no badge", () => {
+    renderItem(
+      makeRow({ symbol: "DRREDDY", close: 1392, high52w: 1414.9, low52w: 1101, highDaysAgo: 0, highLastTouch: "2026-06-29" }),
+      "high",
+      "2026-12-05",
+    );
+    expect(screen.queryByTestId("range52-new-high-DRREDDY")).not.toBeInTheDocument();
   });
 
   test("the row keeps the shared focus-visible outline, which clears the 3:1 graphic floor", () => {

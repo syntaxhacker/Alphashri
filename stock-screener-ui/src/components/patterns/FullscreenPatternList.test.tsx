@@ -15,6 +15,7 @@ import {
   newestHit,
   sortHitsNewest,
 } from "./FullscreenPatternList";
+import { PATTERNS_EMPTY_COPY } from "./patternFormat";
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -120,10 +121,10 @@ describe("FullscreenPatternList", () => {
     expect(onSelect).toHaveBeenCalledWith(NEW);
   });
 
-  test("shows each row's formation date, bars-ago, status and confidence", () => {
+  test("shows each row's freshness bucket (date in tooltip), status and confidence", () => {
     render(() => <FullscreenPatternList hits={[NEW]} activeKey={null} onSelect={vi.fn()} />);
     const row = screen.getByTestId("patterns-fullscreen-list-item-0");
-    expect(row).toHaveTextContent("26 Sep · 2d ago");
+    expect(row).toHaveTextContent("just formed · 2d");
     expect(row).toHaveTextContent("70.0%");
     expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
   });
@@ -157,7 +158,7 @@ describe("FullscreenPatternList", () => {
   test("empty state", () => {
     render(() => <FullscreenPatternList hits={[]} activeKey={null} onSelect={vi.fn()} />);
     expect(screen.getByText("Patterns (0)")).toBeInTheDocument();
-    expect(screen.getByText("No patterns detected")).toBeInTheDocument();
+    expect(screen.getByText(PATTERNS_EMPTY_COPY)).toBeInTheDocument();
   });
 
   test("updates when the hits and activeKey props change", () => {

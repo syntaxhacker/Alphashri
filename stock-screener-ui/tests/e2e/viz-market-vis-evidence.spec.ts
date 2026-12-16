@@ -506,10 +506,9 @@ async function assertLoaded(page: Page, mode: ModeSpec, expectedRows?: number): 
       const bars = await page.locator('[data-testid="market-flow-sr-list"] [data-sector]').count();
       expect(bars, `money flow rendered ${bars} sector bars`).toBeGreaterThan(0);
       await expect(page.getByTestId("market-flow-bars").locator("canvas")).toBeVisible();
-      await expect(page.getByTestId("market-flow-summary")).toBeVisible();
-      await expect(page.getByTestId("market-flow-top-inflows")).toBeVisible();
-      await expect(page.getByTestId("market-flow-top-outflows")).toBeVisible();
-      await expect(page.getByTestId("market-flow-count")).toHaveText(/\d+ sectors · \d+ stocks/);
+      // #680: Money Flow is chart-only — no summary/top-inflows/outflows DOM.
+      // Count label is the net/in/out/sector form (MarketFlowView contract).
+      await expect(page.getByTestId("market-flow-count")).toHaveText(/Net .+ · \d+ in \/ \d+ out · \d+ sectors/);
       break;
     }
     case "range52": {
@@ -681,11 +680,17 @@ async function applyOption(page: Page, option: OptionSpec): Promise<void> {
  */
 /** A scrolled rail may not start mid-label; min-w-max chips give real seams. */
 async function assertRailSeam(page: Page, testId: string, captureId: string, width: number): Promise<void> {
-  const rail = await page.getByTestId(testId).evaluate((track: HTMLElement) => ({
-    scrollLeft: track.scrollLeft,
-    maxScroll: track.scrollWidth - track.clientWidth,
-    seams: [...track.querySelectorAll<HTMLElement>("button")].map((chip) => chip.offsetLeft),
-  }));
+  const rail = await page.getByTestId(testId).evaluate((track: HTMLElement) => {
+    // Mandatory snap aligns chips to the padding-box snapport, inset by the
+    // track border — resting scrollLeft is offsetLeft − borderLeftWidth
+    // (first chip: 3 − 1 = 2), not the raw offsetLeft.
+    const border = Number.parseFloat(getComputedStyle(track).borderLeftWidth) || 0;
+    return {
+      scrollLeft: track.scrollLeft,
+      maxScroll: track.scrollWidth - track.clientWidth,
+      seams: [...track.querySelectorAll<HTMLElement>("button")].map((chip) => chip.offsetLeft - border),
+    };
+  });
   if (rail.scrollLeft <= 0 || rail.scrollLeft >= rail.maxScroll - 1) return;
   expect(
     rail.seams,
@@ -706,8 +711,22 @@ async function assertScrollCues(page: Page, width: number, capture: Capture): Pr
     const touchCues = await page.locator('[data-testid="range52-touch-scroll"]').count();
     expect(touchCues, `${capture.id} @${width}: touch timeline scroll cues`).toBeGreaterThanOrEqual(0);
   }
-  // The vis selector fits at desktop width, so no scroll cue paints.
-  expect(visCues, `${capture.id} @${width}: vis selector scroll cues`).toBe(0);
+  // The vis selector overflows its pill track at desktop width (13 modes
+  // since the swing chip, 2026-12-11: scrollWidth 1075 vs clientWidth 1044
+  // at 1600), so the right scroll cue legitimately paints until the rail
+  // rests at its end. Gate cue ⇔ live overflow geometry (SegmentedControl
+  // shouldShowSegmentedScrollCue), not a fixed count.
+  const visTrack = await page.getByTestId("market-vis-selector").evaluate((track: HTMLElement) => ({
+    scrollWidth: track.scrollWidth,
+    clientWidth: track.clientWidth,
+    scrollLeft: track.scrollLeft,
+  }));
+  const visOverflows = visTrack.scrollWidth > visTrack.clientWidth + 1;
+  const visAtEnd = visTrack.scrollLeft + visTrack.clientWidth >= visTrack.scrollWidth - 1;
+  expect(
+    visCues,
+    `${capture.id} @${width}: vis selector scroll cues (scrollWidth=${visTrack.scrollWidth} clientWidth=${visTrack.clientWidth} scrollLeft=${visTrack.scrollLeft})`,
+  ).toBe(visOverflows && !visAtEnd ? 1 : 0);
   await assertRailSeam(page, "market-vis-selector", capture.id, width);
   // Selected treatment is the shared selection vocabulary (src/ui/selection.ts,
   // #559): tone wash + ink + a 1px tone edge — not a shadow ring (the pre-#559

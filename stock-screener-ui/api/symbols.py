@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from api.auth import get_current_user
 
 router = APIRouter(tags=["symbols"])
 
@@ -78,21 +80,23 @@ def _load_instruments():
     if _instruments_loaded:
         return _instruments_cache
 
+    db_error = None
+    rows: List[Dict] = []
     try:
-        db = SessionLocal()
         # Only search_symbols consumes this cache; it reads these four keys.
         # Projecting them keeps the cold-start load off the wide instrument row.
-        instruments = (
-            db.query(
-                Instrument.trading_symbol,
-                Instrument.name,
-                Instrument.isin,
-                Instrument.segment,
+        with SessionLocal() as db:
+            instruments = (
+                db.query(
+                    Instrument.trading_symbol,
+                    Instrument.name,
+                    Instrument.isin,
+                    Instrument.segment,
+                )
+                .filter(Instrument.segment == 'NSE_EQ')
+                .all()
             )
-            .filter(Instrument.segment == 'NSE_EQ')
-            .all()
-        )
-        _instruments_cache = [
+        rows = [
             {
                 "trading_symbol": symbol,
                 "name": name,
@@ -101,21 +105,45 @@ def _load_instruments():
             }
             for symbol, name, isin, segment in instruments
         ]
-        db.close()
-        if _instruments_cache:
-            _instruments_loaded = True
-            print(f"✅ Loaded {len(_instruments_cache)} instruments from database")
-        else:
-            # Leave _instruments_loaded False: an empty table at startup must
-            # not latch for the process lifetime — a later seed must be
-            # picked up by the next load instead of requiring a restart.
-            print("⚠️ Database has 0 NSE_EQ instruments — symbol search will be empty")
-        return _instruments_cache
     except Exception as e:
-        # Same latch bug on the failure path: a transient error must stay
-        # retryable on the next call, not poison search until restart.
-        print(f"⚠️ Failed to load instruments from database: {e}")
+        db_error = e
+
+    if rows:
+        _instruments_cache = rows
+        _instruments_loaded = True
+        print(f"✅ Loaded {len(rows)} instruments from database")
         return _instruments_cache
+
+    # Live envs can have an empty instruments table (seed_instruments.py is
+    # manual and never runs at startup), which used to cache [] forever and
+    # silently break every local-only caller. Fall back to the shared
+    # instruments JSON file — the same source the options endpoints use.
+    if db_error is not None:
+        print(
+            f"⚠️ Failed to load instruments from database: {db_error} "
+            f"— falling back to instruments file {_instruments_json_path()}"
+        )
+    else:
+        print(
+            "⚠️ Database has 0 NSE_EQ instruments — falling back to "
+            f"instruments file {_instruments_json_path()}"
+        )
+    rows = _load_instruments_from_file()
+    if rows:
+        _instruments_cache = rows
+        _instruments_loaded = True
+        print(
+            f"✅ Loaded {len(rows)} instruments from {_instruments_json_path()} "
+            "(database instruments empty/unavailable)"
+        )
+        return _instruments_cache
+
+    # Leave _instruments_loaded False: an empty/failed load must not latch
+    # for the process lifetime — a later DB seed or instruments file is
+    # picked up by the next load instead of requiring a restart. (Same
+    # retryable latch fix on both the empty and exception paths.)
+    _instruments_cache = []
+    return _instruments_cache
 
 
 def _instruments_json_path() -> Path:
@@ -125,6 +153,43 @@ def _instruments_json_path() -> Path:
         / "config_and_utils"
         / "nse_instruments.json"
     )
+
+
+def _load_instruments_from_file() -> List[Dict]:
+    """Project NSE_EQ rows from the shared instruments JSON file.
+
+    Same four-key projection as the DB load. An unreadable file or one with
+    no NSE_EQ rows logs loudly (with the path) and returns [] — callers must
+    not cache that outcome (see _load_instruments).
+    """
+    path = _instruments_json_path()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            records = json.load(fh)
+    except Exception as exc:
+        print(
+            f"🚨 Symbol search unavailable: database instruments empty and "
+            f"instruments file unreadable ({path}): {exc}"
+        )
+        return []
+    rows = [
+        {
+            "trading_symbol": rec.get("trading_symbol") or "",
+            "name": rec.get("name") or "",
+            "isin": rec.get("isin") or "",
+            "segment": rec.get("segment") or "",
+        }
+        for rec in records or []
+        if isinstance(rec, dict)
+        and rec.get("segment") == "NSE_EQ"
+        and rec.get("trading_symbol")
+    ]
+    if not rows:
+        print(
+            f"🚨 Symbol search unavailable: instruments file {path} "
+            "contains 0 NSE_EQ rows"
+        )
+    return rows
 
 
 def _fno_symbols_from_records(records) -> set:
@@ -407,6 +472,16 @@ async def search_symbols(
         src = "local"
 
     instruments = [] if src == "tv" and not fno else _current_instruments()
+
+    qq = q.strip() if isinstance(q, str) else ""
+    if not qq:
+        # An empty trimmed query matches every row via containment; mirror
+        # the TV branch's empty guard in the normal 200-empty shape.
+        resolved_source = (
+            "tv" if src == "tv" or (src == "auto" and not instruments) else "local"
+        )
+        return {"results": [], "query": "", "total": 0, "source": resolved_source}
+
     # The file fallback parses ~45 MB; keep it off the event loop on first hit.
     fno_symbols = (
         await asyncio.to_thread(_fno_underlyings, instruments)
@@ -488,8 +563,15 @@ async def search_symbols(
     return {"results": results, "query": qq, "total": len(results), "source": "local"}
 
 
+def _require_admin(user=Depends(get_current_user)):
+    """Admin-only gate for debug surfaces; 403 for authenticated non-admins."""
+    if not getattr(user, "is_admin", False):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
 @router.get("/api/instruments/debug")
-async def debug_instruments():
+async def debug_instruments(user=Depends(_require_admin)):
     from db.database import SessionLocal
     from db.models import Instrument
 

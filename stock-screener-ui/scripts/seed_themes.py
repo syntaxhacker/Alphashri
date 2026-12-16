@@ -37,7 +37,45 @@ def load_theme_file(path: Path) -> List[dict]:
     return items
 
 
-def load_valid_symbols(db=None) -> Set[str]:
+def _instruments_json_candidates(instruments_json_path=None) -> List[Path]:
+    if instruments_json_path is not None:
+        return [Path(instruments_json_path)]
+    # scripts/ -> stock-screener-ui/ -> repo root (same resolution as
+    # scripts/seed_instruments.py and api/symbols._instruments_json_path);
+    # cwd candidates cover running from the repo root or stock-screener-ui/.
+    repo_root = Path(__file__).resolve().parents[2]
+    candidates = [
+        repo_root / "upstox_trader" / "config_and_utils" / "nse_instruments.json",
+        Path.cwd().parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json",
+        Path.cwd() / "upstox_trader" / "config_and_utils" / "nse_instruments.json",
+    ]
+    unique: List[Path] = []
+    for candidate in candidates:
+        if candidate not in unique:
+            unique.append(candidate)
+    return unique
+
+
+def _load_nse_eq_symbols_from_instruments_json(path: Path) -> Set[str]:
+    with open(path, "r", encoding="utf-8") as f:
+        records = json.load(f)
+    if not isinstance(records, list):
+        return set()
+    symbols: Set[str] = set()
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        # Segment only, no instrument_type filter: curated symbols include
+        # NSE_EQ rows typed BE/BZ/ST/SM, exactly as on the DB instruments path.
+        if str(rec.get("segment") or "").strip() != "NSE_EQ":
+            continue
+        symbol = str(rec.get("trading_symbol") or "").strip().upper()
+        if symbol:
+            symbols.add(symbol)
+    return symbols
+
+
+def load_valid_symbols(db=None, instruments_json_path=None) -> Set[str]:
     try:
         from api.symbols import _load_instruments
         cached = _load_instruments() or []
@@ -47,6 +85,7 @@ def load_valid_symbols(db=None) -> Set[str]:
             if i.get("segment") == "NSE_EQ" and i.get("trading_symbol")
         }
         if symbols:
+            print(f"  (valid NSE_EQ symbols source: instrument cache (DB), count={len(symbols)})")
             return symbols
     except Exception as exc:
         print(f"  (instrument cache unavailable: {exc}, falling back to DB query)")
@@ -60,10 +99,29 @@ def load_valid_symbols(db=None) -> Set[str]:
         close = True
     try:
         rows = db.query(Instrument.trading_symbol).filter(Instrument.segment == "NSE_EQ").all()
-        return {str(r[0]).strip().upper() for r in rows if r[0]}
+        symbols = {str(r[0]).strip().upper() for r in rows if r[0]}
+        if symbols:
+            print(f"  (valid NSE_EQ symbols source: instruments table (DB query), count={len(symbols)})")
+            return symbols
     finally:
         if close:
             db.close()
+
+    # Fresh-DB trap: both DB sources empty would seed every theme with 0
+    # constituents. Fall back to the shared Upstox instruments file.
+    for candidate in _instruments_json_candidates(instruments_json_path):
+        if not candidate.exists():
+            continue
+        try:
+            symbols = _load_nse_eq_symbols_from_instruments_json(candidate)
+        except Exception as exc:
+            print(f"  (instruments JSON fallback unavailable: {candidate}: {exc})")
+            continue
+        if symbols:
+            print(f"  (valid NSE_EQ symbols source: nse_instruments.json fallback ({candidate}), count={len(symbols)})")
+            return symbols
+    print("  (valid NSE_EQ symbols source: none — instrument cache, DB and nse_instruments.json all empty/unavailable)")
+    return set()
 
 
 def upsert_themes(

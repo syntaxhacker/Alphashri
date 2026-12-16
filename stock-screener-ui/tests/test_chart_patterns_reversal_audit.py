@@ -23,12 +23,16 @@ from chart_patterns import features as F
 from chart_patterns.detectors.common import DETECTORS, PATTERN_CATALOG, fmt_date
 from tests.helpers.chart_frames import INDEX as _INDEX, frame
 
+pytestmark = pytest.mark.unit
+
 REVERSAL = {
     "falling_wedge",
     "rising_wedge",
     "diamond_bottom",
     "triple_bottom",
     "double_bottom",
+    "w_pattern",
+    "inverse_w",
     "head_shoulders",
     "inverse_head_shoulders",
     "rounding_bottom",
@@ -38,6 +42,7 @@ BULLISH = {
     "diamond_bottom",
     "triple_bottom",
     "double_bottom",
+    "w_pattern",
     "inverse_head_shoulders",
     "rounding_bottom",
 }
@@ -100,6 +105,18 @@ def _triple_bottom():
     return frame(interp(anchors, n))
 
 
+def _w_pattern():
+    n = 72
+    anchors = [(0, 110), (10, 100), (25, 115), (40, 100), (55, 118), (n - 1, 121)]
+    return frame(interp(anchors, n))
+
+
+def _inverse_w():
+    n = 72
+    anchors = [(0, 110), (10, 120), (25, 105), (40, 120), (55, 102), (n - 1, 101)]
+    return frame(interp(anchors, n))
+
+
 def _head_shoulders():
     n = 70
     anchors = [(0, 105), (15, 115), (25, 105), (35, 130), (45, 104), (55, 114), (65, 100)]
@@ -130,6 +147,8 @@ GEOMETRIES = {
     "rising_wedge": _rising_wedge,
     "double_bottom": _double_bottom,
     "triple_bottom": _triple_bottom,
+    "w_pattern": _w_pattern,
+    "inverse_w": _inverse_w,
     "head_shoulders": _head_shoulders,
     "inverse_head_shoulders": _inverse_head_shoulders,
     "rounding_bottom": _rounding_bottom,
@@ -463,7 +482,7 @@ def test_diamond_bottom_draws_full_four_line_lens():
         assert left[0][1] < left[0][3] or left[1][1] > left[1][3]
 
 
-@pytest.mark.parametrize("pid", ["double_bottom", "triple_bottom"])
+@pytest.mark.parametrize("pid", ["double_bottom", "triple_bottom", "w_pattern"])
 def test_bottom_neckline_is_horizontal_breakout_envelope(pid):
     """Neckline is a horizontal upper envelope == breakout_level; bottoms drawn."""
     df, hits = _hits(pid)
@@ -483,6 +502,30 @@ def test_bottom_neckline_is_horizontal_breakout_envelope(pid):
         # A support line connecting the bottom pivots is drawn (segment/complex).
         assert len(hit.trendlines) >= 2
         # Pattern end reaches the last neckline bar (bottoms / breakout).
+        end_iso = _end_iso(df, hit)
+        assert end_iso >= neck[-1]["t"]
+
+
+@pytest.mark.parametrize("pid", ["inverse_w"])
+def test_top_neckline_is_horizontal_breakout_envelope(pid):
+    """Inverse W neckline is a horizontal lower envelope == breakout_level."""
+    df, hits = _hits(pid)
+    assert hits
+    for hit in hits:
+        straights = [t for t in hit.trendlines if _straight_seg(df, t) is not None]
+        horizontals = [
+            t
+            for t in straights
+            if t[0]["price"] == pytest.approx(t[-1]["price"], abs=1e-6)
+        ]
+        assert horizontals, "no horizontal neckline drawn"
+        neck = horizontals[0]
+        assert neck[0]["price"] == pytest.approx(hit.breakout_level, rel=1e-6)
+        # Neckline is a true lower envelope over its span.
+        assert _violations(df, neck, 0.0)[1] == 0
+        # A resistance line connecting the top pivots is drawn alongside it.
+        assert len(hit.trendlines) >= 2
+        # Pattern end reaches the last neckline bar (tops / breakdown).
         end_iso = _end_iso(df, hit)
         assert end_iso >= neck[-1]["t"]
 

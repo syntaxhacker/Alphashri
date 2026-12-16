@@ -127,15 +127,29 @@ PROFILE_META = {
         'section_labels': {'primary': '🎯 APPROACHING 52W HIGH', 'secondary': '✅ TOUCHED 52W HIGH'},
         'section_descriptions': {
             'primary': 'Stocks nearing 52-week high using Upstox-computed ranges (no TradingView)',
-            'secondary': 'At or within 1% of Upstox 52-week high (gap < 1%); Days Ago = calendar days since last within 2% of the high',
+            'secondary': 'Touched = within 1% of Upstox 52-week high at close OR Days Ago = 0 (touched today); Days Ago = calendar days since last within 2% of the high',
         },
         'filters': [
-            {'key': 'max_52w_gap', 'label': '52W Gap ≤', 'type': 'number', 'min': -5, 'max': 20, 'step': 0.1, 'default': 5},
+            {'key': 'max_52w_gap', 'label': '52W Gap ≤', 'type': 'number', 'min': -5, 'max': 20, 'step': 0.1, 'default': 10},
             {'key': 'min_volume_m', 'label': 'Vol M ≥', 'type': 'number', 'min': 0, 'max': 200, 'step': 0.05, 'default': 0.0},
-            {'key': 'min_turnover_cr', 'label': 'Turnover Cr ≥', 'type': 'number', 'min': 0, 'max': 5000, 'step': 0.5, 'default': 0.5},
+            {'key': 'min_turnover_cr', 'label': 'Turnover Cr ≥', 'type': 'number', 'min': 0, 'max': 5000, 'step': 0.5, 'default': 0},
         ],
         'default_sort': {'column': 'to_52w_high', 'direction': 'asc'},
         'score_formula': 'Proximity to 52W high (100 − gap%) + optional volume',
+    },
+    '52w_low': {
+        'section_labels': {'primary': '🎯 NEAR 52W LOW', 'secondary': '✅ TOUCHED 52W LOW'},
+        'section_descriptions': {
+            'primary': 'Stocks nearing 52-week low using Upstox-computed ranges (no TradingView)',
+            'secondary': 'Touched = within 1% of Upstox 52-week low at close OR Days Ago = 0 (touched today); Days Ago = calendar days since last touch of the 52-week low',
+        },
+        'filters': [
+            {'key': 'max_52w_low_gap', 'label': '52W Low Gap ≤', 'type': 'number', 'min': 0, 'max': 20, 'step': 0.1, 'default': 10},
+            {'key': 'min_volume_m', 'label': 'Vol M ≥', 'type': 'number', 'min': 0, 'max': 200, 'step': 0.05, 'default': 0},
+            {'key': 'min_turnover_cr', 'label': 'Turnover Cr ≥', 'type': 'number', 'min': 0, 'max': 5000, 'step': 0.5, 'default': 0},
+        ],
+        'default_sort': {'column': 'from_52w_low_pct', 'direction': 'asc'},
+        'score_formula': 'Proximity to 52W low (100 − from_52w_low_pct%) + optional volume',
     },
     'near_52w_breakout': {
         'section_labels': {'primary': '🎯 NEAR 52W BREAKOUT', 'secondary': '✅ TOUCHED 52W HIGH'},
@@ -150,8 +164,8 @@ PROFILE_META = {
         'section_labels': {'primary': '✅ ALREADY TOUCHED 52W', 'secondary': '📈 AT 52-WEEK HIGH'},
         'section_descriptions': {'primary': 'Stocks that have recently touched or crossed their 52-week high', 'secondary': 'Stocks currently trading at or very near their 52-week high'},
         'filters': [
-            {'key': 'min_volume_m', 'label': 'Vol M ≥', 'type': 'number', 'min': 0, 'max': 200, 'step': 0.1, 'default': 0.1},
-            {'key': 'min_turnover_cr', 'label': 'Turnover Cr ≥', 'type': 'number', 'min': 0, 'max': 50000, 'step': 10, 'default': 60},
+            {'key': 'min_volume_m', 'label': 'Vol M ≥', 'type': 'number', 'min': 0, 'max': 200, 'step': 0.1, 'default': 0},
+            {'key': 'min_turnover_cr', 'label': 'Turnover Cr ≥', 'type': 'number', 'min': 0, 'max': 50000, 'step': 10, 'default': 0},
         ],
         'default_sort': {'column': 'days_ago', 'direction': 'asc'},
         'score_formula': 'Return 5D + Volume surge + RSI momentum + Days since touched recency'

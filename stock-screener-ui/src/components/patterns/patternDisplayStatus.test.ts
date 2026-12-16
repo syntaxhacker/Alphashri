@@ -11,18 +11,23 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
   const setup = (displayStatus: string | null, rawStatus = "forming") =>
     patternDisplayStatus({ displayStatus, rawStatus });
 
-  test("armed → ARMED (info) with the base tooltip", () => {
+  test("armed → FORMED · WAITING (info) with the base tooltip", () => {
     const s = setup("armed");
-    expect(s.label).toBe("ARMED");
+    expect(s.label).toBe("FORMED · WAITING");
     expect(s.tone).toBe("info");
-    expect(s.tooltip).toBe("Inside the base, below the trigger · raw: forming");
+    expect(s.tooltip).toBe("Inside the base, below the trigger");
+  });
+
+  test("raw forming stays FORMING, distinct from a formed-but-waiting base", () => {
+    expect(patternDisplayStatus({ displayStatus: null, rawStatus: "forming" }).label).toBe("FORMING");
+    expect(setup("armed").label).not.toBe("FORMING");
   });
 
   test("breakout → BREAKOUT (success)", () => {
     const s = setup("breakout");
     expect(s.label).toBe("BREAKOUT");
     expect(s.tone).toBe("success");
-    expect(s.tooltip).toBe("Closed above the trigger · raw: forming");
+    expect(s.tooltip).toBe("Closed above the trigger");
   });
 
   test("extended → EXTENDED (warning)", () => {
@@ -30,7 +35,7 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     expect(s.label).toBe("EXTENDED");
     expect(s.tone).toBe("warning");
     expect(s.tooltip).toBe(
-      "More than 5% above the breakout trigger — the move is already in progress · raw: forming",
+      "More than 5% above the breakout trigger — the move is already in progress",
     );
   });
 
@@ -38,37 +43,42 @@ describe("patternDisplayStatus (formatting only — backend owns the value)", ()
     const s = setup("invalid");
     expect(s.label).toBe("INVALID");
     expect(s.tone).toBe("error");
-    expect(s.tooltip).toBe("Below the base — the setup is broken · raw: forming");
+    expect(s.tooltip).toBe("Below the base — the setup is broken");
   });
 
-  test("uppercase backend values pass through unchanged", () => {
-    expect(setup("ARMED").label).toBe("ARMED");
-    expect(setup(" Armed ").label).toBe("ARMED");
+  test("uppercase backend values map to the same plain-English pill", () => {
+    expect(setup("ARMED").label).toBe("FORMED · WAITING");
+    expect(setup(" Armed ").label).toBe("FORMED · WAITING");
   });
 
   test("unknown backend values render verbatim, uppercased for the pill", () => {
     const s = setup("sideways", "confirmed");
     expect(s.label).toBe("SIDEWAYS");
     expect(s.tone).toBe("neutral");
-    expect(s.tooltip).toBe("Display status: sideways · raw: confirmed");
+    expect(s.tooltip).toBe("Unknown status");
   });
 
   test("raw-status vocabulary in display_status keeps the raw tone", () => {
     expect(setup("failed", "failed")).toMatchObject({ label: "FAILED", tone: "error" });
-    expect(setup("marginal", "marginal")).toMatchObject({ label: "MARGINAL", tone: "neutral" });
+    expect(setup("marginal", "marginal")).toMatchObject({ label: "MARGINAL", tone: "warning" });
   });
 
   describe("missing display_status → raw status fallback", () => {
     test.each([
-      ["confirmed", "CONFIRMED", "success"],
-      ["forming", "FORMING", "info"],
-      ["failed", "FAILED", "error"],
-      ["marginal", "MARGINAL", "neutral"],
-    ] as const)("raw %s → %s (%s)", (rawStatus, label, tone) => {
+      ["confirmed", "CONFIRMED", "success", "Price closed beyond the pattern boundary"],
+      ["forming", "FORMING", "info", "Price still inside / approaching the boundary"],
+      [
+        "failed",
+        "FAILED",
+        "error",
+        "Crossed the boundary then closed back — pattern invalidated",
+      ],
+      ["marginal", "MARGINAL", "warning", "Low-confidence detection"],
+    ] as const)("raw %s → %s (%s)", (rawStatus, label, tone, tooltip) => {
       const s = patternDisplayStatus({ displayStatus: null, rawStatus });
       expect(s.label).toBe(label);
       expect(s.tone).toBe(tone);
-      expect(s.tooltip).toBe(`DB status: ${rawStatus}`);
+      expect(s.tooltip).toBe(tooltip);
     });
 
     test("undefined and blank display_status fall back to raw", () => {
@@ -103,7 +113,7 @@ describe("displayStatusForHit", () => {
 
   test("renders the backend display_status verbatim, never a price-derived label", () => {
     // last_close 90 is below the 100 box bottom: derivation would say INVALID.
-    expect(displayStatusForHit(hit()).label).toBe("ARMED");
+    expect(displayStatusForHit(hit()).label).toBe("FORMED · WAITING");
     expect(displayStatusForHit(hit({ display_status: "breakout", last_close: 90 })).label).toBe(
       "BREAKOUT",
     );
@@ -142,6 +152,14 @@ describe("backend-field consumption in state/chartPatterns", () => {
       notes: "",
       ...overrides,
     }) as PatternHitDTO;
+
+  test("raw failed with suppressed display_status shows FAILED and fails the armed filter", () => {
+    const failed = hit({ status: "failed", display_status: null });
+    expect(displayStatusForHit(failed).label).toBe("FAILED");
+    expect(
+      passesResultFilters(failed, { ...DEFAULT_PATTERN_FILTERS, display_statuses: ["armed"] }),
+    ).toBe(false);
+  });
 
   test("display_statuses filter matches the backend display_status field", () => {
     const armed = hit({ display_status: "armed" });

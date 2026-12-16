@@ -12,7 +12,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import case, func, literal, or_
+from sqlalchemy import case, exists, func, literal, or_
 
 from trading.week52.math import rounded_gap_pct_to_52w_high
 
@@ -176,6 +176,8 @@ def _breakout_score_expr():
 # by ``to_dict``); nothing new is persisted. ``pct_to_trigger`` and
 # ``display_status`` use only the enrichment ``last_close`` — never the stored
 # ``end_price``, which is a different bar's price and would read as current.
+# ``display_status`` is additionally suppressed (None) for raw ``failed``
+# hits so a dead setup never presents as armed/breakout/extended/invalid.
 
 
 def _pivot_time(value) -> float:
@@ -366,6 +368,10 @@ def build_key_points(dto) -> list[dict]:
         return _kp_head_shoulders(points, True)
     if pattern_id == "double_bottom":
         return _kp_tops_bottoms(points, 2, False)
+    if pattern_id == "w_pattern":
+        return _kp_tops_bottoms(points, 2, False)
+    if pattern_id == "inverse_w":
+        return _kp_tops_bottoms(points, 2, True)
     if pattern_id == "double_top":
         return _kp_tops_bottoms(points, 2, True)
     if pattern_id == "triple_bottom":
@@ -451,6 +457,10 @@ def is_base_hit(dto) -> bool:
 
 
 def _display_status_with(dto, upper, lower) -> Optional[str]:
+    # A raw-failed pattern never reads as a live setup (armed/breakout/…):
+    # suppressing to None lets consumers fall back to the raw FAILED status.
+    if str(dto.get("status") or "").strip().lower() == "failed":
+        return None
     if not is_base_hit(dto):
         return None
     last_close = _finite_or_none(dto.get("last_close"))
@@ -468,7 +478,7 @@ def _display_status_with(dto, upper, lower) -> Optional[str]:
 
 
 def display_status_for_hit(dto) -> Optional[str]:
-    """Setup state for base hits only; ``None`` for non-bases / no live close."""
+    """Setup state for non-failed base hits; ``None`` otherwise / no live close."""
     if not isinstance(dto, dict):
         return None
     upper, lower = trigger_levels(dto)
@@ -698,7 +708,9 @@ def delete_hits_for(
 
     ``symbols`` scopes the delete to those symbols. Custom scans all share
     ``universe="custom"``, so without it a scan of one symbol set would delete
-    another set's results. Returns rows deleted.
+    another set's results. Returns rows deleted. Raises on DB failure (after
+    rollback + error log) so callers can surface it instead of silently
+    leaving a partial supersede behind.
     """
     session = _new_session()
     try:
@@ -720,7 +732,35 @@ def delete_hits_for(
         return int(deleted or 0)
     except Exception:
         session.rollback()
-        return 0
+        logger.error(
+            "delete_hits_for failed universe=%s timeframe=%s keep_job_id=%s",
+            universe, timeframe, keep_job_id, exc_info=True,
+        )
+        raise
+    finally:
+        session.close()
+
+
+def delete_hits_for_job(job_id: str) -> int:
+    """Delete only the hits flushed for ``job_id``. Returns rows deleted.
+
+    Cancel cleanup: a cancelled job's partial hits must not compete with the
+    previous completed job's rows. Raises on DB failure (after rollback +
+    error log); the caller logs/surfaces it in job provenance.
+    """
+    session = _new_session()
+    try:
+        deleted = (
+            session.query(PatternHit)
+            .filter(PatternHit.job_id == job_id)
+            .delete(synchronize_session=False)
+        )
+        session.commit()
+        return int(deleted or 0)
+    except Exception:
+        session.rollback()
+        logger.error("delete_hits_for_job failed job_id=%s", job_id, exc_info=True)
+        raise
     finally:
         session.close()
 
@@ -739,6 +779,7 @@ def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
             "notes": hit.get("notes") or "",
             "pivots": hit.get("pivots") or [],
             "source_sig": hit.get("source_sig") or "",
+            "provisional": bool(hit.get("provisional")),
         }
         row = PatternHit(
             job_id=job_id,
@@ -804,6 +845,125 @@ def save_hits_batch(entries: list[tuple[str, list[dict]]]) -> int:
             saved += _add_hit_rows(session, job_id, hits)
         session.commit()
         return saved
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def delete_hits_by_identity(job_id: str, identities) -> int:
+    """Delete rows under ``job_id`` matching hit identities (upsert-by-identity).
+
+    ``identities`` is an iterable of ``(symbol, timeframe, pattern_id,
+    start_date)`` tuples. Identities missing a symbol or start_date never
+    dedupe and are skipped. Parameterized SQLAlchemy queries only; one
+    transaction. Returns rows deleted.
+    """
+    clean: list[tuple[str, str, str, str]] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for ident in identities or []:
+        try:
+            sym, tf, pattern_id, start_date = ident
+        except (TypeError, ValueError):
+            continue
+        key = (
+            str(sym or "").upper(),
+            str(tf or ""),
+            str(pattern_id or ""),
+            str(start_date or ""),
+        )
+        if not key[0] or not key[3] or key in seen:
+            continue
+        seen.add(key)
+        clean.append(key)
+    if not clean:
+        return 0
+    session = _new_session()
+    try:
+        deleted = 0
+        for sym, tf, pattern_id, start_date in clean:
+            deleted += (
+                session.query(PatternHit)
+                .filter(
+                    PatternHit.job_id == job_id,
+                    PatternHit.symbol == sym,
+                    PatternHit.timeframe == tf,
+                    PatternHit.pattern_id == pattern_id,
+                    PatternHit.start_date == start_date,
+                )
+                .delete(synchronize_session=False)
+                or 0
+            )
+        session.commit()
+        return int(deleted)
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def query_live_hit_rows() -> list[dict]:
+    """All hits under ``universe="live"`` jobs, oldest first (id ascending).
+
+    Raw rows (no identity dedupe) for the EOD outcomes pass, which groups
+    by identity itself: levels come from the latest row per identity while
+    the detection anchor is the first-seen ``created_at``. Each dict is the
+    ``PatternHit.to_dict`` shape (incl. ``id``, ``created_at``, levels).
+    Provisional rows (forming-bar/WS detections, payload ``provisional``
+    true) are excluded: they are not settled detections to grade.
+    """
+    session = _new_session()
+    try:
+        rows = (
+            session.query(PatternHit)
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(PatternComputeJob.universe == "live")
+            .order_by(PatternHit.id.asc())
+            .all()
+        )
+        out = []
+        for row in rows:
+            payload = _payload_dict(row.payload_json)
+            if payload.get("provisional") is True:
+                continue  # forming-bar detection: excluded from grading
+            dto = row.to_dict(payload)
+            dto["source_sig"] = _payload_source_sig(payload)
+            out.append(dto)
+        return out
+    finally:
+        session.close()
+
+
+def update_hit_payloads(updates: dict) -> int:
+    """Merge outcome fields into ``payload_json`` for ``{hit_id: outcome}``.
+
+    Existing payload keys are preserved; outcome keys are merged over them.
+    Missing ids are skipped. Returns rows updated.
+    """
+    if not updates:
+        return 0
+    session = _new_session()
+    try:
+        updated = 0
+        for hit_id, outcome in updates.items():
+            row = (
+                session.query(PatternHit)
+                .filter(PatternHit.id == hit_id)
+                .first()
+            )
+            if row is None:
+                continue
+            payload = _payload_dict(row.payload_json)
+            if isinstance(outcome, dict):
+                payload.update(outcome)
+            elif outcome is not None:
+                payload["outcome"] = outcome
+            row.payload_json = json.dumps(payload, default=str)
+            updated += 1
+        session.commit()
+        return updated
     except Exception:
         session.rollback()
         raise
@@ -887,14 +1047,65 @@ def _normalize_date_bound(value, *, upper: bool) -> Optional[str]:
     return f"{date_part} 23:59:59" if upper else date_part
 
 
-def _apply_filters(query, filters: dict, session=None):
-    join_job = bool(filters.get("universe")) 
+def _resolve_reused_alias(session, query, job_id) -> str:
+    """Follow ``reused_from`` params links to the job that owns the hits.
+
+    A whole-scan short-circuit job completes with ``reused=True`` and writes
+    no hit rows of its own; its hits live under ``reused_from``. Aliasing
+    here makes ``?job_id=<reused>`` return those hits instead of zero. The
+    chain is followed (a reused job can itself point at an earlier reused
+    job) with a seen-set guard. Any lookup failure keeps the requested id.
+    """
+    current = str(job_id)
+    seen = {current}
+    sess = session
+    if sess is None:
+        try:
+            sess = query.session
+        except Exception:
+            sess = None
+    if sess is None:
+        return current
+    for _ in range(16):
+        try:
+            row = (
+                sess.query(PatternComputeJob.params_json)
+                .filter(PatternComputeJob.id == current)
+                .first()
+            )
+        except Exception:
+            return current
+        if row is None:
+            return current
+        nxt = _parse_params(row[0]).get("reused_from")
+        if not nxt or str(nxt) == current or str(nxt) in seen:
+            return current
+        seen.add(str(nxt))
+        current = str(nxt)
+    return current
+
+
+def _apply_filters(query, filters: dict, session=None, *, for_dedupe=False):
+    requested_job_id = filters.get("job_id")
+    # Unscoped reads (no explicit job) must never surface hits from
+    # queued/running/failed/cancelled jobs: a cancelled job's flushed rows
+    # would otherwise shadow the previous completed scan in dedupe. An
+    # explicit job_id is an exact scope and keeps its rows regardless.
+    # for_dedupe skips the jobs JOIN: _deduped_base applies the same job
+    # predicates as an EXISTS so the hits scan can walk the dedupe covering
+    # index in GROUP BY order instead of temp-sorting per deduped read.
+    join_job = (
+        bool(filters.get("universe")) or not requested_job_id
+    ) and not for_dedupe
     if join_job:
         query = query.join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
 
-    if filters.get("job_id"):
-        query = query.filter(PatternHit.job_id == filters["job_id"])
-    if filters.get("universe"):
+    if requested_job_id and not for_dedupe:
+        effective_job_id = _resolve_reused_alias(session, query, requested_job_id)
+        query = query.filter(PatternHit.job_id == effective_job_id)
+    elif join_job:
+        query = query.filter(PatternComputeJob.status == "completed")
+    if filters.get("universe") and not for_dedupe:
         query = query.filter(PatternComputeJob.universe == filters["universe"])
     if filters.get("timeframe"):
         query = query.filter(PatternHit.timeframe == filters["timeframe"])
@@ -1043,10 +1254,30 @@ def _attach_52w_gaps(session, items: list) -> None:
             item["to_52w_high"] = gaps.get(str(item.get("symbol") or "").upper())
 
 
+def attach_52w_gaps(items: list) -> list:
+    """Attach ``to_52w_high`` to every item in one LevelBook query.
+
+    Public wrapper around :func:`_attach_52w_gaps` for bulk readers that
+    fetched rows per timeframe (e.g. ``/matrix`` across 11 TFs): the gap is
+    keyed by symbol only, so one attach over the union replaces one identical
+    LevelBook query per timeframe. Never raises.
+    """
+    if not items:
+        return items
+    session = _new_session()
+    try:
+        _attach_52w_gaps(session, items)
+    except Exception:
+        pass
+    finally:
+        session.close()
+    return items
+
+
 def _order_by(filters: dict):
     if filters.get("sort") == "newest":
         return (
-            PatternHit.bars_ago.asc(),
+            PatternHit.bars_ago.asc().nullslast(),
             PatternHit.confidence.desc().nullslast(),
             PatternHit.id.desc(),
         )
@@ -1065,8 +1296,8 @@ def _order_by(filters: dict):
     return (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
 
 
-def _deduped_base(session, base):
-    """Restrict ``base`` to the newest row per pattern identity.
+def _deduped_base(session, filters):
+    """Restrict hits to the newest row per pattern identity.
 
     Identity is ``(symbol, timeframe, pattern_id, start_date)`` and newest is the
     largest autoincrement ``id`` (later jobs insert later rows). ``end_date`` is
@@ -1076,12 +1307,37 @@ def _deduped_base(session, base):
     Rows with a NULL/empty ``start_date`` have no identity to collapse on:
     every such row passes through untouched (SQL's GROUP BY would otherwise
     lump all NULLs into one group and silently drop distinct hits).
+
+    The completed/universe job predicates (applied before grouping, exactly
+    as the joined base did) ride in an EXISTS on the jobs PK: a plain JOIN
+    lets SQLite drive from the jobs table and temp-sort the GROUP BY on
+    every deduped read, while the EXISTS form walks
+    ``ix_ph_dedupe_identity`` in identity order. An explicit ``job_id``
+    never dedupes (see :func:`_needs_dedupe`); that legacy joined grouping
+    is kept only so a direct caller still gets the historical shape.
     """
+    if filters.get("job_id"):
+        base = _apply_filters(session.query(PatternHit), filters, session)
+        job_predicates = ()
+    else:
+        base = _apply_filters(
+            session.query(PatternHit), filters, session, for_dedupe=True
+        )
+        job_conditions = [
+            PatternComputeJob.id == PatternHit.job_id,
+            PatternComputeJob.status == "completed",
+        ]
+        if filters.get("universe"):
+            job_conditions.append(
+                PatternComputeJob.universe == filters["universe"]
+            )
+        job_predicates = (exists().where(*job_conditions),)
     ids_subq = (
         base.with_entities(func.max(PatternHit.id))
         .filter(
             PatternHit.start_date.isnot(None),
             PatternHit.start_date != "",
+            *job_predicates,
         )
         .group_by(
             PatternHit.symbol,
@@ -1097,7 +1353,8 @@ def _deduped_base(session, base):
             or_(
                 PatternHit.start_date.is_(None),
                 PatternHit.start_date == "",
-            )
+            ),
+            *job_predicates,
         )
         .subquery()
     )
@@ -1106,7 +1363,8 @@ def _deduped_base(session, base):
     )
 
 
-def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
+def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
+                  include_summary: bool = True, include_52w: bool = True):
     """Return ``(items, total, summary)`` for the given filters.
 
     ``limit=None`` fetches every matching row (no ``LIMIT`` clause) — used by
@@ -1126,12 +1384,20 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
     ``key_points``/``trigger_upper``/``trigger_lower``/``pct_to_trigger``/
     ``display_status`` (the last two stay ``None`` here — no ``last_close``
     enrichment has run yet; the API refreshes them once it attaches).
+
+    ``include_summary=False`` skips the status/direction, scanned-count and
+    pattern/family aggregate queries (each re-running the deduped base) and
+    returns only ``{"data_through", "patterns"}`` in the summary slot — for
+    bulk readers like ``/matrix`` that discard the aggregates. Likewise
+    ``include_52w=False`` skips the per-call LevelBook attach so a multi-
+    timeframe reader can attach 52W gaps once via :func:`attach_52w_gaps`.
+    Defaults preserve the historical full shape for every existing caller.
     """
     session = _new_session()
     try:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
-            base = _deduped_base(session, base)
+            base = _deduped_base(session, filters)
         order_by = _order_by(filters)
         total = base.count()
         query = base.order_by(*order_by).offset(max(0, int(offset)))
@@ -1146,16 +1412,25 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0):
             attach_derived_fields(dto)
             dto["source_sig"] = _payload_source_sig(payload)
             items.append(dto)
-        _attach_52w_gaps(session, items)
+        if include_52w:
+            _attach_52w_gaps(session, items)
 
-        summary = _summary_for(session, filters, base, total)
+        if include_summary:
+            summary = _summary_for(session, filters, base, total)
+        else:
+            try:
+                data_through = base.with_entities(func.max(PatternHit.end_date)).scalar()
+            except Exception:
+                data_through = None
+            summary = {"data_through": data_through, "patterns": total}
         return items, total, summary
     except Exception as exc:
-        # Fail-soft keeps the page rendering, but "0 patterns found" from a
-        # broken DB is indistinguishable from a real empty result without a
-        # log line. Keep the shape, make the failure observable.
+        # A broken DB must not masquerade as "0 patterns found": propagate so
+        # the API layer can answer 503 instead of an honest-looking empty 200.
+        # Bulk callers that degrade per-section (matrix) or per-consumer
+        # (watch.arm) catch this themselves.
         logger.warning("pattern results query failed filters=%s error=%s", filters, exc)
-        return [], 0, _empty_summary()
+        raise
     finally:
         session.close()
 
@@ -1304,6 +1579,46 @@ def _last_scan_at_many(session, universe, tf_ids) -> dict:
         return {}
 
 
+def _lookup_activity_stamp(session, universe, timeframe, symbols) -> tuple:
+    """Monotonic activity stamp for the ``/patterns/lookup`` cache key.
+
+    Returns ``(max_hit_id, latest_job_activity)`` scoped to the requested
+    universe/timeframe (and symbols for the hit id). Unlike the completed-scan
+    stamp, this moves on *any* activity: a running scan inserting hits bumps
+    ``max_hit_id`` (autoincrement only grows), and any-status job rows move
+    the coalesced ``finished/started/created`` stamp. A stamp failure yields
+    ``(None, None)`` — the caller keeps its TTL backstop, never a wrong hit.
+    """
+    try:
+        hit_q = session.query(func.max(PatternHit.id)).filter(
+            PatternHit.timeframe == timeframe
+        )
+        syms = [str(s).upper() for s in (symbols or []) if s]
+        if syms:
+            hit_q = hit_q.filter(PatternHit.symbol.in_(syms))
+        if universe:
+            hit_q = hit_q.join(
+                PatternComputeJob, PatternComputeJob.id == PatternHit.job_id
+            ).filter(PatternComputeJob.universe == universe)
+        max_hit_id = hit_q.scalar()
+
+        job_q = session.query(
+            func.max(
+                func.coalesce(
+                    PatternComputeJob.finished_at,
+                    PatternComputeJob.started_at,
+                    PatternComputeJob.created_at,
+                )
+            )
+        ).filter(PatternComputeJob.timeframe == timeframe)
+        if universe:
+            job_q = job_q.filter(PatternComputeJob.universe == universe)
+        job_stamp = _utc_stamp(job_q.scalar())
+        return (max_hit_id, job_stamp)
+    except Exception:
+        return (None, None)
+
+
 def _scanned_count(session, filters: dict, base) -> int:
     try:
         if filters.get("job_id"):
@@ -1378,12 +1693,12 @@ def compute_summary(filters: dict) -> dict:
     try:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
-            base = _deduped_base(session, base)
+            base = _deduped_base(session, filters)
         total = base.count()
         return _summary_for(session, filters, base, total)
     except Exception as exc:
         logger.warning("pattern summary query failed filters=%s error=%s", filters, exc)
-        return _empty_summary()
+        raise
     finally:
         session.close()
 
@@ -1393,13 +1708,30 @@ def get_symbol_detail(
     timeframe: Optional[str] = None,
     limit: Optional[int] = None,
     non_overlapping: bool = False,
+    universe: Optional[str] = None,
 ) -> dict:
     session = _new_session()
     symbol_u = str(symbol).upper()
     try:
-        q = session.query(PatternHit).filter(PatternHit.symbol == symbol_u)
+        # Symbol detail is an unscoped read: only completed jobs' hits count,
+        # so a cancelled/running job's flushed rows cannot shadow the last
+        # completed scan for this symbol.
+        q = (
+            session.query(PatternHit)
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternHit.symbol == symbol_u,
+                PatternComputeJob.status == "completed",
+            )
+        )
         if timeframe:
             q = q.filter(PatternHit.timeframe == timeframe)
+        if universe:
+            # Universe lives on the job, not the hit. Scoping here makes the
+            # chart path dedupe within the caller's universe — the same row
+            # /results shows — instead of the newest row across universes.
+            # The job join above already covers this filter (completed-only).
+            q = q.filter(PatternComputeJob.universe == universe)
         # A symbol can belong to several scanned universes (e.g. nifty50 and
         # nifty500), so the same detection is stored once per job. Keep only the
         # newest row per pattern identity (start_date, not end_date — a pattern
@@ -1437,11 +1769,19 @@ def get_symbol_detail(
         }
         if limit:
             patterns = select_last_n(patterns, limit, non_overlapping)
-        all_tf_rows = (
+        tf_q = (
             session.query(func.distinct(PatternHit.timeframe))
-            .filter(PatternHit.symbol == symbol_u)
-            .all()
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternHit.symbol == symbol_u,
+                PatternComputeJob.status == "completed",
+            )
         )
+        if universe:
+            # Same universe scope as the patterns query above, so the
+            # timeframe list cannot advertise timeframes from other universes.
+            tf_q = tf_q.filter(PatternComputeJob.universe == universe)
+        all_tf_rows = tf_q.all()
         timeframes = sorted({r[0] for r in all_tf_rows if r[0]})
         name = next((p.get("name") for p in patterns if p.get("name")), None)
         return {
@@ -1455,15 +1795,7 @@ def get_symbol_detail(
         }
     except Exception as exc:
         logger.warning("symbol detail query failed symbol=%s error=%s", symbol_u, exc)
-        return {
-            "symbol": symbol_u,
-            "name": None,
-            "timeframe": timeframe,
-            "counts": {"confirmed": 0, "forming": 0},
-            "timeframes": [],
-            "patterns_total": 0,
-            "patterns": [],
-        }
+        raise
     finally:
         session.close()
 

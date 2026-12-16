@@ -166,6 +166,9 @@ class SyncSummary:
     week52_added: int = 0
     week52_updated: int = 0
     week52_total: int = 0
+    week52_rows_quarantined: int = 0
+    week52_quarantined_symbols: list[str] = field(default_factory=list)
+    week52_quarantine_errors: list[str] = field(default_factory=list)
     agri_max_date: Optional[str] = None
     agri_max_by_key: dict[str, str] = field(default_factory=dict)
     gap_warnings: list[str] = field(default_factory=list)
@@ -189,6 +192,9 @@ class SyncSummary:
             "week52_added": self.week52_added,
             "week52_updated": self.week52_updated,
             "week52_total": self.week52_total,
+            "week52_rows_quarantined": self.week52_rows_quarantined,
+            "week52_quarantined_symbols": self.week52_quarantined_symbols,
+            "week52_quarantine_errors": self.week52_quarantine_errors,
             "agri_max_date": self.agri_max_date,
             "agri_max_by_key": self.agri_max_by_key,
             "gap_warnings": self.gap_warnings,
@@ -890,15 +896,78 @@ def agri_gap_warnings(
     return warnings[-limit:]
 
 
+#: Cap on quarantined 52W names/errors recorded in one sync summary/record.
+WEEK52_QUARANTINE_CAP = 20
+
+
+def _apply_52w_per_symbol(
+    session_factory: Callable[[], Any],
+    symbols: dict[str, Any],
+    as_of: Optional[str],
+) -> tuple[int, int, list[str], list[str]]:
+    """Fallback apply used only after the bulk upsert rejected a payload.
+
+    Each symbol is applied on its own so one invalid row (e.g. a legacy
+    ``high < close`` entry) is quarantined instead of aborting the whole 52W
+    leg. Validation errors are collected per symbol; anything else (DB
+    failures, …) still propagates. Stale-payload rows for newer LevelBook
+    rows are skipped inside ``upsert_52w_ranges`` before validation and so
+    never land here. Returns ``(added, updated, quarantined, errors)``.
+    """
+    added = 0
+    updated = 0
+    quarantined: list[str] = []
+    errors: list[str] = []
+    for symbol, entry in symbols.items():
+        try:
+            symbol_added, symbol_updated = upsert_52w_ranges(
+                session_factory, {symbol: entry}, as_of=as_of
+            )
+        except ValueError as exc:
+            quarantined.append(str(symbol))
+            errors.append(str(exc))
+            continue
+        added += symbol_added
+        updated += symbol_updated
+    return added, updated, quarantined, errors
+
+
 def apply_52w_data(
     session_factory: Callable[[], Any],
     data: dict[str, Any],
+    *,
+    quarantine_report: Optional[dict[str, Any]] = None,
 ) -> tuple[int, int]:
-    """Change-only update of a validated 52W payload on stock_level_book 1D rows."""
+    """Change-only update of a validated 52W payload on stock_level_book 1D rows.
+
+    The bulk upsert is tried first (one call, chunk-atomic). Only when it
+    raises ``ValueError`` — a per-symbol validation failure in the shared
+    upsert — does the sync path fall back to per-symbol applies and
+    quarantine the invalid rows: valid rows still land, invalid ones are
+    skipped and (when ``quarantine_report`` is given) recorded there capped
+    at ``WEEK52_QUARANTINE_CAP`` names/errors, mirroring the agri
+    quarantine. The shared upsert's validation itself is unchanged, so the
+    compute-script caller still fails loudly on invalid new data. The
+    ``(added, updated)`` return contract is preserved.
+    """
     symbols = data.get("symbols") or {}
     if not isinstance(symbols, dict) or not symbols:
         return 0, 0
-    return upsert_52w_ranges(session_factory, symbols, as_of=data.get("as_of"))
+    try:
+        return upsert_52w_ranges(session_factory, symbols, as_of=data.get("as_of"))
+    except ValueError:
+        added, updated, quarantined, errors = _apply_52w_per_symbol(
+            session_factory, symbols, data.get("as_of")
+        )
+        if quarantine_report is not None:
+            quarantine_report["week52_rows_quarantined"] = len(quarantined)
+            quarantine_report["week52_quarantined_symbols"] = quarantined[
+                :WEEK52_QUARANTINE_CAP
+            ]
+            quarantine_report["week52_quarantine_errors"] = errors[
+                :WEEK52_QUARANTINE_CAP
+            ]
+        return added, updated
 
 
 def count_52w(session_factory: Callable[[], Any]) -> int:
@@ -1385,13 +1454,27 @@ def _run_sync_unlocked(
         combined_52w.update(item.payload.get("symbols") or {})
     if combined_52w:
         factory = session_factory or _default_session_factory()
+        quarantine_report: dict[str, Any] = {}
         added, updated = apply_52w_data(
             factory,
             {"symbols": combined_52w, "as_of": week52_assets[-1].as_of},
+            quarantine_report=quarantine_report,
         )
         summary.week52_added = added
         summary.week52_updated = updated
         summary.week52_total = count_52w(factory)
+        # Invalid same-session rows are quarantined (valid rows applied):
+        # surfaced in the summary/record errors, but the week52 fingerprint
+        # still advances so the same bad payload is not retried every poll.
+        summary.week52_rows_quarantined = int(
+            quarantine_report.get("week52_rows_quarantined") or 0
+        )
+        summary.week52_quarantined_symbols = list(
+            quarantine_report.get("week52_quarantined_symbols") or []
+        )
+        summary.week52_quarantine_errors = list(
+            quarantine_report.get("week52_quarantine_errors") or []
+        )
 
     applied_rows = 0
     quarantined_rows = 0
@@ -1429,9 +1512,14 @@ def _run_sync_unlocked(
     if state_file is not None:
         record = {
             "timestamp": datetime.now(IST).isoformat(timespec="seconds"),
-            "status": "partial" if agri_error else "ok",
+            "status": "partial"
+            if agri_error or summary.week52_rows_quarantined
+            else "ok",
             **summary.as_dict(),
         }
+        if summary.week52_quarantine_errors:
+            # Admin-panel compatible: a plain list of error strings.
+            record["errors"] = list(summary.week52_quarantine_errors)
         append_state(Path(state_file), record)
 
     return summary
@@ -1452,7 +1540,14 @@ def _print_summary(summary: SyncSummary) -> None:
         f"{summary.week52_symbols_verified} symbols verified, "
         f"+{summary.week52_added} ~{summary.week52_updated} "
         f"({summary.week52_total} local rows)"
+        + (
+            f", {summary.week52_rows_quarantined} quarantined"
+            if summary.week52_rows_quarantined
+            else ""
+        )
     )
+    for error in summary.week52_quarantine_errors:
+        print(f"52W quarantine: {error}")
     if summary.agri_max_date:
         print(f"Agri MAX(date): {summary.agri_max_date}")
     if summary.agri_max_by_key:
@@ -1705,6 +1800,15 @@ def read_release_sync_status(
     agri_error = last_record.get("agri_error")
     if isinstance(agri_error, str) and agri_error:
         errors.append(agri_error)
+    # 52W quarantine errors may live only in the summary fields (admin path
+    # merges summary.as_dict() into its own record); surface any not already
+    # present in the errors list, keeping the list-of-strings contract.
+    quarantine_errors = last_record.get("week52_quarantine_errors")
+    if isinstance(quarantine_errors, list):
+        for item in quarantine_errors:
+            text = str(item) if item is not None else ""
+            if text and text not in errors:
+                errors.append(text)
     # levels errors may be embedded in the levels dict
     if isinstance(levels.get("error"), str) and levels.get("error"):
         errors.append(levels["error"])

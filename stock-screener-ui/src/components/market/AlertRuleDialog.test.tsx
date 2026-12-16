@@ -323,4 +323,63 @@ describe("AlertRuleDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(thresholdInput()).toHaveValue(2500);
   });
+
+  it("defaults Enabled checked on create and saves enabled:false when unchecked", async () => {
+    const { onSave } = renderDialog();
+    const enabled = screen.getByTestId("alert-rule-enabled") as HTMLInputElement;
+    expect(enabled).toBeChecked();
+
+    setThreshold("2500");
+    await waitFor(() => expect(saveButton()).not.toBeDisabled());
+    fireEvent.click(enabled);
+    await waitFor(() => expect(enabled).not.toBeChecked());
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]![0]).toMatchObject({ enabled: false });
+  });
+
+  it("seeds Enabled unchecked for an existing disabled rule and re-enables on check+save", async () => {
+    const initialRule: AlertRuleDraft = {
+      id: "rule-disabled",
+      kind: "price_above",
+      enabled: false,
+      threshold: 2500,
+      cooldown_sec: 300,
+      severity: "warning",
+      telegram: false,
+    };
+    const { onSave } = renderDialog({ initialRule });
+    const enabled = screen.getByTestId("alert-rule-enabled") as HTMLInputElement;
+    expect(enabled).not.toBeChecked();
+
+    fireEvent.click(enabled);
+    await waitFor(() => expect(enabled).toBeChecked());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith({ ...initialRule, enabled: true });
+  });
+
+  it("unchecking Enabled on an enabled rule saves enabled:false with its id preserved", async () => {
+    const initialRule: AlertRuleDraft = {
+      id: "rule-1",
+      kind: "price_above",
+      enabled: true,
+      threshold: 2500,
+      cooldown_sec: 300,
+      severity: "warning",
+      telegram: false,
+    };
+    const { onSave } = renderDialog({ initialRule });
+    const enabled = screen.getByTestId("alert-rule-enabled") as HTMLInputElement;
+    expect(enabled).toBeChecked();
+
+    fireEvent.click(enabled);
+    await waitFor(() => expect(enabled).not.toBeChecked());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith({ ...initialRule, enabled: false });
+  });
 });

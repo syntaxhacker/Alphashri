@@ -2,9 +2,10 @@ import type { DockPage, DockPanelContext, DockPanelSpec } from "../../components
 import {
   CASCADE_STEP,
   FIT_PADDING,
-  cascadeRect,
   clampToCanvas,
+  geometryOf,
   parseLayout,
+  placementForNewWindow,
   serializeLayout,
   type CanvasSize,
   type Rect,
@@ -90,6 +91,8 @@ export interface PresetCell {
 export interface HomePreset {
   id: string;
   label: string;
+  /** Markets the preset is offered in; absent means every market. */
+  markets?: HomeMarket[];
   columns: PresetColumn[];
   cells: PresetCell[];
 }
@@ -145,6 +148,7 @@ export const PRESETS: HomePreset[] = [
   {
     id: "monitor",
     label: "Monitor",
+    markets: ["india"],
     columns: MONITOR_COLUMNS,
     cells: [
       { panel: "catalyst.radar", column: 0, row: 0 },
@@ -154,10 +158,47 @@ export const PRESETS: HomePreset[] = [
     ],
   },
   {
+    id: "usa-monitor",
+    label: "USA Monitor",
+    markets: ["usa"],
+    columns: MONITOR_COLUMNS,
+    cells: [
+      { panel: "catalyst.radar", column: 0, row: 0 },
+      { panel: "market.heatmap", column: 0, row: 1 },
+      { panel: "sector.heatmap", column: 1, row: 0 },
+      { panel: "sector.table", column: 1, row: 1 },
+    ],
+  },
+  {
     id: "minimal",
     label: "Minimal",
     columns: [{ width: 1, rows: [1] }],
     cells: [{ panel: "market.heatmap", column: 0, row: 0 }],
+  },
+  // Swing routine = patterns trigger scan + rotation regime + setup board;
+  // market.heatmap remains on Main/Minimal/Monitor and in the picker. Columns
+  // stay 0.5/0.5: at 0.42 the patterns table's BO/DIR columns clipped mid-header.
+  {
+    id: "swing",
+    label: "Swing",
+    columns: [{ width: 0.5, rows: [1] }, { width: 0.5, rows: [0.5, 0.5] }],
+    cells: [
+      { panel: "patterns.results", column: 0, row: 0 },
+      { panel: "sector.rotation", column: 1, row: 0 },
+      { panel: "screener.setupboard", column: 1, row: 1 },
+    ],
+  },
+  {
+    id: "intraday",
+    label: "Intraday",
+    markets: ["india"],
+    columns: [{ width: 0.5, rows: [0.6, 0.4] }, { width: 0.5, rows: [0.6, 0.4] }],
+    cells: [
+      { panel: "screener.intradayboard", column: 0, row: 0 },
+      { panel: "sector.intradaytailwind", column: 0, row: 1 },
+      { panel: "patterns.intraday", column: 1, row: 0 },
+      { panel: "alerts.intraday", column: 1, row: 1 },
+    ],
   },
 ];
 
@@ -288,12 +329,19 @@ export function sanitizeSettingsBag(raw: unknown): Record<string, unknown> | und
 const slug = (name: string): string =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-/** Picker ids are deterministic so a layout can be reasoned about in tests. */
+/**
+ * Picker ids are deterministic so a layout can be reasoned about in tests.
+ * Placement searches past the windows already on the desk (see
+ * `placementForNewWindow`): a reopened panel must not cascade over a
+ * neighbour and cover its header. Callers that know the desk pass `existing`;
+ * without it the historic cascade slot is used unchanged.
+ */
 export function createWindowFor(
   type: string,
   ordinal: number,
   canvas: CanvasSize = DEFAULT_CANVAS,
   maxZ = 0,
+  existing: readonly WindowState[] = [],
 ): WindowState | null {
   const spec = HOME_PANELS.find((candidate) => candidate.id === type);
   if (!spec) return null;
@@ -301,7 +349,7 @@ export function createWindowFor(
     id: `${type}-${ordinal}`,
     type,
     title: spec.title,
-    ...cascadeRect(ordinal - 1, canvas),
+    ...placementForNewWindow(existing.map((w) => geometryOf(w, canvas)), canvas, ordinal - 1),
     z: maxZ + 1,
   };
 }
@@ -319,14 +367,14 @@ export function defaultHomeConfig(
         // Seed with real, self-contained panels at a deliberate two-column
         // geometry. A cascade belongs to the picker (added windows), not here:
         // two 420x260 cards at cascade offsets overlapped and left 90% of the
-        // canvas empty on first load. USA has no options chain, so its second
-        // column seeds the sector table over the same rects.
+        // canvas empty on first load. USA has no options chain or market-aware
+        // news feed, so a fresh USA desk seeds the USA Monitor preset instead.
         windows:
           market === "usa"
-            ? [
-                seedWindow("market.heatmap", 1, heatmap, 1),
-                seedWindow("sector.table", 2, options, 2),
-              ]
+            ? presetWindows(
+                PRESETS.find((preset) => preset.id === "usa-monitor")!,
+                seedCanvas(canvas),
+              )
             : [
                 seedWindow("market.heatmap", 1, heatmap, 1),
                 seedWindow("options.chain", 2, options, 2),
@@ -434,13 +482,23 @@ function splitSpan(total: number, weights: readonly number[], gutter: number): n
   return sizes;
 }
 
-function presetTabName(label: string, layouts: WindowLayout[]): string {
-  const taken = new Set(layouts.map((layout) => slug(layout.name ?? "")));
+/**
+ * The whole `base` / `base N` family counts as taken, not just `base` itself:
+ * with Swing 2..7 still around (the plain Swing tab deleted), reusing "Swing"
+ * reads as a duplicate of the numbering the user already sees. The next name
+ * is therefore always past the highest family member, base counting as N=1.
+ */
+export function presetTabName(label: string, layouts: WindowLayout[]): string {
   const base = slug(label) ? label : "Preset";
-  if (!taken.has(slug(base))) return base;
-  let ordinal = 2;
-  while (taken.has(slug(`${base} ${ordinal}`))) ordinal += 1;
-  return `${base} ${ordinal}`;
+  const baseSlug = slug(base);
+  const family = new RegExp(`^${baseSlug}(?:-(\\d+))?$`);
+  let maxN = 0;
+  for (const layout of layouts) {
+    const match = family.exec(slug(layout.name ?? ""));
+    if (!match) continue;
+    maxN = Math.max(maxN, match[1] === undefined ? 1 : Number.parseInt(match[1], 10));
+  }
+  return maxN === 0 ? base : `${base} ${maxN + 1}`;
 }
 
 /**
@@ -509,4 +567,26 @@ export function applyPreset(
     active: name,
   };
   return normalizeHomeConfig(serializeHomeConfig(draft), canvas) ?? draft;
+}
+
+/**
+ * Remove one layout tab (preset/QA residue tabs otherwise persist forever).
+ * Pure and non-mutating: surviving layouts pass through untouched, settings
+ * bags included. Removing the active tab falls back to the previous layout
+ * (the first layout when the first tab was active). The last remaining tab
+ * and unknown names are a no-op — a desk always keeps at least one layout,
+ * enforced here rather than only in the chrome.
+ */
+export function removeLayoutTab(
+  config: HomeWindowConfig,
+  name: string,
+): HomeWindowConfig {
+  const index = config.layouts.findIndex((layout) => layout.name === name);
+  if (index === -1 || config.layouts.length <= 1) return config;
+  const layouts = config.layouts.filter((_, layoutIndex) => layoutIndex !== index);
+  const fallback = layouts[index - 1]?.name ?? layouts[0]?.name ?? config.active;
+  return {
+    layouts,
+    active: config.active === name ? fallback : config.active,
+  };
 }

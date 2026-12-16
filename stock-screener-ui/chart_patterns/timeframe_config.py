@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 
 from sqlalchemy import func
 
@@ -19,16 +21,39 @@ DEFAULT_DISABLED = {"3m", "2h"}
 
 NATIVE_MINUTES = {1, 5, 10, 15, 30, 60, 240, 1440, 10080, 43200}
 
-_ID_RE = re.compile(r"^[0-9]+[mhDWMY]$")
+_ID_RE = re.compile(r"^([0-9]+)([mhDWMY])$")
+
+# Suffix -> minutes per unit, matching the builtin specs in
+# chart_patterns/timeframes.py (1h=60, 1D=1440, 1W=10080, 1M=43200) and
+# market_data._resample_rule; 1Y=525600 (365 days) has no builtin spec.
+_UNIT_MINUTES = {"m": 1, "h": 60, "D": 1440, "W": 10080, "M": 43200, "Y": 525600}
 
 _session_factory = None
 
 _order_cache: dict[str, int] | None = None
 _configs_cache: list[dict] | None = None
+_configs_cache_at: float | None = None
+_CONFIGS_CACHE_TTL_SECONDS = 30.0
+
+# Serializes in-process read-check-write mutations (set_enabled in
+# particular) so two concurrent disables cannot both pass the
+# "at least one enabled" check against the same stale snapshot.
+_mutation_lock = threading.Lock()
 
 
 class TimeframeExistsError(ValueError):
     """Raised when a timeframe id already exists."""
+
+
+class TimeframeInUseError(ValueError):
+    """Raised when deleting a timeframe still used as a source_tf."""
+
+
+def _expected_minutes_for_id(tf_id: str) -> int | None:
+    match = _ID_RE.match(tf_id or "")
+    if not match:
+        return None
+    return int(match.group(1)) * _UNIT_MINUTES[match.group(2)]
 
 
 def set_session_factory(factory) -> None:
@@ -48,9 +73,10 @@ def _new_session():
 
 
 def _invalidate_caches() -> None:
-    global _order_cache, _configs_cache
+    global _order_cache, _configs_cache, _configs_cache_at
     _order_cache = None
     _configs_cache = None
+    _configs_cache_at = None
 
 
 def _order_index() -> dict[str, int]:
@@ -147,8 +173,12 @@ def ensure_configs(session=None) -> None:
 
 
 def get_configs() -> list[dict]:
-    global _configs_cache
-    if _configs_cache is not None:
+    global _configs_cache, _configs_cache_at
+    if (
+        _configs_cache is not None
+        and _configs_cache_at is not None
+        and time.monotonic() - _configs_cache_at < _CONFIGS_CACHE_TTL_SECONDS
+    ):
         return [dict(row) for row in _configs_cache]
     rows: dict = {}
     try:
@@ -188,6 +218,7 @@ def get_configs() -> list[dict]:
     index = _order_index()
     out.sort(key=lambda item: (item["sort_order"], index.get(item["id"], len(index))))
     _configs_cache = out
+    _configs_cache_at = time.monotonic()
     return [dict(row) for row in out]
 
 
@@ -223,6 +254,11 @@ def _auto_source(minutes: int, configs: list[dict]) -> str | None:
 
 
 def add_timeframe(payload: dict) -> dict:
+    with _mutation_lock:
+        return _add_timeframe(payload)
+
+
+def _add_timeframe(payload: dict) -> dict:
     payload = dict(payload or {})
     tf_id = str(payload.get("id") or "").strip()
     if not _ID_RE.match(tf_id) or len(tf_id) > 8:
@@ -235,6 +271,13 @@ def add_timeframe(payload: dict) -> dict:
         raise ValueError("minutes must be a positive integer") from None
     if minutes <= 0:
         raise ValueError("minutes must be a positive integer")
+
+    expected_minutes = _expected_minutes_for_id(tf_id)
+    if expected_minutes != minutes:
+        raise ValueError(
+            f"minutes {minutes} does not match timeframe id {tf_id!r}: "
+            f"that id implies {expected_minutes} minutes"
+        )
 
     configs = get_configs()
     if any(row["id"] == tf_id for row in configs):
@@ -253,6 +296,11 @@ def add_timeframe(payload: dict) -> dict:
         source = next((row for row in configs if row["id"] == source_tf), None)
         if source is None:
             raise ValueError(f"Unknown source timeframe {source_tf!r}")
+        if not source.get("enabled"):
+            raise ValueError(
+                f"Source timeframe {source_tf!r} is disabled; "
+                "enable it before using it as a source"
+            )
         source_minutes = int(source.get("minutes") or 0)
         if (
             source_minutes <= 0
@@ -312,11 +360,28 @@ def add_timeframe(payload: dict) -> dict:
 
 
 def delete_timeframe(tf_id: str) -> str:
+    with _mutation_lock:
+        return _delete_timeframe(tf_id)
+
+
+def _delete_timeframe(tf_id: str) -> str:
     tf_id = str(tf_id or "").strip()
     if tf_id in BUILTIN_TIMEFRAME_IDS:
         raise ValueError("Built-in timeframes cannot be deleted")
-    if not any(row["id"] == tf_id for row in get_configs()):
+    configs = get_configs()
+    if not any(row["id"] == tf_id for row in configs):
         raise ValueError(f"Unknown timeframe {tf_id!r}")
+    enabled_dependents = [
+        row["id"]
+        for row in configs
+        if row.get("source_tf") == tf_id and row.get("enabled") and row["id"] != tf_id
+    ]
+    if enabled_dependents:
+        raise TimeframeInUseError(
+            f"Cannot delete timeframe {tf_id!r}: enabled timeframe(s) "
+            f"{', '.join(sorted(enabled_dependents))} use it as source_tf; "
+            "disable or delete those dependents first"
+        )
 
     session = _new_session()
     try:
@@ -345,6 +410,14 @@ def delete_timeframe(tf_id: str) -> str:
 
 
 def set_enabled(tf_id: str, enabled: bool) -> dict:
+    # The whole read-check-write runs under the lock, and the
+    # last-enabled check re-reads the DB inside it, so a concurrent
+    # disable cannot slip past on a snapshot taken before the lock.
+    with _mutation_lock:
+        return _set_enabled(tf_id, enabled)
+
+
+def _set_enabled(tf_id: str, enabled: bool) -> dict:
     configs = get_configs()
     known = [row["id"] for row in configs]
     if tf_id not in known:
@@ -378,12 +451,11 @@ def set_enabled(tf_id: str, enabled: bool) -> dict:
         if not enabled:
             enabled_ids = {
                 other.id
-                for other in session.query(PatternTimeframeConfig)
-                .filter(PatternTimeframeConfig.enabled.is_(True))
-                .all()
+                for other in session.query(PatternTimeframeConfig).all()
+                if other.enabled is True
+                or (other.enabled is None and other.id not in DEFAULT_DISABLED)
             }
-            enabled_ids.discard(tf_id)
-            if not enabled_ids:
+            if tf_id in enabled_ids and len(enabled_ids) <= 1:
                 raise ValueError("At least one timeframe must stay enabled")
         row.enabled = bool(enabled)
         session.commit()

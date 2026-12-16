@@ -281,6 +281,7 @@ export function PositionsTable(props: { positions: BotPosition[] }) {
           dataTestId="bot-positions-table"
           emptyMessage="No open positions"
           dense
+          stickyHeader
           bare
           fillContainer
         />
@@ -429,6 +430,7 @@ export function TradesTable(props: { trades: BotTrade[]; onRefresh: () => void }
           columns={columns}
           dataTestId="bot-trades-table"
           dense
+          stickyHeader
           bare
           fillContainer
           getRowStyle={(row) => row.is_test ? { backgroundColor: TINT_TEST_TRADE } : undefined}

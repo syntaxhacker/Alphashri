@@ -20,10 +20,12 @@ import { FilterNumber } from "./FilterNumber";
 import { PatternImage } from "./PatternImage";
 import { ReplayScanControl, type ReplayScanArgs } from "./ReplayScanControl";
 import { daysAgoDatetimeLocal, startOfMonthDatetimeLocal } from "./datetime";
+import { PATTERN_RAIL_SORT_OPTIONS, headerSortPseudoLabel, isHeaderSortPseudo } from "./patternListSort";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { cn } from "@/ui/cn";
 
-const FAMILY_ORDER = ["reversal", "continuation", "curve_cup"];
+const FAMILY_ORDER = ["reversal", "continuation", "curve_cup", "candlestick", "harmonic"];
 const FORMED_PRESETS = [1, 3, 5, 10, 20, 30, 60];
 const BASE_LENGTH_PRESETS = [30, 60, 90, 120, 180];
 
@@ -83,6 +85,8 @@ export interface PatternFilterRailProps {
   images?: Record<string, string>;
   layout?: "rail" | "panel";
   onReplayScan?: (args: ReplayScanArgs) => void;
+  /** Disables the replay scan control (read-only scopes such as live). */
+  replayDisabled?: boolean;
 }
 
 function asArray(value: unknown): string[] {
@@ -235,12 +239,13 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         }
       >
         <MultiSelect
-          data={families().map((f) => ({ value: f.id, label: `${f.label} (${f.count})` }))}
+          data={families().map((f) => ({ value: f.id, label: `${f.label} (${formatNumberIN(f.count)})` }))}
           value={selectedFamilies()}
           onChange={(vals) => props.setFilter("family", vals)}
+          aria-label="Pattern family"
           size="xs"
           placeholder={
-            selectedFamilies().length ? `${selectedFamilies().length} selected` : "Any family"
+            selectedFamilies().length ? `${formatNumberIN(selectedFamilies().length)} selected` : "Any family"
           }
           clearable
           hideTags
@@ -257,10 +262,11 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
       <button
         type="button"
         aria-pressed={selected()}
+        title={tileProps.label}
         onClick={togglePattern}
         data-testid={`patterns-filter-pattern-${tileProps.patternId}`}
         className={cn(
-          "flex min-w-0 cursor-pointer items-center gap-[3px] rounded-fin border px-1 py-[2px] transition-[border-color,background-color] duration-[120ms]",
+          "flex w-auto max-w-full flex-none cursor-pointer items-center gap-[3px] rounded-fin border px-1 py-[2px] transition-[border-color,background-color] duration-[120ms]",
           "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
           selected()
             ? "border-fin-primary bg-fin-primary/12"
@@ -282,7 +288,6 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           <Text
             size="xs"
             fw={selected() ? 700 : 500}
-            truncate
             className="min-w-0 leading-[1.2]"
           >
             {tileProps.label}
@@ -292,7 +297,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             c={tileProps.count > 0 ? "text.secondary" : "dimmed"}
             style={{ "font-variant-numeric": "tabular-nums", "white-space": "nowrap", "padding-left": "3px" }}
           >
-            {` (${tileProps.count})`}
+            {` (${formatNumberIN(tileProps.count)})`}
           </Text>
         </Box>
       </button>
@@ -308,6 +313,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               value={patternQuery()}
               onChange={(value) => setPatternQuery(String(value ?? ""))}
               placeholder="Find a pattern…"
+              aria-label="Find a pattern"
               size="xs"
               data-testid="patterns-filter-search"
               style={{ width: "100%" }}
@@ -344,6 +350,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
                 ]}
                 value={props.filters.sequence_gap_days == null ? "any" : String(props.filters.sequence_gap_days)}
                 onChange={(v) => props.setFilter("sequence_gap_days", v === "any" ? null : Number(v))}
+                aria-label="Max gap"
                 size="xs"
                 data-testid="patterns-filter-sequence-gap"
               />
@@ -358,6 +365,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
                 ]}
                 value={props.filters.sequence_max_bars == null ? "any" : String(props.filters.sequence_max_bars)}
                 onChange={(v) => props.setFilter("sequence_max_bars", v === "any" ? null : Number(v))}
+                aria-label="Last step ≤"
                 size="xs"
                 data-testid="patterns-filter-sequence-bars"
               />
@@ -392,7 +400,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         <Show when={selectedPatterns().length > 0}>
           <ToolbarRow gap={4}>
             <Text size="xs" c="dimmed">
-              {`${selectedPatterns().length} selected`}
+              {`${formatNumberIN(selectedPatterns().length)} selected`}
             </Text>
             <Tooltip label="Clear selected patterns">
               <button
@@ -420,7 +428,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
                 {family.label}
               </Text>
               <Box
-                className="grid grid-cols-[repeat(auto-fill,minmax(118px,1fr))] gap-0.5"
+                className="flex flex-wrap gap-0.5"
               >
                 <For each={visible}>
                   {(pattern) => (
@@ -450,9 +458,18 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           ]}
           value={selectedDirections()}
           onChange={(vals) => props.setFilter("direction", vals)}
+          aria-label="Direction"
           size="xs"
           placeholder={
-            selectedDirections().length ? `${selectedDirections().length} selected` : "Any direction"
+            selectedDirections().length === 1
+              ? (selectedDirections()[0] === "bullish"
+                  ? "Bullish"
+                  : selectedDirections()[0] === "bearish"
+                    ? "Bearish"
+                    : selectedDirections()[0])
+              : selectedDirections().length
+                ? `${formatNumberIN(selectedDirections().length)} selected`
+                : "Any direction"
           }
           clearable
           hideTags
@@ -471,9 +488,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           }))}
           value={selectedStatuses()}
           onChange={(vals) => props.setFilter("status", vals)}
+          aria-label="Status"
           size="xs"
           placeholder={
-            selectedStatuses().length ? `${selectedStatuses().length} selected` : "Any status"
+            selectedStatuses().length ? `${formatNumberIN(selectedStatuses().length)} selected` : "Any status"
           }
           clearable
           hideTags
@@ -492,7 +510,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
             {
               label: "Consolidation bases only",
               description:
-                "ARMED inside the box, BREAKOUT just above trigger, EXTENDED >5% above, INVALID below the box.",
+                "FORMED · WAITING inside the box, BREAKOUT just above trigger, EXTENDED >5% above, INVALID below the box.",
             },
           ]}
           testId="patterns-setup-state-info"
@@ -507,10 +525,11 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           }))}
           value={selectedSetupStates()}
           onChange={(vals) => props.setFilter("display_statuses", vals)}
+          aria-label="Setup state"
           size="xs"
           placeholder={
             selectedSetupStates().length
-              ? `${selectedSetupStates().length} selected`
+              ? `${formatNumberIN(selectedSetupStates().length)} selected`
               : "Any setup state"
           }
           clearable
@@ -540,6 +559,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         ]}
         value={props.filters.quality ?? "any"}
         onChange={(v) => props.setFilter("quality", v && v !== "any" ? v : null)}
+        aria-label="Shape quality"
         size="xs"
         data-testid="patterns-quality-select"
       />
@@ -556,6 +576,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           ]}
           value={formedWithin() == null ? "any" : String(formedWithin())}
           onChange={(v) => props.setFilter("formed_within_bars", v === "any" ? null : Number(v))}
+          aria-label="Formed within (bars)"
           size="xs"
           data-testid="patterns-filter-formed-within-select"
         />
@@ -575,6 +596,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               type="datetime-local"
               value={props.filters.from_date ?? ""}
               onChange={(v) => props.setFilter("from_date", v ? String(v) : null)}
+              aria-label="From date"
               size="xs"
               w={190}
               data-testid="patterns-filter-from-date"
@@ -600,6 +622,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               type="datetime-local"
               value={props.filters.to_date ?? ""}
               onChange={(v) => props.setFilter("to_date", v ? String(v) : null)}
+              aria-label="To date"
               size="xs"
               w={190}
               data-testid="patterns-filter-to-date"
@@ -642,22 +665,26 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
 
   const replaySection = props.onReplayScan ? (
     <Section title="Replay scan">
-      <ReplayScanControl onReplayScan={props.onReplayScan} />
+      <ReplayScanControl onReplayScan={props.onReplayScan} disabled={props.replayDisabled ?? false} />
     </Section>
   ) : null;
+
+  // A `__header__:` pseudo value (Filters modal only, seeded from the live
+  // table sort — see `sortOptionForSorting`) has no rail option of its own;
+  // surface it honestly as a table-only choice instead of falling blank.
+  const sortOptions = () =>
+    isHeaderSortPseudo(sort())
+      ? [...PATTERN_RAIL_SORT_OPTIONS, { value: sort(), label: headerSortPseudoLabel(sort()) }]
+      : PATTERN_RAIL_SORT_OPTIONS;
 
   const sortSection = (
     <Section title="Sort">
       <Box data-testid="patterns-filter-sort">
         <Select
-          data={[
-            { value: "confidence", label: "Confidence" },
-            { value: "newest", label: "Latest formed" },
-            { value: "range_pos", label: "Near breakout" },
-            { value: "distance", label: "Closest to trigger" },
-          ]}
+          data={sortOptions()}
           value={sort()}
           onChange={(v) => props.setFilter("sort", v)}
+          aria-label="Sort"
           size="xs"
           data-testid="patterns-filter-sort-select"
         />
@@ -712,6 +739,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           ]}
           value={minBaseDays() == null ? "any" : String(minBaseDays())}
           onChange={(v) => props.setFilter("min_base_days", v === "any" ? null : Number(v))}
+          aria-label="Base length (days)"
           size="xs"
           data-testid="patterns-filter-min-base-select"
         />
@@ -741,6 +769,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         onChange={(v) => props.setFilter("max_range_pct", v)}
         min={0}
         step={1}
+        aria-label="Range ≤ %"
         testId="patterns-filter-max-range"
       />
     </Section>
@@ -754,6 +783,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={25}
         step={0.5}
+        aria-label="52W gap ≤ %"
         testId="patterns-filter-max-52w-gap"
       />
     </Section>
@@ -767,6 +797,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={100}
         step={5}
+        aria-label="Range pos ≥ %"
         testId="patterns-filter-min-range-pos"
       />
     </Section>
@@ -782,6 +813,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={100}
         step={5}
+        aria-label="Score ≥"
         testId="patterns-filter-min-confidence"
       />
     </Section>
@@ -810,6 +842,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={100}
         step={5}
+        aria-label="Breakout ≥"
         testId="patterns-filter-min-breakout"
       />
     </Section>
@@ -825,6 +858,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={10}
         step={0.5}
+        aria-label="Rel vol ≥"
         testId="patterns-filter-min-rel-volume"
       />
     </Section>
@@ -838,6 +872,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={500}
         step={5}
+        aria-label="Volume ≥ M"
         testId="patterns-filter-min-volume-m"
       />
     </Section>
@@ -851,6 +886,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         min={0}
         max={500000}
         step={50}
+        aria-label="10d avg vol ≥ K"
         testId="patterns-filter-min-avg-volume-10d"
       />
     </Section>
@@ -1002,6 +1038,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
               </Box>
             </Section>
             </Box>
+            {replaySection}
             </Box>
           </Box>
         </Box>

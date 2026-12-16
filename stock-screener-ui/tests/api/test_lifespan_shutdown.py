@@ -62,3 +62,32 @@ def test_lifespan_shutdown_references_all_missed_tasks():
     shutdown_source = "\n".join(source.splitlines()[yield_line:])
     for name in MISSED_TASKS:
         assert name in shutdown_source, f"{name} is not referenced in lifespan shutdown"
+
+
+def test_lifespan_shutdown_waits_for_live_patterns_task():
+    # A bare cancel() schedules cancellation but does not await the task, so a
+    # reference in shutdown is not enough: _live_patterns_task must be passed
+    # to _shutdown_cancel_and_wait, which cancels and awaits within a budget.
+    source = Path(mod.__file__).read_text()
+    tree = ast.parse(source)
+    lifespan = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "lifespan"
+    )
+    yield_line = next(node.lineno for node in ast.walk(lifespan) if isinstance(node, ast.Yield))
+    helper_arg_ids = {
+        arg.id
+        for node in ast.walk(lifespan)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_shutdown_cancel_and_wait"
+        and node.lineno > yield_line
+        for arg in node.args
+        if isinstance(arg, ast.Name)
+    }
+    assert "_live_patterns_task" in helper_arg_ids, (
+        "_live_patterns_task is not passed to _shutdown_cancel_and_wait in "
+        f"lifespan shutdown (positional args: {sorted(helper_arg_ids)}); "
+        "its bare cancel() in shutdown is never awaited"
+    )

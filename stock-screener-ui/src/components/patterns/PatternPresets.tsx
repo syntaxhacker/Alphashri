@@ -82,18 +82,36 @@ function presetIsActive(current: PatternFilters, patch: Partial<PatternFilters>)
 const ICON_BUTTON_CLASS =
   "inline-flex size-6 items-center justify-center rounded border-0 bg-transparent p-0 text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text disabled:cursor-not-allowed disabled:opacity-50";
 
+interface StagedPreset {
+  name: string;
+  /** Deep-cloned draft taken just before the preset was applied, for revert. */
+  snapshot: Partial<PatternFilters>;
+}
+
 export function PatternPresets(props: PatternPresetsProps) {
   const [saved, setSaved] = createSignal<PatternPreset[]>(readSavedPresets());
   const [naming, setNaming] = createSignal(false);
   const [name, setName] = createSignal("");
+  // The preset select snaps back to its placeholder after applying, so without
+  // this the staged draft gave no sign of which preset produced it. The modal
+  // unmounts this component on close, scoping the chip to one modal session.
+  const [staged, setStaged] = createSignal<StagedPreset | null>(null);
 
   const persist = (next: PatternPreset[]): void => {
     setSaved(next);
     writeSavedPresets(next);
   };
 
-  const apply = (patch: Partial<PatternFilters>): void => {
+  const apply = (presetName: string, patch: Partial<PatternFilters>): void => {
+    setStaged({ name: presetName, snapshot: snapshotFilters(props.filters) });
     props.applyFilters({ ...patch });
+  };
+
+  const clearStaged = (): void => {
+    const current = staged();
+    if (!current) return;
+    setStaged(null);
+    props.applyFilters(JSON.parse(JSON.stringify(current.snapshot)) as Partial<PatternFilters>);
   };
 
   const handleSave = (): void => {
@@ -113,7 +131,7 @@ export function PatternPresets(props: PatternPresetsProps) {
   const handleSelect = (value: string | null): void => {
     if (!value) return;
     const found = saved().find((preset) => preset.id === value);
-    if (found) apply(found.filters);
+    if (found) apply(found.name, found.filters);
   };
 
   const selectData = createMemo(() => [
@@ -143,16 +161,37 @@ export function PatternPresets(props: PatternPresetsProps) {
             if (!value) return;
             if (value.startsWith("builtin:")) {
               const found = BUILTIN_PRESETS.find((preset) => preset.id === value.slice(8));
-              if (found) apply(found.filters);
+              if (found) apply(found.name, found.filters);
             } else if (value.startsWith("saved:")) {
               handleSelect(value.slice(6));
             }
           }}
           size="xs"
           placeholder="Apply preset…"
+          aria-label="Presets"
           data-testid="patterns-preset-select-input"
         />
       </Box>
+
+      <Show when={staged()}>
+        {(current) => (
+          <Box
+            className="flex min-w-0 items-center gap-1"
+            data-testid="patterns-preset-staged"
+            title="Clear staged preset and restore the filters from before it was applied"
+          >
+            <Chip
+              size="xs"
+              variant="light"
+              checked
+              onClick={clearStaged}
+              data-testid="patterns-preset-staged-chip"
+            >
+              {`Preset: ${current().name} ×`}
+            </Chip>
+          </Box>
+        )}
+      </Show>
 
       <Show when={saved().length > 0}>
         <Select
@@ -161,6 +200,7 @@ export function PatternPresets(props: PatternPresetsProps) {
           onChange={(value) => handleSelect(value as string | null)}
           size="sm"
           placeholder="Saved presets"
+          aria-label="Saved presets"
           data-testid="patterns-preset-saved"
         />
         <Box className="flex flex-wrap gap-1" data-testid="patterns-preset-saved-list">
@@ -173,7 +213,7 @@ export function PatternPresets(props: PatternPresetsProps) {
                   size="xs"
                   variant="light"
                   checked={presetIsActive(props.filters, preset.filters)}
-                  onClick={() => apply(preset.filters)}
+                  onClick={() => apply(preset.name, preset.filters)}
                   data-testid={`patterns-preset-apply-${preset.id}`}
                 >
                   {preset.name}

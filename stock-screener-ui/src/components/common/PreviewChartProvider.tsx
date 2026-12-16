@@ -3,7 +3,7 @@ import { createStore } from "solid-js/store";
 import { useNavigate } from "@solidjs/router";
 import { Portal } from "@/ui";
 import { fetchChartPreview } from "../../api/chartPreview";
-import { loadEcharts } from "../../utils/loadEcharts";
+import { loadEchartsMini } from "../../utils/loadEcharts";
 import { useNotification } from "../../hooks/useNotification";
 import { HoverPreview } from "./preview/HoverPreview";
 import { ExpandedPanel } from "./preview/ExpandedPanel";
@@ -58,7 +58,7 @@ export function PreviewChartProvider(props: { children?: JSX.Element }) {
   const prefetchEcharts = () => {
     if (echartsPrefetched) return;
     echartsPrefetched = true;
-    void loadEcharts();
+    void loadEchartsMini();
   };
 
   const cancelHoverRequest = () => hoverGuard.cancel();

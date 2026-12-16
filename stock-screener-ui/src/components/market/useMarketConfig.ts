@@ -9,7 +9,8 @@
  *   array on the way out and rebuilt through the known tiers on the way in.
  * - `search` is not persisted (it is a momentary lookup, and the panel keeps it
  *   in its own signal), so it is dropped from `serialize` and reset to `""` in
- *   `parse`.
+ *   `parse`. The surfaced-rows `symbolQuery` is a separate persisted field:
+ *   it round-trips here and must not be conflated with `search`.
  */
 
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
@@ -118,7 +119,11 @@ const NUMERIC_LIMITS: Record<string, [number, number]> = {
 
 /** The `number | null` members only — writing a filter is only valid for these. */
 type NumericFilterKey = {
-  [K in keyof MarketFilterState]: MarketFilterState[K] extends number | null ? K : never;
+  // NonNullable: the optional surfaced-rows fields must not leak `undefined`
+  // into the key union (their `| undefined` would widen `key` to include it).
+  [K in keyof MarketFilterState]-?: NonNullable<MarketFilterState[K]> extends number | null
+    ? K
+    : never;
 }[keyof MarketFilterState];
 const NUMERIC_KEYS = Object.keys(NUMERIC_LIMITS) as NumericFilterKey[];
 
@@ -192,6 +197,10 @@ export function parseMarketConfig(raw: unknown): MarketConfigValue | null {
   }
   filters.capTiers = parseCapTiers(flat.capTiers);
   filters.sectors = parseStringList(flat.sectors);
+  filters.themes = parseStringList(flat.themes);
+  filters.indexId =
+    typeof flat.indexId === "string" && flat.indexId !== "" ? flat.indexId : null;
+  filters.symbolQuery = typeof flat.symbolQuery === "string" ? flat.symbolQuery : "";
   filters.aboveSma20 = flat.aboveSma20 === true;
   filters.aboveSma50 = flat.aboveSma50 === true;
   filters.aboveSma200 = flat.aboveSma200 === true;
@@ -287,6 +296,9 @@ export function serializeMarketConfig(value: MarketConfigValue): Record<string, 
     aboveSma200: f.aboveSma200,
     fnoOnly: f.fnoOnly,
     sectors: [...f.sectors],
+    themes: [...(f.themes ?? [])],
+    indexId: f.indexId ?? null,
+    symbolQuery: f.symbolQuery ?? "",
     sort: f.sort,
     view: value.view,
     // Write both fields for backwards/forwards compatibility

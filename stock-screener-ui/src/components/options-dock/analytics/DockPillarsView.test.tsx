@@ -285,6 +285,10 @@ describe("DockPillarsView", () => {
     fetchDashboard.mockImplementationOnce(() => new Promise((done) => { pending.resolve = done; }));
 
     const refresh = screen.getByTestId("dock-pillars-refresh");
+    expect(refresh.querySelector("svg")).not.toBeNull();
+    expect(refresh.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refresh).not.toHaveTextContent("⟳");
+    expect(refresh.textContent?.trim()).toBe("");
     expect(refresh).not.toBeDisabled();
     await fireEvent.click(refresh);
 

@@ -78,9 +78,67 @@ def _get_dynamic_watchlist(force: bool = False) -> list[str]:
         return list(symbols)
 
 
+def _resolve_replay_bot_config(request: ReplayRequest, user_id: int):
+    """Resolve the replay bot owner-scoped to the caller.
+
+    Raises ValueError when the bot is missing or belongs to another user
+    (both read as not-found, so existence never leaks). A uuid-less request
+    falls back to legacy bot 1 — or to the caller's own bot carrying a
+    strategy of the requested type — and an ownerless legacy row
+    (``user_id IS NULL``) stays accessible to any authenticated caller.
+    """
+    from trading.runner_core import MultiStrategyRunner
+
+    if request.bot_uuid:
+        return MultiStrategyRunner._load_bot_config_by_uuid(
+            request.bot_uuid, user_id=user_id
+        )
+
+    try:
+        bot_config = MultiStrategyRunner._load_bot_config(1, user_id=user_id)
+    except ValueError:
+        bot_config = None
+
+    from trading.replay_utils import STRATEGY_FILTER_MAP
+    allowed = STRATEGY_FILTER_MAP.get(request.strategy, ())
+    if allowed:
+        from db.database import SessionLocal
+        from sqlalchemy import text as _sql_text
+        with SessionLocal() as db:
+            placeholders = ','.join(':t' + str(i) for i in range(len(allowed)))
+            params = {f't{i}': v for i, v in enumerate(allowed)}
+            params['uid'] = user_id
+            rows = db.execute(
+                _sql_text(
+                    f"""SELECT DISTINCT bs.bot_id FROM bot_strategies bs
+                        JOIN strategy_configs sc ON sc.id = bs.strategy_id
+                        JOIN bot_configs bc ON bc.id = bs.bot_id
+                        WHERE sc.strategy_type IN ({placeholders})
+                          AND (bc.user_id = :uid OR bc.user_id IS NULL)"""
+                ),
+                params,
+            ).fetchall()
+            bot_ids = [r[0] for r in rows]
+            if bot_ids and bot_ids[0] != 1:
+                bot_config = MultiStrategyRunner._load_bot_config(
+                    bot_ids[0], user_id=user_id
+                )
+
+    if bot_config is None:
+        raise ValueError("Bot config 1 not found")
+    return bot_config
+
+
 @router.post("/run")
-async def run_replay(request: ReplayRequest):
+async def run_replay(request: ReplayRequest, user=Depends(get_current_user)):
     """Run replay using MultiStrategyRunner and stream events via SSE."""
+    try:
+        bot_config = await asyncio.to_thread(
+            _resolve_replay_bot_config, request, user.id
+        )
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Bot not found")
+
     queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_event_loop()
 
@@ -97,29 +155,6 @@ async def run_replay(request: ReplayRequest):
             from trading.runner_core import MultiStrategyRunner
 
             symbols = _load_symbols(request.symbols, force_refresh=request.refresh_cache)
-            if request.bot_uuid:
-                bot_config = MultiStrategyRunner._load_bot_config_by_uuid(request.bot_uuid)
-            else:
-                bot_config = MultiStrategyRunner._load_bot_config(1)
-                from trading.replay_utils import STRATEGY_FILTER_MAP
-                allowed = STRATEGY_FILTER_MAP.get(request.strategy, ())
-                if allowed:
-                    from db.database import SessionLocal
-                    from sqlalchemy import text as _sql_text
-                    with SessionLocal() as db:
-                        placeholders = ','.join(':t' + str(i) for i in range(len(allowed)))
-                        params = {f't{i}': v for i, v in enumerate(allowed)}
-                        rows = db.execute(
-                            _sql_text(
-                                f"""SELECT DISTINCT bs.bot_id FROM bot_strategies bs
-                                    JOIN strategy_configs sc ON sc.id = bs.strategy_id
-                                    WHERE sc.strategy_type IN ({placeholders})"""
-                            ),
-                            params,
-                        ).fetchall()
-                        bot_ids = [r[0] for r in rows]
-                        if bot_ids and bot_ids[0] != 1:
-                            bot_config = MultiStrategyRunner._load_bot_config(bot_ids[0])
             runner = MultiStrategyRunner.create_for_replay(bot_config=bot_config)
             runner.watchlist = symbols
             runner.run_replay(

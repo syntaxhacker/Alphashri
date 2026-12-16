@@ -848,6 +848,22 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
       body: JSON.stringify({ unread: 0, today_count: 0 }),
     });
   });
+  // Prefs bootstrap on the first authenticated poll (notifierStore): same
+  // fake-token problem as above — an unmocked GET would 401 against the real
+  // backend and add console noise to every console-strict spec. An empty
+  // `types` record keeps the client-side toast gate at its pre-bootstrap
+  // behaviour (server-side filtering already covers enabled/floor).
+  await page.route(apiRoute("notifications/prefs"), async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ types: {}, cooldown_scale: 1, telegram_chat_ref: null }),
+    });
+  });
   // SSE stream: same fake-token problem — the real backend 401s (and
   // fetchWithAuth's refresh retry 401s too), logging console resource
   // errors per attempt until the transport's backoff exhausts. An empty

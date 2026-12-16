@@ -153,15 +153,16 @@ export function MarketBreadthPill(props: MarketBreadthPillProps) {
       {(pill) => {
         const title = () => formatBreadthPillTitle(pill(), asOf());
         return (
+          // aria-label is prohibited on a generic span (axe aria-prohibited-attr); sr-only text carries the summary instead.
           <Box
             component="span"
             data-testid={props.testId ?? "market-breadth-pill"}
             data-band={pill().band}
             title={title()}
-            aria-label={title()}
             className={`inline-flex items-center self-start whitespace-nowrap rounded-full border border-fin-border bg-fin-surface px-2 py-1 font-mono text-ui-micro tabular-nums leading-none ${BAND_CLASS[pill().band]}`}
           >
-            {`${pill().pct >= 50 ? "▲" : "▼"} ${pill().pct}% advancing`}
+            <span className="sr-only">{title()}</span>
+            <span aria-hidden="true">{`${pill().pct >= 50 ? "▲" : "▼"} ${pill().pct}% advancing`}</span>
           </Box>
         );
       }}

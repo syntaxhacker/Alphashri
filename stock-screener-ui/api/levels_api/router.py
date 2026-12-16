@@ -16,6 +16,7 @@ from api.utils import _sanitize_for_json
 from .service import (
     Week52ReadError,
     build_levels_payload,
+    load_week52_bands,
     load_week52_bulk,
     load_week52_range,
 )
@@ -25,6 +26,27 @@ ROUTER_PREFIX = "/api/levels"
 router = APIRouter(prefix=ROUTER_PREFIX, tags=["levels"])
 
 _WEEK52_UNAVAILABLE = "52W range store unavailable"
+
+
+@router.get(
+    "/week52/bands",
+    summary="Rolling 52W band-conversion statistics",
+    description=(
+        "Latest dated artifact from the nightly band-stats job "
+        "(``scripts/compute_band_labels.py``) over the pinned lb500 candle "
+        "cache: per distance band below the prior-252 high, the share of "
+        "stock-days that touched / closed through a new high within 20 "
+        "sessions, median days-to-touch and the fall-10% rate, over a "
+        "trailing 252 outcome-complete sessions. ``asOfOutcomesComplete`` "
+        "is ~20 sessions behind ``asOfCache`` by construction. Returns 200 "
+        "with ``available: false`` when the artifact is missing, unreadable "
+        "or stale; it never computes on the request path and never 500s on "
+        "artifact problems. Open read-only like its levels siblings."
+    ),
+)
+def week52_band_stats():
+    """Return the rolling 52W band-conversion payload (or an honest unavailable shape)."""
+    return _sanitize_for_json(load_week52_bands())
 
 
 @router.get(

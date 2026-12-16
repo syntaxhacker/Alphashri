@@ -1,4 +1,4 @@
-import { QUALITY_INFO } from "@/config/patternCatalog";
+import { QUALITY_INFO, STATUS_INFO } from "@/config/patternCatalog";
 import {
   INFO,
   NEUTRAL,
@@ -23,20 +23,6 @@ export interface DirectionInfo {
   label: string;
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  confirmed: "Confirmed",
-  forming: "Forming",
-  failed: "Failed",
-  marginal: "Marginal",
-};
-
-const STATUS_BADGE_TONE: Record<string, BadgeTone> = {
-  confirmed: "success",
-  forming: "info",
-  failed: "error",
-  marginal: "warning",
-};
-
 const STATUS_CHART_COLOR: Record<string, string> = {
   confirmed: PATTERN_CONFIRMED,
   forming: PATTERN_FORMING,
@@ -53,16 +39,15 @@ const QUALITY_BADGE_TONE: Record<string, BadgeTone> = {
 
 export function statusLabel(status: string | null | undefined): string {
   const key = String(status ?? "").toLowerCase();
-  return STATUS_LABELS[key] ?? (key ? key.charAt(0).toUpperCase() + key.slice(1) : "Unknown");
-}
-
-/** Display-status labels arrive UPPERCASE ("ARMED"); sentence-case them for pills. */
-export function titleCase(label: string): string {
-  return label.charAt(0) + label.slice(1).toLowerCase();
+  return (
+    STATUS_INFO[key as keyof typeof STATUS_INFO]?.label ??
+    (key ? key.charAt(0).toUpperCase() + key.slice(1) : "Unknown")
+  );
 }
 
 export function statusBadgeTone(status: string | null | undefined): BadgeTone {
-  return STATUS_BADGE_TONE[String(status ?? "").toLowerCase()] ?? "default";
+  const key = String(status ?? "").toLowerCase();
+  return STATUS_INFO[key as keyof typeof STATUS_INFO]?.tone ?? "default";
 }
 
 export function statusChartColor(status: string | null | undefined): string {

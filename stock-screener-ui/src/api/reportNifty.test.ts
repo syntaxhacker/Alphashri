@@ -5,8 +5,10 @@ import {
   fetchNiftyArmingHistory,
   fetchNiftyBlasts,
   fetchNiftyBursts,
+  fetchNiftyByDate,
   fetchNiftyReplay,
   fetchNiftyTape,
+  ReportNoSnapshotError,
   fetchOptionsBlasts,
   fetchOptionsBursts,
   fetchOptionsChain10s,
@@ -537,6 +539,27 @@ describe("fetchNiftyTape (top-level summary + sparse rows)", () => {
       expect.stringContaining("date=2026-10-10"),
       { signal: undefined },
     );
+  });
+
+  test("200-empty absence envelope resolves quiet (no throw, available false)", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        date: "2026-12-12",
+        interval_sec: 60,
+        baseline_t: null,
+        rows: [],
+        available: false,
+        is_trading_day: false,
+        message: "no Nifty tape for 2026-12-12",
+      }),
+    } as unknown as Response);
+    const tape = await fetchNiftyTape("2026-12-12");
+    expect(tape.date).toBe("2026-12-12");
+    expect(tape.rows).toEqual([]);
+    expect(tape.available).toBe(false);
+    expect(tape.is_trading_day).toBe(false);
+    expect(tape.baseline_t).toBeUndefined();
   });
 
   test("baseline_t passes through so the header can label ΔOI honestly", async () => {
@@ -1630,6 +1653,24 @@ describe("generic options history (per-symbol endpoints)", () => {
     await expect(fetchOptionsTape("SENSEX")).resolves.toBeNull();
   });
 
+  // Contract change: absence is a 200-empty envelope (available: false), not
+  // a 404. It must resolve to the same quiet null as the old 404 path so
+  // callers keep their last-good tape instead of blanking it with rows: [].
+  test("fetchOptionsTape maps the 200-empty absence envelope to null", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      okResponse({
+        date: "2026-12-12",
+        interval_sec: 60,
+        baseline_t: null,
+        rows: [],
+        available: false,
+        is_trading_day: false,
+        message: "no SENSEX tape for 2026-12-12",
+      }),
+    );
+    await expect(fetchOptionsTape("SENSEX", "2026-12-12")).resolves.toBeNull();
+  });
+
   test("fetchOptionsChain10s asks for the summary and parses the points", async () => {
     vi.mocked(fetchWithAuth).mockClear();
     vi.mocked(fetchWithAuth).mockResolvedValueOnce(
@@ -1848,6 +1889,74 @@ describe("generic options history (per-symbol endpoints)", () => {
     await expect(fetchOptionsSnapshot("SENSEX", "2026-10-28")).resolves.toBeNull();
   });
 
+  test("fetchOptionsSnapshot throws ReportNoSnapshotError on the no-trading-day 404 envelope", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      errorResponse(404, {
+        detail: {
+          is_trading_day: false,
+          date: "2026-12-12",
+          message: "no SENSEX snapshot for 2026-12-12",
+        },
+      }),
+    );
+
+    const err = await fetchOptionsSnapshot("SENSEX", "2026-12-12").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ReportNoSnapshotError);
+    expect(err).toMatchObject({
+      status: 404,
+      code: "no_snapshot",
+      date: "2026-12-12",
+      message: "2026-12-12 was not a trading day — no snapshot recorded.",
+    });
+  });
+
+  test("fetchOptionsSnapshot rejects on a genuine 500 instead of a quiet null", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      errorResponse(500, { detail: "boom" }),
+    );
+
+    await expect(fetchOptionsSnapshot("SENSEX", "2026-12-12")).rejects.toThrow("boom");
+  });
+
+  test("fetchNiftyByDate resolves null on the 200-empty no-data envelope", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        date: "2026-12-12",
+        available: false,
+        is_trading_day: false,
+        message: "no Nifty snapshot for 2026-12-12",
+      }),
+    } as unknown as Response);
+
+    await expect(fetchNiftyByDate("2026-12-12")).resolves.toBeNull();
+  });
+
+  test("fetchNiftyByDate still throws ReportNoSnapshotError on the legacy Saturday 404 envelope", async () => {
+    vi.mocked(fetchWithAuth).mockClear();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      json: async () => ({
+        detail: {
+          is_trading_day: false,
+          date: "2026-12-12",
+          message: "no Nifty snapshot for 2026-12-12",
+        },
+      }),
+    } as unknown as Response);
+
+    const err = await fetchNiftyByDate("2026-12-12").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ReportNoSnapshotError);
+    expect(err).toMatchObject({ status: 404, code: "no_snapshot", date: "2026-12-12" });
+  });
+
   test("fetchOptionsSnapshot appends tf only for a wider grid (exact URLs)", async () => {
     vi.mocked(fetchWithAuth).mockClear();
     vi.mocked(fetchWithAuth).mockResolvedValue(okResponse(snakeReport));
@@ -2020,6 +2129,29 @@ describe("generic options history (per-symbol endpoints)", () => {
     const url = String(vi.mocked(fetchWithAuth).mock.calls[0][0]);
     expect(url).toContain("/api/reports/options/NIFTY/walls");
     expect(decodeURIComponent(url)).toContain("at=2026-10-29T09:16:00.291937+05:30");
+  });
+
+  test("fetchOptionsWalls maps the 200-empty absence envelope to null", async () => {
+    // No tape recorded for the date/cutoff: the backend answers 200-empty
+    // (`available: false`) in the success shape so polling never logs a 404;
+    // the fetcher must still read it as the quiet no-walls state (null),
+    // never paint the zeroed payload over the report's own walls fallback.
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      okResponse({
+        symbol: "NIFTY",
+        date: "2026-12-12",
+        available: false,
+        is_trading_day: false,
+        message: "no NIFTY tape for 2026-12-12",
+        state: "QUIET",
+        spot: 0,
+        calls: [],
+        puts: [],
+        call_wall: { strike: null, oi: 0 },
+        put_wall: { strike: null, oi: 0 },
+      }),
+    );
+    await expect(fetchOptionsWalls("NIFTY", "2026-12-12")).resolves.toBeNull();
   });
 
   test("fetchOptionsWalls requests the wall map only when asked", async () => {

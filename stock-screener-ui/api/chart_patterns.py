@@ -37,7 +37,6 @@ from chart_patterns import levels as levels_mod
 from chart_patterns import scan as scan_mod
 from chart_patterns import watch as watch_mod
 from chart_patterns.tags import tags_for
-from chart_patterns.parallel import max_workers as _parallel_max_workers
 from chart_patterns._ist_date import ist_session_dates as _ist_session_dates_from_index
 
 import config as root_config
@@ -48,10 +47,21 @@ except Exception:  # pragma: no cover - engine always present in app env
     engine_mod = None
 from db.models.user import User
 from api.auth import get_current_user
-from api.rate_limit import US_CHART_RATE_DETAIL, us_chart_limiter
+from api.rate_limit import (
+    US_CHART_RATE_DETAIL,
+    TokenBucketLimiter,
+    us_chart_limiter,
+)
 from api.utils import _sanitize_for_json
 
 router = APIRouter(prefix="/api/chart-patterns", tags=["chart-patterns"])
+
+#: Public India chart reads stay unauthenticated (existing contract); only the
+#: expensive variants (``refresh=1`` / ``detect_patterns=1``, which force an
+#: upstream fetch / detector run) spend a token, mirroring the US cold path.
+_INDIA_CHART_RATE_DETAIL = "India chart request rate limit exceeded. Retry shortly."
+_india_chart_limiter = TokenBucketLimiter(30, 60.0)
+_STREAM_ERROR_MESSAGE = "enrichment failed"
 
 # Risk sizing (stop/target/breakout/RR) is the trader's job, not the pattern
 # engine's. The DB keeps the columns for the watch trigger, but stored hits
@@ -106,6 +116,8 @@ _FAMILIES = [
     {"id": "reversal", "label": "Reversal"},
     {"id": "continuation", "label": "Continuation"},
     {"id": "curve_cup", "label": "Curve & Cup"},
+    {"id": "candlestick", "label": "Candlestick"},
+    {"id": "harmonic", "label": "Harmonic"},
 ]
 
 _FALLBACK_PATTERNS = [
@@ -114,6 +126,8 @@ _FALLBACK_PATTERNS = [
     {"pattern_id": "diamond_bottom", "name": "Diamond Bottom", "family": "reversal", "direction": "bullish", "description": "Broadening then contracting range; bullish reversal."},
     {"pattern_id": "triple_bottom", "name": "Triple Bottom", "family": "reversal", "direction": "bullish", "description": "Three roughly equal lows with intervening rallies."},
     {"pattern_id": "double_bottom", "name": "Double Bottom", "family": "reversal", "direction": "bullish", "description": "Two equal lows separated by a peak; bullish reversal."},
+    {"pattern_id": "w_pattern", "name": "W Pattern", "family": "reversal", "direction": "bullish", "description": "Bullish W pattern (double bottom) with two similar lows and neckline breakout."},
+    {"pattern_id": "inverse_w", "name": "Inverse W", "family": "reversal", "direction": "bearish", "description": "Bearish Inverse W pattern (double top / M) with two similar highs and neckline breakdown."},
     {"pattern_id": "head_shoulders", "name": "Head & Shoulders", "family": "reversal", "direction": "bearish", "description": "Three peaks with a higher middle peak; bearish reversal."},
     {"pattern_id": "inverse_head_shoulders", "name": "Inverse H&S", "family": "reversal", "direction": "bullish", "description": "Inverted head & shoulders; bullish reversal."},
     {"pattern_id": "rounding_bottom", "name": "Rounding Bottom", "family": "reversal", "direction": "bullish", "description": "Saucer-shaped base; bullish reversal."},
@@ -128,19 +142,57 @@ _FALLBACK_PATTERNS = [
     {"pattern_id": "curve_bearish", "name": "Curve Pattern (Bearish)", "family": "curve_cup", "direction": "bearish", "description": "Rounded top / dome; bearish curve pattern."},
     {"pattern_id": "cup_handle", "name": "Cup & Handle", "family": "curve_cup", "direction": "bullish", "description": "Rounded cup then shallow handle; bullish continuation."},
     {"pattern_id": "consolidation", "name": "Consolidation", "family": "continuation", "direction": "neutral", "description": "Long, tight sideways base; neutral continuation."},
+    {"pattern_id": "triple_top", "name": "Triple Top", "family": "reversal", "direction": "bearish", "description": "Three roughly equal highs with intervening pullbacks; bearish reversal."},
+    {"pattern_id": "diamond_top", "name": "Diamond Top", "family": "reversal", "direction": "bearish", "description": "Broadening then contracting range at a top; bearish reversal."},
+    {"pattern_id": "v_bottom", "name": "V Bottom", "family": "reversal", "direction": "bullish", "description": "Sharp V-shaped decline and recovery; bullish reversal."},
+    {"pattern_id": "v_top", "name": "V Top", "family": "reversal", "direction": "bearish", "description": "Sharp inverted-V rally and decline; bearish reversal."},
+    {"pattern_id": "one_two_three_reversal", "name": "1-2-3 Reversal", "family": "reversal", "direction": "neutral", "description": "Three-phase trend reversal: breakout, retest, and reversal confirmation."},
+    {"pattern_id": "broadening_formation", "name": "Broadening Formation", "family": "reversal", "direction": "neutral", "description": "Diverging trendlines with expanding swings; volatile reversal."},
+    {"pattern_id": "island_reversal", "name": "Island Reversal", "family": "reversal", "direction": "neutral", "description": "Gap away and gap back leaving an isolated price island; reversal."},
+    {"pattern_id": "exhaustion_gap", "name": "Exhaustion Gap", "family": "reversal", "direction": "neutral", "description": "Gap at the end of an extended move that fails to follow through."},
+    {"pattern_id": "symmetric_triangle", "name": "Symmetric Triangle", "family": "continuation", "direction": "neutral", "description": "Converging highs and lows with no directional bias; neutral continuation."},
+    {"pattern_id": "breakaway_gap", "name": "Breakaway Gap", "family": "continuation", "direction": "neutral", "description": "Gap out of a price base on strong volume; trend continuation."},
+    {"pattern_id": "inverse_cup_handle", "name": "Inverse Cup & Handle", "family": "curve_cup", "direction": "bearish", "description": "Rounded top (inverted cup) followed by a shallow handle; bearish continuation."},
+    {"pattern_id": "hammer", "name": "Hammer", "family": "candlestick", "direction": "bullish", "description": "Small body with long lower shadow after a decline; bullish reversal."},
+    {"pattern_id": "shooting_star", "name": "Shooting Star", "family": "candlestick", "direction": "bearish", "description": "Small body with long upper shadow after an advance; bearish reversal."},
+    {"pattern_id": "bullish_engulfing", "name": "Bullish Engulfing", "family": "candlestick", "direction": "bullish", "description": "Bullish candle whose body engulfs the prior bearish candle."},
+    {"pattern_id": "bearish_engulfing", "name": "Bearish Engulfing", "family": "candlestick", "direction": "bearish", "description": "Bearish candle whose body engulfs the prior bullish candle."},
+    {"pattern_id": "morning_star", "name": "Morning Star", "family": "candlestick", "direction": "bullish", "description": "Three-candle bottom reversal with a small middle star and strong close."},
+    {"pattern_id": "evening_star", "name": "Evening Star", "family": "candlestick", "direction": "bearish", "description": "Three-candle top reversal with a small middle star and weak close."},
+    {"pattern_id": "bullish_harami", "name": "Bullish Harami", "family": "candlestick", "direction": "bullish", "description": "Small bullish candle contained within the prior bearish candle body."},
+    {"pattern_id": "bearish_harami", "name": "Bearish Harami", "family": "candlestick", "direction": "bearish", "description": "Small bearish candle contained within the prior bullish candle body."},
+    {"pattern_id": "piercing_line", "name": "Piercing Line", "family": "candlestick", "direction": "bullish", "description": "Bullish candle opens below and closes above the midpoint of a prior bearish candle."},
+    {"pattern_id": "dark_cloud_cover", "name": "Dark Cloud Cover", "family": "candlestick", "direction": "bearish", "description": "Bearish candle opens above and closes below the midpoint of a prior bullish candle."},
+    {"pattern_id": "three_white_soldiers", "name": "Three White Soldiers", "family": "candlestick", "direction": "bullish", "description": "Three consecutive strong bullish candles with higher closes."},
+    {"pattern_id": "black_crows", "name": "Three Black Crows", "family": "candlestick", "direction": "bearish", "description": "Three consecutive strong bearish candles with lower closes."},
+    {"pattern_id": "abcd", "name": "ABCD", "family": "harmonic", "direction": "neutral", "description": "Four-point ABCD harmonic structure with measured AB=CD leg symmetry."},
+    {"pattern_id": "gartley", "name": "Gartley", "family": "harmonic", "direction": "neutral", "description": "Five-point Gartley harmonic pattern with 0.618 XA retracement."},
+    {"pattern_id": "bat", "name": "Bat", "family": "harmonic", "direction": "neutral", "description": "Five-point Bat harmonic pattern with 0.886 XA retracement."},
+    {"pattern_id": "butterfly", "name": "Butterfly", "family": "harmonic", "direction": "neutral", "description": "Five-point Butterfly harmonic pattern with 1.272-1.618 XA extension."},
+    {"pattern_id": "crab", "name": "Crab", "family": "harmonic", "direction": "neutral", "description": "Five-point Crab harmonic pattern with 1.618 XA extension."},
 ]
 
 _FALLBACK_UNIVERSES = [
-    {"id": "nifty50", "label": "Nifty 50"},
-    {"id": "nifty100", "label": "Nifty 100"},
-    {"id": "nifty200", "label": "Nifty 200"},
-    {"id": "nifty500", "label": "Nifty 500"},
-    {"id": "all_equity", "label": "All NSE Equities"},
+    {"id": "all_equity", "label": "All NSE Equity"},
+    {"id": "all_equity_tradeable", "label": "All NSE Tradeable Equity"},
+    {"id": "nse_fo", "label": "NSE F&O"},
+    {"id": "indices", "label": "Indian Indices"},
+    {"id": "nifty50", "label": "NIFTY 50"},
+    {"id": "nifty100", "label": "NIFTY 100"},
+    {"id": "nifty200", "label": "NIFTY 200"},
+    {"id": "nifty500", "label": "NIFTY 500"},
+    {"id": "banknifty", "label": "Bank Nifty"},
+    {"id": "sensex", "label": "Sensex"},
 ]
 
 # Legacy alias: older clients request universe "all"; the registry id is
 # "all_equity". Normalized in create_scan before validation/submit.
 _UNIVERSE_ALIASES = {"all": "all_equity"}
+
+#: Default scope for bare ``/results`` calls: the registry default the UI
+#: settles on after its catalog loads (mirrors the ``/universes`` payload).
+_DEFAULT_UNIVERSE = "nifty50"
+_DEFAULT_TIMEFRAME = "1D"
 
 _name_cache: Optional[dict] = None
 
@@ -157,13 +209,15 @@ _TS_CACHE_MAX = 8
 
 # Short-TTL read cache (stale-scan-safe)
 #
-# ``/summary`` and ``/matrix`` re-query the store on every UI poll, but the
-# underlying hit set only changes when a new scan completes. Entries are keyed
-# on the ``last_scan_at`` of the latest completed job for the requested
-# universe/timeframe(s), plus a 3-second TTL backstop: if a newer scan
-# finishes, the key changes and the recompute runs immediately, so no
+# ``/summary``, ``/matrix`` and ``/results`` re-query the store on every UI
+# poll, but the underlying hit set only changes when a new scan completes.
+# Entries are keyed on the ``last_scan_at`` of the latest completed job for the
+# requested universe/timeframe(s), plus a 3-second TTL backstop: if a newer
+# scan finishes, the key changes and the recompute runs immediately, so no
 # response can outlive the scan it was built from by more than the TTL.
-# ``/results`` is deliberately *not* cached (enrichment + fresh cards).
+# ``/results`` joins them on the same contract (its key also carries
+# limit/offset/lookback), bounding enriched ``last_close`` freshness to the
+# same 3s TTL instead of paying per-(symbol, timeframe) enrichment per poll.
 
 _READ_CACHE_TTL_SEC = 3.0
 #: Lookup answers are keyed on the scan stamp too, so a longer TTL is safe:
@@ -171,6 +225,7 @@ _READ_CACHE_TTL_SEC = 3.0
 _LOOKUP_CACHE_TTL_SEC = 30.0
 _summary_cache: dict = {}
 _matrix_cache: dict = {}
+_results_cache: dict = {}
 _lookup_cache: dict = {}
 #: Registry/catalog endpoints rebuild their payload from module state on every
 #: request. A short TTL removes that churn; the timeframes key carries the
@@ -248,6 +303,7 @@ def _clear_read_caches() -> None:
     with _read_cache_lock:
         _summary_cache.clear()
         _matrix_cache.clear()
+        _results_cache.clear()
         _lookup_cache.clear()
         _catalog_cache.clear()
     # The frame watermark drives the matrix cache key, so a reset must also
@@ -381,32 +437,86 @@ def _known_frame_close(symbol, timeframe) -> tuple:
     return (value[1], value[2], value[3]) if value else (None, None, None)
 
 
-def _frame_watermark(timeframes=None) -> Optional[str]:
-    """Coarse completed-session stamp for the requested timeframes.
+def _frame_watermark(timeframes=None):
+    """Per-timeframe ``(tf, max_bar_date, max_frame_timestamp)`` stamp.
 
     The old value was the tuple of every known frame identity — including each
     symbol's last-bar timestamp and interior digest. In market hours those
     advance on each symbol's own intraday tick, so the tuple changed on every
     poll and the 3-second matrix cache never hit. The matrix only consumes the
-    *completed-session* close, so the newest completed bar date across the
-    universe is enough: stable while a session is in progress, advanced when a
-    new session is published. A new scan is covered by the scan stamp already in
-    the same key, so no stale answer can survive either invalidation source.
+    *completed-session* close, so per timeframe the newest completed bar date
+    is enough to stay stable within a session — but date alone missed an
+    intraday bar rolling inside the same date, so the per-TF max frame
+    timestamp (the leading component of the stored frame identity) rides
+    alongside it. Another symbol advancing its own bar inside the same date
+    does not move the max unless it passes the current per-TF maximum. A new
+    scan is covered by the scan stamp already in the same key, and the
+    caller's 3-second TTL remains the backstop.
     """
     with _enrichment_lock:
-        dates = [
-            value[3] for scope, value in _known_frame.items()
-            if (not timeframes or scope[1] in timeframes) and len(value) > 3 and value[3]
-        ]
-    return max(dates) if dates else None
+        per_tf: dict = {}
+        for scope, value in _known_frame.items():
+            if timeframes and scope[1] not in timeframes:
+                continue
+            if len(value) <= 3 or not value[3]:
+                continue
+            stamp = str(value[0]).split("|", 1)[0] if value[0] else ""
+            candidate = (str(value[3]), stamp)
+            if scope[1] not in per_tf or candidate > per_tf[scope[1]]:
+                per_tf[scope[1]] = candidate
+    if not per_tf:
+        return None
+    return tuple(
+        (tf, per_tf[tf][0], per_tf[tf][1]) for tf in sorted(per_tf)
+    )
 
 
 def _summary_cache_key(filters: dict):
     tf = filters.get("timeframe")
+    if tf:
+        stamps_component = _scan_stamps_for(filters.get("universe"), [tf]).get(tf)
+    else:
+        # No timeframe: the summary aggregates across every TF, so the key
+        # must carry every enabled TF's scan stamp — a scan on any one TF
+        # (with the 3s TTL as backstop) must not leave a stale summary.
+        enabled = sorted(_valid_timeframe_ids())
+        stamps = _scan_stamps_for(filters.get("universe"), enabled)
+        stamps_component = tuple((tf_id, stamps.get(tf_id)) for tf_id in enabled)
     return (
         getattr(store, "_session_factory", None),
         _freeze_filters(filters),
-        _scan_stamps_for(filters.get("universe"), [tf] if tf else []).get(tf),
+        stamps_component,
+    )
+
+
+def _results_cache_key(query):
+    """Stamp-keyed cache key for ``/results`` (mirrors ``_summary_cache_key``).
+
+    Frozen filters carry every store/client filter (including the
+    ``ignored_filters`` echo); limit/offset/lookback ride alongside because
+    they change the page or the enriched candles without touching the filters.
+    """
+    filters = query.filters
+    tf = filters.get("timeframe")
+    if tf:
+        stamps_component = _scan_stamps_for(filters.get("universe"), [tf]).get(tf)
+    elif filters.get("job_id"):
+        # A job_id pins one completed scan's hits, which never change; the
+        # 3s TTL remains the only freshness bound needed.
+        stamps_component = None
+    else:
+        # No timeframe and no job: the page spans every TF, so the key must
+        # carry every enabled TF's scan stamp (same rule as the summary).
+        enabled = sorted(_valid_timeframe_ids())
+        stamps = _scan_stamps_for(filters.get("universe"), enabled)
+        stamps_component = tuple((tf_id, stamps.get(tf_id)) for tf_id in enabled)
+    return (
+        getattr(store, "_session_factory", None),
+        _freeze_filters(filters),
+        query.limit,
+        query.offset,
+        query.lookback_bars,
+        stamps_component,
     )
 
 
@@ -422,6 +532,24 @@ def _matrix_cache_key(universe: str, tf_ids: list, limit: int):
     )
 
 
+def _lookup_activity_stamp_for(universe, timeframe: str, scope: tuple):
+    """``(max_hit_id, latest_job_activity)`` for the lookup key, ``None`` on failure.
+
+    The completed-scan stamp alone missed hits inserted by a still-running
+    (or later-failed) job; the activity stamp moves on any such insert while
+    staying monotonic (autoincrement hit ids only grow). Failure degrades to
+    ``None`` so the existing completed-scan stamp + 30s TTL still apply.
+    """
+    try:
+        session = store._new_session()
+        try:
+            return store._lookup_activity_stamp(session, universe, timeframe, scope)
+        finally:
+            session.close()
+    except Exception:
+        return None
+
+
 def _lookup_cache_key(timeframe: str, universe, scope: tuple):
     return (
         getattr(store, "_session_factory", None),
@@ -430,6 +558,7 @@ def _lookup_cache_key(timeframe: str, universe, scope: tuple):
         scope,
         _ist_session_date(),
         _scan_stamps_for(universe, [timeframe]).get(timeframe),
+        _lookup_activity_stamp_for(universe, timeframe, scope),
     )
 
 
@@ -1065,6 +1194,9 @@ def _clear_chart_caches() -> None:
     _clear_all_enrichment()
     with _refresh_inflight_lock:
         _refresh_inflight.clear()
+    # Test fixtures call this between cases; without a reset the per-IP bucket
+    # (shared "testclient" host) would leak 429s across unrelated tests.
+    _india_chart_limiter.reset()
 
 
 def _read_cached_frame(candidates):
@@ -1338,18 +1470,25 @@ def _kick_stale_first_refresh(symbol: str, timeframe: str, lookback_bars) -> boo
     return True
 
 
-def _stored_hits(symbol_u: str, timeframe: str, detail: Optional[dict] = None) -> list:
+def _stored_hits(
+    symbol_u: str, timeframe: str, detail: Optional[dict] = None,
+    universe: Optional[str] = None,
+) -> list:
     """Stored-scan hits in the chart's ``PatternHitDTO`` shape.
 
     ``store.get_symbol_detail`` already returns each row as a DTO-shaped dict;
     clone it, tag ``source="stored"`` so a consumer can tell these from
     live-detected hits, and strip the risk-sizing fields the chart never
     exposes. ``detail`` lets a caller that already fetched the symbol reuse it.
+    ``universe`` scopes the stored rows to that universe's jobs so the chart
+    identity matches the universe-scoped /results row the user clicked.
     Never raises.
     """
     if detail is None:
         try:
-            detail = store.get_symbol_detail(symbol_u, timeframe)
+            detail = store.get_symbol_detail(
+                symbol_u, timeframe, universe=universe or None
+            )
         except Exception:
             detail = {}
     patterns = detail.get("patterns", []) if isinstance(detail, dict) else []
@@ -1364,13 +1503,27 @@ def _stored_hits(symbol_u: str, timeframe: str, detail: Optional[dict] = None) -
     return hits
 
 
-def _stored_overlays(symbol_u: str, timeframe: str) -> list:
+def _fetch_symbol_detail_once(
+    symbol_u: str, timeframe: str, universe: Optional[str] = None
+) -> dict:
+    """One stored-detail fetch shared by the chart's overlays + hits. Never raises."""
+    try:
+        detail = store.get_symbol_detail(
+            symbol_u, timeframe, universe=universe or None
+        )
+    except Exception:
+        return {}
+    return detail if isinstance(detail, dict) else {}
+
+
+def _stored_overlays(
+    symbol_u: str, timeframe: str, universe: Optional[str] = None,
+    detail: Optional[dict] = None,
+) -> list:
     """Pattern-boundary trendlines from the stored scan. Never raises."""
     overlays: list = []
-    try:
-        detail = store.get_symbol_detail(symbol_u, timeframe)
-    except Exception:
-        detail = {}
+    if detail is None:
+        detail = _fetch_symbol_detail_once(symbol_u, timeframe, universe=universe)
     for pattern in (detail.get("patterns", []) if isinstance(detail, dict) else []):
         if pattern.get("trendlines"):
             overlays.append({
@@ -1475,7 +1628,9 @@ def _timeframes_payload() -> list[dict]:
         from chart_patterns import timeframe_config
 
         rows = timeframe_config.enabled_timeframes()
-        if rows:
+        # Empty is a successful registry result (nothing enabled), not a
+        # failure — only None/exception falls back to the frozen list.
+        if rows is not None:
             return [_spec_to_dict(row) for row in rows]
     except Exception:
         pass
@@ -1635,7 +1790,9 @@ def _valid_timeframe_ids() -> set:
         from chart_patterns import timeframe_config
 
         ids = timeframe_config.enabled_timeframe_ids()
-        if ids:
+        # Empty is a successful registry result (nothing enabled), not a
+        # failure — only None/exception falls back to the frozen list.
+        if ids is not None:
             return set(ids)
     except Exception:
         pass
@@ -2085,7 +2242,8 @@ async def _fetch_chart_frame(symbol: str, timeframe: str, fetch_kwargs: dict):
 
 
 def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bars: Optional[int] = None,
-                          lookback_bars: Optional[int] = None, for_cards: bool = False):
+                          lookback_bars: Optional[int] = None, for_cards: bool = False,
+                          prefetched_frames: Optional[dict] = None):
     """Attach a real candle window + last close/day change to each result item.
 
     Candles are served from ``candles.fetch_for_timeframe`` (disk-cached), so
@@ -2116,25 +2274,38 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     # ~0.5-3s under contention, so a 24-card page takes 20-40s); threads
     # overlap the I/O waits while pandas work stays on this thread below.
     # ``run_symbols`` does not fit (its worker takes a bare symbol, but each
-    # key also carries its own timeframe), so only ``max_workers()`` is
-    # reused for the pool bound.
+    # key also carries its own timeframe). The bound is the stream path's
+    # fixed ``_STREAM_POOL_WORKERS``, not ``parallel.max_workers()``: that
+    # bound (cpus-2) is sized for CPU-bound process fan-out, while these
+    # fetches are I/O-bound (disk-cache reads / upstream feed waits) and the
+    # candles layer is already exercised at this concurrency in-process by
+    # the SSE worker. Scheduling only — keys, order and payload unchanged.
     ordered_keys = _distinct_fetch_keys(items, default_timeframe)
     cache: dict = {}
-    if len(ordered_keys) == 1:
-        cache[ordered_keys[0]] = _fetch_one(ordered_keys[0])
-    elif ordered_keys:
-        try:
-            workers = max(1, min(int(_parallel_max_workers()), len(ordered_keys)))
-        except Exception:
-            workers = min(8, len(ordered_keys))
+    # Caller-prefetched frames (same symbol/timeframe/lookback) skip the
+    # fetch entirely — the symbol-detail read otherwise fetched the identical
+    # frame twice in one request (once for its summary fields, once here).
+    if prefetched_frames:
+        prefetched = {
+            (str(k[0]).upper(), str(k[1])): v for k, v in prefetched_frames.items()
+        }
+        for key in ordered_keys:
+            pkey = (str(key[0]).upper(), str(key[1]))
+            if pkey in prefetched:
+                cache[key] = prefetched[pkey]
+    fetch_keys = [k for k in ordered_keys if k not in cache]
+    if len(fetch_keys) == 1:
+        cache[fetch_keys[0]] = _fetch_one(fetch_keys[0])
+    elif fetch_keys:
+        workers = max(1, min(int(_STREAM_POOL_WORKERS), len(fetch_keys)))
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                for key, df in zip(ordered_keys, pool.map(_fetch_one, ordered_keys)):
+                for key, df in zip(fetch_keys, pool.map(_fetch_one, fetch_keys)):
                     cache[key] = df
         except Exception:
             # Pool failure (never expected): fall back to serial fetches so
             # the endpoint still returns rather than raising.
-            for key in ordered_keys:
+            for key in fetch_keys:
                 if key not in cache:
                     cache[key] = _fetch_one(key)
     # Phase 2: per-item enrichment in the original order (clamp, series,
@@ -2244,7 +2415,7 @@ async def get_universes():
     cached = _read_cache_get(_catalog_cache, key)
     if cached is not None:
         return JSONResponse(content=cached)
-    payload = _sanitize_for_json({"universes": _universes_payload(), "default": "nifty50"})
+    payload = _sanitize_for_json({"universes": _universes_payload(), "default": _DEFAULT_UNIVERSE})
     _read_cache_put(_catalog_cache, key, payload, ttl=_CATALOG_CACHE_TTL_SEC)
     return JSONResponse(content=payload)
 
@@ -2258,6 +2429,20 @@ async def get_patterns():
     payload = _sanitize_for_json({"families": list(_FAMILIES), "patterns": _patterns_payload()})
     _read_cache_put(_catalog_cache, key, payload, ttl=_CATALOG_CACHE_TTL_SEC)
     return JSONResponse(content=payload)
+
+
+@router.get("/live/status")
+async def get_live_status():
+    """Live pattern-loop status snapshot (fail-soft ``{}`` when unavailable)."""
+    try:
+        from chart_patterns import live as _live
+
+        snapshot = _live.live_status_snapshot()
+    except Exception:
+        snapshot = {}
+    return JSONResponse(
+        content=_sanitize_for_json(snapshot if isinstance(snapshot, dict) else {})
+    )
 
 
 @router.post("/detect")
@@ -2280,7 +2465,7 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     tf = request.timeframe
     if tf not in _valid_timeframe_ids():
         raise HTTPException(status_code=422, detail=f"unknown timeframe {tf!r}")
-    lookback = _validate_lookback(request.lookback_bars)
+    lookback = _validate_lookback(request.lookback_bars, tf)
     if lookback is None:
         lookback = 150
     fetch_kwargs = {"lookback_bars": lookback}
@@ -2291,7 +2476,11 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     try:
         df = candles.fetch_for_timeframe(symbol, tf, **fetch_kwargs)
     except Exception as exc:  # noqa: BLE001 - surface a clean 502
-        raise HTTPException(status_code=502, detail=f"candles unavailable: {exc}") from exc
+        _chart_logger.warning(
+            "detect candles unavailable symbol=%s timeframe=%s error=%s",
+            symbol, tf, str(exc)[:200],
+        )
+        raise HTTPException(status_code=502, detail="candles unavailable") from exc
     if df is None or getattr(df, "empty", True):
         return _json_response({"symbol": symbol, "timeframe": tf, "data_through": None, "hits": [], "count": 0})
     data_through = candles.frame_last_date(df)
@@ -2302,7 +2491,11 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     try:
         hits = scan_mod._detect(df, tf, symbol) or []
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"detector failed: {exc}") from exc
+        _chart_logger.warning(
+            "detect detector failed symbol=%s timeframe=%s error=%s",
+            symbol, tf, str(exc)[:200],
+        )
+        raise HTTPException(status_code=500, detail="detector failed") from exc
     items = []
     for hit in hits:
         try:
@@ -2348,6 +2541,16 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
             status_code=422,
             detail=f"lookback_bars must be between {config.LOOKBACK_MIN} and {config.LOOKBACK_MAX}",
         )
+    if request.lookback_bars is not None:
+        cap = _lookback_max_for_timeframe(request.timeframe)
+        if request.lookback_bars > cap:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"lookback_bars exceeds per-timeframe maximum {cap} "
+                    f"for {request.timeframe}"
+                ),
+            )
     symbols = _normalize_symbol_list(request.symbols)
     if request.symbols and request.as_of_date is None and request.from_date is None:
         # Live custom scans reject an oversized scope (422, matching the
@@ -2476,7 +2679,10 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
 
 
 @router.get("/jobs")
-async def list_jobs(active: int = Query(0, ge=0, le=1)):
+async def list_jobs(
+    active: int = Query(0, ge=0, le=1),
+    user: User = Depends(get_current_user),
+):
     rows = jobs.list_active() if active else store.list_jobs(limit=50)
     # Overlay persisted reuse/signature/provenance extras from params_json
     # onto the top level, exactly like GET /jobs/{id} (jobs.get_job) — a
@@ -2489,19 +2695,54 @@ async def list_jobs(active: int = Query(0, ge=0, le=1)):
 
 
 @router.get("/jobs/{job_id}")
-async def get_job(job_id: str):
+async def get_job(job_id: str, user: User = Depends(get_current_user)):
     dto = jobs.get_job(job_id)
     if not dto:
         raise HTTPException(status_code=404, detail="job not found")
     return _json_response(dto)
 
 
-def _validate_lookback(lookback_bars: Optional[int]) -> Optional[int]:
+#: Fetch-window ceiling the per-TF lookback cap is derived from (the candles
+#: lane caps fetch windows at 3650 calendar days).
+_LOOKBACK_WINDOW_DAYS = 3650
+
+
+def _achievable_bars(minutes, window_days: int) -> float:
+    """Bars a complete ``window_days`` fetch should carry for ``minutes``.
+
+    Mirrors the bars/day mapping in
+    ``chart_patterns/candles.py::_expected_bars_for_window`` (monthly
+    1/30 per day, weekly 1/7, daily 5/7, intraday 375/minutes) so the
+    validation cap and the candles lane's shortfall math cannot drift.
+    """
+    m = int(minutes or 0)
+    if m >= 43200:
+        per_day = 1.0 / 30.0
+    elif m >= 10080:
+        per_day = 1.0 / 7.0
+    elif m >= 1440:
+        per_day = 5.0 / 7.0
+    elif m > 0:
+        per_day = 375.0 / m
+    else:
+        per_day = 1.0
+    return max(0.0, float(window_days or 0)) * per_day
+
+
+def _lookback_max_for_timeframe(timeframe: str) -> int:
+    """Per-TF lookback ceiling: bars achievable in the 3650d window
+    (1D ≈2607, 1W ≈521, 1M ≈121; intraday stays at the global cap)."""
+    cap = int(_achievable_bars(_timeframe_minutes(timeframe), _LOOKBACK_WINDOW_DAYS))
+    return min(config.LOOKBACK_MAX, max(config.LOOKBACK_MIN, cap))
+
+
+def _validate_lookback(lookback_bars: Optional[int], timeframe: Optional[str] = None) -> Optional[int]:
     """Reject a public read lookback outside the scan bounds with the same 422.
 
     Shared by ``/results`` (+stream) and ``/symbol/{symbol}/chart`` so a
     public caller cannot bypass the scan's ``LOOKBACK_MIN..LOOKBACK_MAX``
-    range (0/negative must not silently mean "everything").
+    range (0/negative must not silently mean "everything"). When a
+    timeframe is known, the per-TF achievable-bars ceiling also applies.
     """
     if lookback_bars is not None and not (
         config.LOOKBACK_MIN <= lookback_bars <= config.LOOKBACK_MAX
@@ -2510,7 +2751,77 @@ def _validate_lookback(lookback_bars: Optional[int]) -> Optional[int]:
             status_code=422,
             detail=f"lookback_bars must be between {config.LOOKBACK_MIN} and {config.LOOKBACK_MAX}",
         )
+    if timeframe and lookback_bars is not None:
+        cap = _lookback_max_for_timeframe(timeframe)
+        if lookback_bars > cap:
+            raise HTTPException(
+                status_code=422,
+                detail=f"lookback_bars exceeds per-timeframe maximum {cap} for {timeframe}",
+            )
     return lookback_bars
+
+
+def _lookback_shortfall_fields(requested, returned) -> dict:
+    """Chart payload lookback diagnostics: what was asked vs what arrived.
+
+    ``lookback_shortfall`` mirrors the candles lane's warning threshold
+    (``chart_patterns/candles.py::_log_lookback_shortfall``: below 50% of
+    the requested bars); with no explicit request (Auto) there is nothing
+    to fall short of.
+    """
+    try:
+        got = int(returned or 0)
+    except (TypeError, ValueError):
+        got = 0
+    shortfall = False
+    if requested:
+        try:
+            shortfall = got < 0.5 * int(requested)
+        except (TypeError, ValueError):
+            shortfall = False
+    return {
+        "lookback_bars": requested,
+        "bars_returned": got,
+        "lookback_shortfall": shortfall,
+    }
+
+
+#: Server-known result orderings. ``distance`` is a client-only sort the
+#: frontend coerces to ``confidence`` before sending, so it is deliberately
+#: absent here: a bogus sort (including a stale saved config still carrying
+#: ``distance`` or any other unknown value) fails loudly with 422 instead of
+#: silently falling back to confidence order in the store.
+_VALID_SORTS = ("confidence", "newest", "range_pos", "breakout")
+
+
+def _validate_sort(sort) -> str:
+    value = "" if sort is None else str(sort).strip()
+    if not value:
+        return "confidence"
+    if value not in _VALID_SORTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown sort {value!r}. Known: {sorted(_VALID_SORTS)}",
+        )
+    return value
+
+
+def _ignored_filters(filters: dict) -> dict:
+    """Echo of client-only filters the server received but does not apply.
+
+    ``display_statuses`` and ``min_confidence`` are result-level filters the
+    frontend applies itself (against ``display_status``/``confidence`` on the
+    fetched page). They travel in the filter dict so the summary cache key
+    differentiates payloads that echo different values, but the store never
+    reads them — this helper is the only consumer, and it only echoes.
+    """
+    ignored: dict = {}
+    display_statuses = filters.get("display_statuses")
+    if display_statuses:
+        ignored["display_statuses"] = list(display_statuses)
+    if filters.get("min_confidence") is not None:
+        ignored["min_confidence"] = filters["min_confidence"]
+    return ignored
 
 
 def _build_filters(
@@ -2519,11 +2830,15 @@ def _build_filters(
     min_rr=None, symbol=None, pattern_id=None,
     min_base_days=None, max_range_pct=None, q=None, sort="confidence",
     max_52w_gap=None, min_range_pos=None, min_breakout_score=None,
-    from_date=None, to_date=None,
+    from_date=None, to_date=None, display_statuses=None, min_confidence=None,
 ) -> dict:
     return {
         "job_id": job_id,
-        "universe": universe,
+        # Normalise here so results/summary/stream share one spelling rule:
+        # "ALL"/"all"/"NIFTY50" resolve to registry ids instead of matching
+        # nothing. A genuinely unknown universe stays a store filter that
+        # matches nothing (empty 200, pinned) — never a 422 on reads.
+        "universe": _normalize_universe(universe) if isinstance(universe, str) else universe,
         "timeframe": timeframe,
         "family": family,
         "direction": direction,
@@ -2537,12 +2852,16 @@ def _build_filters(
         "min_base_days": min_base_days,
         "max_range_pct": max_range_pct,
         "q": q,
-        "sort": sort,
+        "sort": _validate_sort(sort),
         "max_52w_gap": max_52w_gap,
         "min_range_pos": min_range_pos,
         "min_breakout_score": min_breakout_score,
         "from_date": from_date,
         "to_date": to_date,
+        # Client-only filters: carried for the ``ignored_filters`` echo (and
+        # the summary cache key), never applied by the store.
+        "display_statuses": display_statuses,
+        "min_confidence": min_confidence,
     }
 
 
@@ -2580,14 +2899,28 @@ def _results_query(
     min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
+    display_statuses: Optional[list[str]] = Query(None),
+    min_confidence: Optional[float] = Query(None),
 ) -> _ResultsQuery:
     """Query params shared by ``/results`` and ``/results/stream``.
 
     Declared in the same order as the original endpoint signatures so the
-    generated OpenAPI parameter list is unchanged. FastAPI hoists a
-    dependency's query params in declaration order; both routes have no other
-    query params, so the operation stays byte-identical.
+    generated OpenAPI parameter list is unchanged apart from the appended
+    client-only ``display_statuses``/``min_confidence`` params (declared so
+    they can be echoed in ``ignored_filters`` instead of silently dropped).
+    FastAPI hoists a dependency's query params in declaration order; both
+    routes have no other query params.
     """
+    # Bare calls default to the registry/UI scope instead of fanning candle
+    # enrichment out over every timeframe (the 144s-cold tail). A job_id
+    # already pins one scan's universe/timeframe, so it suppresses both
+    # defaults; each side defaults independently, so a timeframe-scoped but
+    # universe-less call still gets the default universe.
+    if not job_id:
+        if not (isinstance(universe, str) and universe.strip()):
+            universe = _DEFAULT_UNIVERSE
+        if not (isinstance(timeframe, str) and timeframe.strip()):
+            timeframe = _DEFAULT_TIMEFRAME
     return _ResultsQuery(
         filters=_build_filters(
             job_id, universe, timeframe, family, direction, status, quality,
@@ -2595,10 +2928,11 @@ def _results_query(
             min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
             min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
             from_date=from_date, to_date=to_date,
+            display_statuses=display_statuses, min_confidence=min_confidence,
         ),
         limit=limit,
         offset=offset,
-        lookback_bars=_validate_lookback(lookback_bars),
+        lookback_bars=_validate_lookback(lookback_bars, timeframe),
     )
 
 
@@ -2624,6 +2958,8 @@ def _summary_filters(
     min_breakout_score: Optional[float] = Query(None),
     from_date: Optional[str] = Query(None),
     to_date: Optional[str] = Query(None),
+    display_statuses: Optional[list[str]] = Query(None),
+    min_confidence: Optional[float] = Query(None),
 ) -> dict:
     """Query params for ``/summary`` (same filter set, no paging/chart knobs)."""
     return _build_filters(
@@ -2632,6 +2968,7 @@ def _summary_filters(
         min_base_days, max_range_pct, q, sort=sort, max_52w_gap=max_52w_gap,
         min_range_pos=min_range_pos, min_breakout_score=min_breakout_score,
         from_date=from_date, to_date=to_date,
+        display_statuses=display_statuses, min_confidence=min_confidence,
     )
 
 
@@ -2646,8 +2983,9 @@ def _stream_max_items() -> int:
     return max(1000, int(config.RESULTS_MAX_LIMIT))
 
 
-#: Bounded fan-out for per-item enrichment workers (mirrors the batch path's
-#: ``max_workers()`` bound; never exceeds the item count).
+#: Bounded fan-out for enrichment fetch workers, shared by the batch path
+#: (``_enrich_with_candles``) and the SSE stream worker; never exceeds the
+#: key/item count. Fixed (not CPU-derived): candle fetches are I/O-bound.
 _STREAM_POOL_WORKERS = 8
 
 #: SSE keep-alive: the drain emits ``event: heartbeat`` after this many idle
@@ -2693,8 +3031,9 @@ def _iter_completed_results(futs, stop, out):
         try:
             yield fut.result()
         except Exception as exc:
+            _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
             try:
-                out.put(("error", str(exc)[:300]))
+                out.put(("error", _STREAM_ERROR_MESSAGE))
             except Exception:
                 pass
             for pending in futs:
@@ -2745,8 +3084,9 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
                 except Exception:
                     pass
     except Exception as exc:  # pragma: no cover - defensive; worker never raises
+        _chart_logger.warning("results stream worker failed: %s", str(exc)[:300])
         try:
-            out.put(("error", str(exc)[:300]))
+            out.put(("error", _STREAM_ERROR_MESSAGE))
         except Exception:
             pass
     finally:
@@ -2786,7 +3126,7 @@ async def _drain_stream_queue(out, request, stop):
 
 async def _results_sse_events(items, *, default_timeframe, lookback_bars,
                               total, summary, data_through,
-                              request=None, max_bars=None):
+                              request=None, max_bars=None, ignored_filters=None):
     """Async SSE body for ``GET /results/stream`` (also drives the tests).
 
     Emits ``meta`` immediately (before any candle fetch), one ``item`` per
@@ -2795,11 +3135,13 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
     the stream. ``max_bars`` mirrors the batch path's candle cap.
     """
     try:
-        yield _sse_event("meta", _sanitize_for_json({
-            "total": total, "summary": summary, "data_through": data_through,
-        }))
+        meta = {"total": total, "summary": summary, "data_through": data_through}
+        if ignored_filters is not None:
+            meta["ignored_filters"] = ignored_filters
+        yield _sse_event("meta", _sanitize_for_json(meta))
     except Exception as exc:
-        yield _sse_event("error", {"message": str(exc)[:300]})
+        _chart_logger.warning("results stream meta failed: %s", str(exc)[:300])
+        yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
         return
     stream_items = list(items or [])[:_stream_max_items()]
     if not stream_items:
@@ -2823,8 +3165,7 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
             if kind == "item":
                 yield _sse_event("item", payload)
             elif kind == "error":
-                message = payload if isinstance(payload, str) else "enrichment failed"
-                yield _sse_event("error", {"message": message})
+                yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
                 return
             elif kind == "heartbeat":
                 yield _sse_event("heartbeat", {})
@@ -2839,9 +3180,19 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
 
 @router.get("/results")
 async def get_results(query: _ResultsQuery = Depends(_results_query)):
-    items, total, summary = store.query_results(
-        query.filters, limit=query.limit, offset=query.offset,
-    )
+    cache_key = _results_cache_key(query)
+    cached = _read_cache_get(_results_cache, cache_key)
+    if cached is not None:
+        return JSONResponse(content=cached)
+    try:
+        items, total, summary = store.query_results(
+            query.filters, limit=query.limit, offset=query.offset,
+        )
+    except Exception as exc:
+        _chart_logger.warning("pattern results store query failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="Failed to load pattern results"
+        ) from exc
     # Candle enrichment may hit the (disk-cached) Upstox API on a miss — keep it
     # off the event loop so a slow/hung fetch cannot freeze the whole server.
     # Cards are ~300px sparklines, so the series is capped at CARD_MAX_BARS;
@@ -2849,12 +3200,17 @@ async def get_results(query: _ResultsQuery = Depends(_results_query)):
     await run_in_threadpool(_enrich_with_candles, items, query.filters.get("timeframe"),
                             lookback_bars=query.lookback_bars, for_cards=True)
     _strip_risk_fields(items)
-    return _json_response({
+    # Sanitized payload is a fresh structure, so caching it cannot be mutated
+    # by later in-place enrichment; failures above never reach the cache.
+    payload = _sanitize_for_json({
         "items": items,
         "total": total,
         "summary": summary,
         "data_through": summary.get("data_through"),
+        "ignored_filters": _ignored_filters(query.filters),
     })
+    _read_cache_put(_results_cache, cache_key, payload)
+    return JSONResponse(content=payload)
 
 
 @router.get("/index/{index_id}/members")
@@ -2886,15 +3242,90 @@ def get_index_members(index_id: str):
     return _json_response(payload)
 
 
+def _enrich_hit_within_budget(payload) -> None:
+    """Bound one hit's candle enrichment by the chart fetch budget, fail-soft.
+
+    Sync twin of :func:`_fetch_chart_frame`: ``get_hit`` is a sync endpoint,
+    so the single-key fetch runs on a daemon thread joined for at most
+    ``_CHART_FETCH_TIMEOUT_SEC`` (8s default, ``CHART_FETCH_TIMEOUT_SEC`` env;
+    <=0 disables the cap, as on the chart path). The fetch is
+    ``_fetch_candles_retry`` exactly as ``_enrich_with_candles(for_cards=True)``
+    runs it (``READ_LOOKBACK_BARS`` lookback, failure logging), and the frame
+    is attached with the same ``_finalize_item`` call its phase-2 makes
+    (``lookback_bars=None``, ``CARD_MAX_BARS``), so the success payload is
+    unchanged. Only the fetch is off-thread: finalizing on the request thread
+    means a timed-out worker — which, like the chart path's abandoned
+    threadpool fetch, cannot be cancelled — never mutates the payload after
+    the fail-soft response is built; its late result is discarded. On timeout
+    the None-frame finalize supplies the empty markers (``candles=[]``,
+    ``last_close``/``day_change_pct``/``close_bar_date`` None) and the chart
+    timeout markers (``error="fetch_timeout"``/``note``) are added; stored
+    risk fields (stop/target/rr) are untouched either way.
+    """
+    key = _item_fetch_key(payload, payload.get("timeframe"))
+    budget = _CHART_FETCH_TIMEOUT_SEC
+    frame = None
+    timed_out = False
+    if key is not None and budget > 0:
+        sink: list = []
+
+        def _fetch() -> None:
+            try:
+                sink.append(_fetch_candles_retry(
+                    key[0], key[1], config.READ_LOOKBACK_BARS, log_failure=True,
+                ))
+            except Exception:  # noqa: BLE001 - retry helper is fail-soft; never propagate
+                sink.append(None)
+
+        worker = threading.Thread(target=_fetch, daemon=True, name="hit-enrich-fetch")
+        worker.start()
+        worker.join(budget)
+        if worker.is_alive():
+            timed_out = True
+            _chart_logger.warning(
+                "hit enrich: candle fetch for %s %s fetch_timeout after %.0fs; "
+                "serving stored hit without candles",
+                key[0], key[1], budget,
+            )
+        elif sink:
+            frame = sink[0]
+    elif key is not None:
+        frame = _fetch_candles_retry(
+            key[0], key[1], config.READ_LOOKBACK_BARS, log_failure=True,
+        )
+    _finalize_item(
+        payload, frame, key=key, lookback_bars=None, max_bars=config.CARD_MAX_BARS,
+    )
+    if timed_out:
+        payload["error"] = "fetch_timeout"
+        payload["note"] = (
+            f"candle fetch for {key[0]} {key[1]} exceeded "
+            f"{_CHART_FETCH_TIMEOUT_SEC:.0f}s and was aborted"
+        )
+
+
 @router.get("/hit/{hit_id}")
-def get_hit(hit_id: int, db: Session = Depends(get_db)):
+def get_hit(
+    hit_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     from db.models.chart_patterns import PatternHit
 
     row = db.query(PatternHit).filter(PatternHit.id == hit_id).first()
     if row is None:
         raise HTTPException(status_code=404, detail="Pattern hit not found")
     payload = row.to_dict()
-    store.attach_derived_fields(payload)
+    payload["breakout_score"] = store.breakout_score(payload)
+    store.attach_52w_gaps([payload])
+    # Enrich like a one-item /results page: _finalize_item attaches the frame
+    # close/day-change and refreshes the derived trigger fields from it, so
+    # the dock shows the same values as the clicked list row (derived fields
+    # alone leave pct/display None without a frame close). Bounded by the
+    # chart fetch budget above — a saturated upstream queue used to hold this
+    # click for ~30s (see _enrich_hit_within_budget). Sync endpoint — FastAPI
+    # runs it in a threadpool, off the event loop.
+    _enrich_hit_within_budget(payload)
     return _json_response(payload)
 
 
@@ -2918,7 +3349,8 @@ async def stream_results(request: Request, query: _ResultsQuery = Depends(_resul
                 filters, limit=query.limit, offset=query.offset,
             )
         except Exception as exc:
-            yield _sse_event("error", {"message": str(exc)[:300]})
+            _chart_logger.warning("results stream store query failed: %s", str(exc)[:300])
+            yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
             return
         _strip_risk_fields(items)
         async for frame in _results_sse_events(
@@ -2926,6 +3358,7 @@ async def stream_results(request: Request, query: _ResultsQuery = Depends(_resul
             lookback_bars=query.lookback_bars, total=total,
             summary=summary, data_through=summary.get("data_through"),
             request=request, max_bars=config.CARD_MAX_BARS,
+            ignored_filters=_ignored_filters(filters),
         ):
             yield frame
 
@@ -2938,7 +3371,13 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
     cached = _read_cache_get(_summary_cache, cache_key)
     if cached is not None:
         return JSONResponse(content=cached)
-    summary = store.compute_summary(filters)
+    try:
+        summary = store.compute_summary(filters)
+    except Exception as exc:
+        _chart_logger.warning("pattern summary store query failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="Failed to load pattern summary"
+        ) from exc
     payload = _sanitize_for_json({
         "scanned": summary.get("scanned", 0),
         "patterns": summary.get("patterns", 0),
@@ -2951,12 +3390,19 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
         "last_scan_at": summary.get("last_scan_at"),
         "pattern_counts": summary.get("pattern_counts", {}),
         "family_counts": summary.get("family_counts", {}),
+        "ignored_filters": _ignored_filters(filters),
     })
     _read_cache_put(_summary_cache, cache_key, payload)
     return JSONResponse(content=payload)
 
 
-def _candle_fields(symbol: str, timeframe: str) -> dict:
+def _candle_fields_and_frame(symbol: str, timeframe: str):
+    """``(fields, frame)`` for :func:`_candle_fields`, keeping the frame.
+
+    The symbol-detail handler enriches its patterns from this same frame
+    (identical symbol/timeframe/lookback), so returning it lets the request
+    fetch candles once instead of twice.
+    """
     fetch_kwargs = {"lookback_bars": config.READ_LOOKBACK_BARS}
     if timeframe == "1D":
         # last_close/day_change/close_bar_date are served as the current read.
@@ -2966,7 +3412,7 @@ def _candle_fields(symbol: str, timeframe: str) -> dict:
     except Exception:
         df = None
     if df is None or getattr(df, "empty", True):
-        return {"last_close": None, "day_change_pct": None, "history_bars": 0}
+        return {"last_close": None, "day_change_pct": None, "history_bars": 0}, None
     last_close, day_change = _last_close_change(df)
     # Same completed-session frame as the results enrichment (this fetch never
     # appends today's tape bar), so publishing it keeps the matrix readable for
@@ -2976,6 +3422,11 @@ def _candle_fields(symbol: str, timeframe: str) -> dict:
     bar_date = _close_bar_date(df)
     if bar_date is not None:
         fields["close_bar_date"] = bar_date
+    return fields, df
+
+
+def _candle_fields(symbol: str, timeframe: str) -> dict:
+    fields, _df = _candle_fields_and_frame(symbol, timeframe)
     return fields
 
 
@@ -2985,17 +3436,35 @@ async def get_symbol(
     timeframe: str = Query("1D"),
     limit: int = Query(0, ge=0, le=50),
     non_overlapping: bool = Query(False),
+    universe: Optional[str] = Query(None),
 ):
     if timeframe not in _valid_timeframe_ids():
         raise HTTPException(
             status_code=422,
             detail=f"unknown timeframe {timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
         )
-    detail = store.get_symbol_detail(
-        symbol, timeframe, limit=limit or None, non_overlapping=non_overlapping
+    try:
+        detail = store.get_symbol_detail(
+            symbol, timeframe, limit=limit or None, non_overlapping=non_overlapping,
+            universe=universe or None,
+        )
+    except Exception as exc:
+        _chart_logger.warning("symbol detail store query failed: %s", exc)
+        raise HTTPException(
+            status_code=503, detail="Failed to load symbol detail"
+        ) from exc
+    candle_fields, frame = await run_in_threadpool(
+        _candle_fields_and_frame, symbol, timeframe
     )
-    detail.update(await run_in_threadpool(_candle_fields, symbol, timeframe))
-    await run_in_threadpool(_enrich_with_candles, detail.get("patterns", []), timeframe)
+    detail.update(candle_fields)
+    # The enrichment below fetches the identical frame (same symbol,
+    # timeframe and READ_LOOKBACK_BARS window); hand it the frame just
+    # fetched so one symbol-detail request fetches candles once, not twice.
+    prefetched = {(symbol, timeframe): frame} if frame is not None else None
+    await run_in_threadpool(
+        _enrich_with_candles, detail.get("patterns", []), timeframe,
+        prefetched_frames=prefetched,
+    )
     _strip_risk_fields(detail.get("patterns", []))
     if not detail.get("name"):
         detail["name"] = _lookup_name(symbol)
@@ -3498,6 +3967,11 @@ def _with_chart_extras(
 # the client.
 
 _US_TIMEFRAMES = frozenset({"1m", "5m", "15m", "1h", "1D"})
+
+
+def _us_timeframe_ids() -> frozenset:
+    """US-supported timeframes that are also enabled in the shared registry."""
+    return frozenset(_US_TIMEFRAMES & _valid_timeframe_ids())
 _US_UNAVAILABLE_DETAIL = "US market data temporarily unavailable"
 _US_DEFAULT_FEED = "yahoo"
 _US_DEFAULT_DELAY_LABEL = "~1 min (forming)"
@@ -3552,6 +4026,7 @@ async def _us_symbol_chart(
     as_of_date: Optional[str],
     request: Request,
     detect_patterns: bool = False,
+    from_date: Optional[str] = None,
 ):
     """US chart payload. Returns a JSON response, never touches the NSE stack.
 
@@ -3565,12 +4040,18 @@ async def _us_symbol_chart(
             status_code=400,
             detail="as_of_date is not supported for US charts (v1 has no US replay)",
         )
-    if timeframe not in _US_TIMEFRAMES:
+    if from_date:
+        raise HTTPException(
+            status_code=400,
+            detail="from_date is not supported for US charts (v1 has no US replay)",
+        )
+    _us_tfs = _us_timeframe_ids()
+    if timeframe not in _us_tfs:
         raise HTTPException(
             status_code=400,
             detail=(
                 f"unsupported US timeframe {timeframe!r}; "
-                f"expected one of {sorted(_US_TIMEFRAMES)}"
+                f"expected one of {sorted(_us_tfs)}"
             ),
         )
     # Validate before touching the provider or the cache: a public caller must
@@ -3903,18 +4384,34 @@ async def get_symbol_chart(
     from_date: Optional[str] = Query(None),
     refresh: bool = Query(False),
     market: str = Query("india"),
+    universe: Optional[str] = Query(None),
 ):
-    lookback_bars = _validate_lookback(lookback_bars)
-    if market == "usa":
+    lookback_bars = _validate_lookback(lookback_bars, timeframe)
+    market_norm = str(market or "india").strip().lower()
+    if market_norm == "usa":
         return await _us_symbol_chart(
             symbol, timeframe, limit, lookback_bars, as_of_date, request,
-            detect_patterns,
+            detect_patterns, from_date=from_date,
         )
-    if market != "india":
+    if market_norm != "india":
         raise HTTPException(
             status_code=400,
             detail=f"unknown market {market!r}; expected 'india' or 'usa'",
         )
+    if timeframe not in _valid_timeframe_ids():
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown timeframe {timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
+        )
+    if refresh or detect_patterns:
+        client_ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = _india_chart_limiter.check(client_ip)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail={"code": "rate_limited", "detail": _INDIA_CHART_RATE_DETAIL},
+                headers={"Retry-After": str(retry_after)},
+            )
     if as_of_date is not None:
         replay = await _asof_symbol_chart(
             symbol, timeframe, limit, lookback_bars,
@@ -4042,7 +4539,10 @@ async def get_symbol_chart(
             # Only the cached completed-session frame is published for the
             # matrix: detection/enrichment stay on the base, never the live tail.
             _remember_frame((symbol_u, timeframe), cached_df, *_last_close_change(cached_df))
-            overlays = _stored_overlays(symbol_u, timeframe)
+            stored_detail = _fetch_symbol_detail_once(symbol_u, timeframe, universe=universe)
+            overlays = _stored_overlays(
+                symbol_u, timeframe, universe=universe, detail=stored_detail,
+            )
             if detect_patterns:
                 hits_block = _pattern_block(cached_df, symbol_u, timeframe, session)
                 overlays.extend(hits_block["live_overlays"])
@@ -4061,6 +4561,7 @@ async def get_symbol_chart(
                 "timeframe": timeframe,
                 "candles": series,
                 "overlays": overlays,
+                **_lookback_shortfall_fields(lookback_bars, len(series)),
                 "cached": True,
                 # Same displayed frame that produced `series`, so the bar date
                 # describes the last candle even when the live tail added bars.
@@ -4129,7 +4630,9 @@ async def get_symbol_chart(
                 # Detection off: the chart must agree with the market table,
                 # which shows the stored scan's pattern. Live detection never
                 # runs on this path.
-                payload["hits"] = _stored_hits(symbol_u, timeframe)
+                payload["hits"] = _stored_hits(
+                    symbol_u, timeframe, detail=stored_detail, universe=universe,
+                )
             _log_chart_fetch(
                 symbol_u, timeframe, elapsed_ms=read_ms, rows=len(series),
                 cache_hit=True, timeout=False,
@@ -4209,11 +4712,23 @@ async def get_symbol_chart(
             cache_hit=False, timeout=True, error=reason, stale_fallback=False,
         )
         return _json_response(_with_chart_extras(payload, "india", timeframe))
+    except ValueError as exc:
+        # Registry/config rejection (e.g. a timeframe disabled mid-flight):
+        # a client error with the /symbol shape, never a leaked fetch_error.
+        _chart_logger.warning(
+            "chart fetch rejected symbol=%s timeframe=%s error=%s",
+            symbol_u, timeframe, str(exc)[:200],
+        )
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown timeframe {timeframe!r}. Known: {sorted(_valid_timeframe_ids())}",
+        ) from exc
     except Exception as exc:  # noqa: BLE001 - transient upstream failure, never 500
         df = None
         elapsed_ms = (_time.monotonic() - start) * 1000.0
         reason = "fetch_error"
-        note = str(exc)[:200]
+        note = "fetch_error"
+        _log_error = str(exc)[:200]
         stale = _stale_chart_fallback(
             symbol_u, timeframe,
             fetch_lookback=lb, clamp_lookback=lookback_bars, limit=limit,
@@ -4224,7 +4739,7 @@ async def get_symbol_chart(
             _log_chart_fetch(
                 symbol_u, timeframe, elapsed_ms=elapsed_ms,
                 rows=len(stale["candles"]), cache_hit=True,
-                timeout=False, error=reason, stale_fallback=True,
+                timeout=False, error=_log_error, stale_fallback=True,
             )
             return _json_response(_with_chart_extras(stale, "india", timeframe))
         payload = _chart_empty_payload(symbol_u, timeframe, reason=reason, note=note)
@@ -4232,7 +4747,7 @@ async def get_symbol_chart(
         # by the timeout) so a recovered feed isn't papered over for 5 minutes.
         _log_chart_fetch(
             symbol_u, timeframe, elapsed_ms=elapsed_ms, rows=0,
-            cache_hit=False, timeout=False, error=reason, stale_fallback=False,
+            cache_hit=False, timeout=False, error=_log_error, stale_fallback=False,
         )
         return _json_response(_with_chart_extras(payload, "india", timeframe))
 
@@ -4280,7 +4795,10 @@ async def get_symbol_chart(
     # (``partial_today``); ``_remember_frame`` trims that trailing bar, leaving
     # exactly ``base_df`` — the frame detection used.
     _remember_frame((symbol_u, timeframe), df, *_last_close_change(df))
-    overlays = _stored_overlays(symbol_u, timeframe)
+    stored_detail = _fetch_symbol_detail_once(symbol_u, timeframe, universe=universe)
+    overlays = _stored_overlays(
+        symbol_u, timeframe, universe=universe, detail=stored_detail,
+    )
     if detect_patterns:
         hits_block = _pattern_block(base_df, symbol_u, timeframe, session)
         overlays.extend(hits_block["live_overlays"])
@@ -4289,6 +4807,7 @@ async def get_symbol_chart(
         "timeframe": timeframe,
         "candles": series,
         "overlays": overlays,
+        **_lookback_shortfall_fields(lookback_bars, len(series)),
         "close_bar_date": _close_bar_date(display_df),
         "data_source": "provider",
         "market_open": _india_market_open(_chart_now_ist()),
@@ -4316,7 +4835,9 @@ async def get_symbol_chart(
     else:
         # Detection off: serve the stored scan hits so the chart matches the
         # table. Replay (as_of_date) never reaches this branch — it stays live.
-        payload["hits"] = _stored_hits(symbol_u, timeframe)
+        payload["hits"] = _stored_hits(
+            symbol_u, timeframe, detail=stored_detail, universe=universe,
+        )
     return _json_response(
         _with_chart_extras(payload, "india", timeframe, warmup=warmup)
     )
@@ -4472,6 +4993,19 @@ async def get_watch(
             status_code=404,
             detail=f"unknown setup {setup!r}. Known: {sorted(watch_mod.SETUPS)}",
         )
+    # Same read posture as /results: universe spellings normalise through the
+    # shared helper, and an unknown timeframe is an empty filter (200, no
+    # rows) rather than a 422 — watch is an arm() polling consumer, so a
+    # stale saved timeframe must degrade to "nothing armed", not an error
+    # page. Unknown setups above still 404 (pinned).
+    universe = _normalize_universe(universe) if universe else None
+    if timeframe not in _valid_timeframe_ids():
+        return _json_response({
+            "setup": setup,
+            "min_rel_volume": min_rel_volume,
+            "updated_at": datetime.now(root_config.IST).isoformat(),
+            "items": [],
+        })
     # Fast path: a fresh precomputed snapshot (rebuilt by a background job)
     # returns instantly — but only when the request matches the params the
     # snapshot was built with; any override falls through to arm + live.
@@ -4531,8 +5065,9 @@ def _stream_watch_live_worker(rows, *, min_rel_volume, out, stop):
                     except Exception:
                         pass
     except Exception as exc:  # pragma: no cover - defensive; worker never raises
+        _chart_logger.warning("watch stream worker failed: %s", str(exc)[:300])
         try:
-            out.put(("error", str(exc)[:300]))
+            out.put(("error", _STREAM_ERROR_MESSAGE))
         except Exception:
             pass
     finally:
@@ -4558,7 +5093,8 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
             "setup": setup, "min_rel_volume": min_rel_volume,
         }))
     except Exception as exc:
-        yield _sse_event("error", {"message": str(exc)[:300]})
+        _chart_logger.warning("watch stream failed: %s", str(exc)[:300])
+        yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
         return
     try:
         snap = _watch_snapshot(setup, universe, timeframe)
@@ -4573,7 +5109,8 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
                 yield _sse_event("item", _sanitize_for_json(row))
             yield _sse_event("done", {})
         except Exception as exc:
-            yield _sse_event("error", {"message": str(exc)[:300]})
+            _chart_logger.warning("watch stream snapshot emit failed: %s", str(exc)[:300])
+            yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
         return
     try:
         rows = await run_in_threadpool(
@@ -4581,7 +5118,8 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
             min_base_days=min_base_days, max_range_pct=max_range_pct,
         )
     except Exception as exc:
-        yield _sse_event("error", {"message": str(exc)[:300]})
+        _chart_logger.warning("watch stream failed: %s", str(exc)[:300])
+        yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
         return
     rows = list(rows or [])[:_stream_max_items()]
     if not rows:
@@ -4594,7 +5132,8 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
             "setup": setup, "min_rel_volume": min_rel_volume, "total": len(rows),
         }))
     except Exception as exc:
-        yield _sse_event("error", {"message": str(exc)[:300]})
+        _chart_logger.warning("watch stream failed: %s", str(exc)[:300])
+        yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
         return
     out: _queue.Queue = _queue.Queue(maxsize=_stream_max_items() + 10)
     stop = threading.Event()
@@ -4609,8 +5148,7 @@ async def _watch_sse_events(setup, *, universe, timeframe, min_base_days,
             if kind == "item":
                 yield _sse_event("item", payload)
             elif kind == "error":
-                message = payload if isinstance(payload, str) else "watch failed"
-                yield _sse_event("error", {"message": message})
+                yield _sse_event("error", {"message": _STREAM_ERROR_MESSAGE})
                 return
             elif kind == "heartbeat":
                 yield _sse_event("heartbeat", {})
@@ -4653,8 +5191,18 @@ async def stream_watch(
             status_code=404,
             detail=f"unknown setup {setup!r}. Known: {sorted(watch_mod.SETUPS)}",
         )
+    # Twin of GET /watch: normalise the universe spelling, and an unknown
+    # timeframe streams an empty result (meta + done) instead of 422.
+    universe = _normalize_universe(universe) if universe else None
+    timeframe_known = timeframe in _valid_timeframe_ids()
 
     async def _body():
+        if not timeframe_known:
+            yield _sse_event("meta", _sanitize_for_json({
+                "setup": setup, "min_rel_volume": min_rel_volume,
+            }))
+            yield _sse_event("done", {})
+            return
         async for frame in _watch_sse_events(
             setup, universe=universe, timeframe=timeframe,
             min_base_days=min_base_days, max_range_pct=max_range_pct,
@@ -4736,10 +5284,30 @@ def _matrix_timeframes(requested) -> list[str]:
     if requested:
         valid = _valid_timeframe_ids()
         out: list[str] = []
+        unknown: list[str] = []
         for tf in requested:
             key = str(tf or "").strip()
-            if key in valid and key not in out:
-                out.append(key)
+            if not key:
+                # Explicit blank token(s) (`?timeframes=`) are named-but-
+                # invalid, like an unknown id: blank-only must 422 below
+                # rather than return [] columns. Absent param (None/[])
+                # never reaches here and keeps the default-all path.
+                if key not in unknown:
+                    unknown.append(key)
+                continue
+            if key in valid:
+                if key not in out:
+                    out.append(key)
+            elif key not in unknown:
+                unknown.append(key)
+        if unknown and not out:
+            # Zero valid columns is a request error (422, like /scan and
+            # /symbol), not an empty 200 indistinguishable from "no patterns
+            # on a valid timeframe". Mixed lists keep the lenient drop above.
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown timeframe(s) {unknown}. Known: {sorted(valid)}",
+            )
         return out
     return [str(spec["id"]) for spec in _timeframes_payload() if spec.get("id")]
 
@@ -4851,6 +5419,69 @@ def _matrix_rows(pairs) -> list[dict]:
     return out
 
 
+def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
+    """Build the ``/matrix`` payload from stored hits (sync; runs off-loop).
+
+    Per timeframe this needs only the hit rows, the total (for the truncated
+    flag) and ``data_through`` — so it reads with ``include_summary=False``
+    instead of paying for the full summary aggregates (status/direction,
+    scanned count, pattern/family counts) once per timeframe, and defers the
+    52W attach to one pass over the union instead of one LevelBook query per
+    timeframe (the All view's 11 near-identical symbol sets).
+    """
+    pairs: list[tuple[str, list]] = []
+    through_values: list = []
+    truncated = False
+    all_items: list = []
+    errors: dict[str, str] = {}
+    for tf in tf_ids:
+        try:
+            items, total, summary = store.query_results(
+                {"universe": universe, "timeframe": tf, "sort": "confidence"},
+                limit=limit,
+                offset=0,
+                include_summary=False,
+                include_52w=False,
+            )
+        except Exception as exc:
+            # Per-TF degradation stays (one broken timeframe must not blank
+            # the other ten), but it is logged and surfaced in the payload's
+            # `errors` map — never a silent empty cell, which the client
+            # cannot tell apart from "no patterns on that timeframe".
+            _chart_logger.warning(
+                "matrix store query failed universe=%s timeframe=%s error=%s",
+                universe, tf, exc,
+            )
+            errors[tf] = "unavailable"
+            items, total, summary = [], 0, {}
+        if not isinstance(summary, dict):
+            summary = {}
+        try:
+            if total is not None and int(total) > int(limit):
+                truncated = True
+        except (TypeError, ValueError):
+            pass
+        if summary.get("data_through") is not None:
+            through_values.append(summary["data_through"])
+        pairs.append((tf, items or []))
+        all_items.extend(items or [])
+    try:
+        store.attach_52w_gaps(all_items)
+    except Exception:
+        pass
+    payload: dict = {
+        "universe": universe,
+        "timeframes": tf_ids,
+        "rows": _matrix_rows(pairs),
+        "truncated": truncated,
+        "data_through": max(through_values, key=str) if through_values else None,
+    }
+    # Additive only on failure: a healthy payload stays byte-identical.
+    if errors:
+        payload["errors"] = errors
+    return _sanitize_for_json(payload)
+
+
 @router.get("/matrix")
 async def get_matrix(
     universe: str = Query(...),
@@ -4869,35 +5500,9 @@ async def get_matrix(
     cached = _read_cache_get(_matrix_cache, cache_key)
     if cached is not None:
         return JSONResponse(content=cached)
-    pairs: list[tuple[str, list]] = []
-    through_values: list = []
-    truncated = False
-    for tf in tf_ids:
-        try:
-            items, total, summary = store.query_results(
-                {"universe": universe, "timeframe": tf, "sort": "confidence"},
-                limit=limit,
-                offset=0,
-            )
-        except Exception:
-            items, total, summary = [], 0, {}
-        if not isinstance(summary, dict):
-            summary = {}
-        try:
-            if total is not None and int(total) > int(limit):
-                truncated = True
-        except (TypeError, ValueError):
-            pass
-        if summary.get("data_through") is not None:
-            through_values.append(summary["data_through"])
-        pairs.append((tf, items or []))
-    payload = _sanitize_for_json({
-        "universe": universe,
-        "timeframes": tf_ids,
-        "rows": _matrix_rows(pairs),
-        "truncated": truncated,
-        "data_through": max(through_values, key=str) if through_values else None,
-    })
+    # The store reads are synchronous DB work; keep them off the event loop
+    # so an 11-timeframe matrix cannot freeze every other request behind it.
+    payload = await run_in_threadpool(_matrix_payload, universe, tf_ids, limit)
     _read_cache_put(_matrix_cache, cache_key, payload)
     return JSONResponse(content=payload)
 
@@ -4919,6 +5524,11 @@ _LOOKUP_HIT_KEYS = (
     "pattern_id", "direction", "status", "quality", "confidence",
     "bars_ago", "start_date", "end_date",
 )
+
+#: Market-table universes with no pattern-scan registry entry. Scans stay
+#: India-only, so a lookup scoped here reads empty today; rejecting it would
+#: 422 the PATTERNS column on every USA scroll. Unknown ids still reject.
+_LOOKUP_UNSCANNED_UNIVERSES = frozenset({"us"})
 
 
 def _lookup_pattern(hit: dict) -> dict:
@@ -4966,6 +5576,7 @@ def _lookup_items(items, symbols: list[str]) -> list[dict]:
     ]
 
 
+# Auth-gated by design, like /jobs: not a public read.
 @router.post("/patterns/lookup", summary="Batch stored pattern availability for a symbol list")
 def lookup_patterns(
     request: PatternsLookupRequest,
@@ -4984,7 +5595,7 @@ def lookup_patterns(
     universe = (request.universe or "").strip() or None
     if universe is not None:
         universe = _normalize_universe(universe)
-        if universe not in _valid_universe_ids():
+        if universe not in _valid_universe_ids() and universe not in _LOOKUP_UNSCANNED_UNIVERSES:
             raise HTTPException(status_code=422, detail=f"unknown universe {universe!r}")
     # Canonical (sorted) scope: `items` is sorted by symbol too, so a request
     # for the same set in another order — or a table re-sort — hits this entry.
@@ -4995,6 +5606,7 @@ def lookup_patterns(
         return JSONResponse(content=cached)
     summary: dict = {}
     items: list = []
+    store_failed = False
     if symbols:
         filters = {"symbol": symbols, "timeframe": timeframe, "sort": "confidence"}
         if universe:
@@ -5004,9 +5616,25 @@ def lookup_patterns(
             # cap each symbol after grouping. A global `len(symbols) * cap` limit
             # starved low-volume symbols whenever one symbol carried more hits
             # than the whole budget; the cap belongs to the per-symbol groups.
-            items, _total, summary = store.query_results(filters, limit=None, offset=0)
-        except Exception:
+            # Lite read: the payload consumes only summary["data_through"]
+            # and the _LOOKUP_HIT_KEYS fields — the full summary aggregates
+            # and the per-hit 52W attach would be computed and discarded.
+            items, _total, summary = store.query_results(
+                filters, limit=None, offset=0,
+                include_summary=False, include_52w=False,
+            )
+        except Exception as exc:
+            # Pinned degradation: the Market column shows a dash via an
+            # empty 200, never a 500 — but the failure is logged and the
+            # payload is not cached, so a transient store fault retries on
+            # the next request instead of serving empty for the TTL.
+            _chart_logger.warning(
+                "patterns lookup store query failed timeframe=%s universe=%s "
+                "symbols=%d error=%s",
+                timeframe, universe, len(symbols), exc,
+            )
             items, summary = [], {}
+            store_failed = True
     if not isinstance(summary, dict):
         summary = {}
     payload = _sanitize_for_json({
@@ -5016,5 +5644,6 @@ def lookup_patterns(
         "data_through": summary.get("data_through"),
         "items": _lookup_items(items, list(scope)),
     })
-    _read_cache_put(_lookup_cache, cached_key, payload, ttl=_LOOKUP_CACHE_TTL_SEC)
+    if not store_failed:
+        _read_cache_put(_lookup_cache, cached_key, payload, ttl=_LOOKUP_CACHE_TTL_SEC)
     return JSONResponse(content=payload)

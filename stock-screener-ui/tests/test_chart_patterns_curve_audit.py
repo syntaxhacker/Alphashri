@@ -22,6 +22,8 @@ import pytest
 from chart_patterns import features as F
 from chart_patterns.detectors.common import DETECTORS
 
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=400, freq="D", tz="UTC")
 
 

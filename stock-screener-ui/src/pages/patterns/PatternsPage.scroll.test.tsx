@@ -42,7 +42,7 @@ describe("PatternsPage scroll containment", () => {
     expect((scrollRegion as HTMLElement).tabIndex).toBe(0);
     expect(scrollRegion.className).toContain("min-h-0");
     expect(scrollRegion.className).toContain("overflow-y-auto");
-    expect(scrollRegion).toContainElement(screen.getByTestId("patterns-grid"));
+    expect(scrollRegion).toContainElement(await screen.findByTestId("patterns-grid"));
   });
 
   test("desktop chart dock fills the results height instead of the viewport", async () => {

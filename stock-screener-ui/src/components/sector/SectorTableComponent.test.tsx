@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
+import { RouterContext } from "@solidjs/router";
 import { SectorTable } from "./SectorTable";
 import { SymbolDockContext } from "../common/symbolDockContext";
 import type { SectorItem } from "../../types/sector";
@@ -152,6 +153,34 @@ describe("SectorTable rendering", () => {
   });
 });
 
+describe("SectorTable sector icons", () => {
+  it("renders a 14px SectorIcon before a known sector name, name truncating", () => {
+    render(() => <SectorTable sectors={[{ ...mockSectors[0], sector: "Finance" }]} />);
+    const row = screen.getByTestId("sector-row-finance");
+    const icon = within(row).getByTestId("sector-icon");
+    expect(icon).toHaveAttribute("data-icon-key", "landmark");
+    expect(icon).toHaveAttribute("width", "14");
+    expect(icon).toHaveAttribute("height", "14");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon).toHaveClass("shrink-0");
+    const name = within(row).getByText("Finance");
+    expect(name).toHaveClass("min-w-0", "truncate");
+    // Icon leads the label in DOM order.
+    expect(icon.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("renders the fallback SectorIcon for an unknown sector, keeping its name", () => {
+    render(() => (
+      <SectorTable sectors={[{ ...mockSectors[0], sector: "Totally Unknown Sector XYZ" }]} />
+    ));
+    const row = screen.getByTestId("sector-row-totally unknown sector xyz");
+    const icon = within(row).getByTestId("sector-icon");
+    expect(icon).toHaveAttribute("data-icon-key", "fallback");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(within(row).getByText("Totally Unknown Sector XYZ")).toBeInTheDocument();
+  });
+});
+
 describe("SectorTable horizontal overflow", () => {
   it("keeps the A/D values and numeric cells intact rather than ellipsising them", () => {
     render(() => <SectorTable sectors={mockSectors} />);
@@ -166,6 +195,59 @@ describe("SectorTable horizontal overflow", () => {
     expect(stickyRule).toContain('[data-testid="sector-table"] td:first-child');
     expect(stickyRule).toContain("position: sticky");
     expect(stickyRule).toContain("left: 0");
+  });
+});
+
+describe("SectorTable row drill to the market screener", () => {
+  const drillSectors: SectorItem[] = [
+    { ...mockSectors[0]!, sector: "Health Technology", top_movers: "TCS(1.20%)" },
+    mockSectors[1]!,
+  ];
+
+  it("row click navigates to the market screener with the encoded sector and sector vis", () => {
+    const navigate = vi.fn();
+    render(() => (
+      <RouterContext.Provider value={{ navigatorFactory: () => navigate } as never}>
+        <SectorTable sectors={drillSectors} />
+      </RouterContext.Provider>
+    ));
+
+    fireEvent.click(screen.getByTestId("sector-row-health technology"));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(
+      "/screener/market?sector=Health%20Technology&vis=sector",
+    );
+
+    fireEvent.keyDown(screen.getByTestId("sector-row-health technology"), { key: "Enter" });
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenLastCalledWith(
+      "/screener/market?sector=Health%20Technology&vis=sector",
+    );
+  });
+
+  it("a top-mover click opens the dock instead of drilling the row", () => {
+    const navigate = vi.fn();
+    const open = vi.fn();
+    render(() => (
+      <RouterContext.Provider value={{ navigatorFactory: () => navigate } as never}>
+        <SymbolDockContext.Provider
+          value={{ open, preview: vi.fn(), endPreview: vi.fn(), close: vi.fn(), pinned: false, setOutlet: vi.fn() }}
+        >
+          <SectorTable sectors={drillSectors} />
+        </SymbolDockContext.Provider>
+      </RouterContext.Provider>
+    ));
+
+    fireEvent.click(screen.getByTestId("sector-top-mover-TCS"));
+    expect(open).toHaveBeenCalledWith("TCS", "chart", undefined);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("rows stay inert outside a Router (bare stories and unit renders)", () => {
+    render(() => <SectorTable sectors={drillSectors} />);
+    const row = screen.getByTestId("sector-row-health technology");
+    expect(row).not.toHaveAttribute("data-clickable", "true");
+    expect(() => fireEvent.click(row)).not.toThrow();
   });
 });
 

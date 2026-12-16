@@ -4,7 +4,7 @@ import { NEGATIVE, POSITIVE } from "@/ui/palette";
 import type { ChartCandle, PatternHitDTO, Trendline } from "@/types/chartPatterns";
 import { MINI_CHART_HEIGHT } from "@/config/patterns";
 import { buildPatternChartOption, BOUNDARY_COLORS } from "./patternChartOption";
-import { loadEcharts } from "@/utils/loadEcharts";
+import { loadEchartsMini } from "@/utils/loadEcharts";
 
 export interface PatternMiniChartProps {
   hit: PatternHitDTO;
@@ -23,7 +23,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   let chart: ECharts.ECharts | undefined;
   let observer: IntersectionObserver | undefined;
   let disposed = false;
-  // `loadEcharts()` is async: without a token a slow first call could land
+  // `loadEchartsMini()` is async: without a token a slow first call could land
   // after a newer one and overwrite it with a stale option.
   let applyToken = 0;
   // The results grid mounts far more cards than are on screen at once; defer
@@ -95,7 +95,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
 
   async function applyOption(next: Record<string, unknown>) {
     const token = ++applyToken;
-    const lib = await loadEcharts();
+    const lib = await loadEchartsMini();
     if (disposed || !chartEl || !lib || !visible() || token !== applyToken) return;
     if (!chart) chart = lib.init(chartEl, null) as ECharts.ECharts;
     chart.setOption(next, true);

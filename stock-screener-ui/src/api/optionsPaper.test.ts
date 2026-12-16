@@ -277,6 +277,89 @@ describe("options paper API client", () => {
     expect(result.legs[0].fillTime).toBe("2026-11-17T13:16:00+05:30");
   });
 
+  test("replay normalizer passes through frame observed-at/source fields and span coverage", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      ok({
+        ...replayPayload,
+        frames: [
+          {
+            ...replayPayload.frames[0],
+            spotObservedAt: "2026-11-17T09:47:30+05:30",
+            markObservedAt: {
+              "82.5-CE": "2026-11-17T09:47:00+05:30",
+              "85-CE": null,
+            },
+            markSource: "snapshot",
+          },
+        ],
+        coverage: {
+          ...replayPayload.coverage,
+          span_days: 2,
+          perDay: { "2026-11-17": 1, "2026-11-18": 2 },
+        },
+      }),
+    );
+
+    const result = await fetchReplayFrames(7);
+
+    expect(result.frames[0].spotObservedAt).toBe("2026-11-17T09:47:30+05:30");
+    expect(result.frames[0].markObservedAt).toEqual({
+      "82.5-CE": "2026-11-17T09:47:00+05:30",
+      "85-CE": null,
+    });
+    expect(result.frames[0].markSource).toBe("snapshot");
+    expect(result.coverage.spanDays).toBe(2);
+    expect(result.coverage.perDay).toEqual({ "2026-11-17": 1, "2026-11-18": 2 });
+
+    // Legacy payloads without the fields stay optional, never fabricated.
+    mockedFetch.mockResolvedValueOnce(ok(replayPayload));
+    const legacy = await fetchReplayFrames(7);
+    expect(legacy.frames[0].spotObservedAt).toBeNull();
+    expect(legacy.frames[0].markObservedAt).toBeUndefined();
+    expect(legacy.frames[0].markSource).toBeNull();
+    expect(legacy.coverage.spanDays).toBeNull();
+    expect(legacy.coverage.perDay).toBeUndefined();
+  });
+
+  test("position normalizer passes through leg costs/fill/mark provenance and position slippage", () => {
+    const position = normalizeOptionPaperPosition({
+      ...positionPayload,
+      slippage_ticks: 3,
+      slippage_points: 0.15,
+      legs: [
+        {
+          ...positionPayload.legs[0],
+          entry_costs: 12.5,
+          costs_version: "2026-09",
+          entry_cost_breakdown: { brokerage: 20, gst: 3.5 },
+          fill_time: "2026-11-17T09:47:00+05:30",
+          mark_source: "snapshot",
+          mark_stale: true,
+          mark_age_sec: 125,
+          spot_observed_at: "2026-11-17T09:47:30+05:30",
+        },
+        positionPayload.legs[1],
+      ],
+    });
+
+    expect(position.slippageTicks).toBe(3);
+    expect(position.slippagePoints).toBe(0.15);
+    const [filled, legacy] = position.legs;
+    expect(filled.entryCosts).toBe(12.5);
+    expect(filled.costsVersion).toBe("2026-09");
+    expect(filled.entryCostBreakdown).toEqual({ brokerage: 20, gst: 3.5 });
+    expect(filled.fillTime).toBe("2026-11-17T09:47:00+05:30");
+    expect(filled.markSource).toBe("snapshot");
+    expect(filled.markStale).toBe(true);
+    expect(filled.markAgeSec).toBe(125);
+    expect(filled.spotObservedAt).toBe("2026-11-17T09:47:30+05:30");
+    // Absent on the legacy leg: optional nulls/undefined, never invented.
+    expect(legacy.entryCosts).toBeNull();
+    expect(legacy.fillTime).toBeNull();
+    expect(legacy.markStale).toBeUndefined();
+    expect(legacy.markAgeSec).toBeNull();
+  });
+
   test("preview returns a skipped zero-frame replay instead of throwing", async () => {
     mockedFetch.mockResolvedValueOnce(
       ok({

@@ -4,7 +4,9 @@ from datetime import datetime
 
 from config import IST
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
+
+from api.auth import get_current_user
 
 router = APIRouter(tags=["news"])
 
@@ -83,7 +85,10 @@ async def get_news(
 
 
 @router.get("/api/news/sentiment/{symbol}")
-async def get_symbol_sentiment(symbol: str = Path(..., description="Stock symbol to analyze")):
+async def get_symbol_sentiment(
+    symbol: str = Path(..., description="Stock symbol to analyze"),
+    _user=Depends(get_current_user),
+):
     _news_available = _resolve('_news_available')
     _llm_available = _resolve('_llm_available')
     article_analyzer = _resolve('article_analyzer')

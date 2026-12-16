@@ -1,5 +1,6 @@
 import { batch } from "solid-js";
 
+import { sessionDateKey } from "@/utils/chart/time";
 import { setAlertsMuted } from "./alertSound";
 import type { DeskChartTimeframe } from "@/hooks/useDeskHotkeys";
 import type { ChartSize } from "./NiftyChartPanel";
@@ -47,6 +48,7 @@ export function createUiHandlers(s: StoreState, d: StoreDerived) {
     setSoundMuted,
     setTrailCursor,
     symbol,
+    date,
     soundMuted,
     visualsOpen,
     gexOpen,
@@ -120,7 +122,15 @@ export function createUiHandlers(s: StoreState, d: StoreDerived) {
   const handleModeChange = (value: string) => {
     mut.autoEod = false;
     if (value !== "eod") mut.liveAuthToastShown = false;
-    setMode(value === "eod" ? "eod" : "live");
+    const next = value === "eod" ? "eod" : "live";
+    setMode(next);
+    // Entering EOD with no chosen date must name a day: default to today IST
+    // (sessionDateKey's zone) instead of leaving the date input blank while
+    // the reason copy already describes today. A user-chosen date is kept.
+    if (next === "eod" && !date()) {
+      const today = sessionDateKey(new Date().toISOString());
+      if (today) setDate(today);
+    }
   };
 
   const handleExpiryChange = (value: string | null) => {

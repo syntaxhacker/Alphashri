@@ -31,6 +31,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
       id: "symbol",
       header: "Symbol",
       accessorKey: "trading_symbol",
+      meta: { align: "left" },
       cell: (ctx) => (
         <Text fw={500} size="sm">
           {ctx.row.original.trading_symbol}
@@ -56,24 +57,28 @@ export function PositionsPanel(props: PositionsPanelProps) {
       id: "strike",
       header: "Strike",
       accessorKey: "strike_price",
+      meta: { align: "right" },
       cell: (ctx) => <Text size="sm">{ctx.row.original.strike_price}</Text>,
     },
     {
       id: "qty",
       header: "Qty",
       accessorKey: "quantity",
+      meta: { align: "right" },
       cell: (ctx) => <Text size="sm">{ctx.row.original.quantity}</Text>,
     },
     {
       id: "avg_price",
       header: "Avg Price",
       accessorKey: "average_price",
+      meta: { align: "right" },
       cell: (ctx) => <Text size="sm">₹{ctx.row.original.average_price.toFixed(2)}</Text>,
     },
     {
       id: "ltp",
       header: "LTP",
       accessorKey: "current_price",
+      meta: { align: "right" },
       cell: (ctx) => {
         const val = ctx.row.original.current_price;
         return <Text size="sm">₹{val?.toFixed(2) ?? "-"}</Text>;
@@ -83,6 +88,7 @@ export function PositionsPanel(props: PositionsPanelProps) {
       id: "pnl",
       header: "P&L",
       accessorKey: "pnl",
+      meta: { align: "right" },
       cell: (ctx) => {
         const val = ctx.row.original.pnl;
         return val !== undefined ? (
@@ -140,6 +146,9 @@ export function PositionsPanel(props: PositionsPanelProps) {
               columns={columns}
               dataTestId="options-positions-table"
               enableSorting={false}
+              dense
+              stickyHeader
+              fillContainer
               emptyMessage="No open positions"
               getRowTestId={(_row, index) => `options-position-row-${index}`}
             />

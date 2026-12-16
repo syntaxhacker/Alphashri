@@ -11,6 +11,8 @@ from chart_patterns import index_members
 from chart_patterns.constituents import NIFTY50, NIFTY100, NIFTY200, NIFTY500
 from chart_patterns.indices import INDIAN_INDICES
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clear_member_cache():

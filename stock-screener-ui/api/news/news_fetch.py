@@ -3,11 +3,23 @@ import hashlib as _hashlib
 import sys
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from api.auth import get_current_user
 from api.news.news_poller import _get_module_vars
 
 router = APIRouter(tags=["news"])
+
+# Matches news_ssrf.BLOCKED_ERROR_PREFIX: the fetcher raises SsrfBlockedError
+# and fetch_article_content surfaces it as this error-string prefix.
+_SSRF_BLOCKED_PREFIX = "Blocked URL:"
+
+
+def _raise_for_fetch_error(article):
+    detail = article.get('error') if isinstance(article, dict) else None
+    if isinstance(detail, str) and detail.startswith(_SSRF_BLOCKED_PREFIX):
+        raise HTTPException(status_code=400, detail=detail)
+    raise HTTPException(status_code=500, detail=detail)
 
 
 def _resolve(name):
@@ -25,7 +37,8 @@ def _resolve(name):
 
 
 @router.get("/api/news/article")
-async def get_news_article(url: str = Query(..., description="Article URL to fetch")):
+async def get_news_article(url: str = Query(..., description="Article URL to fetch"),
+                           _user=Depends(get_current_user)):
     _news_available = _resolve('_news_available')
     _llm_available = _resolve('_llm_available')
     fetch_article_content = _resolve('fetch_article_content')
@@ -44,7 +57,7 @@ async def get_news_article(url: str = Query(..., description="Article URL to fet
     try:
         article = await asyncio.to_thread(fetch_article_content, url)
         if 'error' in article:
-            raise HTTPException(status_code=500, detail=article['error'])
+            _raise_for_fetch_error(article)
 
         analysis_data = None
         sentiment = None
@@ -131,7 +144,8 @@ async def get_news_article(url: str = Query(..., description="Article URL to fet
 
 
 @router.get("/api/news/analyze")
-async def analyze_news(url: str = Query(..., description="URL of the news article to analyze")):
+async def analyze_news(url: str = Query(..., description="URL of the news article to analyze"),
+                       _user=Depends(get_current_user)):
     _news_available = _resolve('_news_available')
     _llm_available = _resolve('_llm_available')
     fetch_article_content = _resolve('fetch_article_content')
@@ -151,7 +165,7 @@ async def analyze_news(url: str = Query(..., description="URL of the news articl
         article_data = await asyncio.to_thread(fetch_article_content, url)
 
         if 'error' in article_data:
-             raise HTTPException(status_code=500, detail=article_data['error'])
+             _raise_for_fetch_error(article_data)
 
         headline = article_data.get('headline', '')
         content = article_data.get('description', '')

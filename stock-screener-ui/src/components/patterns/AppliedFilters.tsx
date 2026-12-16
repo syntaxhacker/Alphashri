@@ -5,7 +5,14 @@ import { PATTERN_CHIP_BG } from "@/ui/palette";
 import { IconX } from "@/ui/icons";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type { PatternDef, PatternFilters } from "@/types/chartPatterns";
+import { formatNumberIN } from "@/utils/ui-helpers";
+import { formatIstDateStamp } from "./datetime";
 import { FAMILY_LABELS } from "./shared";
+
+/** Chip values are display-only: group integers Indian-style, keep decimals verbatim (never round a typed filter value). */
+function chipNumber(value: number): string {
+  return Number.isInteger(value) ? formatNumberIN(value) : String(value);
+}
 
 export interface AppliedFilterChip {
   /** Stable identity for React keys / testids. */
@@ -86,7 +93,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "formed_within_bars",
       group: "Formed",
-      label: `within ${filters.formed_within_bars} bars`,
+      label: `within ${chipNumber(filters.formed_within_bars)} bars`,
       key: "formed_within_bars",
       nextValue: null,
     });
@@ -102,8 +109,8 @@ export function buildAppliedFilterChips(
   }
   if (filters.sequence) {
     const parts: string[] = [];
-    if (filters.sequence_gap_days != null) parts.push(`gap ${filters.sequence_gap_days}d`);
-    if (filters.sequence_max_bars != null) parts.push(`last ≤ ${filters.sequence_max_bars} bars`);
+    if (filters.sequence_gap_days != null) parts.push(`gap ${chipNumber(filters.sequence_gap_days)}d`);
+    if (filters.sequence_max_bars != null) parts.push(`last ≤ ${chipNumber(filters.sequence_max_bars)} bars`);
     chips.push({
       id: "sequence",
       group: "Sequence",
@@ -116,7 +123,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_rr",
       group: "R:R",
-      label: `≥ ${filters.min_rr}`,
+      label: `≥ ${chipNumber(filters.min_rr)}`,
       key: "min_rr",
       nextValue: null,
     });
@@ -130,11 +137,24 @@ export function buildAppliedFilterChips(
       nextValue: null,
     });
   }
+  // Search is a removable filter like any other: without this chip the
+  // Filters badge undercounted, Clear-all hid, and a search-only no-match
+  // dead-ended on the empty state (its Relax row derives from these chips).
+  const searchText = typeof filters.q === "string" ? filters.q.trim() : "";
+  if (searchText) {
+    chips.push({
+      id: `q:${searchText}`,
+      group: "Search",
+      label: `"${searchText}"`,
+      key: "q",
+      nextValue: "",
+    });
+  }
   if (filters.min_base_days != null) {
     chips.push({
       id: "min_base_days",
       group: "Base",
-      label: `≥ ${filters.min_base_days}d`,
+      label: `≥ ${chipNumber(filters.min_base_days)}d`,
       key: "min_base_days",
       nextValue: null,
     });
@@ -143,7 +163,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "max_range_pct",
       group: "Range",
-      label: `≤ ${filters.max_range_pct}%`,
+      label: `≤ ${chipNumber(filters.max_range_pct)}%`,
       key: "max_range_pct",
       nextValue: null,
     });
@@ -152,7 +172,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "max_52w_gap",
       group: "52W",
-      label: `gap ≤ ${filters.max_52w_gap}%`,
+      label: `gap ≤ ${chipNumber(filters.max_52w_gap)}%`,
       key: "max_52w_gap",
       nextValue: null,
     });
@@ -161,7 +181,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_range_pos",
       group: "Range",
-      label: `pos ≥ ${filters.min_range_pos}%`,
+      label: `pos ≥ ${chipNumber(filters.min_range_pos)}%`,
       key: "min_range_pos",
       nextValue: null,
     });
@@ -170,7 +190,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_confidence",
       group: "Score",
-      label: `≥ ${filters.min_confidence}`,
+      label: `≥ ${chipNumber(filters.min_confidence)}`,
       key: "min_confidence",
       nextValue: null,
     });
@@ -179,7 +199,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_breakout_score",
       group: "Breakout",
-      label: `≥ ${filters.min_breakout_score}`,
+      label: `≥ ${chipNumber(filters.min_breakout_score)}`,
       key: "min_breakout_score",
       nextValue: null,
     });
@@ -188,7 +208,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_rel_volume",
       group: "Volume",
-      label: `rel vol ≥ ${filters.min_rel_volume}`,
+      label: `rel vol ≥ ${chipNumber(filters.min_rel_volume)}`,
       key: "min_rel_volume",
       nextValue: null,
     });
@@ -197,7 +217,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_volume_m",
       group: "Volume",
-      label: `vol ≥ ${filters.min_volume_m}M`,
+      label: `vol ≥ ${chipNumber(filters.min_volume_m)}M`,
       key: "min_volume_m",
       nextValue: null,
     });
@@ -211,7 +231,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "min_avg_volume_10d",
       group: "Volume",
-      label: `10d vol ≥ ${filters.min_avg_volume_10d}K`,
+      label: `10d vol ≥ ${chipNumber(filters.min_avg_volume_10d)}K`,
       key: "min_avg_volume_10d",
       nextValue: null,
     });
@@ -220,7 +240,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "from_date",
       group: "Date",
-      label: `formed ≥ ${String(filters.from_date).replace("T", " ")}`,
+      label: `formed ≥ ${formatIstDateStamp(String(filters.from_date))}`,
       key: "from_date",
       nextValue: null,
     });
@@ -229,7 +249,7 @@ export function buildAppliedFilterChips(
     chips.push({
       id: "to_date",
       group: "Date",
-      label: `formed ≤ ${String(filters.to_date).replace("T", " ")}`,
+      label: `formed ≤ ${formatIstDateStamp(String(filters.to_date))}`,
       key: "to_date",
       nextValue: null,
     });
@@ -315,7 +335,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
                         type="button"
                         aria-label={`Remove ${multi ? chip.label : `${chip.group}: ${chip.label}`}`}
                         data-testid={`patterns-applied-filter-${chip.id}-remove`}
-                        className="inline-flex cursor-pointer items-center justify-center rounded-sm p-0.5 leading-none hover:bg-white/10"
+                        className="inline-flex cursor-pointer items-center justify-center rounded-sm p-0.5 leading-none hover:bg-white/10 max-[899px]:min-h-6 max-[899px]:min-w-6"
                         onClick={() => props.setFilter(chip.key, chip.nextValue)}
                       >
                         <IconX size={12} stroke={2.5} />

@@ -119,9 +119,10 @@ export function EChart(props: {
     }
     applyOption();
     syncEvents(chart, props.onEvents ?? {});
-    // Apply the size observed around init so the first render fits the panel
-    // instead of waiting for a window drag to trigger the observer again.
-    resizeChart();
+    // Apply the size observed around init so the first render fits the panel,
+    // deferred a frame: a synchronous resize right after the first setOption
+    // permanently truncates sankey end labels.
+    scheduleResize();
   };
 
   const onWindowResize = () => {

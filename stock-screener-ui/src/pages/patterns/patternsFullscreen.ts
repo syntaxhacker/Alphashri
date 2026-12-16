@@ -12,13 +12,14 @@ import type {
   ChartCandle,
   ChartIndicators,
   PatternHitDTO,
+  PatternMatrixHitDTO,
   PatternOverlay,
   SRZone,
 } from "@/types/chartPatterns";
 import { fetchPatternHit, fetchSymbolChart } from "@/api/chartPatterns";
 import type { ChartMarket } from "@/utils/chart/time";
 import { fetchQuotes } from "@/api/marketScreener";
-import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
+import { DEFAULT_TIMEFRAME, patternUniverseScope } from "@/state/chartPatterns";
 import { isMarketOpenNow } from "@/state/holidays";
 import {
   fullscreenHitKey,
@@ -32,6 +33,16 @@ export { fullscreenDedupeKey };
 /** Payload returned by the symbol-chart endpoint (candles + detected hits). */
 export type SymbolChartPayload = Awaited<ReturnType<typeof fetchSymbolChart>>;
 const SYMBOL_CHART_CACHE_MS = 60_000;
+/**
+ * Seed-only age bound. Entries carry a wall-clock write timestamp, not a
+ * backend session stamp, so session pinning is impossible from the entry
+ * itself: a stale/expired frame may paint for at most this long after it was
+ * fetched, and revalidation always fires for it (it is never fresh). 15 min
+ * is 15× the 60s fresh window (mirroring the backend TODAY_TTL) — long
+ * enough to survive a market-hours cache miss/reopen, short enough that a
+ * seed is at most one intraday segment old; seeds carry no live price.
+ */
+const SYMBOL_CHART_SEED_MAX_AGE_MS = 15 * 60_000;
 
 /** A value that may be supplied live via an accessor (see the page props). */
 type Readable<T> = T | (() => T);
@@ -49,11 +60,14 @@ export function fullscreenChartCacheKey(
     asOf?: string | null;
     fromDate?: string | null;
     market?: ChartMarket | null;
+    universe?: string | null;
   },
 ): string {
   const lookback = options.lookbackBars ?? "d";
   const marketSuffix = options.market ? `|${options.market}` : "";
-  return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}${marketSuffix}`;
+  // Universe-scoped stored hits must never join/seed from an unscoped frame.
+  const universeSuffix = options.universe ? `|u:${options.universe}` : "";
+  return `${symbol}|${tf}|${phase}|${lookback}|${options.asOf ?? ""}|${options.fromDate ?? ""}${marketSuffix}${universeSuffix}`;
 }
 
 type CachedSymbolChart = { chart: SymbolChartPayload; ts: number };
@@ -67,9 +81,9 @@ const symbolChartCache = new Map<string, CachedSymbolChart>();
 const SYMBOL_CHART_CACHE_MAX = 200;
 
 /**
- * A payload that appended bars or arrived stale is a one-shot snapshot. The
- * 60s cache must not replay it: keep both phases fetching so the next open
- * (or timeframe return) observes the newer tail instead of a frozen frame.
+ * A payload that appended bars or arrived stale must never be served as
+ * fresh: it may seed an instant paint (see `SYMBOL_CHART_SEED_MAX_AGE_MS`),
+ * but every open that paints it must still revalidate.
  */
 function cacheFreshnessInvalid(chart: SymbolChartPayload): boolean {
   return (
@@ -79,6 +93,11 @@ function cacheFreshnessInvalid(chart: SymbolChartPayload): boolean {
       Number.isFinite(chart.appended) &&
       chart.appended > 0)
   );
+}
+
+/** Only a payload with bars on screen may seed a paint. Zero-candle garbage never does. */
+function isSeedUsableChart(chart: SymbolChartPayload): boolean {
+  return Array.isArray(chart.candles) && chart.candles.length > 0;
 }
 
 /** Drop both cached phases (and every replay window) for one symbol+timeframe. */
@@ -91,34 +110,93 @@ function invalidateSymbolChartCache(symbol: string, tf: string): void {
   }
 }
 
-function readCachedSymbolChart(key: string): SymbolChartPayload | null {
+interface CachedSymbolChartEntry {
+  chart: SymbolChartPayload;
+  /** Fresh = inside the 60s window and not freshness-invalid. Seed-only entries are never fresh. */
+  fresh: boolean;
+}
+
+function readCachedSymbolChartEntry(key: string): CachedSymbolChartEntry | null {
   const cached = symbolChartCache.get(key);
   if (!cached) return null;
-  if (Date.now() - cached.ts >= SYMBOL_CHART_CACHE_MS) {
+  const age = Date.now() - cached.ts;
+  if (age >= SYMBOL_CHART_SEED_MAX_AGE_MS) {
     symbolChartCache.delete(key);
     return null;
   }
-  if (cacheFreshnessInvalid(cached.chart)) {
+  const fresh = age < SYMBOL_CHART_CACHE_MS && !cacheFreshnessInvalid(cached.chart);
+  if (!fresh && !isSeedUsableChart(cached.chart)) {
+    // Expired or freshness-invalid with no bars to paint: never seed garbage.
     symbolChartCache.delete(key);
     return null;
   }
-  return cached.chart;
+  return { chart: cached.chart, fresh };
+}
+
+/** Fresh-or-seed-usable read: the paint source for opens and timeframe switches. */
+function readCachedSymbolChart(key: string): SymbolChartPayload | null {
+  return readCachedSymbolChartEntry(key)?.chart ?? null;
+}
+
+/** Fresh-only read: the only entries allowed to suppress a fetch (prefetch shortcut). */
+function readFreshCachedSymbolChart(key: string): SymbolChartPayload | null {
+  const entry = readCachedSymbolChartEntry(key);
+  return entry?.fresh ? entry.chart : null;
+}
+
+export interface GetCachedSymbolChartOptions {
+  timeframe?: string;
+  lookbackBars?: number | null;
+  asOf?: string | null;
+  fromDate?: string | null;
+  market?: ChartMarket | null;
+  universe?: string | null;
+}
+
+/**
+ * Synchronous seed reader for other surfaces (the chart route). Keyed exactly
+ * like the dock cache (`symbol|tf|phase|lookback|asOf|fromDate[|market]`),
+ * preferring phase `p` then `l` — the same preference `loadSymbolChart`
+ * uses. Only seed-usable payloads (bars present, inside the seed bound)
+ * paint; callers must still revalidate.
+ */
+export function getCachedSymbolChart(
+  symbol: string,
+  options: GetCachedSymbolChartOptions = {},
+): SymbolChartPayload | null {
+  const tf = options.timeframe ?? DEFAULT_TIMEFRAME;
+  const cacheOptions = {
+    lookbackBars: options.lookbackBars ?? null,
+    asOf: options.asOf ?? null,
+    fromDate: options.fromDate ?? null,
+    market: options.market ?? undefined,
+    universe: options.universe ?? undefined,
+  };
+  for (const phase of ["p", "l"] as const) {
+    const chart = readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, phase, cacheOptions));
+    if (chart && isSeedUsableChart(chart)) return chart;
+  }
+  return null;
 }
 
 function writeCachedSymbolChart(key: string, chart: SymbolChartPayload): void {
-  if (cacheFreshnessInvalid(chart)) {
+  if (cacheFreshnessInvalid(chart) && !isSeedUsableChart(chart)) {
+    // Tail-failed/stale with nothing to paint: evict rather than cache garbage.
     const [symbol, tf] = key.split("|");
     if (symbol && tf) invalidateSymbolChartCache(symbol, tf);
     else symbolChartCache.delete(key);
     return;
   }
+  // Stale/appended payloads with bars are written as seed-only entries:
+  // `readCachedSymbolChartEntry` derives freshness from the payload itself,
+  // so they paint instantly but never suppress revalidation.
   const now = Date.now();
   symbolChartCache.set(key, { chart, ts: now });
   if (symbolChartCache.size <= SYMBOL_CHART_CACHE_MAX) return;
-  // Module-level and long-lived, unlike a per-hook map: drop expired entries,
-  // then the oldest insertions if the TTL has not caught up.
+  // Module-level and long-lived, unlike a per-hook map: drop entries past the
+  // seed bound, then the oldest insertions if the bound has not caught up.
   for (const [cachedKey, entry] of symbolChartCache) {
-    if (now - entry.ts >= SYMBOL_CHART_CACHE_MS) symbolChartCache.delete(cachedKey);
+    if (now - entry.ts >= SYMBOL_CHART_SEED_MAX_AGE_MS) symbolChartCache.delete(cachedKey);
   }
   while (symbolChartCache.size > SYMBOL_CHART_CACHE_MAX) {
     const oldest = symbolChartCache.keys().next().value;
@@ -132,29 +210,45 @@ function writeCachedSymbolChart(key: string, chart: SymbolChartPayload): void {
  * hover preview and the click that pins it are two opens of the same frame;
  * the second must attach to the first request instead of issuing a duplicate.
  */
-const inFlightSymbolCharts = new Map<string, Promise<SymbolChartPayload>>();
+interface InFlightSymbolChart {
+  promise: Promise<SymbolChartPayload>;
+  controller: AbortController;
+}
+
+const inFlightSymbolCharts = new Map<string, InFlightSymbolChart>();
 
 /**
  * Join a concurrent request for the same cache key. The shared promise owns the
  * cache write, so a token bump (preview → pinned click, or a newer selection)
- * cannot orphan the response and force a third fetch later.
+ * cannot orphan the response and force a third fetch later. One controller is
+ * shared by every joiner: aborting it (supersede/close) suppresses the cache
+ * write even when the transport ignores the signal and resolves anyway.
  */
 function fetchSymbolChartJoined(
   key: string,
-  fetcher: () => Promise<SymbolChartPayload>,
+  fetcher: (signal: AbortSignal) => Promise<SymbolChartPayload>,
 ): Promise<SymbolChartPayload> {
   const existing = inFlightSymbolCharts.get(key);
-  if (existing) return existing;
-  const promise = fetcher()
+  if (existing && !existing.controller.signal.aborted) return existing.promise;
+  const controller = new AbortController();
+  const promise = fetcher(controller.signal)
     .then((chart) => {
-      writeCachedSymbolChart(key, chart);
+      if (!controller.signal.aborted) writeCachedSymbolChart(key, chart);
       return chart;
     })
     .finally(() => {
-      if (inFlightSymbolCharts.get(key) === promise) inFlightSymbolCharts.delete(key);
+      if (inFlightSymbolCharts.get(key)?.promise === promise) inFlightSymbolCharts.delete(key);
     });
-  inFlightSymbolCharts.set(key, promise);
+  inFlightSymbolCharts.set(key, { promise, controller });
   return promise;
+}
+
+/** Abort one joined request and drop it so a same-key reopen never joins the aborted promise. */
+function abortInFlightSymbolChart(key: string): void {
+  const entry = inFlightSymbolCharts.get(key);
+  if (!entry) return;
+  entry.controller.abort();
+  if (inFlightSymbolCharts.get(key) === entry) inFlightSymbolCharts.delete(key);
 }
 
 /**
@@ -182,6 +276,8 @@ export interface PrefetchSymbolChartOptions {
   market?: ChartMarket;
   /** True when the host's next open would run live detection (the page). */
   detectPatterns?: boolean;
+  /** Stored-hit universe scope; absent warms the unscoped (newest-row) frame. */
+  universe?: string;
 }
 
 /**
@@ -198,22 +294,25 @@ export function prefetchSymbolChart(
   const cacheOptions = {
     ...(lookbackBars != null ? { lookbackBars } : {}),
     ...(options.market ? { market: options.market } : {}),
+    ...(options.universe ? { universe: options.universe } : {}),
   };
   const fetchOptions = {
     ...(lookbackBars != null ? { lookbackBars } : {}),
     ...(options.market ? { market: options.market } : {}),
+    ...(options.universe ? { universe: options.universe } : {}),
   };
   const tasks: Promise<unknown>[] = [];
 
   const warm = (phase: "l" | "p", detectPatterns: boolean) => {
     const key = fullscreenChartCacheKey(symbol, tf, phase, cacheOptions);
-    if (readCachedSymbolChart(key)) {
+    // Only a fresh entry may skip the fetch; a seed-only entry still revalidates.
+    if (readFreshCachedSymbolChart(key)) {
       markChartPrefetched(key);
       return;
     }
     tasks.push(
-      fetchSymbolChartJoined(key, () =>
-        fetchSymbolChart(symbol, tf, { detectPatterns, ...fetchOptions }),
+      fetchSymbolChartJoined(key, (signal) =>
+        fetchSymbolChart(symbol, tf, { detectPatterns, ...fetchOptions, signal }),
       ).then(
         () => markChartPrefetched(key),
         () => undefined,
@@ -280,7 +379,7 @@ const staleFields = (
   if (candleDate && asOfDate && candleDate > asOfDate) {
     return { stale: false, dataAsOf: null, detectionAsOf };
   }
-  return chart.stale === true
+  return chart.stale === true || chart.data_source === "cache+tail-failed"
     ? { stale: true, dataAsOf: chart.as_of ?? null, detectionAsOf }
     : { stale: false, dataAsOf: null, detectionAsOf };
 };
@@ -410,6 +509,17 @@ export interface UsePatternFullscreenArgs {
    * always live-only). The page keeps false so every open runs phase 2.
    */
   storedFirst?: boolean;
+  /**
+   * Stored-hit universe scope (the page's current universe). When set, chart
+   * fetches ask the backend for that universe's stored rows so a symbol-chart
+   * open resolves to the same DB row the universe-scoped list showed, not the
+   * newest row across universes. Absent keeps the unscoped newest-row
+   * behaviour — the truly context-less global open (the global dock and the
+   * chart page read the patterns store/route instead; see their call sites).
+   * `custom` and USA-alias values resolve to unscoped via
+   * `patternUniverseScope`, matching the list. Read live on every load.
+   */
+  universe?: Readable<string | null>;
 }
 
 /**
@@ -418,6 +528,36 @@ export interface UsePatternFullscreenArgs {
  * re-export keeps the page/hook surface (`usePatternFullscreenSolid`) stable.
  */
 export const fullscreenHitIdentity = fullscreenHitKey;
+
+/**
+ * Merge a re-fetched stored hit over the clicked list hit. Fetched nulls are
+ * absence, not a newer reading (an unenriched `/hit` carries no frame close,
+ * so its derived fields are null) — they must not erase the enriched values
+ * the list row showed, or the dock pill/change flips away from the list.
+ * Empty fetched arrays likewise never erase a non-empty clicked array.
+ * Every defined fetched value (including 0/false) wins.
+ */
+export function mergeFetchedHit(
+  clicked: PatternHitDTO,
+  fetched: PatternHitDTO | null | undefined,
+): PatternHitDTO {
+  if (!fetched) return clicked;
+  const merged: PatternHitDTO = { ...clicked };
+  const target = merged as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(fetched)) {
+    if (value === null || value === undefined) continue;
+    if (
+      Array.isArray(value) &&
+      value.length === 0 &&
+      Array.isArray(target[key]) &&
+      (target[key] as unknown[]).length > 0
+    ) {
+      continue;
+    }
+    target[key] = value;
+  }
+  return merged;
+}
 
 /**
  * Fullscreen pattern-chart state machine, shared by the Patterns page and the
@@ -430,6 +570,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   // timeframe/lookback are live toolbar state.
   const readTimeframe = () => readArg(args.timeframe);
   const readLookbackBars = () => (args.lookbackBars === undefined ? null : readArg(args.lookbackBars));
+  const readUniverse = (): string | null => {
+    if (args.universe === undefined) return null;
+    return patternUniverseScope(readArg(args.universe));
+  };
   const readDetectByDefault = () => args.detectPatternsByDefault ?? true;
   const storedFirst = args.storedFirst === true;
   // Monotonic request token: rapid successive opens must not let a stale
@@ -446,13 +590,66 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   // payload; a card open or a fresh symbol open clears it so newest wins.
   let selectedHit: PatternHitDTO | null = null;
 
+  // Abort tracking for chart fetches. `loadSignature` identifies the frame a
+  // token lifecycle belongs to; a superseding load with the same signature
+  // (preview → pin of the same symbol+timeframe) must NOT abort the joined
+  // fetch it is about to join, while any signature change (symbol/tf/asOf/
+  // fromDate/market/lookback), explicit refresh, close, or unmount aborts
+  // every joined/direct request this lifecycle owned.
+  let loadSignature: string | null = null;
+  const ownedJoinKeys = new Set<string>();
+  let directController: AbortController | null = null;
+
+  const signatureFor = (
+    symbol: string,
+    tf: string,
+    opts: {
+      asOf?: string | null;
+      fromDate?: string | null;
+      market?: ChartMarket;
+      lookbackBars?: number | null;
+      universe?: string | null;
+    } = {},
+  ): string =>
+    `${symbol}|${tf}|${opts.asOf ?? ""}|${opts.fromDate ?? ""}|${opts.market ?? ""}|${opts.lookbackBars ?? "d"}|${opts.universe ?? ""}`;
+
+  const supersedeLoad = (nextSignature: string | null, forceAbort = false): void => {
+    const sameFrame =
+      !forceAbort && nextSignature != null && loadSignature === nextSignature;
+    if (!sameFrame) {
+      for (const key of ownedJoinKeys) abortInFlightSymbolChart(key);
+      ownedJoinKeys.clear();
+      directController?.abort();
+      directController = null;
+    }
+    loadSignature = nextSignature;
+  };
+
+  /** Join (or start) a chart fetch and record ownership for abort-on-supersede. */
+  const joinedChartFetch = (
+    key: string,
+    fetcher: (signal: AbortSignal) => Promise<SymbolChartPayload>,
+  ): Promise<SymbolChartPayload> => {
+    ownedJoinKeys.add(key);
+    return fetchSymbolChartJoined(key, fetcher);
+  };
+
+  /** Signal for non-joined fetches (refresh / as-of direct reads) of the current lifecycle. */
+  const directChartSignal = (): AbortSignal => {
+    if (!directController || directController.signal.aborted) {
+      directController = new AbortController();
+    }
+    return directController.signal;
+  };
+
   const resolveHit = (hits: PatternHitDTO[]): PatternHitDTO | null => {
     const picked = selectedHit;
     if (picked) {
-      // Render the object from the fresh payload, not the stale pick: the old
-      // object can carry a previous frame's close_bar_date.
+      // Fresh payload values win, but its nulls (chart hits carry no dated
+      // close pair) must not erase the pick's enrichment — mergeFetchedHit.
+      // A newer payload close_bar_date is non-null, so it still wins.
       const match = hits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(picked));
-      if (match) return match;
+      if (match) return mergeFetchedHit(picked, match);
     }
     return newestHit(hits);
   };
@@ -501,7 +698,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     return [...byKey.values()];
   };
 
-  const openFromCard = (hit: PatternHitDTO) => {
+  const openFromCard = (incomingHit: PatternHitDTO | PatternMatrixHitDTO) => {
+    // A slim matrix hit only seeds identity/loading state: stored hits are
+    // replaced by the full hit fetched by id below (fetchPatternHit), and
+    // the full-only fields a slim hit lacks are read optionally downstream
+    // (notes/pivots/key_points/trendlines). Enriched matrix hits also carry
+    // candles at runtime, so the first-tick candle seed below still applies.
+    const hit = incomingHit as PatternHitDTO;
     const identity = fullscreenHitIdentity(hit);
     const current = fullscreen();
     // A click on the hit that is already open (typically an unpinned hover
@@ -520,10 +723,15 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     // Hits carry no market (pattern scans are India-scoped); keep the open
     // frame's market only when the card reopens that same symbol.
     const market = current?.symbol === hit.symbol ? current.market : undefined;
+    const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       ...(lookbackBars != null ? { lookbackBars } : {}),
       ...(market ? { market } : {}),
+      ...(universe ? { universe } : {}),
     };
+    // Same symbol+timeframe card opens pin the preview's joined fetch; any
+    // frame change aborts the previous lifecycle's requests.
+    supersedeLoad(signatureFor(hit.symbol, hit.timeframe, { market, lookbackBars, universe }));
     const cachePhase = stored ? "l" : "p";
     const cacheKey = fullscreenChartCacheKey(hit.symbol, hit.timeframe, cachePhase, cacheOptions);
     const alternateKey = fullscreenChartCacheKey(
@@ -559,9 +767,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate: null,
       appliedAsOf: null,
       pinned: true,
-      stale: false,
-      dataAsOf: null,
-      detectionAsOf: null,
+      ...(seedFrame ? staleFields(seedFrame) : { stale: false, dataAsOf: null, detectionAsOf: null }),
       livePrice: null,
       liveChange: null,
     });
@@ -570,10 +776,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const fullHit = stored && fullHitStored != null
       ? Promise.resolve(fetchPatternHit(fullHitStored)).catch(() => hit)
       : Promise.resolve(hit);
-    const chartPromise = fetchSymbolChartJoined(cacheKey, () =>
+    const chartPromise = joinedChartFetch(cacheKey, (signal) =>
       fetchSymbolChart(hit.symbol, hit.timeframe, {
         detectPatterns: !stored,
         ...cacheOptions,
+        signal,
       }),
     );
 
@@ -582,7 +789,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         if (chartRequest !== token) return;
         const fetched = chart.hits ?? [];
         const resolved = stored
-          ? (full ?? hit)
+          ? mergeFetchedHit(hit, full)
           : (newestHit(mergeHits(hit, fetched)) ?? hit);
         setFullscreen((prev) =>
           prev && prev.hit && fullscreenHitIdentity(prev.hit) === identity
@@ -676,6 +883,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate?: string;
       refresh?: boolean;
       market?: ChartMarket;
+      universe?: string | null;
     },
     preserveCurrentHit = false,
     clearCandlesOnError = false,
@@ -686,6 +894,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       ...(extra.fromDate ? { fromDate: extra.fromDate } : {}),
       ...(extra.refresh ? { refresh: true } : {}),
       ...(extra.market ? { market: extra.market } : {}),
+      ...(extra.universe && extra.market !== "usa" ? { universe: extra.universe } : {}),
     };
 
     const applyCandles = (chart: SymbolChartPayload) => {
@@ -741,13 +950,14 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         const indicators = indicatorsFitCandles(chart.indicators ?? null, candles.length)
           ? chart.indicators ?? null
           : null;
-        // Preserve the selection identity, but take the object from the new
-        // hits array — the old object carries a stale `close_bar_date` (null),
-        // which would make the panel fall back to the chart close instead of
-        // the refreshed hit's own dated pair.
-        const matches = current
+        // Preserve the selection identity from the new payload, merged over
+        // the current hit: payload nulls (chart hits carry no dated close
+        // pair) must not erase the current enrichment, while a refreshed
+        // non-null close_bar_date still wins.
+        const match = current
           ? hits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(current))
           : undefined;
+        const matches = current && match ? mergeFetchedHit(current, match) : match;
         return {
           ...prev,
           ...staleFields(chart),
@@ -782,15 +992,19 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           : prev,
       );
       const key = fullscreenChartCacheKey(symbol, tf, "p", extra);
-      const cached = readCachedSymbolChart(key);
+      const cachedEntry = readCachedSymbolChartEntry(key);
+      const cached = cachedEntry?.chart ?? null;
       // Paint the warm frame immediately, then revalidate in the background.
+      // A seed-only (stale/expired) entry paints but never takes the
+      // prefetch shortcut — revalidation always fires for it.
       if (cached) applyPatterns(cached);
-      if (cached && !extra.refresh && consumeChartPrefetch(key)) return;
+      if (cachedEntry?.fresh && cached && !extra.refresh && consumeChartPrefetch(key)) return;
       try {
-        const fetchChart = () => fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts });
+        const fetchChart = (signal?: AbortSignal) =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: true, ...baseOpts, signal });
         const chart = extra.refresh
-          ? await fetchChart()
-          : await fetchSymbolChartJoined(key, fetchChart);
+          ? await fetchChart(directChartSignal())
+          : await joinedChartFetch(key, fetchChart);
         if (chartRequest !== token) return;
         if (extra.refresh) writeCachedSymbolChart(key, chart);
         applyPatterns(chart);
@@ -801,10 +1015,12 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
 
     const phase1 = async () => {
       const key = fullscreenChartCacheKey(symbol, tf, "l", extra);
-      const cached = readCachedSymbolChart(key);
+      const cachedEntry = readCachedSymbolChartEntry(key);
+      const cached = cachedEntry?.chart ?? null;
       // Paint the warm frame immediately, then revalidate in the background.
+      // Seed-only entries paint here but never suppress the revalidation.
       if (cached) applyCandles(cached);
-      if (cached && !extra.refresh && consumeChartPrefetch(key)) {
+      if (cachedEntry?.fresh && cached && !extra.refresh && consumeChartPrefetch(key)) {
         if (detectPatterns || (storedFirst && ((cached.hits ?? []).length === 0 || extra.asOf != null))) {
           await phase2();
         } else if (storedFirst) {
@@ -813,11 +1029,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         return;
       }
       try {
-        const fetchChart = () =>
-          fetchSymbolChart(symbol, tf, { detectPatterns: false, ...baseOpts });
+        const fetchChart = (signal?: AbortSignal) =>
+          fetchSymbolChart(symbol, tf, { detectPatterns: false, ...baseOpts, signal });
         const chart = extra.refresh
-          ? await fetchChart()
-          : await fetchSymbolChartJoined(key, fetchChart);
+          ? await fetchChart(directChartSignal())
+          : await joinedChartFetch(key, fetchChart);
         if (chartRequest !== token) return;
         if (extra.refresh) writeCachedSymbolChart(key, chart);
         applyCandles(chart);
@@ -895,17 +1111,34 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const sameFrame =
       !!current && current.symbol === symbol && current.timeframe === tf && current.market === market;
     const lookbackBars = readLookbackBars();
+    const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       lookbackBars,
       asOf: replay?.asOf ?? undefined,
       fromDate: replay?.fromDate ?? undefined,
       market,
+      universe: universe ?? undefined,
     };
+    // Pinning the previewed frame (same signature) keeps its joined fetch;
+    // a refresh or any frame change aborts the previous lifecycle.
+    supersedeLoad(
+      signatureFor(symbol, tf, {
+        asOf: replay?.asOf ?? null,
+        fromDate: replay?.fromDate ?? null,
+        market,
+        lookbackBars,
+        universe,
+      }),
+      refresh,
+    );
     const cached = refresh
       ? null
       : readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
         readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "l", cacheOptions));
     const cachedFrame = cached?.candles?.length ? cached : null;
+    const cachedHits = cachedFrame
+      ? sortHitsNewest(retainHitsForTimeframe(cachedFrame.hits ?? [], tf))
+      : [];
     const seedCandles = cachedFrame?.candles
       ? cachedFrame.candles
       : sameFrame
@@ -913,8 +1146,13 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         : [];
     setFullscreen({
       symbol,
-      hit: keepHit ?? (sameFrame ? current!.hit : null),
-      hits: sameFrame ? current!.hits : [],
+      // Seed hit/hits from the cached payload when present: a warm reopen
+      // must show its panel identity immediately, not an identity skeleton.
+      hit:
+        keepHit ??
+        (sameFrame ? current!.hit : null) ??
+        (cachedHits.length ? newestHit(cachedHits) : null),
+      hits: cachedHits.length ? cachedHits : sameFrame ? current!.hits : [],
       timeframe: tf,
       candles: seedCandles,
       overlays: [],
@@ -936,11 +1174,17 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       appliedAsOf: sameFrame ? (current!.appliedAsOf ?? current!.asOf) : null,
       pinned,
       patternsLoading: undefined,
-      stale: false,
-      dataAsOf: null,
-      detectionAsOf: null,
-      chartError: null,
-      chartNote: null,
+      ...(cachedFrame
+        ? { ...staleFields(cachedFrame), ...chartProblem(cachedFrame) }
+        : sameFrame
+          ? {
+              stale: current!.stale ?? false,
+              dataAsOf: current!.dataAsOf ?? null,
+              detectionAsOf: current!.detectionAsOf ?? null,
+            }
+          : { stale: false, dataAsOf: null, detectionAsOf: null }),
+      chartError: cachedFrame ? (cachedFrame.error ?? null) : null,
+      chartNote: cachedFrame ? (cachedFrame.note ?? null) : null,
       livePrice: null,
       liveChange: null,
     });
@@ -951,6 +1195,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate: replay?.fromDate ?? undefined,
       refresh,
       market,
+      universe,
     }, true);
     // Historical (as-of) frames never poll; live frames poll at 15s only while
     // the NSE cash session is open. US frames have no India quote to poll.
@@ -1014,12 +1259,15 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       : null;
     const detectPatterns = current.detectPatterns !== false;
     const lookbackBars = readLookbackBars();
+    const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       lookbackBars,
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
       market,
+      universe: universe ?? undefined,
     };
+    supersedeLoad(signatureFor(symbol, tf, { asOf, fromDate, market, lookbackBars, universe }));
     const cached =
       readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
       readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "l", cacheOptions));
@@ -1048,9 +1296,9 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
             patternsLoading: undefined,
             chartError: null,
             chartNote: null,
-            stale: false,
-            dataAsOf: null,
-            detectionAsOf: null,
+            ...(cachedFrame
+              ? staleFields(cachedFrame)
+              : { stale: false, dataAsOf: null, detectionAsOf: null }),
             livePrice: null,
             liveChange: null,
           }
@@ -1061,6 +1309,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
       market,
+      universe,
     }, false, true);
     if (asOf == null && market !== "usa") startLivePoll(symbol, token);
   };
@@ -1074,7 +1323,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     const previousAsOf = current.asOf;
     const previousFromDate = current.fromDate;
     const lookbackBars = readLookbackBars();
+    const universe = current.market === "usa" ? null : readUniverse();
     let pollStarted = false;
+    supersedeLoad(
+      signatureFor(symbol, tf, { asOf, fromDate, market: current.market, lookbackBars, universe }),
+    );
     stopLivePoll();
     setFullscreen((prev) =>
       prev
@@ -1093,8 +1346,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       detectPatterns: true,
       ...(lookbackBars != null ? { lookbackBars } : {}),
       ...(current.market ? { market: current.market } : {}),
+      ...(universe ? { universe } : {}),
       asOf: asOf ?? undefined,
       fromDate: fromDate ?? undefined,
+      signal: directChartSignal(),
     })
       .then((chart) => {
         if (chartRequest === token) {
@@ -1104,6 +1359,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
               asOf,
               fromDate,
               market: current.market,
+              universe: universe ?? undefined,
             }),
             chart,
           );
@@ -1141,6 +1397,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     selectedHit = null;
     stopLivePoll();
     chartRequest += 1;
+    supersedeLoad(null);
     setFullscreen(null);
   };
 
@@ -1206,15 +1463,21 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   onCleanup(() => {
     stopLivePoll();
     chartRequest += 1;
+    supersedeLoad(null);
   });
 
-  const prefetchForHost = (symbol: string, market?: ChartMarket) =>
-    prefetchSymbolChart(symbol, {
-      timeframe: readTimeframe(),
+  const prefetchForHost = (symbol: string, market?: ChartMarket, timeframeOverride?: string) => {
+    const universe = market === "usa" ? null : readUniverse();
+    return prefetchSymbolChart(symbol, {
+      // A host section scoped to one timeframe (Matrix-All) warms that frame,
+      // not the page primary: the click that follows joins this exact fetch.
+      timeframe: timeframeOverride ?? readTimeframe(),
       lookbackBars: readLookbackBars(),
       detectPatterns: readDetectByDefault(),
       ...(market ? { market } : {}),
+      ...(universe ? { universe } : {}),
     });
+  };
 
   return {
     fullscreen,

@@ -59,16 +59,19 @@ export interface VisModeSpec {
 /** Mirrors VIS_OPTIONS in src/components/market/MarketMapView.tsx, in display order. */
 export const VIS_MODES: VisModeSpec[] = [
   { mode: "heatmap", label: "Heatmap", slug: "heatmap", rootTestId: "market-map-view", primaryTestId: "market-map-canvas", legendTestId: "market-map-legend", expectCount: false },
-  { mode: "sector", label: "Sector treemap", slug: "sector-treemap", rootTestId: "market-sector-map-view", primaryTestId: "market-sector-map-canvas", legendTestId: "market-sector-map-legend", expectCount: false },
   { mode: "themes", label: "Themes", slug: "themes", rootTestId: "theme-board-view", primaryTestId: "theme-board", legendTestId: "theme-board-legend", expectCount: false },
-  { mode: "flow", label: "Money flow", slug: "money-flow", rootTestId: "market-flow-view", primaryTestId: "market-flow-svg", legendTestId: "market-flow-legend", expectCount: false },
+  { mode: "flow", label: "Money flow", slug: "money-flow", rootTestId: "market-flow-view", primaryTestId: "market-flow-bars", expectCount: false },
   { mode: "range52", label: "52W range", slug: "range52", rootTestId: "range52-view", primaryTestId: "range52-list", expectCount: true },
   { mode: "sector52", label: "Sector 52W", slug: "sector52", rootTestId: "sector-52w-breadth-view", primaryTestId: "sector-52w-breadth", expectCount: false },
   { mode: "rsiadx", label: "RSI × ADX", slug: "rsi-adx", rootTestId: "rsi-adx-view", primaryTestId: "rsi-adx-canvas", legendTestId: "rsi-adx-legend", expectCount: false },
   { mode: "trend", label: "Trend alignment", slug: "trend", rootTestId: "trend-alignment-view", primaryTestId: "trend-scroll", legendTestId: "trend-legend", expectCount: true },
   { mode: "relvol", label: "Relative volume", slug: "relvol", rootTestId: "relvol-view", primaryTestId: "relvol-list", legendTestId: "relvol-legend", expectCount: true },
-  { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-legend", expectCount: false },
+  // race-count reads "top N · pool N", not a "showing X of Y" count, so expectCount stays false.
+  { mode: "race", label: "Bar race", slug: "race", rootTestId: "race-view", primaryTestId: "race-canvas", legendTestId: "race-legend", expectCount: false },
+  { mode: "sectorperiod", label: "Sector × period", slug: "sector-period", rootTestId: "sector-period-view", primaryTestId: "sector-period-grid", legendTestId: "sector-period-note", expectCount: false },
   { mode: "corrmatrix", label: "Correlation", slug: "corrmatrix", rootTestId: "correlation-matrix-view", primaryTestId: "correlation-scroll", legendTestId: "correlation-legend", expectCount: false },
+  { mode: "connections", label: "Connections", slug: "connections", rootTestId: "connections-view", primaryTestId: "connections-sankey", legendTestId: "connections-kind-legend", expectCount: false },
+  { mode: "swing", label: "Extension × Strength", slug: "swing-scatter", rootTestId: "swing-scatter-view", primaryTestId: "swing-scatter-canvas", legendTestId: "swing-scatter-legend", expectCount: false },
 ];
 
 export interface MockedState {
@@ -101,7 +104,7 @@ export interface MockedState {
  * keep their own states below.
  */
 const PANEL_COVERS =
-  "Panel-level skeleton/error while the snapshot request is stalled/failing — the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap, sector treemap, Money flow, RSI × ADX, Sector 52W, Sector × period, 52W range, Trend, Relative volume).";
+  "Panel-level skeleton/error while the snapshot request is stalled/failing — the Vis region is replaced entirely, so this one state covers all snapshot-driven modes (heatmap incl. grouped-by-sector, Money flow, RSI × ADX, Sector 52W, Sector × period, 52W range, Trend, Relative volume).";
 
 const SHARED_PANEL_STATES: MockedState[] = [
   {
@@ -137,7 +140,7 @@ const SHARED_PANEL_STATES: MockedState[] = [
 
 /**
  * Every capture that is not reachable from the live backend. The manifest must
- * mark these `mock: true`; all eleven mode captures use real market/snapshot and
+ * mark these `mock: true`; all thirteen mode captures use real market/snapshot and
  * real sector/groups data.
  */
 export const MOCKED_STATES: MockedState[] = [
@@ -239,17 +242,6 @@ export const MOCKED_STATES: MockedState[] = [
     endpoint: "/api/market/snapshot",
     behavior: "200 with rows: [] and total: 0",
     note: "The live equity universe always has rows to tile.",
-    mock: true,
-    expectCount: false,
-  },
-  {
-    id: "sector-treemap-empty",
-    mode: "sector",
-    rootTestId: "market-sector-map-view",
-    signalTestId: "market-sector-map-empty",
-    endpoint: "/api/market/snapshot",
-    behavior: "200 with rows: [] and total: 0",
-    note: "The live universe always yields sector tiles; the Canvas fallback has no real trigger.",
     mock: true,
     expectCount: false,
   },
@@ -382,6 +374,20 @@ export const ALTERNATE_STATES: AlternateStateSpec[] = [
     witnessSelector: '[data-testid="market-map-legend"]',
     witnessRead: "attribute",
     witnessAttribute: "title",
+  },
+  {
+    // Grouped by sector replaces the former standalone sector treemap mode:
+    // the grouped canvas only mounts after the switch, so there is no
+    // pre-change witness value — the alternate proves it by visibility.
+    id: "heatmap-grouped-sector",
+    mode: "heatmap",
+    covers: "Heatmap grouped by sector instead of flat: nested sector parents with stock tiles and Other rollups.",
+    controlTestId: "market-map-group",
+    controlKind: "native-select",
+    value: "sector",
+    pressedAttribute: "value",
+    witnessRead: "none",
+    rowsVisibleSelector: '[data-testid="market-map-grouped-canvas"]',
   },
   {
     id: "themes-period-1w",
@@ -857,8 +863,7 @@ export async function installStateMock(page: Page, stateId: string): Promise<Moc
 
   const kind: SnapshotFixtureKind =
     stateId === "range52-empty" ||
-    stateId === "heatmap-empty" ||
-    stateId === "sector-treemap-empty"
+    stateId === "heatmap-empty"
       ? "empty"
       : stateId === "relvol-empty"
         ? "no-relvol"

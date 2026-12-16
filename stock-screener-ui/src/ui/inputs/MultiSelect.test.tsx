@@ -326,6 +326,18 @@ describe("MultiSelect — keyboard cursor", () => {
     expect(combo).toHaveAttribute("aria-controls", listbox.id);
   });
 
+  // The listbox is unmounted while closed, so a closed combobox must not
+  // advertise its id — a dangling IDREF (axe aria-valid-attr-value).
+  test("aria-controls is absent while closed and returns once the listbox mounts", async () => {
+    render(() => <SectorHarness />);
+    const combo = screen.getByRole("combobox");
+    expect(combo).not.toHaveAttribute("aria-controls");
+    expect(listboxEl()).toBeNull();
+
+    await openMenu();
+    expect(combo).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+  });
+
   // axe: aria-allowed-attr. aria-multiselectable belongs to role=listbox; on the
   // combobox <input> it is a disallowed attribute on every multi-select route.
   test("only the listbox owns aria-multiselectable, never the combobox", async () => {

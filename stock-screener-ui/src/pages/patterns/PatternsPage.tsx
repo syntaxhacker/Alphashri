@@ -1,9 +1,9 @@
-import { Suspense, batch, createMemo, type JSX } from "solid-js";
+import { Show, Suspense, batch, createMemo, lazy, type JSX } from "solid-js";
 import { Tabs } from "@/ui";
 import { IndexMembersDrawer } from "@/components/patterns/IndexMembersDrawer";
 import { NearTriggerRail } from "@/components/patterns/NearTriggerRail";
-import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { PatternChartSkeleton, PatternSkeleton } from "@/components/patterns/PatternSkeleton";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import { usePatternsPage } from "./page/usePatternsPage";
 import { PageShell } from "./page/PageShell";
 import { PageHeader } from "./page/PageHeader";
@@ -19,6 +19,13 @@ export type { PatternsPageProps } from "./page/types";
 
 import type { PatternsPageProps } from "./page/types";
 
+// The chart engine is heavy; only download it once a chart is actually opened.
+const PatternFullscreenView = lazy(() =>
+  import("@/components/patterns/PatternFullscreenView").then((m) => ({
+    default: m.PatternFullscreenView,
+  })),
+);
+
 function PatternsWorkspace(props: PatternsPageProps) {
   const vm = usePatternsPage(props);
   // The inline alert owns failure copy; the scope band's status line must not
@@ -31,6 +38,18 @@ function PatternsWorkspace(props: PatternsPageProps) {
     return vm.universes().find((u) => u.id === id)?.label ?? id.replace(/_/g, " ").toUpperCase();
   });
   const resultsModel = { ...vm, universe: displayUniverse };
+  // Mounting the lazy view is what downloads the chart engine, so it stays
+  // unmounted until a hit is actually opened as a modal.
+  const chartOpened = () =>
+    !!vm.fullscreen() && (!vm.isDesktop() || vm.chartMaximized() || vm.activeTab() !== "scan");
+  // Rail = h-6 chips + mb-2 (32px); reserve that while results are in flight
+  // so its mount does not push the results surface down.
+  const railReserved = () =>
+    vm.loading() ||
+    vm.scanning() ||
+    vm.streaming() ||
+    vm.job()?.status === "running" ||
+    vm.job()?.status === "queued";
 
   return (
     <PageShell
@@ -39,6 +58,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
         <PageHeader
           displaySummary={vm.displaySummary}
           job={vm.job()}
+          universe={vm.universe}
           onSelectStat={(kind) =>
             vm.toggleFilterValue(
               kind === "confirmed" ? "status" : "direction",
@@ -63,6 +83,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
             selectSymbols={vm.selectSymbols}
             scan={vm.scan}
             scanning={vm.scanning}
+            scanDisabled={vm.usaUnavailable}
             job={vm.job}
             queuePosition={vm.queuePosition}
             error={toolbarError}
@@ -76,6 +97,8 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 timeframes={vm.timeframes}
                 timeframe={vm.timeframe}
                 tfSelection={vm.tfSelection}
+                matrixAllTimeframes={vm.matrixAllTimeframes}
+                setMatrixAllTimeframes={vm.setMatrixAllTimeframes}
                 setTimeframe={vm.setTimeframe}
                 setSelectedTimeframes={vm.setSelectedTimeframes}
                 lookbackBars={vm.lookbackBars}
@@ -92,9 +115,16 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 openFilters={() => vm.setFiltersOpen(true)}
                 copyCsv={vm.handleCopyCsv}
                 copySymbols={vm.handleCopySymbols}
-                resultCount={() => vm.filteredLatest().length}
+                resultCount={() =>
+                  vm.matrixAllActive()
+                    ? vm.matrixAllSections().reduce((sum, section) => sum + section.count, 0)
+                    : vm.view() === "matrix"
+                      ? vm.filteredMatrixRows().length
+                      : vm.filteredLatest().length
+                }
                 rawResultCount={() => vm.results().length}
                 scanning={vm.scanning}
+                scanDisabled={vm.usaUnavailable}
                 emptyCustom={vm.emptyCustom}
                 forceRefresh={vm.forceRefresh}
                 copyMsg={vm.copyMsg}
@@ -104,7 +134,12 @@ function PatternsWorkspace(props: PatternsPageProps) {
               />
             }
           />
-          <NearTriggerRail hits={vm.results()} onSelect={vm.openChartHit} />
+          <div
+            data-testid="near-trigger-rail-slot"
+            className={railReserved() ? "min-h-8 flow-root" : "flow-root"}
+          >
+            <NearTriggerRail hits={vm.results()} onSelect={vm.openChartHit} />
+          </div>
           <ResultsSurface model={resultsModel} results={<ResultsView model={vm} />} />
         </Tabs.Panel>
       }
@@ -130,25 +165,24 @@ function PatternsWorkspace(props: PatternsPageProps) {
               </div>
             }
           >
-            <PatternFullscreenView
-              {...vm.chartViewProps}
-              opened={
-                !!vm.fullscreen() &&
-                (!vm.isDesktop() || vm.chartMaximized() || vm.activeTab() !== "scan")
-              }
-              onClose={
-                vm.isDesktop() && vm.chartMaximized() && vm.activeTab() === "scan"
-                  ? () => vm.setChartMaximized(false)
-                  : vm.closeChart
-              }
-              onPrev={() => vm.stepChart(-1)}
-              onNext={() => vm.stepChart(1)}
-              positionLabel={
-                vm.activeIndex() >= 0
-                  ? `${vm.activeIndex() + 1} / ${vm.dockSequence().length}`
-                  : undefined
-              }
-            />
+            <Show when={chartOpened()}>
+              <PatternFullscreenView
+                {...vm.chartViewProps}
+                opened
+                onClose={
+                  vm.isDesktop() && vm.chartMaximized() && vm.activeTab() === "scan"
+                    ? () => vm.setChartMaximized(false)
+                    : vm.closeChart
+                }
+                onPrev={() => vm.stepChart(-1)}
+                onNext={() => vm.stepChart(1)}
+                positionLabel={
+                  vm.activeIndex() >= 0
+                    ? `${formatNumberIN(vm.activeIndex() + 1)} / ${formatNumberIN(vm.dockSequence().length)}`
+                    : undefined
+                }
+              />
+            </Show>
           </Suspense>
         </>
       }

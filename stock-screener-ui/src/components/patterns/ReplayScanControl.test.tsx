@@ -37,6 +37,9 @@ describe("ReplayScanControl", () => {
       "type",
       "datetime-local",
     );
+    // The visible As-of/From text is unassociated, so each input names itself.
+    expect(screen.getByTestId("patterns-replay-asof")).toHaveAttribute("aria-label", "As of");
+    expect(screen.getByTestId("patterns-replay-from")).toHaveAttribute("aria-label", "From");
     expect(screen.getByTestId("patterns-replay-warning")).toHaveTextContent(/slower/i);
   });
 

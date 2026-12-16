@@ -16,5 +16,8 @@ export async function chartPatternsApiMock() {
     fetchSymbolDetail: vi.fn(),
     fetchSymbolChart: vi.fn(),
     streamResults: vi.fn(),
+    streamJobStatus: vi.fn(async (_id: unknown, handlers: { onError?: (e: Error) => void } = {}) => {
+      handlers.onError?.(new Error("job stream unavailable"));
+    }),
   };
 }

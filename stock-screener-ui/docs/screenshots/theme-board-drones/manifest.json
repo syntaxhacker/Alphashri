@@ -1,0 +1,34 @@
+{
+  "feature": "theme-board-drones",
+  "route": "/screener?view=vis",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "captured": "2026-12-12T19:25:00+05:30",
+  "viewports": [1600],
+  "note": "Drones & Space detail after enriched-members fix: all 6 members render as tiles with logo, signed change and rel-vol in both Nifty 50 and Nifty 500 universes. Honest grade B+ (fixer self-grade, read back by assembly): tiles show the symbol, not the spelled-out company name (name is in the tile title/aria-label), and price is present in the detail payload but not rendered on the tile (pre-existing tile design). No-quote members now render as dash tiles and are never dropped; the empty state shows only at 0 members.",
+  "api": {
+    "groups": "/api/sector/groups?classify=theme&market=india&period=1D",
+    "detail": "/api/sector/themes/drones-space"
+  },
+  "verifier": {
+    "round": 1,
+    "grade": "B+",
+    "ship": true,
+    "data": "Live payload example: IDEAFORGE enriched (name/price/change/logoid from the shared TV frame); 6/6 Drones & Space members listed in both frames."
+  },
+  "sha256": {
+    "theme-board-drones-nifty50-1600.png": "5e0152b852a95f913eb17f8fcf386fd0c52ef75b8236c9d67f33e6dc93d7d4f9",
+    "theme-board-drones-nifty500-1600.png": "ea6746e2fb6628bd66461ecbc65c5cf1cb6b4659170fdbcdcab513cbc1d7330b"
+  },
+  "states": [
+    {
+      "id": "drones-nifty50",
+      "files": { "1600": "theme-board-drones-nifty50-1600.png" },
+      "covers": "Drones & Space selected in the Nifty 50 universe: 6 members (IDEAFORGE, DATAPATTNS, PARAS, ASTRAMICRO, MTARTECH, ZENTEC) each as a tile with logo, signed 1D change and rel-vol."
+    },
+    {
+      "id": "drones-nifty500",
+      "files": { "1600": "theme-board-drones-nifty500-1600.png" },
+      "covers": "Drones & Space selected in the Nifty 500 universe: same 6 enriched member tiles, proving the detail payload (not the universe snapshot join) carries the members."
+    }
+  ]
+}

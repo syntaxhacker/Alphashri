@@ -334,6 +334,39 @@ class TestOptionsEndpoints:
         assert detail["code"] == "upstox_credential_missing"
         assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
 
+    def test_get_positions_requires_auth(self, auth_client: TestClient):
+        """Real-account CE/PE positions: unauthenticated callers get 401 and
+        the broker layer is never touched; authenticated shape is preserved."""
+        from unittest.mock import AsyncMock, patch
+
+        from api.auth import get_current_user
+
+        mock_data = {
+            "status": "success",
+            "data": [
+                {"instrument_type": "CE", "trading_symbol": "NIFTY CE"},
+                {"instrument_type": "PE", "trading_symbol": "NIFTY PE"},
+                {"instrument_type": "EQ", "trading_symbol": "RELIANCE"},
+            ],
+        }
+        with patch(
+            "api.options.fetch_upstox", new_callable=AsyncMock, return_value=mock_data
+        ) as mock_fetch:
+            override = auth_client.app.dependency_overrides.pop(get_current_user, None)
+            try:
+                resp = auth_client.get("/api/options/positions")
+                assert resp.status_code == 401
+                mock_fetch.assert_not_called()
+            finally:
+                if override is not None:
+                    auth_client.app.dependency_overrides[get_current_user] = override
+
+            resp = auth_client.get("/api/options/positions")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "ok"
+        assert [p["instrument_type"] for p in body["positions"]] == ["CE", "PE"]
+
     def test_get_option_chain_structure(self, client: TestClient):
         """
         Test that the option chain response has the correct summary fields.

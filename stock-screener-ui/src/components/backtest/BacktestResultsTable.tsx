@@ -219,6 +219,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
         <TanStackTable<BacktestResult>
           metricsPreset="paper"
           fillContainer
+          dense
           stickyHeader
           remountChangedRows
           data={props.results}

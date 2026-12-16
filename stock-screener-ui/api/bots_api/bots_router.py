@@ -31,6 +31,14 @@ from api.watchlist_utils import parse_watchlist_json
 
 router = APIRouter(prefix="/api/bots", tags=["Bots"])
 
+
+def _require_admin(user=Depends(get_current_user)):
+    """Allow only admin users through; 403 for everyone else."""
+    if not getattr(user, "is_admin", False):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
 _bot_processes: Dict[int, Dict[int, any]] = {}
 _bot_logs: Dict[int, Path] = {}
 _bot_processes_lock = threading.Lock()
@@ -498,8 +506,8 @@ def start_bot_process(user_id: int, bot_id: int, test_mode: bool = False, live_t
 
 
 @router.get("/internal/status", include_in_schema=False)
-async def bots_internal_status():
-    """Return running bot count. No auth required — for start.sh status."""
+async def bots_internal_status(_admin=Depends(_require_admin)):
+    """Return running bot count. Admin-only — for start.sh status."""
     with _bot_processes_lock:
         snapshot = {
             uid: {bid: proc for bid, proc in bots.items()}
@@ -516,8 +524,8 @@ async def bots_internal_status():
 
 
 @router.post("/internal/stop-all", include_in_schema=False)
-async def stop_all_bots_internal():
-    """Stop all running bot processes. No auth required — for shutdown use only."""
+async def stop_all_bots_internal(_admin=Depends(_require_admin)):
+    """Stop all running bot processes. Admin-only — for shutdown use only."""
     with _bot_processes_lock:
         entries = [(uid, bid) for uid, bots in _bot_processes.items() for bid in list(bots.keys())]
     stopped = []

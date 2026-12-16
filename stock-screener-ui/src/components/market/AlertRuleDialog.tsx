@@ -1,4 +1,5 @@
 import {
+  For,
   Show,
   createEffect,
   createMemo,
@@ -7,6 +8,7 @@ import {
 } from "solid-js";
 import {
   Button,
+  Checkbox,
   Group,
   Modal,
   NumberInput,
@@ -39,7 +41,7 @@ export type AlertRuleOperator = "crosses_above" | "crosses_below";
 export interface AlertRuleDraft {
   id?: string;
   kind: AlertRuleKind;
-  enabled: true;
+  enabled: boolean;
   /** Price (market currency) for `price_*` kinds, percent for `pct_move_*` kinds. */
   threshold?: number;
   /** Only for `sma20_daily_cross`. */
@@ -51,6 +53,19 @@ export interface AlertRuleDraft {
   cooldown_sec: number;
   severity: AlertRuleSeverity;
   telegram: boolean;
+}
+
+/**
+ * One stored rule as offered for management inside the dialog. `draft` is the
+ * dialog-representable seed; `null` (with `excludedFromEdit`) means the rule
+ * can be listed and deleted but must not be seeded into the form.
+ */
+export interface AlertRuleDialogExistingRule {
+  id: string;
+  label: string;
+  draft?: AlertRuleDraft | null;
+  excludedFromEdit?: boolean;
+  excludedReason?: string | null;
 }
 
 export interface AlertRuleDialogProps {
@@ -65,6 +80,16 @@ export interface AlertRuleDialogProps {
    * surfaces via its banner after rollback, not here.
    */
   onSave: (rule: AlertRuleDraft) => void | Promise<void>;
+  /**
+   * Stored rules for this symbol, listed above the form so per-rule edit,
+   * per-rule delete and clear-all live in the dialog (not the table cell).
+   * Absent/empty hides the list; hosts then keep the create/edit form only.
+   */
+  existingRules?: AlertRuleDialogExistingRule[];
+  /** Rejecting keeps the list open with the error shown in the dialog. */
+  onDeleteRule?: (ruleId: string) => void | Promise<void>;
+  /** Rejecting keeps the list open with the error shown in the dialog. */
+  onClearAllRules?: () => void | Promise<void>;
 }
 
 const KIND_OPTIONS: Array<{ value: AlertRuleKind; label: string }> = [
@@ -107,6 +132,7 @@ function isTelegramSeverity(severity: AlertRuleSeverity): boolean {
 
 interface DialogSeed {
   kind: AlertRuleKind;
+  enabled: boolean;
   threshold: number | string;
   operator: AlertRuleOperator;
   cooldownSec: number;
@@ -118,6 +144,7 @@ function seedFromRule(rule: AlertRuleDraft | null | undefined): DialogSeed {
   if (!rule) {
     return {
       kind: "price_above",
+      enabled: true,
       threshold: "",
       operator: "crosses_above",
       cooldownSec: DEFAULT_COOLDOWN_SEC,
@@ -130,6 +157,7 @@ function seedFromRule(rule: AlertRuleDraft | null | undefined): DialogSeed {
     : DEFAULT_SEVERITY;
   return {
     kind: (KIND_VALUES as readonly string[]).includes(rule.kind) ? rule.kind : "price_above",
+    enabled: rule.enabled !== false,
     threshold: rule.threshold ?? "",
     operator: rule.operator === "crosses_below" ? "crosses_below" : "crosses_above",
     cooldownSec:
@@ -148,6 +176,7 @@ function seedFromRule(rule: AlertRuleDraft | null | undefined): DialogSeed {
 export function AlertRuleDialog(props: AlertRuleDialogProps) {
   const seed = seedFromRule(props.initialRule);
   const [kind, setKind] = createSignal<AlertRuleKind>(seed.kind);
+  const [enabled, setEnabled] = createSignal(seed.enabled);
   const [threshold, setThreshold] = createSignal<number | string>(seed.threshold);
   const [operator, setOperator] = createSignal<AlertRuleOperator>(seed.operator);
   const [cooldownSec, setCooldownSec] = createSignal(seed.cooldownSec);
@@ -155,11 +184,33 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
   const [telegram, setTelegram] = createSignal(seed.telegram);
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
+  // Rule selected from the existing-rules list (`null` = creating a new one).
+  // Selecting it reseeds the form in place so the dialog stays open.
+  const [editingRuleId, setEditingRuleId] = createSignal<string | null>(
+    props.initialRule?.id ?? null,
+  );
+  const [confirmingDeleteRuleId, setConfirmingDeleteRuleId] = createSignal<string | null>(null);
+  const [deletingRuleId, setDeletingRuleId] = createSignal<string | null>(null);
+  const [confirmingClearAll, setConfirmingClearAll] = createSignal(false);
+  const [clearingAll, setClearingAll] = createSignal(false);
+  const [deleteError, setDeleteError] = createSignal<string | null>(null);
 
-  const isEdit = createMemo(() => props.initialRule != null);
+  const isEdit = createMemo(() => props.initialRule != null || editingRuleId() != null);
   const isPctKind = createMemo(() => PCT_KINDS.has(kind()));
   const isSmaKind = createMemo(() => kind() === "sma20_daily_cross");
   const telegramAllowed = createMemo(() => isTelegramSeverity(severity()));
+
+  const applySeed = (next: DialogSeed, ruleId: string | null) => {
+    setKind(next.kind);
+    setEnabled(next.enabled);
+    setThreshold(next.threshold);
+    setOperator(next.operator);
+    setCooldownSec(next.cooldownSec);
+    setSeverity(next.severity);
+    setTelegram(next.telegram);
+    setEditingRuleId(ruleId);
+    setSaveError(null);
+  };
 
   // Reseed on every open so cancelling a previous edit never leaks its draft
   // into the next create/edit (drawer open-seed precedent).
@@ -168,18 +219,75 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
       () => props.opened,
       (opened, wasOpened) => {
         if (!opened || wasOpened === true) return;
-        const next = seedFromRule(props.initialRule);
-        setKind(next.kind);
-        setThreshold(next.threshold);
-        setOperator(next.operator);
-        setCooldownSec(next.cooldownSec);
-        setSeverity(next.severity);
-        setTelegram(next.telegram);
-        setSaveError(null);
+        applySeed(seedFromRule(props.initialRule), props.initialRule?.id ?? null);
         setSaving(false);
+        setConfirmingDeleteRuleId(null);
+        setDeletingRuleId(null);
+        setConfirmingClearAll(false);
+        setClearingAll(false);
+        setDeleteError(null);
       },
     ),
   );
+
+  const manageBusy = createMemo(() => deletingRuleId() !== null || clearingAll());
+
+  const handleEditExistingRule = (rule: AlertRuleDialogExistingRule) => {
+    // Excluded rules are never seeded: coercing them would silently change
+    // the stored rule's semantics on the next save.
+    if (rule.excludedFromEdit || !rule.draft || manageBusy()) return;
+    setConfirmingDeleteRuleId(null);
+    setConfirmingClearAll(false);
+    setDeleteError(null);
+    applySeed(seedFromRule(rule.draft), rule.id);
+  };
+
+  const handleNewRule = () => {
+    setConfirmingDeleteRuleId(null);
+    setConfirmingClearAll(false);
+    setDeleteError(null);
+    applySeed(seedFromRule(null), null);
+  };
+
+  const handleDeleteExistingRule = async (ruleId: string) => {
+    if (!props.onDeleteRule || manageBusy()) return;
+    setDeletingRuleId(ruleId);
+    setDeleteError(null);
+    try {
+      await props.onDeleteRule(ruleId);
+      setConfirmingDeleteRuleId(null);
+      // A deleted rule must not remain the form's edit target.
+      if (editingRuleId() === ruleId) applySeed(seedFromRule(null), null);
+    } catch (failure) {
+      setDeleteError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Could not delete the alert.",
+      );
+    } finally {
+      setDeletingRuleId(null);
+    }
+  };
+
+  const handleClearAllExistingRules = async () => {
+    if (!props.onClearAllRules || manageBusy()) return;
+    setClearingAll(true);
+    setDeleteError(null);
+    try {
+      await props.onClearAllRules();
+      setConfirmingClearAll(false);
+      setConfirmingDeleteRuleId(null);
+      if (editingRuleId() != null) applySeed(seedFromRule(null), null);
+    } catch (failure) {
+      setDeleteError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : "Could not delete all alerts.",
+      );
+    } finally {
+      setClearingAll(false);
+    }
+  };
 
   const pricePrefix = () =>
     props.market?.trim().toLowerCase() === "usa" ? "$" : "₹";
@@ -223,12 +331,13 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
   const buildDraft = (): AlertRuleDraft => {
     const draft: AlertRuleDraft = {
       kind: kind(),
-      enabled: true,
+      enabled: enabled(),
       cooldown_sec: cooldownSec(),
       severity: severity(),
       telegram: telegramAllowed() ? telegram() : false,
     };
-    if (props.initialRule?.id) draft.id = props.initialRule.id;
+    const editRuleId = editingRuleId() ?? props.initialRule?.id;
+    if (editRuleId) draft.id = editRuleId;
     if (!isSmaKind()) draft.threshold = Number(threshold());
     if (isSmaKind()) {
       draft.operator = operator();
@@ -270,6 +379,162 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
         <Text size="xs" c="dimmed">
           {props.symbol} · {props.market}
         </Text>
+
+        <Show when={(props.existingRules?.length ?? 0) > 0}>
+          <Stack gap="xs" data-testid="alert-rule-existing">
+            <Group justify="space-between" align="center" gap="xs">
+              <Text size="xs" fw={600}>
+                Existing alerts
+              </Text>
+              <Show when={editingRuleId() != null}>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  disabled={manageBusy()}
+                  data-testid="alert-rule-new"
+                  onClick={() => handleNewRule()}
+                >
+                  New alert
+                </Button>
+              </Show>
+            </Group>
+            <For each={props.existingRules ?? []}>
+              {(rule) => (
+                <div
+                  className="flex items-center justify-between gap-2"
+                  data-testid={`alert-rule-existing-${rule.id}`}
+                >
+                  <Text
+                    size="xs"
+                    className="min-w-0 flex-1"
+                    title={rule.excludedReason ?? undefined}
+                  >
+                    {rule.label}
+                  </Text>
+                  <Show
+                    when={confirmingDeleteRuleId() === rule.id}
+                    fallback={
+                      <>
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          disabled={
+                            rule.excludedFromEdit ||
+                            !rule.draft ||
+                            editingRuleId() === rule.id ||
+                            manageBusy()
+                          }
+                          title={
+                            rule.excludedReason ??
+                            (editingRuleId() === rule.id ? "Editing this alert below" : undefined)
+                          }
+                          aria-label={`Edit alert for ${props.symbol}: ${rule.label}`}
+                          data-testid={`alert-rule-edit-${rule.id}`}
+                          onClick={() => handleEditExistingRule(rule)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          color="error"
+                          disabled={manageBusy()}
+                          aria-label={`Delete alert for ${props.symbol}: ${rule.label}`}
+                          data-testid={`alert-rule-delete-${rule.id}`}
+                          onClick={() => {
+                            setConfirmingClearAll(false);
+                            setDeleteError(null);
+                            setConfirmingDeleteRuleId(rule.id);
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      </>
+                    }
+                  >
+                    <Button
+                      size="xs"
+                      color="error"
+                      disabled={deletingRuleId() === rule.id}
+                      loading={deletingRuleId() === rule.id}
+                      aria-label={`Confirm delete alert for ${props.symbol}: ${rule.label}`}
+                      data-testid={`alert-rule-delete-confirm-${rule.id}`}
+                      onClick={() => void handleDeleteExistingRule(rule.id)}
+                    >
+                      Delete?
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={deletingRuleId() === rule.id}
+                      aria-label={`Cancel delete alert for ${props.symbol}: ${rule.label}`}
+                      data-testid={`alert-rule-delete-cancel-${rule.id}`}
+                      onClick={() => setConfirmingDeleteRuleId(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </Show>
+                </div>
+              )}
+            </For>
+            <Show when={(props.existingRules?.length ?? 0) > 1 && props.onClearAllRules}>
+              <Show
+                when={confirmingClearAll()}
+                fallback={
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="error"
+                    disabled={manageBusy()}
+                    aria-label={`Clear all alerts for ${props.symbol}`}
+                    data-testid={`alert-rule-clear-all-${props.symbol}`}
+                    onClick={() => {
+                      setConfirmingDeleteRuleId(null);
+                      setDeleteError(null);
+                      setConfirmingClearAll(true);
+                    }}
+                  >
+                    Clear all alerts
+                  </Button>
+                }
+              >
+                <Group gap="xs">
+                  <Button
+                    size="xs"
+                    color="error"
+                    disabled={clearingAll()}
+                    loading={clearingAll()}
+                    aria-label={`Confirm clear all alerts for ${props.symbol}`}
+                    data-testid={`alert-rule-clear-all-confirm-${props.symbol}`}
+                    onClick={() => void handleClearAllExistingRules()}
+                  >
+                    Clear all?
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    disabled={clearingAll()}
+                    aria-label={`Cancel clear all alerts for ${props.symbol}`}
+                    data-testid={`alert-rule-clear-all-cancel-${props.symbol}`}
+                    onClick={() => setConfirmingClearAll(false)}
+                  >
+                    Cancel
+                  </Button>
+                </Group>
+              </Show>
+            </Show>
+          </Stack>
+        </Show>
+
+        <Show when={deleteError()}>
+          {(message) => (
+            <div role="alert" data-testid="alert-rule-delete-error">
+              <Text size="xs" c="error">
+                {message()}
+              </Text>
+            </div>
+          )}
+        </Show>
 
         {/* Kit initial-focus opt-in: the Select does not forward
             `data-autofocus` to its native control, so the wrapper carries
@@ -377,6 +642,17 @@ export function AlertRuleDialog(props: AlertRuleDialogProps) {
             data-testid="alert-rule-severity"
           />
         </Group>
+
+        <Checkbox
+          label="Enabled"
+          size="sm"
+          checked={enabled()}
+          onChange={(value) => {
+            clearSaveError();
+            setEnabled(value);
+          }}
+          data-testid="alert-rule-enabled"
+        />
 
         <Switch
           label="Telegram"

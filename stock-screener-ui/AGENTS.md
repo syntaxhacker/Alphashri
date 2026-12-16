@@ -95,7 +95,7 @@ Everything below in this file describes the work; it does not grant the main age
 4. Create the GitHub Release: `gh release create vX.Y.Z --title "Alphashri vX.Y.Z" --generate-notes` (target `main`; no binaries unless asked).
 5. Sync `main` back into `develop` through a `main` → `develop` PR; never commit or push directly to `develop`. Merge it after CI so develop contains the release merge/tag commit.
 6. Verify: `gh release list`, `git log --decorate -1 vX.Y.Z`, and both branches contain the release commit.
-7. Versioning is semver: features → minor, fixes → patch. Latest release: `v0.2.0` (2026-11-11).
+7. Versioning is semver: features → minor, fixes → patch. Latest release: `v0.6.0` (2026-12-10).
 
 **Subagents may not touch branch state or GitHub:** no `git branch`, `switch`, `checkout`, `add`, `commit`, `push`, and no `gh pr create/merge`. A subagent that needs a branch stops and reports; the main agent is the only PR actor. A branch pushed by a subagent is a contract violation — surface it.
 
@@ -156,6 +156,19 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
   )
   curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/health
   ```
+
+### First run in a fresh Codespace (verified end-to-end 2026-12-11)
+
+A fresh Codespace clone has **no `uv`, no `bun`, no `.venv`, no `node_modules`, no `.env`, and an empty DB** — work through this list in order before expecting the app to run:
+
+1. **`gh` identity first.** The Codespaces `GITHUB_TOKEN` env (account `gamerrohit999`) shadows any stored login. Verify who you are with `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status`. For a device login on a chosen account: run `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --web --git-protocol https --skip-ssh-key` in the background with output to a log file under `/workspaces/`, read the one-time code from the log, and give the user `https://github.com/login/device` + the code (~15 min expiry). Credentials land in `~/.config/gh/hosts.yml` (plain text); `gh auth status` without the `env -u` prefix still shows the env-token account as active.
+2. **Clone targets `main`, work happens on `develop`.** `main` lags badly (release PRs only). For PR review, fetch the PR head explicitly (`git fetch origin pull/<n>/head:pr-<n>` then checkout, or `gh pr checkout <n>` inside the repo) — merged PR branches are deleted, so their raw screenshot URLs 404 and must be repointed at `develop`.
+3. **Install tooling.** `python3 -m pip install uv` and `npm install -g bun` (node/nvm is preinstalled). Check `cat /proc/loadavg` before heavy installs (2 vCPU is typical; keep the ≥30% idle floor).
+4. **Backend venv (repo-local).** From `stock-screener-ui/`: `uv venv --python 3.12.13`, then `uv pip install -r ../requirements.txt -r <filtered api/requirements.txt>` where the filtered copy is `grep -v '^preciz' api/requirements.txt` written to a workspace artifact file (never edit the `preciz` line out of the tracked file). Smoke-test: `.venv/bin/python -c "import fastapi, uvicorn, pandas, dotenv"`.
+5. **Frontend deps.** `bun install` (uses `bun.lock`); smoke-test `node_modules/.bin/vite` exists.
+6. **TradingView cookies → live USA.** The app **never reads `tv_cookies.txt`** and browser extraction (rookiepy) is unavailable in Codespaces; anonymous scanner requests are refused (PR #649) and would be `delayed_streaming_900` anyway. Put a logged-in TV jar (JSON with `sessionid`/`sessionid_sign`) into the gitignored `stock-screener-ui/.env` as `TRADINGVIEW_COOKIES='<json>'`, `chmod 600`, and delete any plaintext `tv_cookies.txt` from the repo root (untracked **and not gitignored** — a live secret). Verify: `api.tv.auth` reports `source=env`, and a US scanner probe returns `update_mode=streaming`. Expectation: NASDAQ/NYSE/AMEX/CBOE are `streaming`, **OTC stays `delayed_streaming_900` even authenticated** — a mixed aggregate mode on the full `america` frame is normal.
+7. **Run.** `./start.sh dev` in a background shell (API supervisor on :8765 + Vite UI on :5173). Verify `curl localhost:8765/api/health` → 200, `curl localhost:5173/` → 200, `./start.sh status` → all running. In Codespaces the user opens the forwarded-port domain (`https://<codespace>-5173.app.github.dev`) — never hardcode it. `OPENROUTER_API_KEY not set` news-analysis noise in `logs/alphashri.log` is non-fatal.
+8. **Fresh DB has no QA user.** `qa@test.com` / `qa123` returns 401 until created — never by editing `db/alphashri.db` directly. Register through the API: `POST /api/auth/register {"email":"qa@test.com","password":"qa123","display_name":"QA Test User"}` → 201, then login → 200. (Browser console shows the 401 at the `fetch` in `AuthProvider.tsx` — that is the handled error path, not a frontend bug, when the account simply doesn't exist yet.)
 
 ## Tailwind 4 Financial Theme Rules
 Single source is `src/ui/palette.ts`; `src/tailwind.css` mirrors it (guarded by `theme-single-source.test.ts`).
@@ -839,6 +852,7 @@ Container/sandbox rebuilds erase `/tmp` — a server restart has already destroy
 
 - Codespaces worktrees: `/workspaces/test-rag/.agent-worktrees/<task>/`.
 - Everything else (venvs, fixtures, captures, screenshots, logs, benchmark JSON, temporary scripts, E2E output, failing-first source copies): `/workspaces/test-rag/.agent-artifacts/<task>/`.
+- Downloaded datasets/raw inputs are artifacts too: store them under `/workspaces/test-rag/.agent-artifacts/<task>/data/` with a manifest (source command/URL, row count, sha256) and never read RAW inputs from `/tmp` in Codespaces (see `SUBAGENT_RULES.md` §2).
 - Both sit outside the repo, so they never dirty `Alphashri/`.
 - `/tmp` and `/tmp/opencode` are only usable outside Codespaces. "Single-use" is not an exemption: a restart can erase a file before the command that consumes it finishes.
 - Anything that must survive belongs in the repo (committed code/docs/evidence) or under `.agent-artifacts`; use `.agent-worktrees` only in Codespaces. Clean up only the task's own artifact dir after the PR is merged and evidence is committed.
@@ -856,10 +870,17 @@ GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git push "https://x-access-token:${
 
 If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; do not wait.
 
+**Device-flow sign-in** — use this when `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows not logged in (or logged in as the wrong account):
+
+1. Agent starts the device flow in the background: `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --hostname github.com --git-protocol https --web` (background shell; it prints a one-time code + https://github.com/login/device; the clipboard warning is harmless in Codespaces).
+2. Agent relays **only** the one-time code + device URL to the user (never any token). The user signs in as `syntaxhacker` and authorizes; the code expires in ~15 min — if expired, restart the flow for a fresh code.
+3. Wait for the background `gh` process to report "Logged in as syntaxhacker", then verify `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows account `syntaxhacker` with repo scope (`repo`) before any push/PR.
+4. Never ask the user to paste a token; never print, commit, or log tokens. Push still uses `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false` with the token from `gh auth token` (the prescribed pattern above remains).
+
 ## Performance budgets and checks
 
-- **Last checked: 2026-11-28**
-- **Next check: 2026-12-05**
+- **Last checked: 2026-12-12**
+- **Next check: 2026-12-19**
 - Short index + measurement methodology: [docs/PERFORMANCE.md](./docs/PERFORMANCE.md). Machine-readable budgets: [`perf/budgets.json`](./perf/budgets.json) (test/wall budgets), [`perf/api_budgets.json`](./perf/api_budgets.json) (API latency budgets) and [`perf/chart_ui_budgets.json`](./perf/chart_ui_budgets.json) (interactive chart/UI, initial targets). Detail docs: [docs/TESTING_SPEED.md](./docs/TESTING_SPEED.md), [docs/API_LATENCY.md](./docs/API_LATENCY.md), [docs/CHART_PERFORMANCE.md](./docs/CHART_PERFORMANCE.md), [`scripts/test/run_changed.py`](./scripts/test/run_changed.py).
 
   **Denominators (do not mix):** **~11,546** node ids collected with no marker filter → **11,233** after the full exclusion marker (`-m "not (slow or … or postgres)"`, push/nightly sweep) → **1,153** in the PR fast tier (`-m "unit and not slow"`). The 1,153-test tier is the PR gate; the 11,233 sweep is a push/nightly debt alarm. (Counts measured locally on 2026-12-08; CI can differ by a few module-level skips.)
@@ -997,7 +1018,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode-go/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode-go/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -1022,7 +1043,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
    user limit is **a minimum of 35 active subagents in parallel**; keep at least 35 lanes active,
    the pool full, and refill as each one reports (read-only research/audit/verification slices count
-   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode/muse-ember-1.1-free"`). Give
+   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode-go/muse-ember-1.1-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.

@@ -83,14 +83,15 @@ describe("RotationMatrix", () => {
     expect(matrix.querySelector("table")).toBeNull();
     expect(matrix.querySelector('[role="table"]')).toBeNull();
 
+    // Shared matrix prints the market two-decimal signed format in every cell.
     const expected: Record<RotationPeriod, string> = {
-      "1D": "+1.2%",
-      "1W": "-3.8%",
-      "1M": "+8.8%",
-      "3M": "+14.2%",
-      "6M": "+19.1%",
-      YTD: "+24.8%",
-      "1Y": "+30.2%",
+      "1D": "+1.20%",
+      "1W": "-3.80%",
+      "1M": "+8.80%",
+      "3M": "+14.20%",
+      "6M": "+19.10%",
+      YTD: "+24.80%",
+      "1Y": "+30.20%",
     };
     for (const [period, label] of Object.entries(expected) as [RotationPeriod, string][]) {
       expect(screen.getByTestId(`rotation-matrix-cell-sector:tech-${period}`)).toHaveTextContent(
@@ -166,24 +167,25 @@ describe("RotationMatrix", () => {
     expect(other).not.toHaveAttribute("data-active");
   });
 
-  test("gives group names the full row width at 390", () => {
+  test("gives group names the shared 180px label track with the full name in the title", () => {
     renderMatrix([makeRow("sector:financial-services", "Financial Services")]);
 
     const name = screen.getByTestId("rotation-matrix-name-sector:financial-services");
     expect(name).toHaveTextContent("Financial Services");
     expect(name).toHaveAttribute("title", "Financial Services");
-    expect(name).toHaveClass("col-span-7");
-    expect(name).toHaveClass("sm:col-span-1");
+    expect(name).toHaveClass("truncate");
 
     const row = screen.getByTestId("rotation-matrix-row-sector:financial-services");
-    expect(row).toHaveClass("grid-cols-[repeat(7,minmax(0,1fr))]");
-    expect(row).toHaveClass("sm:grid-cols-[minmax(96px,1.35fr)_repeat(7,minmax(0,1fr))]");
+    expect(row.style.getPropertyValue("grid-template-columns")).toContain("180px");
+    expect(row.style.getPropertyValue("grid-template-columns")).toContain("repeat(7");
 
     const header = screen.getByTestId("rotation-matrix-header");
-    expect(header.querySelector(".col-span-7")).toHaveTextContent("Group");
+    expect(header).toHaveTextContent("Group");
+    // Header sort buttons carry each period's own extent subtext now.
+    expect(screen.getByTestId("rotation-matrix-head-extent-1M")).toHaveTextContent("±");
   });
 
-  test("keeps a minmax grid with no fixed width at 390", () => {
+  test("keeps a capped-cell grid: 180px label plus seven minmax(72px, 120px) columns", () => {
     renderMatrix([makeRow("sector:tech", "Technology")]);
 
     const matrix = screen.getByTestId("rotation-matrix");
@@ -191,11 +193,12 @@ describe("RotationMatrix", () => {
     expect(matrix).toHaveClass("overflow-hidden");
 
     const rows = screen.getByTestId("rotation-matrix-rows");
-    expect(rows).toHaveClass("overflow-x-hidden");
+    expect(rows).toHaveClass("overflow-auto");
 
     const grid = screen.getByTestId("rotation-matrix-row-sector:tech");
-    expect(grid).toHaveClass("grid-cols-[repeat(7,minmax(0,1fr))]");
-    expect(grid).toHaveClass("sm:grid-cols-[minmax(96px,1.35fr)_repeat(7,minmax(0,1fr))]");
-    expect(grid.getAttribute("style") ?? "").not.toMatch(/min-width/i);
+    expect(grid.style.getPropertyValue("grid-template-columns")).toBe(
+      "180px repeat(7, minmax(72px, 120px))",
+    );
+    expect(grid.getAttribute("style") ?? "").not.toMatch(/width:\s*\d+px/i);
   });
 });

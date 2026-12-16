@@ -1,0 +1,22 @@
+{
+  "feature": "connections-usa",
+  "route": "/screener/market",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "connections-usa-1600.png": "f45137535d09b93b69066ffcd264ebbfae1e519d82674c6ccb15a4238ebb1f4f"
+  },
+  "states": [
+    {
+      "id": "usa-connections",
+      "files": {
+        "1600": "connections-usa-1600.png"
+      },
+      "covers": "Market → Vis Connections with USA universe: US index/sector overlap graph (S&P 500, Nasdaq-100, Dow Jones + TV sectors) rendered with USD-billions market-cap weighted flows (shared_usd_b), no India gate"
+    }
+  ],
+  "source": "real-app (real QA login through the UI login form as qa@test.com on an own headless Playwright page; no API mocks - live API universe=us connections payload; night theme pinned via localStorage color-scheme=dark, 1600x1000 viewport screenshot, servers untouched); recaptured after count-fallback weighting fix (US flows weighted by shared member count, mcap_cr null for US rows); recaptured after USD mcap backend+frontend weighting",
+  "withheld_states": []
+}

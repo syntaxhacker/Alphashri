@@ -21,8 +21,12 @@ The hub is thread-based, so its callbacks only ever enqueue onto a bounded
 ``threading.Queue``; a pump coroutine moves them onto the event loop with
 ``to_thread`` (the ``api/paper/live_stream.py`` pattern). No data poll is added.
 
-Auth mirrors ``/ws/nifty/report``: absent token is allowed, an invalid token
-closes the socket with 1008. WebSocket routes do not appear in OpenAPI.
+Auth mirrors ``/ws/nifty/report``: a valid app JWT is required via the
+``token`` query param; a missing/invalid/non-access token is rejected at
+the handshake with HTTP 401 before ``accept()`` — never degraded to
+anonymous. Every connection resolves the shared broker token and opens a
+hub subscription, so anonymous connections could churn the operator's
+Fyers credentials/subscriptions. WebSocket routes do not appear in OpenAPI.
 """
 
 from __future__ import annotations
@@ -34,7 +38,7 @@ import threading
 import time
 from typing import Optional
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 import config
 from api.broker_hub import get_hub
@@ -122,23 +126,28 @@ def _resolve_token() -> tuple[Optional[str], Optional[str]]:
     return token, None
 
 
-async def _reject_bad_token(websocket: WebSocket, token: Optional[str]) -> bool:
-    """Close with 1008 and return True when an invalid token was supplied."""
-    if not token:
-        return False
-    try:
-        from api.auth import decode_token
+def _require_ws_auth(token: Optional[str]) -> None:
+    """Require a valid access JWT, else raise 401 before ``accept()``.
 
-        payload = decode_token(token)
-    except Exception:
-        payload = None
-    if not payload:
+    Raising ``HTTPException(401)`` pre-accept makes Starlette deny the
+    upgrade with a real HTTP 401 handshake response. Mirrors the checks in
+    ``api.auth.get_current_user`` that are expressible without a DB user
+    lookup (signature/expiry via ``decode_token``, plus access type).
+    """
+    payload = None
+    if token:
         try:
-            await websocket.close(code=1008)
+            from api.auth import decode_token
+
+            payload = decode_token(token)
         except Exception:
-            pass
-        return True
-    return False
+            payload = None
+    if not payload or payload.get("type") != "access":
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def _register(session: "_ClientSession") -> None:
@@ -406,10 +415,9 @@ async def ws_fyers_ticks(
     token: Optional[str] = None,
 ):
     """Stream normalized Fyers ticks for one chart underlying over the hub."""
+    _require_ws_auth(token)
     await websocket.accept()
     try:
-        if await _reject_bad_token(websocket, token):
-            return
         target = _resolve_symbol(symbol)
         if target is None:
             await websocket.send_json(

@@ -79,11 +79,11 @@ export const mockMarketSnapshotResponse = {
     // `median_change` is the field the flow parser reads; `change` is the
     // backend's name for the same sector median. Both carry the same value.
     sector_flow: [
-      { sector: "Banks", members: 1, turnover: 16266850000, signed_turnover: 16266850000, median_change: 0.6, change: 0.6, advances: 1, declines: 0, missing_turnover: 0 },
-      { sector: "IT", members: 4, turnover: 14569537500, signed_turnover: -2968362500, median_change: 0.25, change: 0.25, advances: 2, declines: 2, missing_turnover: 0 },
-      { sector: "Energy", members: 1, turnover: 12006250000, signed_turnover: 12006250000, median_change: 1.2, change: 1.2, advances: 1, declines: 0, missing_turnover: 0 },
-      { sector: "ETF", members: 2, turnover: 11123300000, signed_turnover: 11123300000, median_change: 0.255, change: 0.255, advances: 2, declines: 0, missing_turnover: 0 },
-      { sector: "Services", members: 1, turnover: 157680000, signed_turnover: -157680000, median_change: -2.2, change: -2.2, advances: 0, declines: 1, missing_turnover: 0 },
+      { sector: "Banks", members: 1, turnover: 16266850000, signed_turnover: 16266850000, positive_turnover: 16266850000, negative_turnover: 0, median_change: 0.6, change: 0.6, advances: 1, declines: 0, missing_turnover: 0 },
+      { sector: "IT", members: 4, turnover: 14569537500, signed_turnover: -2968362500, positive_turnover: 5800587500, negative_turnover: 8768950000, median_change: 0.25, change: 0.25, advances: 2, declines: 2, missing_turnover: 0 },
+      { sector: "Energy", members: 1, turnover: 12006250000, signed_turnover: 12006250000, positive_turnover: 12006250000, negative_turnover: 0, median_change: 1.2, change: 1.2, advances: 1, declines: 0, missing_turnover: 0 },
+      { sector: "ETF", members: 2, turnover: 11123300000, signed_turnover: 11123300000, positive_turnover: 11123300000, negative_turnover: 0, median_change: 0.255, change: 0.255, advances: 2, declines: 0, missing_turnover: 0 },
+      { sector: "Services", members: 1, turnover: 157680000, signed_turnover: -157680000, positive_turnover: 0, negative_turnover: 157680000, median_change: -2.2, change: -2.2, advances: 0, declines: 1, missing_turnover: 0 },
     ],
     sector_52w: [
       { sector: "Energy", n: 1, near_high_pct: 100, near_low_pct: 0, median_change: 1.2 },

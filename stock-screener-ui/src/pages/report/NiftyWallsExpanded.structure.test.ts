@@ -109,10 +109,10 @@ describe("NiftyWallsExpanded decomposition", () => {
     expect(all.match(/overflow-x-auto/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
-  test("the 12/13 hierarchy and 28px rows stay token-driven", () => {
+  test("the 12/13 hierarchy and 22px rows stay token-driven", () => {
     const tables = source("NiftyWallsExpanded.eventTable.tsx");
     expect(tables).toContain("const TABLE_CELL_PAD = `${REPORT_PAD.sm}px ${REPORT_PAD.md}px`;");
-    expect(tables).toContain("const EXPANDED_ROW_H = REPORT_ROW.comfortable;");
+    expect(tables).toContain("const EXPANDED_ROW_H = REPORT_ROW.dense;");
     expect(tables).toContain('const TABLE_MIN_W = "min-w-[720px]";');
     expect(tables).toContain('"font-size": `${REPORT_FONT.micro}px`');
     expect(tables).toContain('"font-size": `${REPORT_FONT.sm}px`');

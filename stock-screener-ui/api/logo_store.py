@@ -7,7 +7,7 @@ import logging
 import re
 import threading
 import time
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Iterable, Optional, Tuple
 
 import requests
 from sqlalchemy.orm import Session
@@ -381,6 +381,80 @@ def get_symbol_logoid(db: Session, symbol: str, *, refresh: bool = False) -> Opt
 
 def put_symbol_logoid(db: Session, symbol: str, logoid: Optional[str] = None) -> StockSymbolLogo:
     return upsert_symbol_logo(db, symbol, logoid)
+
+
+def warm_symbol_logoids(
+    pairs: Iterable[tuple[str, Optional[str]]],
+    db: Optional[Session] = None,
+) -> int:
+    """Best-effort batch-persist symbol -> logoid mappings; never raises.
+
+    Symbols are normalised to stripped upper-case (the form the symbol
+    endpoint looks up). Pairs with an empty symbol or a logoid failing
+    ``is_valid_logoid`` are skipped, as are pairs the in-memory cache
+    already maps to the same logoid -- when every pair is skipped no
+    session is opened at all. The rest are upserted via
+    ``put_symbol_logoid`` on one session with one commit. With ``db=None``
+    a short-lived session is created and closed here; a caller-owned
+    ``db`` is committed once but never closed. Returns the number of
+    mappings written (0 when the batch was rolled back).
+    """
+    pending: dict[str, str] = {}
+    session = db
+    own_session = False
+    try:
+        for pair in pairs or []:
+            try:
+                symbol, logoid = pair
+            except Exception:
+                continue
+            if not isinstance(symbol, str) or not isinstance(logoid, str):
+                continue
+            symbol = symbol.strip().upper()
+            logoid = logoid.strip()
+            if not symbol or not is_valid_logoid(logoid):
+                continue
+            found, cached = get_symbol_logoid_cached(symbol)
+            if found and cached == logoid:
+                continue
+            pending[symbol] = logoid
+        if not pending:
+            return 0
+        if session is None:
+            session = SessionLocal()
+            own_session = True
+        for symbol, logoid in pending.items():
+            put_symbol_logoid(session, symbol, logoid)
+        session.commit()
+        return len(pending)
+    except Exception as exc:
+        if session is not None:
+            try:
+                session.rollback()
+            except Exception:
+                pass
+        # upsert_symbol_logo promotes mappings into the cache on flush;
+        # evict the uncommitted pending ones so a rolled-back batch
+        # cannot serve a mapping the DB does not have.
+        if pending:
+            with _symbol_logo_lock:
+                for symbol in pending:
+                    _symbol_logo_cache.pop(symbol, None)
+                    try:
+                        _symbol_logo_order.remove(symbol)
+                    except ValueError:
+                        pass
+        logger.warning(
+            "warm_symbol_logoids failed (%s): %s", type(exc).__name__, exc
+        )
+        return 0
+    finally:
+        if own_session and session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
+
 
 def etag_for(data: bytes) -> str:
     return '"' + hashlib.sha256(data).hexdigest()[:16] + '"'

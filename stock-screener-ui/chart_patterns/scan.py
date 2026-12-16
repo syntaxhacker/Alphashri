@@ -75,7 +75,7 @@ SCAN_FRESH_SECONDS = int(os.environ.get("PATTERN_SCAN_FRESH_SEC", "300"))
 # Detector/data signature version for the freshness short-circuit. Bump when
 # any detector changes so a non-forced scan recomputes once instead of
 # silently reusing hits from the previous detector version.
-SCAN_DETECTOR_VERSION = 6
+SCAN_DETECTOR_VERSION = 8
 # Columns hashed for the frame-interior digest. Fixed order keeps the digest
 # deterministic; tail stats alone can't detect a historical correction/backfill
 # that leaves the last bar untouched.
@@ -301,6 +301,57 @@ def _detect(df, timeframe: str, symbol: str):
     return engine_mod.detect_patterns(df, timeframe, symbol)
 
 
+def _period_last_session(day, timeframe: str):
+    """Last trading session of the 1W/1M period containing ``day`` (or None)."""
+    from datetime import date as _date, timedelta as _td
+
+    if timeframe == "1M":
+        candidate = (day.replace(day=28) + _td(days=4)).replace(day=1) - _td(days=1)
+    elif timeframe == "1W":
+        candidate = day + _td(days=(4 - day.weekday()) % 7)
+    else:
+        return None
+    try:
+        if candles._is_trading_day(candidate):
+            return candidate
+        return candles.previous_trading_day(candidate) or candidate
+    except Exception:
+        return candidate
+
+
+def _drop_inprogress_period_bar(df, timeframe: str):
+    """Drop the trailing 1W/1M bar while its period has not closed.
+
+    Mirrors the API layer's ``_drop_resampled_after`` for end-labelled bars
+    and also covers start-labelled providers: the bar is kept only when the
+    last trading session of the period its label belongs to is on or before
+    the last completed session. ``_period_cache_covers`` in the API layer
+    accepts either label convention inside a completed period, so deciding
+    by period (not by label > as-of) is the convention-agnostic rule.
+    Detection on a still-forming weekly/monthly bar would publish crosses
+    the chart path suppresses via ``_period_bar_partial``. Live scans only;
+    as-of replays keep their truncated frame untouched. Never raises.
+    """
+    if timeframe not in ("1W", "1M") or df is None or getattr(df, "empty", True):
+        return df
+    try:
+        from datetime import date as _date
+
+        last_label = candles.frame_last_date(df)
+        if not last_label:
+            return df
+        label_day = _date.fromisoformat(str(last_label)[:10])
+        lcs = candles._last_completed_session()
+        if hasattr(lcs, "date"):
+            lcs = lcs.date()
+        period_end = _period_last_session(label_day, timeframe)
+        if period_end is None or period_end <= lcs:
+            return df
+        return df.iloc[:-1]
+    except Exception:
+        return df
+
+
 def _job_params(job: dict) -> dict:
     params = job.get("params") if isinstance(job, dict) else None
     if isinstance(params, dict):
@@ -467,6 +518,13 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
         df = candles.truncate_frame_to(df, to_dt)
         if df is None or getattr(df, "empty", True):
             return {"status": "skipped", "data_through": None, "from_cache": from_cache}
+    elif timeframe in ("1W", "1M"):
+        # Live native weekly/monthly frames may carry the still-forming
+        # period as their trailing bar; detection must only see closed
+        # periods (1D forming-bar behaviour is unchanged).
+        df = _drop_inprogress_period_bar(df, timeframe)
+        if df is None or getattr(df, "empty", True):
+            return {"status": "skipped", "data_through": None, "from_cache": from_cache}
 
     data_through = candles.frame_last_date(df)
     if len(df) < _resolve_min_bars(timeframe):
@@ -554,12 +612,19 @@ def _provenance(
     prefilter_dropped: Optional[int],
     data_through: Optional[str],
     reused: int = 0,
+    reused_hits: Optional[int] = None,
 ) -> dict:
     """Cache provenance for a job (also mirrored into ``params`` for DB restarts).
 
-    ``reused`` counts symbols whose source frame was unchanged since the last
-    completed scan and whose stored hit was reused without re-detecting.
+    ``provenance["reused"]`` (int) counts symbols whose source frame was
+    unchanged since the last completed scan and whose stored hit was reused
+    without re-detecting. It stays an int inside provenance only; the
+    top-level job ``reused`` flag is a strict bool reserved for the
+    whole-scan short-circuit, while the per-symbol count lives on the job
+    as ``reused_hits``. ``reused_hits`` wins over the legacy ``reused``
+    kwarg when both are given.
     """
+    count = int(reused_hits) if reused_hits is not None else int(reused)
     return {
         "scan_reused": bool(scan_reused),
         "candles_cached": int(candles_cached),
@@ -567,7 +632,7 @@ def _provenance(
         "prefilter_dropped": prefilter_dropped,
         "detector_version": SCAN_DETECTOR_VERSION,
         "data_through": data_through,
-        "reused": int(reused),
+        "reused": count,
     }
 
 
@@ -771,27 +836,60 @@ def run_job(job_id: str) -> None:
         _running_state["message"] = prefilter_message
     jobs_mod.update_state(job_id, **_running_state)
 
-    done = failed = skipped = no_hits = reused = 0
+    done = failed = skipped = no_hits = reused_hits = 0
     candles_cached = candles_fetched = 0
     max_date = None
     lock = threading.Lock()
     pending_hits: list[dict] = []
     success_symbols: set[str] = set()
     last_mirror = time.monotonic()
+    # First hit-flush failure this run (intermediate or final). A job whose
+    # hits could not all be persisted must not finalize as completed — the
+    # previous completed job's hits stay authoritative instead.
+    flush_error: Optional[str] = None
 
-    def _flush_hits(force: bool = False) -> None:
-        nonlocal pending_hits
+    def _flush_hits(force: bool = False) -> tuple[bool, int]:
+        """Persist pending hits; return ``(success, rows_attempted)``.
+
+        Failures are logged and remembered in ``flush_error`` rather than
+        aborting symbol work mid-scan; the terminal finalize gates on them.
+        """
+        nonlocal pending_hits, flush_error
         if not pending_hits and not force:
-            return
+            return True, 0
         batch = pending_hits
         pending_hits = []
-        if batch:
-            try:
-                # One session + one commit for the whole batch instead of one
-                # per symbol.
-                store.save_hits_batch([(job_id, batch)])
-            except Exception:  # pragma: no cover - DB write failure must not abort a scan
-                logger.warning("scan %s: hit batch flush failed", job_id, exc_info=True)
+        if not batch:
+            return True, 0
+        try:
+            # One session + one commit for the whole batch instead of one
+            # per symbol.
+            store.save_hits_batch([(job_id, batch)])
+        except Exception as exc:  # DB write failure must not abort symbol work
+            if flush_error is None:
+                flush_error = f"{type(exc).__name__}: {exc}"[:500]
+            logger.error(
+                "scan %s: hit batch flush failed (%d hits)", job_id, len(batch),
+                exc_info=True,
+            )
+            return False, len(batch)
+        return True, len(batch)
+
+    def _cleanup_cancelled_hits() -> Optional[str]:
+        """Delete hits already flushed for this (cancelled) job only.
+
+        Previous jobs' hits are never touched. Returns an error string on
+        failure (logged) so the cancelled provenance can flag it; unscoped
+        reads exclude non-completed jobs regardless.
+        """
+        try:
+            store.delete_hits_for_job(job_id)
+        except Exception as exc:
+            logger.error(
+                "scan %s: cancelled-job hit cleanup failed", job_id, exc_info=True,
+            )
+            return f"{type(exc).__name__}: {exc}"[:500]
+        return None
 
     if not symbols:
         if _is_cancelled(job_id):
@@ -802,10 +900,10 @@ def run_job(job_id: str) -> None:
         _empty_provenance = _provenance(False, 0, 0, prefilter_dropped, None)
         _empty_state: dict = {
             "status": "completed", "total": 0, "done": 0,
-            "failed": 0, "skipped": 0, "finished_at": _now(),
+            "failed": 0, "skipped": 0, "reused_hits": 0, "finished_at": _now(),
             "scan_signature": _det_sig,
             "provenance": _empty_provenance,
-            "params": {**params, "scan_signature": _det_sig,
+            "params": {**params, "reused_hits": 0, "scan_signature": _det_sig,
                        "provenance": _empty_provenance},
         }
         if prefilter_message:
@@ -874,7 +972,7 @@ def run_job(job_id: str) -> None:
         )
 
     def _consume(symbol: str, result: dict) -> None:
-        nonlocal done, failed, skipped, no_hits, reused
+        nonlocal done, failed, skipped, no_hits, reused_hits
         nonlocal candles_cached, candles_fetched, max_date
         with lock:
             if symbol in done_symbols:
@@ -884,7 +982,7 @@ def run_job(job_id: str) -> None:
             done_symbols.add(symbol)
             done += 1
             if result.get("reused"):
-                reused += 1
+                reused_hits += 1
             hits = result.get("hits") or []
             if hits:
                 pending_hits.extend(hits)
@@ -921,7 +1019,7 @@ def run_job(job_id: str) -> None:
             jobs_mod.update_state(
                 job_id, persist=(done % _PERSIST_EVERY == 0 or done == total),
                 done=done, failed=failed, skipped=skipped, no_hits=no_hits,
-                reused=reused, data_through=max_date,
+                reused_hits=reused_hits, data_through=max_date,
             )
             last_mirror = now
         if hits_due:
@@ -1017,25 +1115,33 @@ def run_job(job_id: str) -> None:
             _run_remaining(remaining)
 
     if cancelled or jobs_mod.is_cancelled(job_id):
-        # Persist any hits computed so far before terminal state; old hits of
-        # previous jobs are intentionally left intact on cancel.
-        _flush_hits(force=True)
+        # Discard unflushed hits and delete any already flushed for THIS job;
+        # previous jobs' hits are intentionally left intact on cancel, and
+        # unscoped reads exclude non-completed jobs regardless.
+        pending_hits = []
+        _cleanup_error = _cleanup_cancelled_hits()
         _cancel_provenance = _provenance(
             False, candles_cached, candles_fetched, prefilter_dropped, max_date,
-            reused=reused,
+            reused_hits=reused_hits,
         )
+        if flush_error:
+            _cancel_provenance["hits_flush_failed"] = True
+            _cancel_provenance["hits_flush_error"] = flush_error
+        if _cleanup_error:
+            _cancel_provenance["hits_cleanup_failed"] = True
+            _cancel_provenance["hits_cleanup_error"] = _cleanup_error
         jobs_mod.update_state(
             job_id, status="cancelled", done=done, failed=failed,
-            skipped=skipped, no_hits=no_hits, reused=reused,
+            skipped=skipped, no_hits=no_hits, reused_hits=reused_hits,
             data_through=max_date, finished_at=_now(),
             provenance=_cancel_provenance,
-            params={**params, "reused": reused,
+            params={**params, "reused_hits": reused_hits,
                     "provenance": _cancel_provenance},
         )
     else:
         _done_provenance = _provenance(
             False, candles_cached, candles_fetched, prefilter_dropped, max_date,
-            reused=reused,
+            reused_hits=reused_hits,
         )
         if total > 0 and failed >= total:
             # Every symbol errored (expired token, rate limit, broken feed).
@@ -1052,28 +1158,57 @@ def run_job(job_id: str) -> None:
             jobs_mod.update_state(
                 job_id, status="failed", error=error_msg[:500],
                 done=done, failed=failed, skipped=skipped, no_hits=no_hits,
-                reused=reused, data_through=max_date, finished_at=_now(),
+                reused_hits=reused_hits, data_through=max_date, finished_at=_now(),
                 provenance=_done_provenance,
-                params={**params, "reused": reused, "provenance": _done_provenance},
+                params={**params, "reused_hits": reused_hits,
+                        "provenance": _done_provenance},
             )
             return
         # Flush pending hits first so this job's rows are durable before the
         # terminal state is finalized.
-        _flush_hits(force=True)
-        # A cancel landing during the flush wins: finalize as cancelled and
-        # never delete the previous job's hits.
+        _flush_ok, _flush_count = _flush_hits(force=True)
+        # A cancel landing during the flush wins: finalize as cancelled,
+        # delete this job's flushed hits, and never delete previous hits.
         if cancelled or jobs_mod.is_cancelled(job_id):
+            _cleanup_error = _cleanup_cancelled_hits()
             _cancel_provenance = _provenance(
                 False, candles_cached, candles_fetched, prefilter_dropped,
-                max_date, reused=reused,
+                max_date, reused_hits=reused_hits,
             )
+            if flush_error:
+                _cancel_provenance["hits_flush_failed"] = True
+                _cancel_provenance["hits_flush_error"] = flush_error
+            if _cleanup_error:
+                _cancel_provenance["hits_cleanup_failed"] = True
+                _cancel_provenance["hits_cleanup_error"] = _cleanup_error
             jobs_mod.update_state(
                 job_id, status="cancelled", done=done, failed=failed,
-                skipped=skipped, no_hits=no_hits, reused=reused,
+                skipped=skipped, no_hits=no_hits, reused_hits=reused_hits,
                 data_through=max_date, finished_at=_now(),
                 provenance=_cancel_provenance,
-                params={**params, "reused": reused,
+                params={**params, "reused_hits": reused_hits,
                         "provenance": _cancel_provenance},
+            )
+            return
+        # Any hit-flush failure (final or an earlier intermediate batch whose
+        # rows were lost) fails the job: completing here would present a
+        # partial hit set as the new authoritative scan. Previous hits stay.
+        if not _flush_ok or flush_error:
+            _flush_provenance = dict(_done_provenance)
+            _flush_provenance["hits_flush_failed"] = True
+            _flush_provenance["hits_flush_error"] = flush_error or "hit flush failed"
+            _flush_msg = (
+                f"hit flush failed ({_flush_provenance['hits_flush_error']}); "
+                "job not completed so previous hits remain authoritative"
+            )
+            logger.error("scan %s: %s", job_id, _flush_msg)
+            jobs_mod.update_state(
+                job_id, status="failed", error=_flush_msg[:500],
+                done=done, failed=failed, skipped=skipped, no_hits=no_hits,
+                reused_hits=reused_hits, data_through=max_date, finished_at=_now(),
+                provenance=_flush_provenance,
+                params={**params, "reused_hits": reused_hits,
+                        "provenance": _flush_provenance},
             )
             return
         # Supersede scope (Lane A1 semantics, preserved): when some symbols
@@ -1095,11 +1230,11 @@ def run_job(job_id: str) -> None:
         _done_det_sig = _detector_signature(max_date)
         _done_state: dict = {
             "status": "completed", "done": done, "failed": failed,
-            "skipped": skipped, "no_hits": no_hits, "reused": reused,
+            "skipped": skipped, "no_hits": no_hits, "reused_hits": reused_hits,
             "data_through": max_date, "finished_at": _now(),
             "scan_signature": _done_det_sig,
             "provenance": _done_provenance,
-            "params": {**params, "reused": reused,
+            "params": {**params, "reused_hits": reused_hits,
                        "scan_signature": _done_det_sig,
                        "provenance": _done_provenance},
         }
@@ -1118,8 +1253,24 @@ def run_job(job_id: str) -> None:
                 store.delete_hits_for(
                     universe, timeframe, keep_job_id=job_id, symbols=delete_symbols
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                # The job already finalized completed (order above is
+                # pinned): surface the supersede failure in provenance
+                # instead of swallowing it. Unscoped dedupe reads keep the
+                # newest row per identity, so stale rows stay shadowed.
+                _delete_msg = f"{type(exc).__name__}: {exc}"[:500]
+                logger.error(
+                    "scan %s: supersede delete_hits_for failed: %s",
+                    job_id, _delete_msg, exc_info=True,
+                )
+                _delete_provenance = dict(_done_provenance)
+                _delete_provenance["delete_failed"] = True
+                _delete_provenance["delete_error"] = _delete_msg
+                jobs_mod.update_state(
+                    job_id, provenance=_delete_provenance,
+                    params={**_done_state["params"],
+                            "provenance": _delete_provenance},
+                )
 
 
 # Alias for the ``run_scan`` name used by the TV-prefilter contract.

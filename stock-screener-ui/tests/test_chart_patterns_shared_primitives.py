@@ -19,6 +19,8 @@ from chart_patterns.detectors.common import (
     shift_line_to_bound,
 )
 
+pytestmark = pytest.mark.unit
+
 
 
 

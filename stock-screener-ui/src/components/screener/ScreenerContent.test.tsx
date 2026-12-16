@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, cleanup } from "@solidjs/testing-library";
+import { fireEvent, render, screen, cleanup, waitFor } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { ScreenerContent } from "./ScreenerContent";
@@ -47,8 +47,32 @@ vi.mock("./ScreenerErrorPanel", () => ({
   ),
 }));
 
+const selectionMocks = vi.hoisted(() => ({
+  selected: [] as string[],
+  listeners: new Set<() => void>(),
+  clearSelectedSymbols: vi.fn(),
+  bulkAdd: vi.fn(),
+}));
+
+vi.mock("../../state/watchlistStore", () => ({
+  useWatchlistStore: () => ({
+    bulkAdd: selectionMocks.bulkAdd,
+    store: { error: null, items: [] },
+  }),
+}));
+
 vi.mock("../../state", () => ({
   subscribe: vi.fn(() => vi.fn()),
+  subscribeToSelection: (cb: () => void) => {
+    selectionMocks.listeners.add(cb);
+    return () => {
+      selectionMocks.listeners.delete(cb);
+    };
+  },
+  get selectedSymbols() {
+    return selectionMocks.selected;
+  },
+  clearSelectedSymbols: (...args: any[]) => selectionMocks.clearSelectedSymbols(...args),
   screenerOptions: [
     { id: "trending", label: "Trending" },
     { id: "buyer_interest", label: "Buyer Interest" },
@@ -56,6 +80,7 @@ vi.mock("../../state", () => ({
   profileMetaById: {
     "trending": { section_labels: { primary: "Approaching", secondary: "Touched" } },
     "buyer_interest": { section_labels: { primary: "Buyer Interest", secondary: "Stronger Setups" } },
+    "52w_high": { section_labels: { primary: "Approaching", secondary: "Touched" } },
   },
 }));
 
@@ -87,6 +112,13 @@ const defaultProps = {
 describe("ScreenerContent", () => {
   beforeEach(() => {
     cleanup();
+    selectionMocks.selected = [];
+    selectionMocks.listeners.clear();
+    selectionMocks.bulkAdd.mockReset();
+    selectionMocks.clearSelectedSymbols.mockImplementation(() => {
+      selectionMocks.selected = [];
+      selectionMocks.listeners.forEach((cb) => cb());
+    });
   });
 
   it("shows loading when isLoading is true", () => {
@@ -273,4 +305,159 @@ describe("ScreenerContent", () => {
     );
   });
 
+});
+
+describe("ScreenerContent — 52W bulk add to watchlist", () => {
+  const stock52 = (symbol: string, high_52w: number): Stock => ({
+    ...mockStock(symbol),
+    high_52w,
+  });
+
+  beforeEach(() => {
+    cleanup();
+    selectionMocks.selected = [];
+    selectionMocks.listeners.clear();
+    selectionMocks.bulkAdd.mockReset();
+    selectionMocks.clearSelectedSymbols.mockImplementation(() => {
+      selectionMocks.selected = [];
+      selectionMocks.listeners.forEach((cb) => cb());
+    });
+  });
+
+  const render52w = () =>
+    renderWithProvider(
+      <ScreenerContent
+        {...defaultProps}
+        activeScreener="52w_high"
+        approachingStocks={[stock52("AAA", 120.5)]}
+        touchedStocks={[stock52("BBB", 250)]}
+      />,
+    );
+
+  it("selecting 2 rows and confirming (alert default ON) calls bulkAdd once with price_above at each 52W high, clears selection, shows the count", async () => {
+    selectionMocks.bulkAdd.mockResolvedValue({ added: 2, skipped: 0, saved: true, error: null });
+    selectionMocks.selected = ["AAA", "BBB"];
+    render52w();
+
+    expect(screen.getByTestId("screener-52w-bulk-add-watchlist")).toHaveTextContent(
+      "Add to watchlist (2)",
+    );
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-watchlist"));
+    expect(await screen.findByTestId("screener-52w-bulk-add-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("screener-52w-bulk-add-alert")).toBeChecked();
+    expect(screen.getByTestId("screener-52w-bulk-add-alert")).toHaveAttribute(
+      "aria-label",
+      "Alert me above 52W high",
+    );
+
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-confirm"));
+    await waitFor(() => expect(selectionMocks.bulkAdd).toHaveBeenCalledTimes(1));
+    expect(selectionMocks.bulkAdd).toHaveBeenCalledWith([
+      {
+        symbol: "AAA",
+        market: "india",
+        alerts: [{ kind: "price_above", params: { threshold: 120.5 } }],
+      },
+      {
+        symbol: "BBB",
+        market: "india",
+        alerts: [{ kind: "price_above", params: { threshold: 250 } }],
+      },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByTestId("screener-52w-bulk-add-watchlist")).not.toBeInTheDocument(),
+    );
+    expect(selectionMocks.clearSelectedSymbols).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("screener-52w-bulk-add-result")).toHaveTextContent(
+      "Added 2 to watchlist",
+    );
+    expect(screen.queryByTestId("screener-52w-bulk-add-dialog")).not.toBeInTheDocument();
+  });
+
+  it("with the 52W alert toggled off, bulk items carry no alerts", async () => {
+    selectionMocks.bulkAdd.mockResolvedValue({ added: 1, skipped: 0, saved: true, error: null });
+    selectionMocks.selected = ["AAA"];
+    render52w();
+
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-watchlist"));
+    expect(await screen.findByTestId("screener-52w-bulk-add-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-alert"));
+    expect(screen.getByTestId("screener-52w-bulk-add-alert")).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-confirm"));
+
+    await waitFor(() => expect(selectionMocks.bulkAdd).toHaveBeenCalledTimes(1));
+    expect(selectionMocks.bulkAdd).toHaveBeenCalledWith([{ symbol: "AAA", market: "india" }]);
+  });
+
+  it("surfaces the store's skipped count when a selected symbol is already present", async () => {
+    selectionMocks.bulkAdd.mockResolvedValue({ added: 1, skipped: 1, saved: true, error: null });
+    selectionMocks.selected = ["AAA", "BBB"];
+    render52w();
+
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-watchlist"));
+    expect(await screen.findByTestId("screener-52w-bulk-add-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-confirm"));
+
+    await waitFor(() => expect(selectionMocks.bulkAdd).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("screener-52w-bulk-add-result")).toHaveTextContent(
+        "Added 1 to watchlist (1 already present)",
+      ),
+    );
+  });
+
+  it("surfaces the cap refusal in the dialog and keeps the selection", async () => {
+    selectionMocks.bulkAdd.mockResolvedValue({
+      added: 0,
+      skipped: 0,
+      saved: false,
+      error: "Adding 2 symbols would exceed the 100 symbol limit",
+    });
+    selectionMocks.selected = ["AAA", "BBB"];
+    render52w();
+
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-watchlist"));
+    expect(await screen.findByTestId("screener-52w-bulk-add-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-confirm"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("screener-52w-bulk-add-error")).toHaveTextContent(
+        "Adding 2 symbols would exceed the 100 symbol limit",
+      ),
+    );
+    expect(selectionMocks.bulkAdd).toHaveBeenCalledTimes(1);
+    expect(selectionMocks.clearSelectedSymbols).not.toHaveBeenCalled();
+    expect(screen.getByTestId("screener-52w-bulk-add-dialog")).toBeInTheDocument();
+  });
+
+  it("does not attach an alert for a row with no usable 52W high ref", async () => {
+    selectionMocks.bulkAdd.mockResolvedValue({ added: 1, skipped: 0, saved: true, error: null });
+    selectionMocks.selected = ["AAA"];
+    renderWithProvider(
+      <ScreenerContent
+        {...defaultProps}
+        activeScreener="52w_high"
+        approachingStocks={[stock52("AAA", 0)]}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-watchlist"));
+    expect(await screen.findByTestId("screener-52w-bulk-add-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("screener-52w-bulk-add-confirm"));
+    await waitFor(() => expect(selectionMocks.bulkAdd).toHaveBeenCalledTimes(1));
+    expect(selectionMocks.bulkAdd).toHaveBeenCalledWith([{ symbol: "AAA", market: "india" }]);
+  });
+
+  it("shows no bulk bar on a non-52W profile", () => {
+    selectionMocks.selected = ["AAA"];
+    renderWithProvider(
+      <ScreenerContent
+        {...defaultProps}
+        activeScreener="trending"
+        approachingStocks={[stock52("AAA", 120.5)]}
+      />,
+    );
+    expect(screen.queryByTestId("screener-52w-bulk-add-watchlist")).not.toBeInTheDocument();
+    expect(selectionMocks.bulkAdd).not.toHaveBeenCalled();
+  });
 });

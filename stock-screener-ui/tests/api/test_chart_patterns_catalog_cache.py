@@ -13,6 +13,8 @@ import api.chart_patterns as cp_api
 from api.chart_patterns import router
 from tests.helpers.fastapi_client import client_for
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clean_caches():

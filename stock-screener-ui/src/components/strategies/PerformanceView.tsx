@@ -244,6 +244,7 @@ export function PerformanceView(props: PerformanceViewPropsWithOverall) {
                 columns={columns()}
                 onRowClick={(row) => props.onSelectStrategy(row.strategy_id)}
                 dataTestId="performance-table"
+                dense
                 stickyHeader={false}
               />
             </Box>

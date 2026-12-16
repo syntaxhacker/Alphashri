@@ -6,7 +6,11 @@ env values) behave as documented. No network, no DB.
 """
 import importlib
 
+import pytest
+
 from chart_patterns import config as cp_config
+
+pytestmark = pytest.mark.unit
 
 _DEFAULTS = {
     "READ_LOOKBACK_BARS": 500,

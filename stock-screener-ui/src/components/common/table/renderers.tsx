@@ -49,8 +49,14 @@ export interface TableRenderContext<T> {
 export function renderHeader<T>(col: TableColumnDef<T>, ctx: TableRenderContext<T>): JSX.Element {
   const width = getColumnWidth(col);
   const sortable = () => col.enableSorting !== false && ctx.enableSorting();
-  const isSorted = () => ctx.sorting().some((s) => s.id === col.id);
-  const sortDir = () => ctx.sorting().find((s) => s.id === col.id);
+  // Only the primary sorter is announced. Secondary entries still break ties
+  // in sortedData, but marking every entry read as competing sorts after a
+  // restore/reset left several headers claiming the one ordering.
+  const sortDir = () => {
+    const primary = ctx.sorting()[0];
+    return primary?.id === col.id ? primary : undefined;
+  };
+  const isSorted = () => sortDir() !== undefined;
   const ariaSort = () => {
     if (!sortable()) return undefined;
     if (!isSorted()) return "none";

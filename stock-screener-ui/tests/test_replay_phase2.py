@@ -282,6 +282,50 @@ class TestRunnerReplayMode:
         with pytest.raises(ValueError, match="uuid not-found not found"):
             MultiStrategyRunner._load_bot_config_by_uuid("not-found")
 
+    @pytest.fixture
+    def _bot_loader_db(self):
+        # Hand-made table with a nullable user_id: the ORM model declares
+        # NOT NULL, so this proves the loader predicate itself (owned /
+        # other-owned / genuinely ownerless) independent of the schema.
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import sessionmaker
+
+        from db.models import BotConfig
+
+        engine = create_engine("sqlite://")
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE bot_configs ("
+                " id INTEGER PRIMARY KEY, uuid VARCHAR(36), user_id INTEGER,"
+                " name VARCHAR, is_active BOOLEAN, max_total_positions INTEGER,"
+                " max_total_capital_pct FLOAT, max_daily_loss_pct FLOAT,"
+                " live_trading BOOLEAN, created_at DATETIME, updated_at DATETIME)"
+            ))
+            conn.execute(text(
+                "INSERT INTO bot_configs (id, uuid, user_id, name)"
+                " VALUES (1, 'uuid-a', 1, 'A bot'), (7, 'uuid-legacy', NULL, 'Legacy bot')"
+            ))
+        factory = sessionmaker(bind=engine)
+        with patch("trading.runner_core._get_session_local", return_value=factory):
+            yield BotConfig
+
+    def test_load_bot_config_owner_scoped_rejects_other_user(self, _bot_loader_db):
+        from trading.runner_core import MultiStrategyRunner
+
+        assert MultiStrategyRunner._load_bot_config(1, user_id=1).name == "A bot"
+        with pytest.raises(ValueError, match="Bot config 1 not found"):
+            MultiStrategyRunner._load_bot_config(1, user_id=2)
+
+    def test_load_bot_config_ownerless_row_accessible_to_any_caller(self, _bot_loader_db):
+        from trading.runner_core import MultiStrategyRunner
+
+        assert MultiStrategyRunner._load_bot_config(7, user_id=2).name == "Legacy bot"
+        assert MultiStrategyRunner._load_bot_config(7, user_id=99).name == "Legacy bot"
+
+    def test_load_bot_config_unscoped_without_user_id(self, _bot_loader_db):
+        from trading.runner_core import MultiStrategyRunner
+
+        assert MultiStrategyRunner._load_bot_config(1).name == "A bot"
 
 
 class TestExecuteSignalReplay:

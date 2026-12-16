@@ -4,7 +4,7 @@ import { applyChainFilters, buildStrikeMatrix, useOptionsState } from "./useOpti
 import type { OptionContract, OptionsFilters } from "./useOptionsState";
 import { renderSolidHook } from "../test-utils/solidRenderHook";
 import { __resetOptionsStore, getOptionsState } from "../state/optionsStore";
-import type { OptionChainLevels } from "../api/upstoxOptions";
+import { getPositions, type OptionChainLevels } from "../api/upstoxOptions";
 
 vi.mock("../api/upstoxOptions", () => ({
   getOptionChain: vi.fn(async () => ({ chain: [], spot: 0, timestamp: "t", summary: undefined })),
@@ -199,6 +199,29 @@ describe("buildStrikeMatrix", () => {
     expect(matrix[1].pe).not.toBeNull();
     expect(matrix[2].ce).not.toBeNull();
     expect(matrix[2].pe).not.toBeNull();
+  });
+});
+
+describe("useOptionsState positions fetch timing", () => {
+  afterEach(() => {
+    __resetOptionsStore();
+    vi.clearAllMocks();
+  });
+
+  it("does not fetch positions on mount; fetches once when requested", async () => {
+    const mockedGetPositions = vi.mocked(getPositions);
+    mockedGetPositions.mockClear();
+    const { result, unmount } = renderSolidHook(() => useOptionsState());
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(mockedGetPositions).not.toHaveBeenCalled();
+
+      await result.current.fetchPositions();
+
+      expect(mockedGetPositions).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+    }
   });
 });
 

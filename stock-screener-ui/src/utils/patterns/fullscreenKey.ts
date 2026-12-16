@@ -9,7 +9,9 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
  * ``id: null`` while a stored card hit carries a DB id, so the id-based
  * identity would keep both as separate rows.
  */
-export function fullscreenDedupeKey(hit: PatternHitDTO): string {
+export function fullscreenDedupeKey(
+  hit: Pick<PatternHitDTO, "symbol" | "timeframe" | "pattern_id" | "start_date" | "end_date">,
+): string {
   return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}|${hit.end_date}`;
 }
 

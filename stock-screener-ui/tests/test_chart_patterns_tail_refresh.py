@@ -15,6 +15,8 @@ from chart_patterns import candles
 from chart_patterns import tail_refresh as tr
 from trading.timezone import IST
 
+pytestmark = pytest.mark.unit
+
 
 NOW_OPEN = datetime(2026, 11, 6, 11, 0, tzinfo=IST)      # Friday, mid-session
 NOW_CLOSED = datetime(2026, 11, 6, 16, 0, tzinfo=IST)    # Friday, after close

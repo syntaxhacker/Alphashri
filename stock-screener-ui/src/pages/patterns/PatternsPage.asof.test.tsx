@@ -284,7 +284,7 @@ describe("PatternsPage fullscreen as-of replay", () => {
   test("opening a card starts live (no as-of banner, no asOf in the fetch)", async () => {
     r(() => <PatternsPage {...makeProps()} />);
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-asof-from")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-asof-to")).toBeInTheDocument();
@@ -317,7 +317,7 @@ describe("PatternsPage fullscreen as-of replay", () => {
     });
     r(() => <PatternsPage {...makeProps({ results: [oldConfident], total: 1 })} />);
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     await screen.findByTestId("patterns-fullscreen-modal");
 
     fetchSymbolChart.mockClear();
@@ -337,6 +337,8 @@ describe("PatternsPage fullscreen as-of replay", () => {
         detectPatterns: true,
         asOf: "2026-09-30T14:30",
         fromDate: undefined,
+        signal: expect.any(AbortSignal),
+        universe: "nifty500",
       }),
     );
     expect(screen.getByTestId("patterns-fullscreen-loading")).toBeInTheDocument();
@@ -370,7 +372,7 @@ describe("PatternsPage fullscreen as-of replay", () => {
   test("a replay window with no hits clears the displayed hit", async () => {
     r(() => <PatternsPage {...makeProps()} />);
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     await screen.findByTestId("patterns-fullscreen-modal");
     expect(screen.getByTestId("patterns-fullscreen-modal")).toHaveTextContent("Falling Wedge");
 
@@ -391,6 +393,8 @@ describe("PatternsPage fullscreen as-of replay", () => {
         detectPatterns: true,
         asOf: "2026-06-30T14:30",
         fromDate: undefined,
+        signal: expect.any(AbortSignal),
+        universe: "nifty500",
       }),
     );
     await waitFor(() =>
@@ -413,6 +417,6 @@ describe("PatternsPage fullscreen as-of replay", () => {
 
   test("replay as-of label is surfaced when set", () => {
     r(() => <PatternsPage {...makeProps({ replayAsOf: "2026-09-30T14:30" })} />);
-    expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 2026-09-30 14:30");
+    expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 30 Sep, 14:30");
   });
 });

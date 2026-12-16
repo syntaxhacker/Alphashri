@@ -298,6 +298,11 @@ def _matrix_client_get(monkeypatch, items):
         cp_api.store, "query_results",
         lambda *a, **k: (list(items), len(items), {"data_through": "2026-11-10"}),
     )
+    # The matrix attaches 52W gaps once over the union; keep this fake-store
+    # client off the real LevelBook DB.
+    monkeypatch.setattr(
+        cp_api.store, "attach_52w_gaps", lambda items: items
+    )
     app = FastAPI()
     app.include_router(router)
     try:

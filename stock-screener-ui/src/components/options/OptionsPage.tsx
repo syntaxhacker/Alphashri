@@ -163,7 +163,11 @@ export function OptionsPage(props: OptionsPageProps) {
                 className="options-tab-content flex flex-col w-full min-h-0"
                 data-testid="options-positions-tab"
               >
-                <PositionsPanel positions={props.positions || []} error={props.positionsError ?? null} />
+                <PositionsPanel
+                  positions={props.positions || []}
+                  loading={props.loading}
+                  error={props.positionsError ?? null}
+                />
               </div>
             )}
 

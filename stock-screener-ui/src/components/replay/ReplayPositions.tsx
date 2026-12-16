@@ -30,7 +30,7 @@ export function ReplayPositions(props: ReplayPositionsProps) {
       header: "Qty",
       accessorKey: "quantity",
       meta: { align: "right" },
-      cell: ({ row }) => <Text size="xs" ta="center" className="font-mono tabular-nums">{row.original.quantity}</Text>,
+      cell: ({ row }) => <Text size="xs" ta="right" className="font-mono tabular-nums">{row.original.quantity}</Text>,
     },
     {
       id: "entry_price",

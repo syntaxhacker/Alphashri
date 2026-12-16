@@ -178,6 +178,11 @@ const rowKeys = () =>
     .map((node) => node.getAttribute("data-row-key") ?? "")
     .map((key) => key.slice(key.indexOf("-") + 1));
 
+function selectSort(value: string) {
+  const select = screen.getByTestId("range52-sort-select").querySelector("select") as HTMLSelectElement;
+  fireEvent.input(select, { target: { value } });
+}
+
 function clickSegment(testId: string, value: string) {
   const selector = screen.getByTestId(testId);
   const button = selector.querySelector(`button[data-value="${value}"]`);
@@ -227,7 +232,8 @@ describe("Range52View range lab", () => {
   test("default All keeps all rows and the rail stays proportional", async () => {
     await renderWithTouch();
 
-    expect(rowKeys()).toEqual(["AAA", "BBB", "CCC", "NUL"]);
+    // Session default sort is closest-to-high first (BBB 2%, CCC 3.3%, AAA 25%, NUL n/a).
+    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
     expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 4 of 4");
     expect(screen.getByTestId("range52-touch-count")).toHaveTextContent("3 with touch · 1 n/a");
     const selected = screen
@@ -242,10 +248,11 @@ describe("Range52View range lab", () => {
     expect(screen.getByTestId("range52-dot-CCC")).toHaveStyle({ left: "100.000%" });
     expect(screen.getByTestId("range52-recency-AAA")).toHaveTextContent("High last touched 25 Nov");
     expect(screen.getByTestId("range52-distance-AAA")).toHaveTextContent("25.0% below high");
-    expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent(
-      "High last touched · 25 Nov · 1 stock",
+    // Closest sort is one flat group (no date buckets interleaving the gap order).
+    expect(screen.getByTestId("range52-group-header-closest")).toHaveTextContent(
+      "Closest to high first · 4 stocks",
     );
-    expect(screen.getByTestId("range52-group-header-undated")).toHaveTextContent("No dated touch · 1 stock");
+    expect(screen.queryByTestId("range52-group-header-undated")).not.toBeInTheDocument();
   });
 
   test("an empty bulk snapshot keeps the default view populated", async () => {
@@ -285,11 +292,13 @@ describe("Range52View range lab", () => {
 
   test("the High/Low side switch re-sorts by distance and re-measures known touch", async () => {
     await renderWithTouch();
-    expect(rowKeys()).toEqual(["AAA", "BBB", "CCC", "NUL"]);
+    // Default closest-to-high: BBB 2%, CCC 3.3%, AAA 25%, NUL n/a.
+    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
 
     clickSegment("range52-side-selector", "low");
 
-    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
+    // Closest-to-low (shared default): AAA 50%, CCC 55%, BBB 96%, NUL n/a.
+    expect(rowKeys()).toEqual(["AAA", "CCC", "BBB", "NUL"]);
     expect(screen.getByTestId("range52-header")).toHaveTextContent("Distance to low");
     expect(screen.getByTestId("range52-touch-count")).toHaveTextContent("3 with touch · 1 n/a");
   });
@@ -659,6 +668,7 @@ describe("Range52View range lab", () => {
     ]);
     expect(selector.textContent).not.toContain("Today");
     expect(screen.getByTestId("range52-asof-note")).toHaveTextContent("as of 2 Dec");
+    selectSort("recent");
     clickSegment("range52-touch-selector", "recent7");
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
     expect(rowKeys()).toEqual(["AAA"]);
@@ -720,6 +730,8 @@ describe("Range52View range lab", () => {
       expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 2 Dec"),
     );
 
+    // Date headers belong to the recent sort; closest (default) is flat.
+    selectSort("recent");
     expect(screen.getByTestId("range52-group-header-2026-12-02")).toHaveTextContent(
       "High last touched · 2 Dec",
     );
@@ -846,6 +858,7 @@ describe("Range52View range lab", () => {
     clickSegment("range52-touch-selector", "recent7");
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 1 of 1"));
     expect(rowKeys()).toEqual(["360ONE"]);
+    selectSort("recent");
     // days_ago=0 beside a 1 Dec exact touch (as-of 4 Dec) must not read as touched at close/today.
     expect(screen.getByTestId("range52-recency-360ONE")).toHaveTextContent("High last touched 1 Dec");
     const header = screen.getByTestId("range52-group-header-2026-12-01");
@@ -856,7 +869,7 @@ describe("Range52View range lab", () => {
 
   test("histogram bin pin filters the list on top of All, and clearing restores it", async () => {
     await renderWithTouch();
-    expect(rowKeys()).toEqual(["AAA", "BBB", "CCC", "NUL"]);
+    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
 
     const highBin = screen.getByTestId("range52-histogram-bin-9");
     expect(highBin).toHaveAttribute("aria-label", "90 to 100 percent of range, 2 stocks");
@@ -870,7 +883,7 @@ describe("Range52View range lab", () => {
 
     fireEvent.click(screen.getByTestId("range52-histogram-clear"));
     await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 4 of 4"));
-    expect(rowKeys()).toEqual(["AAA", "BBB", "CCC", "NUL"]);
+    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
   });
 
   test("histogram pin composes with the timeline window and auto-clears when its bin empties", async () => {
@@ -891,6 +904,109 @@ describe("Range52View range lab", () => {
     expect(rowKeys()).toEqual(expect.arrayContaining(["BBB", "CCC"]));
     expect(screen.getByTestId("range52-histogram-bin-9")).toHaveAttribute("aria-pressed", "false");
   });
+
+  test("default sort is closest to high with gap chips; recent restores date grouping", async () => {
+    await renderWithTouch();
+
+    const sortSelect = screen
+      .getByTestId("range52-sort-select")
+      .querySelector("select") as HTMLSelectElement;
+    expect(sortSelect.value).toBe("closest");
+    expect(sortSelect.textContent).toContain("Closest to high");
+    expect(rowKeys()).toEqual(["BBB", "CCC", "AAA", "NUL"]);
+    expect(screen.getByTestId("range52-gap-BBB")).toHaveTextContent("2.0% to high");
+    expect(screen.getByTestId("range52-gap-BBB").getAttribute("title")).toBe(
+      "2.0% below 52-week high of ₹100",
+    );
+    expect(screen.getByTestId("range52-gap-AAA")).toHaveTextContent("25.0% to high");
+    expect(screen.queryByTestId("range52-gap-NUL")).not.toBeInTheDocument();
+    // No fixture row touched the high on the 2 Dec as-of date.
+    expect(screen.queryByTestId("range52-new-high-BBB")).not.toBeInTheDocument();
+
+    selectSort("recent");
+    expect(rowKeys()).toEqual(["AAA", "BBB", "CCC", "NUL"]);
+    expect(screen.getByTestId("range52-group-header-2026-11-25")).toHaveTextContent(
+      "High last touched · 25 Nov · 1 stock",
+    );
+  });
+
+  test("new-high badge + At-high preset: touched on as-of OR 0.0% gap; within presets reuse the distance filter", async () => {
+    bulkMock.response = {
+      as_of: "2026-12-11",
+      source_hash: "badge-fixture",
+      rows: {
+        NEWHIGH: { high: 120, low: 80, close: 119, days_ago: 0, low_days_ago: 30, high_touches: 1, low_touches: 1, high_last_touch: "2026-12-11", low_last_touch: "2026-11-11" },
+        FARTODAY: { high: 120, low: 80, close: 100, days_ago: 0, low_days_ago: 30, high_touches: 1, low_touches: 1, high_last_touch: "2026-12-11", low_last_touch: "2026-11-11" },
+        NEAROLD: { high: 120, low: 80, close: 119.5, days_ago: 40, low_days_ago: 30, high_touches: 1, low_touches: 1, high_last_touch: "2026-11-01", low_last_touch: "2026-11-11" },
+        ATGAP: { high: 120, low: 80, close: 120, days_ago: 90, low_days_ago: 30, high_touches: 1, low_touches: 1, high_last_touch: "2026-09-12", low_last_touch: "2026-11-11" },
+        MID3: { high: 120, low: 80, close: 117.6, days_ago: 40, low_days_ago: 30, high_touches: 1, low_touches: 1, high_last_touch: "2026-11-01", low_last_touch: "2026-11-11" },
+      },
+    };
+    await renderView([
+      row("NEWHIGH", { close: 119, high52w: 120, low52w: 80 }),
+      row("FARTODAY", { close: 100, high52w: 120, low52w: 80 }),
+      row("NEAROLD", { close: 119.5, high52w: 120, low52w: 80 }),
+      row("ATGAP", { close: 120, high52w: 120, low52w: 80 }),
+      row("MID3", { close: 117.6, high52w: 120, low52w: 80 }),
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId("range52-freshness")).toHaveTextContent("Levels · 11 Dec"),
+    );
+
+    // Closest-first default: ATGAP 0%, NEAROLD 0.4%, NEWHIGH 0.8%, MID3 2%, FARTODAY 16.7%.
+    expect(rowKeys()).toEqual(["ATGAP", "NEAROLD", "NEWHIGH", "MID3", "FARTODAY"]);
+    expect(screen.getByTestId("range52-new-high-NEWHIGH")).toHaveTextContent("New high today");
+    expect(screen.getByTestId("range52-new-high-FARTODAY")).toHaveTextContent("New high today");
+    expect(screen.getByTestId("range52-new-high-ATGAP")).toHaveTextContent("New high today");
+    expect(screen.queryByTestId("range52-new-high-NEAROLD")).not.toBeInTheDocument();
+    expect(screen.getByTestId("range52-preset-all")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("range52-preset-atHigh"));
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 3 of 3"));
+    expect(rowKeys()).toEqual(["ATGAP", "NEWHIGH", "FARTODAY"]);
+    expect(screen.getByTestId("range52-preset-atHigh")).toHaveAttribute("aria-pressed", "true");
+    expect(
+      (screen.getByTestId("range52-nearness-select").querySelector("select") as HTMLSelectElement).value,
+    ).toBe("all");
+
+    fireEvent.click(screen.getByTestId("range52-preset-within1"));
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 3 of 3"));
+    expect(rowKeys()).toEqual(["ATGAP", "NEAROLD", "NEWHIGH"]);
+    expect(screen.getByTestId("range52-preset-within1")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("range52-preset-atHigh")).toHaveAttribute("aria-pressed", "false");
+    expect(
+      (screen.getByTestId("range52-nearness-select").querySelector("select") as HTMLSelectElement).value,
+    ).toBe("1");
+
+    fireEvent.click(screen.getByTestId("range52-preset-within3"));
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 4 of 4"));
+    expect(rowKeys()).toEqual(["ATGAP", "NEAROLD", "NEWHIGH", "MID3"]);
+    expect(
+      (screen.getByTestId("range52-nearness-select").querySelector("select") as HTMLSelectElement).value,
+    ).toBe("3");
+
+    fireEvent.click(screen.getByTestId("range52-preset-all"));
+    await waitFor(() => expect(screen.getByTestId("range52-count")).toHaveTextContent("showing 5 of 5"));
+    expect(screen.getByTestId("range52-preset-all")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("low side defaults to closest-to-low with above-low gap chips and no high presets", async () => {
+    await renderWithTouch();
+    clickSegment("range52-side-selector", "low");
+
+    expect(rowKeys()).toEqual(["AAA", "CCC", "BBB", "NUL"]);
+    const sortSelect = screen
+      .getByTestId("range52-sort-select")
+      .querySelector("select") as HTMLSelectElement;
+    expect(sortSelect.value).toBe("closest");
+    expect(sortSelect.textContent).toContain("Closest to low");
+    expect(screen.getByTestId("range52-gap-AAA")).toHaveTextContent("50.0% above low");
+    expect(screen.getByTestId("range52-gap-AAA").getAttribute("title")).toBe(
+      "50.0% above 52-week low of ₹100",
+    );
+    expect(screen.queryByTestId("range52-presets")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("range52-new-high-AAA")).not.toBeInTheDocument();
+  });
 });
 
 describe("Range52View accessibility", () => {
@@ -902,6 +1018,10 @@ describe("Range52View accessibility", () => {
     expect(
       screen.getByTestId("range52-nearness-select").querySelector("select"),
     ).toHaveAccessibleName(/distance to 52-week level/i);
+    expect(
+      screen.getByTestId("range52-sort-select").querySelector("select"),
+    ).toHaveAccessibleName(/sort 52-week range/i);
+    expect(screen.getByTestId("range52-preset-atHigh")).toHaveAccessibleName(/at high today/i);
     expect(screen.getByTestId("range52-undated-note")).toHaveAccessibleName(/show 1 undated row/i);
   });
 
@@ -1004,6 +1124,7 @@ describe("Range52View accessibility", () => {
 
   test("date groups are labelled groups for the rows they contain", async () => {
     await renderWithTouch();
+    selectSort("recent");
 
     const header = screen.getByTestId("range52-group-header-2026-11-25");
     const group = header.closest('[role="group"]');

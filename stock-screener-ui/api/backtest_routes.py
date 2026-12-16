@@ -130,7 +130,7 @@ async def get_costs():
 
 
 @router.get("/progress")
-async def get_progress():
+async def get_progress(current_user=Depends(get_current_user)):
     return _backtest_handler.progress_state
 
 

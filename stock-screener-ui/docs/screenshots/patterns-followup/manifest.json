@@ -1,0 +1,67 @@
+{
+  "feature": "patterns-followup",
+  "route": "/patterns",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "patterns-dock-1600.png": "0adf8dd19717afa96d4701059b293d0d999e29549b163cb66a4753cdec3112ce",
+    "tfcols-recovered-1600.png": "3ca54384fe79757e4085ffb978d1eb33c235ce8413a4b2011f3c7dba412e4234",
+    "intraday-desk-1600.png": "2e17e881dd324ba327488cf90bd74c6730c76b5f7b591a3b6e1c3def7e31dbe0",
+    "proximity52-1600.png": "2806abdb2d8aa110098859150a6ac0723e63233b5a89a0f7f58821602443e08a",
+    "range52-high-default-1600.png": "c9f5eba86bf56fcc938d5a334ff7c2a40f280a1424a7240517fcb1967ef01f9f",
+    "proximity52-path-on-1600.png": "17e64b2be20edcb6b6f98b2be1ca12a53773ab86d4d09d99966f961d0903b02f"
+  },
+  "states": [
+    {
+      "id": "patterns-dock",
+      "files": {
+        "1600": "patterns-dock-1600.png"
+      },
+      "covers": "Patterns List view (NIFTY 50 scope, 48 patterns) with the docked chart open for ICICIBANK: dock detail shows pattern, status and confidence without date clutter rows; Near Trigger rail, status pills and score sort visible.",
+      "mock": false
+    },
+    {
+      "id": "tfcols-recovered",
+      "files": {
+        "1600": "tfcols-recovered-1600.png"
+      },
+      "covers": "Patterns Matrix (TF-columns) view with All timeframes after error recovery: single IRCON row, Falling Wedge chips across 1M/1W/1D/1h/15m/5m/1m columns, legend reads Bullish / Bearish / Neutral / no pattern on that timeframe, no error banners. Thin content (1 pattern in scope) — graded B+.",
+      "mock": false
+    },
+    {
+      "id": "intraday-desk",
+      "files": {
+        "1600": "intraday-desk-1600.png"
+      },
+      "covers": "Home Desk (Intraday screen) with Intraday Setup Board, Intraday Patterns, Intraday Sector Tailwind and Intraday Alerts panels populated from the shared 5m+15m matrix broadcast; QA-seeded symbols (ALPHA/ECHO15/CHARLIE) — graded on layout/data wiring, not market content.",
+      "mock": true
+    },
+    {
+      "id": "proximity52",
+      "files": {
+        "1600": "proximity52-1600.png"
+      },
+      "covers": "Screener Visualizations > 52W proximity (new Vis mode): scatter of gap-to-52W-high % (inverted axis, 0% = at high at the right edge) vs 1D change %, logo markers sized by sqrt(market cap), band legend (at/above high, <=1% below, <=3% below, >3% below), clamp window bar. Known caveats (graded B): logo markers overlap heavily in the near-high cluster at the right edge and the plot occupies only the top portion of the panel height.",
+      "mock": false
+    },
+    {
+      "id": "range52-high-default",
+      "files": {
+        "1600": "range52-high-default-1600.png"
+      },
+      "covers": "Screener Visualizations > 52W range, High side, default view: preset chips (At high today / Within 1% / Within 3% / All), Closest-to-high session-default sort, histogram with median marker, per-row gap chips (0.0% to high) and New high today badges. Badge 'today' = LevelBook bulk as-of session date (11 Dec snapshot), not the calendar day.",
+      "mock": false
+    },
+    {
+      "id": "proximity52-path-on",
+      "files": {
+        "1600": "proximity52-path-on-1600.png"
+      },
+      "covers": "Screener Visualizations > 52W proximity with 20-day path ON (graded B+): toggle pressed, ghost points at -5/-10/-20 sessions for the 32 nearest fetched names, footer note vs trailing 252d high (available window if <252 bars). Caveats: Y axis expands when ghosts are on (to include ghost changes) and the footer wraps to a second line.",
+      "mock": false
+    }
+  ],
+  "source": "real-api"
+}

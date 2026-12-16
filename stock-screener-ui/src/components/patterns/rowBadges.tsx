@@ -1,7 +1,9 @@
 
-import { createMemo, Show } from "solid-js";
+import { createMemo, Show, type JSX } from "solid-js";
 import { Badge } from "@/ui";
+import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { formatChartTimestamp, shortMonthName } from "./datetime";
+import { directionGlyph } from "./patternTone";
 
 // `tags` is not declared on `PatternHitDTO` / `WatchRow` (shared types, owned
 // elsewhere) even though the backend sets it on both, so the parameter accepts
@@ -37,6 +39,41 @@ export function shortIstDate(iso: string | null | undefined): string | null {
 export function fullDate(iso: string | null | undefined): string | null {
   if (!iso) return null;
   return formatChartTimestamp(String(iso));
+}
+
+export interface DirectionGlyphProps {
+  direction: string | null | undefined;
+  "data-testid"?: string;
+  title?: string;
+  className?: string;
+  glyphClassName?: string;
+  style?: JSX.CSSProperties;
+}
+
+/**
+ * The one direction marker for every dense surface: aria-hidden glyph in the
+ * tone's badge ink (AA-cleared pairing), canonical label as title and
+ * sr-only text ("Bullish"/"Bearish"/"Neutral") — never the raw direction
+ * string, and never aria-label on a generic element.
+ */
+export function DirectionGlyph(props: DirectionGlyphProps) {
+  const info = () => directionGlyph(props.direction);
+  return (
+    <span
+      data-testid={props["data-testid"]}
+      title={props.title ?? info().label}
+      className={props.className}
+      style={{
+        color: componentTokenVar(`ui-badge-${badgeTone(info().tone)}-text`),
+        ...props.style,
+      }}
+    >
+      <span class="sr-only">{info().label}</span>
+      <span aria-hidden="true" className={props.glyphClassName}>
+        {info().glyph}
+      </span>
+    </span>
+  );
 }
 
 export interface PatternTagsProps {

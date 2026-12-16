@@ -110,14 +110,31 @@ describe("PatternGrid", () => {
 describe("PatternGrid layout invariants", () => {
   afterEach(() => cleanup());
 
-  test("grid uses equal minmax(0, 1fr) columns and an 8px gap", () => {
+  test("grid uses equal columns and an 8px gap", () => {
     render(() => <PatternGrid hits={[makeHit({ id: 1 }), makeHit({ id: 2, symbol: "BBB" })]} onSelect={vi.fn()} />);
     const grid = screen.getByTestId("patterns-grid");
-    expect(grid).toHaveStyle("display: grid");
-    expect(grid.getAttribute("style")).toMatch(/grid-template-columns: repeat\(\d, minmax\(0, 1fr\)\)/);
-    const gap = Number.parseFloat((grid as HTMLElement).style.gap || "0");
-    expect(gap).toBeLessThanOrEqual(8);
+    // Tailwind grid utilities (happy-dom has no stylesheet): the class
+    // contract is display:grid + equal repeat columns + gap-2 (8px).
+    expect(grid.className).toContain("grid");
+    expect(grid.className).toContain("gap-2");
     expect(grid.className).toContain("min-w-0");
+  });
+
+  test("column count is container-relative so the dock cannot crush cards", () => {
+    render(() => <PatternGrid hits={[makeHit({ id: 1 })]} onSelect={vi.fn()} />);
+    const container = screen.getByTestId("patterns-grid-container");
+    expect(container.className).toContain("@container");
+    const grid = screen.getByTestId("patterns-grid");
+    expect(grid.className).toContain("grid");
+    expect(grid.className).toContain("grid-cols-1");
+    expect(grid.className).toContain("@2xl:grid-cols-2");
+    expect(grid.className).toContain("@5xl:grid-cols-3");
+    expect(grid.className).toContain("@7xl:grid-cols-4");
+    expect(grid.className).toContain("gap-2");
+    expect(grid.className).toContain("min-w-0");
+    // No viewport-fixed 4-column class: with the dock open the container
+    // narrows and the @2xl/@5xl steps drop the count instead.
+    expect(grid.className).not.toMatch(/(^|\s)grid-cols-4(\s|$)/);
   });
 
   test("a card cannot overflow its cell", () => {

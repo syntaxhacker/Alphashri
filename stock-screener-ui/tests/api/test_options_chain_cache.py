@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, HTTPException
+
+pytestmark = pytest.mark.unit
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -376,6 +378,28 @@ class TestSnapshotHook:
         frozen(now=ou.datetime(2026, 11, 17, 18, 0, tzinfo=ou.config.IST), cash_open=False)
         third = _get(client, refresh=1).json()
         assert third["session_date"] != first["session_date"]
+        assert len(writer) == 2
+
+    def test_held_underlying_bypasses_session_throttle(self, client, upstream, frozen, writer, monkeypatch):
+        monkeypatch.setattr(
+            op, "underlying_has_open_paper_position", lambda underlying: underlying == "NIFTY"
+        )
+        frozen(now=ou.datetime(2026, 11, 16, 18, 0, tzinfo=ou.config.IST), cash_open=False)
+        upstream()
+
+        first = _get(client).json()
+        assert first["quotes_live"] is False
+        assert len(writer) == 1
+
+        # Same source session, later view minute: the per-session throttle would
+        # block this, but the underlying is held open, so it captures again.
+        frozen(now=ou.datetime(2026, 11, 16, 22, 13, tzinfo=ou.config.IST), cash_open=False)
+        second = _get(client, refresh=1).json()
+        assert second["session_date"] == first["session_date"]
+        assert len(writer) == 2
+
+        # Same view minute again: still deduped to one capture per minute.
+        _get(client, refresh=1)
         assert len(writer) == 2
 
     def test_writer_exception_does_not_change_the_response(self, client, upstream, monkeypatch):

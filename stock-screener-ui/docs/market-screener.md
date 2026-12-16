@@ -11,7 +11,7 @@ One screen for the full NSE universe (~3,229 stocks). No routing between pages:
 
 - **Toolbar**: market status badge (`market-mode-badge`: Live / Delayed / Unknown), last-updated, force-refresh.
 - **Filter rail** (`MarketFilterRail`): exchange segment, cap tier (India: large / mid / small / micro; USA absolute USD thresholds: mega ≥ $200B, large $10–200B, mid $2–10B, small $0.3–2B, micro < $0.3B), price band, change %, volume, F&O / ETF tags, search.
-- **Table** (`marketColumns.tsx`): `TanStackTable` with `rowWindowSize={80}`, `fillContainer`, sortable columns, fin-app alignment (text left, numbers right, badges/actions centre), row click opens the detail dock.
+- **Table** (`marketColumns.tsx`): `TanStackTable` with opt-in `virtualize` + `rowWindowSize={80}`, `fillContainer`, sortable columns, fin-app alignment (text left, numbers right, badges/actions centre), row click opens the detail dock.
 - **Detail dock**: per-stock quote, tier, tags, 52w position; canvas reserved for a future map/sparkline mode — never inside the table.
 
 Non-goals: fundamentals scoring (Deep Value tab), pattern detection (chart-patterns). Those remain separate tabs.
@@ -58,7 +58,9 @@ Layout: fixed toolbar at top, collapsible filter rail, virtualized table filling
 **Market Value view (V1, shipped).** The view toggle (`MarketViewToggle` in `MarketMapView.tsx`) offers **Table / Vis / Deep Value / Sections**. Selecting **Value** replaces the table region with the Deep Value `ValuePanel` (`<ValueView embedded market={…} />`, lazy-loaded so its scan pipeline stays out of the Market chunk); the current universe is mapped `india`/`usa` → the value scan market. It is a self-contained scan view — the table toolbar/filters, stale banner and symbol drawer are hidden in this mode, and the detail dock is closed. Fundamentals coverage and field limits are the Deep Value tab's (see Limitations below), not the snapshot table's.
 
 - All filtering (tier, tags, price band, change, volume, search) is **client-side** on the snapshot payload — no round-trip per filter change.
-- Table uses **DOM virtualization** via `TanStackTable` with `rowWindowSize={80}` and `fillContainer`; only visible rows are in the DOM.
+- **Breadth strip filters:** clicking a stat on `MarketBreadthStrip` filters the table — advancers/decliners/unchanged set day-change bounds, 52W highs/lows and up/down-volume set a session-local touch predicate, and the median stat toggles the day-change sort.
+- **Spotlight (⌘K):** the toolbar **Search ⌘K** button opens `SpotlightPalette`; while Market is mounted the app-wide ⌘K/Ctrl+K hotkey (`GlobalSpotlightHost`) routes to it instead, and picking an item applies it as the existing search/filter state.
+- Table uses **DOM virtualization** via opt-in `virtualize` on `TanStackTable` with `rowWindowSize={80}` and `fillContainer`: only a slice around the viewport is mounted, with spacer rows preserving the full scroll height (`rowWindowSize` alone would only append pages via Load more until every row is mounted).
 
 Why not a canvas grid:
 

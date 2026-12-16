@@ -19,6 +19,8 @@ import pytest
 from chart_patterns import universes
 import chart_patterns.tags as tags_mod
 
+pytestmark = pytest.mark.unit
+
 _REAL_ETF = ("NIFTYBEES", "SILVERBEES", "LIQUIDCASE")
 _REAL_COMPANY = ("JETFREIGHT", "SHANTIGOLD")  # INE ISINs, not ETFs
 _REAL_FNO = ("RELIANCE", "TCS", "INFY", "ICICIBANK")

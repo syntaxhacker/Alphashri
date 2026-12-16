@@ -23,8 +23,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
+from api.auth import get_current_user
 from api.reports_api._dates import validate_date
 from api.reports_api._time import today_str as _today_str
 
@@ -382,6 +383,7 @@ def collect_desk_trades(date_str: str,
 
 @router.get("/nifty/desk-trades")
 def get_desk_trades(date: Optional[str] = Query(
-        default=None, description="Journal date YYYY-MM-DD (default: today)")):
+        default=None, description="Journal date YYYY-MM-DD (default: today)"),
+        _user=Depends(get_current_user)):
     """Entry/exit markers + open book + realised summary for ``date``."""
     return collect_desk_trades(validate_date(date or _today_str()))

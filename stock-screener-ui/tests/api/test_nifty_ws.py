@@ -13,12 +13,21 @@ import pytest
 from fastapi import FastAPI, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
+from api.auth import create_access_token
 from api.reports_api import nifty as nifty_report
 from api.reports_api import nifty_stream
 from api.reports_api import nifty_ws as nifty_ws_module
 from api.reports_api.nifty_ws import router as nifty_ws_router
 
 pytestmark = pytest.mark.unit
+
+_TOKEN, _ = create_access_token(999)
+
+
+def _auth(path: str) -> str:
+    """Append the required access token to a WS path."""
+    sep = "&" if "?" in path else "?"
+    return f"{path}{sep}token={_TOKEN}"
 
 
 def _make_client() -> TestClient:
@@ -49,7 +58,7 @@ def test_report_first_frame():
         "api.reports_api.nifty._compute_live",
         new=AsyncMock(return_value=report),
     ):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             frame = ws.receive_json()
     assert frame == {"type": "report", "data": report}
 
@@ -59,7 +68,7 @@ def test_report_first_frame_with_expiry_param():
     report = _tiny_report()
     compute = AsyncMock(return_value=report)
     with patch("api.reports_api.nifty._compute_live", new=compute):
-        with client.websocket_connect("/ws/nifty/report?expiry=2026-10-29") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report?expiry=2026-10-29")) as ws:
             frame = ws.receive_json()
     assert frame["type"] == "report"
     assert frame["data"] == report
@@ -71,7 +80,7 @@ def test_report_compute_failure_sends_error_and_survives():
     good = _tiny_report()
     compute = AsyncMock(side_effect=[RuntimeError("boom"), good])
     with patch("api.reports_api.nifty._compute_live", new=compute):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             err = ws.receive_json()
             assert err["type"] == "error"
             assert "boom" in err["message"]
@@ -92,7 +101,7 @@ def test_bursts_snapshot_and_live_event():
     snapshot_event = {"id": snap_id, "severity": "info", "detail": "pre-connect"}
     nifty_stream.publish([snapshot_event])
     try:
-        with client.websocket_connect("/ws/nifty/bursts") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/bursts")) as ws:
             snapshot = ws.receive_json()
             assert snapshot["type"] == "snapshot"
             assert snapshot_event in snapshot["data"]
@@ -107,13 +116,22 @@ def test_bursts_snapshot_and_live_event():
         nifty_stream._seen_ids.discard(live_id)
 
 
-@pytest.mark.parametrize("path", ["/ws/nifty/report?token=bad-token", "/ws/nifty/bursts?token=bad-token"])
-def test_invalid_token_closes_socket(path):
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/ws/nifty/report",
+        "/ws/nifty/report?token=bad-token",
+        "/ws/nifty/bursts",
+        "/ws/nifty/bursts?token=bad-token",
+    ],
+)
+def test_missing_or_invalid_token_rejected_at_handshake(path):
     client = _make_client()
-    with pytest.raises(WebSocketDisconnect) as exc_info:
+    with pytest.raises(Exception) as exc_info:
         with client.websocket_connect(path) as ws:
             ws.receive_json()
-    assert exc_info.value.code == 1008
+    # Pre-accept HTTPException(401) surfaces as a handshake denial.
+    assert getattr(exc_info.value, "status_code", None) == 401
 
 
 def _tiny_tape_raw() -> list[dict]:
@@ -147,7 +165,7 @@ def test_aux_frame_has_tape_and_sensex():
         "api.reports_api.nifty._compute_sensex_live",
         new=AsyncMock(return_value=sensex),
     ):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             first = ws.receive_json()
             # The existing report frame still arrives first.
             assert first == {"type": "report", "data": report}
@@ -209,7 +227,7 @@ def test_aux_frame_nulls_when_no_tape_and_sensex_fails():
         "api.reports_api.nifty._compute_sensex_live",
         new=AsyncMock(side_effect=RuntimeError("sensex down")),
     ):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             first = ws.receive_json()
             assert first == {"type": "report", "data": report}
             aux = ws.receive_json()
@@ -253,7 +271,7 @@ def test_tick_frame_emitted_when_spot_available(_reset_spot_state):
         "api.reports_api.nifty._compute_live",
         new=AsyncMock(return_value=report),
     ):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             # The existing report frame must still arrive first.
             first = ws.receive_json()
             assert first == {"type": "report", "data": report}
@@ -288,7 +306,7 @@ def test_no_tick_frame_when_spot_unavailable(_reset_spot_state, monkeypatch):
         "api.reports_api.nifty._compute_sensex_live",
         new=AsyncMock(side_effect=RuntimeError("sensex down")),
     ):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             first = ws.receive_json()
             assert first == {"type": "report", "data": report}
             second = ws.receive_json()
@@ -323,7 +341,7 @@ def test_tick_sent_only_once_when_spot_unchanged(_reset_spot_state, monkeypatch)
         "api.reports_api.nifty._compute_sensex_live",
         new=AsyncMock(side_effect=RuntimeError("sensex down")),
     ):
-        with client.websocket_connect("/ws/nifty/report") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report")) as ws:
             assert ws.receive_json() == {"type": "report", "data": report}
             assert ws.receive_json() == {"type": "aux", "tape": None, "sensex": None}
             frames = [ws.receive_json() for _ in range(4)]
@@ -434,7 +452,7 @@ def test_report_uses_live_path_when_md_live():
     report = _tiny_report()
     live = AsyncMock(return_value=report)
     with patch("api.reports_api.nifty.get_live_report", new=live):
-        with client.websocket_connect("/ws/nifty/report?expiry=2026-10-29") as ws:
+        with client.websocket_connect(_auth("/ws/nifty/report?expiry=2026-10-29")) as ws:
             frame = ws.receive_json()
     assert frame == {"type": "report", "data": report}
     live.assert_called_with("2026-10-29")
@@ -632,7 +650,7 @@ def test_report_tf_default_and_1m_are_identical(path):
         "api.reports_api.nifty._compute_live",
         new=AsyncMock(return_value=report),
     ):
-        with client.websocket_connect(path) as ws:
+        with client.websocket_connect(_auth(path)) as ws:
             frame = ws.receive_json()
     assert frame == {"type": "report", "data": report}
     assert "timeframe" not in frame["data"]
@@ -650,7 +668,7 @@ def test_report_tf_wide_resamples_and_aligns_emas(tf, bins, first_close):
         "api.reports_api.nifty._compute_live",
         new=AsyncMock(return_value=report),
     ):
-        with client.websocket_connect(f"/ws/nifty/report?tf={tf}") as ws:
+        with client.websocket_connect(_auth(f"/ws/nifty/report?tf={tf}")) as ws:
             frame = ws.receive_json()
     data = frame["data"]
     assert frame["type"] == "report"
@@ -677,7 +695,7 @@ def test_report_tf_invalid_rejected_with_error_frame_then_close_1008():
     compute = AsyncMock(return_value=_tf_report())
     with patch("api.reports_api.nifty._compute_live", new=compute):
         with pytest.raises(WebSocketDisconnect) as exc_info:
-            with client.websocket_connect("/ws/nifty/report?tf=3m") as ws:
+            with client.websocket_connect(_auth("/ws/nifty/report?tf=3m")) as ws:
                 frame = ws.receive_json()
                 assert frame["type"] == "error"
                 assert "unsupported timeframe" in frame["message"]

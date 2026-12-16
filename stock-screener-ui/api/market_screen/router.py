@@ -450,7 +450,10 @@ async def market_snapshot(
 
     symbols_key = tuple(sorted(s.upper() for s in wanted)) if wanted else ()
     filters_key = astuple(snapshot_filters) if filters_active else ()
-    body, etag = _encode_body(result, fmt, symbols_key, filters_key)
+    # Encoding (columnar transpose + double dumps for body/ETag) is the
+    # priciest synchronous step left in this handler; keep it off the event
+    # loop so concurrent frame completions cannot stall every other request.
+    body, etag = await asyncio.to_thread(_encode_body, result, fmt, symbols_key, filters_key)
     headers = {"ETag": etag, "Cache-Control": _SNAPSHOT_CACHE_CONTROL}
     # Unchanged poll: the client already holds these exact bytes. `force`
     # always returns the full body (a manual refresh must not 304).

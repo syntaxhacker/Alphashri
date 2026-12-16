@@ -183,5 +183,25 @@ describe("sectorCorrelation state", () => {
 
       apiModule.fetchSectorCorrelation = originalFetch;
     });
+
+    test("times out a hanging fetch into error + not loading", async () => {
+      vi.useFakeTimers();
+      try {
+        const mod = await import("./sectorCorrelation");
+        const apiModule = await import("../api/sectorCorrelation");
+        const originalFetch = apiModule.fetchSectorCorrelation;
+        apiModule.fetchSectorCorrelation = vi.fn().mockReturnValue(new Promise(() => {})) as any;
+
+        const promise = mod.fetchCorrelationData();
+        await vi.advanceTimersByTimeAsync(15_000);
+        await promise;
+
+        expect(mod.isLoading).toBe(false);
+        expect(mod.error).toMatch(/timed out/i);
+        apiModule.fetchSectorCorrelation = originalFetch;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

@@ -8,6 +8,8 @@ import pytest
 
 from chart_patterns import universes
 
+pytestmark = pytest.mark.unit
+
 FIXTURE = [
     {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "RELIANCE"},
     {"segment": "NSE_EQ", "instrument_type": "EQ", "trading_symbol": "TCS"},
@@ -129,11 +131,17 @@ def test_list_universes_shape(fixture_instruments):
     listing = universes.list_universes()
     ids = [u["id"] for u in listing]
     assert ids == [
-        "all_equity", "nse_fo", "indices", "nifty50", "nifty100", "nifty200",
-        "nifty500", "banknifty", "sensex",
+        "all_equity", "all_equity_tradeable", "nse_fo", "indices", "nifty50",
+        "nifty100", "nifty200", "nifty500", "banknifty", "sensex",
     ]
     by_id = {u["id"]: u for u in listing}
     assert by_id["all_equity"]["count"] == 2
+    # Fixture has no FALLBACK_SERIES rows (only EQ + one SG debt row), so
+    # tradeable count equals the plain EQ count.
+    assert by_id["all_equity_tradeable"]["count"] == 2
+    assert by_id["all_equity_tradeable"]["count"] == len(
+        universes.get_universe("all_equity_tradeable")
+    )
     assert by_id["nse_fo"]["count"] == 2
     assert by_id["indices"]["count"] == len(universes.get_universe("indices"))
     assert by_id["nifty50"]["count"] == len(universes.get_universe("nifty50"))

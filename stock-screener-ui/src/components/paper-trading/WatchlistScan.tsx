@@ -364,6 +364,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
               }}
               getRowTestId={(row) => `scan-row-${row.symbol}`}
               dense
+              stickyHeader
             />
           </ScrollArea>
         </Show>

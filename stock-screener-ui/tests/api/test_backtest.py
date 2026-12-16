@@ -1127,3 +1127,95 @@ class TestBacktestDaysValidationAndCacheKey:
         assert body['stats']['edge']['by_side'][0]['key'] == 'LONG'
         assert body['stats']['totals']['net_pnl'] == 90.0
         assert 'stats' not in body['totals']
+
+
+class TestBacktestHistoryOwnership:
+    """GET/DELETE /api/backtest/history/{uuid} are owner-scoped."""
+
+    OWNER_UUID = "11111111-1111-1111-1111-111111111111"
+
+    @pytest.fixture
+    def seeded_history(self, test_db_engine, monkeypatch):
+        import json as _json
+        from types import SimpleNamespace
+
+        from sqlalchemy.orm import sessionmaker
+
+        import cache.redis_client as rc
+        import db.database as db_database
+        from db.models import BacktestResult, User
+
+        factory = sessionmaker(autocommit=False, autoflush=False, bind=test_db_engine)
+        monkeypatch.setattr(db_database, "SessionLocal", factory)
+        monkeypatch.setattr(rc, "cache_get", lambda *a, **k: None)
+        monkeypatch.setattr(rc, "cache_set", lambda *a, **k: None)
+        monkeypatch.setattr(rc, "cache_delete", lambda *a, **k: None)
+
+        with factory() as seeded_db:
+            seeded_db.add_all([
+                User(id=1, email="owner@example.com", hashed_password="x",
+                     display_name="Owner", is_active=True),
+                User(id=2, email="other@example.com", hashed_password="x",
+                     display_name="Other", is_active=True),
+            ])
+            seeded_db.add(BacktestResult(
+                uuid=self.OWNER_UUID,
+                user_id=1,
+                strategy_id='orb',
+                strategy_name='ORB',
+                parameters=_json.dumps({}),
+                symbols=_json.dumps(['RELIANCE']),
+                results_json=_json.dumps([]),
+                totals_json=_json.dumps({'trades': 1}),
+            ))
+            seeded_db.commit()
+
+        return factory
+
+    def _row_exists(self, factory, uuid):
+        from db.models import BacktestResult
+
+        with factory() as check_db:
+            return check_db.query(BacktestResult).filter(
+                BacktestResult.uuid == uuid
+            ).first() is not None
+
+    def _as_user(self, auth_client, user_id):
+        from types import SimpleNamespace
+
+        from api.auth import get_current_user
+
+        auth_client.app.dependency_overrides[get_current_user] = (
+            lambda: SimpleNamespace(id=user_id)
+        )
+
+    def test_detail_requires_auth(self, client, seeded_history):
+        resp = client.get(f"/api/backtest/history/{self.OWNER_UUID}")
+        assert resp.status_code == 401
+
+    def test_detail_owner_can_read(self, auth_client, seeded_history):
+        resp = auth_client.get(f"/api/backtest/history/{self.OWNER_UUID}")
+        assert resp.status_code == 200
+        assert resp.json()['id'] == self.OWNER_UUID
+
+    def test_detail_other_user_gets_404(self, auth_client, seeded_history):
+        self._as_user(auth_client, 2)
+        resp = auth_client.get(f"/api/backtest/history/{self.OWNER_UUID}")
+        assert resp.status_code == 404
+
+    def test_delete_requires_auth(self, client, seeded_history):
+        resp = client.delete(f"/api/backtest/history/{self.OWNER_UUID}")
+        assert resp.status_code == 401
+        assert self._row_exists(seeded_history, self.OWNER_UUID)
+
+    def test_delete_other_user_gets_404_and_row_survives(self, auth_client, seeded_history):
+        self._as_user(auth_client, 2)
+        resp = auth_client.delete(f"/api/backtest/history/{self.OWNER_UUID}")
+        assert resp.status_code == 404
+        assert self._row_exists(seeded_history, self.OWNER_UUID)
+
+    def test_delete_owner_succeeds(self, auth_client, seeded_history):
+        resp = auth_client.delete(f"/api/backtest/history/{self.OWNER_UUID}")
+        assert resp.status_code == 200
+        assert resp.json() == {'status': 'success'}
+        assert not self._row_exists(seeded_history, self.OWNER_UUID)

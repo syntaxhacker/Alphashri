@@ -21,6 +21,7 @@ import logging
 import math
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
@@ -909,8 +910,8 @@ def _ts_raw(obj, names) -> object:
     return None
 
 
-def _parse_ts_ist_date(value):
-    """IST calendar date of a quote timestamp, else None.
+def _parse_ts_utc(value):
+    """UTC ``pd.Timestamp`` for a quote timestamp, else None.
 
     Accepts epoch seconds or milliseconds (int/float or numeric string),
     ISO strings, datetimes and pandas Timestamps. SDK ``OhlcV3.ts`` is an
@@ -930,14 +931,14 @@ def _parse_ts_ist_date(value):
                 ts = pd.Timestamp(int(num), unit="s", tz="UTC")
             else:
                 return None
-            return ts.tz_convert(_IST).date()
+            return ts.tz_convert("UTC")
         if isinstance(value, datetime):
             ts = pd.Timestamp(value)
             if pd.isna(ts):
                 return None
             if ts.tz is None:
                 ts = ts.tz_localize("UTC")
-            return ts.tz_convert(_IST).date()
+            return ts.tz_convert("UTC")
         if isinstance(value, str):
             text = value.strip()
             if not text:
@@ -945,7 +946,7 @@ def _parse_ts_ist_date(value):
             # Numeric epoch carried as a string.
             if text.replace(".", "", 1).lstrip("-").isdigit():
                 try:
-                    return _parse_ts_ist_date(float(text))
+                    return _parse_ts_utc(float(text))
                 except Exception:
                     return None
             ts = pd.Timestamp(text)
@@ -953,12 +954,23 @@ def _parse_ts_ist_date(value):
                 return None
             if ts.tz is None:
                 ts = ts.tz_localize("UTC")
-            return ts.tz_convert(_IST).date()
+            return ts.tz_convert("UTC")
         ts = pd.Timestamp(value)
         if pd.isna(ts):
             return None
         if ts.tz is None:
             ts = ts.tz_localize("UTC")
+        return ts.tz_convert("UTC")
+    except Exception:
+        return None
+
+
+def _parse_ts_ist_date(value):
+    """IST calendar date of a quote timestamp, else None. Never raises."""
+    ts = _parse_ts_utc(value)
+    if ts is None:
+        return None
+    try:
         return ts.tz_convert(_IST).date()
     except Exception:
         return None
@@ -1123,6 +1135,140 @@ def _quote_ohlcv(quote) -> Optional[tuple]:
     return o, h, l, c, volume
 
 
+def _ohlc_chunk_allowed() -> bool:
+    """Count one bulk OHLC chunk against the shared Upstox limiter.
+
+    Lazily imports ``upstox_trader.rate_limiter.UpstoxRateLimiter`` (this
+    module already puts its parent on ``sys.path``) and acquires with
+    ``consumer="api"``. Fail-open: an import/construction/acquire failure
+    proceeds uncounted (the limiter itself already fail-opens when Redis
+    is down); only an explicit ``acquire(...) is False`` blocks the chunk
+    (and logs a warning so the skip is observable). Never raises.
+    """
+    try:
+        from upstox_trader.rate_limiter import UpstoxRateLimiter
+    except Exception:
+        return True
+    try:
+        allowed = bool(UpstoxRateLimiter(consumer="api").acquire(timeout=2))
+    except Exception:
+        return True
+    if not allowed:
+        logger.warning(
+            "bulk OHLC chunk skipped: api rate limiter denied acquire "
+            "(consumer=api)"
+        )
+        return False
+    return True
+
+
+def _ohlc_syms_for_key(syms_by_key: dict, wire_key, quote):
+    """Symbols for one payload entry, resolving the V3 key formats.
+
+    V3 keys the payload by "NSE_EQ:SYMBOL" while the body carries the
+    pipe-separated instrument key in ``instrument_token``; older payloads
+    used the pipe key directly, so accept both. Shared by the 1d batch
+    and the I1 batch so alias symbols (symbols sharing one key) emit for
+    both. Returns None when the entry maps to no requested symbol.
+    """
+    key = (
+        quote.get("instrument_token")
+        if isinstance(quote, dict)
+        else getattr(quote, "instrument_token", None)
+    )
+    key = str(key or wire_key)
+    syms_for_key = syms_by_key.get(key)
+    if not syms_for_key and ":" in key:
+        syms_for_key = syms_by_key.get(key.replace(":", "|", 1))
+    return syms_for_key
+
+
+def _i1_bar(block) -> Optional[dict]:
+    """One I1 OHLC block -> BarDict, else None. Never raises.
+
+    BarDict is ``{"open", "high", "low", "close", "volume": float, "ts"}``
+    with ``ts`` a tz-aware UTC ``pd.Timestamp`` parsed from the block
+    (epoch seconds/milliseconds or ISO). A block is invalid — and skipped
+    — when any OHLC fails the ``> 0`` check mirrored from
+    :func:`_quote_ohlcv`, or when it carries no parseable timestamp.
+    ``volume`` falls back to 0.0 when missing/unusable.
+    """
+    if block is None:
+        return None
+    try:
+        o = float(_ts_raw(block, ["open"]))
+        h = float(_ts_raw(block, ["high"]))
+        l = float(_ts_raw(block, ["low"]))
+        c = float(_ts_raw(block, ["close"]))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if not (o > 0 and h > 0 and l > 0 and c > 0):
+        return None
+    ts = _parse_ts_utc(
+        _ts_raw(block, ["ts", "timestamp", "last_traded_timestamp", "last_trade_time"])
+    )
+    if ts is None:
+        return None
+    raw_volume = _ts_raw(block, ["volume"])
+    try:
+        volume = float(raw_volume) if raw_volume is not None else 0.0
+    except (TypeError, ValueError):
+        volume = 0.0
+    try:
+        if math.isnan(volume):
+            volume = 0.0
+    except Exception:
+        volume = 0.0
+    return {
+        "open": o,
+        "high": h,
+        "low": l,
+        "close": c,
+        "volume": float(volume),
+        "ts": ts,
+    }
+
+
+def _quote_i1(quote) -> Optional[dict]:
+    """Extract ``{"live", "prev", "last_price"}`` from an I1 quote.
+
+    Mirrors :func:`_quote_ohlcv` block selection for the live bar
+    (``live_ohlc`` > ``ohlc`` > quote itself); ``prev`` is the quote's
+    ``prev_ohlc`` block (the authoritative closed 1m bar the I1 interval
+    returns alongside the forming minute). Each side is validated
+    independently: an invalid/missing live block yields ``live=None``
+    (the entry still emits when ``prev`` is valid — dropping it would
+    lose that closed minute) and an invalid/missing prev block yields
+    ``prev=None``. Returns None only when BOTH blocks are invalid (no
+    valid OHLC + parseable ts on either side). Never raises.
+    """
+    if quote is None:
+        return None
+    try:
+        live_block = (
+            _ts_raw(quote, ["live_ohlc"]) or _ts_raw(quote, ["ohlc"]) or quote
+        )
+        live = _i1_bar(live_block)
+        prev_block = _ts_raw(quote, ["prev_ohlc"])
+        prev = _i1_bar(prev_block) if prev_block is not None else None
+        if live is None and prev is None:
+            return None
+        raw_last = _ts_raw(quote, ["last_price"])
+        try:
+            last_price = float(raw_last) if raw_last is not None else None
+        except (TypeError, ValueError):
+            last_price = None
+        if last_price is not None:
+            try:
+                if math.isnan(last_price):
+                    last_price = None
+            except Exception:
+                last_price = None
+        return {"live": live, "prev": prev, "last_price": last_price}
+    except Exception:
+        return None
+
+
 def fetch_ohlc_batch(
     symbols: list[str], interval: str = "1d",
 ) -> dict[str, pd.DataFrame]:
@@ -1180,6 +1326,8 @@ def fetch_ohlc_batch(
     try:
         for i in range(0, len(key_list), _OHLC_BATCH_CHUNK):
             chunk = key_list[i : i + _OHLC_BATCH_CHUNK]
+            if not _ohlc_chunk_allowed():
+                continue
             try:
                 resp = mq.get_market_quote_ohlc(
                     interval=interval, instrument_key=",".join(chunk),
@@ -1194,18 +1342,7 @@ def fetch_ohlc_batch(
             if not isinstance(data, dict):
                 continue
             for wire_key, quote in data.items():
-                # V3 keys the payload by "NSE_EQ:SYMBOL"; the instrument key in
-                # the body is the reliable join. Older payloads used the pipe
-                # key directly, so accept both.
-                key = (
-                    quote.get("instrument_token")
-                    if isinstance(quote, dict)
-                    else getattr(quote, "instrument_token", None)
-                )
-                key = str(key or wire_key)
-                syms_for_key = syms_by_key.get(key)
-                if not syms_for_key and ":" in key:
-                    syms_for_key = syms_by_key.get(key.replace(":", "|", 1))
+                syms_for_key = _ohlc_syms_for_key(syms_by_key, wire_key, quote)
                 if not syms_for_key:
                     continue
                 vals = _quote_ohlcv(quote)
@@ -1218,6 +1355,185 @@ def fetch_ohlc_batch(
     except Exception:
         pass
     return out
+
+
+#: Max concurrent I1 chunk fetches (chunks are ~0.4s each sequential;
+#: a full 8-chunk cycle drops from ~3.2s to ~0.8s wall).
+_I1_MAX_WORKERS = 8
+
+
+def _fetch_i1_chunk(
+    chunk,
+    *,
+    token,
+    api_client_cls,
+    configuration_cls,
+    market_quote_api_cls,
+    syms_by_key: dict,
+) -> dict:
+    """Fetch and parse one I1 chunk in the calling thread. Never raises.
+
+    Thread-safety by construction: the worker builds its OWN
+    ``Configuration``/``ApiClient``/``MarketQuoteV3Api`` (only the token
+    string is passed in, never logged) and a fresh rate limiter via
+    :func:`_ohlc_chunk_allowed`, so no SDK client or limiter instance is
+    shared across threads. ``syms_by_key`` is read-only here; results go
+    into a chunk-local dict the parent merges. A refused limiter chunk,
+    an SDK failure, or a bad payload yields ``{}`` for this chunk only.
+    """
+    try:
+        if not _ohlc_chunk_allowed():
+            return {}
+        try:
+            configuration = configuration_cls()
+            configuration.access_token = token
+            mq = market_quote_api_cls(api_client_cls(configuration))
+            resp = mq.get_market_quote_ohlc(
+                interval="I1", instrument_key=",".join(chunk),
+            )
+        except Exception:
+            return {}
+        if isinstance(resp, dict):
+            data = resp.get("data")
+        else:
+            data = getattr(resp, "data", None)
+        if not isinstance(data, dict):
+            return {}
+        out: dict[str, dict] = {}
+        for wire_key, quote in data.items():
+            try:
+                syms_for_key = _ohlc_syms_for_key(syms_by_key, wire_key, quote)
+                if not syms_for_key:
+                    continue
+                entry = _quote_i1(quote)
+                if entry is None:
+                    continue
+                for sym in syms_for_key:
+                    out[sym] = {
+                        "live": (
+                            dict(entry["live"])
+                            if entry["live"] is not None
+                            else None
+                        ),
+                        "prev": (
+                            dict(entry["prev"])
+                            if entry["prev"] is not None
+                            else None
+                        ),
+                        "last_price": entry["last_price"],
+                    }
+            except Exception:
+                continue
+        return out
+    except Exception:
+        return {}
+
+
+def fetch_ohlc_batch_i1(symbols: list[str]) -> dict[str, dict]:
+    """Batch-fetch the current 1-minute bars for many symbols (``interval="I1"``).
+
+    One ``GET /v3/market-quote/ohlc`` call per ``_OHLC_BATCH_CHUNK`` keys
+    (instrument keys resolved via :func:`_ohlc_instrument_keys`, aliased
+    symbols sharing a key both emit), each chunk counted against the
+    shared Upstox limiter before the request (see
+    :func:`_ohlc_chunk_allowed`); a chunk the limiter refuses is skipped.
+    Chunks fetch concurrently (``ThreadPoolExecutor``, at most
+    ``_I1_MAX_WORKERS`` workers; a single chunk runs inline) with a
+    per-chunk SDK client built inside the worker (:func:`_fetch_i1_chunk`)
+    — the ``1d`` batch path stays sequential.
+
+    Returns ``{symbol_upper: entry}`` where entry is::
+
+        {
+          "live": BarDict | None,
+          "prev": BarDict | None,
+          "last_price": float | None,
+        }
+
+    with ``BarDict = {"open": float, "high": float, "low": float,
+    "close": float, "volume": float, "ts": pd.Timestamp}`` (``ts``
+    tz-aware UTC, parsed from the block's epoch seconds/milliseconds or
+    ISO string).
+
+    ``live`` is the forming current minute (``live_ohlc`` block);
+    ``prev`` is the authoritative CLOSED 1m bar (``prev_ohlc`` block —
+    the 1d interval always returns null here, which is why this fetches
+    I1). Each side is validated independently (``> 0`` OHLC checks from
+    :func:`_quote_ohlcv` plus a parseable ``ts``): the entry is emitted
+    whenever EITHER side is valid — invalid live yields ``live=None``
+    with the valid ``prev`` still returned (dropping it would lose that
+    closed minute and open a >1min gap next tick), invalid prev yields
+    ``prev=None`` with the valid ``live`` still returned. A symbol is
+    omitted only when BOTH blocks are invalid / carry no parseable ts.
+
+    No freshness/session gate beyond each returned bar carrying a valid
+    timestamp: stale bars are returned as-is and the caller (live engine)
+    decides staleness — e.g. that ``prev.ts`` is the minute before
+    ``live.ts`` and ``live.ts`` is the current minute.
+
+    Never raises: returns ``{}`` on any failure (missing analytics token,
+    unresolved keys, HTTP error, bad payload) and ``{}`` for an empty
+    symbol list.
+    """
+    try:
+        syms = [str(s).upper() for s in (symbols or []) if str(s or "").strip()]
+        if not syms:
+            return {}
+        try:
+            from upstox_client import ApiClient, Configuration
+            from upstox_client.api.market_quote_v3_api import MarketQuoteV3Api
+        except Exception:
+            return {}
+        try:
+            keys = _ohlc_instrument_keys(syms)
+        except Exception:
+            return {}
+        if not keys:
+            return {}
+        try:
+            token = get_upstox_token()
+        except Exception:
+            return {}
+        # Symbols may share an instrument key (alias rows); keep every
+        # symbol per key so both emit the entry, dedupe keys for the wire.
+        syms_by_key: dict[str, list[str]] = {}
+        for sym, key in keys.items():
+            syms_by_key.setdefault(key, []).append(sym)
+        key_list = list(dict.fromkeys(keys[s] for s in syms if s in keys))
+        chunks = [
+            key_list[i : i + _OHLC_BATCH_CHUNK]
+            for i in range(0, len(key_list), _OHLC_BATCH_CHUNK)
+        ]
+        if not chunks:
+            return {}
+
+        def _run(chunk):
+            return _fetch_i1_chunk(
+                chunk,
+                token=token,
+                api_client_cls=ApiClient,
+                configuration_cls=Configuration,
+                market_quote_api_cls=MarketQuoteV3Api,
+                syms_by_key=syms_by_key,
+            )
+
+        out: dict[str, dict] = {}
+        try:
+            if len(chunks) == 1:
+                out.update(_run(chunks[0]))
+            else:
+                # Chunk-local dicts merged only here, in the parent
+                # thread; one chunk failing cannot poison the others.
+                with ThreadPoolExecutor(
+                    max_workers=min(_I1_MAX_WORKERS, len(chunks))
+                ) as pool:
+                    for part in pool.map(_run, chunks):
+                        out.update(part)
+        except Exception:
+            pass
+        return out
+    except Exception:
+        return {}
 
 
 def _has_session_bar(df: pd.DataFrame, ts) -> bool:
@@ -1277,9 +1593,194 @@ def _concat_merge(*frames: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
     return out
 
 
-def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
-    if df.empty:
+def _attach_session_extras(
+    df: pd.DataFrame, result: pd.DataFrame, extras: list
+) -> pd.DataFrame:
+    """Attach non-OHLCV columns to session-binned output (last per bin).
+
+    Each source row is assigned to the output bin whose start is the
+    greatest bin timestamp ``<=`` the row (``searchsorted`` right-minus-1).
+    Index-range assignment handles the session binner's merged trailing
+    stub naturally: the stub's rows fall after the merged bin's start
+    and before any following bin, so they land in that bin. The first
+    output bin of each session starts at the session's first bar, so no
+    row precedes its bin; rows in the final bin extend to the session
+    end. Rows before the first output bin (only possible when the
+    binner returned an unrelated frame) are dropped from the extras.
+    """
+    if result is None or getattr(result, "empty", True) or not extras:
+        return result
+    pos = result.index.searchsorted(df.index, side="right") - 1
+    mask = pos >= 0
+    if not mask.any():
+        return result
+    frame = df.loc[mask, list(extras)].copy()
+    frame["_bin"] = pos[mask]
+    agg = frame.groupby("_bin", sort=True).last().reindex(range(len(result)))
+    out = result.copy()
+    for column in extras:
+        out[column] = agg[column].to_numpy()
+    order = [column for column in df.columns if column in out.columns]
+    return out[order] if order else out
+
+
+def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
+    # Mirrors chart_patterns.candles._resample_session_binned: IST bins anchored
+    # at each session's first bar, trailing <25% stub merged into the prior bin.
+    orig_tz = df.index.tz
+    if orig_tz is None:
+        ist_index = df.index.tz_localize("UTC").tz_convert(_IST)
+    else:
+        ist_index = df.index.tz_convert(_IST)
+    columns = list(df.columns)
+    diffs = pd.Series(ist_index).diff().dropna()
+    diffs = diffs[diffs > pd.Timedelta(0)]
+    step = diffs.median() if not diffs.empty else None
+    if step is not None and not (pd.notna(step) and step > pd.Timedelta(0)):
+        step = None
+    work = df.copy()
+    work.index = ist_index
+    width = pd.Timedelta(minutes=int(tf_minutes))
+    timestamps: list = []
+    rows: list = []
+    for _session_date, group in work.groupby(ist_index.date):
+        group = group.sort_index()
+        if group.empty:
+            continue
+        first = group.index[0]
+        last = group.index[-1]
+        bins = [int(delta // width) for delta in (group.index - first)]
+        bin_ids = sorted(set(bins))
+        merge_last = False
+        if len(bin_ids) > 1:
+            final_start = first + width * bin_ids[-1]
+            end = last + (step or width)
+            session_close = None
+            if 9 * 60 <= first.hour * 60 + first.minute <= 9 * 60 + 30:
+                try:
+                    from trading.utils import MARKET_CLOSE
+
+                    close_hour, close_minute = MARKET_CLOSE
+                except Exception:
+                    close_hour, close_minute = 15, 30
+                close = first.normalize() + pd.Timedelta(
+                    hours=close_hour, minutes=close_minute
+                )
+                if last <= close + (step or pd.Timedelta(0)):
+                    session_close = close
+            if session_close is not None and end >= session_close:
+                end = session_close
+            merge_last = (end - final_start) < width * 0.25
+        for position, bin_id in enumerate(bin_ids):
+            if merge_last and position >= len(bin_ids) - 2:
+                continue
+            chunk = group[[b == bin_id for b in bins]]
+            timestamps.append(first + width * bin_id)
+            rows.append(_aggregate_session_bin(chunk, columns))
+        if merge_last:
+            chunk = group[[b >= bin_ids[-2] for b in bins]]
+            timestamps.append(first + width * bin_ids[-2])
+            rows.append(_aggregate_session_bin(chunk, columns))
+    if not rows:
         return df
+    out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=columns)
+    out = out.dropna(subset=["close"])
+    try:
+        if orig_tz is None:
+            out.index = out.index.tz_convert("UTC").tz_localize(None)
+        else:
+            out.index = out.index.tz_convert(orig_tz)
+    except Exception:
+        pass
+    return out
+
+
+def _aggregate_session_bin(chunk: pd.DataFrame, columns: list) -> dict:
+    row = {}
+    for name in columns:
+        values = chunk[name]
+        if name == "open":
+            row[name] = values.iloc[0]
+        elif name == "high":
+            row[name] = values.max()
+        elif name == "low":
+            row[name] = values.min()
+        elif name == "volume":
+            row[name] = values.sum()
+        else:
+            row[name] = values.iloc[-1]
+    return row
+
+
+def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
+    """Resample candles to ``tf_minutes``.
+
+    Intraday widths (``< 1440``) delegate to the session-binned resampler
+    in ``chart_patterns.candles`` (bins anchored to each session's first
+    bar, 09:15 IST for NSE, trailing ``<25%`` stub merged) instead of the
+    pandas UTC grid below, whose 1h bins anchor at 09:30 IST. Extra
+    columns outside OHLCV (live frames always carry ``oi``) are preserved
+    on the delegated result with last-value-per-bin aggregation
+    (:func:`_attach_session_extras`). A frame without ``close`` keeps the
+    grid path, which fails loud, rather than the binner's silent
+    return-input-unchanged. Fallback chain: candles delegation ->
+    local session binner (:func:`_resample_session_binned`, which
+    aggregates every column itself) -> grid below; each failed stage
+    logs a warning. A non-numeric ``tf_minutes`` falls through to the
+    grid, whose ``_resample_rule`` raises as it always did. Daily+
+    widths always use the grid.
+
+    Cost note: the session binner is O(bars x bins) per session via
+    boolean masks, so bounded registry windows are fine while wide
+    explicit windows pay noticeably more than the grid path.
+    """
+    if df is None or df.empty:
+        return df
+    try:
+        minutes = int(tf_minutes)
+    except Exception:
+        # Garbage width: fall through to the grid below, whose
+        # _resample_rule int() conversion raises as it always did.
+        minutes = None
+    if (
+        minutes is not None
+        and minutes < 1440
+        and isinstance(df.index, pd.DatetimeIndex)
+        and "close" in df.columns
+    ):
+        # Lazy import: candles imports this module at top level, so an
+        # eager import here would cycle. Fallback chain: candles session
+        # binner -> local mirror (_resample_session_binned) -> grid.
+        extras = [
+            column
+            for column in df.columns
+            if column not in ("open", "high", "low", "close", "volume")
+        ]
+        delegated = None
+        try:
+            from chart_patterns.candles import _resample as _session_resample
+
+            delegated = _session_resample(df, minutes)
+        except Exception as exc:
+            logger.warning(
+                "market_data._resample: session-binned delegation "
+                "failed (%s); falling back to local session binner",
+                type(exc).__name__,
+            )
+        if delegated is not None:
+            if extras:
+                return _attach_session_extras(df, delegated, extras)
+            return delegated
+        try:
+            # The local binner aggregates every column itself (extras
+            # last-value), so no attach step is needed on this path.
+            return _resample_session_binned(df, minutes)
+        except Exception as exc:
+            logger.warning(
+                "market_data._resample: local session binner "
+                "failed (%s); falling back to pandas grid",
+                type(exc).__name__,
+            )
     rule = _resample_rule(tf_minutes)
     agg = {"open": "first", "high": "max", "low": "min", "close": "last"}
     if "volume" in df.columns:

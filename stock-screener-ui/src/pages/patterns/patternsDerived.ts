@@ -2,12 +2,17 @@ import { hitChangePct, hitLastPrice } from "@/components/patterns/patternFormat"
 import { matchSequence } from "@/components/patterns/sequenceMatch";
 import { selectLastN } from "@/components/patterns/selectLastN";
 import type { PatternMatrixRow } from "@/components/patterns/symbolMatrix";
+import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type {
   PatternFilters,
   PatternHitDTO,
+  PatternMatrixHitDTO,
   PatternMatrixResponse,
   PatternSummary,
 } from "@/types/chartPatterns";
+
+/** Enriched results hits and slim matrix payload hits feed the same merge. */
+export type MatrixHitInput = PatternHitDTO | PatternMatrixHitDTO;
 
 /**
  * Only the filter fields that can change which hits survive sequencing.
@@ -80,7 +85,7 @@ export function sequenceHits(hits: PatternHitDTO[], args: SequenceFilterArgs): P
 }
 
 /** Same logical hit: id wins when both carry one, else the matrix identity fields. */
-function sameMatrixHit(slim: PatternHitDTO, enriched: PatternHitDTO): boolean {
+function sameMatrixHit(slim: PatternMatrixHitDTO, enriched: PatternMatrixHitDTO): boolean {
   if (slim.id != null && enriched.id != null) return slim.id === enriched.id;
   return (
     slim.symbol === enriched.symbol &&
@@ -92,10 +97,11 @@ function sameMatrixHit(slim: PatternHitDTO, enriched: PatternHitDTO): boolean {
 /** Quote merge and per-symbol hit grouping share one pass over the hits. */
 export function buildMatrixRows(
   rows: PatternMatrixRow[],
-  hits: PatternHitDTO[],
+  hits: MatrixHitInput[],
   history: number,
+  allowedTimeframes?: string[],
 ): PatternMatrixRow[] {
-  const bySymbol = new Map<string, PatternHitDTO[]>();
+  const bySymbol = new Map<string, MatrixHitInput[]>();
   const quotes = new Map<string, { ltp: number | null; change: number | null; explicit: boolean }>();
   for (const hit of hits) {
     const group = bySymbol.get(hit.symbol);
@@ -122,17 +128,36 @@ export function buildMatrixRows(
       const slimBest = row.best;
       const hitsForSymbol = bySymbol.get(row.symbol) ?? [];
       // The matrix payload strips candles, but the results feed carries the
-      // same logical hit enriched. Swap the payload only; the pick and order
-      // come from the slim row (and the component's own best-of) unchanged.
+      // same logical hit enriched. Swap the payload only; the pick comes
+      // from the slim row (backend best) in every mode.
       const best = slimBest
         ? hitsForSymbol.find((hit) => sameMatrixHit(slimBest, hit)) ?? slimBest
         : slimBest;
+      const selectedHits = selectLastN(hitsForSymbol, history);
+      // The feed carries only the primary TF, so in a multi-TF matrix the
+      // backend's latest-per-TF slim hits for other TFs must ride along:
+      // without them those cells stay glyph-only chips-less and the
+      // component's best-of over feed hits diverges from the backend best
+      // the stepper uses. Feed-TF payload hits are skipped (the enriched
+      // feed hit is their replacement), which keeps single-TF rows — and
+      // single-TF matrix-All sections — byte-identical to before.
+      const feedTimeframes = new Set(hitsForSymbol.map((hit) => hit.timeframe));
+      const allowed = allowedTimeframes ? new Set(allowedTimeframes) : null;
+      const secondaryHits: PatternMatrixHitDTO[] = [];
+      const seen: MatrixHitInput[] = [...selectedHits];
+      for (const hit of [...(row.hits ?? []), ...(slimBest ? [slimBest] : [])]) {
+        if (!hit.timeframe || feedTimeframes.has(hit.timeframe)) continue;
+        if (allowed && !allowed.has(hit.timeframe)) continue;
+        if (seen.some((kept) => sameMatrixHit(hit, kept))) continue;
+        seen.push(hit);
+        secondaryHits.push(hit);
+      }
       return {
         ...row,
         ltp: quote?.ltp ?? row.ltp ?? slimBest?.end_price ?? null,
         day_change_pct: quote?.change ?? row.day_change_pct ?? null,
-        hits: selectLastN(hitsForSymbol, history),
-        hit_count: hitsForSymbol.length,
+        hits: [...selectedHits, ...secondaryHits],
+        hit_count: hitsForSymbol.length + secondaryHits.length,
         best,
       };
     });
@@ -141,10 +166,15 @@ export function buildMatrixRows(
 export function summarizeDisplay(
   base: PatternSummary | null,
   latest: PatternHitDTO[],
-  resultCount: number,
-  total: number,
+  // Pagination context kept for the call-site contract; the counts below are
+  // always recounted from the displayed items. When every result is loaded
+  // the recount matches the server summary (modulo client-side narrowing such
+  // as history/index-group), and when the feed is paginated it stays honest
+  // instead of presenting server totals as in-view counts.
+  _resultCount: number,
+  _total: number,
 ): PatternSummary | null {
-  if (!base || resultCount < total) return base;
+  if (!base) return base;
   const patternCounts: Record<string, number> = {};
   const familyCounts: Record<string, number> = {};
   let confirmed = 0;
@@ -169,6 +199,112 @@ export function summarizeDisplay(
   };
 }
 
+/** Backend best rank (`_matrix_rank_key`): confidence desc, then bars_ago asc. */
+function compareBestHit(a: MatrixHitInput, b: MatrixHitInput): number {
+  const confA = a.confidence ?? Number.NEGATIVE_INFINITY;
+  const confB = b.confidence ?? Number.NEGATIVE_INFINITY;
+  if (confA !== confB) return confB - confA;
+  return (a.bars_ago ?? Number.POSITIVE_INFINITY) - (b.bars_ago ?? Number.POSITIVE_INFINITY);
+}
+
+/**
+ * All-timeframes summary derived from the visible TF-columns sections.
+ * Hits are deduped across sections (by id when present, else the
+ * symbol/timeframe/pattern/date identity). Header counts are union-SYMBOL
+ * counts, not hit counts: Patterns and In view are the deduped symbol
+ * union (a symbol hit on three TFs is one row of the matrix, so the header
+ * reconciles with the TF-columns union and the per-TF header counts), and
+ * Confirmed counts symbols with at least one raw-`confirmed` hit (never
+ * `display_status`). Bull/Bear counts each symbol once, by its best hit's
+ * direction: the section rows' backend `best` wins when that hit is itself
+ * visible, ranked across sections by the backend rank; otherwise the
+ * symbol's visible hits are ranked the same way. A best that is not among
+ * the visible hits never leaks into the counts. `pattern_counts` /
+ * `family_counts` stay deduped HIT counts (the filter-rail contract), and
+ * scan-level facts come from `base` when present. Returns null when the
+ * sections carry no visible hits, so callers keep the existing zero/empty
+ * summary states unchanged.
+ */
+export function summarizeMatrixAllDisplay(
+  base: PatternSummary | null,
+  sections: Array<{
+    rows: Array<{ symbol?: string; best?: MatrixHitInput | null; hits?: MatrixHitInput[] | null }>;
+  }>,
+  fallbackDataThrough?: string | null,
+): PatternSummary | null {
+  const seen = new Set<string>();
+  const hits: MatrixHitInput[] = [];
+  const hitsBySymbol = new Map<string, MatrixHitInput[]>();
+  for (const section of sections) {
+    for (const row of section.rows) {
+      for (const hit of row.hits ?? []) {
+        const key =
+          hit.id != null
+            ? `id:${hit.id}|${hit.symbol}|${hit.timeframe}`
+            : `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date ?? ""}|${hit.end_date ?? ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        hits.push(hit);
+        const group = hitsBySymbol.get(hit.symbol);
+        if (group) group.push(hit);
+        else hitsBySymbol.set(hit.symbol, [hit]);
+      }
+    }
+  }
+  if (hits.length === 0) return null;
+  const patternCounts: Record<string, number> = {};
+  const familyCounts: Record<string, number> = {};
+  for (const hit of hits) {
+    patternCounts[hit.pattern_id] = (patternCounts[hit.pattern_id] ?? 0) + 1;
+    familyCounts[hit.family] = (familyCounts[hit.family] ?? 0) + 1;
+  }
+  // Backend bests per symbol, restricted to hits that are actually visible
+  // in the sections (the matched deduped hit, so ranking uses visible data).
+  const backendBestsBySymbol = new Map<string, MatrixHitInput[]>();
+  for (const section of sections) {
+    for (const row of section.rows) {
+      const best = row.best;
+      if (!best) continue;
+      const group = hitsBySymbol.get(best.symbol ?? row.symbol ?? "");
+      const matched = group?.find((hit) => sameMatrixHit(best as PatternMatrixHitDTO, hit as PatternMatrixHitDTO));
+      if (!matched) continue;
+      const bests = backendBestsBySymbol.get(matched.symbol);
+      if (bests) {
+        if (!bests.includes(matched)) bests.push(matched);
+      } else {
+        backendBestsBySymbol.set(matched.symbol, [matched]);
+      }
+    }
+  }
+  let confirmed = 0;
+  let bullish = 0;
+  let bearish = 0;
+  for (const [symbol, symbolHits] of hitsBySymbol) {
+    if (symbolHits.some((hit) => hit.status === "confirmed")) confirmed += 1;
+    const pool = backendBestsBySymbol.get(symbol) ?? symbolHits;
+    let bestHit: MatrixHitInput | null = null;
+    for (const hit of pool) {
+      if (!bestHit || compareBestHit(hit, bestHit) < 0) bestHit = hit;
+    }
+    if (bestHit?.direction === "bullish") bullish += 1;
+    else if (bestHit?.direction === "bearish") bearish += 1;
+  }
+  const unionSymbols = hitsBySymbol.size;
+  return {
+    scanned: base?.scanned ?? 0,
+    patterns: unionSymbols,
+    in_view: unionSymbols,
+    confirmed,
+    forming: base?.forming ?? 0,
+    bullish,
+    bearish,
+    data_through: base?.data_through ?? fallbackDataThrough ?? null,
+    last_scan_at: base?.last_scan_at ?? null,
+    pattern_counts: patternCounts,
+    family_counts: familyCounts,
+  };
+}
+
 export function usedMatrixTimeframes(data: PatternMatrixResponse | null): string[] {
   const used = new Set<string>();
   for (const row of data?.rows ?? []) {
@@ -182,6 +318,28 @@ export function stepIndex(length: number, current: number, delta: number): numbe
   if (length <= 0) return -1;
   if (current < 0) return delta > 0 ? 0 : length - 1;
   return (((current + delta) % length) + length) % length;
+}
+
+/**
+ * Merge a preset patch onto the staged draft as a complete filter state:
+ * keys the preset does not mention reset to defaults. The symbol scope is
+ * exempt (a preset must not silently empty a custom universe), and so is
+ * the results search `q` — it is not a rail control, so resetting it here
+ * would wipe a query the user cannot see while the filter modal is open.
+ * An explicit preset `q` (including "") still wins.
+ */
+export function mergePresetOntoFilters(
+  prev: PatternFilters,
+  patch: Partial<PatternFilters>,
+): PatternFilters {
+  const merged: PatternFilters = {
+    ...DEFAULT_PATTERN_FILTERS,
+    ...patch,
+    symbols: prev.symbols,
+    symbol: prev.symbol,
+  };
+  if (patch.q == null) merged.q = prev.q ?? "";
+  return merged;
 }
 
 export function sameFilters(a: PatternFilters, b: PatternFilters): boolean {

@@ -1,0 +1,26 @@
+{
+  "feature": "connections-labels",
+  "route": "/screener?tab=market&view=vis&vis=connections",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [1600],
+  "sha256": {
+    "connections-labels-sankey-before-1600.png": "aa833154181a19580e592cda55c8b1e5911fef3da9e5fa0196227026b1448004",
+    "connections-labels-sankey-after-1600.png": "6a314476ca7a3dc9c774013501d47fa5729fe998861c173578c2107529af980b"
+  },
+  "states": [
+    {
+      "id": "sankey-before",
+      "files": {
+        "1600": "connections-labels-sankey-before-1600.png"
+      },
+      "covers": "Pre-fix live regression-smoke capture (NIFTY 500 source, >=3% min-flow): every two-line Sankey label's name strikes through its value line (~8px pitch at 12px font, one continuous ~17px text band)."
+    },
+    {
+      "id": "sankey-after-fixture",
+      "files": {
+        "1600": "connections-labels-sankey-after-1600.png"
+      },
+      "covers": "Post-fix fixture capture in the worktree (dense synthetic 20-group graph via the connections E2E route-mock harness, WT Vite on :5197): name/value lines separated on a 16px pitch with a clear gap on the source and every kept right-hand label. Live post-merge capture deferred to the post-fast-forward lane."
+    }
+  ]
+}

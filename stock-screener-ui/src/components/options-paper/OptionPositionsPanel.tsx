@@ -301,6 +301,9 @@ export function OptionPositionsPanel() {
             enableSorting={false}
             dataTestId="option-positions-table"
             ariaLabel="Option paper positions"
+            dense
+            stickyHeader
+            fillContainer
             bare
             minTableWidth={isCompact() ? 300 : undefined}
             getRowTestId={(row) => `option-positions-row-${row.id}`}

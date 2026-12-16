@@ -240,8 +240,8 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         size: 30,
         header: "#",
         enableSorting: false,
-        meta: { align: "center" },
-        cell: ({ row }) => <div class="flex items-center justify-center"><Text size="xs" ta="center">{numberOf(row.original)}</Text></div>,
+        meta: { align: "right" },
+        cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right">{numberOf(row.original)}</Text></div>,
       },
       {
         id: "entry_time",
@@ -584,6 +584,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
           {/* paper = governing dense preset for backtest tables; change requires budget re-measure */}
           <TanStackTable<Trade>
             metricsPreset="paper"
+            dense
             fillContainer
             stickyHeader
             remountChangedRows

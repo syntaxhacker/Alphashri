@@ -11,6 +11,7 @@ import { getPanelSpec } from "../../components/window/panelRegistry";
 import type { SectionDefinition } from "../../state/sections/types";
 import {
   createSectionPanelSpec,
+  createSectionWindow,
   getSectionPanelSpecs,
   isSectionPanelId,
   resetSectionPanels,
@@ -89,6 +90,20 @@ describe("dynamic section panel specs", () => {
     expect(live.map((spec) => spec.id)).toEqual(["section:vwap-reclaim"]);
     expect(getSectionPanelSpecs().map((spec) => spec.id)).toEqual(["section:vwap-reclaim"]);
     expect(getPanelSpec("section:vwap-reclaim")?.title).toBe("VWAP Reclaim");
+  });
+
+  it("picker-created section windows reuse a freed quadrant instead of going off-canvas", () => {
+    syncSectionPanels([SECTION]);
+    const canvas = { w: 1280, h: 800 };
+    const existing = [
+      { id: "a-1", type: "sector.table", title: "A", x: 8, y: 488, w: 626, h: 304, z: 1 },
+      { id: "b-2", type: "sector.movers", title: "B", x: 652, y: 8, w: 620, h: 462, z: 2 },
+      { id: "c-3", type: "market.heatmap", title: "C", x: 652, y: 488, w: 620, h: 304, z: 3 },
+    ];
+    const created = createSectionWindow(sectionPanelId(SECTION.id), 4, canvas, 3, existing);
+    expect(created).toMatchObject({ x: 8, y: 8, w: 644, h: 480 });
+    expect(created!.x + created!.w).toBeLessThanOrEqual(canvas.w);
+    expect(created!.y + created!.h).toBeLessThanOrEqual(canvas.h);
   });
 
   it("deleting a pinned section leaves a named empty state instead of an unknown-panel crash", () => {
