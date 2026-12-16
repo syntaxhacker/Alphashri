@@ -194,7 +194,10 @@ def test_time_to_break_put_down_finite_put_up_none(tmp_path, monkeypatch):
     assert put_row["time_to_break_min"] is None
 
 
-def test_missing_tape_returns_404(tmp_path, monkeypatch):
+def test_missing_tape_returns_200_empty(tmp_path, monkeypatch):
+    # Contract (options_walls.get_options_walls): no tape rows is an expected
+    # absence on this polled endpoint — 200-empty in the success shape
+    # (tape #725 precedent), never a 404.
     missing = tmp_path / f"{DATE_STR}.jsonl"
     monkeypatch.setattr(
         options_walls, "_tape_path", lambda symbol, ds: missing
@@ -203,10 +206,13 @@ def test_missing_tape_returns_404(tmp_path, monkeypatch):
     app.include_router(options_walls.router)
     client = TestClient(app)
     resp = client.get(f"/api/reports/options/NIFTY/walls?date={DATE_STR}")
-    assert resp.status_code == 404
-    body = resp.json()["detail"]
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["available"] is False
     assert body["is_trading_day"] is False
     assert "message" in body
+    assert body["calls"] == [] and body["puts"] == []
+    assert body["nearest_call"] is None and body["nearest_put"] is None
 
 
 # --------------------------------------------------- nearest / top parity guards

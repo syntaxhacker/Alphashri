@@ -55,8 +55,8 @@ from collections import deque
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from zoneinfo import ZoneInfo
 
+import config
 import numpy as np
 import pandas as pd
 
@@ -82,9 +82,9 @@ __all__ = [
     "grade_hit_outcome",
 ]
 
-#: IST zone for session binning. The spec pins Asia/Kolkata via zoneinfo
-#: (``config.IST`` is a fixed-offset tz; both agree for IST, which has no DST).
-IST = ZoneInfo("Asia/Kolkata")
+#: IST zone for session binning: the canonical ``config.IST`` (fixed
+#: +05:30 offset; IST has no DST, so instants agree with the IANA zone).
+IST = config.IST
 
 #: Timeframes each tier is allowed to run live detection on.
 TIER_TIMEFRAMES: dict[str, tuple[str, ...]] = {
