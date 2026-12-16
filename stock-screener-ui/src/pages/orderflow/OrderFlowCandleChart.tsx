@@ -51,6 +51,9 @@ export function OrderFlowCandleChart(props: Props) {
   let fitted = false;
   let lastMinutes = 0;
   let lastFirstMs = 0;
+  let rafId: number | null = null;
+  let timeoutId: number | null = null;
+  let cachedAbsorption: AbsorptionEvent[] = [];
 
   const toTime = (iso: string): Time =>
     Math.floor(parseIstTime(iso) / 1000) as unknown as Time;
@@ -132,6 +135,10 @@ export function OrderFlowCandleChart(props: Props) {
 
     onCleanup(() => {
       disposed = true;
+      if (rafId != null) cancelAnimationFrame(rafId);
+      if (timeoutId != null) window.clearTimeout(timeoutId);
+      rafId = null;
+      timeoutId = null;
       observer.disconnect();
       try {
         chart?.remove();
@@ -144,6 +151,7 @@ export function OrderFlowCandleChart(props: Props) {
       volume = null;
       markers = null;
       priceLines = [];
+      cachedAbsorption = [];
     });
   });
 
@@ -239,9 +247,21 @@ export function OrderFlowCandleChart(props: Props) {
       chart.timeScale().fitContent();
       fitted = true;
     }
+    // Compute once per payload/minutes change; refreshOverlays reuses this on pan/zoom.
+    cachedAbsorption = computeAbsorption(payload, 0.05, minutes);
     // The chart needs one layout pass before timeToCoordinate returns values.
-    requestAnimationFrame(() => refreshOverlays());
-    window.setTimeout(() => refreshOverlays(), 80);
+    // Cancel any pending refresh from a previous payload/minutes update to avoid
+    // redundant redraws piling up.
+    if (rafId != null) cancelAnimationFrame(rafId);
+    if (timeoutId != null) window.clearTimeout(timeoutId);
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      refreshOverlays();
+    });
+    timeoutId = window.setTimeout(() => {
+      timeoutId = null;
+      refreshOverlays();
+    }, 80);
   });
 
   function refreshOverlays() {
@@ -251,8 +271,7 @@ export function OrderFlowCandleChart(props: Props) {
     const series = candles;
     if (!overlay || !currentChart || !series) return;
     overlay.replaceChildren();
-    const minutes = props.minutes ?? 5;
-    const events = computeAbsorption(props.payload, 0.05, minutes);
+    const events = cachedAbsorption;
     if (events.length === 0) return;
     const width = overlay.clientWidth;
     const height = overlay.clientHeight;

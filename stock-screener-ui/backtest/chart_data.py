@@ -15,6 +15,36 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 
 
+def _format_index_times(index) -> tuple[list[str], list[str], list[str]]:
+    """Batch-format an index into (iso_times, dates, hhmm) lists.
+
+    Handles DatetimeIndex (tz-aware/naive) with vectorized strftime and
+    falls back to the original per-element behavior for generic indices.
+    """
+    if isinstance(index, pd.DatetimeIndex):
+        idx = index
+        if idx.tz is not None:
+            idx = idx.tz_convert(config.IST).tz_localize(None)
+        times = idx.strftime('%Y-%m-%dT%H:%M:%S').tolist()
+        # Preserve sub-second precision when present (isoformat includes it).
+        if len(idx) > 0 and ((idx.nanosecond % 1_000_000_000) != 0).any():
+            times = [ts.isoformat() for ts in idx]
+        dates = idx.strftime('%Y-%m-%d').tolist()
+        time_strs = idx.strftime('%H:%M').tolist()
+        return times, dates, time_strs
+
+    times: list[str] = []
+    dates: list[str] = []
+    time_strs: list[str] = []
+    for dt in index:
+        if hasattr(dt, 'tz_convert') and getattr(dt, 'tz', None) is not None:
+            dt = dt.tz_convert(config.IST).replace(tzinfo=None)
+        times.append(dt.isoformat() if hasattr(dt, 'isoformat') else str(dt))
+        dates.append(dt.strftime('%Y-%m-%d') if hasattr(dt, 'strftime') else str(dt)[:10])
+        time_strs.append(dt.strftime('%H:%M') if hasattr(dt, 'strftime') else '00:00')
+    return times, dates, time_strs
+
+
 def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
     """
     Convert DataFrame or dict to ECharts candlestick format.
@@ -38,8 +68,36 @@ def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
         lows = candle_data.get('low', [])
         closes = candle_data.get('close', [])
         volumes = candle_data.get('volume', [])
+        n = len(indices)
+        if n == 0:
+            return candles
 
-        for i in range(len(indices)):
+        # Fast path: batch-parse uniform, valid ISO timestamps.
+        parsed = None
+        try:
+            parsed_candidate = pd.DatetimeIndex(pd.to_datetime(indices, errors='coerce'))
+            if len(parsed_candidate) == n and not parsed_candidate.isna().any():
+                parsed = parsed_candidate
+        except Exception:
+            parsed = None
+
+        if parsed is not None:
+            times, dates, time_strs = _format_index_times(parsed)
+            for i in range(n):
+                candles.append({
+                    'time': times[i],
+                    'date': dates[i],
+                    'time_str': time_strs[i],
+                    'open': float(opens[i]) if i < len(opens) else 0,
+                    'high': float(highs[i]) if i < len(highs) else 0,
+                    'low': float(lows[i]) if i < len(lows) else 0,
+                    'close': float(closes[i]) if i < len(closes) else 0,
+                    'volume': int(volumes[i]) if i < len(volumes) else 0,
+                })
+            return candles
+
+        # Fallback: preserve original per-row behavior (skips invalid rows).
+        for i in range(n):
             try:
                 time_str = indices[i]
                 dt = datetime.fromisoformat(time_str)
@@ -72,19 +130,20 @@ def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
     closes = candle_data['close'].to_numpy()
     volumes = candle_data['volume'].to_numpy() if 'volume' in candle_data.columns else None
 
-    for i, dt in enumerate(index):
-        if hasattr(dt, 'tz_convert') and dt.tz is not None:
-            dt = dt.tz_convert(config.IST).replace(tzinfo=None)
+    times, dates, time_strs = _format_index_times(index)
+    n = len(index)
+    vol_arr = volumes
 
+    for i in range(n):
         candles.append({
-            'time': dt.isoformat() if hasattr(dt, 'isoformat') else str(dt),
-            'date': dt.strftime('%Y-%m-%d') if hasattr(dt, 'strftime') else str(dt)[:10],
-            'time_str': dt.strftime('%H:%M') if hasattr(dt, 'strftime') else '00:00',
+            'time': times[i],
+            'date': dates[i],
+            'time_str': time_strs[i],
             'open': float(opens[i]),
             'high': float(highs[i]),
             'low': float(lows[i]),
             'close': float(closes[i]),
-            'volume': int(volumes[i]) if volumes is not None else 0,
+            'volume': int(vol_arr[i]) if vol_arr is not None else 0,
         })
 
     return candles
@@ -399,19 +458,40 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
             return []
 
         # Convert to series for rolling calculation
-        high_series = pd.Series(highs)
-        rolling_high = high_series.rolling(window=period, min_periods=1).max()
+        rolling_high = pd.Series(highs).rolling(window=period, min_periods=1).max().to_numpy()
 
+        n = len(indices)
+        parsed = None
+        try:
+            parsed_candidate = pd.DatetimeIndex(pd.to_datetime(indices, errors='coerce'))
+            if len(parsed_candidate) == n and not parsed_candidate.isna().any():
+                parsed = parsed_candidate
+        except Exception:
+            parsed = None
+
+        if parsed is not None:
+            _, dates, _ = _format_index_times(parsed)
+            return [
+                {
+                    'date': dates[i],
+                    'date_raw': dates[i],
+                    '52w_high': round(float(rolling_high[i]), 2),
+                }
+                for i in range(n)
+            ]
+
+        # Fallback: preserve original per-row behavior (skips invalid rows).
         levels = []
         for i, idx in enumerate(indices):
             try:
                 dt = datetime.fromisoformat(str(idx))
                 if dt.tzinfo is not None:
                     dt = dt.astimezone(config.IST).replace(tzinfo=None)
+                date_str = dt.strftime('%Y-%m-%d')
                 levels.append({
-                    'date': dt.strftime('%Y-%m-%d'),
-                    'date_raw': dt.strftime('%Y-%m-%d'),
-                    '52w_high': round(float(rolling_high.iloc[i]), 2),
+                    'date': date_str,
+                    'date_raw': date_str,
+                    '52w_high': round(float(rolling_high[i]), 2),
                 })
             except:
                 continue
@@ -421,22 +501,29 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
     if candles_df.empty:
         return []
 
-    rolling_high = candles_df['high'].rolling(window=period, min_periods=1).max()
+    rolling_high = candles_df['high'].rolling(window=period, min_periods=1).max().to_numpy()
+    index = candles_df.index
 
-    levels = []
-    for i, idx in enumerate(candles_df.index):
-        dt = idx
-        if hasattr(dt, 'tz_convert') and dt.tz is not None:
-            dt = dt.tz_convert(config.IST).replace(tzinfo=None)
+    if isinstance(index, pd.DatetimeIndex):
+        idx = index
+        if idx.tz is not None:
+            idx = idx.tz_convert(config.IST).tz_localize(None)
+        dates = idx.strftime('%Y-%m-%d').tolist()
+    else:
+        dates = []
+        for dt in index:
+            if hasattr(dt, 'tz_convert') and getattr(dt, 'tz', None) is not None:
+                dt = dt.tz_convert(config.IST).replace(tzinfo=None)
+            dates.append(dt.strftime('%Y-%m-%d') if hasattr(dt, 'strftime') else str(dt)[:10])
 
-        date_str = dt.strftime('%Y-%m-%d') if hasattr(dt, 'strftime') else str(dt)[:10]
-        levels.append({
-            'date': date_str,
-            'date_raw': date_str,
-            '52w_high': round(float(rolling_high.iloc[i]), 2),
-        })
-
-    return levels
+    return [
+        {
+            'date': dates[i],
+            'date_raw': dates[i],
+            '52w_high': round(float(rolling_high[i]), 2),
+        }
+        for i in range(len(dates))
+    ]
 
 
 def build_chart_data_for_symbol(

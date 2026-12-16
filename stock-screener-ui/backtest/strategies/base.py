@@ -180,52 +180,57 @@ class BaseStrategy(ABC):
 
         _include_costs = bool(params.get('include_costs', True)) if isinstance(params, dict) else True
         pooled_trades: List[Dict] = []
+        per_symbol_stats: Dict[str, Dict[str, Any]] = {}
         for _sym, _data in chart_data.items():
-            pooled_trades.extend((_data or {}).get('trades') or [])
+            _sym_trades = (_data or {}).get('trades') or []
+            if not _sym_trades:
+                continue
+            pooled_trades.extend(_sym_trades)
+            per_symbol_stats[_sym] = compute_stats(_sym_trades, include_costs=_include_costs)
         pooled = compute_stats(pooled_trades, include_costs=_include_costs)
 
         def _pf2(value):
             return round(value, 2) if value is not None else None
 
         for r in results:
-            sym_trades = (chart_data.get(r.get('symbol')) or {}).get('trades') or []
-            if sym_trades:
-                # Canonicalise legacy per-symbol fields from the same trade
-                # list the result was built from (chart_data[symbol].trades
-                # is run_single's trade_list), so per-symbol wins/losses/
-                # trades/win_rate agree with pooled totals under either
-                # include_costs setting — stored net_pnl may not.
-                s = compute_stats(sym_trades, include_costs=_include_costs)
-                pf2 = _pf2(s['profit_factor'])
-                r['wins'] = s['wins']
-                r['losses'] = s['losses']
-                r['breakeven'] = s['breakeven']
-                r['trades'] = s['trades']
-                r['win_rate'] = round(s['win_rate'], 1)
-                r['gross_pnl'] = s['gross_pnl']
-                r['total_costs'] = s['total_costs']
-                r['net_pnl'] = s['net_pnl']
-                r['pf'] = pf2
-                r['profit_factor'] = pf2
-                r['expectancy'] = s['expectancy']
-                r['avg_win'] = s['avg_win']
-                r['avg_loss'] = s['avg_loss']
-                r['gross_profit'] = s['gross_profit']
-                r['gross_loss'] = s['gross_loss']
-                r['max_drawdown'] = s['max_drawdown']
-                r['maxdd'] = s['max_drawdown']['abs_inr']
-                r['max_drawdown_pct'] = s['max_drawdown']['pct']
-                r['sharpe_ratio'] = s['sharpe_ratio']
-                r['net_pnl_pct'] = s['net_pnl_pct']
-                r['stats'] = s
-                # FE BacktestResult requires tp/sl/eod counts; producers that
-                # already set them (orb/sr/chaser/target) keep their values.
-                # Canonical exits keys are the engine exit_reason strings:
-                # TP/TARGET -> tp, SL -> sl, EOD/WEEK_END -> eod.
-                _exits = s.get('exits') or {}
-                r.setdefault('tp_exits', int(_exits.get('TP', 0) + _exits.get('TARGET', 0)))
-                r.setdefault('sl_exits', int(_exits.get('SL', 0)))
-                r.setdefault('eod_exits', int(_exits.get('EOD', 0) + _exits.get('WEEK_END', 0)))
+            s = per_symbol_stats.get(r.get('symbol'))
+            if s is None:
+                continue
+            # Canonicalise legacy per-symbol fields from the same trade
+            # list the result was built from (chart_data[symbol].trades
+            # is run_single's trade_list), so per-symbol wins/losses/
+            # trades/win_rate agree with pooled totals under either
+            # include_costs setting — stored net_pnl may not.
+            pf2 = _pf2(s['profit_factor'])
+            r['wins'] = s['wins']
+            r['losses'] = s['losses']
+            r['breakeven'] = s['breakeven']
+            r['trades'] = s['trades']
+            r['win_rate'] = round(s['win_rate'], 1)
+            r['gross_pnl'] = s['gross_pnl']
+            r['total_costs'] = s['total_costs']
+            r['net_pnl'] = s['net_pnl']
+            r['pf'] = pf2
+            r['profit_factor'] = pf2
+            r['expectancy'] = s['expectancy']
+            r['avg_win'] = s['avg_win']
+            r['avg_loss'] = s['avg_loss']
+            r['gross_profit'] = s['gross_profit']
+            r['gross_loss'] = s['gross_loss']
+            r['max_drawdown'] = s['max_drawdown']
+            r['maxdd'] = s['max_drawdown']['abs_inr']
+            r['max_drawdown_pct'] = s['max_drawdown']['pct']
+            r['sharpe_ratio'] = s['sharpe_ratio']
+            r['net_pnl_pct'] = s['net_pnl_pct']
+            r['stats'] = s
+            # FE BacktestResult requires tp/sl/eod counts; producers that
+            # already set them (orb/sr/chaser/target) keep their values.
+            # Canonical exits keys are the engine exit_reason strings:
+            # TP/TARGET -> tp, SL -> sl, EOD/WEEK_END -> eod.
+            _exits = s.get('exits') or {}
+            r.setdefault('tp_exits', int(_exits.get('TP', 0) + _exits.get('TARGET', 0)))
+            r.setdefault('sl_exits', int(_exits.get('SL', 0)))
+            r.setdefault('eod_exits', int(_exits.get('EOD', 0) + _exits.get('WEEK_END', 0)))
 
         _totals_pf = _pf2(pooled['profit_factor'])
         out: Dict[str, Any] = {

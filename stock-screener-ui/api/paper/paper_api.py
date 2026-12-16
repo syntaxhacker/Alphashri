@@ -170,8 +170,14 @@ def _get_symbol_trades_from_db(user_id: int, symbol: str, date: str) -> list:
         )
         if date:
             query = query.filter(TradeModel.exit_time >= date_start, TradeModel.exit_time <= date_end)
+        # Bound result set: one symbol/day should be small, but guard against unbounded scans.
+        limited = query.order_by(TradeModel.exit_time.asc()).limit(500)
+        rows = limited.all()
+        if not isinstance(rows, list):
+            # Compatibility: some tests mock query.all() on the pre-order_by query object.
+            rows = query.all()
         trades = []
-        for t in query.all():
+        for t in rows:
             d = t.to_dict()
             if d.get("entry_time") and d["entry_time"] != "":
                 try:
