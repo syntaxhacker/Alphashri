@@ -185,9 +185,16 @@ export function OrderFlowPage() {
     minutes();
     const interval = livePolling() ? 1000 : 10000;
     const timer = setInterval(() => {
-      void refresh(true);
+      if (document.visibilityState !== "hidden") void refresh(true);
     }, interval);
-    onCleanup(() => clearInterval(timer));
+    const onVisible = () => {
+      if (document.visibilityState !== "hidden") void refresh(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    onCleanup(() => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    });
   });
 
   // Broker health: fetch on mount, on every feed change, and every 60s while
@@ -199,7 +206,7 @@ export function OrderFlowPage() {
 
   usePolling(() => {
     void refreshHealth(feed());
-  }, 60_000);
+  }, 60_000, { pauseWhenHidden: true });
 
   onCleanup(() => {
     abortController?.abort();
