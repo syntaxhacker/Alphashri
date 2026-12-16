@@ -18,6 +18,30 @@ const NO_TRENDLINES: Trendline[] = [];
 // Start the chart just before its card scrolls into view so it is ready on paint.
 const MINI_CHART_ROOT_MARGIN = "200px";
 
+type MiniChartResizeHandler = (width: number, height: number) => void;
+
+// Shared across all mini-chart cards so a window resize does not fan out into a
+// per-card listener; each card registers its element and only resizes its own
+// chart when that element's size actually changes.
+const miniChartResizeHandlers = new WeakMap<Element, MiniChartResizeHandler>();
+let sharedMiniChartResizeObserver: ResizeObserver | undefined;
+
+function getSharedMiniChartResizeObserver(): ResizeObserver | undefined {
+  if (typeof ResizeObserver === "undefined") return undefined;
+  if (!sharedMiniChartResizeObserver) {
+    sharedMiniChartResizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const handler = miniChartResizeHandlers.get(entry.target);
+        if (!handler) continue;
+        const { width, height } = entry.contentRect;
+        if (width <= 0 || height <= 0) continue;
+        handler(width, height);
+      }
+    });
+  }
+  return sharedMiniChartResizeObserver;
+}
+
 export function PatternMiniChart(props: PatternMiniChartProps) {
   let chartEl: HTMLDivElement | undefined;
   let chart: ECharts.ECharts | undefined;
@@ -29,6 +53,8 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   // The results grid mounts far more cards than are on screen at once; defer
   // ECharts work until a card is near the viewport.
   const [visible, setVisible] = createSignal(false);
+  let lastWidth = 0;
+  let lastHeight = 0;
 
   // Per-row work stays lazy and is keyed on the hit's data references, so a
   // re-render that carries an equal hit does no filtering or option building.
@@ -93,13 +119,30 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
     };
   });
 
+  function resizeChartIfNeeded() {
+    if (!chart || !chartEl) return;
+    const width = chartEl.clientWidth;
+    const height = chartEl.clientHeight;
+    if (width <= 0 || height <= 0) return;
+    if (width === lastWidth && height === lastHeight) return;
+    lastWidth = width;
+    lastHeight = height;
+    chart.resize();
+  }
+
   async function applyOption(next: Record<string, unknown>) {
     const token = ++applyToken;
     const lib = await loadEchartsMini();
     if (disposed || !chartEl || !lib || !visible() || token !== applyToken) return;
-    if (!chart) chart = lib.init(chartEl, null) as ECharts.ECharts;
+    if (!chart) {
+      chart = lib.init(chartEl, null) as ECharts.ECharts;
+      lastWidth = chartEl.clientWidth;
+      lastHeight = chartEl.clientHeight;
+    }
     chart.setOption(next, true);
-    chart.resize();
+    // Avoid per-update resize fan-out: only resize when the container dimensions
+    // actually changed (e.g. first paint after a zero-sized layout).
+    resizeChartIfNeeded();
   }
 
   createEffect(() => {
@@ -126,9 +169,26 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
       setVisible(true);
     }
 
-    const handleResize = () => chart?.resize();
-    window.addEventListener("resize", handleResize);
-    onCleanup(() => window.removeEventListener("resize", handleResize));
+    const handleResize: MiniChartResizeHandler = (width, height) => {
+      if (!chart) return;
+      if (width === lastWidth && height === lastHeight) return;
+      lastWidth = width;
+      lastHeight = height;
+      chart.resize();
+    };
+
+    const resizeObserver = getSharedMiniChartResizeObserver();
+    if (el && resizeObserver) {
+      miniChartResizeHandlers.set(el, handleResize);
+      resizeObserver.observe(el);
+    }
+
+    onCleanup(() => {
+      if (el) {
+        miniChartResizeHandlers.delete(el);
+        sharedMiniChartResizeObserver?.unobserve(el);
+      }
+    });
   });
 
   onCleanup(() => {

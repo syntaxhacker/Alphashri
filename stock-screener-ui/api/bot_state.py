@@ -305,17 +305,17 @@ def get_bot_state(bot_id: int, user_id: int, db) -> Optional[dict]:
     _today_trade_count = None
     try:
         from sqlalchemy import func as _sa_func
-        _today_rows = db.query(Trade.net_pnl).filter(
+        _today_sum_val, _today_count_val = db.query(
+            _sa_func.coalesce(_sa_func.sum(Trade.net_pnl), 0.0).label("net_pnl"),
+            _sa_func.count(Trade.id),
+        ).filter(
             Trade.bot_id == bot_id,
             Trade.is_test == False,
             Trade.exit_time >= _today_start,
             Trade.exit_time <= _today_end,
-        ).all()
-        _today_trade_count = len(_today_rows)
-        _realized_today_net = sum(
-            float(r.net_pnl) if getattr(r, 'net_pnl', None) is not None else 0.0
-            for r in _today_rows
-        )
+        ).one()
+        _today_trade_count = int(_today_count_val or 0)
+        _realized_today_net = float(_today_sum_val or 0)
         _before_val = db.query(
             _sa_func.coalesce(_sa_func.sum(Trade.net_pnl), 0.0)
         ).filter(
