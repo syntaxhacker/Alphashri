@@ -451,12 +451,12 @@ async def list_history(current_user=Depends(get_current_user)):
     user_id = current_user.id
     from cache.redis_client import cache_get, cache_set
     _bh_key = f"backtest:{user_id}:history:list"
-    _cached = cache_get(_bh_key)
+    _cached = await asyncio.to_thread(cache_get, _bh_key)
     if _cached is not None:
         return _cached
-    history = list_backtest_history(user_id)
+    history = await asyncio.to_thread(list_backtest_history, user_id)
     result = _sanitize_for_json({'history': history})
-    cache_set(_bh_key, result, ttl=30)
+    await asyncio.to_thread(cache_set, _bh_key, result, 30)
     return result
 
 
@@ -464,24 +464,24 @@ async def list_history(current_user=Depends(get_current_user)):
 async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)):
     from cache.redis_client import cache_get, cache_set
     _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
-    _cached = cache_get(_bd_key)
+    _cached = await asyncio.to_thread(cache_get, _bd_key)
     if _cached is not None:
         return _cached
-    details = get_backtest_history_details(uuid, current_user.id)
+    details = await asyncio.to_thread(get_backtest_history_details, uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
     result = _sanitize_for_json(details)
-    cache_set(_bd_key, result, ttl=300)
+    await asyncio.to_thread(cache_set, _bd_key, result, 300)
     return result
 
 
 @router.delete("/history/{uuid}")
 async def delete_backtest(uuid: str, current_user=Depends(get_current_user)):
-    success = delete_backtest_history(uuid, current_user.id)
+    success = await asyncio.to_thread(delete_backtest_history, uuid, current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="Backtest not found or could not be deleted")
     from cache.redis_client import cache_delete
-    cache_delete(f"backtest:{current_user.id}:history:detail:{uuid}")
-    cache_delete(f"backtest:detail:{uuid}")
-    cache_delete(f"backtest:{current_user.id}:history:list")
+    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:detail:{uuid}")
+    await asyncio.to_thread(cache_delete, f"backtest:detail:{uuid}")
+    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:list")
     return {'status': 'success'}

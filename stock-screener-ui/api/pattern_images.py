@@ -11,6 +11,7 @@ from the client-supplied filename.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -60,11 +61,15 @@ def _get_row(db: Session, pattern_id: str) -> PatternImage | None:
     return db.query(PatternImage).filter(PatternImage.pattern_id == pattern_id).first()
 
 
+def _list_images_sync(db: Session) -> dict:
+    rows = db.query(PatternImage).all()
+    return {"images": {row.pattern_id: IMAGE_URL.format(pattern_id=row.pattern_id) for row in rows}}
+
+
 @router.get("/images")
 async def list_images(db: Session = Depends(get_db)):
     """Map of pattern_id -> public image URL for every uploaded image."""
-    rows = db.query(PatternImage).all()
-    return {"images": {row.pattern_id: IMAGE_URL.format(pattern_id=row.pattern_id) for row in rows}}
+    return await asyncio.to_thread(_list_images_sync, db)
 
 
 @router.get("/image/{pattern_id}")
@@ -87,27 +92,15 @@ async def get_image(pattern_id: str, db: Session = Depends(get_db)):
     )
 
 
-@router.put("/image/{pattern_id}")
-async def upload_image(
+def _upload_image_sync(
+    *,
+    db: Session,
+    user: User,
     pattern_id: str,
-    file: UploadFile = File(...),
-    user: User = Depends(_require_admin),
-    db: Session = Depends(get_db),
-):
-    """Create or replace the reference image for a known chart pattern."""
-    if pattern_id not in PATTERN_CATALOG:
-        raise HTTPException(status_code=404, detail="unknown chart pattern")
-
-    content_type = (file.content_type or "").lower()
-    if content_type not in CONTENT_TYPE_EXT:
-        raise HTTPException(status_code=415, detail="unsupported image type")
-
-    content = await file.read()
-    if len(content) > MAX_IMAGE_BYTES:
-        raise HTTPException(status_code=413, detail="image exceeds 2 MB limit")
-
-    ext = CONTENT_TYPE_EXT[content_type]
-    filename = f"{pattern_id}.{ext}"
+    filename: str,
+    content_type: str,
+    content: bytes,
+) -> dict:
     try:
         STORAGE_DIR.mkdir(parents=True, exist_ok=True)
     except OSError as exc:  # pragma: no cover - disk failure
@@ -135,13 +128,39 @@ async def upload_image(
     return row.to_dict()
 
 
-@router.delete("/image/{pattern_id}")
-async def delete_image(
+@router.put("/image/{pattern_id}")
+async def upload_image(
     pattern_id: str,
+    file: UploadFile = File(...),
     user: User = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Delete the stored image + row; 404 when nothing is stored."""
+    """Create or replace the reference image for a known chart pattern."""
+    if pattern_id not in PATTERN_CATALOG:
+        raise HTTPException(status_code=404, detail="unknown chart pattern")
+
+    content_type = (file.content_type or "").lower()
+    if content_type not in CONTENT_TYPE_EXT:
+        raise HTTPException(status_code=415, detail="unsupported image type")
+
+    content = await file.read()
+    if len(content) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="image exceeds 2 MB limit")
+
+    ext = CONTENT_TYPE_EXT[content_type]
+    filename = f"{pattern_id}.{ext}"
+    return await asyncio.to_thread(
+        _upload_image_sync,
+        db=db,
+        user=user,
+        pattern_id=pattern_id,
+        filename=filename,
+        content_type=content_type,
+        content=content,
+    )
+
+
+def _delete_image_sync(db: Session, pattern_id: str) -> dict:
     row = _get_row(db, pattern_id)
     if row is None:
         raise HTTPException(status_code=404, detail="image not found")
@@ -154,3 +173,13 @@ async def delete_image(
     db.delete(row)
     db.commit()
     return {"status": "ok", "pattern_id": pattern_id}
+
+
+@router.delete("/image/{pattern_id}")
+async def delete_image(
+    pattern_id: str,
+    user: User = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Delete the stored image + row; 404 when nothing is stored."""
+    return await asyncio.to_thread(_delete_image_sync, db, pattern_id)
