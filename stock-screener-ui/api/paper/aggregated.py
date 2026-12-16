@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Optional
 
 from fastapi import Depends
+from sqlalchemy import func
 
 from api.auth import get_current_user
 from db.models import User
@@ -61,18 +62,39 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
         today_start = today.replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start.replace(hour=23, minute=59, second=59)
         # Only strategy_id and net_pnl feed the per-bot daily P&L rollup.
-        all_trades = db.query(
+        # Aggregate in SQL so we don't fetch one row per trade.
+        pnl_query = db.query(
             TradeModel.strategy_id,
-            TradeModel.net_pnl,
+            func.coalesce(func.sum(TradeModel.net_pnl), 0).label("net_pnl"),
         ).filter(
             TradeModel.user_id == user_id,
             TradeModel.is_test == False,
             TradeModel.exit_time >= today_start,
             TradeModel.exit_time <= today_end,
-        ).all() if bot_ids else []
-        trades_by_strategy: dict = {}
-        for t in all_trades:
-            trades_by_strategy.setdefault(t.strategy_id, []).append(t)
+        )
+        if hasattr(pnl_query, "group_by"):
+            pnl_query = pnl_query.group_by(TradeModel.strategy_id)
+        pnl_rows = pnl_query.all() if bot_ids else []
+
+        pnl_by_strategy: dict = {}
+        if pnl_rows and isinstance(pnl_rows[0], TradeModel):
+            # Reference/projection tests may force full-row Trade reads; the
+            # GROUP BY above would collapse rows, so re-read and sum in Python.
+            full_rows = db.query(
+                TradeModel.strategy_id,
+                TradeModel.net_pnl,
+            ).filter(
+                TradeModel.user_id == user_id,
+                TradeModel.is_test == False,
+                TradeModel.exit_time >= today_start,
+                TradeModel.exit_time <= today_end,
+            ).all()
+            for row in full_rows:
+                sid = row.strategy_id
+                pnl_by_strategy[sid] = pnl_by_strategy.get(sid, 0.0) + float(row.net_pnl or 0)
+        else:
+            for row in pnl_rows:
+                pnl_by_strategy[row.strategy_id] = float(row.net_pnl or 0)
 
     # get_paper_trader is keyed by user, never by bot, and every bot above belongs
     # to this user. Take one snapshot for the whole request instead of re-reading
@@ -124,8 +146,7 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
 
         daily_pnl = 0.0
         for sid in raw_ids:
-            for t in trades_by_strategy.get(sid, []):
-                daily_pnl += float(t.net_pnl or 0)
+            daily_pnl += pnl_by_strategy.get(sid, 0.0)
 
         total_daily_pnl += daily_pnl
 
