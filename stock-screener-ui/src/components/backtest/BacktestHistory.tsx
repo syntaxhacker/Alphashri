@@ -140,7 +140,9 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         const created = row.original.created_at ? new Date(row.original.created_at) : null;
         const label = created && !Number.isNaN(created.getTime()) ? created.toLocaleString() : "—";
         return (
-          <div class="flex items-center justify-start"><Text size="sm" ta="left">{label}</Text></div>
+          // 148px column minus cell padding leaves ~132px; a full locale timestamp
+          // (~147px at sm) hard-clipped mid-glyph. Ellipsis + title instead (D6).
+          <div class="flex items-center justify-start"><Text size="sm" ta="left" truncate title={label} className="min-w-0">{label}</Text></div>
         );
       },
     },
@@ -167,7 +169,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         return (
           <div class="flex items-center justify-start">
           <Tooltip label={symbols.join(", ")}>
-            <Text size="sm" truncate maw={150} ta="left">
+            <Text size="sm" truncate maw={150} ta="left" title={symbols.join(", ")}>
               {symbols.length} stocks: {symbols.slice(0, 3).join(", ")}
               {symbols.length > 3 ? "..." : ""}
             </Text>

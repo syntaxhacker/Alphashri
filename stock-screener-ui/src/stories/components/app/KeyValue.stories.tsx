@@ -10,27 +10,19 @@ import {
   type KeyValueTone,
 } from "@/components/common/KeyValue";
 import { solidStory } from "@/stories/solidStory";
-import { Specimen } from "./StoryFrame";
 
-const SAMPLE_LABEL = "NIFTY quote · 20 Nov 2026, 09:15 IST";
-const SPOT = "23,450.85";
-const CHANGE = "+18.42 (0.08%)";
-
-const PANEL_MAX = 880;
 /** Below this cell width a nowrap figure would be clipped by the panel's overflow. */
 const GRID_MIN = 240;
+const PANEL_MAX = 1120;
 
 /**
- * StoryFrame's DemoPanel pins width to 880px, which widened the 390 capture to
- * 900px (20px host padding + 880px panel). This frame keeps the same surface
- * but flexes down with the viewport, so every figure stays inside the panel.
+ * Gallery frame. The header strip (title right-aligned meta, detail line)
+ * paints the story's own heading on the canvas — unlike StoryFrame, whose
+ * DemoPanel deliberately hides that chrome.
  */
 function KVFrame(props: { children: JSX.Element }): JSX.Element {
   return (
-    <Stack
-      gap="md"
-      style={{ width: "100%", "max-width": `${PANEL_MAX}px`, "min-width": 0, margin: "0 auto" }}
-    >
+    <Stack gap="md" style={{ width: "100%", "max-width": `${PANEL_MAX}px`, "min-width": 0, margin: "0 auto" }}>
       {props.children}
     </Stack>
   );
@@ -77,8 +69,21 @@ function KVPanel(props: {
           <Text size="xs" c="secondary">{props.detail}</Text>
         </Show>
       </Stack>
-      <Box style={{ padding: "16px", "min-width": 0 }}>{props.children}</Box>
+      <Box className="flex flex-col gap-2 p-4" style={{ "min-width": 0 }}>{props.children}</Box>
     </Paper>
+  );
+}
+
+/** Labelled specimen cell: centred content, caption below. */
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }): JSX.Element {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-start"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : "min-w-0"}>{props.children}</div>
+      <Text size="xs" c="dimmed">{props.label}</Text>
+    </div>
   );
 }
 
@@ -93,6 +98,10 @@ function KVSpecimenGrid(props: { children: JSX.Element }): JSX.Element {
     </SimpleGrid>
   );
 }
+
+const SAMPLE_LABEL = "NIFTY quote · 20 Nov 2026, 09:15 IST";
+const SPOT = "23,450.85";
+const CHANGE = "+18.42 (0.08%)";
 
 type KeyValueArgs = {
   label: string;
@@ -153,13 +162,13 @@ export const Playground: Story = {
     solidStory(() => (
       <KVFrame>
         <KVPanel
-          title="Key / value · playground"
-          detail={SAMPLE_LABEL}
+          title="Key / value — playground"
+          detail={`${SAMPLE_LABEL} · the controls above map straight onto KeyValueProps.`}
           meta="Sample NIFTY quote"
           testId="story-kv-playground-frame"
         >
-          <Specimen label="Live control binding" detail="Args map straight onto KeyValueProps.">
-            <Stack gap="xs" style={{ width: "100%", "max-width": "360px" }}>
+          <Specimen label="Live control binding">
+            <div style={{ width: "100%", "max-width": "360px" }}>
               <KeyValue
                 label={args.label}
                 value={args.value}
@@ -170,7 +179,7 @@ export const Playground: Story = {
                 dense={args.dense}
                 testId={args.testId}
               />
-            </Stack>
+            </div>
           </Specimen>
         </KVPanel>
       </KVFrame>
@@ -182,19 +191,19 @@ export const Tones: Story = {
     solidStory(() => (
       <KVFrame>
         <KVPanel
-          title="Key / value · semantic tones"
-          detail={SAMPLE_LABEL}
+          title="Key / value — semantic tones"
+          detail={`${SAMPLE_LABEL} · seven tones on real quote fields, one per cell.`}
           meta="7 tones · sample quote fields"
           testId="story-kv-tones-frame"
         >
           <KVSpecimenGrid>
-            <KeyValue label="Spot" value={SPOT} hint={CHANGE} tone="success" mono />
-            <KeyValue label="Day P&L" value="-₹1,880.00" tone="error" mono />
-            <KeyValue label="Margin" value="82% used" tone="warning" />
-            <KeyValue label="Feed" value="DELAYED" tone="info" />
-            <KeyValue label="Source" value="Upstox V3" tone="primary" />
-            <KeyValue label="Notes" value="no notes" tone="dimmed" />
-            <KeyValue label="Default" value="1.12" />
+            <Specimen label="success · Spot"><KeyValue label="Spot" value={SPOT} hint={CHANGE} tone="success" mono /></Specimen>
+            <Specimen label="error · Day P&L"><KeyValue label="Day P&L" value="-₹1,880.00" tone="error" mono /></Specimen>
+            <Specimen label="warning · Margin"><KeyValue label="Margin" value="82% used" tone="warning" /></Specimen>
+            <Specimen label="info · Feed"><KeyValue label="Feed" value="DELAYED" tone="info" /></Specimen>
+            <Specimen label="primary · Source"><KeyValue label="Source" value="Upstox V3" tone="primary" /></Specimen>
+            <Specimen label="dimmed · Notes"><KeyValue label="Notes" value="no notes" tone="dimmed" /></Specimen>
+            <Specimen label="default · PCR"><KeyValue label="Default" value="1.12" /></Specimen>
           </KVSpecimenGrid>
         </KVPanel>
       </KVFrame>
@@ -206,19 +215,19 @@ export const AlignmentAndDensity: Story = {
     solidStory(() => (
       <KVFrame>
         <KVPanel
-          title="Key / value · alignment and density"
-          detail={`${SAMPLE_LABEL} · left vs right, regular vs dense`}
+          title="Key / value — alignment and density"
+          detail={`${SAMPLE_LABEL} · left vs right alignment, regular vs dense, side by side.`}
           meta="2 alignments · 2 densities"
           testId="story-kv-alignment-frame"
         >
           <KVSpecimenGrid>
-            <Specimen label="Left aligned">
+            <Specimen label="Left aligned · regular + dense" fill>
               <Stack gap="xs">
                 <KeyValue label="Expiry" value="26 Nov 2026 · weekly" align="left" />
                 <KeyValue label="Strike" value="23,400" align="left" dense />
               </Stack>
             </Specimen>
-            <Specimen label="Right aligned">
+            <Specimen label="Right aligned · regular + dense" fill>
               <Stack gap="xs">
                 <KeyValue label="Max pain" value="23,400" align="right" />
                 <KeyValue label="PCR (OI)" value="1.12" align="right" dense />
@@ -235,13 +244,13 @@ export const Deltas: Story = {
     solidStory(() => (
       <KVFrame>
         <KVPanel
-          title="Delta and KeyValuePair · spoken P&L"
-          detail={`${SAMPLE_LABEL} · grouped spoken phrase, aria-hidden separators`}
+          title="Delta and KeyValuePair — spoken P&L"
+          detail={`${SAMPLE_LABEL} · grouped spoken phrase, aria-hidden separators.`}
           meta="3 delta directions · 1 composed pair"
           testId="story-kv-deltas-frame"
         >
           <Stack gap="md">
-            <Specimen label="Delta directions">
+            <Specimen label="Delta directions · up / down / flat" fill>
               <Stack gap="sm">
                 <Delta entry="23,412.40" mark="23,450.85" pnl="+38.45" value={38.45} mono testId="story-delta-up" />
                 <Delta entry="2,841.50" mark="2,832.10" pnl="-9.40" value={-9.4} mono testId="story-delta-down" />
@@ -255,7 +264,7 @@ export const Deltas: Story = {
                 />
               </Stack>
             </Specimen>
-            <Specimen label="Composed pair">
+            <Specimen label="Composed pair · label + delta + hint" fill>
               <KeyValuePair
                 label="NIFTY 24SEP FUT"
                 entry="23,412.40"
@@ -278,8 +287,8 @@ export const Grid: Story = {
     solidStory(() => (
       <KVFrame>
         <KVPanel
-          title="KeyValueGrid · auto-fit columns"
-          detail={`${SAMPLE_LABEL} · auto-fit KeyValueGrid, stacks before a figure clips`}
+          title="KeyValueGrid — auto-fit columns"
+          detail={`${SAMPLE_LABEL} · auto-fit grid stacks before a figure clips.`}
           meta="8 sample fields"
           testId="story-kv-grid-frame"
         >

@@ -65,7 +65,7 @@ export const Shapes: Story = {
             <Skeleton h={18} w="44%" animate />
           </Stack>
           <Box style={{ "padding-top": "16px" }}>
-            <SpecimenGrid min={160}>
+            <SpecimenGrid min={240}>
               <Specimen label="avatar 48px">
                 <Skeleton circle h={48} w={48} animate />
               </Specimen>

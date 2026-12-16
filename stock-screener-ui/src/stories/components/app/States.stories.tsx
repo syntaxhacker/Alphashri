@@ -1,6 +1,7 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createSignal, Show } from "solid-js";
-import { Box, Button, Group, Stack, Text } from "@/ui";
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { Button, Group, Stack, Text } from "@/ui";
 import {
   EmptyCompact,
   EmptyState,
@@ -12,7 +13,46 @@ import {
 import { TableEmptyState } from "@/components/common/TableEmptyState";
 import { TableLoadingState } from "@/components/common/TableLoadingState";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const FIXTURE_LABEL = "frozen feed states · 2026-11-20 09:15 IST";
 
@@ -70,24 +110,13 @@ const meta: Meta<StatesArgs> = {
 export default meta;
 type Story = StoryObj<StatesArgs>;
 
-const StateStrip = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "12px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
-  </Box>
-);
-
 /** Controls bind to the real EmptyState props. */
 export const EmptyPlayground: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="States · empty playground"
-          detail={FIXTURE_LABEL}
-          meta={`${args.emptyKind} · ${args.layout} · ${args.tone}`}
-          testId="story-empty-playground-frame"
-        >
-          <StateStrip>
+      <Gallery title="States — empty playground" note={`${FIXTURE_LABEL} · ${args.emptyKind} · ${args.layout} · ${args.tone}`}>
+        <Section title="Empty state" note="The controls above drive kind, layout, copy and glyph tone.">
+          <Specimen label={`${args.emptyKind} · ${args.layout} · ${args.tone}`} fill>
             <EmptyState
               kind={args.emptyKind}
               layout={args.layout}
@@ -98,58 +127,49 @@ export const EmptyPlayground: Story = {
               data-testid="story-empty-playground"
               descriptionTestId="story-empty-description"
             />
-          </StateStrip>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const ThreeKinds: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="States · three kinds of emptiness"
-          detail={`${FIXTURE_LABEL} · each kind carries its own tone and glyph`}
-          meta="no-data · market-closed · failed"
-          testId="story-three-kinds-frame"
-        >
-          <Stack gap="sm">
-            <Specimen label="No data">
-              <StateStrip><EmptyState kind="no-data" hint="No session capture is available" /></StateStrip>
-            </Specimen>
-            {/* The kind's own description already states when recording resumes; a hint would duplicate it. */}
-            <Specimen label="Market closed">
-              <StateStrip><EmptyState kind="market-closed" /></StateStrip>
-            </Specimen>
-            <Specimen label="Failed">
-              <StateStrip><EmptyState kind="failed" hint="Retry once before raising a ticket" /></StateStrip>
-            </Specimen>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="States — three kinds of emptiness" note={`${FIXTURE_LABEL} · each kind carries its own tone and glyph.`}>
+        <Section title="No data" note="Nothing was recorded for this session — the hint says when capture resumes.">
+          <Specimen label="no-data" fill>
+            <EmptyState kind="no-data" hint="No session capture is available" />
+          </Specimen>
+        </Section>
+        <Section title="Market closed" note="Expected emptiness — the kind's own description already states when recording resumes, so no hint is added.">
+          <Specimen label="market-closed" fill>
+            <EmptyState kind="market-closed" />
+          </Specimen>
+        </Section>
+        <Section title="Failed" note="A retryable failure — distinct copy so a dead feed never reads as an empty session.">
+          <Specimen label="failed" fill>
+            <EmptyState kind="failed" hint="Retry once before raising a ticket" />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const RowLayout: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="States · row layout"
-          detail={`${FIXTURE_LABEL} · fixed-height rail bands`}
-          meta="3 rail bands"
-          testId="story-row-layout-frame"
-        >
-          <StateStrip>
+      <Gallery title="States — row layout" note={`${FIXTURE_LABEL} · fixed-height rail bands for dense panels.`}>
+        <Section title="Rail bands" note="The one-line row layout: glyph, title, description and hint on a single band.">
+          <Specimen label="closed · no-data · failed" fill>
             <Stack gap="xs">
               <EmptyState kind="market-closed" layout="row" data-testid="story-row-closed" />
               <EmptyState kind="no-data" layout="row" hint="Recorder off" data-testid="story-row-nodata" />
               <EmptyState kind="failed" layout="row" hint="Feed unavailable" data-testid="story-row-failed" />
             </Stack>
-          </StateStrip>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -164,16 +184,9 @@ export const ErrorAndRetry: Story = {
         setFailed(false);
       };
       return (
-        <DemoStack>
-          <DemoPanel
-            title="States · error and retry"
-            detail={FIXTURE_LABEL}
-            metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">{`${attempts()} manual retr${attempts() === 1 ? "y" : "ies"} so far`}</Text>
-            }
-            testId="story-error-retry-frame"
-          >
-            <StateStrip>
+        <Gallery title="States — error and retry" note={FIXTURE_LABEL}>
+          <Section title="Feed unavailable" note="Retry is a real callback: it records the attempt and swaps the alert for the reloaded message.">
+            <Specimen label={`${attempts()} manual retr${attempts() === 1 ? "y" : "ies"} so far`} fill>
               <Show
                 when={failed()}
                 fallback={
@@ -191,9 +204,9 @@ export const ErrorAndRetry: Story = {
                   data-testid="story-error-alert"
                 />
               </Show>
-            </StateStrip>
-          </DemoPanel>
-        </DemoStack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -201,34 +214,25 @@ export const ErrorAndRetry: Story = {
 export const Loading: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="States · loading"
-          detail={FIXTURE_LABEL}
-          meta={args.showSpinner ? "spinner on · 3 variants" : "spinner off · 3 variants"}
-          testId="story-loading-frame"
-        >
-          <Stack gap="md">
-            <Specimen label="Inline loader">
-              <StateStrip>
-                <InlineLoader data-testid="story-inline-loader" message="Loading option chain" showSpinner={args.showSpinner} />
-              </StateStrip>
-            </Specimen>
-            <Specimen label="Table loading wrapper">
-              <StateStrip>
-                <TableLoadingState message="Loading paper positions" showSpinner={args.showSpinner} />
-              </StateStrip>
-            </Specimen>
-            <Specimen label="Custom loading slot">
-              <StateStrip>
-                <TableLoadingState showSpinner={false}>
-                  <Text size="xs" c="secondary">Fetching the latest snapshot…</Text>
-                </TableLoadingState>
-              </StateStrip>
-            </Specimen>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="States — loading" note={`${FIXTURE_LABEL} · spinner ${args.showSpinner ? "on" : "off"} · 3 variants`}>
+        <Section title="Inline loader" note="Bare inline spinner with a frozen message.">
+          <Specimen label="Loading option chain" fill>
+            <InlineLoader data-testid="story-inline-loader" message="Loading option chain" showSpinner={args.showSpinner} />
+          </Specimen>
+        </Section>
+        <Section title="Table loading wrapper" note="Centred in a table body so the header stays put while rows load.">
+          <Specimen label="Loading paper positions" fill>
+            <TableLoadingState message="Loading paper positions" showSpinner={args.showSpinner} />
+          </Specimen>
+        </Section>
+        <Section title="Custom loading slot" note="Spinner suppressed; the caller supplies the copy.">
+          <Specimen label="Reading the last saved quotes…" fill>
+            <TableLoadingState showSpinner={false}>
+              <Text size="xs" c="secondary">Fetching the latest snapshot…</Text>
+            </TableLoadingState>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -238,84 +242,75 @@ export const TableStates: Story = {
       const [filtersCleared, setFiltersCleared] = createSignal(false);
       const [createdLayout, setCreatedLayout] = createSignal<string | null>(null);
       return (
-        <DemoStack>
-          <DemoPanel
-            title="States · table wrappers"
-            detail={FIXTURE_LABEL}
-            metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">
-                {filtersCleared() ? "filters cleared · 8 rows" : "filter active · 0 rows"}
-              </Text>
-            }
-            testId="story-table-states-frame"
-          >
-            <Stack gap="md">
-              <Specimen label="Table empty state" detail="Reset filters restores the matching rows.">
-                <StateStrip>
-                  <Show
-                    when={filtersCleared()}
-                    fallback={
-                      <TableEmptyState
-                        message="No rows for this filter"
-                        icon={<span aria-hidden="true">○</span>}
-                        action={
-                          <Button size="xs" aria-label="Reset filters" onClick={() => setFiltersCleared(true)}>
-                            Reset filters
-                          </Button>
-                        }
-                      />
+        <Gallery title="States — table wrappers" note={FIXTURE_LABEL}>
+          <Section title="Table empty state" note={filtersCleared() ? "Filters cleared · 8 rows match." : "Reset filters restores the matching rows."}>
+            <Specimen label="No rows for this filter" fill>
+              <Show
+                when={filtersCleared()}
+                fallback={
+                  <TableEmptyState
+                    message="No rows for this filter"
+                    icon={<span aria-hidden="true">○</span>}
+                    action={
+                      <div class="w-fit">
+                        <Button size="xs" aria-label="Reset filters" onClick={() => setFiltersCleared(true)}>
+                          Reset filters
+                        </Button>
+                      </div>
                     }
-                  >
-                    <Stack gap="xs">
-                      <Text size="xs" c="success" data-testid="story-reset-filters-result" aria-live="polite">
-                        Filters cleared · 8 rows match.
-                      </Text>
-                      <Button size="xs" aria-label="Reapply filter" onClick={() => setFiltersCleared(false)}>
-                        Reapply filter
-                      </Button>
-                    </Stack>
-                  </Show>
-                </StateStrip>
-              </Specimen>
-              <Specimen label="Compact empty state">
-                <StateStrip>
-                  <EmptyCompact
-                    title="No strikes in range"
-                    description="Widen the strike band or pick another expiry"
-                    emoji="○"
-                    data-testid="story-empty-compact"
                   />
-                </StateStrip>
-              </Specimen>
-              <Specimen label="Optional recovery action" detail="Create saves a named layout.">
-                <StateStrip>
-                  <Stack gap="xs">
-                    <Group gap="sm" align="center">
-                      <Text size="xs" c="secondary">Recovery action is optional:</Text>
-                      <EmptyState
-                        layout="row"
-                        title={createdLayout() ? "Layout saved" : "No saved layout"}
-                        hint={createdLayout() ? `${createdLayout()} is ready to use` : undefined}
-                        action={
-                          !createdLayout() ? (
-                            <Button size="xs" className="ml-2" aria-label="Create layout" onClick={() => setCreatedLayout("Untitled layout")}>
-                              Create
-                            </Button>
-                          ) : undefined
-                        }
-                      />
-                    </Group>
-                    <Show when={createdLayout()}>
-                      <Text size="xs" c="success" data-testid="story-created-layout-result" aria-live="polite">
-                        {`${createdLayout()} saved. You can reopen it from this panel.`}
-                      </Text>
-                    </Show>
-                  </Stack>
-                </StateStrip>
-              </Specimen>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+                }
+              >
+                <Stack gap="xs">
+                  <Text size="xs" c="success" data-testid="story-reset-filters-result" aria-live="polite">
+                    Filters cleared · 8 rows match.
+                  </Text>
+                  <div class="w-fit">
+                    <Button size="xs" aria-label="Reapply filter" onClick={() => setFiltersCleared(false)}>
+                      Reapply filter
+                    </Button>
+                  </div>
+                </Stack>
+              </Show>
+            </Specimen>
+          </Section>
+          <Section title="Compact empty state" note="For a small panel body with no room for the full EmptyState card.">
+            <Specimen label="No strikes in range" fill>
+              <EmptyCompact
+                title="No strikes in range"
+                description="Widen the strike band or pick another expiry"
+                emoji="○"
+                data-testid="story-empty-compact"
+              />
+            </Specimen>
+          </Section>
+          <Section title="Optional recovery action" note="Create saves a named layout and swaps the hint — the recovery is a real local callback.">
+            <Specimen label={createdLayout() ? "Layout saved" : "No saved layout"} fill>
+              <Stack gap="xs">
+                <Group gap="sm" align="center">
+                  <Text size="xs" c="secondary">Recovery action is optional:</Text>
+                  <EmptyState
+                    layout="row"
+                    title={createdLayout() ? "Layout saved" : "No saved layout"}
+                    hint={createdLayout() ? `${createdLayout()} is ready to use` : undefined}
+                    action={
+                      !createdLayout() ? (
+                        <Button size="xs" className="ml-2" aria-label="Create layout" onClick={() => setCreatedLayout("Untitled layout")}>
+                          Create
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                </Group>
+                <Show when={createdLayout()}>
+                  <Text size="xs" c="success" data-testid="story-created-layout-result" aria-live="polite">
+                    {`${createdLayout()} saved. You can reopen it from this panel.`}
+                  </Text>
+                </Show>
+              </Stack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };

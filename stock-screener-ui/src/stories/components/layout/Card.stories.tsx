@@ -3,7 +3,7 @@ import { createMemo } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Badge, Box, Card, Divider, Stack, Text, useMediaQuery } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, PAPER_RADIUS_PX as CONTAINER_RADIUS_PX, RADIUS_TOKENS,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, PAPER_RADIUS_PX as CONTAINER_RADIUS_PX, RADIUS_TOKENS,
   ResponsiveReadout, Section,
 } from "./fixtures";
 
@@ -43,10 +43,14 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Card {...args} style={{ "max-width": "440px", border: `1px solid ${C.border}` }} className="shadow-md">
-        <Text size="sm" fw={700} fs={MONO}>Card · playground</Text>
-        <Text size="xs" c={C.muted} fs={MONO}>padding md · radius md · elevation from className</Text>
-      </Card>
+      <Page>
+        <Section title="Playground" caption="The controls above drive this card; elevation comes from the className, not the shadow prop.">
+          <Card {...args} style={{ "max-width": "440px", border: `1px solid ${C.border}` }} className="shadow-md">
+            <Text size="sm" fw={700} fs={MONO}>Card · playground</Text>
+            <Text size="xs" c={C.muted} fs={MONO}>padding md · radius md · elevation from className</Text>
+          </Card>
+        </Section>
+      </Page>
     )),
 };
 
@@ -55,7 +59,7 @@ export const RadiusScale: Story = {
     solidStory(() => (
       <Page>
         <Section title="Radius" caption="Card uses the same container radius ramp as Paper: xs 2 · sm 4 · md 6 · lg 10 · xl 14 px.">
-          <div style={{ display: "grid", "grid-template-columns": `repeat(${RADIUS_TOKENS.length}, minmax(0,1fr))`, gap: "8px" }}>
+          <GalleryGrid cols={3}>
             {RADIUS_TOKENS.map((r, i) => (
               <Box>
                 <Card padding="sm" radius={r} className="border border-fin-border h-14 grid place-items-center">
@@ -64,7 +68,7 @@ export const RadiusScale: Story = {
                 <Note>{CONTAINER_RADIUS_PX[i]}</Note>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -75,7 +79,7 @@ export const PaddingScale: Story = {
     solidStory(() => (
       <Page>
         <Section title="Padding" caption="padding follows the sp() ramp: xs 4 · sm 8 · md 16 · lg 24 · xl 32 px. p remains as a fallback alias.">
-          <div style={{ display: "grid", "grid-template-columns": `repeat(${RADIUS_TOKENS.length}, minmax(0,1fr))`, gap: "8px" }}>
+          <GalleryGrid cols={3}>
             {(["xs", "sm", "md", "lg", "xl"] as const).map((sz) => (
               <Box>
                 <Card padding={sz} radius="sm" component="article" className="border border-fin-border">
@@ -84,7 +88,7 @@ export const PaddingScale: Story = {
                 <Note>{`padding='${sz}'`}</Note>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -125,13 +129,13 @@ export const Elevation: Story = {
     solidStory(() => (
       <Page>
         <Section title="Elevation" caption="shadow is accepted but voided by Card. Elevation comes from Tailwind shadow-* utilities via className, or an inline boxShadow.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "12px" }}>
+          <GalleryGrid cols={3}>
             {([["none", ""], ["shadow-sm", "shadow-sm"], ["shadow-lg", "shadow-lg"]] as const).map(([label, cls]) => (
               <Card padding="md" radius="sm" className={`border border-fin-border ${cls}`} style={{ height: "72px", display: "grid", "place-items": "center" }}>
                 <Text size="xs" fs={MONO}>{label}</Text>
               </Card>
             ))}
-          </div>
+          </GalleryGrid>
           <Note>{`shadow='lg' is accepted but has no visual effect; className 'shadow-lg' above is the real elevation.`}</Note>
         </Section>
       </Page>
@@ -146,16 +150,16 @@ export const SurfacesAndResponsive: Story = {
       return (
         <Page>
           <Section title="Surfaces & responsive" caption="bg overrides the themed surface. The caller switches padding from a media query.">
-            <Stack gap="xs">
+            <Stack gap="sm">
               <ResponsiveReadout />
-              <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "8px" }}>
+              <GalleryGrid>
                 {([C.surface, C.alt] as const).map((bg, i) => (
                   <Card bg={bg} padding={padding()} radius="md" className="border border-fin-border" style={{ "max-width": "100%" }}>
                     <Text size="sm" fs={MONO}>{i === 0 ? "surface" : "surface-alt"}</Text>
                     <Note>{`padding='${padding()}'`}</Note>
                   </Card>
                 ))}
-              </div>
+              </GalleryGrid>
             </Stack>
           </Section>
         </Page>

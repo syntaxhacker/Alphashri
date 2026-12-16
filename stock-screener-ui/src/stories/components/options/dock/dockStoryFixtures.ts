@@ -1,3 +1,5 @@
+import { onCleanup, type JSX } from "solid-js";
+import { solidStory } from "@/stories/solidStory";
 import type { ChainRow, DockExpiry, OptionChainLevels, OptionDockChain, UnderlyingInfo } from "@/api/optionsDock";
 import type { AnalyticsLegInput, AnalyticsProbability, OptionsAnalytics } from "@/api/optionsAnalytics";
 import { fullFixture } from "@/components/options-dashboard/fixtures";
@@ -271,6 +273,53 @@ export function primeDockCaches(
 /** Prime the dashboard LRU for one symbol (the DockPillarsView fixture symbol). */
 export function primePillars(symbol: string): void {
   __dashboardCache.set(symbol.toUpperCase(), { ...fullFixture(), symbol: symbol.toUpperCase() });
+}
+
+const DOCK_UNDERLYINGS_PAYLOAD = {
+  underlyings: [
+    { symbol: "NIFTY", name: "Nifty 50", instrument_key: "NSE_INDEX|Nifty 50", lot_size: WS_LOT, tick_size: 0.05 },
+    { symbol: "BANKNIFTY", name: "Nifty Bank", instrument_key: "NSE_INDEX|Nifty Bank", lot_size: 35, tick_size: 0.05 },
+    { symbol: "FINNIFTY", name: "Nifty Financial Services", instrument_key: "NSE_INDEX|Nifty Financial Services", lot_size: 65, tick_size: 0.05 },
+  ],
+};
+
+/**
+ * Scope a `window.fetch` stub to the underlyings catalogue GET: the dock
+ * panel fetches it once per session for the header switcher even when the
+ * store is seeded, and the built catalog's API base is absolute — without
+ * the stub that request leaves the page. Every other `/api/*` path answers
+ * an empty 404; non-API requests delegate. Restored on root disposal.
+ */
+export function stubDockUnderlyings(): () => void {
+  const original = window.fetch;
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/options/underlyings")) {
+      return new Response(JSON.stringify(DOCK_UNDERLYINGS_PAYLOAD), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("/api/")) {
+      return new Response(JSON.stringify({ detail: "No API in stories — fetch stubbed" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return original.call(window, input, init);
+  }) as typeof fetch;
+  return () => {
+    window.fetch = original;
+  };
+}
+
+/** Mount a dock specimen with the underlyings stub installed (see above). */
+export function renderWithDockStub(render: () => JSX.Element): HTMLElement {
+  const restore = stubDockUnderlyings();
+  return solidStory(() => {
+    onCleanup(restore);
+    return render();
+  });
 }
 
 /**

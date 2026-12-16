@@ -13,7 +13,7 @@ import { SurfacePanel } from "@/components/options-dock/analytics/SurfacePanel";
 import { TermPanel } from "@/components/options-dock/analytics/TermPanel";
 import type { AnalyticsTab } from "@/components/options-dock/analytics/types";
 import { solidStory } from "@/stories/solidStory";
-import { Specimen, WS_DTE, WS_EXPIRY, WS_NEXT_EXPIRY } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, Specimen, WS_DTE, WS_EXPIRY, WS_NEXT_EXPIRY } from "../workspace/workspaceStoryFixtures";
 import {
   DOCK_ATM_IV,
   DOCK_DTE_YEARS,
@@ -40,7 +40,8 @@ const meta: Meta = {
           "probability block (flat/skew POP, expected P&L, sigma) and the selected expiry's block wins over " +
           "both the top-level mirror and the local snapshot. Mounting is primed from the single-flight " +
           "caches (plain leg-free analytics key; see the primeDockCaches note on the legs-aware key). The " +
-          "PAYOFF tab itself lives in the dock band (see Payoff).",
+          "PAYOFF tab itself lives in the dock band (see Payoff). Every specimen is framed at the " +
+          "real dock width (576px = clamp(480px, 36vw, 620px) at a 1600px viewport).",
       },
     },
   },
@@ -94,7 +95,7 @@ function panelStory(tab: AnalyticsContentTab, height: number): Story {
     render: () => {
       primeDockCaches();
       return solidStory(() => (
-        <Specimen width={640} height={height}>
+        <Specimen width={DOCK_W} height={height}>
           <Box className="flex h-full min-h-0 flex-col">
             <DockAnalytics tab={tab} />
           </Box>
@@ -171,7 +172,7 @@ export const TabStripStandalone: Story = {
       const [expiry, setExpiry] = createSignal<string | null>(WS_EXPIRY);
       const [note, setNote] = createSignal("no strip action yet");
       return (
-        <Specimen width={640} height={220}>
+        <Specimen width={DOCK_W} height={220}>
           <Stack gap="sm">
             <AnalyticsTabStrip
               value={tab()}
@@ -212,7 +213,7 @@ export const SmilePanelDirect: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={440}>
+      <Specimen width={DOCK_W} height={440}>
         <SmilePanel
           rows={dockRowsForExpiry(WS_EXPIRY)}
           spot={DOCK_SPOT}
@@ -237,7 +238,7 @@ export const SmilePanelEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={360}>
+      <Specimen width={DOCK_W} height={360}>
         <SmilePanel rows={[]} spot={DOCK_SPOT} atmIv={null} legs={[]} data={null} />
       </Specimen>
     )),
@@ -258,15 +259,21 @@ export const ProbPanelDirect: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={460}>
-        <ProbPanel
-          legs={dockLegsForExpiry(WS_EXPIRY)}
-          spot={DOCK_SPOT}
-          iv={DOCK_ATM_IV}
-          dteYears={DOCK_DTE_YEARS}
-          expiry={WS_EXPIRY}
-          data={dockAnalyticsFixture()}
-        />
+      <Specimen width={DOCK_W} height={460}>
+        {/* PayoffChartCore fills its flex parent (min-height 96px only as a
+            floor): without this h-full flex column it collapses to the 96px
+            floor and the BE/Spot/MP captions stack. Mirrors the dock host
+            (AnalyticsPanel flex-1 column) and panelStory above. */}
+        <Box className="flex h-full min-h-0 flex-col">
+          <ProbPanel
+            legs={dockLegsForExpiry(WS_EXPIRY)}
+            spot={DOCK_SPOT}
+            iv={DOCK_ATM_IV}
+            dteYears={DOCK_DTE_YEARS}
+            expiry={WS_EXPIRY}
+            data={dockAnalyticsFixture()}
+          />
+        </Box>
       </Specimen>
     )),
 };
@@ -285,15 +292,19 @@ export const ProbPanelLegacyFallback: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={460}>
-        <ProbPanel
-          legs={dockLegsForExpiry(WS_EXPIRY)}
-          spot={DOCK_SPOT}
-          iv={DOCK_ATM_IV}
-          dteYears={DOCK_DTE_YEARS}
-          expiry={WS_EXPIRY}
-          data={dockAnalyticsFixtureLegacy()}
-        />
+      <Specimen width={DOCK_W} height={460}>
+        {/* Same h-full flex frame as ProbPanelDirect: the payoff canvas fills
+            its flex parent instead of collapsing to the 96px floor. */}
+        <Box className="flex h-full min-h-0 flex-col">
+          <ProbPanel
+            legs={dockLegsForExpiry(WS_EXPIRY)}
+            spot={DOCK_SPOT}
+            iv={DOCK_ATM_IV}
+            dteYears={DOCK_DTE_YEARS}
+            expiry={WS_EXPIRY}
+            data={dockAnalyticsFixtureLegacy()}
+          />
+        </Box>
       </Specimen>
     )),
 };
@@ -305,7 +316,7 @@ export const ProbPanelNoLegs: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={300}>
+      <Specimen width={DOCK_W} height={300}>
         <ProbPanel
           legs={[]}
           spot={DOCK_SPOT}
@@ -329,7 +340,7 @@ export const TermPanelDirect: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={420}>
+      <Specimen width={DOCK_W} height={420}>
         <TermPanel data={dockAnalyticsFixture()} selectedExpiry={WS_EXPIRY} />
       </Specimen>
     )),
@@ -348,7 +359,7 @@ export const TermPanelSingleExpiry: Story = {
     const data = dockAnalyticsFixture();
     const single = { ...data, expiries: data.expiries.slice(0, 1) };
     return solidStory(() => (
-      <Specimen width={640} height={360}>
+      <Specimen width={DOCK_W} height={360}>
         <TermPanel data={single} selectedExpiry={WS_EXPIRY} />
       </Specimen>
     ));
@@ -368,7 +379,7 @@ export const SurfacePanelDirect: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={440}>
+      <Specimen width={DOCK_W} height={440}>
         <SurfacePanel data={dockAnalyticsFixture()} selectedExpiry={WS_NEXT_EXPIRY} />
       </Specimen>
     )),
@@ -390,7 +401,7 @@ export const SurfacePanelEmpty: Story = {
       expiries: data.expiries.map((expiry) => ({ ...expiry, points: [] })),
     };
     return solidStory(() => (
-      <Specimen width={640} height={360}>
+      <Specimen width={DOCK_W} height={360}>
         <SurfacePanel data={empty} selectedExpiry={WS_EXPIRY} />
       </Specimen>
     ));
@@ -410,7 +421,7 @@ export const ChartCoreLoaded: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={220}>
+      <Specimen width={DOCK_W} height={220}>
         <Box className="flex h-[180px] flex-col">
           <AnalyticsChartCore
             option={{
@@ -438,7 +449,7 @@ export const ChartCoreEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <Box className="flex h-[120px] flex-col">
           <AnalyticsChartCore
             option={{ series: [] }}
@@ -465,7 +476,7 @@ export const FooterAndMetricCell: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={200}>
+      <Specimen width={DOCK_W} height={200}>
         <Stack gap="md">
           <AnalyticsFooter
             testId="story-analytics-footer"

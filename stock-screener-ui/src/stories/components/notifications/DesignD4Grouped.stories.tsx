@@ -14,7 +14,7 @@ import {
 import { IconArrowDown, IconChevronDown, IconTarget, IconX } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { Frame } from "./storyFrame";
 
 /**
  * Design D4 — GROUPED INTELLIGENCE. The drawer answers "what is happening",
@@ -96,16 +96,17 @@ function VariantPanel(props: {
   children: JSX.Element;
 }): JSX.Element {
   return (
-    <DemoStack>
-      <DemoPanel title={props.name} detail={props.note} meta={props.meta} testId={props.testId}>
+    <Frame width={420}>
+      <div data-testid={props.testId}>
         <Stack gap="sm">
           <VariantCaption name={props.name} note={props.note} />
-          <Specimen label={props.name} detail={props.note} width="420px">
+          <Text size="xs" c="secondary">{props.meta}</Text>
+          <Box style={{ width: "420px", "max-width": "100%", "overflow-x": "auto" }}>
             {props.children}
-          </Specimen>
+          </Box>
         </Stack>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Frame>
   );
 }
 
@@ -510,6 +511,61 @@ export const GroupedDrawerBar: Story = {
                   RELIANCE watch crossed <span className="font-mono tabular-nums">₹1,305.3</span>
                 </Text>
               </Group>
+            </Stack>
+          </Box>
+        </CardShell>
+      </VariantPanel>
+    )),
+};
+
+export const EmptyGrouped: Story = {
+  name: "Empty — grouped drawer, no groups",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The grouped drawer with nothing to group (420px): the By symbol | Chronological | By type switch stays, and the body says there are no groups yet instead of rendering empty group cards.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <VariantPanel
+        name="Empty — no groups yet"
+        note="Switch kept, zero groups: the body explains grouping needs at least one alert per symbol."
+        meta="420px panel · grouped switch · empty copy"
+        testId="story-d4-empty-frame"
+      >
+        <CardShell>
+          <Box className="px-3 py-2" style={{ "border-bottom": `1px solid ${palette.BORDER}` }}>
+            <Group justify="space-between" align="center" gap="xs">
+              <Text size="sm" fw={600}>Notifications (0)</Text>
+              <Group align="center" gap="xs">
+                <Button variant="subtle" size="xs" onClick={noop}>Clear all</Button>
+                <ActionIcon variant="subtle" size="sm" aria-label="Close notifications" onClick={noop}>
+                  <IconX size={16} />
+                </ActionIcon>
+              </Group>
+            </Group>
+            <Box className="mt-2">
+              <SegmentedControl
+                size="xs"
+                value="symbol"
+                onChange={noop}
+                data={[
+                  { value: "symbol", label: "By symbol" },
+                  { value: "chrono", label: "Chronological" },
+                  { value: "type", label: "By type" },
+                ]}
+              />
+            </Box>
+          </Box>
+          <Box className="px-3 py-6" style={{ "text-align": "center" }}>
+            <Stack gap="xs" align="center">
+              <Text size="sm" fw={600}>No alerts to group</Text>
+              <Text size="xs" c="secondary" className="text-pretty">
+                When alerts fire, repeats for one symbol will collapse into a single group card here.
+              </Text>
             </Stack>
           </Box>
         </CardShell>

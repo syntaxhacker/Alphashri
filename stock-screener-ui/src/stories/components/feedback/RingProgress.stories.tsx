@@ -50,7 +50,7 @@ export const Values: Story = {
     solidStory(() => (
       <Catalog title="RingProgress — values" note="Frozen determinate values and a labelled slider, all on the same ring geometry.">
         <Section title="Determinate values" note="0, 25, 72 and 100 with the value repeated as the centred label.">
-          <SpecimenGrid min={180}>
+          <SpecimenGrid min={240}>
             {[0, 25, 72, 100].map((value) => (
               <Specimen label={`${value}%`}>
                 <RingProgress value={value} label={`${value}%`} />
@@ -115,7 +115,7 @@ export const SectionsAndCaps: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Colour, size and caps" note="roundCaps switches the SVG stroke-linecap from butt to round.">
-          <SpecimenGrid min={160}>
+          <SpecimenGrid min={240}>
             {colorOptions.map((color) => (
               <Specimen label={color}>
                 <RingProgress value={70} color={color} roundCaps label={<Text size="xs">{color}</Text>} />

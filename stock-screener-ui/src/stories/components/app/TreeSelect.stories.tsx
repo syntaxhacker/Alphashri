@@ -1,10 +1,50 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { Show, createSignal } from "solid-js";
-import { Box, Text } from "@/ui";
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { Stack, Text } from "@/ui";
 import { TreeSelect } from "@/components/common/TreeSelect";
 import { INDIAN_MARKET_TREE, flattenIndiaLeaves } from "@/config/indianMarketTree";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 type TreeArgs = {
   placeholder: string;
@@ -60,7 +100,7 @@ function TreeSelectDemo(props: {
 }) {
   const [value, setValue] = createSignal<string[]>(props.initial);
   return (
-    <Box style={props.minHeight ? { "min-height": props.minHeight } : undefined}>
+    <div style={props.minHeight ? { "min-height": props.minHeight } : undefined}>
       <TreeSelect
         tree={INDIAN_MARKET_TREE}
         value={value()}
@@ -71,53 +111,42 @@ function TreeSelectDemo(props: {
         testId={props.testId}
       />
       <Show when={props.defaultOpen}>
-        <Box style={{ height: "346px" }} />
+        <div style={{ height: "346px" }} />
       </Show>
       <Text size="xs" c="secondary" aria-live="polite">
         {`${value().length} selected`}
       </Text>
-    </Box>
+    </div>
   );
 }
 
 export const Default: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Tree select · default"
-          detail="Indian market tree · closed with two preselected leaves"
-          testId="story-tree-default-frame"
-        >
-          <Specimen label="Market" detail="Chips remove on × without opening the panel.">
-            <Box style={{ "max-width": "420px" }}>
+      <Gallery title="Tree select — default" note="Indian market tree · closed with two preselected sector leaves.">
+        <Section title="Market" note="Chips remove on × without opening the panel; open the trigger to search and pick more.">
+          <Specimen label="2 sectors preselected" fill>
+            <div style={{ "max-width": "420px" }}>
               <TreeSelectDemo
                 initial={preselectedIds}
                 placeholder={args.placeholder}
                 maxChips={args.maxChips}
                 testId="story-tree-default"
               />
-            </Box>
+            </div>
           </Specimen>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const OpenPanel: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Tree select · open panel"
-          detail="Indian market tree · search, groups and leaf hints"
-          testId="story-tree-open-frame"
-        >
-          <Specimen
-            label="Market"
-            detail="Type in search to filter leaves; ancestors stay visible."
-          >
-            <Box style={{ "max-width": "420px" }}>
+      <Gallery title="Tree select — open panel" note="Indian market tree · search, collapsible groups and leaf hints.">
+        <Section title="Market" note="Type in search to filter leaves; ancestors stay visible. Group headers expand/collapse only — they never select descendants.">
+          <Specimen label="Panel open · 2 selected" fill>
+            <div style={{ "max-width": "420px" }}>
               <TreeSelectDemo
                 initial={preselectedIds}
                 defaultOpen
@@ -125,59 +154,47 @@ export const OpenPanel: Story = {
                 testId="story-tree-open"
                 minHeight="420px"
               />
-            </Box>
+            </div>
           </Specimen>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const ManySelected: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Tree select · many selected"
-          detail="Indian market tree · chip overflow"
-          meta="+N more after the visible chips"
-          testId="story-tree-many-frame"
-        >
-          <Specimen
-            label="Market"
-            detail="Overflow leaves are still listed in the panel footer count."
-          >
-            <Box style={{ "max-width": "420px" }}>
+      <Gallery title="Tree select — many selected" note="Indian market tree · chip overflow collapses to +N more.">
+        <Section title="Chip overflow" note="Overflow leaves are still counted in the panel footer; open the trigger to see every selected leaf.">
+          <Specimen label="5 selected · chips overflow" fill>
+            <div style={{ "max-width": "420px" }}>
               <TreeSelectDemo
                 initial={manyIds}
                 placeholder="Select sectors, indices or themes"
                 testId="story-tree-many"
               />
-            </Box>
+            </div>
           </Specimen>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const Empty: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Tree select · empty"
-          detail="Indian market tree · no selection"
-          testId="story-tree-empty-frame"
-        >
-          <Specimen label="Market" detail="Placeholder shows until a leaf is picked.">
-            <Box style={{ "max-width": "420px" }}>
+      <Gallery title="Tree select — empty" note="Indian market tree · no selection.">
+        <Section title="Placeholder" note="The placeholder shows until a leaf is picked; the count readout stays at zero.">
+          <Specimen label="0 selected" fill>
+            <div style={{ "max-width": "420px" }}>
               <TreeSelectDemo
                 initial={[]}
                 placeholder="Select sectors, indices or themes"
                 testId="story-tree-empty"
               />
-            </Box>
+            </div>
           </Specimen>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Gallery>
     )),
 };

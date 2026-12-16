@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { Select, Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
 import { FIXTURE_LABEL, INSTRUMENTS } from "./fixtures";
-import { Specimen, SpecimenCanvas } from "./specimen";
+import { Specimen, SpecimenCanvas, SpecimenGrid } from "./specimen";
 
 interface SelectArgs {
   label: string;
@@ -102,11 +102,11 @@ export const Sizes: Story = {
     solidStory(() => (
       <SpecimenCanvas>
         <Specimen title="Height scale" note="xs 24 · sm 30 · md 34 px — Select has no lg/xl step.">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="min-w-0"><Select size="xs" label="Extra small" data={SIMPLE_DATA} defaultValue="nifty50" /></div>
-            <div className="min-w-0"><Select size="sm" label="Small" data={SIMPLE_DATA} defaultValue="banknifty" /></div>
-            <div className="min-w-0"><Select size="md" label="Medium (default)" data={SIMPLE_DATA} defaultValue="reliance" /></div>
-          </div>
+          <SpecimenGrid>
+            <Select size="xs" label="Extra small" data={SIMPLE_DATA} defaultValue="nifty50" />
+            <Select size="sm" label="Small" data={SIMPLE_DATA} defaultValue="banknifty" />
+            <Select size="md" label="Medium (default)" data={SIMPLE_DATA} defaultValue="reliance" />
+          </SpecimenGrid>
         </Specimen>
       </SpecimenCanvas>
     )),
@@ -145,18 +145,12 @@ export const StatesAndEmpty: Story = {
     solidStory(() => (
       <SpecimenCanvas>
         <Specimen title="Validation & empty states" note="Required, disabled and the no-options edge with a labelled empty message.">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="min-w-0">
-              {/* Without an explicit empty default the native select skips the disabled placeholder and shows NIFTY 50. */}
-              <Select label="Required universe" placeholder="Pick a universe" data={DATA} error="Choose a universe" required defaultValue="" />
-            </div>
-            <div className="min-w-0">
-              <Select label="Locked universe" data={DATA} defaultValue="nifty50" disabled description="Disabled fields keep their selected label." />
-            </div>
-            <div className="min-w-0">
-              <Select label="No matching instruments" data={[]} placeholder="Filter first" nothingFoundMessage="No instruments for this filter" />
-            </div>
-          </div>
+          <SpecimenGrid>
+            {/* Without an explicit empty default the native select skips the disabled placeholder and shows NIFTY 50. */}
+            <Select label="Required universe" placeholder="Pick a universe" data={DATA} error="Choose a universe" required defaultValue="" />
+            <Select label="Locked universe" data={DATA} defaultValue="nifty50" disabled description="Disabled fields keep their selected label." />
+            <Select label="No matching instruments" data={[]} placeholder="Filter first" nothingFoundMessage="No instruments for this filter" />
+          </SpecimenGrid>
         </Specimen>
       </SpecimenCanvas>
     )),

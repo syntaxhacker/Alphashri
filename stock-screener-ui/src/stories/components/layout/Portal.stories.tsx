@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal, onMount, Show } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Button, Group, Portal, Stack, Text } from "@/ui";
-import { asStoryComponent, C, Demo, MONO, Note, Page, Section } from "./fixtures";
+import { asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, Section } from "./fixtures";
 
 const meta: Meta = {
   title: "Design System/Components/Layout/Portal",
@@ -34,13 +34,17 @@ export const Playground: Story = {
   args: {},
   render: () =>
     solidStory(() => (
-      <Stack gap="sm">
-        <Note>With no destination set, the content appears at the end of the page — outside this outlined box.</Note>
-        <Box p="sm" style={{ border: `1px dashed ${C.border}`, background: C.surface }}>
-          <Text size="sm" fw={600}>Listed inside this box</Text>
-          <Portal>{landed("Placed at the end of the page", C.primary)}</Portal>
-        </Box>
-      </Stack>
+      <Page>
+        <Section title="Playground" caption="With no target the content mounts to document.body — outside the outlined source box.">
+          <Stack gap="md">
+            <Note>With no destination set, the content appears at the end of the page — outside this outlined box.</Note>
+            <Box p="sm" style={{ border: `1px dashed ${C.border}`, background: C.surface }}>
+              <Text size="sm" fw={600}>Listed inside this box</Text>
+              <Portal>{landed("Placed at the end of the page", C.primary)}</Portal>
+            </Box>
+          </Stack>
+        </Section>
+      </Page>
     )),
 };
 
@@ -55,7 +59,7 @@ export const SelectorAndElementTargets: Story = {
           <Section title="Explicit targets" caption="Two ways to choose a destination: a name found on the page, or the page element itself. Both items appear on the right.">
             <Stack gap="sm">
               <Note>The items start on the left and appear in the two highlighted areas on the right.</Note>
-              <div style={{ display: "grid", "grid-template-columns": "1fr 1fr", gap: "16px" }}>
+              <GalleryGrid>
                 <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                   <Text size="sm" fw={600}>Source tree</Text>
                   <Show when={mounted()}>
@@ -71,7 +75,7 @@ export const SelectorAndElementTargets: Story = {
                     <Text size="xs" c={C.muted} fs={MONO}>Destination B · taken from the page element</Text>
                   </div>
                 </Stack>
-              </div>
+              </GalleryGrid>
             </Stack>
           </Section>
         </Page>
@@ -122,14 +126,14 @@ export const ResponsiveTarget: Story = {
                 <Button size="xs" variant={wide() ? "filled" : "outline"} onClick={() => setWide(false)}>Target A</Button>
                 <Button size="xs" variant={wide() ? "outline" : "filled"} onClick={() => setWide(true)}>Target B</Button>
               </Group>
-              <div style={{ display: "grid", "grid-template-columns": "1fr 1fr", gap: "12px" }}>
+              <GalleryGrid>
                 <div ref={(el) => (left = el)} style={{ "min-height": "80px", padding: "8px", border: `1px dashed ${C.border}` }}>
                   <Text size="xs" fs={MONO}>Host A</Text>
                 </div>
                 <div ref={(el) => (right = el)} style={{ "min-height": "80px", padding: "8px", border: `1px dashed ${C.border}` }}>
                   <Text size="xs" fs={MONO}>Host B</Text>
                 </div>
-              </div>
+              </GalleryGrid>
               <Portal target={wide() ? right : left}>{landed(wide() ? "Now in destination B" : "Now in destination A", C.info)}</Portal>
             </Stack>
           </Section>

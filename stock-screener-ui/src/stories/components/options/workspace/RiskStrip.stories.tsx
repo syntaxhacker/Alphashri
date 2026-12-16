@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { RiskStrip } from "@/components/options/workspace/build/RiskStrip";
 import { solidStory } from "@/stories/solidStory";
 import {
-  DESKTOP,
+  WS_CENTER_W,
   greeksByLeg,
   ironCondorLegs,
   NARROW,
@@ -37,7 +37,7 @@ export const BearPutSpread: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_CENTER_W}>
         <RiskStrip store={workspaceStore()} spot={WS_SPOT} iv={WS_IV} asOf={WS_AS_OF} greeksByLeg={greeksByLeg} />
       </Specimen>
     )),
@@ -70,7 +70,7 @@ export const MissingInputs: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_CENTER_W}>
         <RiskStrip store={workspaceStore({ legs: [], selection: {} })} spot={WS_SPOT} iv={null} asOf={WS_AS_OF} data-testid="story-risk-empty" />
       </Specimen>
     )),

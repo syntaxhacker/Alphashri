@@ -10,6 +10,9 @@ import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
 const SNAPSHOT_LABEL = "frozen market rows · 2026-11-20 IST · rows via props, no snapshot fetch";
 
+/** The grid fills the Market tab content region: frame at page width (min table width is 1000px). */
+const PAGE_WIDTH = 1180;
+
 /**
  * MarketGrid hydrates sort/column prefs from the saved-config store on mount.
  * The story answers only that endpoint with default empty prefs (same boundary
@@ -124,7 +127,7 @@ const ROWS: MarketRow[] = [
 ];
 
 const meta: Meta = {
-  title: "App/Screener/Market Grid",
+  title: "App/Screener/MarketGrid",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -134,8 +137,9 @@ const meta: Meta = {
           "MarketScreenerPanel.tsx: an isolated memo boundary that renders TanStackTable over " +
           "props-supplied rows/columns, owns the narrow sticky-symbol CSS, and switches its " +
           "empty read between 'No market data' and 'No rows match the current filters' (+ Reset " +
-          "filters) via hasActiveFilters. The panel that feeds it is excluded: it owns the " +
-          "snapshot fetch, router navigation and saved filter config — see Coverage Notes. " +
+          "filters) via hasActiveFilters, with membersLoading / membersErrorMessage (+ Retry) " +
+          "for the index/theme member-load states. The panel that feeds it is excluded: it owns the " +
+          "snapshot fetch, router navigation and saved filter config — see CoverageNotes. " +
           "Columns come from the real buildMarketColumns builder; row clicks are no-ops.",
       },
     },
@@ -144,69 +148,127 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
+// grid is a factory invoked inside gridStory's stubbed render: evaluating
+// the JSX eagerly at the call site would mount the grid (and fire its
+// prefs-hydration fetch) before the fetch stub is installed.
+function gridPanel(
+  panelTitle: string,
+  metaLine: string,
+  testId: string,
+  grid: () => import("solid-js").JSX.Element,
+  narrowBox = false,
+) {
+  return gridStory(() => (
+    <DemoStack width={PAGE_WIDTH}>
+      <DemoPanel title={panelTitle} detail={SNAPSHOT_LABEL} meta={metaLine} testId={testId}>
+        {narrowBox ? <Box style={{ width: "390px", "max-width": "100%" }}>{grid()}</Box> : grid()}
+      </DemoPanel>
+    </DemoStack>
+  ));
+}
+
+const gridProps = {
+  onResetFilters: noop,
+  onRowClick: noop,
+  getRowStyle: () => undefined,
+  getRowTestId: (r: MarketRow) => `market-row-${r.symbol}`,
+};
+
 export const GridWide: Story = {
-  name: "MarketGrid · wide 1000px",
+  name: "MarketGrid · wide (1000px min table)",
   parameters: {
     docs: {
       description: {
         story:
-          "Full market column set at the 1000px minimum width with DAY % headers; the default " +
-          "sort keeps the given row order until the user sorts.",
+          "Full market column set at the 1000px minimum table width with DAY % headers; the default " +
+          "sort keeps RELIANCE/TCS/INFY row order until the user sorts.",
       },
     },
   },
   render: () =>
-    gridStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Market grid · wide" detail={SNAPSHOT_LABEL} testId="story-market-grid-wide-frame">
-          <GridFrame>
-            <MarketGrid
-              data={ROWS}
-              columns={buildMarketColumns()}
-              narrow={false}
-              hasActiveFilters={false}
-              onResetFilters={noop}
-              onRowClick={noop}
-              getRowStyle={() => undefined}
-              getRowTestId={(r) => `market-row-${r.symbol}`}
-            />
-          </GridFrame>
-        </DemoPanel>
-      </DemoStack>
+    gridPanel("Market grid · wide", "3 rows · full column set", "story-market-grid-wide-frame", () => (
+      <GridFrame>
+        <MarketGrid data={ROWS} columns={buildMarketColumns()} narrow={false} hasActiveFilters={false} {...gridProps} />
+      </GridFrame>
     )),
 };
 
 export const GridNarrow: Story = {
-  name: "MarketGrid · narrow 358px primary",
+  name: "MarketGrid · narrow 390px frame, sticky symbol",
   parameters: {
     docs: {
       description: {
         story:
-          "narrow=true with the narrow column builder: SYMBOL/LTP/CHG%/SECTOR fit the first " +
-          "358px and the symbol column stays pinned while the table scrolls under it.",
+          "narrow=true with the narrow column builder in a deliberate 390px frame at the panel's " +
+          "left edge: SYMBOL/LTP/CHG%/SECTOR fit the first 358px and the symbol column stays pinned " +
+          "while the table scrolls under it.",
       },
     },
   },
   render: () =>
-    gridStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Market grid · narrow" detail={SNAPSHOT_LABEL} testId="story-market-grid-narrow-frame">
-          <Box style={{ width: "390px", "max-width": "100%" }}>
-            <GridFrame>
-              <MarketGrid
-                data={ROWS}
-                columns={applyMarketNarrowLayout(narrowMarketColumns(buildMarketColumns({ narrow: true })))}
-                narrow={true}
-                hasActiveFilters={false}
-                onResetFilters={noop}
-                onRowClick={noop}
-                getRowStyle={() => undefined}
-                getRowTestId={(r) => `market-row-${r.symbol}`}
-              />
-            </GridFrame>
-          </Box>
-        </DemoPanel>
-      </DemoStack>
+    gridPanel(
+      "Market grid · narrow",
+      "390px frame · sticky SYMBOL column",
+      "story-market-grid-narrow-frame",
+      () => (
+        <GridFrame>
+          <MarketGrid
+            data={ROWS}
+            columns={applyMarketNarrowLayout(narrowMarketColumns(buildMarketColumns({ narrow: true })))}
+            narrow
+            hasActiveFilters={false}
+            {...gridProps}
+          />
+        </GridFrame>
+      ),
+      true,
+    ),
+};
+
+export const GridLoading: Story = {
+  name: "MarketGrid · members loading",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "membersLoading swaps the empty read for the table loader ('Loading members…', " +
+          "market-members loader) while an index/theme member set is in flight — never the " +
+          "'No market data' copy.",
+      },
+    },
+  },
+  render: () =>
+    gridPanel("Market grid · loading", "membersLoading · table loader", "story-market-grid-loading-frame", () => (
+      <GridFrame>
+        <MarketGrid data={[]} columns={buildMarketColumns()} narrow={false} hasActiveFilters={false} membersLoading {...gridProps} />
+      </GridFrame>
+    )),
+};
+
+export const GridMembersError: Story = {
+  name: "MarketGrid · members error with retry",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "membersErrorMessage replaces the generic no-match copy with the failure text and offers " +
+          "Retry (onRetryMembers) beside Reset filters; both are no-ops in the story.",
+      },
+    },
+  },
+  render: () =>
+    gridPanel("Market grid · members error", "failure copy · Retry + Reset", "story-market-grid-error-frame", () => (
+      <GridFrame>
+        <MarketGrid
+          data={[]}
+          columns={buildMarketColumns()}
+          narrow={false}
+          hasActiveFilters={false}
+          membersErrorMessage="Member list unavailable for this index"
+          onRetryMembers={noop}
+          {...gridProps}
+        />
+      </GridFrame>
     )),
 };
 
@@ -216,28 +278,34 @@ export const GridEmptyFiltered: Story = {
     docs: {
       description: {
         story:
-          "No rows plus hasActiveFilters swaps the empty copy and offers Reset filters. With no " +
-          "active filters the same empty grid reads 'No market data' with no action.",
+          "No rows plus hasActiveFilters swaps the empty copy to 'No rows match the current " +
+          "filters' and offers Reset filters (a no-op here).",
       },
     },
   },
   render: () =>
-    gridStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Market grid · filtered empty" detail={SNAPSHOT_LABEL} testId="story-market-grid-empty-frame">
-          <GridFrame>
-            <MarketGrid
-              data={[]}
-              columns={buildMarketColumns()}
-              narrow={false}
-              hasActiveFilters={true}
-              onResetFilters={noop}
-              onRowClick={noop}
-              getRowStyle={() => undefined}
-              getRowTestId={(r) => `market-row-${r.symbol}`}
-            />
-          </GridFrame>
-        </DemoPanel>
-      </DemoStack>
+    gridPanel("Market grid · filtered empty", "'No rows match…' · Reset filters", "story-market-grid-empty-frame", () => (
+      <GridFrame>
+        <MarketGrid data={[]} columns={buildMarketColumns()} narrow={false} hasActiveFilters {...gridProps} />
+      </GridFrame>
+    )),
+};
+
+export const GridEmptyNoFilters: Story = {
+  name: "MarketGrid · empty, no active filters",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The other empty read: no rows and no active filters renders 'No market data' with no " +
+          "action — distinct from the filtered empty above.",
+      },
+    },
+  },
+  render: () =>
+    gridPanel("Market grid · empty", "'No market data' · no action", "story-market-grid-empty-nofilter-frame", () => (
+      <GridFrame>
+        <MarketGrid data={[]} columns={buildMarketColumns()} narrow={false} hasActiveFilters={false} {...gridProps} />
+      </GridFrame>
     )),
 };

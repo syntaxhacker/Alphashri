@@ -4,6 +4,7 @@ import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/commo
 import type { Strategy, StrategyVariation } from "../../types/backtest";
 import { DEFAULT_DAYS } from "../../state/backtest";
 import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
+import * as palette from "@/ui/palette";
 import { ParamInput } from "./ParamInput";
 import { SymbolChips } from "./SymbolChips";
 interface BacktestConfigProps {
@@ -31,7 +32,7 @@ interface BacktestConfigProps {
 
 const FIELD_LABEL_STYLE = { "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 };
 
-function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline?: boolean; children?: JSX.Element }) {
+function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline?: boolean; className?: string; children?: JSX.Element }) {
   const labelNode = () =>
     props.label ? (
       props.htmlFor ? (
@@ -52,7 +53,7 @@ function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline
   // rather than an if-branch on a prop read once at mount.
   return (
     <Box
-      className={props.inline ? "flex min-w-0 items-center gap-2" : "flex flex-col gap-1 min-w-0"}
+      className={`${props.inline ? "flex min-w-0 items-center gap-2" : "flex flex-col gap-1 min-w-0"}${props.className ? ` ${props.className}` : ""}`}
       style={{ "grid-column": props.span ? "1 / -1" : undefined }}
     >
       <Box className={props.inline ? "w-[72px] shrink-0" : undefined}>{labelNode()}</Box>
@@ -176,11 +177,17 @@ export function BacktestConfig(props: BacktestConfigProps) {
   let paramsEl: HTMLDivElement | undefined;
   let paramsObserver: ResizeObserver | null = null;
   const [paramsOverflowing, setParamsOverflowing] = createSignal(false);
+  const [paramsAtBottom, setParamsAtBottom] = createSignal(true);
   const measureParams = () => {
     const el = paramsEl;
     setParamsOverflowing(
       !!el && (el.scrollHeight - el.clientHeight > 2 || el.scrollWidth - el.clientWidth > 2),
     );
+    setParamsAtBottom(!el || el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
+  };
+  const onParamsScroll = () => {
+    const el = paramsEl;
+    if (el) setParamsAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
   };
   const observeParams = (el: HTMLDivElement | undefined) => {
     paramsObserver?.disconnect();
@@ -203,15 +210,16 @@ export function BacktestConfig(props: BacktestConfigProps) {
   });
 
   // Squeezed bands: when post-run panels shrink Config's body (measured
-  // 161px at 1600×1000, 101px at 1280×720), the normal pinned chrome
-  // (85px top + 47px footer + 16px scroller floor = 148px) exceeds the
-  // body and the footer clips. "snug" (≤170px) drops band padding to py-1
-  // (116px total); "tight" (≤110px) drops it to py-0 (100px total) and
-  // hides the variation description, keeping Days+Run visible without
-  // scrolling in a 101px body. Controls stay full-width inline rows —
-  // side-by-side columns at rail width crush the selects (tag wrap,
-  // truncation), which measured worse than the padding saving.
-  const [bandMode, setBandMode] = createSignal<"normal" | "snug" | "tight">("normal");
+  // 161px at 1600×1000, 101px at 1280×720, 177px at 720p verifier probe),
+  // the normal pinned chrome (85px top + 47px footer = 132px) leaves the
+  // params viewport too short for even one full param row (49px) plus the
+  // Parameters heading. "tight" (≤190px body) drops band padding to py-0
+  // (100px chrome), hides the heading + variation description, and frees
+  // enough viewport that the first param row fits fully at rest down to
+  // ~150px bodies. Controls stay full-width inline rows — side-by-side
+  // columns at rail width crush the selects (tag wrap, truncation), which
+  // measured worse than the padding saving.
+  const [bandMode, setBandMode] = createSignal<"normal" | "tight">("normal");
   const squeezed = () => bandMode() !== "normal";
   const tight = () => bandMode() === "tight";
   let rootEl: HTMLDivElement | undefined;
@@ -219,7 +227,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const measureRoot = () => {
     // clientHeight 0 (collapsed / no layout) keeps the normal mode.
     const h = rootEl?.clientHeight ?? 0;
-    if (h > 0) setBandMode(h <= 110 ? "tight" : h <= 170 ? "snug" : "normal");
+    if (h > 0) setBandMode(h <= 190 ? "tight" : "normal");
     measureParams();
   };
   const observeRoot = (el: HTMLDivElement | undefined) => {
@@ -251,7 +259,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       <Box
         data-testid="config-pinned-top"
         className={`flex shrink-0 flex-col gap-2 border-b border-fin-border bg-fin-surface px-4 ${
-          tight() ? "" : squeezed() ? "py-1" : "py-2"
+          tight() ? "" : "py-2"
         }`}
       >
       <Field label="Strategy" inline htmlFor="variation-select">
@@ -280,18 +288,28 @@ export function BacktestConfig(props: BacktestConfigProps) {
       </Field>
       </Box>
 
+      {/* Relative wrap hosts the bottom fade (CollapsiblePanel cue pattern):
+          at any panel height the viewport edge can fall mid-row, so the
+          partial row is faded intentionally instead of hard-clipped.
+          Proximity snap (heading + param rows are snap targets) settles
+          scrolled positions on row boundaries; the heading target keeps
+          scrollTop 0 reachable. Fade hides at the bottom (nothing partial). */}
+      <Box className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={observeParams}
         data-testid="config-params-scroll"
-        className={`min-h-0 flex-1 overflow-auto px-4 ${tight() ? "" : squeezed() ? "py-1" : "py-2"}`}
+        className={`min-h-0 flex-1 snap-y snap-proximity overflow-auto px-4 ${tight() ? "" : "py-2"}`}
         role={paramsOverflowing() ? "region" : undefined}
         tabIndex={paramsOverflowing() ? 0 : undefined}
         aria-label={paramsOverflowing() ? "Backtest parameters — scroll for more" : undefined}
+        onScroll={onParamsScroll}
       >
         <Show when={!tight()}>
-          <Text size="xs" c="dimmed" fw={700} style={FIELD_LABEL_STYLE}>
-            Parameters
-          </Text>
+          <Box className="snap-start">
+            <Text size="xs" c="dimmed" fw={700} style={FIELD_LABEL_STYLE}>
+              Parameters
+            </Text>
+          </Box>
         </Show>
       <Show
         when={hasParams()}
@@ -303,7 +321,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       >
         <Box className="mt-2 grid grid-cols-2 items-start gap-2">
         <For each={visibleParams()}>{(param) => (
-          <Field label={param.label}>
+          <Field label={param.label} className="snap-start">
             {/* Boolean params render a bare 24px checkbox; centre it in the same
                 30px control band as sibling number/select inputs so every param
                 row measures the same height (label+gap+30). */}
@@ -330,11 +348,20 @@ export function BacktestConfig(props: BacktestConfigProps) {
         </Box>
       </Show>
       </div>
+      <Show when={paramsOverflowing() && !paramsAtBottom()}>
+        <div
+          aria-hidden="true"
+          data-testid="config-params-fade"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-6"
+          style={{ background: `linear-gradient(to top, ${palette.NT_BG} 15%, transparent 100%)` }}
+        />
+      </Show>
+      </Box>
 
       <Box
         data-testid="config-pinned-footer"
         className={`shrink-0 border-t border-fin-border bg-fin-surface px-4 ${
-          tight() ? "" : squeezed() ? "py-1" : "py-2"
+          tight() ? "" : "py-2"
         }`}
       >
         <Box className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2">

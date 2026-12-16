@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { For } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../../app/StoryFrame";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Backtest/Coverage Notes",
@@ -27,8 +27,8 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
     "excluded: rows come from fetchBacktestHistory() in an effect gated on props.active, loading a row writes the global backtest store (setSelectedStrategy/setParams/setResults/setChartDataBatch…), and delete/clear-all call the API behind window.confirm. BacktestHistory.test mocks ../../api/backtest and ../../state/backtest; with active=false the component would freeze on its permanent loader, so there is no deterministic story state. Indirect: the common TanStackTable stories and the common EmptyState/InlineLoader specimens.",
   ],
   [
-    "BacktestPage (src/components/backtest/BacktestPage.tsx)",
-    "excluded: page orchestrator over useStoreSnapshot(global backtest store + holiday store) whose effects call fetchStrategies()/fetchVariations()/loadHolidays(2026), syncs URL query params and persists trade-table sorting via useTablePrefs. BacktestPage.test mocks ../common/useTablePrefs, the ./index barrel children, ../../api/backtest, ../../state/holidays and zoomToTrade. Indirect: BacktestConfig/BacktestToolbar (Config & Toolbar), BacktestChart/BacktestChartTabs/BacktestLeftPanel/BacktestRightRail/CollapsiblePanel/BacktestTradeCharts (Charts & Panels) and the results tables (Results).",
+    "BacktestPage (src/components/backtest/BacktestPage.tsx) — now storied",
+    "page orchestrator over useStoreSnapshot(global backtest store + holiday store) whose effects call fetchStrategies()/fetchVariations()/loadHolidays(2026). BacktestPage.test mocks ../common/useTablePrefs, the ./index barrel children, ../../api/backtest, ../../state/holidays and zoomToTrade. Storied directly under App/Backtest/Page (empty pre-run / results loaded / loading run-in-flight) in the backtest lane; its children remain in Config & Toolbar, Charts & Panels and Results.",
   ],
   [
     "src/pages/backtest/index.tsx",
@@ -38,20 +38,31 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
 
 export const Exclusions: Story = {
   name: "Exclusions and indirect coverage",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Updated audit: BacktestHistory remains excluded here (its loader freezes without the live fetch), while BacktestPage is now storied directly under App/Backtest/Page. Each surface is its own labelled section at 980px.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={980}>
-        <DemoPanel title="Backtest containers · coverage notes" detail="Why the unstaged surfaces are absent" testId="story-backtest-coverage-frame">
-          <Stack gap="xs">
-            <For each={NOTES}>
-              {([surface, reason], index) => (
-                <Text size="sm" c="dimmed" data-testid={`story-backtest-coverage-${index()}`}>
-                  {surface} — {reason}
-                </Text>
-              )}
-            </For>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={980}>
+        <Stack gap="md">
+          <Section label="Backtest containers · coverage notes" note="Why the unstaged surfaces are absent — and where their children are storied">
+            <Stack gap="md">
+              <For each={NOTES}>
+                {([surface, reason]) => (
+                  <Stack gap="xs">
+                    <Text size="sm" fw={700}>{surface}</Text>
+                    <Text size="sm" c="dimmed" style={{ "line-height": 1.6 }}>{reason}</Text>
+                  </Stack>
+                )}
+              </For>
+            </Stack>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };

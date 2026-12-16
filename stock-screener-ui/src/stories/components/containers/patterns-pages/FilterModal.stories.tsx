@@ -5,10 +5,8 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { FilterModal, type FilterModalModel } from "@/pages/patterns/page/FilterModal";
 import type { PatternFilters } from "@/types/chartPatterns";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../../app/StoryFrame";
 import { makeFilters, STORY_HITS, STORY_SUMMARY } from "../../patterns/fixtures";
-
-const FIXTURE_LABEL = "accessor-stub draft model (mirrors FilterModal.layout.test) · rail driven by frozen filters/hits";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Patterns Pages/Filter Modal",
@@ -64,13 +62,21 @@ function makeModel(opts: {
 
 export const OpenClean: Story = {
   name: "FilterModal · open, clean draft",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Clean draft at the dialog's real 640×560 frame inside a labelled section: title ‘Filters’, footer shows the live result count, Cancel/Apply read ‘Done’. Reopen button reopens after close; actions write to the readout.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [open, setOpen] = createSignal(true);
       const [msg, setMsg] = createSignal("no modal action yet");
       return (
-        <DemoStack>
-          <DemoPanel title="Filter modal · clean" detail={FIXTURE_LABEL} meta="title ‘Filters’ · footer shows the live result count" testId="story-filter-modal-clean-frame">
+        <Frame width={720}>
+          <Section label="Filter modal · clean draft" note="Accessor-stub draft model (mirrors FilterModal.layout.test) · rail driven by frozen filters/hits">
             <Stack gap="md">
               <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Reopen filters</Button>
               <Box style={{ height: "560px" }}>
@@ -86,8 +92,8 @@ export const OpenClean: Story = {
               </Box>
               <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
             </Stack>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+        </Frame>
       );
     }),
 };
@@ -108,8 +114,8 @@ export const OpenDirty: Story = {
       const [open, setOpen] = createSignal(true);
       const [msg, setMsg] = createSignal("no modal action yet");
       return (
-        <DemoStack>
-          <DemoPanel title="Filter modal · dirty" detail={FIXTURE_LABEL} meta="staged-chip count · Apply filters closes locally" testId="story-filter-modal-dirty-frame">
+        <Frame width={720}>
+          <Section label="Filter modal · dirty draft" note="Staged-chip count · Apply filters closes locally">
             <Stack gap="md">
               <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Reopen filters</Button>
               <Box style={{ height: "560px" }}>
@@ -125,8 +131,8 @@ export const OpenDirty: Story = {
               </Box>
               <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
             </Stack>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+        </Frame>
       );
     }),
 };

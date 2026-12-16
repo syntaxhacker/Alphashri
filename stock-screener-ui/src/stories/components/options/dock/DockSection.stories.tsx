@@ -4,7 +4,7 @@ import { DockSection } from "@/components/options-dock/DockSection";
 import { SummaryStrip } from "@/components/options-dock/SummaryStrip";
 import { StrikeBadgeView, buildStrikeBadges } from "@/components/options-dock/chain.columns";
 import { solidStory } from "@/stories/solidStory";
-import { Specimen } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, Specimen } from "../workspace/workspaceStoryFixtures";
 import {
   DOCK_ATM_IV,
   DOCK_BACKEND_SIGMA,
@@ -83,7 +83,7 @@ export const SummaryLoaded: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={120}>
+      <Specimen width={DOCK_W} height={120}>
         <SummaryStrip
           rows={dockRowsForExpiry()}
           spot={DOCK_SPOT}
@@ -146,7 +146,7 @@ export const SummaryThinChain: Story = {
         : { ...row, ce: { ...row.ce, oi: 4_000 }, pe: { ...row.pe, oi: 5_000 } },
     );
     return solidStory(() => (
-      <Specimen width={640} height={120}>
+      <Specimen width={DOCK_W} height={120}>
         <SummaryStrip
           rows={thinRows}
           spot={DOCK_SPOT}
@@ -174,7 +174,7 @@ export const SummaryEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={640} height={120}>
+      <Specimen width={DOCK_W} height={120}>
         <SummaryStrip rows={[]} spot={DOCK_SPOT} pcr={null} atmIv={null} dteDays={0} dteYears={0} levels={null} />
       </Specimen>
     )),
@@ -195,7 +195,7 @@ export const StrikeBadges: Story = {
   render: () => {
     const badges = [...buildStrikeBadges(dockLevels()).entries()];
     return solidStory(() => (
-      <Specimen width={640} height={220}>
+      <Specimen width={DOCK_W} height={220}>
         <Stack gap="md">
           <Box className="relative flex flex-wrap gap-4 px-2 py-1">
             {badges.map(([strike, badge]) => (

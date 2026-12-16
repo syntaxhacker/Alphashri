@@ -3,12 +3,12 @@
   "futures_note": "Upstox futures 1m history for past expiries is not obtainable: the public instruments master and /v2/instruments/search expose only live expiries and past contract keys are not discoverable; yfinance NIFTY=F returns no data in this environment. The live contract is cached separately as a labelled volume supplement.",
   "instrument": "NIFTY index (NSE_INDEX) for the headline; nearest live NIFTY FUT contract for the supplement",
   "window_requested": [
-    "2025-11-30",
-    "2026-12-15"
+    "2025-12-01",
+    "2026-12-16"
   ],
   "window_actual": [
     "2025-12-01 03:45:00+00:00",
-    "2026-12-15 09:59:00+00:00"
+    "2026-12-16 09:59:00+00:00"
   ],
   "timezone": "Asia/Kolkata",
   "session_definition": "IST session date; bars restricted to 09:15 <= t < 15:30 IST",
@@ -23,8 +23,8 @@
   ],
   "futures_stitching": "No stitching in the headline (single index series). Futures supplement is a single live contract with no roll; its history starts at listing after the prior expiry.",
   "cache_format": "pickle",
-  "minute_bars": 96445,
-  "sessions": 258,
+  "minute_bars": 96820,
+  "sessions": 259,
   "session_dates": [
     "2025-12-01",
     "2025-12-02",
@@ -283,15 +283,16 @@
     "2026-12-10",
     "2026-12-11",
     "2026-12-14",
-    "2026-12-15"
+    "2026-12-15",
+    "2026-12-16"
   ],
-  "bars_1h": 1801,
+  "bars_1h": 1808,
   "futures_supplement": {
     "trading_symbol": "NIFTY FUT 29 DEC 26",
     "expiry": "2026-12-29",
     "fetch_from": "2026-11-14",
-    "fetch_to": "2026-12-15",
-    "bars": 7875,
-    "sessions": 21
+    "fetch_to": "2026-12-16",
+    "bars": 8250,
+    "sessions": 22
   }
 }

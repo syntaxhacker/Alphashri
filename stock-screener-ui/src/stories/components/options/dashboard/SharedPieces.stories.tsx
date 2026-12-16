@@ -5,7 +5,7 @@ import { solidStory } from "@/stories/solidStory";
 import { PillarSpecimen, useStoryExpiry } from "./dashboardStoryFixtures";
 
 const meta: Meta = {
-  title: "Options/Dashboard/Shared Pieces",
+  title: "App/Options/Dashboard/Shared Pieces",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -31,6 +31,14 @@ const METRICS: MetricVM[] = [
 ];
 
 export const MetricBandAndCaptions: Story = {
+  name: "SharedPieces · metric band and captions",
+  parameters: {
+    docs: {
+      description: {
+        story: "30px metric band (ATM IV 22.4, 25Δ RR 0.80, FIT R² 0.94, gamma flip 1420, net GEX em dash) with plain and reason captions.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <PillarSpecimen width={880} height={220}>
@@ -51,8 +59,8 @@ export const MetricBandAndCaptions: Story = {
 };
 
 const SMILE_OPTION = {
-  xAxis: { type: "value", name: "Strike" },
-  yAxis: { type: "value", name: "IV %" },
+  xAxis: { type: "value", name: "Strike", min: 1350, max: 1490 },
+  yAxis: { type: "value", name: "IV %", min: 21, max: 24.5 },
   series: [
     {
       name: "CE IV",
@@ -70,6 +78,15 @@ const SMILE_OPTION = {
 };
 
 export const ChartFrames: Story = {
+  name: "SharedPieces · chart frames (loaded / empty)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Side-by-side ChartFrames at page width: the 1,380–1,460 CE IV smile (ATM 22.4) and its empty twin with the no-quotes text.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <PillarSpecimen width={1180} height={520}>
@@ -117,6 +134,14 @@ function ChipRow() {
 }
 
 export const ExpiryChipRows: Story = {
+  name: "SharedPieces · expiry chips (loaded / empty)",
+  parameters: {
+    docs: {
+      description: {
+        story: "26 NOV (9d) selected over 31 DEC (44d) with a live signal, plus the empty chip row rendering nothing.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <PillarSpecimen width={880} height={220}>

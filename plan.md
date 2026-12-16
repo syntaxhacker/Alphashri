@@ -15,10 +15,10 @@ changelog — never archived here. No A+ or completion is claimed by this file.
   PR #847 below). Local clones may lag remote tips.
 - PR #847 (NIFTY hourly-candle open/close report) **merged to `develop`**
   (`eeffa13a0`, 2026-12-16).
-- In flight: PR #848 stories + rail UX (`fix/backtest-stories` → `develop`,
-  OPEN / MERGEABLE). Config lane pending; topup12 + verifier queued behind
-  it; manifest micro5 in flight; verifier w8 queued. Working tree carries
-  PR #848 lane edits — this file itself left uncommitted.
+- PR #848 and #850 **merged to `develop`** (develop tip `d551e1ceb`);
+  PR #849 seed merged. In flight: topup12b recapture (config-visible
+  states on final tree) → manifest micro5 → verifier wave8 rail regrade.
+  App restart for perf pending after captures. This file left uncommitted.
 - App: running on `develop` tip (restarted) — backend
   `http://127.0.0.1:8765/health` 200; frontend `http://127.0.0.1:5173/` 200
   (both probed 2026-12-16).

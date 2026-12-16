@@ -777,6 +777,51 @@ describe("PatternTradingViewChart", () => {
     expect(((range.to - lastIndex) / span) * plotWidth).toBeGreaterThanOrEqual(18);
   });
 
+  it("re-runs the identity fit at real width when the mount fit ran at a tiny pane width", async () => {
+    // Host not laid out at mount: the time scale reports ~0 width, so the
+    // padded range is null and only the fallback fitContent runs — at
+    // minimum bar spacing, which the later resize keeps (right-edge
+    // sliver). The ResizeObserver must re-fit once a real width arrives.
+    class CapturingRO {
+      static instances: CapturingRO[] = [];
+      readonly callback: (entries: unknown[], observer: unknown) => void;
+      readonly targets: Element[] = [];
+      constructor(callback: (entries: unknown[], observer: unknown) => void) {
+        this.callback = callback;
+        CapturingRO.instances.push(this);
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      unobserve() {}
+      disconnect() {}
+      emit(width: number, height: number) {
+        this.callback([{ contentRect: { width, height } }], this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", CapturingRO);
+    CapturingRO.instances = [];
+    mocks.timeScaleWidth.mockReturnValue(0);
+    try {
+      render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+      expect(mocks.fitContent).toHaveBeenCalledTimes(1);
+      expect(mocks.setVisibleLogicalRange).not.toHaveBeenCalled();
+
+      mocks.timeScaleWidth.mockReturnValue(300);
+      const ro = CapturingRO.instances[0]!;
+      expect(ro).toBeTruthy();
+      ro.emit(880, 340);
+      // The refit runs on the next animation frame, once the engine pane
+      // reports a real width (its own auto-size resize lands after RO).
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(mocks.fitContent).toHaveBeenCalledTimes(2);
+      expect(mocks.setVisibleLogicalRange).toHaveBeenCalledTimes(1);
+    } finally {
+      mocks.timeScaleWidth.mockReturnValue(300);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("filters crosses to the visible logical range and keeps pattern markers", () => {
     const many = Array.from({ length: 15 }, (_, index) =>
       candle(`2026-05-${String(index + 1).padStart(2, "0")}`, 100 + index, 101 + index),

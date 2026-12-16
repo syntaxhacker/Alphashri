@@ -1,6 +1,7 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
-import { Box, Button, Group, SimpleGrid, Stack, Text } from "@/ui";
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { Button, Group, Stack, Text } from "@/ui";
 import {
   BadgeCell,
   DashCell,
@@ -10,7 +11,57 @@ import {
   TextCell,
 } from "@/components/common/tableCells";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
+
+function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
+  return (
+    <div
+      class="grid gap-2"
+      style={{ "grid-template-columns": `repeat(auto-fill, minmax(min(100%, ${props.min ?? 220}px), 1fr))` }}
+    >
+      {props.children}
+    </div>
+  );
+}
 
 const FIXTURE_LABEL = "NIFTY option chain · 2026-11-20 09:15 IST";
 const priceFormat = new Intl.NumberFormat("en-IN", {
@@ -48,73 +99,48 @@ const meta: Meta<CellArgs> = {
 export default meta;
 type Story = StoryObj<CellArgs>;
 
-/** Cells are staged on a raised row strip so alignment is easy to read. */
-const CellStrip = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "10px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
-  </Box>
-);
-
 export const Playground: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Table cells · playground"
-          detail={FIXTURE_LABEL}
-          meta="Frozen execution snapshot"
-          testId="story-cells-playground-frame"
-        >
-          <Specimen label="Numeric + identity cells" detail="Args bind to the real NumCell / TextCell props.">
-            <Stack gap="xs">
-              <Text size="xs" c="secondary">Identity reads first, then its price in ₹ on the right.</Text>
-              <CellStrip>
-                <div class="flex min-w-0 items-center gap-4">
-                  <div class="min-w-0 flex-1">
-                    <TextCell value="RELIANCE INDUSTRIES" dimmed={args.dimmed} testId="story-text-cell" />
-                  </div>
-                  <div class="w-[180px] shrink-0">
-                    <NumCell
-                      value={args.value}
-                      signed={args.signed}
-                      format={(v) => `₹${priceFormat.format(v)}`}
-                      title="Frozen P&L cell"
-                      testId="story-num-cell"
-                    />
-                  </div>
-                </div>
-              </CellStrip>
-            </Stack>
+      <Gallery title="Table cells — playground" note={`${FIXTURE_LABEL} · frozen execution snapshot; the controls above bind to the real NumCell / TextCell props.`}>
+        <Section title="Identity + numeric cells" note="Identity reads first, then its price in ₹ on the right.">
+          <Specimen label="RELIANCE INDUSTRIES · ₹ price (right-aligned)" fill>
+            <div class="flex min-w-0 items-center gap-4">
+              <div class="min-w-0 flex-1">
+                <TextCell value="RELIANCE INDUSTRIES" dimmed={args.dimmed} testId="story-text-cell" />
+              </div>
+              <div class="w-[180px] shrink-0">
+                <NumCell
+                  value={args.value}
+                  signed={args.signed}
+                  format={(v) => `₹${priceFormat.format(v)}`}
+                  title="Frozen P&L cell"
+                  testId="story-num-cell"
+                />
+              </div>
+            </div>
           </Specimen>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const NumericAndDash: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Table cells · numeric and dash"
-          detail={`${FIXTURE_LABEL} · right-aligned mono, explicit dash for missing`}
-          meta="7 numeric states"
-          testId="story-cells-numeric-frame"
-        >
-          <Stack gap="xs">
-            <Text size="xs" c="secondary">Right-aligned rupee amounts · an explicit dash means no quote, never a zero.</Text>
-            <SimpleGrid cols={2} spacing="sm">
-              <CellStrip><NumCell value={23450.85} format={(v) => `₹${priceFormat.format(v)}`} testId="story-cell-ltp" /></CellStrip>
-              <CellStrip><NumCell value={-318.25} signed format={(v) => `−₹${priceFormat.format(Math.abs(v))}`} testId="story-cell-loss" /></CellStrip>
-              <CellStrip><NumCell value={1240.5} signed tone="success" format={(v) => `+₹${priceFormat.format(v)}`} /></CellStrip>
-              <CellStrip><NumCell value={0} signed format={(v) => `₹${priceFormat.format(v)}`} /></CellStrip>
-              <CellStrip><NumCell value={null} testId="story-cell-null" /></CellStrip>
-              <CellStrip><NumCell value={Number.NaN} dash="n/a" /></CellStrip>
-              <CellStrip><DashCell testId="story-dash-cell" title="No listing in this universe" /></CellStrip>
-            </SimpleGrid>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Table cells — numeric and dash" note={`${FIXTURE_LABEL} · right-aligned mono; an explicit dash means no quote, never a zero.`}>
+        <Section title="Numeric states" note="Seven cells: LTP, loss, signed gain, flat zero, null, NaN with a custom dash, and the standalone DashCell.">
+          <SpecimenGrid min={260}>
+            <Specimen label="LTP · ₹23,450.85" fill><NumCell value={23450.85} format={(v) => `₹${priceFormat.format(v)}`} testId="story-cell-ltp" /></Specimen>
+            <Specimen label="Loss · signed" fill><NumCell value={-318.25} signed format={(v) => `−₹${priceFormat.format(Math.abs(v))}`} testId="story-cell-loss" /></Specimen>
+            <Specimen label="Gain · explicit success tone" fill><NumCell value={1240.5} signed tone="success" format={(v) => `+₹${priceFormat.format(v)}`} /></Specimen>
+            <Specimen label="Flat zero · signed" fill><NumCell value={0} signed format={(v) => `₹${priceFormat.format(v)}`} /></Specimen>
+            <Specimen label="Null · default dash" fill><NumCell value={null} testId="story-cell-null" /></Specimen>
+            <Specimen label="NaN · custom dash 'n/a'" fill><NumCell value={Number.NaN} dash="n/a" /></Specimen>
+            <Specimen label="DashCell · no listing in this universe" fill><DashCell testId="story-dash-cell" title="No listing in this universe" /></Specimen>
+          </SpecimenGrid>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -125,33 +151,24 @@ export const FlashValues: Story = {
       const [tick, setTick] = createSignal(0);
       const value = () => (tick() % 2 === 0 ? 23450.85 : 23480.1);
       return (
-        <DemoStack>
-          <DemoPanel
-            title="Table cells · flash on change"
-            detail={`${FIXTURE_LABEL} · tick ${tick()}`}
-            testId="story-cells-flash-frame"
-          >
+        <Gallery title="Table cells — flash on change" note={`${FIXTURE_LABEL} · frozen tick ${tick()} · rupee LTP tinted only on a real change.`}>
+          <Section title="Flashing LTP" note="Next frozen tick swaps ₹23,450.85 ↔ ₹23,480.10 so the flash branch is observable without timers.">
             <Stack gap="sm">
               <Text size="xs" c="secondary" aria-live="polite">{`Frozen tick ${tick()} · rupee LTP, tinted only on a real change`}</Text>
-              <CellStrip>
+              <Specimen label="Right-aligned LTP" fill>
                 <FlashValue value={value()} flashKey="story-flash-ltp" testId="story-flash-cell">
                   {`₹${priceFormat.format(value())}`}
                 </FlashValue>
-              </CellStrip>
-              <CellStrip>
-                <FlashValue
-                  value={value()}
-                  flashKey="story-flash-labelled"
-                  title="Frozen live LTP"
-                  align="left"
-                >
+              </Specimen>
+              <Specimen label="Left-aligned labelled LTP" fill>
+                <FlashValue value={value()} flashKey="story-flash-labelled" title="Frozen live LTP" align="left">
                   {`LTP ₹${priceFormat.format(value())}`}
                 </FlashValue>
-              </CellStrip>
-              <Button size="xs" onClick={() => setTick((n) => n + 1)}>Next frozen tick</Button>
+              </Specimen>
+              <div class="w-fit"><Button size="xs" onClick={() => setTick((n) => n + 1)}>Next frozen tick</Button></div>
             </Stack>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -161,65 +178,37 @@ export const TextSymbolAndBadges: Story = {
     solidStory(() => {
       const [opened, setOpened] = createSignal("none");
       return (
-        <DemoStack>
-          <DemoPanel
-            title="Table cells · identity, symbol and badges"
-            detail={`${FIXTURE_LABEL} · last opened: ${opened()}`}
-            testId="story-cells-identity-frame"
-          >
+        <Gallery title="Table cells — identity, symbol and badges" note={`${FIXTURE_LABEL} · last opened: ${opened()}`}>
+          <Section title="Text cells" note={opened() === "none" ? "No symbol opened yet · click a ticker below to record it." : `Last opened: ${opened()}`}>
+            <Specimen label="Bold · dimmed · mono" fill>
+              <Group gap="lg" align="center" wrap="wrap">
+                <TextCell value="NIFTY 24SEP FUT" fw={700} />
+                <TextCell value="BANKNIFTY" dimmed />
+                <TextCell value="₹23,450.85" mono />
+              </Group>
+            </Specimen>
+          </Section>
+          <Section title="Symbol cells with open action" note="Both tickers record the open action locally — no navigation leaves the story.">
             <Stack gap="sm">
-              <Text size="xs" c="secondary" aria-live="polite">
-                {opened() === "none" ? "No symbol opened yet · click a ticker to record it" : `Last opened: ${opened()}`}
-              </Text>
-              <Specimen label="Text cells">
-                <Stack gap="xs">
-                  <Text size="xs" c="secondary">Text cells</Text>
-                  <CellStrip>
-                    <Group gap="lg" align="center" wrap="wrap">
-                      <TextCell value="NIFTY 24SEP FUT" fw={700} />
-                      <TextCell value="BANKNIFTY" dimmed />
-                      <TextCell value="₹23,450.85" mono />
-                    </Group>
-                  </CellStrip>
-                </Stack>
+              <Specimen label="NIFTY · Nifty 50 index" fill>
+                <SymbolCell symbol="NIFTY" name="Nifty 50 index" onOpen={(symbol) => setOpened(symbol)} testId="story-symbol-cell" />
               </Specimen>
-              <Specimen label="Symbol cells with open action">
-                <Stack gap="xs">
-                  <Text size="xs" c="secondary">Symbol cells · both tickers record the open action locally</Text>
-                  <CellStrip>
-                    <SymbolCell
-                      symbol="NIFTY"
-                      name="Nifty 50 index"
-                      onOpen={(symbol) => setOpened(symbol)}
-                      testId="story-symbol-cell"
-                    />
-                  </CellStrip>
-                  <CellStrip>
-                    <SymbolCell
-                      symbol="RELIANCE"
-                      name="Reliance Industries"
-                      onOpen={(symbol) => setOpened(symbol)}
-                      testId="story-symbol-cell-reliance"
-                    />
-                  </CellStrip>
-                </Stack>
-              </Specimen>
-              <Specimen label="Status badges">
-                <Stack gap="xs">
-                  <Text size="xs" c="secondary">Status badges · centred in their column</Text>
-                  <CellStrip>
-                    <Group gap="md" align="center" wrap="wrap">
-                      <BadgeCell label="LIVE" color="error" variant="filled" title="Live feed" />
-                      <BadgeCell label="PAPER" color="success" />
-                      <BadgeCell label="DELAYED" color="warning" variant="outline" />
-                      <BadgeCell label="STALE" color="info" variant="light" />
-                    </Group>
-                  </CellStrip>
-                </Stack>
+              <Specimen label="RELIANCE · Reliance Industries" fill>
+                <SymbolCell symbol="RELIANCE" name="Reliance Industries" onOpen={(symbol) => setOpened(symbol)} testId="story-symbol-cell-reliance" />
               </Specimen>
             </Stack>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+          <Section title="Status badges" note="Centred in their column: live feed, paper mode, delayed and stale.">
+            <Specimen label="LIVE · PAPER · DELAYED · STALE" fill>
+              <Group gap="md" align="center" wrap="wrap">
+                <BadgeCell label="LIVE" color="error" variant="filled" title="Live feed" />
+                <BadgeCell label="PAPER" color="success" />
+                <BadgeCell label="DELAYED" color="warning" variant="outline" />
+                <BadgeCell label="STALE" color="info" variant="light" />
+              </Group>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };

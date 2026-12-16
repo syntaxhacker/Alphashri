@@ -33,11 +33,15 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Box style={{ display: "flex", "align-items": "stretch", height: "72px", border: `1px solid ${C.border}`, padding: "12px", background: C.surface }}>
-        <Text size="sm" fs={MONO}>left panel</Text>
-        <Divider {...args} style={{ margin: "0 12px" }} />
-        <Text size="sm" fs={MONO}>right panel</Text>
-      </Box>
+      <Page>
+        <Section title="Playground" caption="Orientation and label come from the controls above; the vertical rule needs the host height.">
+          <Box style={{ display: "flex", "align-items": "stretch", height: "72px", border: `1px solid ${C.border}`, padding: "12px", background: C.surface }}>
+            <Text size="sm" fs={MONO}>left panel</Text>
+            <Divider {...args} style={{ margin: "0 12px" }} />
+            <Text size="sm" fs={MONO}>right panel</Text>
+          </Box>
+        </Section>
+      </Page>
     )),
 };
 

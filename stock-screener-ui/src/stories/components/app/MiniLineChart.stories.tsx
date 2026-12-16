@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js";
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Box, Group, Stack, Text } from "@/ui";
 import {
@@ -8,7 +9,46 @@ import {
 } from "@/components/common/charts/MiniLineChart";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const FIXTURE_LABEL = "frozen OI/profile series · 2026-11-20 09:15→15:10 IST";
 const LABELS = ["09:15", "10:00", "10:45", "11:30", "12:15", "13:00", "13:45", "14:30", "15:10"];
@@ -65,12 +105,6 @@ const meta: Meta<MiniChartArgs> = {
 export default meta;
 type Story = StoryObj<MiniChartArgs>;
 
-const ChartStrip = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "12px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
-  </Box>
-);
-
 /** Palette-derived swatches keep the legend honest without baking a colour. */
 const Legend = (props: { items: ReadonlyArray<{ label: string; color: string }> }) => (
   <Group gap="md" align="center" wrap="wrap">
@@ -86,26 +120,12 @@ const Legend = (props: { items: ReadonlyArray<{ label: string; color: string }> 
 export const Playground: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Mini line chart · playground"
-          detail={FIXTURE_LABEL}
-          meta={`${args.height}px · ${args.scale} scale`}
-          testId="story-mini-playground-frame"
-        >
-          <Stack gap="sm">
-            <Text size="xs" c="dimmed">
-              Call OI crosses above Put OI between 10:00 and 10:45 (16 vs 24, then 28 vs 22). Both
-              line tips are labelled with their final value.
-            </Text>
-            <Legend items={[{ label: "Call OI", color: palette.INFO }, { label: "Put OI", color: palette.WARNING }]} />
-            <ChartStrip>
-              <Box
-                style={{
-                  position: "relative",
-                  "padding-right": `${VALUE_RAIL + 8}px`,
-                }}
-              >
+      <Gallery title="Mini line chart — playground" note={`${FIXTURE_LABEL} · ${args.height}px · ${args.scale} scale`}>
+        <Section title="Call OI vs Put OI" note="Call OI crosses above Put OI between 10:00 and 10:45 (16 vs 24, then 28 vs 22). Both line tips are labelled with their final value. The controls above drive height, zero line and scale.">
+          <Specimen label="Call OI 58 · Put OI 48 at 15:10" fill>
+            <Stack gap="sm">
+              <Legend items={[{ label: "Call OI", color: palette.INFO }, { label: "Put OI", color: palette.WARNING }]} />
+              <Box style={{ position: "relative", "padding-right": `${VALUE_RAIL + 8}px` }}>
                 <MiniLineChart
                   series={[CALL_SERIES, PUT_SERIES]}
                   labels={LABELS}
@@ -117,13 +137,7 @@ export const Playground: Story = {
                 />
                 <Box
                   data-testid="story-mini-playground-values"
-                  style={{
-                    position: "absolute",
-                    right: 0,
-                    top: 0,
-                    width: `${VALUE_RAIL}px`,
-                    height: `${args.height}px`,
-                  }}
+                  style={{ position: "absolute", right: 0, top: 0, width: `${VALUE_RAIL}px`, height: `${args.height}px` }}
                 >
                   {[CALL_SERIES, PUT_SERIES].map((series) => {
                     const value = lastFinite(series);
@@ -139,40 +153,28 @@ export const Playground: Story = {
                           "white-space": "nowrap",
                         }}
                       >
-                        <Box
-                          style={{
-                            width: "10px",
-                            height: "10px",
-                            "border-radius": "2px",
-                            "background-color": series.color,
-                          }}
-                        />
+                        <Box style={{ width: "10px", height: "10px", "border-radius": "2px", "background-color": series.color }} />
                         <Text size="xs" fw={600}>{`${series.name} ${value.toFixed(0)}`}</Text>
                       </Box>
                     );
                   })}
                 </Box>
               </Box>
-            </ChartStrip>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+            </Stack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const ZeroLineAndMarkers: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Mini line chart · zero line and markers"
-          detail={`${FIXTURE_LABEL} · signed net series with a zero reference`}
-          meta="2 markers · flip at 11:30, wall at 13:45"
-          testId="story-mini-markers-frame"
-        >
-          <Stack gap="sm">
-            <Legend items={[{ label: "Net gamma", color: palette.POSITIVE }]} />
-            <ChartStrip>
+      <Gallery title="Mini line chart — zero line and markers" note={`${FIXTURE_LABEL} · signed net series with a zero reference.`}>
+        <Section title="Net gamma" note="Dashed zero line on axis 0; markers flag the flip at 11:30 and the wall at 13:45.">
+          <Specimen label="Net gamma · flip 11:30 · wall 13:45" fill>
+            <Stack gap="sm">
+              <Legend items={[{ label: "Net gamma", color: palette.POSITIVE }]} />
               <MiniLineChart
                 series={[NET_SERIES]}
                 labels={LABELS}
@@ -185,26 +187,21 @@ export const ZeroLineAndMarkers: Story = {
                 formatValue={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(0)}`}
                 testId="story-mini-markers"
               />
-            </ChartStrip>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+            </Stack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const SqrtScale: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Mini line chart · sqrt scale"
-          detail={`${FIXTURE_LABEL} · long-tailed profile, sqrt compression`}
-          meta="2 → 3,200 OI"
-          testId="story-mini-sqrt-frame"
-        >
-          <Stack gap="sm">
-            <Legend items={[{ label: "Call OI (area)", color: palette.INFO }]} />
-            <ChartStrip>
+      <Gallery title="Mini line chart — sqrt scale" note={`${FIXTURE_LABEL} · long-tailed profile, sqrt compression 2 → 3,200 OI.`}>
+        <Section title="Long-tailed Call OI" note="Sqrt scale compresses the tail so the early points stay readable; the hover readout still uses raw values.">
+          <Specimen label="Call OI (area) · 2 → 3,200" fill>
+            <Stack gap="sm">
+              <Legend items={[{ label: "Call OI (area)", color: palette.INFO }]} />
               <MiniLineChart
                 series={[{ ...CALL_SERIES, points: [2, 6, 14, 40, 120, 420, 900, 1500, 3200], area: true }]}
                 labels={LABELS}
@@ -213,49 +210,44 @@ export const SqrtScale: Story = {
                 formatValue={(v) => v.toFixed(0)}
                 testId="story-mini-sqrt"
               />
-            </ChartStrip>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+            </Stack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const GapsAndEmpty: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Mini line chart · gaps and empty"
-          detail={`${FIXTURE_LABEL} · nulls break the line; all-null renders the empty message`}
-          meta="1 sparse feed · 1 no feed"
-          testId="story-mini-gaps-frame"
-        >
-          <Stack gap="md">
-            <Stack gap="xs">
+      <Gallery title="Mini line chart — gaps and empty" note={`${FIXTURE_LABEL} · nulls break the line; all-null renders the empty message.`}>
+        <Section title="Sparse feed" note="Null points break the line instead of bridging across the gap.">
+          <Specimen label="Sparse feed · 3 missing points" fill>
+            <Stack gap="sm">
               <Legend items={[{ label: "Sparse feed", color: palette.INFO }]} />
-              <ChartStrip>
-                <MiniLineChart
-                  series={[{ name: "Sparse feed", points: [10, null, 18, 16, null, 28, 30, null, 42], color: palette.INFO }]}
-                  labels={LABELS}
-                  height={140}
-                  testId="story-mini-sparse"
-                />
-              </ChartStrip>
+              <MiniLineChart
+                series={[{ name: "Sparse feed", points: [10, null, 18, 16, null, 28, 30, null, 42], color: palette.INFO }]}
+                labels={LABELS}
+                height={140}
+                testId="story-mini-sparse"
+              />
             </Stack>
-            <Stack gap="xs">
+          </Specimen>
+        </Section>
+        <Section title="No feed" note="An all-null series renders the empty message at the same height slot — never a flat zero line.">
+          <Specimen label="No frozen points for this window" fill>
+            <Stack gap="sm">
               <Legend items={[{ label: "No feed", color: palette.TEXT_MUTED }]} />
-              <ChartStrip>
-                <MiniLineChart
-                  series={[{ name: "No feed", points: [null, null, null], color: palette.TEXT_MUTED }]}
-                  labels={LABELS}
-                  height={100}
-                  emptyMessage="No frozen points for this window"
-                  testId="story-mini-empty"
-                />
-              </ChartStrip>
+              <MiniLineChart
+                series={[{ name: "No feed", points: [null, null, null], color: palette.TEXT_MUTED }]}
+                labels={LABELS}
+                height={100}
+                emptyMessage="No frozen points for this window"
+                testId="story-mini-empty"
+              />
             </Stack>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };

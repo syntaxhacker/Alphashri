@@ -5,7 +5,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { CHAIN_ROWS, SPOT } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/Option Alerts",
+  title: "App/Options/Legacy/Option Alerts",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -60,7 +60,7 @@ const ALERT_ROWS = [
 
 function renderAlerts(rows: typeof ALERT_ROWS | typeof CHAIN_ROWS, spot: number | null, title: string) {
   return solidStory(() => (
-    <DemoStack width={880}>
+    <DemoStack width={1180}>
       <DemoPanel title={title} detail={`NIFTY · spot ${spot ?? "—"}`} meta="Derived from the chain rows">
         <OptionAlerts strikeMatrix={rows} spotPrice={spot} />
       </DemoPanel>
@@ -69,13 +69,38 @@ function renderAlerts(rows: typeof ALERT_ROWS | typeof CHAIN_ROWS, spot: number 
 }
 
 export const AlertTimeline: Story = {
+  name: "OptionAlerts · timeline (wall / spike / squeeze)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "One row per detector at page width: WALL at 24,000 CE (OI 50k→150k), volume spike at 24,500 CE, SQUEEZE at 25,000 CE.",
+      },
+    },
+  },
   render: () => renderAlerts(ALERT_ROWS, SPOT, "Option alerts · squeeze first"),
 };
 
 export const QuietChain: Story = {
+  name: "OptionAlerts · quiet chain (waiting state)",
+  parameters: {
+    docs: {
+      description: {
+        story: "The frozen fixture chain crosses no threshold: the waiting/empty alert state.",
+      },
+    },
+  },
   render: () => renderAlerts(CHAIN_ROWS, SPOT, "Option alerts · waiting"),
 };
 
 export const NoSpot: Story = {
+  name: "OptionAlerts · no spot",
+  parameters: {
+    docs: {
+      description: {
+        story: "spotPrice null: spot-relative detectors (squeeze/wall vs spot) stay silent, the rest still derive from OI/volume.",
+      },
+    },
+  },
   render: () => renderAlerts(ALERT_ROWS, null, "Option alerts · no spot"),
 };

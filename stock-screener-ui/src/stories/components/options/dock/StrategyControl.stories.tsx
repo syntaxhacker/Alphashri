@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { StrategyControl } from "@/components/options-dock/StrategyControl";
 import { solidStory } from "@/stories/solidStory";
-import { Specimen } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, Specimen } from "../workspace/workspaceStoryFixtures";
 import { dockRowsForExpiry, seedDock, seedDockWithPreset } from "./dockStoryFixtures";
 
 const meta: Meta = {
@@ -34,7 +34,7 @@ export const NoStrategy: Story = {
   render: () => {
     seedDock({ legs: [] });
     return solidStory(() => (
-      <Specimen width={480} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <StrategyControl />
       </Specimen>
     ));
@@ -55,7 +55,7 @@ export const SelectedPreset: Story = {
   render: () => {
     seedDockWithPreset("iron_condor");
     return solidStory(() => (
-      <Specimen width={480} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <StrategyControl />
       </Specimen>
     ));
@@ -77,7 +77,7 @@ export const SelectedSyntheticFuture: Story = {
   render: () => {
     seedDockWithPreset("long_synthetic_future");
     return solidStory(() => (
-      <Specimen width={480} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <StrategyControl />
       </Specimen>
     ));
@@ -98,7 +98,7 @@ export const SelectedBullPutCreditSpread: Story = {
   render: () => {
     seedDockWithPreset("bull_put_credit_spread");
     return solidStory(() => (
-      <Specimen width={480} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <StrategyControl />
       </Specimen>
     ));
@@ -121,7 +121,7 @@ export const UnavailableNarrowChain: Story = {
     const narrowRows = dockRowsForExpiry().filter((row) => row.strike === 24100 || row.strike === 24200);
     seedDockWithPreset("iron_condor", narrowRows);
     return solidStory(() => (
-      <Specimen width={480} height={200}>
+      <Specimen width={DOCK_W} height={200}>
         <StrategyControl />
       </Specimen>
     ));
@@ -142,7 +142,7 @@ export const NoChainYet: Story = {
   render: () => {
     seedDock({ withChain: false });
     return solidStory(() => (
-      <Specimen width={480} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <StrategyControl />
       </Specimen>
     ));

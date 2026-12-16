@@ -5,7 +5,6 @@ import { solidStory } from "@/stories/solidStory";
 import {
   ActionReadout,
   bearPutLegs,
-  DESKTOP,
   ironCondorLegs,
   legEditorFixture,
   LEG_EXPIRIES,
@@ -14,6 +13,7 @@ import {
   Specimen,
   WS_EXPIRY,
   WS_LOT,
+  WS_RIGHT_W,
   WS_SPOT,
   WS_SYMBOL,
 } from "./workspaceStoryFixtures";
@@ -27,7 +27,8 @@ const meta: Meta = {
         component:
           "Editable leg chips for the canonical workspace model. Qty is contracts, multiplier is 75 (₹ per " +
           "index point), entry premium is ₹/unit; fixture is NIFTY 26-Nov as of 2026-11-20 09:15 IST. " +
-          "All mutations land on local signals/spies, never on a store or endpoint.",
+          "All mutations land on local signals/spies, never on a store or endpoint. In the shell the " +
+          "editor is the 440px right rail under the chain grid, so desktop specimens use that width.",
       },
     },
   },
@@ -56,7 +57,7 @@ function Editor(props: { legs: ReturnType<typeof bearPutLegs> }) {
 }
 
 export const BearPutSpread: Story = {
-  name: "Legs · bear put spread",
+  name: "Legs · bear put spread (right rail 440)",
   parameters: {
     docs: {
       description: { story: "Two legs, 1 lot each; net debit ₹7,200 at 168/72 ₹/unit, expiry 2026-11-26." },
@@ -64,7 +65,7 @@ export const BearPutSpread: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={420}>
+      <Specimen width={WS_RIGHT_W} height={340}>
         <Editor legs={bearPutLegs()} />
       </Specimen>
     )),
@@ -90,7 +91,7 @@ export const EmptyLegs: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={220}>
+      <Specimen width={WS_RIGHT_W} height={340}>
         <Editor legs={[]} />
       </Specimen>
     )),

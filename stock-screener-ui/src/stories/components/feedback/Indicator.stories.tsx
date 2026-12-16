@@ -59,7 +59,7 @@ export const PositionsAndSizes: Story = {
     solidStory(() => (
       <Catalog title="Indicator — geometry" note="Four corners, a shifted offset and four dot sizes on identical targets.">
         <Section title="Corner positions" note="The four documented position values; offset adds a translate on both axes.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             {positionOptions.map((position) => (
               <Specimen label={position}>
                 <Indicator position={position} color="info" label="•">
@@ -75,7 +75,7 @@ export const PositionsAndSizes: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Sizes" note="size sets the dot diameter; the label stays at the 12px floor in a pill outside the target edge.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             {[6, 8, 12, 18].map((size) => (
               <Specimen label={`size ${size}`}>
                 <Indicator size={size} color="primary" label="9">
@@ -94,7 +94,7 @@ export const StatesAndColors: Story = {
     solidStory(() => (
       <Catalog title="Indicator — states" note="Processing, disabled and every semantic tone on the same wrapped target.">
         <Section title="States" note="processing adds the ping ring; disabled removes the dot and ping but keeps the wrapper.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             <Specimen label="plain"><Indicator label="3" color="error"><Target /></Indicator></Specimen>
             <Specimen label="processing"><Indicator label="LIVE" color="success" processing><Target /></Indicator></Specimen>
             <Specimen label="disabled"><Indicator color="warning" disabled><Target /></Indicator></Specimen>
@@ -102,7 +102,7 @@ export const StatesAndColors: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Semantic colours" note="Every documented color value on the same wrapped target.">
-          <SpecimenGrid min={180}>
+          <SpecimenGrid min={240}>
             {colorOptions.map((color) => (
               <Specimen label={color}>
                 <Indicator color={color} label="1"><Target /></Indicator>

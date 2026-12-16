@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Button, Collapse, Stack, Text } from "@/ui";
-import { arg, asStoryComponent, C, Demo, MONO, Note, Page, Section, Tile } from "./fixtures";
+import { arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, Section, Tile } from "./fixtures";
 
 const meta: Meta = {
   title: "Design System/Components/Layout/Collapse",
@@ -38,20 +38,24 @@ export const Playground: Story = {
     solidStory(() => {
       const [open, setOpen] = createSignal(true);
       return (
-        <Stack gap="sm">
-          <Box>
-            <Button size="xs" variant="outline" onClick={() => setOpen((v) => !v)}>
-              {open() ? "Collapse" : "Expand"}
-            </Button>
-          </Box>
-          <Note>{`in=${open()} · duration=${args.transitionDuration ?? 225}ms`}</Note>
-          <Collapse {...args} in={open()} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
-            <Box p="md">
-              <Text size="sm" fs={MONO}>Collapsed content is present in the DOM.</Text>
-              <Text size="xs" c={C.muted} fs={MONO}>height: auto when open, 0px when closed.</Text>
-            </Box>
-          </Collapse>
-        </Stack>
+        <Page>
+          <Section title="Playground" caption="The button drives the reactive `in` prop; duration and timing come from the controls above.">
+            <Stack gap="md">
+              <Box>
+                <Button size="xs" variant="outline" onClick={() => setOpen((v) => !v)}>
+                  {open() ? "Collapse" : "Expand"}
+                </Button>
+              </Box>
+              <Note>{`in=${open()} · duration=${args.transitionDuration ?? 225}ms`}</Note>
+              <Collapse {...args} in={open()} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
+                <Box p="md">
+                  <Text size="sm" fs={MONO}>Collapsed content is present in the DOM.</Text>
+                  <Text size="xs" c={C.muted} fs={MONO}>height: auto when open, 0px when closed.</Text>
+                </Box>
+              </Collapse>
+            </Stack>
+          </Section>
+        </Page>
       );
     }),
 };
@@ -117,7 +121,7 @@ export const UnmountOnExit: Story = {
               <Box>
                 <Button size="xs" onClick={() => setOpen((v) => !v)}>{open() ? "Close both" : "Open both"}</Button>
               </Box>
-              <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "12px" }}>
+              <GalleryGrid>
                 <Box style={{ height: "112px", border: `1px dashed ${C.border}`, background: C.surface }}>
                   <Note>unmountOnExit={false} (default)</Note>
                   <Collapse in={open()} style={{ "margin-top": "8px" }}>
@@ -130,7 +134,7 @@ export const UnmountOnExit: Story = {
                     <Tile label="removed from DOM" h={48} tone={C.primary} />
                   </Collapse>
                 </Box>
-              </div>
+              </GalleryGrid>
             </Stack>
           </Section>
         </Page>

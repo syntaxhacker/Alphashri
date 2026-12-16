@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import type { JSX } from "solid-js";
-import { Box, SimpleGrid, Stack, Text } from "@/ui";
+import { For } from "solid-js";
+import { Box, Group, SimpleGrid, Stack, Text } from "@/ui";
 import {
   IconArrowsExchange,
   IconChartDots,
@@ -17,7 +18,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
 const meta: Meta = {
-  title: "App/Screener/Icons",
+  title: "App/Screener/ScreenerIcons",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -54,6 +55,19 @@ function IconTile(props: { label: string; children: JSX.Element }) {
   );
 }
 
+const ICONS: ReadonlyArray<{ label: string; glyph: () => JSX.Element }> = [
+  { label: "Copy", glyph: () => <IconCopy size={20} /> },
+  { label: "Trending up", glyph: () => <IconTrendingUp size={20} /> },
+  { label: "Chart dots", glyph: () => <IconChartDots size={20} /> },
+  { label: "World", glyph: () => <IconWorld size={20} /> },
+  { label: "Network", glyph: () => <IconNetwork size={20} /> },
+  { label: "Dashboard", glyph: () => <IconLayoutDashboard size={20} /> },
+  { label: "Coins", glyph: () => <IconCoins size={20} /> },
+  { label: "Chevron up", glyph: () => <IconChevronUp size={20} /> },
+  { label: "Arrows exchange", glyph: () => <IconArrowsExchange size={20} /> },
+  { label: "Clock (adapter)", glyph: () => <IconClock size={20} /> },
+];
+
 export const ScreenerSpecificSet: Story = {
   name: "Screener icons · locally defined set",
   parameters: {
@@ -70,18 +84,55 @@ export const ScreenerSpecificSet: Story = {
     solidStory(() => (
       <DemoStack width={880}>
         <DemoPanel title="Screener icons · local definitions" testId="story-screener-icons-frame">
-          <SimpleGrid cols={6} spacing="xs">
-            <IconTile label="Copy"><IconCopy size={20} /></IconTile>
-            <IconTile label="Trending up"><IconTrendingUp size={20} /></IconTile>
-            <IconTile label="Chart dots"><IconChartDots size={20} /></IconTile>
-            <IconTile label="World"><IconWorld size={20} /></IconTile>
-            <IconTile label="Network"><IconNetwork size={20} /></IconTile>
-            <IconTile label="Dashboard"><IconLayoutDashboard size={20} /></IconTile>
-            <IconTile label="Coins"><IconCoins size={20} /></IconTile>
-            <IconTile label="Chevron up"><IconChevronUp size={20} /></IconTile>
-            <IconTile label="Arrows exchange"><IconArrowsExchange size={20} /></IconTile>
-            <IconTile label="Clock (adapter)"><IconClock size={20} /></IconTile>
+          <SimpleGrid cols={5} spacing="xs">
+            <For each={ICONS}>
+              {(icon) => <IconTile label={icon.label}>{icon.glyph()}</IconTile>}
+            </For>
           </SimpleGrid>
+        </DemoPanel>
+      </DemoStack>
+    )),
+};
+
+const USAGE_SIZES = [14, 16, 20, 24] as const;
+const USAGE_GLYPHS: ReadonlyArray<{ label: string; glyph: (size: number) => JSX.Element }> = [
+  { label: "Copy symbols", glyph: (size) => <IconCopy size={size} /> },
+  { label: "Compare", glyph: (size) => <IconChartDots size={size} /> },
+  { label: "Approaching", glyph: (size) => <IconTrendingUp size={size} /> },
+];
+
+export const UsageSizes: Story = {
+  name: "Screener icons · usage sizes 14–24",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The sizes these glyphs actually render at: 14 in dense table actions, 16 in the " +
+          "selection bar, 20 in section headers. Same stroke=currentColor at every size.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <DemoStack width={880}>
+        <DemoPanel title="Screener icons · usage sizes" testId="story-screener-icons-sizes-frame">
+          <Stack gap="sm">
+            <For each={USAGE_SIZES}>
+              {(size) => (
+                <Group gap="md" align="center">
+                  <Text size="xs" c="dimmed" style={{ width: "48px" }}>{size}px</Text>
+                  <For each={USAGE_GLYPHS}>
+                    {(glyph) => (
+                      <Group gap="xs" align="center">
+                        {glyph.glyph(size)}
+                        <Text size="xs" c="secondary">{glyph.label}</Text>
+                      </Group>
+                    )}
+                  </For>
+                </Group>
+              )}
+            </For>
+          </Stack>
         </DemoPanel>
       </DemoStack>
     )),

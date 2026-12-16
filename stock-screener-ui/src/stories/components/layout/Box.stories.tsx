@@ -53,10 +53,14 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Box {...args} style={{ border: `1px solid ${C.primary}`, "border-radius": "6px" }}>
-        <Text size="sm" fw={600} fs={MONO}>Box · playground</Text>
-        <Text size="xs" c={C.muted} fs={MONO}>260 × 96 · padding 16</Text>
-      </Box>
+      <Page>
+        <Section title="Playground" caption="The controls above drive this box; border and radius come from the story style.">
+          <Box {...args} style={{ border: `1px solid ${C.primary}`, "border-radius": "6px" }}>
+            <Text size="sm" fw={600} fs={MONO}>Box · playground</Text>
+            <Text size="xs" c={C.muted} fs={MONO}>260 × 96 · padding 16</Text>
+          </Box>
+        </Section>
+      </Page>
     )),
 };
 

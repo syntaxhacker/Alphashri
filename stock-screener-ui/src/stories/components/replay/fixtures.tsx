@@ -8,22 +8,43 @@ import type {
   ReplayTrade,
 } from "@/types/replay";
 import type { Bar, ReplayTrade as TickTrade } from "@/components/replay/tick";
+import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
-/** Dark provider frame: @/ui colour-scheme reads stay deterministic. */
-export function Frame(props: { width?: number; height?: number; children: JSX.Element }): JSX.Element {
+/**
+ * Replay story frame, matching the StoryFrame exemplar framing
+ * (DemoStack width + DemoPanel) used by the sector/app story lanes.
+ * The dark UIProvider stays: replay surfaces read @/ui colour-scheme,
+ * so the frame pins it deterministic. `width` is a deliberately chosen
+ * surface width (1180 page-level, 880 panel-level, component-native
+ * for triggers); `height` bounds fill-height flex chains that would
+ * otherwise collapse in a Storybook canvas.
+ */
+export function Frame(props: {
+  width?: number;
+  height?: number;
+  title?: string;
+  detail?: string;
+  testId?: string;
+  children: JSX.Element;
+}): JSX.Element {
   return (
     <UIProvider forceColorScheme="dark">
-      <Box
-        style={{
-          width: `${props.width ?? 880}px`,
-          "max-width": "100%",
-          "min-width": 0,
-          ...(props.height != null ? { height: `${props.height}px`, "min-height": 0 } : {}),
-          "overflow-x": "auto",
-        }}
-      >
-        {props.children}
-      </Box>
+      <DemoStack width={props.width ?? 1180}>
+        <DemoPanel
+          title={props.title ?? "Replay"}
+          detail={props.detail}
+          testId={props.testId ?? "story-replay-frame"}
+          flush
+        >
+          {props.height != null ? (
+            <Box style={{ height: `${props.height}px`, "min-height": 0, display: "flex", "flex-direction": "column" }}>
+              {props.children}
+            </Box>
+          ) : (
+            props.children
+          )}
+        </DemoPanel>
+      </DemoStack>
     </UIProvider>
   );
 }
