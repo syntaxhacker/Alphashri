@@ -2237,6 +2237,44 @@ def _near_vol_spike(row: Mapping[str, Any]) -> bool:
     )
 
 
+# Bound the completed-job scan used for combo discovery (#22): recent rows
+# cover all active (universe,timeframe) combos without scanning full history.
+_PATTERN_COMBO_DISCOVERY_LIMIT = 200
+
+
+def _recent_completed_pattern_combos(db: Any) -> list[tuple[str, str]]:
+    """Distinct (universe, timeframe) combos from recent completed jobs.
+
+    Bounded to the newest ``_PATTERN_COMBO_DISCOVERY_LIMIT`` completed rows so
+    discovery does not scan the full completed ``pattern_compute_jobs`` history
+    (#22). Recent jobs cover active combos; the known-key fallback in
+    ``_pattern_state_keys`` keeps the core 1D universes covered.
+    """
+    from db.models.chart_patterns import PatternComputeJob
+
+    recent = (
+        db.query(PatternComputeJob.universe, PatternComputeJob.timeframe)
+        .filter(PatternComputeJob.status == "completed")
+        .order_by(
+            PatternComputeJob.finished_at.desc().nullslast(),
+            PatternComputeJob.id.desc(),
+        )
+        .limit(_PATTERN_COMBO_DISCOVERY_LIMIT)
+        .all()
+    )
+    seen: set[tuple[str, str]] = set()
+    combos: list[tuple[str, str]] = []
+    for universe, timeframe in recent:
+        if not universe or not timeframe:
+            continue
+        key = (str(universe), str(timeframe))
+        if key in seen:
+            continue
+        seen.add(key)
+        combos.append(key)
+    return combos
+
+
 def _pattern_state_keys(db: Any) -> list[str]:
     """Pattern job-diff state keys to monitor on the snapshot tick.
 
@@ -2250,17 +2288,7 @@ def _pattern_state_keys(db: Any) -> list[str]:
         for universe in ("nifty50", "nifty100", "nifty200", "nifty500", "all_equity")
     }
     try:
-        from db.models.chart_patterns import PatternComputeJob
-
-        combos = (
-            db.query(PatternComputeJob.universe, PatternComputeJob.timeframe)
-            .filter(PatternComputeJob.status == "completed")
-            .distinct()
-            .all()
-        )
-        for universe, timeframe in combos:
-            if not universe or not timeframe:
-                continue
+        for universe, timeframe in _recent_completed_pattern_combos(db):
             try:
                 if not params_for_universe(universe).patterns_enabled:
                     continue
@@ -3264,12 +3292,7 @@ def tick_pattern_detectors(
     }
     from db.models.chart_patterns import PatternComputeJob, PatternHit
 
-    combos = (
-        db.query(PatternComputeJob.universe, PatternComputeJob.timeframe)
-        .filter(PatternComputeJob.status == "completed")
-        .distinct()
-        .all()
-    )
+    combos = _recent_completed_pattern_combos(db)
     candidates: list[dict] = []
     processed = 0
     expires = now_ist + timedelta(days=7)
@@ -3320,12 +3343,70 @@ def tick_pattern_detectors(
         prev_state = store.get(key, now=now_ist)
         if prev_state is not None and prev_state.get("job_id") == job.id:
             continue
-        hit_rows = db.query(PatternHit).filter(PatternHit.job_id == job.id).all()
+        # Project only transition-relevant columns (#21): avoids loading full
+        # ORM PatternHit objects and to_dict() overhead per job. payload_json is
+        # included only so trigger_levels/pct_to_trigger can read trendlines/pivots
+        # (used by detect_pattern_transitions) without materializing ORM entities.
+        hit_rows = (
+            db.query(
+                PatternHit.symbol,
+                PatternHit.timeframe,
+                PatternHit.pattern_id,
+                PatternHit.pattern_name,
+                PatternHit.direction,
+                PatternHit.status,
+                PatternHit.breakout_level,
+                PatternHit.start_date,
+                PatternHit.end_date,
+                PatternHit.confidence,
+                PatternHit.range_pos,
+                PatternHit.payload_json,
+            )
+            .filter(PatternHit.job_id == job.id)
+            .all()
+        )
         hit_dicts: list[dict] = []
-        for hit_row in hit_rows:
-            dto = hit_row.to_dict()
+        for row in hit_rows:
+            symbol = str(row.symbol or "").strip().upper()
+            payload = {}
+            raw_payload = row.payload_json
+            if raw_payload:
+                try:
+                    parsed = json.loads(raw_payload)
+                    if isinstance(parsed, dict):
+                        payload = parsed
+                except (ValueError, TypeError):
+                    payload = {}
+            trendlines = payload.get("trendlines")
+            pivots = payload.get("pivots")
+            dto = {
+                "symbol": symbol,
+                "timeframe": row.timeframe,
+                "pattern_id": row.pattern_id,
+                "pattern_name": row.pattern_name,
+                "direction": row.direction,
+                "status": row.status,
+                "breakout_level": row.breakout_level,
+                "start_date": row.start_date,
+                "end_date": row.end_date,
+                "confidence": row.confidence,
+                "range_pos": row.range_pos,
+                # Needed by store trigger_levels()/pct_to_trigger() used by the
+                # detector; extracted from payload without full to_dict().
+                "trendlines": trendlines if isinstance(trendlines, list) else [],
+                "pivots": pivots if isinstance(pivots, list) else [],
+                "trigger_upper": payload.get("trigger_upper")
+                if isinstance(payload.get("trigger_upper"), (int, float))
+                and not isinstance(payload.get("trigger_upper"), bool)
+                else None,
+                "pct_to_trigger": payload.get("pct_to_trigger")
+                if isinstance(payload.get("pct_to_trigger"), (int, float))
+                and not isinstance(payload.get("pct_to_trigger"), bool)
+                else None,
+                "last_close": None,
+            }
             if last_close_by_symbol:
-                close = last_close_by_symbol.get(str(dto.get("symbol") or "").upper())
+                close = last_close_by_symbol.get(symbol)
                 if close is not None:
                     dto["last_close"] = close
             hit_dicts.append(dto)
