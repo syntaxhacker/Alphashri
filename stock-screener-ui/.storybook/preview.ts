@@ -4,58 +4,41 @@ import "../src/tailwind.css";
 import "../src/style.css";
 import "solid-notifications/index.css";
 import { disposeSolidStories } from "../src/stories/solidStory";
-import { MVP_PALETTES, mvpPaletteCssVars } from "../src/ui/palette";
+import { applyColorScheme } from "../src/ui/hooks";
 import * as palette from "../src/ui/palette";
 
-const PALETTE_STYLE_ID = "palette-mvp-global";
-
 /**
- * Palette MVP switch (Storybook-only proposal): injects the selected
- * family's full CSS-variable map at :root[data-palette-mvp] so every story
- * recolours, not just the MVP specimen. "Current" removes the layer and
- * restores the live palette byte-for-byte. App code never reads this.
+ * Night-only pin (standing instruction): every story renders dark unless it
+ * explicitly opts out via `parameters.colorScheme: "light"`. Uses the same
+ * mechanism `UIProvider forceColorScheme` applies (`src/ui/theme.tsx`):
+ * `applyColorScheme` sets the shared colour-scheme signal plus the
+ * `data-color-scheme` attribute/style on <html>/<body>, so CSS-var and JS
+ * token consumers agree. Running it in the decorator (before `storyFn`)
+ * means Solid roots initialise dark; a story-local `<UIProvider
+ * forceColorScheme=…>` can still override during its own render, as the
+ * existing fixture Frames do.
+ *
+ * No global Palette-MVP toolbar: proposal families are previewed scoped
+ * inside `PaletteMvp.stories.tsx` (its `ThemeScope` chips), so no toolbar
+ * selection can recolour other stories off the live palette. The former
+ * switch defaulted to "current" (live) — removing it makes that permanent.
  */
-function applyGlobalPalette(id: string): void {
-  const existing = document.getElementById(PALETTE_STYLE_ID);
-  const def = MVP_PALETTES.find((p) => p.id === id);
-  if (!def) {
-    existing?.remove();
-    document.documentElement.removeAttribute("data-palette-mvp");
-    return;
-  }
-  const css = `:root[data-palette-mvp]{${Object.entries(mvpPaletteCssVars(def))
-    .map(([name, value]) => `${name}:${value};`)
-    .join("")}}`;
-  let style = existing as HTMLStyleElement | null;
-  if (!style) {
-    style = document.createElement("style");
-    style.id = PALETTE_STYLE_ID;
-    document.head.appendChild(style);
-  }
-  style.textContent = css;
-  document.documentElement.setAttribute("data-palette-mvp", def.id);
+function pinColorScheme(context: {
+  parameters?: { colorScheme?: unknown } | null;
+}): void {
+  const requested = context.parameters?.colorScheme;
+  applyColorScheme(requested === "light" ? "light" : "dark");
 }
 
 const preview: Preview = {
-  globalTypes: {
-    palette: {
-      name: "Palette MVP",
-      description: "Proposal palette families (Storybook only)",
-      defaultValue: "current",
-      toolbar: {
-        icon: "paintbrush",
-        title: "Palette MVP",
-        dynamicTitle: true,
-        items: [
-          { value: "current", title: "Current (live)" },
-          ...MVP_PALETTES.map((p) => ({ value: p.id, title: p.label })),
-        ],
-      },
+  decorators: [
+    (storyFn, context) => {
+      pinColorScheme(context);
+      return storyFn(context);
     },
-  },
+  ],
   beforeEach: (context) => {
-    const paletteId = (context.globals as { palette?: string } | undefined)?.palette ?? "current";
-    applyGlobalPalette(paletteId);
+    pinColorScheme(context);
     // Docs renders every story in a group together; disposing here would blank
     // all but the last one. Story-mode navigation still gets a clean teardown.
     if (context.viewMode === "story") disposeSolidStories();
@@ -71,6 +54,16 @@ const preview: Preview = {
     },
     layout: "fullscreen",
     controls: { expanded: true },
+    viewport: {
+      options: {
+        desktop1600: {
+          name: "Desktop 1600×1000",
+          styles: { width: "1600px", height: "1000px" },
+          type: "desktop",
+        },
+      },
+      defaultViewport: "desktop1600",
+    },
   },
 };
 
