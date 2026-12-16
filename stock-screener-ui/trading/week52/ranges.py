@@ -122,10 +122,25 @@ def get_52w_range(symbol: str) -> dict | None:
 
 
 def _load_db_ranges() -> dict[str, dict]:
-    """Every complete 52W LevelBook ``1D`` row, sanitized."""
+    """Every complete 52W LevelBook ``1D`` row, sanitized.
+
+    Projects only the columns the caller consumes: the full entity would drag
+    the large ``sources_json``/``levels_json`` payloads through the whole-table
+    scan for nothing.
+    """
     db = SessionLocal()
     try:
-        rows = _populated_1d(db.query(StockLevelBook)).all()
+        rows = _populated_1d(
+            db.query(
+                StockLevelBook.symbol,
+                StockLevelBook.high_52w,
+                StockLevelBook.low_52w,
+                StockLevelBook.close_52w,
+                StockLevelBook.days_ago_52w,
+                StockLevelBook.computed_at,
+                StockLevelBook.updated_at,
+            )
+        ).all()
         return {
             row.symbol: entry
             for row in rows
