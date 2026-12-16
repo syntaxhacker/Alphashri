@@ -64,8 +64,8 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
-from zoneinfo import ZoneInfo
 
+import config
 import pandas as pd
 
 try:  # package-relative import (chart_patterns.live_ws)
@@ -98,7 +98,8 @@ __all__ = [
     "normalize_ticks",
 ]
 
-IST = ZoneInfo("Asia/Kolkata")
+#: Canonical IST zone (``config.IST``; fixed +05:30, no DST in IST).
+IST = config.IST
 PROVISIONAL_TIMEFRAME = "5m"
 OHLCV_COLUMNS = ["open", "high", "low", "close", "volume"]
 

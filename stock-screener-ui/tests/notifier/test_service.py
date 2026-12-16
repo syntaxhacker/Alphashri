@@ -564,7 +564,10 @@ def _seed_pattern_baseline(session, store, *, now=WED_OPEN):
     _pattern_job(session, "job1", [_hit("RELIANCE", "confirmed")], universe="nifty50")
     seeded = tick_pattern_detectors(session, store, now=now, session_open=True)
     assert seeded["emitted"] == 0
-    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+    # Judge expiry on the tick's logical clock: a bare get() defaults to the
+    # wall clock, which passes this Dec-9-seeded state's Dec-16 expiry even
+    # though tick-internal reads (now=now_ist) still see the baseline.
+    assert store.get("pattern:nifty50:1D", now=now)["job_id"] == "job1"
     return store
 
 
@@ -592,7 +595,7 @@ def test_tick_pattern_detectors_closed_market_emits_nothing_and_keeps_baseline(s
     assert closed["emitted"] == 0
     assert db_count(session) == 0
     # No state write while closed: the baseline survives the closed window.
-    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+    assert store.get("pattern:nifty50:1D", now=SAT_ALERT)["job_id"] == "job1"
 
     # The diff resumes at the next open and reports the transition once.
     reopened = tick_pattern_detectors(session, store, now=WED_OPEN, session_open=True)
@@ -617,7 +620,7 @@ def test_tick_pattern_detectors_closed_market_variants_emit_nothing(session):
         assert summary["reason"] == "market_closed", closed_at
         assert summary["emitted"] == 0, closed_at
     assert db_count(session) == 0
-    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+    assert store.get("pattern:nifty50:1D", now=WED_OPEN)["job_id"] == "job1"
 
 
 def test_tick_pattern_detectors_session_gate_boundaries(monkeypatch):
@@ -658,7 +661,7 @@ def test_tick_pattern_detectors_startup_during_closed_session_stays_silent(sessi
     assert booted["skipped"] is True and booted["reason"] == "market_closed"
     assert booted["emitted"] == 0 and db_count(session) == 0
     # Nothing was seeded either — the baseline is built at the first open tick.
-    assert store.get("pattern:nifty50:1D") is None
+    assert store.get("pattern:nifty50:1D", now=SAT_ALERT) is None
 
 
 def test_tick_pattern_detectors_skips_reused_scan_job(session):
@@ -690,7 +693,7 @@ def test_tick_pattern_detectors_skips_reused_scan_job(session):
     assert summary["emitted"] == 0
     assert db_count(session) == 0
     # The baseline still points at the last real scan.
-    assert store.get("pattern:nifty50:1D")["job_id"] == "job1"
+    assert store.get("pattern:nifty50:1D", now=WED_OPEN)["job_id"] == "job1"
 
 
 def test_pattern_job_is_reuse_ignores_legacy_int_count():

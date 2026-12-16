@@ -67,6 +67,12 @@ from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from common.numbers import float_or_default  # noqa: E402
+
 API_URL = "https://www.nseindia.com/api/historicalOR/bulk-block-short-deals"
 WARMUP_URL = "https://www.nseindia.com/all-reports"
 ROOT_URL = "https://www.nseindia.com/"
@@ -117,15 +123,26 @@ def _parse_date(value) -> str:
     raise ValueError(f"unparsable deal date: {value!r}")
 
 
-def _to_float(value) -> float:
+_UNPARSEABLE = object()
+
+
+def _parse_deal_number(value) -> float:
+    """NSE qty/price parser: Indian-grouped strings, ``-``/empty/None -> NaN.
+
+    Coercion delegates to common.numbers.float_or_default with a sentinel
+    default, so unparsable wire values still fail loud (ValueError) instead
+    of silently becoming NaN/0, while a genuine NaN/inf passes through.
+    """
     if value is None:
         return float("nan")
-    if isinstance(value, (int, float)):
-        return float(value)
-    text = str(value).strip().replace(",", "")
-    if text in ("", "-"):
-        return float("nan")
-    return float(text)
+    if isinstance(value, str):
+        value = value.strip().replace(",", "")
+        if value in ("", "-"):
+            return float("nan")
+    parsed = float_or_default(value, default=_UNPARSEABLE)  # type: ignore[arg-type]
+    if parsed is _UNPARSEABLE:
+        raise ValueError(f"unparsable deal number: {value!r}")
+    return parsed
 
 
 def _norm_remarks(value) -> str:
@@ -136,8 +153,8 @@ def _norm_remarks(value) -> str:
 
 
 def _normalize(date_v, symbol, client, side, qty, price, remarks, kind) -> dict:
-    qty_f = _to_float(qty)
-    price_f = _to_float(price)
+    qty_f = _parse_deal_number(qty)
+    price_f = _parse_deal_number(price)
     return {
         "date": _parse_date(date_v),
         "symbol": str(symbol or "").strip().upper(),
@@ -370,9 +387,9 @@ def read_existing_deals(path: Path) -> list[dict]:
             rows.append({
                 "date": row["date"], "symbol": row["symbol"],
                 "kind": row["kind"], "client": row["client"],
-                "side": row["side"], "qty": _to_float(row["qty"]),
-                "price": _to_float(row["price"]),
-                "value_lacs": _to_float(row["value_lacs"]),
+                "side": row["side"], "qty": _parse_deal_number(row["qty"]),
+                "price": _parse_deal_number(row["price"]),
+                "value_lacs": _parse_deal_number(row["value_lacs"]),
                 "remarks": row["remarks"] or "",
             })
         return rows
