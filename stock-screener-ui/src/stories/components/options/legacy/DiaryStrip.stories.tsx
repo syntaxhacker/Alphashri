@@ -7,7 +7,7 @@ import { PAPER_TRADES } from "../shared/fixtures";
 import type { PaperTrade } from "@/components/options/PremiumTracker/paperTrades";
 
 const meta: Meta = {
-  title: "Options/Legacy/Paper Diary Strip",
+  title: "App/Options/Legacy/Paper Diary Strip",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -23,6 +23,15 @@ export default meta;
 type Story = StoryObj;
 
 export const WithTrades: Story = {
+  name: "DiaryStrip · three trades, two sessions (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Two NIFTY fills today (24,350 CE long @142.5, 24,500 CE short @68.2) and one earlier BANKNIFTY put; exit edits stay in the story signal.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [trades, setTrades] = createSignal<PaperTrade[]>(PAPER_TRADES);
@@ -46,6 +55,14 @@ export const WithTrades: Story = {
 };
 
 export const EmptyDiary: Story = {
+  name: "DiaryStrip · empty",
+  parameters: {
+    docs: {
+      description: {
+        story: "No trades: the diary's empty state at page width.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1180}>

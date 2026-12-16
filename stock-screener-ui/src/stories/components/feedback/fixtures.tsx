@@ -1,13 +1,18 @@
 import type { JSX } from "solid-js";
-import { Box, Paper, Stack, Text } from "@/ui";
+import { Box, Divider, Paper, Stack, Text } from "@/ui";
 
 /** Static catalogue metadata: no wall clock, no network, no generated values. */
 export const FIXTURE_LABEL = "static feedback specimens · no live data";
 
+/**
+ * Gallery frame shared by the feedback catalog: a centred 960px column at
+ * the xl token gap, with labelled Paper sections at lg padding so variants
+ * read as grouped specimens instead of a cramped wall of cells.
+ */
 export function Catalog(props: { title: string; note: string; children: JSX.Element }) {
   return (
-    <Stack gap="lg" style={{ width: "100%", "max-width": "1280px", margin: "0 auto" }}>
-      <Stack gap="xs" style={{ "padding-left": "12px" }}>
+    <Stack gap="xl" style={{ width: "100%", "max-width": "960px", margin: "0 auto" }}>
+      <Stack gap="xs">
         <Text size="lg" fw={700}>{props.title}</Text>
         <Text size="xs" c="dimmed">{props.note}</Text>
         <Text size="xs" c="dimmed" style={{ "font-family": "var(--font-mono)" }}>{FIXTURE_LABEL}</Text>
@@ -19,13 +24,14 @@ export function Catalog(props: { title: string; note: string; children: JSX.Elem
 
 export function Section(props: { title: string; note?: string; children: JSX.Element }) {
   return (
-    <Paper p="md" radius="md" bg="var(--color-fin-surface-alt)" style={{ border: "1px solid var(--color-fin-border)", width: "100%" }}>
-      <Stack gap="md">
+    <Paper component="section" p="lg" radius="md" style={{ border: "1px solid var(--color-fin-border)", width: "100%" }}>
+      <Stack gap="lg">
         <Stack gap="xs">
-          <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>
+          <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "letter-spacing": "0.08em" }}>
             {props.title}
           </Text>
           {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+          <Divider />
         </Stack>
         <Box style={{ width: "100%" }}>{props.children}</Box>
       </Stack>
@@ -33,12 +39,13 @@ export function Section(props: { title: string; note?: string; children: JSX.Ele
   );
 }
 
+/** Auto-fit cells at the md token gap; the 240px floor keeps tones readable. */
 export function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
   return (
     <Box
       style={{
         display: "grid",
-        "grid-template-columns": `repeat(auto-fill, minmax(${props.min ?? 180}px, 1fr))`,
+        "grid-template-columns": `repeat(auto-fill, minmax(${props.min ?? 240}px, 1fr))`,
         gap: "16px",
         width: "100%",
       }}
@@ -50,8 +57,8 @@ export function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
 
 export function Specimen(props: { label: string; children: JSX.Element; fill?: boolean }) {
   return (
-    <Paper p="sm" radius="sm" bg="var(--color-fin-surface)" style={{ "min-height": "80px" }}>
-      <Stack gap="sm" align={props.fill ? undefined : "center"} justify="center" style={{ "min-height": "56px" }}>
+    <Paper p="md" radius="md" bg="var(--color-fin-surface)" style={{ "min-height": "96px", border: "1px solid var(--color-fin-border)" }}>
+      <Stack gap="sm" align={props.fill ? undefined : "center"} justify="center" style={{ "min-height": "64px" }}>
         <Box
           style={{
             display: "flex",

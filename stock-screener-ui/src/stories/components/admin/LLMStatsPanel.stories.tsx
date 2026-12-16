@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { LLMStatsPanel } from "@/pages/admin/LLMStatsPanel";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import {
   LLM_EMPTY,
   LLM_LOADED,
+  Section,
   StubAuth,
   jsonResponse,
   neverResolvingFetch,
@@ -30,15 +30,15 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-function panelWith(fetchWithAuth: StubFetchWithAuth, title: string, testId: string) {
+function panelWith(fetchWithAuth: StubFetchWithAuth, label: string, note: string, testId: string) {
   return solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel title={title} testId={testId}>
+    <Section label={label} note={note} width={1024}>
+      <div data-testid={testId}>
         <StubAuth fetchWithAuth={fetchWithAuth}>
           <LLMStatsPanel />
         </StubAuth>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Section>
   ));
 }
 
@@ -51,12 +51,13 @@ export const Loaded: Story = {
     docs: {
       description: {
         story:
-          "Aggregate stats (1,284 runs, 842,310 tokens), both model badges, and three recent runs " +
+          "Aggregate stats (1,284 runs, 842,310 tokens) at the real 1024px admin width, both model badges, and three recent runs " +
           "including a zero-token error row and an over-long URL that truncates in its cell.",
       },
     },
   },
-  render: () => panelWith(statsFetch(LLM_LOADED), "LLM stats · loaded", "story-admin-llm-loaded-frame"),
+  render: () =>
+    panelWith(statsFetch(LLM_LOADED), "LLM stats · loaded", "GET /api/admin/llm-stats · frozen loaded payload", "story-admin-llm-loaded-frame"),
 };
 
 export const Empty: Story = {
@@ -70,7 +71,8 @@ export const Empty: Story = {
       },
     },
   },
-  render: () => panelWith(statsFetch(LLM_EMPTY), "LLM stats · empty", "story-admin-llm-empty-frame"),
+  render: () =>
+    panelWith(statsFetch(LLM_EMPTY), "LLM stats · empty", "Zeroed aggregate from LLMStatsPanel.test.tsx", "story-admin-llm-empty-frame"),
 };
 
 export const Loading: Story = {
@@ -82,15 +84,24 @@ export const Loading: Story = {
       },
     },
   },
-  render: () => panelWith(neverResolvingFetch, "LLM stats · loading", "story-admin-llm-loading-frame"),
+  render: () =>
+    panelWith(neverResolvingFetch, "LLM stats · loading", "fetchWithAuth never settles — initial loader held", "story-admin-llm-loading-frame"),
 };
 
 export const ErrorFetch: Story = {
   name: "Error · stats fetch fails",
+  parameters: {
+    docs: {
+      description: {
+        story: "A 500 {detail} from the stats route surfaces the panel's error alert instead of blank stats.",
+      },
+    },
+  },
   render: () =>
     panelWith(
       async () => jsonResponse({ detail: "llm stats down" }, 500),
       "LLM stats · error",
+      "500 {detail: llm stats down}",
       "story-admin-llm-error-frame",
     ),
 };

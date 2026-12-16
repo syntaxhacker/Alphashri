@@ -103,9 +103,23 @@ export const ColorsSizesAndStripes: Story = {
           </Stack>
         </Section>
         <Section title="Sizes and radius" note="xs 4px → xl 20px tall; radius steps come from the design tokens.">
-          <Stack gap="md">
-            {sizeOptions.map((size) => <Progress value={55} size={size} />)}
-            {radiusOptions.map((radius) => <Progress value={55} radius={radius} color="info" />)}
+          <Stack gap="lg">
+            <Stack gap="md">
+              {sizeOptions.map((size) => (
+                <Stack gap="xs">
+                  <Text size="xs" c="dimmed">{`size ${size}`}</Text>
+                  <Progress value={55} size={size} />
+                </Stack>
+              ))}
+            </Stack>
+            <Stack gap="md">
+              {radiusOptions.map((radius) => (
+                <Stack gap="xs">
+                  <Text size="xs" c="dimmed">{`radius ${radius}`}</Text>
+                  <Progress value={55} radius={radius} color="info" />
+                </Stack>
+              ))}
+            </Stack>
           </Stack>
         </Section>
         <Section title="Striped and animated" note="animated only changes the stripe motion; it has no effect without striped.">

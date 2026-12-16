@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { Text } from "@/ui";
 import { WorkspaceViewTabs, type OptionsView } from "@/components/options/workspace/shell/WorkspaceViewTabs";
 import { solidStory } from "@/stories/solidStory";
-import { DESKTOP, NARROW, Specimen } from "./workspaceStoryFixtures";
+import { NARROW, Specimen, WS_PAGE_W } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/WorkspaceViewTabs",
@@ -38,7 +38,7 @@ export const BuildActive: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_PAGE_W}>
         <ControlledTabs initial="build" />
       </Specimen>
     )),

@@ -48,7 +48,7 @@ export const Types: Story = {
     solidStory(() => (
       <Catalog title="Loader — types" note="Three mark styles on one scale; all share currentColor and the same progressbar semantics.">
         <Section title="Oval, bars and dots" note="Oval spins a short arc over a static track; bars are three staggered columns; dots are three staggered circles.">
-          <SpecimenGrid min={220}>
+          <SpecimenGrid min={240}>
             {typeOptions.map((type) => (
               <Specimen label={type}>
                 <Loader type={type} size="md" />
@@ -57,7 +57,7 @@ export const Types: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Small sizes stay intentional" note="Every type at xs / sm / md. Bar and dot marks are percentages of the host, so nothing clips at 16px.">
-          <SpecimenGrid min={220}>
+          <SpecimenGrid min={240}>
             {(["xs", "sm", "md"] as const).map((size) => (
               <Specimen label={`oval · ${size}`}>
                 <Stack gap="sm" align="center" justify="center">
@@ -77,7 +77,7 @@ export const SizesAndColors: Story = {
     solidStory(() => (
       <Catalog title="Loader — scale and tone" note="Three specimen rows: named sizes, a numeric size, and every documented semantic colour.">
         <Section title="Sizes" note="xs 16 · sm 20 · md 28 · lg 36 · xl 44px; a numeric size is treated as px.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             {sizeOptions.map((size) => (
               <Specimen label={size}>
                 <Loader size={size} />
@@ -89,7 +89,7 @@ export const SizesAndColors: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Semantic colours" note="Every documented color token, including the danger alias of error.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             {colorOptions.map((color) => (
               <Specimen label={color}>
                 <Loader color={color} />

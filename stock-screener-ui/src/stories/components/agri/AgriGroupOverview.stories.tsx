@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
+import { Stack, Text } from "@/ui";
 import { AgriGroupOverview } from "@/pages/agri/AgriGroupOverview";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import { AGRI_AS_OF, GROUP_SUMMARIES } from "./fixtures";
+import { Frame, Section } from "./storyFrame";
 
 const meta: Meta = {
   title: "App/Agri/Group Overview",
@@ -16,8 +17,8 @@ const meta: Meta = {
           "always render (cereals, pulses, vegetables, oilseeds, spices); a supplied summary fills index, " +
           "breadth, movers and coverage, and a missing one dashes every field. Tier is derived from mandis/" +
           "coverage when not supplied — B/C badges show, Tier A stays implicit. Fixtures mirror " +
-          "AgriGroupOverview.test.tsx. AgriPage, which aggregates these from the snapshot, is excluded — see " +
-          "Agri Coverage Notes.",
+          "AgriGroupOverview.test.tsx. AgriPage, which aggregates these from the snapshot, is storied in " +
+          "AgriPage.stories.tsx — see Agri Coverage Notes.",
       },
     },
   },
@@ -32,17 +33,17 @@ export const Loaded: Story = {
       description: {
         story:
           "Cereals is Tier A (no badge, breadth 67%, Wheat/Rice movers); pulses dashes every metric; " +
-          "spices derives Tier C with the thin-sample badge from 8 mandis.",
+          "spices derives Tier C with the thin-sample badge from 8 mandis — at the 1180px width the overview gets in AgriPage.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Group overview · loaded" testId="story-agri-overview-frame">
+      <Frame width={1180}>
+        <Section label="Group overview · loaded" note={`As of ${AGRI_AS_OF} · five registry cards always render`}>
           <AgriGroupOverview groups={GROUP_SUMMARIES} asOf={AGRI_AS_OF} />
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };
 
@@ -53,7 +54,7 @@ export const SelectedInteractive: Story = {
       description: {
         story:
           "Cards are real buttons when onSelect is supplied; clicking drives a signal so aria-pressed " +
-          "and the primary border move to the chosen group.",
+          "and the primary border move to the chosen group, proven by the readout line.",
       },
     },
   },
@@ -61,50 +62,46 @@ export const SelectedInteractive: Story = {
     solidStory(() => {
       const [selected, setSelected] = createSignal<string | null>("cereals");
       return (
-        <DemoStack width={1024}>
-          <DemoPanel title="Group overview · selected" testId="story-agri-overview-selected-frame">
-            <AgriGroupOverview
-              groups={GROUP_SUMMARIES}
-              asOf={AGRI_AS_OF}
-              selected={selected()}
-              onSelect={(group) => setSelected(group)}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Frame width={1180}>
+          <Section label="Group overview · selected" note="Click a card — selection is a real signal">
+            <Stack gap="sm">
+              <AgriGroupOverview
+                groups={GROUP_SUMMARIES}
+                asOf={AGRI_AS_OF}
+                selected={selected()}
+                onSelect={(group) => setSelected(group)}
+              />
+              <Text size="xs" c="secondary" aria-live="polite">selected={selected() ?? "none"}</Text>
+            </Stack>
+          </Section>
+        </Frame>
       );
     }),
 };
 
-export const Loading: Story = {
-  name: "Loading · no data yet",
-  render: () =>
-    solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Group overview · loading" testId="story-agri-overview-loading-frame">
-          <AgriGroupOverview groups={[]} loading asOf={AGRI_AS_OF} />
-        </DemoPanel>
-      </DemoStack>
-    )),
-};
-
-export const Empty: Story = {
-  name: "Empty · five dashed cards",
+export const LoadingAndEmpty: Story = {
+  name: "Loading · empty (five dashed cards)",
   parameters: {
     docs: {
       description: {
         story:
-          "With no summaries the five registry cards still render dashed, plus the no-data empty state " +
-          "below the grid — never a blank panel.",
+          "Loading (no data yet) above the plain empty state: with no summaries the five registry cards " +
+          "still render dashed, plus the no-data empty state below the grid — never a blank panel.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Group overview · empty" testId="story-agri-overview-empty-frame">
-          <AgriGroupOverview groups={[]} asOf={AGRI_AS_OF} />
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={1180}>
+        <Stack gap="md">
+          <Section label="Loading · no data yet" note="groups=[] + loading">
+            <AgriGroupOverview groups={[]} loading asOf={AGRI_AS_OF} />
+          </Section>
+          <Section label="Empty · five dashed cards" note="groups=[] without loading — registry cards dash every field">
+            <AgriGroupOverview groups={[]} asOf={AGRI_AS_OF} />
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };
 
@@ -121,15 +118,15 @@ export const ErrorWithData: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Group overview · error" testId="story-agri-overview-error-frame">
+      <Frame width={1180}>
+        <Section label="Group overview · error" note="Error banner above loaded cards; retry no-op (page owns refetch)">
           <AgriGroupOverview
             groups={GROUP_SUMMARIES}
             asOf={AGRI_AS_OF}
             error="group aggregates failed"
             onRetry={() => undefined}
           />
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };

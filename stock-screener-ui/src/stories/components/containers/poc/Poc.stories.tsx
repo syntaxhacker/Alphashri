@@ -4,7 +4,7 @@ import { Box, Text } from "@/ui";
 import { KitPoc } from "@/pages/poc/KitPoc";
 import { PocScrollShell } from "@/pages/poc/PocScrollShell";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../../app/StoryFrame";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/POC/Poc Scroll Shell",
@@ -26,10 +26,18 @@ type Story = StoryObj;
 
 export const PocScrollShellRegion: Story = {
   name: "PocScrollShell · inner scroll region",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "PocScrollShell at a deliberate 720×320 frame: the page root is clipped and the 24-row frozen child list scrolls only inside the labelled inner region — the outer shell never scrolls.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={720}>
-        <DemoPanel title="POC scroll shell" detail="page root clipped; content scrolls in the labelled region" meta="tall frozen child list inside a 320px frame" testId="story-poc-shell-frame">
+      <Frame width={720}>
+        <Section label="POC scroll shell" note="Page root clipped; content scrolls in the labelled region · tall frozen child list inside a 320px frame">
           <Box style={{ height: "320px" }}>
             <PocScrollShell testId="story-poc-page" ariaLabel="POC content, scroll for more">
               <Box className="flex flex-col gap-1 p-3">
@@ -43,8 +51,8 @@ export const PocScrollShellRegion: Story = {
               </Box>
             </PocScrollShell>
           </Box>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };
 
@@ -54,7 +62,7 @@ export const KitPocPage: Story = {
     docs: {
       description: {
         story:
-          "The full /poc/kit surface rendered exactly as routed: every control family in the kit at its " +
+          "The full /poc/kit surface rendered exactly as routed at 880px inside a 620px frame: every control family in the kit at its " +
           "default step, driven by KitPoc's own local signals. Interactive controls only mutate that local " +
           "state (the CopyButton writes to the clipboard only if clicked); no API is called. Individual " +
           "primitives also have dedicated stories under Inputs/Form/Data Display.",
@@ -63,12 +71,12 @@ export const KitPocPage: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Kit POC page" detail="composed POC route · local signal state only" meta="fixed-height frame; the page's own scroll shell scrolls inside it" testId="story-kit-poc-frame">
+      <Frame width={880}>
+        <Section label="Kit POC page" note="Composed POC route · local signal state only · the page's own scroll shell scrolls inside the frame">
           <Box style={{ height: "620px" }}>
             <KitPoc />
           </Box>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };

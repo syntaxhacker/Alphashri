@@ -5,7 +5,7 @@ import { PaperTradingTabs } from "@/components/paper-trading/PaperTradingHelpers
 import { initialPaperTradingState } from "@/state/paperTrading";
 import type { PaperTradingView } from "@/types/paperTrading";
 import { solidStory } from "@/stories/solidStory";
-import { Frame, PAPER_POSITIONS, paperEquityTrade } from "./fixtures";
+import { Frame, PAGE_W, PAPER_POSITIONS, paperEquityTrade } from "./fixtures";
 
 const meta: Meta = {
   title: "App/Paper Trading/Tabs",
@@ -28,13 +28,21 @@ export default meta;
 type Story = StoryObj;
 
 export const TabsLiveEmpty: Story = {
-  name: "Tabs · live, no counts",
+  name: "Tabs · live, no counts (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The view strip at page-header width over the frozen initial store shape with zero counts; switching tabs moves the local view signal and the readout follows.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [view, setView] = createSignal<PaperTradingView>(initialPaperTradingState.currentView);
       const state = () => ({ ...initialPaperTradingState, currentView: view() });
       return (
-        <Frame width={880}>
+        <Frame width={PAGE_W}>
           <Stack gap="sm">
             <PaperTradingTabs state={state()} onViewChange={(v) => { if (v) setView(v as PaperTradingView); }} />
             <Text size="xs" c="dimmed">Current view: {view()}</Text>
@@ -45,10 +53,17 @@ export const TabsLiveEmpty: Story = {
 };
 
 export const TabsHistoryWithCounts: Story = {
-  name: "Tabs · history with counts",
+  name: "Tabs · history with counts (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story: "History view active with live counts from the frozen book (2 positions, 1 trade) at page width.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Frame width={880}>
+      <Frame width={PAGE_W}>
         <PaperTradingTabs
           state={{ ...initialPaperTradingState, currentView: "history", positions: PAPER_POSITIONS, trades: [paperEquityTrade()] }}
           onViewChange={() => undefined}

@@ -7,7 +7,6 @@ import { ResultsView, type ResultsViewModel } from "@/pages/patterns/page/Result
 import type { ViewMode } from "@/pages/patterns/page/types";
 import type { JobDTO, PatternFilters, PatternHitDTO } from "@/types/chartPatterns";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../../app/StoryFrame";
 import {
   makeFilters,
   makeJob,
@@ -16,8 +15,7 @@ import {
   STORY_MATRIX_TIMEFRAMES,
   STORY_TIMEFRAMES,
 } from "../../patterns/fixtures";
-
-const FIXTURE_LABEL = "accessor-stub model over frozen hits/filters · chips built by the real buildAppliedFilterChips";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Patterns Pages/Results Surface",
@@ -94,93 +92,105 @@ const makeResultsSlot = () => (
 
 export const LoadedErrorAndBanner: Story = {
   name: "ResultsSurface · loaded / error / scan banner",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "ResultsSurface at the 1180px patterns width in four labelled sections: loaded with one applied chip, scan-error alert, matrix-error alert (matrix view only), and the running-scan banner over loaded rows. Chip/scan actions write to the readout.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [msg, setMsg] = createSignal("no surface action yet");
       const onEvent = (m: string) => setMsg(m);
       const filters = makeFilters({ direction: ["bullish"] });
       return (
-        <DemoStack>
-          <DemoPanel title="Results surface" detail={FIXTURE_LABEL} meta="applied chips · error alert · running banner over the results slot" testId="story-results-surface-frame">
-            <Stack gap="md">
-              <Specimen label="Loaded, one applied chip" detail="The chip's remove control writes to the readout instead of a store.">
-                <ResultsSurface
-                  model={makeSurfaceModel({ hasRows: true, filters, hits: STORY_HITS }, onEvent)}
-                  results={makeResultsSlot()}
-                />
-              </Specimen>
-              <Specimen label="Scan error alert" detail="hasRows still renders the placeholder below the alert.">
-                <ResultsSurface
-                  model={makeSurfaceModel({ error: "Scan failed: candle feed unavailable." }, onEvent)}
-                  results={makeResultsSlot()}
-                />
-              </Specimen>
-              <Specimen label="Matrix error alert" detail="Only shown for the matrix view.">
-                <ResultsSurface
-                  model={makeSurfaceModel({ view: "matrix", matrixError: "Matrix unavailable for this universe." }, onEvent)}
-                  results={makeResultsSlot()}
-                />
-              </Specimen>
-              <Specimen label="Running scan banner over loaded rows" detail="Started 46s ago (relative) so the ETA label stays sane.">
-                <ResultsSurface
-                  model={makeSurfaceModel({
-                    hasRows: true,
-                    scanActive: true,
-                    job: makeJob({ started_at: new Date(Date.now() - 46_000).toISOString() }),
-                    hits: STORY_HITS,
-                  }, onEvent)}
-                  results={makeResultsSlot()}
-                />
-              </Specimen>
-              <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+        <Frame width={1180}>
+          <Stack gap="md">
+            <Section label="Loaded, one applied chip" note="The chip's remove control writes to the readout instead of a store">
+              <ResultsSurface
+                model={makeSurfaceModel({ hasRows: true, filters, hits: STORY_HITS }, onEvent)}
+                results={makeResultsSlot()}
+              />
+            </Section>
+            <Section label="Scan error alert" note="hasRows still renders the placeholder below the alert">
+              <ResultsSurface
+                model={makeSurfaceModel({ error: "Scan failed: candle feed unavailable." }, onEvent)}
+                results={makeResultsSlot()}
+              />
+            </Section>
+            <Section label="Matrix error alert" note="Only shown for the matrix view">
+              <ResultsSurface
+                model={makeSurfaceModel({ view: "matrix", matrixError: "Matrix unavailable for this universe." }, onEvent)}
+                results={makeResultsSlot()}
+              />
+            </Section>
+            <Section label="Running scan banner over loaded rows" note="Started 46s ago (relative) so the ETA label stays sane">
+              <ResultsSurface
+                model={makeSurfaceModel({
+                  hasRows: true,
+                  scanActive: true,
+                  job: makeJob({ started_at: new Date(Date.now() - 46_000).toISOString() }),
+                  hits: STORY_HITS,
+                }, onEvent)}
+                results={makeResultsSlot()}
+              />
+            </Section>
+            <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
+          </Stack>
+        </Frame>
       );
     }),
 };
 
 export const LoadingAndEmpty: Story = {
   name: "ResultsSurface · loading / empty states",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "ResultsPlaceholder branches in labelled sections: loading skeleton, loading with an active scan (block progress), empty with no filters, empty with relaxable filters (real chip builder), and empty custom scope (Scan disabled until symbols are pasted).",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [msg, setMsg] = createSignal("no placeholder action yet");
       const onEvent = (m: string) => setMsg(m);
       return (
-        <DemoStack>
-          <DemoPanel title="Results placeholder" detail={FIXTURE_LABEL} meta="skeleton · scan progress · relax chips · empty custom scope" testId="story-results-placeholder-frame">
-            <Stack gap="md">
-              <Specimen label="Loading without an active scan" detail="Pattern-grid skeleton.">
-                <ResultsSurface model={makeSurfaceModel({ loading: true }, onEvent)} results={makeResultsSlot()} />
-              </Specimen>
-              <Specimen label="Loading with an active scan" detail="Block ScanProgress instead of the skeleton.">
-                <ResultsSurface
-                  model={makeSurfaceModel({
-                    loading: true,
-                    scanActive: true,
-                    job: makeJob({ started_at: new Date(Date.now() - 46_000).toISOString() }),
-                  }, onEvent)}
-                  results={makeResultsSlot()}
-                />
-              </Specimen>
-              <Specimen label="Empty, no filters" detail="Scan / refresh actions write to the readout.">
-                <ResultsSurface model={makeSurfaceModel({}, onEvent)} results={makeResultsSlot()} />
-              </Specimen>
-              <Specimen label="Empty with relaxable filters" detail="First three chips plus Clear all, built by the real chip builder.">
-                <ResultsSurface
-                  model={makeSurfaceModel({
-                    filters: makeFilters({ direction: ["bullish"], quality: "strong" }),
-                  }, onEvent)}
-                  results={makeResultsSlot()}
-                />
-              </Specimen>
-              <Specimen label="Empty custom scope" detail="Scan is disabled until symbols are pasted.">
-                <ResultsSurface model={makeSurfaceModel({ emptyCustom: true, universe: "Custom" }, onEvent)} results={makeResultsSlot()} />
-              </Specimen>
-              <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+        <Frame width={1180}>
+          <Stack gap="md">
+            <Section label="Loading without an active scan" note="Pattern-grid skeleton">
+              <ResultsSurface model={makeSurfaceModel({ loading: true }, onEvent)} results={makeResultsSlot()} />
+            </Section>
+            <Section label="Loading with an active scan" note="Block ScanProgress instead of the skeleton">
+              <ResultsSurface
+                model={makeSurfaceModel({
+                  loading: true,
+                  scanActive: true,
+                  job: makeJob({ started_at: new Date(Date.now() - 46_000).toISOString() }),
+                }, onEvent)}
+                results={makeResultsSlot()}
+              />
+            </Section>
+            <Section label="Empty, no filters" note="Scan / refresh actions write to the readout">
+              <ResultsSurface model={makeSurfaceModel({}, onEvent)} results={makeResultsSlot()} />
+            </Section>
+            <Section label="Empty with relaxable filters" note="First three chips plus Clear all, built by the real chip builder">
+              <ResultsSurface
+                model={makeSurfaceModel({
+                  filters: makeFilters({ direction: ["bullish"], quality: "strong" }),
+                }, onEvent)}
+                results={makeResultsSlot()}
+              />
+            </Section>
+            <Section label="Empty custom scope" note="Scan is disabled until symbols are pasted">
+              <ResultsSurface model={makeSurfaceModel({ emptyCustom: true, universe: "Custom" }, onEvent)} results={makeResultsSlot()} />
+            </Section>
+            <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
+          </Stack>
+        </Frame>
       );
     }),
 };
@@ -249,10 +259,10 @@ export const ResultsViewSwitching: Story = {
     docs: {
       description: {
         story:
-          "Wide viewport specimen: the narrow (<899px) single-column branch is viewport-driven inside " +
+          "Wide viewport specimen at 1180px: the narrow (<899px) single-column branch is viewport-driven inside " +
           "ResultsView (usePatternsNarrow) and PatternNarrowResults has its own story under Patterns/Results. " +
           "The docked-chart branch needs a live fullscreen state whose implied LevelBook read would fetch, " +
-          "so it stays covered by the direct docked PatternFullscreenView story.",
+          "so it stays covered by the direct docked PatternFullscreenView story. Frozen hits/rows; selection writes to the readout.",
       },
     },
   },
@@ -263,8 +273,8 @@ export const ResultsViewSwitching: Story = {
       const [msg, setMsg] = createSignal("no result action yet");
       const onEvent = (m: string) => setMsg(m);
       return (
-        <DemoStack>
-          <DemoPanel title="Results view" detail={FIXTURE_LABEL} meta="frozen hits/rows · selection writes to the readout" testId="story-results-view-frame">
+        <Frame width={1180}>
+          <Section label="Results view · grid / list / matrix" note="Toggle the view + refreshing badge — model is a signal-backed accessor stub over frozen hits">
             <Stack gap="md">
               <Box className="flex flex-wrap items-center gap-2">
                 <SegmentedControl
@@ -284,13 +294,13 @@ export const ResultsViewSwitching: Story = {
                   {refreshing() ? "Hide refreshing badge" : "Show refreshing badge"}
                 </Button>
               </Box>
-              <Box style={{ height: "420px", display: "flex", "flex-direction": "column", "min-height": 0 }}>
+              <Box style={{ height: "520px", display: "flex", "flex-direction": "column", "min-height": 0 }}>
                 <ResultsView model={makeViewModel({ view: () => view(), showRefresh: refreshing(), onEvent })} />
               </Box>
               <Text size="xs" c="secondary" aria-live="polite">{`view=${view()} · ${msg()}`}</Text>
             </Stack>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+        </Frame>
       );
     }),
 };

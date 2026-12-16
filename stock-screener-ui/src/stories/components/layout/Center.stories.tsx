@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createMemo } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Center, Stack, Text, useMediaQuery } from "@/ui";
-import { arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, Section, Tile } from "./fixtures";
+import { arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, ResponsiveReadout, Section, Tile } from "./fixtures";
 
 const meta: Meta = {
   title: "Design System/Components/Layout/Center",
@@ -27,12 +27,16 @@ export const Playground: Story = {
   args: { inline: false },
   render: (args) =>
     solidStory(() => (
-      <Center
-        {...args}
-        style={{ height: "160px", border: `1px solid ${C.primary}`, background: C.surface }}
-      >
-        <Tile label="centered" sub="both axes" w={180} h={64} tone={C.primary} />
-      </Center>
+      <Page>
+        <Section title="Playground" caption="The inline control above switches block vs inline; the tile stays centred on both axes.">
+          <Center
+            {...args}
+            style={{ height: "160px", border: `1px solid ${C.primary}`, background: C.surface }}
+          >
+            <Tile label="centered" sub="both axes" w={180} h={64} tone={C.primary} />
+          </Center>
+        </Section>
+      </Page>
     )),
 };
 
@@ -71,13 +75,13 @@ export const FixedBoxes: Story = {
     solidStory(() => (
       <Page>
         <Section title="Centering in fixed boxes" caption="Give Center an explicit height/width through style to see alignment along both axes.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "12px" }}>
+          <GalleryGrid cols={3}>
             {([96, 160, 240] as const).map((h) => (
               <Center style={{ height: `${h}px`, border: `1px solid ${C.primary}`, background: C.surface }}>
                 <Tile label={`${h}px tall`} w={120} h={40} tone={h === 160 ? C.info : C.border} />
               </Center>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),

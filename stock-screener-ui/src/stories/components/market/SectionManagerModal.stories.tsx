@@ -5,54 +5,47 @@ import { SectionManagerModal } from "@/components/market/SectionManagerModal";
 import { DEFAULT_SECTIONS } from "@/state/sections/presets";
 import type { SectionDefinition } from "@/state/sections/types";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, jsonResponse, stubFetchPath } from "../charts/chartStoryFrame";
 import { SNAPSHOT_LABEL } from "../charts/market.fixtures";
 
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
-const fixtureConfig = () => ({ v: 1, sections: DEFAULT_SECTIONS });
-
-const envelope = (config: unknown) => ({
-  scope: "user.sections",
-  version: 1,
-  saved: true,
-  updated_at: "2026-11-20T15:30:00Z",
-  config,
-});
+type Scenario = "populated" | "empty";
 
 /**
  * The modal reads/writes through the singleton saved-config store
  * (`useSectionsConfig`), whose unit tests mock the hook itself. The story
  * intercepts only `/api/user-configs/user.sections` at the network boundary:
- * GET always serves DEFAULT_SECTIONS and PUT/DELETE echo back, so edits made
+ * GET serves the scenario fixture and PUT/DELETE echo back, so edits made
  * in the story never leave the page and never persist across a remount.
+ * The stub is installed per story render (story-mode navigation disposes
+ * the Solid root, which releases the singleton store for re-hydration).
  */
-function stubSectionsConfigFetch(): () => void {
-  const original = window.fetch;
-  const stub: typeof fetch = (input, init) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.includes("/api/user-configs/")) return original(input, init);
+function stubSectionsConfigFetch(scenario: Scenario): () => void {
+  const fixtureConfig = () =>
+    scenario === "empty" ? { v: 1, sections: [] } : { v: 1, sections: DEFAULT_SECTIONS };
+  const envelope = (config: unknown) => ({
+    scope: "user.sections",
+    version: 1,
+    saved: true,
+    updated_at: "2026-11-20T15:30:00Z",
+    config,
+  });
+  return stubFetchPath("/api/user-configs/user.sections", (url, init) => {
     const method = (init?.method ?? "GET").toUpperCase();
+    void url;
     if (method === "PUT") {
       try {
         const body = JSON.parse(String(init?.body ?? "{}")) as { config?: unknown };
-        return Promise.resolve(jsonResponse(envelope(body.config ?? fixtureConfig())));
+        return jsonResponse(envelope(body.config ?? fixtureConfig()));
       } catch {
-        return Promise.resolve(jsonResponse(envelope(fixtureConfig())));
+        return jsonResponse(envelope(fixtureConfig()));
       }
     }
-    return Promise.resolve(jsonResponse(envelope(fixtureConfig())));
-  };
-  window.fetch = stub;
-  return () => {
-    window.fetch = original;
-  };
+    return jsonResponse(envelope(fixtureConfig()));
+  });
 }
 
 const meta: Meta = {
-  title: "App/Components/SectionManagerModal",
+  title: "App/Market/SectionManagerModal",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -61,8 +54,10 @@ const meta: Meta = {
           "The Signal Sections manager from src/components/market/SectionManagerModal.tsx: saved-section list, " +
           "concept/side editors, condition rows with number/field/concept value sources, the usage summary, " +
           "JSON export/import and pin/delete with confirmation. It hydrates from the saved-config store, so " +
-          "this story stubs only the user-configs endpoint with DEFAULT_SECTIONS — writes are echoed to the " +
-          "stub and never persist. Preview lands on the readout below.",
+          "this story stubs only the user.sections endpoint — writes are echoed to the stub and never persist. " +
+          "A failed or pending hydrate falls back to the default sections in the store, so there is no distinct " +
+          "loading/error paint to show; the honest extra state is an empty saved config. Preview lands on the " +
+          "readout below.",
       },
     },
   },
@@ -70,37 +65,38 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-const sectionManagerStory = () => {
-  const restore = stubSectionsConfigFetch();
+const sectionManagerStory = (scenario: Scenario, title: string) => {
+  const restore = stubSectionsConfigFetch(scenario);
   return solidStory(() => {
     onCleanup(restore);
     const [opened, setOpened] = createSignal(true);
     const [previewed, setPreviewed] = createSignal<string | null>(null);
     return (
-      <DemoStack width={880}>
-        <DemoPanel
-          title="Signal Sections manager"
-          detail={SNAPSHOT_LABEL}
-          meta="stubbed /api/user-configs/user.sections · DEFAULT_SECTIONS fixture"
-          testId="story-section-manager-frame"
-        >
-          <Show when={!opened()}>
-            <Text size="xs" c="dimmed">Manager closed — remount the story to reopen it.</Text>
-          </Show>
-          <Show when={previewed()}>
-            <Text size="xs" c="dimmed">Preview requested: {previewed()}</Text>
-          </Show>
-          <SectionManagerModal
-            opened={opened()}
-            onClose={() => setOpened(false)}
-            onPreview={(section: SectionDefinition) => setPreviewed(section.name)}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame width={1200} title={title} detail={`${SNAPSHOT_LABEL} · stubbed /api/user-configs/user.sections`}>
+        <Show when={!opened()}>
+          <Text size="xs" c="dimmed">Manager closed — remount the story to reopen it.</Text>
+        </Show>
+        <Show when={previewed()}>
+          <Text size="xs" c="dimmed">Preview requested: {previewed()}</Text>
+        </Show>
+        <SectionManagerModal
+          opened={opened()}
+          onClose={() => setOpened(false)}
+          onPreview={(section: SectionDefinition) => setPreviewed(section.name)}
+        />
+      </ChartStoryFrame>
     );
   });
 };
 
-export const Playground: Story = {
-  render: () => sectionManagerStory(),
+/** Hydrated from the DEFAULT_SECTIONS fixture: list, editor and usage summary. */
+export const Populated: Story = {
+  name: "Populated · default sections",
+  render: () => sectionManagerStory("populated", "Signal Sections manager"),
+};
+
+/** Saved config resolves with zero sections: the manager opens with no sections to edit. */
+export const EmptySections: Story = {
+  name: "Empty · no saved sections",
+  render: () => sectionManagerStory("empty", "Signal Sections manager · empty"),
 };

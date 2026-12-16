@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { FootprintStatsTable } from "@/pages/orderflow/FootprintStatsTable";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import { ORDERFLOW_SNAPSHOT_LABEL, storyFootprintModel } from "./fixtures";
+import { Frame, Section } from "./storyFrame";
 
 const meta: Meta = {
   title: "App/OrderFlow/FootprintStatsTable",
@@ -26,17 +26,18 @@ export const Loaded: Story = {
   parameters: {
     docs: {
       description: {
-        story: "Twelve frozen bars: delta cells carry the buy/sell ink, POC is the per-bar volume peak price.",
+        story:
+          "Twelve frozen bars at the strip's real 1024px width: delta cells carry the buy/sell ink, POC is the per-bar volume peak price. The region scrolls horizontally past 30 bars in the app.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Bar stats" detail={ORDERFLOW_SNAPSHOT_LABEL} testId="story-footprint-stats-frame">
+      <Frame width={1024}>
+        <Section label="Bar stats · loaded" note={ORDERFLOW_SNAPSHOT_LABEL}>
           <FootprintStatsTable columns={storyFootprintModel().columns} />
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };
 
@@ -44,15 +45,17 @@ export const Empty: Story = {
   name: "FootprintStatsTable · empty",
   parameters: {
     docs: {
-      description: { story: "No columns renders the explicit 'No bars in view.' state under the BAR STATS header." },
+      description: {
+        story: "No columns renders the explicit 'No bars in view.' state under the BAR STATS header.",
+      },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Bar stats · empty" testId="story-footprint-stats-empty-frame">
+      <Frame width={1024}>
+        <Section label="Bar stats · empty" note="columns=[] — header kept, explicit no-bars line">
           <FootprintStatsTable columns={[]} />
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };

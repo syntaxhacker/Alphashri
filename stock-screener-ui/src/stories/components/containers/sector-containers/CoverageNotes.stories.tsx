@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { For } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../../app/StoryFrame";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Sector/Coverage Notes",
@@ -55,20 +55,31 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
 
 export const Exclusions: Story = {
   name: "Exclusions and indirect coverage",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Why the sector containers have no live story here (each owns fetch/store/URL state with no data props to freeze) and where their presentational children are covered under App/Sector. Each surface is its own labelled section at 980px.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={980}>
-        <DemoPanel title="Sector containers · coverage notes" detail="Why the unstaged surfaces are absent" testId="story-sector-containers-coverage-frame">
-          <Stack gap="xs">
-            <For each={NOTES}>
-              {([surface, reason], index) => (
-                <Text size="sm" c="dimmed" data-testid={`story-sector-containers-coverage-${index()}`}>
-                  {surface} — {reason}
-                </Text>
-              )}
-            </For>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={980}>
+        <Stack gap="md">
+          <Section label="Sector containers · coverage notes" note="Why the unstaged surfaces are absent — and where their children are storied">
+            <Stack gap="md">
+              <For each={NOTES}>
+                {([surface, reason]) => (
+                  <Stack gap="xs">
+                    <Text size="sm" fw={700}>{surface}</Text>
+                    <Text size="sm" c="dimmed" style={{ "line-height": 1.6 }}>{reason}</Text>
+                  </Stack>
+                )}
+              </For>
+            </Stack>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };

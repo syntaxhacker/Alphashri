@@ -3,7 +3,7 @@ import { For } from "solid-js";
 import { Box, Chip, Stack, Text } from "@/ui";
 import { PatternScrollRegion } from "@/components/patterns/PatternScrollRegion";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../../app/StoryFrame";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Patterns Pages/Pattern Scroll Region",
@@ -41,43 +41,57 @@ function wideRow() {
 
 export const HorizontalRegion: Story = {
   name: "PatternScrollRegion · horizontal, cue on/off",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Horizontal region at the 880px dense-table width in two labelled sections: default (cue enabled, sticky first column) and cue-suppressed (showCue=false — the narrow layout that wraps instead of scrolling). The 920px child row overflows both; arrow keys scroll it when focused.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="Pattern scroll region · horizontal" detail="wide child row overflows the region; arrow keys scroll it" meta="sticky first column variant keeps the identifier pinned" testId="story-scroll-region-horizontal-frame">
-          <Stack gap="md">
-            <Specimen label="Default (cue enabled, sticky first column)">
-              <PatternScrollRegion
-                testId="story-scroll-region"
-                cueTestId="story-scroll-cue"
-                ariaLabel="Story results, scroll sideways for more columns"
-                stickyFirstColumn
-              >
-                {wideRow()}
-              </PatternScrollRegion>
-            </Specimen>
-            <Specimen label="Cue suppressed" detail="showCue=false — the narrow layout that wraps instead of scrolling uses this.">
-              <PatternScrollRegion
-                testId="story-scroll-region-nocue"
-                cueTestId="story-scroll-cue-nocue"
-                ariaLabel="Story results without a sideways cue"
-                showCue={false}
-              >
-                {wideRow()}
-              </PatternScrollRegion>
-            </Specimen>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={880}>
+        <Stack gap="md">
+          <Section label="Default (cue enabled, sticky first column)" note="Wide child row overflows the region; sticky-first-column variant keeps the identifier pinned">
+            <PatternScrollRegion
+              testId="story-scroll-region"
+              cueTestId="story-scroll-cue"
+              ariaLabel="Story results, scroll sideways for more columns"
+              stickyFirstColumn
+            >
+              {wideRow()}
+            </PatternScrollRegion>
+          </Section>
+          <Section label="Cue suppressed" note="showCue=false — the narrow layout that wraps instead of scrolling uses this">
+            <PatternScrollRegion
+              testId="story-scroll-region-nocue"
+              cueTestId="story-scroll-cue-nocue"
+              ariaLabel="Story results without a sideways cue"
+              showCue={false}
+            >
+              {wideRow()}
+            </PatternScrollRegion>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };
 
 export const VerticalRegion: Story = {
   name: "PatternScrollRegion · vertical both-axis",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Vertical region owning both axes inside a fixed 240px frame at 880px width: an 18-row frozen list scrolls inside the region (or via arrow keys when focused); the inner style block neutralises the table scrollport exactly as the app mounts it.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="Pattern scroll region · vertical" detail="region owns both axes; an inner style block neutralises the table scrollport" meta="tall child list inside a fixed-height frame" testId="story-scroll-region-vertical-frame">
+      <Frame width={880}>
+        <Section label="Vertical both-axis region" note="Region owns both axes; tall child list inside a fixed-height frame">
           <Box style={{ height: "240px", display: "flex", "flex-direction": "column" }}>
             <PatternScrollRegion
               testId="story-scroll-region-vertical"
@@ -96,7 +110,7 @@ export const VerticalRegion: Story = {
               </Box>
             </PatternScrollRegion>
           </Box>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Frame>
     )),
 };

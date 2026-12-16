@@ -9,7 +9,9 @@
  * Local paths (`.agent-artifacts/...`, `/workspaces/...`, `file://...`) are not
  * evidence: reviewers cannot open them from the PR page.
  *
- * Bypass for non-UI changes:
+ * Bypass for non-UI changes ONLY (rejected when the PR changes app UI
+ * files under src/components|pages|ui or global CSS — see
+ * UI_CHANGED_FILES env passed by the workflow):
  *   - label `skip-screenshot-gate` (or `no-screenshots-needed`), or
  *   - body marker `<!-- screenshot-gate: skip -->`.
  */
@@ -32,7 +34,27 @@ function writeSummary(lines) {
   console.log(text);
 }
 
+const uiChangedFiles = (process.env.UI_CHANGED_FILES ?? "")
+  .split(",")
+  .map((f) => f.trim())
+  .filter(Boolean);
+
 if (labels.some((label) => BYPASS_LABELS.has(label)) || BYPASS_MARKER.test(body)) {
+  if (uiChangedFiles.length > 0) {
+    writeSummary([
+      "### Screenshot gate: bypass rejected — UI files changed",
+      "",
+      "The bypass (`skip-screenshot-gate` label / marker) is only valid when no app UI files change. This PR changes:",
+      ...uiChangedFiles.slice(0, 10).map((f) => `- ${f}`),
+      ...(uiChangedFiles.length > 10 ? [`- …and ${uiChangedFiles.length - 10} more`] : []),
+      "",
+      "Embed 1600x1000 screenshots of every changed state (captured at the final head) in the PR body, or split non-UI changes into a separate PR.",
+    ]);
+    console.error(
+      `::error title=Screenshot bypass on UI PR::${uiChangedFiles.length} UI file(s) changed; bypass is only valid for non-UI PRs. Embed screenshots instead.`,
+    );
+    process.exit(1);
+  }
   writeSummary([
     "### Screenshot gate: bypassed",
     "Skipped by label or `<!-- screenshot-gate: skip -->`.",
@@ -92,7 +114,7 @@ if (images.length === 0) {
   }
   lines.push(
     "",
-    "Bypass for non-UI changes: add label `skip-screenshot-gate` or body marker `<!-- screenshot-gate: skip -->`.",
+    "Bypass for non-UI changes only (rejected if UI files changed): add label `skip-screenshot-gate` or body marker `<!-- screenshot-gate: skip -->`.",
   );
   writeSummary(lines);
   console.error(

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Box, Stack } from "@/ui";
 import { WorkspaceState, type WorkspaceStateKind } from "@/components/options/workspace/common/WorkspaceState";
 import { solidStory } from "@/stories/solidStory";
-import { DESKTOP, NARROW, Specimen } from "./workspaceStoryFixtures";
+import { NARROW, Specimen, WS_RIGHT_W } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/WorkspaceState",
@@ -49,7 +49,7 @@ export const AllStates: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_RIGHT_W}>
         <States withAction />
       </Specimen>
     )),

@@ -12,7 +12,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { POSITIONING_DATA, POSITIONING_ROWS } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/Positioning Panels",
+  title: "App/Options/Legacy/Positioning Panels",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -39,12 +39,21 @@ const Panels = (props: { view: PositioningView }) => (
 );
 
 export const InteractiveViews: Story = {
+  name: "PositioningPanels · table/chart switch (full width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Verdict (bullish, 68.4% lean), reading table and strike heat table at full width; Table/Chart and since-open mode switches are live signals.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [mode, setMode] = createSignal<PositioningMode>("since_open");
       const [view, setView] = createSignal<PositioningView>("table");
       return (
-        <DemoStack width={1180}>
+        <DemoStack width={1280}>
           <DemoPanel title="Positioning · table and chart" detail="NIFTY 24DEC · spot 24,350 · 7 strikes" meta="Switch Table / Chart in the canvas">
             <PositioningHeader
               underlying="NIFTY"
@@ -63,9 +72,17 @@ export const InteractiveViews: Story = {
 };
 
 export const ChartView: Story = {
+  name: "PositioningPanels · chart only",
+  parameters: {
+    docs: {
+      description: {
+        story: "Net ₹ crore by strike chart over the same frozen 7-strike payload, no service call.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1180}>
+      <DemoStack width={1280}>
         <DemoPanel title="Positioning · chart only" detail="Net ₹ crore by strike" meta="Frozen rows, no options service">
           <Panels view="chart" />
         </DemoPanel>

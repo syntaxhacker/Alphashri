@@ -1,48 +1,32 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal, onCleanup } from "solid-js";
 import type { MarketRow } from "@/types/marketScreener";
-import { BarRaceView, type RaceMetricId } from "@/components/market/BarRaceView";
+import { BarRaceView } from "@/components/market/BarRaceView";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 
-type RaceArgs = {
-  metric: RaceMetricId;
-  scenario: "live" | "empty";
-};
-
-const meta: Meta<RaceArgs> = {
-  title: "App/Components/BarRaceView",
+const meta: Meta = {
+  title: "App/Charts/BarRaceView",
   tags: ["autodocs"],
   parameters: {
     docs: {
       description: {
         component:
           "PROTOTYPE for Market → Vis 'Bar race' (docs/BAR_RACE_LIVE_PLAN.md, approach A — not yet " +
-          "registered in VIS_OPTIONS). ECharts realtimeSort horizontal bars: the top-20 of a 40-name " +
-          "candidate pool, tweened over 1.6s between snapshots then held. The Live story ticks a " +
-          "seeded mock sequence every 1.4s (the real poll is 5s). Reduced-motion variant forces " +
-          "instant swaps via the component's reducedMotion prop; in the app it follows the OS setting. " +
-          "Hover/focus or the Pause chip freezes the applied frame.",
+          "registered in VIS_OPTIONS). ECharts realtimeSort horizontal bars: the top-20 of a 48-name " +
+          "candidate pool, tweened between snapshots then held. The live stories tick a seeded mock " +
+          "sequence every 1.4s (the real poll is 5s); the metric selector inside the view stays live " +
+          "and `initialMetric` (a genuine prop) chooses the opening metric. Reduced-motion forces " +
+          "instant swaps via the component's reducedMotion prop; in the app it follows the OS " +
+          "setting. Hover/focus or the Pause chip freezes the applied frame. Rows-only: the only " +
+          "non-live state is empty.",
       },
-    },
-  },
-  args: { metric: "relvol", scenario: "live" },
-  argTypes: {
-    metric: {
-      control: "inline-radio",
-      options: ["relvol", "change", "turnover"],
-      description: "Race metric the prototype opens on (selector stays live in the story).",
-    },
-    scenario: {
-      control: "inline-radio",
-      options: ["live", "empty"],
-      description: "Seeded live sequence or the empty state.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<RaceArgs>;
+type Story = StoryObj;
 
 /** Deterministic PRNG so every viewer sees the same race. */
 function mulberry32(seed: number): () => number {
@@ -156,13 +140,17 @@ function toRows(state: WalkState[]): MarketRow[] {
   }));
 }
 
-const raceStory = (args: RaceArgs, opts: { reducedMotion?: boolean; note: string }) =>
+const raceStory = (opts: {
+  live: boolean;
+  initialMetric?: "relvol" | "change" | "turnover";
+  reducedMotion?: boolean;
+  title: string;
+  detail: string;
+}) =>
   solidStory(() => {
     const rng = mulberry32(987654321);
-    const [rows, setRows] = createSignal<MarketRow[]>(
-      args.scenario === "empty" ? [] : toRows(seedUniverse()),
-    );
-    if (args.scenario !== "empty") {
+    const [rows, setRows] = createSignal<MarketRow[]>(opts.live ? toRows(seedUniverse()) : []);
+    if (opts.live) {
       let state = seedUniverse();
       // Story-only cadence: the app polls every 5s; 1.4s keeps the demo moving.
       const timer = window.setInterval(() => {
@@ -172,42 +160,58 @@ const raceStory = (args: RaceArgs, opts: { reducedMotion?: boolean; note: string
       onCleanup(() => window.clearInterval(timer));
     }
     return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Bar race · live prototype"
-          detail="48 seeded names · frames every 1.4s (app polls 5s) · top-20 of a 40 pool"
-          meta={opts.note}
-          testId="story-bar-race-frame"
-        >
-          <ChartStage height={640}>
-            <BarRaceView
-              rows={rows()}
-              currency="INR"
-              initialMetric={args.metric}
-              reducedMotion={opts.reducedMotion}
-              tweenMs={500}
-            />
-          </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame title={opts.title} detail={opts.detail}>
+        <ChartStage height={640}>
+          <BarRaceView
+            rows={rows()}
+            currency="INR"
+            initialMetric={opts.initialMetric ?? "relvol"}
+            reducedMotion={opts.reducedMotion}
+            tweenMs={500}
+          />
+        </ChartStage>
+      </ChartStoryFrame>
     );
   });
 
+/** Live seeded race on relative volume; app tween is 1.6s (0.5s here) then hold. */
 export const LiveRace: Story = {
-  render: (args) =>
-    raceStory(args, { note: "app tween 1.6s (0.5s in this demo) then hold · hover/focus or Pause freezes" }),
+  name: "Populated · live race (relative volume)",
+  render: () =>
+    raceStory({
+      live: true,
+      title: "Bar race · live prototype",
+      detail: "48 seeded rows · frames every 1.4s (app polls 5s) · top 20 shown · hover/focus or Pause freezes",
+    }),
+};
+
+/** Same seeded sequence opening on turnover — the in-view metric selector is live. */
+export const TurnoverRace: Story = {
+  name: "Populated · live race (turnover)",
+  render: () =>
+    raceStory({
+      live: true,
+      initialMetric: "turnover",
+      title: "Bar race · turnover",
+      detail: "initialMetric=turnover · ₹ value traded · selector inside the view stays live",
+    }),
 };
 
 /** Instant swaps only — the prototype's reduced-motion override (OS setting in the app). */
 export const ReducedMotion: Story = {
-  render: (args) =>
-    raceStory(
-      { ...args, scenario: "live" },
-      { reducedMotion: true, note: "reduced motion forced: frames swap instantly, labels never count" },
-    ),
+  name: "Populated · reduced motion",
+  render: () =>
+    raceStory({
+      live: true,
+      reducedMotion: true,
+      title: "Bar race · reduced motion",
+      detail: "reduced motion forced: frames swap instantly, labels never count",
+    }),
 };
 
 /** No eligible rows: explicit empty state instead of an empty canvas. */
 export const Empty: Story = {
-  render: (args) => raceStory({ ...args, scenario: "empty" }, { note: "no race data in this view" }),
+  name: "Empty · no race data",
+  render: () =>
+    raceStory({ live: false, title: "Bar race · empty", detail: "no race data in this view" }),
 };

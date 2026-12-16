@@ -9,7 +9,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoStack, Specimen } from "../../app/StoryFrame";
 
 const meta: Meta = {
-  title: "Options/Containers/OptionsWorkspaceShell",
+  title: "App/Options/Containers/OptionsWorkspaceShell",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -42,20 +42,32 @@ function Slot(props: { label: string; testId: string }) {
 }
 
 export const BuildAndAnalytics: Story = {
-  name: "Build grid and single-pane views",
+  name: "OptionsWorkspaceShell · build grid + single-pane views (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The shell chrome at its real 1440px page width: clicking a view tab switches the controlled view between the 264/1fr/440 three-column Build grid and the single-pane views; slots are the labelled placeholders from OptionsWorkspaceShell.test.tsx.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [view, setView] = createSignal<OptionsView>("build");
       return (
         <UIProvider>
-          <DemoStack width={1180}>
+          <DemoStack width={1440}>
             <Specimen
               label="OptionsWorkspaceShell · controlled view"
               detail="Slot placeholders stand in for the container's toolbar, picker, payoff, chain, legs and order ticket"
             >
               <Box style={{ height: "640px" }}>
                 <OptionsWorkspace
-                  toolbar={<Slot label="toolbar slot" testId="slot-toolbar" />}
+                  toolbar={
+                    <Box style={{ height: "44px" }}>
+                      <Slot label="toolbar slot" testId="slot-toolbar" />
+                    </Box>
+                  }
                   leftRail={<Slot label="left rail (strategy picker)" testId="slot-left" />}
                   center={<Slot label="center (payoff / positions / replay / analytics)" testId="slot-center" />}
                   right={<Slot label="right (chain + leg editor)" testId="slot-right" />}

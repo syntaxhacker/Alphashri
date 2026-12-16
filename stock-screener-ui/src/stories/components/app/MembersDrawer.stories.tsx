@@ -1,9 +1,49 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
+import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Button, Group, Stack, Text } from "@/ui";
 import { MembersDrawer, type MembersDrawerTestIds } from "@/components/common/MembersDrawer";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const MEMBERS = [
   "NIFTY",
@@ -58,6 +98,25 @@ const meta: Meta<DrawerArgs> = {
 export default meta;
 type Story = StoryObj<DrawerArgs>;
 
+const HEADINGS: Record<DrawerArgs["state"], { title: string; note: string }> = {
+  populated: {
+    title: "Members drawer — populated",
+    note: "Filter a constituent list in the drawer, then open a member's chart or TradingView page.",
+  },
+  loading: {
+    title: "Members drawer — loading",
+    note: "A slow request keeps the spinner visible instead of flashing an empty list.",
+  },
+  empty: {
+    title: "Members drawer — no matches",
+    note: "A filter with no hits uses the caller's empty copy.",
+  },
+  error: {
+    title: "Members drawer — load error",
+    note: "A failed request is an error, not an empty watchlist.",
+  },
+};
+
 const renderDrawer = (args: DrawerArgs) =>
   solidStory(() => {
     const [open, setOpen] = createSignal(true);
@@ -67,31 +126,22 @@ const renderDrawer = (args: DrawerArgs) =>
     const shown = () => (args.state === "populated" ? [...matches()] : []);
     const error = () =>
       args.state === "error" ? "Couldn't load the watchlist. Check your connection and try again." : null;
+    const heading = HEADINGS[args.state];
 
     return (
       <>
-        <DemoStack>
-          <DemoPanel
-            title="Members drawer · index watchlist"
-            detail="Filter a constituent list, then open a member's chart or TradingView page."
-            meta="8 NSE constituents"
-            testId="story-members-drawer-frame"
-          >
-            <Stack gap="sm">
-              <Specimen
-                label="Caller-owned list"
-                detail="The story filters a fixed constituent list; the drawer renders the result."
-              >
-                <Group gap="sm" wrap="wrap">
-                  <Button size="sm" onClick={() => setOpen(true)}>Open members drawer</Button>
-                  <Text size="xs" c="dimmed">
-                    {matches().length} of {MEMBERS.length} members match the current filter.
-                  </Text>
-                </Group>
-              </Specimen>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title={heading.title} note={`${heading.note} · 8 NSE constituents`}>
+          <Section title="Caller-owned list" note="The story filters a fixed constituent list; the drawer renders the result. The drawer opens on the right — close it and use the button to reopen.">
+            <Specimen label={`State: ${args.state} · ${matches().length} of ${MEMBERS.length} members match the current filter`} fill>
+              <Group gap="sm" wrap="wrap">
+                <Button size="sm" onClick={() => setOpen(true)}>Open members drawer</Button>
+                <Text size="xs" c="dimmed">
+                  {matches().length} of {MEMBERS.length} members match the current filter.
+                </Text>
+              </Group>
+            </Specimen>
+          </Section>
+        </Gallery>
         <MembersDrawer
           open={open()}
           onClose={() => setOpen(false)}

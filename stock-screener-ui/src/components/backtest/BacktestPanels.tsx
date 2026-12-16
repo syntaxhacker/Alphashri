@@ -31,12 +31,12 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
       data-testid="backtest-left-panel"
       className="flex h-full min-h-0 flex-col overflow-hidden"
     >
-      <Box className="shrink-0 flex items-center justify-center p-2" style={{ flex: "0 0 auto", display: "flex", "align-items": "center", "justify-content": "center", padding: "8px" }}>
-        <Tabs.List data-testid="backtest-left-tabs">
-          <Tabs.Tab value="results" data-testid="backtest-tab-results" leftSection={<IconTable size={14} />}>
+      <Box className="shrink-0 w-full px-2 pt-2 pb-1">
+        <Tabs.List data-testid="backtest-left-tabs" className="w-full">
+          <Tabs.Tab value="results" data-testid="backtest-tab-results" className="flex-1" leftSection={<IconTable size={14} />}>
             Results
           </Tabs.Tab>
-          <Tabs.Tab value="history" data-testid="backtest-tab-history" leftSection={<IconHistory size={14} />}>
+          <Tabs.Tab value="history" data-testid="backtest-tab-history" className="flex-1" leftSection={<IconHistory size={14} />}>
             History
           </Tabs.Tab>
         </Tabs.List>
