@@ -288,6 +288,40 @@ def _fill_days_ago_from_upstox(stocks: list[dict], api, use_api: bool, touched_g
             continue
 
 
+def _load_range_price_as_of_from_db(symbols: list[str]) -> dict[str, str]:
+    """DB fallback for range-row timestamps, scoped to the given symbols only."""
+    wanted = [s for s in dict.fromkeys(symbols) if s]
+    if not wanted:
+        return {}
+    out: dict[str, str] = {}
+    try:
+        from db.models.level_book import StockLevelBook
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(
+                    StockLevelBook.symbol,
+                    StockLevelBook.computed_at,
+                    StockLevelBook.updated_at,
+                )
+                .filter(
+                    StockLevelBook.symbol.in_(wanted),
+                    StockLevelBook.timeframe == "1D",
+                )
+                .all()
+            )
+            for sym, computed_at, ts in rows:
+                stamp = computed_at or ts
+                if stamp is not None:
+                    out[sym] = stamp.isoformat()
+        finally:
+            db.close()
+    except Exception:
+        pass
+    return out
+
+
 def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> dict[str, str]:
     """Verification timestamp of each stored range row, for the price's as-of.
 
@@ -318,31 +352,7 @@ def _load_range_price_as_of(symbols: list[str], ranges: dict | None = None) -> d
     if not missing:
         return out
 
-    try:
-        from db.models.level_book import StockLevelBook
-
-        db = SessionLocal()
-        try:
-            rows = (
-                db.query(
-                    StockLevelBook.symbol,
-                    StockLevelBook.computed_at,
-                    StockLevelBook.updated_at,
-                )
-                .filter(
-                    StockLevelBook.symbol.in_(list(missing)),
-                    StockLevelBook.timeframe == "1D",
-                )
-                .all()
-            )
-            for sym, computed_at, ts in rows:
-                stamp = computed_at or ts
-                if stamp is not None:
-                    out[sym] = stamp.isoformat()
-        finally:
-            db.close()
-    except Exception:
-        pass
+    out.update(_load_range_price_as_of_from_db(list(missing)))
     return out
 
 
@@ -355,10 +365,14 @@ def _build_52w_candidates(ranges: dict, touched_gap_pct: float, max_gap: float, 
 
     ``price_as_of`` maps symbol -> stored-range verification time; it is reported
     as the price's as-of, never used to claim a touch recency it cannot prove.
+    When omitted (None), the timestamp is resolved from the range entry itself
+    and, for legacy entries missing it, via one batched DB lookup scoped to the
+    surviving candidates only (not the whole ranges map).
 
     ``skeleton`` nulls the live-only metrics instead of emitting 0.0: the snapshot
     carries no tape, and a real 0.0 renders as a genuine zero volume / 0.00% day.
     """
+    explicit_as_of = price_as_of is not None
     price_as_of = price_as_of or {}
     candidates = []
     for symbol, info in ranges.items():
@@ -399,7 +413,16 @@ def _build_52w_candidates(ranges: dict, touched_gap_pct: float, max_gap: float, 
             is_within_52w_touch_gap(to_52w_high, touched_gap_pct)
             or days_ago == 0
         )
-        as_of = price_as_of.get(symbol)
+        if explicit_as_of:
+            as_of = price_as_of.get(symbol)
+        else:
+            ts = info.get("updated_at") if isinstance(info, dict) else None
+            if isinstance(ts, str) and ts:
+                as_of = ts
+            elif hasattr(ts, "isoformat"):
+                as_of = ts.isoformat()
+            else:
+                as_of = None
 
         if to_52w_high > max_gap and not touched_52w:
             continue
@@ -461,6 +484,17 @@ def _build_52w_candidates(ranges: dict, touched_gap_pct: float, max_gap: float, 
             stock_data['price_as_of'] = as_of
 
         candidates.append(stock_data)
+
+    # Legacy fallback: only when no explicit map was supplied and some surviving
+    # candidates still lack a timestamp. Scoped to candidates, not all ranges.
+    if not explicit_as_of:
+        missing = [c['symbol'] for c in candidates if 'price_as_of' not in c]
+        if missing:
+            fetched = _load_range_price_as_of_from_db(missing)
+            if fetched:
+                for c in candidates:
+                    if 'price_as_of' not in c and c['symbol'] in fetched:
+                        c['price_as_of'] = fetched[c['symbol']]
     return candidates
 
 
@@ -494,10 +528,9 @@ def build_52w_skeleton_data(profile_filters=None, provider='upstox', mode='histo
         profile_filters.get('max_52w_gap') if profile_filters else None,
         10,
     )
-    price_as_of = _load_range_price_as_of(list(ranges.keys()), ranges)
     candidates = _build_52w_candidates(
         ranges, touched_gap_pct, max_gap, screener, api=None,
-        price_as_of=price_as_of, skeleton=True,
+        skeleton=True,
     )
     if not candidates:
         return None
@@ -559,7 +592,6 @@ def fetch_52w_high_data(provider='upstox', mode='historical', profile_filters=No
 
     candidates = _build_52w_candidates(
         ranges, touched_gap_pct, max_gap, screener, api,
-        price_as_of=_load_range_price_as_of(list(ranges.keys()), ranges),
     )
 
     # Enrich candidates with real TV data (volume etc) BEFORE the vol filter,
@@ -849,10 +881,12 @@ def _enrich_with_tv_scanner_data(stocks: list[dict]) -> None:
     """
     if not stocks:
         return
-    syms = []
+    seen: set[str] = set()
+    syms: list[str] = []
     for s in stocks:
         sym = s.get('symbol')
-        if sym and sym not in syms:
+        if sym and sym not in seen:
+            seen.add(sym)
             syms.append(sym)
     if not syms:
         return
