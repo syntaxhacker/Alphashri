@@ -8,27 +8,33 @@ import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
 const SNAPSHOT_LABEL = "frozen normalised closes · 2026-11-20 IST · fixture values, no fetch";
 
+/** Chart surfaces sit in the Correlation tab's content region. */
+const CHART_WIDTH = 1024;
+
+// Wider 5-session moves than a ±1% drift: the chart axis starts at 0%, so
+// ±1% normalised closes would crush all three lines onto the 100% gridline
+// (read back from the first screenshot pass).
 const NORMALIZED: Record<string, CorrelationDataPoint[]> = {
   RELIANCE: [
     { timestamp: "2026-11-16", value: 100 },
-    { timestamp: "2026-11-17", value: 101.2 },
-    { timestamp: "2026-11-18", value: 100.4 },
-    { timestamp: "2026-11-19", value: 102.1 },
-    { timestamp: "2026-11-20", value: 103.3 },
+    { timestamp: "2026-11-17", value: 104.2 },
+    { timestamp: "2026-11-18", value: 102.4 },
+    { timestamp: "2026-11-19", value: 108.1 },
+    { timestamp: "2026-11-20", value: 112.3 },
   ],
   TCS: [
     { timestamp: "2026-11-16", value: 100 },
-    { timestamp: "2026-11-17", value: 99.1 },
-    { timestamp: "2026-11-18", value: 99.8 },
-    { timestamp: "2026-11-19", value: 98.9 },
-    { timestamp: "2026-11-20", value: 99.4 },
+    { timestamp: "2026-11-17", value: 97.1 },
+    { timestamp: "2026-11-18", value: 98.8 },
+    { timestamp: "2026-11-19", value: 95.9 },
+    { timestamp: "2026-11-20", value: 94.4 },
   ],
   INFY: [
     { timestamp: "2026-11-16", value: 100 },
-    { timestamp: "2026-11-17", value: 100.8 },
-    { timestamp: "2026-11-18", value: 101.9 },
-    { timestamp: "2026-11-19", value: 101.2 },
-    { timestamp: "2026-11-20", value: 102.6 },
+    { timestamp: "2026-11-17", value: 103.8 },
+    { timestamp: "2026-11-18", value: 107.9 },
+    { timestamp: "2026-11-19", value: 105.2 },
+    { timestamp: "2026-11-20", value: 108.6 },
   ],
 };
 
@@ -129,7 +135,7 @@ const meta: Meta = {
           "coefficient, e.g. a constant series) render as transparent cells labelled N/A and the " +
           "tooltip shows the coefficient, never a percent. CorrelationTab is excluded: it reads " +
           "the global correlation store, useSearchParams and fetches on Calculate/deep-link (it " +
-          "is the surface that alerts dropped_symbols/warning) — see Coverage Notes. Charts are " +
+          "is the surface that alerts dropped_symbols/warning) — see CoverageNotes. Charts are " +
           "fed by the frozen fixtures above; loading/empty stories never initialise ECharts.",
       },
     },
@@ -151,8 +157,8 @@ export const ChartLoaded: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Normalised price chart" detail={SNAPSHOT_LABEL} testId="story-correlation-chart-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Normalised price chart" detail={SNAPSHOT_LABEL} meta="3 series · rebased at 100" testId="story-correlation-chart-frame">
           <CorrelationChart normalized={NORMALIZED} symbols={SYMBOLS} />
         </DemoPanel>
       </DemoStack>
@@ -170,8 +176,8 @@ export const ChartLoading: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Normalised price chart · loading" testId="story-correlation-chart-loading-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Normalised price chart · loading" detail={SNAPSHOT_LABEL} meta="loader over empty plot" testId="story-correlation-chart-loading-frame">
           <CorrelationChart normalized={{}} symbols={[]} isLoading />
         </DemoPanel>
       </DemoStack>
@@ -191,9 +197,14 @@ export const ChartEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Normalised price chart · empty" testId="story-correlation-chart-empty-frame">
-          <CorrelationChart normalized={{}} symbols={[]} />
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Normalised price chart · empty" detail={SNAPSHOT_LABEL} meta="36px band · overlay is pointer-events-none" testId="story-correlation-chart-empty-frame">
+          <Stack gap="sm">
+            <CorrelationChart normalized={{}} symbols={[]} />
+            <Text size="xs" c="dimmed">
+              The whole surface is the 36px band above: no symbols, no plot height, overlay text only.
+            </Text>
+          </Stack>
         </DemoPanel>
       </DemoStack>
     )),
@@ -205,16 +216,19 @@ export const MatrixLoaded: Story = {
     docs: {
       description: {
         story:
-          "Pairwise correlation grid with two-decimal coefficient cells from the wrapper's " +
-          "valueFormatter (tooltip: 'Correlation: 0.71', never a percent); diagonal reads 1.00. " +
-          "Underlying typed fixture: pair_counts [[5,5,5],[5,5,5],[5,5,5]], method log-returns.",
+          "Pairwise correlation grid: fill encodes the coefficient on the −1…1 visualMap and the " +
+          "wrapper's valueFormatter formats tooltips to two decimals ('Correlation: 0.71', never a " +
+          "percent); diagonal is 1.00. In-cell numeric labels are gated on the mounted cell width " +
+          "(≥34px) inside CorrelationHeatmap — in this detached-host canvas they may not paint; " +
+          "hover a cell for the formatted value. Underlying typed fixture: pair_counts " +
+          "[[5,5,5],[5,5,5],[5,5,5]], method log-returns.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Correlation matrix" detail={SNAPSHOT_LABEL} testId="story-correlation-matrix-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Correlation matrix" detail={SNAPSHOT_LABEL} meta="3×3 · coefficients, not percents" testId="story-correlation-matrix-frame">
           <CorrelationMatrix matrix={MATRIX} symbols={SYMBOLS} />
         </DemoPanel>
       </DemoStack>
@@ -229,7 +243,8 @@ export const MatrixNullCells: Story = {
         story:
           "FLAT is constant at 100 on every session, so its log-returns have zero variance and " +
           "every FLAT pair — including FLAT×FLAT — is a null coefficient: a transparent cell " +
-          "labelled N/A, never 0.00. The RELIANCE×TCS pair still reads 0.42. pair_counts counts " +
+          "(N/A label, subject to the same mounted-width gate as the loaded story), never 0.00. " +
+          "The RELIANCE×TCS pair still reads 0.42. pair_counts counts " +
           "overlapping observations (5 per pair here), so it stays populated where the " +
           "coefficient itself is undefined.",
       },
@@ -237,8 +252,8 @@ export const MatrixNullCells: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Correlation matrix · null cells" detail={SNAPSHOT_LABEL} testId="story-correlation-matrix-null-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Correlation matrix · null cells" detail={SNAPSHOT_LABEL} meta="zero-variance FLAT → N/A cells" testId="story-correlation-matrix-null-frame">
           <Stack gap="sm">
             <CorrelationMatrix matrix={CONSTANT_RESPONSE.matrix} symbols={CONSTANT_RESPONSE.symbols} />
             <Text size="xs" c="dimmed">
@@ -267,8 +282,8 @@ export const MatrixDroppedSymbol: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Correlation matrix · dropped symbol" detail={SNAPSHOT_LABEL} testId="story-correlation-matrix-dropped-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Correlation matrix · dropped symbol" detail={SNAPSHOT_LABEL} meta="authoritative 2×2 axis" testId="story-correlation-matrix-dropped-frame">
           <Stack gap="sm">
             <CorrelationMatrix matrix={DROPPED_RESPONSE.matrix} symbols={DROPPED_RESPONSE.symbols} />
             <Text size="xs" c="dimmed">
@@ -291,8 +306,8 @@ export const MatrixLoading: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Correlation matrix · loading" testId="story-correlation-matrix-loading-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Correlation matrix · loading" detail={SNAPSHOT_LABEL} testId="story-correlation-matrix-loading-frame">
           <CorrelationMatrix matrix={[]} symbols={[]} isLoading />
         </DemoPanel>
       </DemoStack>
@@ -308,8 +323,8 @@ export const MatrixEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Correlation matrix · empty" testId="story-correlation-matrix-empty-frame">
+      <DemoStack width={CHART_WIDTH}>
+        <DemoPanel title="Correlation matrix · empty" detail={SNAPSHOT_LABEL} testId="story-correlation-matrix-empty-frame">
           <CorrelationMatrix matrix={[]} symbols={[]} />
         </DemoPanel>
       </DemoStack>

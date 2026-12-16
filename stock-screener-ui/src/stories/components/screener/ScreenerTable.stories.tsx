@@ -13,6 +13,9 @@ import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
 const SNAPSHOT_LABEL = "frozen screener rows · 2026-11-20 IST · rows via props, no scan fetch";
 
+/** Results stack fills the screener page content region. */
+const PAGE_WIDTH = 1180;
+
 /**
  * ScreenerTable/MarketGrid hydrate sort+column prefs from the saved-config
  * store on mount. The story answers only that one endpoint with the default
@@ -118,7 +121,7 @@ const COLUMNS: ColumnDef[] = [
 const noop = () => undefined;
 
 const meta: Meta = {
-  title: "App/Screener/Table & Sections",
+  title: "App/Screener/ScreenerTable",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -130,7 +133,8 @@ const meta: Meta = {
           "line) and ScreenerContent (loading/error/empty versus approaching+touched sections). " +
           "All rows are props; the only network-shaped surface is useTablePrefs hydration, " +
           "answered with default prefs by the local stub noted in code. Symbol clicks are no-ops " +
-          "in the story; the dock default context is inert outside the app.",
+          "in the story; the dock default context is inert outside the app. Region states " +
+          "(loading/empty/error panels) are storied in ScreenerStates.",
       },
     },
   },
@@ -152,8 +156,8 @@ export const TableLoaded: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener table" detail={SNAPSHOT_LABEL} testId="story-screener-table-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener table" detail={SNAPSHOT_LABEL} meta="3 rows · FRESH/RETEST badges" testId="story-screener-table-frame">
           <TableFrame height="260px">
             <ScreenerTable
               stocks={[RELIANCE, TCS, INFY]}
@@ -183,8 +187,8 @@ export const TableEmpty: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener table · empty" detail={SNAPSHOT_LABEL} testId="story-screener-table-empty-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener table · empty" detail={SNAPSHOT_LABEL} meta="0 rows · header retained" testId="story-screener-table-empty-frame">
           <TableFrame height="180px">
             <ScreenerTable
               stocks={[]}
@@ -213,8 +217,8 @@ export const StockViewStory: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Stock view · touched" detail={SNAPSHOT_LABEL} testId="story-screener-stockview-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Stock view · touched" detail={SNAPSHOT_LABEL} meta="1 touched row" testId="story-screener-stockview-frame">
           <TableFrame height="220px">
             <ScreenerStockView
               stocks={[INFY]}
@@ -245,8 +249,8 @@ export const SectionLoaded: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener section" detail={SNAPSHOT_LABEL} testId="story-screener-section-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener section" detail={SNAPSHOT_LABEL} meta="Approaching (2) · section shell" testId="story-screener-section-frame">
           <TableFrame height="280px">
             <ScreenerSection
               title="Approaching (2)"
@@ -281,8 +285,8 @@ export const ContentLoaded: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener content · loaded" detail={SNAPSHOT_LABEL} testId="story-screener-content-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener content · loaded" detail={SNAPSHOT_LABEL} meta="2 sections · approaching then touched" testId="story-screener-content-frame">
           <TableFrame height="520px">
             <ScreenerContent
               approachingStocks={[TCS, RELIANCE]}
@@ -309,8 +313,8 @@ export const ContentLoading: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener content · loading" testId="story-screener-content-loading-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener content · loading" detail={SNAPSHOT_LABEL} meta="ScreenerLoading region" testId="story-screener-content-loading-frame">
           <ScreenerContent
             approachingStocks={[]}
             touchedStocks={[]}
@@ -336,8 +340,8 @@ export const ContentError: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener content · error" testId="story-screener-content-error-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener content · error" detail={SNAPSHOT_LABEL} meta="ScreenerErrorPanel region" testId="story-screener-content-error-frame">
           <ScreenerContent
             approachingStocks={[]}
             touchedStocks={[]}
@@ -362,8 +366,8 @@ export const ContentEmpty: Story = {
   },
   render: () =>
     tableStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Screener content · empty" testId="story-screener-content-empty-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="Screener content · empty" detail={SNAPSHOT_LABEL} meta="ScreenerEmpty region" testId="story-screener-content-empty-frame">
           <ScreenerContent
             approachingStocks={[]}
             touchedStocks={[]}

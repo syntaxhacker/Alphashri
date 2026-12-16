@@ -14,16 +14,18 @@ import { reset as resetReplayState } from "@/state/replay";
 import { solidStory } from "@/stories/solidStory";
 import { Frame, TICK_BARS, TICK_TRADES } from "./fixtures";
 
+const DETAIL = "frozen replay fixtures · scoped fetch stub, no SSE stream";
+
 const meta: Meta = {
-  title: "App/Replay/Page Sections",
+  title: "App/Replay/PageSections",
   tags: ["autodocs"],
   parameters: {
     docs: {
       description: {
         component:
-          "Page-level replay sections that had no direct story: the config bar, the page itself, the strategy shell host and the strategy switcher. " +
-          "Audit against src/components/replay/index.ts — ReplayStats, ReplayChart, ReplayTradeLog, ReplayPositions, ReplaySummaryPanel and ReplayMainView were already storied " +
-          "(Tables & Stats, Charts). This file stages the two remaining top exports' designed static states. Replay itself runs over SSE " +
+          "Page-level replay sections: the config bar, the page itself, the strategy shell host and the strategy switcher. " +
+          "ReplayStats, ReplayChart, ReplayTradeLog, ReplayPositions, ReplaySummaryPanel and ReplayMainView are storied " +
+          "in TablesAndStats and Charts. Replay itself runs over SSE " +
           "(api/replay.runReplay -> readSseStream), but the stream starts only from the Run click, so no fake stream is needed or installed anywhere here: " +
           "the page story resets the replay store to its fresh default (the OptionsReplay container precedent) and never clicks Run. " +
           "ReplayConfigBar/ReplayPage mount fetches (bots, holidays, saved configs) are intercepted by a scoped window.fetch stub returning frozen payloads " +
@@ -80,20 +82,17 @@ function renderWithReplayConfigFetch(story: () => HTMLElement): HTMLElement {
   return host;
 }
 
-function ConfigSpecimen(props: { label: string; config: ReplayConfigType; isRunning?: boolean }) {
+function ConfigSpecimen(props: { config: ReplayConfigType; isRunning?: boolean }) {
   const [config, setConfig] = createSignal<ReplayConfigType>({ ...props.config });
   return (
-    <Stack gap="xs">
-      <Text size="xs" c="dimmed">{props.label}</Text>
-      <ReplayConfigBar
-        config={config()}
-        isRunning={props.isRunning ?? false}
-        setConfig={(patch) => setConfig((c) => ({ ...c, ...patch }))}
-        startReplay={() => undefined}
-        stopReplay={() => undefined}
-        reset={() => undefined}
-      />
-    </Stack>
+    <ReplayConfigBar
+      config={config()}
+      isRunning={props.isRunning ?? false}
+      setConfig={(patch) => setConfig((c) => ({ ...c, ...patch }))}
+      startReplay={() => undefined}
+      stopReplay={() => undefined}
+      reset={() => undefined}
+    />
   );
 }
 
@@ -106,35 +105,73 @@ const IDLE_CONFIG: ReplayConfigType = {
   bot_uuid: "",
 };
 
-export const ConfigBarStates: Story = {
-  name: "Config bar · idle / no-date / running / holiday",
-  parameters: {
-    docs: {
-      description: {
-        story:
-          "ReplayConfigBar in its four prop-driven states over one scoped fetch stub (Bot Alpha/Beta options, Republic Day holiday, no saved configs). " +
-          "Run/Stop/Reset/Save/Load are local no-ops here: in the app Run saves the config and starts the SSE replay, and Save/Delete call the configs API. " +
-          "Config edits update the local signal only.",
-      },
-    },
-  },
-  render: () =>
-    renderWithReplayConfigFetch(() =>
-      solidStory(() => (
-        <Frame width={1180}>
-          <Stack gap="lg">
-            <ConfigSpecimen label="Idle — date + symbol selected: Run and Reset enabled, symbol chip shown" config={IDLE_CONFIG} />
-            <ConfigSpecimen label="No date: Run disabled, no Reset" config={{ ...IDLE_CONFIG, date: "", symbols: [] }} />
-            <ConfigSpecimen label="Running: Stop replaces Run/Save/Load; no Reset" config={IDLE_CONFIG} isRunning />
-            <ConfigSpecimen label="Holiday date: warning beside the controls" config={{ ...IDLE_CONFIG, date: "2026-01-26", symbols: [] }} />
-          </Stack>
-        </Frame>
-      )),
-    ),
-};
+function configBarStory(
+  name: string,
+  title: string,
+  metaLine: string,
+  testId: string,
+  story: string,
+  config: ReplayConfigType,
+  isRunning = false,
+) {
+  return {
+    name,
+    parameters: { docs: { description: { story } } },
+    render: () =>
+      renderWithReplayConfigFetch(() =>
+        solidStory(() => (
+          <Frame width={1180} title={title} detail={DETAIL} testId={testId}>
+            <Stack gap="xs">
+              <Text size="xs" c="dimmed">{metaLine} · stub serves Bot Alpha/Beta, Republic Day holiday, no saved configs</Text>
+              <ConfigSpecimen config={config} isRunning={isRunning} />
+            </Stack>
+          </Frame>
+        )),
+      ),
+  } satisfies StoryObj;
+}
+
+export const ConfigBarIdle: Story = configBarStory(
+  "ReplayConfigBar · idle",
+  "Config bar · idle",
+  "date + symbol selected: Run and Reset enabled, symbol chip shown",
+  "story-replay-config-idle-frame",
+  "Baseline ready state: Run and Reset enabled, NETWEB chip shown, bot select populated from the stub. " +
+    "Run/Stop/Reset/Save/Load are local no-ops here: in the app Run saves the config and starts the SSE replay, and Save/Delete call the configs API. " +
+    "Config edits update the local signal only.",
+  IDLE_CONFIG,
+);
+
+export const ConfigBarNoDate: Story = configBarStory(
+  "ReplayConfigBar · no date",
+  "Config bar · no date",
+  "Run disabled, no Reset",
+  "story-replay-config-nodate-frame",
+  "Empty date and no symbols: Run disabled and no Reset offered — the bar refuses an unscoped replay.",
+  { ...IDLE_CONFIG, date: "", symbols: [] },
+);
+
+export const ConfigBarRunning: Story = configBarStory(
+  "ReplayConfigBar · running",
+  "Config bar · running",
+  "Stop replaces Run/Save/Load; no Reset",
+  "story-replay-config-running-frame",
+  "While a replay runs, Stop replaces Run/Save/Load and Reset disappears; the controls lock around the live run.",
+  IDLE_CONFIG,
+  true,
+);
+
+export const ConfigBarHoliday: Story = configBarStory(
+  "ReplayConfigBar · holiday date",
+  "Config bar · holiday date",
+  "warning beside the controls",
+  "story-replay-config-holiday-frame",
+  "2026-01-26 is in the stubbed holiday list (Republic Day): the bar warns beside the controls instead of silently running a non-session.",
+  { ...IDLE_CONFIG, date: "2026-01-26", symbols: [] },
+);
 
 export const ReplayPageEmpty: Story = {
-  name: "Replay page · empty initial state",
+  name: "ReplayPage · empty initial state",
   parameters: {
     docs: {
       description: {
@@ -152,7 +189,7 @@ export const ReplayPageEmpty: Story = {
       solidStory(() => {
         resetReplayState();
         return (
-          <Frame width={1180} height={720}>
+          <Frame width={1440} height={720} title="Replay page · empty initial state" detail={DETAIL} testId="story-replay-page-frame">
             <ReplayPage />
           </Frame>
         );
@@ -161,7 +198,7 @@ export const ReplayPageEmpty: Story = {
 };
 
 export const ShellManualIdle: Story = {
-  name: "Replay shell · manual plugin, pre-Run",
+  name: "ReplayShell · manual plugin, pre-Run",
   parameters: {
     docs: {
       description: {
@@ -174,14 +211,14 @@ export const ShellManualIdle: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Frame width={1120}>
+      <Frame width={1180} title="Replay shell · manual plugin, pre-Run" detail={DETAIL} testId="story-replay-shell-frame">
         <ReplayShell plugin={week52ChaserPlugin} />
       </Frame>
     )),
 };
 
 export const StrategySwitcherRouter: Story = {
-  name: "Strategy switcher · MemoryRouter / no Router",
+  name: "StrategySwitcher · MemoryRouter / no Router",
   parameters: {
     docs: {
       description: {
@@ -205,7 +242,7 @@ export const StrategySwitcherRouter: Story = {
         );
       }
       return (
-        <Frame width={520}>
+        <Frame width={880} title="Strategy switcher · MemoryRouter / no Router" detail={DETAIL} testId="story-replay-switcher-frame">
           <Stack gap="md">
             <Stack gap="xs">
               <Text size="xs" c="dimmed">Inside a Router — every registered plugin is an option:</Text>
@@ -231,7 +268,7 @@ const SMC_TRADES: TickTrade[] = TICK_TRADES.map((t, i) => ({
 const SMC_BUNDLE: ReplayBundle = { bars: TICK_BARS, trades: SMC_TRADES };
 
 export const SmcIfvgPluginPanel: Story = {
-  name: "SMC iFVG · plugin panel + explainer",
+  name: "smcIfvg plugin · panel + explainer",
   parameters: {
     docs: {
       description: {
@@ -243,7 +280,7 @@ export const SmcIfvgPluginPanel: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Frame width={880}>
+      <Frame width={880} title="SMC iFVG · plugin panel + explainer" detail={DETAIL} testId="story-replay-smc-frame">
         <Stack gap="sm">
           {smcIfvgPlugin.panel?.(SMC_BUNDLE, undefined)}
           <Text size="sm">{String(smcIfvgPlugin.summary?.(SMC_BUNDLE, undefined))}</Text>
