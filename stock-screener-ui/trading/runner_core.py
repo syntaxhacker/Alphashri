@@ -1061,7 +1061,18 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
         console.print(f"[green]Strategy {strategy_id} watchlist updated: {len(unique_symbols[:WATCHLIST_STRATEGY_CAP])} stocks[/green]")
         return self.strategy_watchlists[strategy_id]
 
-    def persist_state(self):
+    def persist_state(self, scan_items=None, scan_items_payload=None, persist_redis=True):
+        """Persist bot/strategy runtime state (and scan items) to DB.
+
+        ``scan_items``/``scan_items_payload`` may be supplied by the run loop,
+        which already built them for this cycle's Redis write, so the payload
+        is built and serialized once. ``persist_redis=False`` skips the Redis
+        write when the caller already persisted it this cycle.
+        """
+        if scan_items is None and scan_items_payload is None:
+            scan_items = self._build_scan_items()
+        if scan_items_payload is None:
+            scan_items_payload = self._build_scan_items_payload(scan_items)
         try:
             with self._db_session() as db:
                 from db.models import BotRuntimeState, StrategyRuntimeState
@@ -1091,12 +1102,20 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                 bot_state.watchlist = _json.dumps(watchlist_data)
                 db.flush()
 
+                strategy_ids = list(self.strategies.keys())
+                existing_states = {}
+                if strategy_ids:
+                    existing_states = {
+                        row.strategy_id: row
+                        for row in db.query(StrategyRuntimeState).filter(
+                            StrategyRuntimeState.bot_id == self.bot_config.id,
+                            StrategyRuntimeState.strategy_id.in_(strategy_ids),
+                        ).all()
+                    }
+
                 for strategy_id, runner in self.strategies.items():
                     s_status = self.portfolio.get_strategy_status(strategy_id)
-                    s_state = db.query(StrategyRuntimeState).filter(
-                        StrategyRuntimeState.bot_id == self.bot_config.id,
-                        StrategyRuntimeState.strategy_id == strategy_id,
-                    ).first()
+                    s_state = existing_states.get(strategy_id)
                     if not s_state:
                         s_state = StrategyRuntimeState(
                             bot_id=self.bot_config.id,
@@ -1113,6 +1132,13 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                     s_state.positions_count = s_status.get('positions_count', 0) if s_status else 0
                     s_state.realized_pnl = s_status.get('realized_pnl', 0.0) if s_status else 0.0
                     db.flush()
+
+                # Reuse the BotRuntimeState row (and session) loaded above for
+                # the scan-items write instead of opening a second session and
+                # re-querying it.
+                self._persist_scan_items_to_db(
+                    scan_items, scan_items_payload, db=db, bot_state=bot_state
+                )
         except Exception as e:
             import traceback as _tb
             err_key = f"{type(e).__name__}:{e}"
@@ -1142,8 +1168,8 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
             self._persist_state_error_count = 0
             self._persist_state_last_log_at = 0.0
 
-        self._persist_scan_items_to_redis()
-        self._persist_scan_items_to_db()
+        if persist_redis:
+            self._persist_scan_items_to_redis(scan_items, scan_items_payload)
 
     def _build_scan_items(self) -> list:
         now_ts = self._ist_now().isoformat()
@@ -1191,9 +1217,22 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
             return True
         return False
 
-    def _persist_scan_items_to_redis(self):
-        scan_items = self._build_scan_items()
+    def _build_scan_items_payload(self, scan_items=None) -> str | None:
+        """Build and serialize the scan-items payload once.
+
+        Returns the JSON payload, or None when there is nothing meaningful
+        to persist.
+        """
+        if scan_items is None:
+            scan_items = self._build_scan_items()
         if not self._has_meaningful_scan_items(scan_items):
+            return None
+        return _json.dumps(scan_items)
+
+    def _persist_scan_items_to_redis(self, scan_items=None, scan_items_payload=None):
+        if scan_items_payload is None:
+            scan_items_payload = self._build_scan_items_payload(scan_items)
+        if scan_items_payload is None:
             return
         try:
             from cache.redis_client import get_redis_client
@@ -1202,23 +1241,33 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                 client.setex(
                     f"bot:{self.bot_config.id}:scan_items",
                     REDIS_SCAN_TTL,
-                    _json.dumps(scan_items),
+                    scan_items_payload,
                 )
         except Exception as e:
             console.print(f"[yellow]persist scan_items Redis failed: {e}[/yellow]")
 
-    def _persist_scan_items_to_db(self):
-        scan_items = self._build_scan_items()
-        if not self._has_meaningful_scan_items(scan_items):
+    def _persist_scan_items_to_db(self, scan_items=None, scan_items_payload=None, db=None, bot_state=None):
+        if scan_items_payload is None:
+            scan_items_payload = self._build_scan_items_payload(scan_items)
+        if scan_items_payload is None:
             return
         try:
+            if db is not None:
+                if bot_state is None:
+                    from db.models import BotRuntimeState
+                    bot_state = db.query(BotRuntimeState).filter(
+                        BotRuntimeState.bot_id == self.bot_config.id
+                    ).first()
+                if bot_state:
+                    bot_state.scan_items = scan_items_payload
+                return
             with self._db_session() as db:
                 from db.models import BotRuntimeState
                 bot_state = db.query(BotRuntimeState).filter(
                     BotRuntimeState.bot_id == self.bot_config.id
                 ).first()
                 if bot_state:
-                    bot_state.scan_items = _json.dumps(scan_items)
+                    bot_state.scan_items = scan_items_payload
         except Exception as e:
             console.print(f"[yellow]persist scan_items DB failed: {e}[/yellow]")
 
@@ -1428,7 +1477,9 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                             import traceback as tb
                             console.print(tb.format_exc())
 
-                    self._persist_scan_items_to_redis()
+                    scan_items = self._build_scan_items()
+                    scan_items_payload = self._build_scan_items_payload(scan_items)
+                    self._persist_scan_items_to_redis(scan_items, scan_items_payload)
                     self._check_command_file()
 
                     now_ist = self._ist_now()
@@ -1458,7 +1509,13 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                         self.display_status()
 
                     if cycle % 6 == 0:
-                        self.persist_state()
+                        # Reuse this cycle's scan-items payload; Redis was
+                        # already written above, so only the DB needs it.
+                        self.persist_state(
+                            scan_items=scan_items,
+                            scan_items_payload=scan_items_payload,
+                            persist_redis=False,
+                        )
 
                     if self.running and not self.is_force_exit_time():
                         if cycle % 10 == 0:
