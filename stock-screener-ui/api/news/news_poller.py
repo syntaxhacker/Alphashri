@@ -59,49 +59,80 @@ def _run_sync_with_timeout(fn, args, timeout_sec):
 
 
 _project_root = None
-_news_available = False
+# None = not bootstrapped yet (lazy). Real values are set by _ensure_news_modules().
+_news_available = None
 _llm_available = False
 article_analyzer = None
 fetch_news = None
 fetch_article_content = None
 NEWS_SOURCES = []
+_news_modules_initialized = False
 
-try:
-    import sys
-    from pathlib import Path as PathlibPath
-    _project_root = PathlibPath(__file__).resolve().parent.parent.parent.parent
-    _news_module_path = _project_root / 'moneycontrol-scraper'
-    if str(_news_module_path) not in sys.path:
-        sys.path.insert(0, str(_news_module_path))
 
-    from news_api import fetch_news as _fetch_news, fetch_article_content as _fetch_article_content, NEWS_SOURCES as _NEWS_SOURCES
-    fetch_news = _fetch_news
-    fetch_article_content = _fetch_article_content
-    NEWS_SOURCES = _NEWS_SOURCES
+def _ensure_news_modules():
+    """Import moneycontrol-scraper/news_api lazily on first real use.
 
+    This avoids import-time sys.path mutation, external imports, and stdout noise
+    when api.news.news_poller is imported (e.g. app startup/tests that don't use
+    the poller). Behavior is unchanged once initialized.
+    """
+    global _news_modules_initialized, _project_root, _news_available, _llm_available
+    global article_analyzer, fetch_news, fetch_article_content, NEWS_SOURCES
+    if _news_modules_initialized:
+        return
+    # Compat: tests/legacy callers may patch module globals directly (e.g.
+    # patch.multiple(_news_available=True, ...)) without setting this flag.
+    # Respect that explicit configuration instead of overwriting it.
+    if _news_available is not None:
+        _news_modules_initialized = True
+        return
+    _news_modules_initialized = True
+
+    log = logging.getLogger("news_poller")
     try:
-        from llm_analyzer import article_analyzer as _aa
-        _llm_available = True
-        article_analyzer = _aa
-        print("✅ LLM Analyzer module loaded")
-    except ImportError as e:
+        import sys
+        from pathlib import Path as PathlibPath
+
+        _project_root = PathlibPath(__file__).resolve().parent.parent.parent.parent
+        _news_module_path = _project_root / "moneycontrol-scraper"
+        if str(_news_module_path) not in sys.path:
+            sys.path.insert(0, str(_news_module_path))
+
+        from news_api import (
+            NEWS_SOURCES as _NEWS_SOURCES,
+            fetch_article_content as _fetch_article_content,
+            fetch_news as _fetch_news,
+        )
+
+        fetch_news = _fetch_news
+        fetch_article_content = _fetch_article_content
+        NEWS_SOURCES = _NEWS_SOURCES
+
+        try:
+            from llm_analyzer import article_analyzer as _aa
+
+            _llm_available = True
+            article_analyzer = _aa
+            log.info("LLM Analyzer module loaded")
+        except ImportError:
+            _llm_available = False
+            article_analyzer = None
+            log.warning("LLM Analyzer module not available", exc_info=True)
+
+        _news_available = True
+        log.info("News API module loaded")
+    except ImportError:
+        _news_available = False
         _llm_available = False
         article_analyzer = None
-        logging.getLogger("news_poller").exception("⚠️ LLM Analyzer module not available")
-
-    _news_available = True
-    print("✅ News API module loaded")
-except ImportError as e:
-    _news_available = False
-    _llm_available = False
-    article_analyzer = None
-    fetch_news = None
-    fetch_article_content = None
-    NEWS_SOURCES = []
-    logging.getLogger("news_poller").exception("⚠️ News API module not available")
+        fetch_news = None
+        fetch_article_content = None
+        NEWS_SOURCES = []
+        log.warning("News API module not available", exc_info=True)
 
 
 def _get_module_vars():
+    _ensure_news_modules()
     return _news_available, _llm_available, article_analyzer, fetch_news, fetch_article_content, NEWS_SOURCES
 
 
@@ -172,7 +203,6 @@ def _do_prefetch_sync():
                     if persistence.get_article_by_url(url):
                         continue
 
-                    from news_api import fetch_article_content
                     full_article = fetch_article_content(url)
                     content = full_article.get('description', '')
                     symbols = full_article.get('symbols', [])
@@ -209,6 +239,8 @@ def _do_prefetch_sync():
 
 
 async def news_startup_prefetch():
+    if _news_available is None:
+        _ensure_news_modules()
     if not _news_available:
         print("📰 News not available, skipping prefetch")
         return
@@ -219,10 +251,8 @@ async def news_startup_prefetch():
 
 
 async def news_poller_task():
-    from news_api import fetch_article_content
-    from services.news_persistence import get_persistence_service
-
     _news_available, _llm_available, article_analyzer, fetch_news, fetch_article_content, NEWS_SOURCES = _get_module_vars()
+    from services.news_persistence import get_persistence_service
 
     poller_logger = logging.getLogger('news_poller')
     poller_logger.setLevel(logging.INFO)
