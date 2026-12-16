@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
+import { render as solidRender } from "solid-js/web";
 
 const mocks = vi.hoisted(() => {
   const setOption = vi.fn();
@@ -256,6 +257,59 @@ describe("EChartsHost lifecycle", () => {
 
     expect(mocks.init).not.toHaveBeenCalled();
     expect(mocks.setOption).not.toHaveBeenCalled();
+  });
+
+  it("retries the lazy load after a detached mount is appended (storybook harness)", async () => {
+    // solidStory mounts into a detached div and Storybook appends it later;
+    // the option effect fires while !isConnected and never re-runs.
+    const host = document.createElement("div");
+    const dispose = solidRender(
+      () => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />,
+      host,
+    );
+    try {
+      // A macrotask tick flushes the mount effect; the retry poll is slower.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(host.querySelector('[data-testid="host-chart"]')?.isConnected).toBe(false);
+      expect(mocks.load).not.toHaveBeenCalled();
+      expect(mocks.init).not.toHaveBeenCalled();
+
+      document.body.appendChild(host);
+      await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+      expect(mocks.init).toHaveBeenCalledTimes(1);
+      expect(mocks.load).toHaveBeenCalledTimes(1);
+    } finally {
+      try {
+        dispose();
+      } finally {
+        host.remove();
+      }
+    }
+  });
+
+  it("initializes when the element reconnects after the load settled while detached", async () => {
+    deferredLoad();
+    render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
+
+    const el = screen.getByTestId("host-chart");
+    try {
+      el.remove();
+      resolveLoad?.();
+      await Promise.resolve();
+      expect(mocks.init).not.toHaveBeenCalled();
+
+      document.body.appendChild(el);
+      await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+      // The settled load is re-entered once (the real loader caches its promise,
+      // so the chunk still loads once) and init happens exactly once.
+      expect(mocks.load).toHaveBeenCalledTimes(2);
+      expect(mocks.init).toHaveBeenCalledTimes(1);
+    } finally {
+      // The node was moved out of the render container, so the root dispose
+      // cannot remove it; take it out of the body explicitly.
+      el.remove();
+    }
   });
 
   it("initializes with the requested renderer (svg parity)", async () => {
