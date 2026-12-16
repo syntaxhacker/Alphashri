@@ -1,7 +1,7 @@
 // ReplayChartHost — owns the lightweight-charts instance + incremental paint loop for
 // the tick-replay POC. Chart mechanics extracted from pages/poc/TickReplay so future
 // strategies can reuse the host; the page drives it through the imperative `paint(now)`.
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, onCleanup, untrack } from "solid-js";
 import { createChart, ColorType, CandlestickSeries, LineSeries, createSeriesMarkers, type IChartApi, type Time } from "lightweight-charts";
 import { typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
@@ -69,12 +69,31 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
   if (typeof props.ref === "function") props.ref(handle);
   else if (props.ref) props.ref = handle;
 
-  // chart setup (once per data set)
+  const tickState: { lastDay: string } = { lastDay: "" };
+
+  const resetChartData = () => {
+    const cs = seriesRef;
+    const vs = vwapRef;
+    const orLines = orLinesRef;
+    if (orLines && cs) {
+      try { (cs as any).removePriceLine?.(orLines.h); } catch { /* already gone */ }
+      try { (cs as any).removePriceLine?.(orLines.l); } catch { /* already gone */ }
+      orLinesRef = null;
+    } else {
+      orLinesRef = null;
+    }
+    tickState.lastDay = "";
+    progRef.n = 0; progRef.v = 0; progRef.mkey = ""; progRef.subPtr = 0; progRef.lastNow = 0;
+    rrWRef = 0;
+    try { cs?.setData([]); } catch { /* chart not ready */ }
+    try { vs?.setData([]); } catch { /* chart not ready */ }
+    try { markersRef?.setMarkers([]); } catch { /* chart not ready */ }
+  };
+
+  // chart setup (once per container)
   createEffect(() => {
-    const bars = props.bars;
-    const height = props.height ?? 420;
-    if (!boxRef || !bars.length) return;
-    const tickState: { lastDay: string } = { lastDay: "" };
+    if (chartRef || !boxRef) return;
+    const height = untrack(() => props.height ?? 420);
     const chart = createChart(boxRef, {
       layout: { background: { type: ColorType.Solid, color: palette.NT_BG }, textColor: palette.REPLAY_CHART_TEXT },
       grid: { vertLines: { color: palette.NT_GRID }, horzLines: { color: palette.NT_GRID } },
@@ -159,7 +178,33 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
            cleanup twice); lightweight-charts remove() is not idempotent. */
       }
       chartRef = null;
+      seriesRef = null;
+      vwapRef = null;
     });
+  });
+
+  // resize chart height without recreating the chart instance
+  createEffect(() => {
+    const height = props.height ?? 420;
+    if (disposed || !chartRef) return;
+    chartRef.applyOptions({ height });
+    requestAnimationFrame(() => paintRef?.(clockRefVal));
+  });
+
+  // reset incremental paint state when the data set changes (keeps chart instance)
+  createEffect(() => {
+    // depend on bars identity; reset cursors/series so the next paint rebuilds cleanly
+    const bars = props.bars;
+    if (!chartRef || !seriesRef) {
+      progRef.n = 0; progRef.v = 0; progRef.mkey = ""; progRef.subPtr = 0; progRef.lastNow = 0;
+      return;
+    }
+    if (!bars.length) {
+      resetChartData();
+      return;
+    }
+    resetChartData();
+    requestAnimationFrame(() => paintRef?.(clockRefVal));
   });
 
   // paint: completed 1m bars + live-forming bar built from 5s subs
