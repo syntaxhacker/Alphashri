@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -167,6 +168,15 @@ BAND_LABELS_ARTIFACT_PATH = (
 MAX_BAND_CACHE_LAG_SESSIONS = 5
 BAND_LABELS_SCHEMA_VERSION = 1
 
+_BAND_LABELS_CACHE_LOCK = threading.Lock()
+_BAND_LABELS_CACHE_MISS = object()
+_BAND_LABELS_CACHE: dict[str, Any] = {
+    "path": None,
+    "mtime_ns": None,
+    "size": None,
+    "payload": _BAND_LABELS_CACHE_MISS,
+}
+
 
 def _last_completed_session_iso() -> Optional[str]:
     try:
@@ -224,6 +234,73 @@ def _unavailable_bands_payload(
     }
 
 
+def _clear_band_labels_cache() -> None:
+    _BAND_LABELS_CACHE.update(
+        {
+            "path": None,
+            "mtime_ns": None,
+            "size": None,
+            "payload": _BAND_LABELS_CACHE_MISS,
+        }
+    )
+
+
+def _load_band_labels_artifact(path: Path) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Return (parsed_artifact, unavailable_reason) using an mtime/size cache.
+
+    The parsed JSON is cached by (path, mtime_ns, size) so repeated requests do
+    not re-read/re-parse the artifact; validation and staleness checks still run
+    on every call. Cache state is cleared on missing/unreadable/corrupt input so
+    a repaired artifact is picked up immediately.
+    """
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_missing"
+    except OSError as exc:
+        logger.warning("band-labels artifact unreadable: %s", exc)
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_unreadable"
+
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _BAND_LABELS_CACHE_LOCK:
+        if (
+            _BAND_LABELS_CACHE["path"] == key[0]
+            and _BAND_LABELS_CACHE["mtime_ns"] == key[1]
+            and _BAND_LABELS_CACHE["size"] == key[2]
+            and _BAND_LABELS_CACHE["payload"] is not _BAND_LABELS_CACHE_MISS
+        ):
+            return _BAND_LABELS_CACHE["payload"], None
+
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_missing"
+    except OSError as exc:
+        logger.warning("band-labels artifact unreadable: %s", exc)
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_unreadable"
+    try:
+        artifact = json.loads(raw)
+    except ValueError as exc:
+        logger.warning("band-labels artifact corrupt: %s", exc)
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_unreadable"
+
+    with _BAND_LABELS_CACHE_LOCK:
+        _BAND_LABELS_CACHE.update(
+            {"path": key[0], "mtime_ns": key[1], "size": key[2], "payload": artifact}
+        )
+    return artifact, None
+
+
 def load_week52_bands(
     artifact_path: Optional[Path] = None,
 ) -> dict[str, Any]:
@@ -237,18 +314,9 @@ def load_week52_bands(
     cache date by construction; both ship in the payload.
     """
     path = Path(artifact_path) if artifact_path is not None else BAND_LABELS_ARTIFACT_PATH
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return _unavailable_bands_payload("artifact_missing")
-    except OSError as exc:
-        logger.warning("band-labels artifact unreadable: %s", exc)
-        return _unavailable_bands_payload("artifact_unreadable")
-    try:
-        artifact = json.loads(raw)
-    except ValueError as exc:
-        logger.warning("band-labels artifact corrupt: %s", exc)
-        return _unavailable_bands_payload("artifact_unreadable")
+    artifact, unavailable_reason = _load_band_labels_artifact(path)
+    if unavailable_reason is not None:
+        return _unavailable_bands_payload(unavailable_reason)
     if (
         not isinstance(artifact, dict)
         or artifact.get("schemaVersion") != BAND_LABELS_SCHEMA_VERSION
