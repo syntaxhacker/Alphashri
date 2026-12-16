@@ -152,11 +152,21 @@ WATCHLIST_VERSION = 1
 WATCHLIST_TTL_SEC = 60
 WATCH_MAX_EVALUATED_PER_TICK = 5000
 # Index level alerts (V854): per-user level rules on the whitelisted indexes.
+# Loader is cached in-process for a short TTL (like the watchlist loader) to
+# avoid an unbounded full-table read on every tick (#18); bust resets it.
 INDEX_ALERTS_SCOPE = "notifier.index_alerts"
 INDEX_ALERTS_VERSION = 1
+INDEX_ALERT_TTL_SEC = 60
 INDEX_LEVEL_MAX_EVALUATED_PER_TICK = 1000
 INDEX_ALERT_MAX_EVALUATED_PER_TICK = INDEX_LEVEL_MAX_EVALUATED_PER_TICK
-_INDEX_ALERT_CACHE: dict[str, Any] = {"failure_logged": False}
+_INDEX_ALERT_CACHE: dict[str, Any] = {
+    "entries": None,
+    "at": 0.0,
+    "bind": None,
+    "failed_at": None,
+    "failure_logged": False,
+    "last_load_failed": False,
+}
 _WATCH_SEVERITY_RANK = {"info": 0, "warning": 1, "high": 2, "critical": 3}
 _WATCH_PRICE_KINDS = frozenset({"price_above", "price_below", "price_crosses"})
 _WATCH_PCT_KINDS = frozenset({"pct_move_1m", "pct_move_5m", "pct_move_day"})
@@ -1319,6 +1329,7 @@ def load_watch_items(
 
         rows = (
             db.query(UserSavedConfig)
+            .with_entities(UserSavedConfig.user_id, UserSavedConfig.version, UserSavedConfig.config)
             .filter(
                 UserSavedConfig.scope == WATCHLIST_SCOPE,
                 UserSavedConfig.name == "",
@@ -1401,8 +1412,17 @@ def load_watch_items(
 
 
 def bust_index_alert_cache() -> None:
-    """Reset the index-alerts loader failure log-once flag (test isolation)."""
-    _INDEX_ALERT_CACHE["failure_logged"] = False
+    """Reset the index-alerts loader cache (test isolation / explicit bust)."""
+    _INDEX_ALERT_CACHE.update(
+        {
+            "entries": None,
+            "at": 0.0,
+            "bind": None,
+            "failed_at": None,
+            "failure_logged": False,
+            "last_load_failed": False,
+        }
+    )
 
 
 def _index_alert_sort_key(entry: Mapping[str, Any]) -> tuple:
@@ -1512,20 +1532,42 @@ def _normalise_index_alert_entries(raw: Any) -> list[dict[str, Any]]:
 def load_index_alerts(db: Any, now: Optional[datetime] = None) -> list[dict[str, Any]]:
     """All users' ``notifier.index_alerts`` rules as flat loader entries.
 
-    One fresh sweep per tick (ops seed rules directly post-merge, so no
-    TTL cache may hide them for a minute; max 20 alerts/user bounds the
-    cost). Stored blobs parse tolerantly through ``watch_rules`` — wrong
-    version / non-dict / bad items contribute zero rules, bad items drop
-    alone, disabled alerts drop. On any load failure the limb is skipped
-    (empty list, log-once until the next success) — a broken loader must
-    never fail the index tick.
+    Cached in-process for ``INDEX_ALERT_TTL_SEC`` (60 s, like the watchlist
+    loader) to avoid a full-table read on every tick (#18). Projects only
+    the columns needed for normalisation. Stored blobs parse tolerantly
+    through ``watch_rules`` — wrong version / non-dict / bad items
+    contribute zero rules, bad items drop alone, disabled alerts drop. On
+    any load failure the limb is skipped (empty list, log-once until the
+    next success) and retried after the TTL — a broken loader must never
+    fail the index tick.
     """
+    _now_ist(now)  # signature parity / deterministic clock hook
+    mono = time.monotonic()
+    bind = _watch_cache_bind(db)
+    cached_bind = _INDEX_ALERT_CACHE.get("bind")
+    same_bind = bind is None or cached_bind is None or bind is cached_bind
+    if (
+        same_bind
+        and _INDEX_ALERT_CACHE.get("entries") is not None
+        and mono - float(_INDEX_ALERT_CACHE.get("at") or 0.0) < INDEX_ALERT_TTL_SEC
+    ):
+        _INDEX_ALERT_CACHE["last_load_failed"] = False
+        return _INDEX_ALERT_CACHE["entries"]
+    failed_at = _INDEX_ALERT_CACHE.get("failed_at")
+    if (
+        same_bind
+        and failed_at is not None
+        and mono - float(failed_at) < INDEX_ALERT_TTL_SEC
+    ):
+        _INDEX_ALERT_CACHE["last_load_failed"] = True
+        return []
     try:
         from api.notifier.watch_rules import normalise_index_alerts_payload
         from db.models import UserSavedConfig
 
         rows = (
             db.query(UserSavedConfig)
+            .with_entities(UserSavedConfig.user_id, UserSavedConfig.version, UserSavedConfig.config)
             .filter(
                 UserSavedConfig.scope == INDEX_ALERTS_SCOPE,
                 UserSavedConfig.name == "",
@@ -1538,24 +1580,39 @@ def load_index_alerts(db: Any, now: Optional[datetime] = None) -> list[dict[str,
             logger.warning(
                 "notifier index alerts load failed; skipping index level limb", exc_info=True
             )
+        _INDEX_ALERT_CACHE.update(
+            {"failed_at": mono, "bind": bind, "last_load_failed": True}
+        )
         return []
-    _INDEX_ALERT_CACHE["failure_logged"] = False
 
     raw_entries: list[dict[str, Any]] = []
     for row in rows or []:
-        if getattr(row, "version", INDEX_ALERTS_VERSION) != INDEX_ALERTS_VERSION:
+        version = getattr(row, "version", INDEX_ALERTS_VERSION)
+        if version != INDEX_ALERTS_VERSION:
             continue
         uid = getattr(row, "user_id", None)
         if uid is None:
             continue
+        config = getattr(row, "config", None)
         try:
-            normalised = normalise_index_alerts_payload(getattr(row, "config", None))
+            normalised = normalise_index_alerts_payload(config)
         except Exception:  # noqa: BLE001 - one corrupt blob contributes zero rules
             continue
         for item in normalised.get("items") or []:
             if isinstance(item, Mapping):
                 raw_entries.append({**dict(item), "user_id": uid})
-    return _normalise_index_alert_entries(raw_entries)
+    entries = _normalise_index_alert_entries(raw_entries)
+    _INDEX_ALERT_CACHE.update(
+        {
+            "entries": entries,
+            "at": mono,
+            "bind": bind,
+            "failed_at": None,
+            "failure_logged": False,
+            "last_load_failed": False,
+        }
+    )
+    return entries
 
 
 def _resolve_watch_grouped(
@@ -3464,18 +3521,18 @@ def _watch_sma_rule_info(user_id: Any, item: Any, alert: Any) -> Optional[dict[s
 def _load_watch_sma_rules(db: Any) -> tuple[list[dict[str, Any]], int]:
     """All enabled intraday ``sma_cross`` rules, deterministic order.
 
-    Reads ``notifier.watchlist`` rows directly (tolerant tick-side reader,
-    kept from the V737 patch): a malformed alert drops alone here without
-    the grouped loader's 60 s cache, so edits apply next tick. The Phase-B
-    admission flips in ``watch_rules`` / router / ``_watch_effective_params``
-    landed alongside this limb (V850), so stored intraday rules are visible
-    on every surface. Query failures propagate to the limb's isolated
-    loader guard.
+    Reads ``notifier.watchlist`` rows with projected columns (no full ORM
+    rows, #19/#20) using the existing tolerant raw parser (the normalised
+    watchlist payload does not emit sma_cross rules). Kept uncached so
+    direct DB edits apply next tick (matches existing SMA-tick contract);
+    the read is lighter via column projection. Query failures propagate to
+    the caller's isolated loader guard.
     """
     from db.models import UserSavedConfig
 
     rows = (
         db.query(UserSavedConfig)
+        .with_entities(UserSavedConfig.user_id, UserSavedConfig.version, UserSavedConfig.config)
         .filter(
             UserSavedConfig.scope == WATCHLIST_SCOPE,
             UserSavedConfig.name == "",
