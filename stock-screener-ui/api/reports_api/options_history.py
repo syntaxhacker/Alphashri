@@ -34,6 +34,7 @@ Design rules:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import statistics
@@ -865,7 +866,7 @@ async def get_options_replay(
     """
     symbol = _symbol(underlying)
     date_str = validate_date(date)
-    snaps = _slimmed_snapshots(symbol, date_str)
+    snaps = await asyncio.to_thread(_slimmed_snapshots, symbol, date_str)
 
     want_meta = meta is True or (isinstance(meta, int) and not isinstance(meta, bool) and meta == 1)
     if not snaps:
@@ -929,7 +930,7 @@ async def get_options_snapshot(
     canonical_tf = resolve_report_tf(tf)
     symbol = _symbol(underlying)
     date_str = validate_date(date if isinstance(date, str) and date else _today())
-    data = _last_snapshot(symbol, date_str)
+    data = await asyncio.to_thread(_last_snapshot, symbol, date_str)
     if data is None:
         raise _missing(date_str, f"no {symbol} snapshot for {date_str}")
     if _needs_analytics(data):
