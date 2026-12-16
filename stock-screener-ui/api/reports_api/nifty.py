@@ -2892,8 +2892,11 @@ async def _append_minute_snapshot(date_str: str, t_iso: str,
     try:
         # Minute de-duplication (the writer refuses a minute that is already
         # in the log) replaces the old "last line == this stamp" check, which
-        # only ever saw the tail of the file.
-        if str(t_iso)[:16] in _snapshot_minutes(date_str):
+        # only ever saw the tail of the file. The minute index may be loaded
+        # from disk on first use, so keep that blocking read off the event loop.
+        minute = str(t_iso)[:16]
+        seen = await asyncio.to_thread(_snapshot_minutes, date_str)
+        if minute in seen:
             return None
         if not isinstance(report, dict) or not report:
             report = await _compute_live(None, walkback_days=0,

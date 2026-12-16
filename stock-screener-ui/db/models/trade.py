@@ -32,6 +32,10 @@ class Trade(PaperTradingMixin, Base):
         # range scanned in DESC order (SQLite walks the index backwards, so no
         # TEMP B-TREE sort). Plain composite so SQLite and Postgres share it.
         Index("ix_trades_user_test_exit_time", "user_id", "is_test", "exit_time"),
+        # Bot-state daily PnL: filter by bot_id + is_test, range on exit_time.
+        Index("ix_trades_bot_test_exit_time", "bot_id", "is_test", "exit_time"),
+        # Symbol history lookup: user + symbol + test, optional exit_time range.
+        Index("ix_trades_user_symbol_test_exit_time", "user_id", "symbol", "is_test", "exit_time"),
     )
 
     def to_dict(self):
@@ -83,6 +87,8 @@ class Position(PaperTradingMixin, PythonUpdatedAtMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("bot_id", "strategy_id", "symbol", name="uq_bot_strategy_symbol"),
+        # Position lookup by user + symbol (optional strategy_id filter).
+        Index("ix_positions_user_symbol", "user_id", "symbol"),
     )
 
     def to_dict(self):
