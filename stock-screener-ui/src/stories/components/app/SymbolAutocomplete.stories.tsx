@@ -1,10 +1,59 @@
+import type { JSX } from "solid-js";
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal, onCleanup } from "solid-js";
-import { Box, Stack, Text } from "@/ui";
+import { Stack, Text } from "@/ui";
 import SymbolAutocomplete from "@/components/common/SymbolAutocomplete";
 import type { SymbolResult } from "@/api/symbols";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
+
+/**
+ * Tall stage: the default list is portalled `fixed` below the field (up to
+ * 240px), so the specimen reserves room for it instead of letting the canvas
+ * clip the open menu or the field sit at the fold.
+ */
+function FieldStage(props: { height: number; children: JSX.Element }) {
+  return <div style={{ height: `${props.height}px` }}>{props.children}</div>;
+}
 
 const SNAPSHOT_LABEL = "frozen symbol search · stubbed /api/symbols/search, no network";
 
@@ -50,31 +99,13 @@ function stubSymbolSearch(): () => void {
   };
 }
 
-function autocompleteStory(children: () => import("solid-js").JSX.Element) {
+function autocompleteStory(children: () => JSX.Element) {
   const restore = stubSymbolSearch();
   return solidStory(() => {
     onCleanup(restore);
     return children();
   });
 }
-
-/**
- * Tall frame: the default list is portalled `fixed` below the field (up to
- * 240px), so the specimen band reserves room for it instead of letting the
- * canvas clip or the field sit at the fold.
- */
-const FieldFrame = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box
-    style={{
-      height: "340px",
-      padding: "12px 16px",
-      "background-color": "var(--color-fin-surface-alt)",
-      "border-radius": "4px",
-    }}
-  >
-    {props.children}
-  </Box>
-);
 
 type SymbolAutocompleteArgs = {
   value: string;
@@ -150,37 +181,34 @@ export const Playground: Story = {
     autocompleteStory(() => {
       const [committed, setCommitted] = createSignal(args.value);
       return (
-        <DemoStack>
-          <DemoPanel
-            title="Symbol autocomplete · playground"
-            detail={`${SNAPSHOT_LABEL} · type RELI or TATA, or focus for indices`}
-            meta="debounce 250ms · commit on Enter / row click"
-            testId="story-symbol-autocomplete-playground-frame"
-          >
-            <FieldFrame>
-              <Stack gap="xs">
-                <Text size="xs" c="secondary">
-                  Interactive specimen · focus shows NIFTY/BANKNIFTY then typed search results; the
-                  committed value echoes below.
-                </Text>
-                <SymbolAutocomplete
-                  value={committed()}
-                  onChange={setCommitted}
-                  label={args.label}
-                  width={args.width}
-                  compact={args.compact}
-                  size={args.size}
-                  fnoOnly={args.fnoOnly}
-                  extraOptions={["NIFTY", "BANKNIFTY"]}
-                  testid="story-symbol-playground"
-                />
-                <Text size="xs" c="secondary" aria-live="polite">
-                  {committed() ? `Committed symbol: ${committed()}` : "No symbol committed yet"}
-                </Text>
-              </Stack>
-            </FieldFrame>
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="Symbol autocomplete — playground" note={`${SNAPSHOT_LABEL} · type RELI or TATA, or focus for indices · debounce 250ms, commit on Enter / row click`}>
+          <Section title="Interactive search field" note="Focus shows NIFTY/BANKNIFTY extras, then typed search results; the committed value echoes below the field.">
+            <Specimen label={committed() ? `Committed symbol: ${committed()}` : "No symbol committed yet"} fill>
+              <FieldStage height={340}>
+                <Stack gap="xs">
+                  <Text size="xs" c="secondary">
+                    Interactive specimen · focus shows NIFTY/BANKNIFTY then typed search results; the
+                    committed value echoes below.
+                  </Text>
+                  <SymbolAutocomplete
+                    value={committed()}
+                    onChange={setCommitted}
+                    label={args.label}
+                    width={args.width}
+                    compact={args.compact}
+                    size={args.size}
+                    fnoOnly={args.fnoOnly}
+                    extraOptions={["NIFTY", "BANKNIFTY"]}
+                    testid="story-symbol-playground"
+                  />
+                  <Text size="xs" c="secondary" aria-live="polite">
+                    {committed() ? `Committed symbol: ${committed()}` : "No symbol committed yet"}
+                  </Text>
+                </Stack>
+              </FieldStage>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -193,41 +221,28 @@ export const Playground: Story = {
 export const ExtraOptions: Story = {
   render: () =>
     autocompleteStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Symbol autocomplete · extra options"
-          detail={`${SNAPSHOT_LABEL} · static NIFTY/BANKNIFTY ahead of search results`}
-          meta="focus opens · TATA filters extras then appends TATASTEEL/TATAMOTORS"
-          testId="story-symbol-autocomplete-extras-frame"
-        >
-          <FieldFrame>
-            <Stack gap="md">
-              <Stack gap="xs">
-                <Text size="xs" c="secondary">
-                  Empty field · extras ["NIFTY", "BANKNIFTY", "nifty"] dedupe to two rows on focus
-                </Text>
-                <SymbolAutocomplete
-                  value=""
-                  onChange={() => undefined}
-                  extraOptions={["NIFTY", "BANKNIFTY", "nifty"]}
-                  testid="story-symbol-extras-empty"
-                />
-              </Stack>
-              <Stack gap="xs">
-                <Text size="xs" c="secondary">
-                  Prefilled TATA · extras ["NIFTY", "TATA"] filter to TATA, then search appends
-                </Text>
-                <SymbolAutocomplete
-                  value="TATA"
-                  onChange={() => undefined}
-                  extraOptions={["NIFTY", "TATA"]}
-                  testid="story-symbol-extras-tata"
-                />
-              </Stack>
-            </Stack>
-          </FieldFrame>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Symbol autocomplete — extra options" note={`${SNAPSHOT_LABEL} · static NIFTY/BANKNIFTY ahead of search results`}>
+        <Section title="Empty field — extras deduped" note="Extras [NIFTY, BANKNIFTY, nifty] dedupe case-insensitively to two rows on focus.">
+          <Specimen label="Empty field · focus for the deduped extras" fill>
+            <SymbolAutocomplete
+              value=""
+              onChange={() => undefined}
+              extraOptions={["NIFTY", "BANKNIFTY", "nifty"]}
+              testid="story-symbol-extras-empty"
+            />
+          </Specimen>
+        </Section>
+        <Section title="Prefilled TATA — extras filtered, results appended" note="Extras [NIFTY, TATA] filter to TATA by substring, then the search appends TATASTEEL / TATAMOTORS.">
+          <Specimen label="Prefilled TATA · focus to open the list" fill>
+            <SymbolAutocomplete
+              value="TATA"
+              onChange={() => undefined}
+              extraOptions={["NIFTY", "TATA"]}
+              testid="story-symbol-extras-tata"
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -235,52 +250,38 @@ export const ExtraOptions: Story = {
 export const CompactAndSizes: Story = {
   render: () =>
     autocompleteStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Symbol autocomplete · compact and sizes"
-          detail={`${SNAPSHOT_LABEL} · labelled xs, compact xs, compact sm`}
-          meta="compact drops the label · sm is the 30px field"
-          testId="story-symbol-autocomplete-sizes-frame"
-        >
-          <FieldFrame>
-            <Stack gap="md">
-              <Stack gap="xs">
-                <Text size="xs" c="secondary">
-                  Labelled · default xs height (24px), prefilled NETWEB as in the component test
-                </Text>
-                <SymbolAutocomplete
-                  value="NETWEB"
-                  onChange={() => undefined}
-                  testid="story-symbol-labelled"
-                />
-              </Stack>
-              <Stack gap="xs">
-                <Text size="xs" c="secondary">
-                  Compact · no label, “Index or F&O stock” placeholder names the combobox
-                </Text>
-                <SymbolAutocomplete
-                  value="NIFTY"
-                  onChange={() => undefined}
-                  compact
-                  testid="story-symbol-compact"
-                />
-              </Stack>
-              <Stack gap="xs">
-                <Text size="xs" c="secondary">
-                  Compact sm · 30px field, same placeholder contract
-                </Text>
-                <SymbolAutocomplete
-                  value=""
-                  onChange={() => undefined}
-                  compact
-                  size="sm"
-                  testid="story-symbol-compact-sm"
-                />
-              </Stack>
-            </Stack>
-          </FieldFrame>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Symbol autocomplete — compact and sizes" note={`${SNAPSHOT_LABEL} · compact drops the label · sm is the 30px field`}>
+        <Section title="Labelled field (xs)" note="Default xs height (24px), prefilled NETWEB as in the component test.">
+          <Specimen label="Labelled · xs · NETWEB" fill>
+            <SymbolAutocomplete
+              value="NETWEB"
+              onChange={() => undefined}
+              testid="story-symbol-labelled"
+            />
+          </Specimen>
+        </Section>
+        <Section title="Compact field (xs)" note="No label — the “Index or F&O stock” placeholder names the combobox.">
+          <Specimen label="Compact · xs · NIFTY" fill>
+            <SymbolAutocomplete
+              value="NIFTY"
+              onChange={() => undefined}
+              compact
+              testid="story-symbol-compact"
+            />
+          </Specimen>
+        </Section>
+        <Section title="Compact field (sm)" note="30px field, same placeholder contract.">
+          <Specimen label="Compact · sm · empty" fill>
+            <SymbolAutocomplete
+              value=""
+              onChange={() => undefined}
+              compact
+              size="sm"
+              testid="story-symbol-compact-sm"
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -288,29 +289,26 @@ export const CompactAndSizes: Story = {
 export const InlineList: Story = {
   render: () =>
     autocompleteStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Symbol autocomplete · inline list"
-          detail={`${SNAPSHOT_LABEL} · withinPortal={false}`}
-          meta="absolute list · focus for NIFTY/BANKNIFTY"
-          testId="story-symbol-autocomplete-inline-frame"
-        >
-          <FieldFrame>
-            <Stack gap="xs">
-              <Text size="xs" c="secondary">
-                Inline-list variant · the menu stays inside the field subtree; consumers behind
-                overflow:hidden must keep the default portal.
-              </Text>
-              <SymbolAutocomplete
-                value=""
-                onChange={() => undefined}
-                extraOptions={["NIFTY", "BANKNIFTY"]}
-                withinPortal={false}
-                testid="story-symbol-inline"
-              />
-            </Stack>
-          </FieldFrame>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Symbol autocomplete — inline list" note={`${SNAPSHOT_LABEL} · withinPortal={false} · focus for NIFTY/BANKNIFTY`}>
+        <Section title="Inline absolute list" note="The menu stays inside the field subtree; consumers behind overflow:hidden must keep the default portal.">
+          <Specimen label="withinPortal={false} · focus to open" fill>
+            <FieldStage height={340}>
+              <Stack gap="xs">
+                <Text size="xs" c="secondary">
+                  Inline-list variant · the menu stays inside the field subtree; consumers behind
+                  overflow:hidden must keep the default portal.
+                </Text>
+                <SymbolAutocomplete
+                  value=""
+                  onChange={() => undefined}
+                  extraOptions={["NIFTY", "BANKNIFTY"]}
+                  withinPortal={false}
+                  testid="story-symbol-inline"
+                />
+              </Stack>
+            </FieldStage>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };

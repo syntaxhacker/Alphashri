@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js";
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Box, Chip, Stack, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
@@ -6,7 +7,46 @@ import { TradeDetailGrid, type TradeDetailSection } from "@/components/common/Tr
 import { fmtClockShort, fmtPts } from "@/components/replay/format";
 import { formatDuration, formatNumber, formatSignedPnl, getPnLTextColor } from "@/utils/ui-helpers";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const SAMPLE_LABEL = "expanded trade rows · frozen fixtures, no fetch";
 
@@ -220,19 +260,6 @@ function replaySections(trade: FrozenReplayTrade, clock: number): TradeDetailSec
   ];
 }
 
-/** The expanded-row band the grid sits in, inside the host tables. */
-const ExpandedBand = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box
-    style={{
-      padding: "12px 16px",
-      "background-color": "var(--color-fin-surface-alt)",
-      "border-radius": "4px",
-    }}
-  >
-    {props.children}
-  </Box>
-);
-
 const meta: Meta = {
   title: "App/Components/TradeDetailGrid",
   tags: ["autodocs"],
@@ -257,14 +284,9 @@ type Story = StoryObj;
 export const PaperVariant: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade detail grid · paper variant"
-          detail={`${SAMPLE_LABEL} · PaperHistoryTable expanded row`}
-          meta="trade-1 · TP exit · net positive"
-          testId="story-trade-detail-paper-frame"
-        >
-          <ExpandedBand>
+      <Gallery title="Trade detail grid — paper variant" note={`${SAMPLE_LABEL} · PaperHistoryTable expanded row`}>
+        <Section title="Winning trade — TP exit" note="trade-1 · net positive · two-column borderless Entry/Exit grid with the exit-reason footer.">
+          <Specimen label="trade-1 · TP · net +₹9,950" fill>
             <TradeDetailGrid
               variant="paper"
               sections={paperSections(WINNING_PAPER_TRADE)}
@@ -278,9 +300,9 @@ export const PaperVariant: Story = {
                   `paper-trade-stats-row-${WINNING_PAPER_TRADE.trade_id}-${label.replace(/\s+/g, "-").toLowerCase()}`,
               }}
             />
-          </ExpandedBand>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -288,14 +310,9 @@ export const PaperVariant: Story = {
 export const PaperLoss: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade detail grid · paper loss"
-          detail={`${SAMPLE_LABEL} · PaperHistoryTable expanded row`}
-          meta="trade-2 · SL exit · hold —"
-          testId="story-trade-detail-paper-loss-frame"
-        >
-          <ExpandedBand>
+      <Gallery title="Trade detail grid — paper loss" note={`${SAMPLE_LABEL} · PaperHistoryTable expanded row`}>
+        <Section title="Losing trade — SL exit" note="trade-2 · SL exit · hold — · negative gross/net colours and the SL badge footer.">
+          <Specimen label="trade-2 · SL · hold —" fill>
             <TradeDetailGrid
               variant="paper"
               sections={paperSections(LOSING_PAPER_TRADE)}
@@ -309,9 +326,9 @@ export const PaperLoss: Story = {
                   `paper-trade-stats-row-${LOSING_PAPER_TRADE.trade_id}-${label.replace(/\s+/g, "-").toLowerCase()}`,
               }}
             />
-          </ExpandedBand>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -319,38 +336,23 @@ export const PaperLoss: Story = {
 export const ReplayVariant: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade detail grid · replay variant"
-          detail={`${SAMPLE_LABEL} · ReplayTradeTable expanded rows`}
-          meta="closed TP +14.4 pts · open still trading"
-          testId="story-trade-detail-replay-frame"
-        >
-          <Stack gap="md">
-            <Stack gap="xs">
-              <Text size="xs" c="secondary">
-                Closed · clock past exit_time — ENTRY risk 27.4 pts, EXIT P&L +14.4 pts, TP badge
-              </Text>
-              <ExpandedBand>
-                <TradeDetailGrid
-                  variant="replay"
-                  sections={replaySections(CLOSED_REPLAY_TRADE, T0 + 7200)}
-                />
-              </ExpandedBand>
-            </Stack>
-            <Stack gap="xs">
-              <Text size="xs" c="secondary">
-                Open · clock before exit_time — EXIT rows are ellipses under an OPEN chip
-              </Text>
-              <ExpandedBand>
-                <TradeDetailGrid
-                  variant="replay"
-                  sections={replaySections(OPEN_REPLAY_TRADE, T0 + 7300)}
-                />
-              </ExpandedBand>
-            </Stack>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Trade detail grid — replay variant" note={`${SAMPLE_LABEL} · ReplayTradeTable expanded rows`}>
+        <Section title="Closed trade" note="Clock past exit_time — ENTRY risk 27.4 pts, EXIT P&L +14.4 pts, TP badge footer.">
+          <Specimen label="closed TP · +14.4 pts · +0.5R" fill>
+            <TradeDetailGrid
+              variant="replay"
+              sections={replaySections(CLOSED_REPLAY_TRADE, T0 + 7200)}
+            />
+          </Specimen>
+        </Section>
+        <Section title="Open trade" note="Clock before exit_time — EXIT rows are ellipses under an OPEN chip.">
+          <Specimen label="open · EXIT rows pending" fill>
+            <TradeDetailGrid
+              variant="replay"
+              sections={replaySections(OPEN_REPLAY_TRADE, T0 + 7300)}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
