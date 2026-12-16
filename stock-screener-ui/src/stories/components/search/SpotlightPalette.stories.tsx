@@ -3,7 +3,10 @@ import { createSignal, type JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { SpotlightPalette } from "@/components/search/SpotlightPalette";
-import type { SpotlightIndex, SpotlightItem } from "@/components/search/spotlightTypes";
+import { SpotlightInput } from "@/components/search/SpotlightInput";
+import { SpotlightResultList } from "@/components/search/SpotlightResultList";
+import { SpotlightResultRow } from "@/components/search/SpotlightResultRow";
+import type { SpotlightGroup, SpotlightIndex, SpotlightItem } from "@/components/search/spotlightTypes";
 import { solidStory } from "@/stories/solidStory";
 import {
   SPOTLIGHT_FIXTURE_INDEX,
@@ -239,4 +242,219 @@ export const PaletteNoIndex: Story = {
     solidStory(() => (
       <PaletteStageStory universe="india" index={null} recents={SPOTLIGHT_FIXTURE_RECENTS} />
     )),
+};
+
+/**
+ * P3 append (coverage audit): the palette's three parts staged on their own —
+ * SpotlightInput, SpotlightResultRow and SpotlightResultList. Row fixtures
+ * mirror SpotlightResultRow.test.tsx (logo stock, initials stock, ETF, sector,
+ * index, theme, page, action); list groups are picked from the shared fixture
+ * index under fresh item ids so no row id repeats within this story.
+ */
+const PARTS_STOCK_LOGO: SpotlightItem = {
+  id: "stock:NSE:RELIANCE",
+  kind: "stock",
+  title: "Reliance Industries",
+  subtitle: "RELIANCE · NSE · Energy",
+  symbol: "RELIANCE",
+  exchange: "NSE",
+  sector: "Energy",
+  logoid: "reliance-industries",
+  keywords: "reliance reli industries energy",
+};
+const PARTS_STOCK_INITIALS: SpotlightItem = {
+  id: "stock:NSE:SBIN",
+  kind: "stock",
+  title: "State Bank of India",
+  subtitle: "NSE · Finance",
+  symbol: "SBIN",
+  exchange: "NSE",
+  keywords: "sbin state bank finance",
+};
+const PARTS_ETF: SpotlightItem = {
+  id: "etf:AMEX:SPY",
+  kind: "etf",
+  title: "SPDR S&P 500 ETF",
+  subtitle: "AMEX · ETF",
+  symbol: "SPY",
+  exchange: "AMEX",
+  keywords: "spy spdr s&p 500 etf",
+};
+const PARTS_SECTOR: SpotlightItem = {
+  id: "sector:Energy",
+  kind: "sector",
+  title: "Energy",
+  subtitle: "Sector",
+  memberCount: 42,
+  keywords: "energy sector",
+};
+const PARTS_INDEX: SpotlightItem = {
+  id: "index:nifty500",
+  kind: "index",
+  title: "Nifty 500",
+  subtitle: "NSE · Equity Index",
+  keywords: "nifty 500 nse index",
+};
+const PARTS_THEME: SpotlightItem = {
+  id: "theme:Artificial Intelligence",
+  kind: "theme",
+  title: "Artificial Intelligence",
+  subtitle: "Theme",
+  memberCount: 18,
+  keywords: "artificial intelligence ai theme",
+};
+const PARTS_PAGE: SpotlightItem = {
+  id: "page:/settings",
+  kind: "page",
+  title: "Settings",
+  subtitle: "Preferences",
+  path: "/settings",
+  keywords: "settings preferences",
+};
+const PARTS_ACTION: SpotlightItem = {
+  id: "action:toggle-theme",
+  kind: "action",
+  title: "Toggle Theme",
+  actionId: "toggle-theme",
+  keywords: "toggle theme dark light",
+};
+
+const ROW_SPECIMENS: { caption: string; item: SpotlightItem; active?: boolean }[] = [
+  { caption: "Stock with logo · active row", item: PARTS_STOCK_LOGO, active: true },
+  { caption: "Stock without logoid · initials avatar fallback", item: PARTS_STOCK_INITIALS },
+  { caption: "ETF without logoid · initials avatar, no kind chip", item: PARTS_ETF },
+  { caption: "Sector · mapped sector icon, Sector chip, member count", item: PARTS_SECTOR },
+  { caption: "Index · mapped index icon, Index chip", item: PARTS_INDEX },
+  { caption: "Theme · kind-initial glyph, Theme chip", item: PARTS_THEME },
+  { caption: "Page · kind-initial glyph, Page chip", item: PARTS_PAGE },
+  { caption: "Action · kind-initial glyph, no subtitle", item: PARTS_ACTION },
+];
+
+function fixtureItemById(id: string): SpotlightItem[] {
+  const item = SPOTLIGHT_FIXTURE_INDEX.items.find((entry) => entry.id === id);
+  return item ? [item] : [];
+}
+
+const PARTS_LIST_GROUPS: SpotlightGroup[] = [
+  { kind: "stock", label: "Stocks", items: [...fixtureItemById("stock:NSE:TCS"), ...fixtureItemById("stock:NSE:HDFCBANK")] },
+  { kind: "sector", label: "Sectors", items: fixtureItemById("sector:Finance") },
+  { kind: "index", label: "Indices", items: fixtureItemById("index:BANKNIFTY") },
+];
+
+const PARTS_FRAME_STYLE = {
+  width: "100%",
+  background: palette.SURFACE,
+  border: `1px solid ${palette.BORDER}`,
+  "border-radius": "6px",
+  padding: "16px",
+} as const;
+
+const PARTS_INNER_FRAME_STYLE = {
+  border: `1px solid ${palette.BORDER}`,
+  "border-radius": "4px",
+  background: palette.SURFACE_ALT,
+  padding: "8px 12px",
+} as const;
+
+/** The three palette parts outside the palette shell, in one framed stage. */
+function SpotlightPartsStory(): JSX.Element {
+  const [query, setQuery] = createSignal("");
+  const [outcome, setOutcome] = createSignal("hover or pick a row below");
+  const handleHover = (id: string) => setOutcome(`hover ${id}`);
+  const handlePick = (item: SpotlightItem) => setOutcome(`pick ${item.title} (${item.kind})`);
+
+  return (
+    <Box data-testid="story-spotlight-parts-stage" style={PARTS_FRAME_STYLE}>
+      <Box style={{ display: "flex", "flex-direction": "column", gap: "20px" }}>
+        <Box style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+          <Text size="sm" fw={600}>SpotlightInput</Text>
+          <Text size="xs" c="dimmed">
+            Controlled combobox field: empty shows the ⌘K chip, typing swaps it for the clear
+            button. The second field stages the aria wiring from SpotlightInput.test.tsx
+            (aria-activedescendant, collapsed, described-by, and aria-controls omitted when
+            no listbox is mounted).
+          </Text>
+          <Box style={PARTS_INNER_FRAME_STYLE}>
+            <SpotlightInput value={query()} onInput={(value) => setQuery(value)} />
+          </Box>
+          <Text size="xs" c="dimmed" data-testid="story-spotlight-parts-query" aria-live="polite">
+            {`Query: "${query()}"`}
+          </Text>
+          <Box style={PARTS_INNER_FRAME_STYLE}>
+            <SpotlightInput
+              value="rel"
+              onInput={() => undefined}
+              activeId="spotlight-option-rel"
+              expanded={false}
+              describedById="spotlight-live"
+              controlsId={null}
+            />
+          </Box>
+        </Box>
+
+        <Box style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+          <Text size="sm" fw={600}>SpotlightResultRow · with and without icons</Text>
+          <Text size="xs" c="dimmed">
+            One row per leading-icon shape: stock logo, initials avatars, the mapped sector
+            and index icons, and the kind-initial glyphs for theme/page/action. Hover and
+            click report through the readout under this heading.
+          </Text>
+          <Text size="xs" c="dimmed" data-testid="story-spotlight-parts-outcome" aria-live="polite">
+            {outcome()}
+          </Text>
+          <Box style={{ display: "flex", "flex-direction": "column", gap: "10px" }}>
+            {ROW_SPECIMENS.map((specimen) => (
+              <Box style={{ display: "flex", "flex-direction": "column", gap: "2px" }}>
+                <Text size="xs" c="dimmed">{specimen.caption}</Text>
+                <SpotlightResultRow
+                  item={specimen.item}
+                  active={specimen.active ?? false}
+                  onHover={handleHover}
+                  onPick={handlePick}
+                />
+              </Box>
+            ))}
+          </Box>
+        </Box>
+
+        <Box style={{ display: "flex", "flex-direction": "column", gap: "8px" }}>
+          <Text size="sm" fw={600}>SpotlightResultList · grouped, Finance active</Text>
+          <Text size="xs" c="dimmed">
+            Labelled listbox over the fixture index (Stocks, Sectors, Indices) with the
+            Finance sector row active. With an empty query and no groups this list renders
+            nothing — the palette owns the empty states; a non-empty query with no groups
+            keeps an empty min-height listbox (both pinned in SpotlightResultList.test.tsx).
+          </Text>
+          <Box style={{ ...PARTS_INNER_FRAME_STYLE, padding: "4px" }}>
+            <SpotlightResultList
+              groups={PARTS_LIST_GROUPS}
+              activeId="sector:Finance"
+              onHover={handleHover}
+              onPick={handlePick}
+              query="fin"
+            />
+          </Box>
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+export const InputRowListParts: Story = {
+  name: "SpotlightPalette · input, row and list parts",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The palette broken into its three parts (coverage-audit P3 append): SpotlightInput staged " +
+          "empty (⌘K chip), typed (clear button) and with its combobox aria wiring; SpotlightResultRow " +
+          "in every leading-icon shape — stock logo, initials avatars for stock/ETF, mapped sector and " +
+          "index icons, kind-initial glyphs for theme/page/action — with the first row active; and " +
+          "SpotlightResultList grouping fixture-index items under Stocks/Sectors/Indices with the Finance " +
+          "sector active. Hover/pick and query readouts mirror the callbacks, since this Storybook has " +
+          "no addon-actions.",
+      },
+    },
+  },
+  render: () => solidStory(() => <SpotlightPartsStory />),
 };

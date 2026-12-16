@@ -6,6 +6,7 @@ import { SectorIcon } from "@/components/search/SectorIcon";
 import { resolveSectorIconKey } from "@/components/search/sectorIcons";
 import { IndexIcon } from "@/components/search/IndexIcon";
 import { resolveIndexIconKey } from "@/components/search/indexIcons";
+import { SectorIndexIcon, type SectorIndexIconProps } from "@/components/search/SectorIndexIcon";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import { SPOTLIGHT_FIXTURE_ROWS } from "./fixtures";
@@ -284,6 +285,114 @@ export const InPaletteContext: Story = {
               <Text size="xs" c="dimmed">↑↓ navigate · ↵ apply · esc close</Text>
             </Box>
           </Box>
+        </DemoPanel>
+      </DemoStack>
+    )),
+};
+
+/**
+ * P3 append (coverage audit): SectorIndexIcon, the kind dispatcher in front of
+ * the two galleries above. Cases mirror SectorIndexIcon.test.tsx — sector and
+ * index dispatch (including null pass-through), the theme "T" glyph with and
+ * without a size, and the kinds that render nothing.
+ */
+export const Dispatcher: Story = {
+  name: "SectorIndexIcon · kind dispatcher",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "SectorIndexIcon (src/components/search/SectorIndexIcon.tsx) routes by kind: sector → " +
+          "SectorIcon, index → IndexIcon, theme → the kind-initial \"T\" tile. Null sector/indexId " +
+          "pass through verbatim so the sibling's title fallback still resolves. Stock, ETF, page " +
+          "and action kinds render nothing here (their rows render their own leading glyph), as " +
+          "does an unknown kind — the second panel stages those empty slots, captioned.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <DemoStack width={880}>
+        <DemoPanel title="SectorIndexIcon · sector, index and theme" testId="story-sector-index-dispatcher-frame">
+          <Group gap="lg" align="flex-start" wrap="wrap">
+            <GalleryCell
+              testId="story-dispatcher-sector"
+              icon={<SectorIndexIcon kind="sector" sector="Finance" size={20} />}
+              name="sector · Finance"
+              iconKey="→ SectorIcon"
+            />
+            <GalleryCell
+              testId="story-dispatcher-sector-null"
+              icon={<SectorIndexIcon kind="sector" sector={null} size={20} />}
+              name="sector · null"
+              iconKey="→ SectorIcon fallback"
+            />
+            <GalleryCell
+              testId="story-dispatcher-index"
+              icon={<SectorIndexIcon kind="index" indexId="NIFTY" title="NIFTY 50" size={20} />}
+              name="index · NIFTY 50"
+              iconKey="→ IndexIcon"
+            />
+            <GalleryCell
+              testId="story-dispatcher-index-null"
+              icon={<SectorIndexIcon kind="index" indexId={null} title="NIFTY 50" size={20} />}
+              name="index · null id"
+              iconKey="→ IndexIcon title fallback"
+            />
+            <GalleryCell
+              testId="story-dispatcher-theme"
+              icon={<SectorIndexIcon kind="theme" title="Private Banks" />}
+              name="theme · default size"
+              iconKey="T glyph · h-6 w-6"
+            />
+            <GalleryCell
+              testId="story-dispatcher-theme-sized"
+              icon={<SectorIndexIcon kind="theme" title="Private Banks" size={40} />}
+              name="theme · size 40"
+              iconKey="T glyph · 40px inline"
+            />
+          </Group>
+        </DemoPanel>
+        <DemoPanel title="SectorIndexIcon · kinds that render nothing" testId="story-sector-index-nothing-frame">
+          <Stack gap="md">
+            <Group gap="lg" align="flex-start" wrap="wrap">
+              <GalleryCell
+                testId="story-dispatcher-stock"
+                icon={<SectorIndexIcon kind="stock" sector="Finance" indexId="NIFTY" title="NIFTY 50" size={20} />}
+                name="stock"
+                iconKey="renders nothing"
+              />
+              <GalleryCell
+                testId="story-dispatcher-etf"
+                icon={<SectorIndexIcon kind="etf" sector="Finance" indexId="NIFTY" title="NIFTY 50" size={20} />}
+                name="etf"
+                iconKey="renders nothing"
+              />
+              <GalleryCell
+                testId="story-dispatcher-page"
+                icon={<SectorIndexIcon kind="page" sector="Finance" indexId="NIFTY" title="NIFTY 50" size={20} />}
+                name="page"
+                iconKey="renders nothing"
+              />
+              <GalleryCell
+                testId="story-dispatcher-action"
+                icon={<SectorIndexIcon kind="action" sector="Finance" indexId="NIFTY" title="NIFTY 50" size={20} />}
+                name="action"
+                iconKey="renders nothing"
+              />
+              <GalleryCell
+                testId="story-dispatcher-unknown"
+                icon={<SectorIndexIcon kind={"bogus" as SectorIndexIconProps["kind"]} sector="Finance" title="NIFTY 50" size={20} />}
+                name="unknown kind"
+                iconKey="renders nothing"
+              />
+            </Group>
+            <Text size="xs" c="dimmed">
+              Stock/ETF rows lead with their logo or initials avatar and page/action rows with
+              their kind glyph in SpotlightResultRow, so the dispatcher stays empty for them by
+              contract (SectorIndexIcon.test.tsx).
+            </Text>
+          </Stack>
         </DemoPanel>
       </DemoStack>
     )),
