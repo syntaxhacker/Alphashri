@@ -6,7 +6,6 @@ import hashlib
 import logging
 import re
 import threading
-import time
 from typing import Any, Callable, Iterable, Optional, Tuple
 
 import requests
@@ -208,13 +207,17 @@ save_logo = upsert_logo
 put_logo = upsert_logo
 
 
-def fetch_remote_logo(logoid: str) -> Optional[Tuple[str, bytes]]:
-    """Fetch from TradingView; return None on 404/timeout/exhausted retries."""
+def fetch_remote_logo(logoid: str, *, max_attempts: int = 1) -> Optional[Tuple[str, bytes]]:
+    """Fetch from TradingView; return None on 404/timeout/error.
+
+    Defaults to a single attempt with no inter-attempt sleep so request-path
+    misses do not block on long retry loops. Callers that need resilience can
+    opt in via max_attempts.
+    """
     url = TRADINGVIEW_LOGO_URL.format(logoid=logoid)
-    last_exc: Optional[Exception] = None
-    for attempt in range(3):
+    for attempt in range(max(1, max_attempts)):
         try:
-            resp = requests.get(url, timeout=(3.0, 5.0), headers={"User-Agent": "alphashri-logo-sync/1.0"})
+            resp = requests.get(url, timeout=(2.0, 3.0), headers={"User-Agent": "alphashri-logo-sync/1.0"})
             if resp.status_code == 404:
                 return None
             resp.raise_for_status()
@@ -222,9 +225,9 @@ def fetch_remote_logo(logoid: str) -> Optional[Tuple[str, bytes]]:
             if not content_type:
                 content_type = "image/svg+xml"
             return content_type, resp.content
-        except Exception as exc:  # bounded retry
-            last_exc = exc
-            time.sleep(0.05 * (attempt + 1))
+        except Exception:
+            if attempt + 1 >= max(1, max_attempts):
+                return None
     return None
 
 
@@ -273,7 +276,14 @@ def get_or_fetch_logo(
     symbol: Optional[str] = None,
     fetcher: Optional[Callable[[str], Optional[Tuple[str, bytes]]]] = None,
 ) -> Optional[Tuple[str, bytes]]:
-    """Return (content_type, bytes) from LRU/DB/fetch, single-flight on miss."""
+    """Return (content_type, bytes) from LRU/DB/fetch, single-flight on miss.
+
+    Cache/DB hits return immediately. On a miss, the first request performs a
+    single short network attempt (no retry sleeps) and stores the result.
+    Concurrent miss requests for the same logoid do not block on the in-flight
+    fetch; they return a placeholder quickly and the next request sees the
+    cached/stored logo.
+    """
     if not is_valid_logoid(logoid):
         return None
 
@@ -288,7 +298,18 @@ def get_or_fetch_logo(
         return result
 
     lock = _get_fetch_lock(logoid)
-    with lock:
+    acquired = lock.acquire(blocking=False)
+    if not acquired:
+        # Another request is already fetching this logo. Don't block the
+        # request; serve a short-lived placeholder and let the in-flight
+        # fetch populate the cache for subsequent requests.
+        try:
+            db.close()
+        except Exception:
+            pass
+        return "image/svg+xml", placeholder_svg(logoid).encode("utf-8")
+
+    try:
         # Re-check under lock.
         cached = get_cached(logoid)
         if cached is not None:
@@ -339,6 +360,8 @@ def get_or_fetch_logo(
         # Still return the placeholder in-memory even if the DB write failed.
         put_cached(logoid, "image/svg+xml", placeholder)
         return "image/svg+xml", placeholder
+    finally:
+        lock.release()
 
 
 def upsert_symbol_logo(db: Session, symbol: str, logoid: Optional[str] = None) -> StockSymbolLogo:

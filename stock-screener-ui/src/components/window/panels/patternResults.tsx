@@ -1,7 +1,7 @@
 import { createEffect, createMemo, onMount, Show, type Accessor } from "solid-js";
 import { homeMarketDescriptor, normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 import { Box, Button, Loader, Select, Text, ToolbarRow } from "@/ui";
-import { useStoreSubscription } from "@/hooks/useStoreSubscription";
+import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import {
   ensureCatalogLoaded,
   getChartPatternsState,
@@ -27,17 +27,25 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
     const market = chartMarket();
     return market === undefined ? undefined : homeMarketDescriptor(market);
   });
-  const version = useStoreSubscription(subscribe);
-  const state = createMemo(() => {
-    version();
-    return getChartPatternsState();
-  });
+  // Narrow selectors: subscribe per field so an unrelated store patch (e.g.
+  // results/summary/loading toggles) does not rebuild timeframe/universe
+  // options or other derived state. Each selector returns a primitive/ref that
+  // only changes when that field is patched.
+  const timeframes = useStoreSnapshot(subscribe, () => getChartPatternsState().timeframes);
+  const universes = useStoreSnapshot(subscribe, () => getChartPatternsState().universes);
+  const defaultUniverse = useStoreSnapshot(subscribe, () => getChartPatternsState().defaultUniverse);
+  const universe = useStoreSnapshot(subscribe, () => getChartPatternsState().universe);
+  const timeframe = useStoreSnapshot(subscribe, () => getChartPatternsState().timeframe);
+  const sort = useStoreSnapshot(subscribe, () => getChartPatternsState().filters.sort);
+  const total = useStoreSnapshot(subscribe, () => getChartPatternsState().total);
+  const dataThrough = useStoreSnapshot(subscribe, () => getChartPatternsState().dataThrough);
+  const lastScanAsOf = useStoreSnapshot(subscribe, () => getChartPatternsState().lastScanAsOf);
+  const error = useStoreSnapshot(subscribe, () => getChartPatternsState().error);
+  const scanning = useStoreSnapshot(subscribe, () => getChartPatternsState().scanning);
+  const results = useStoreSnapshot(subscribe, () => getChartPatternsState().results);
   // Lifted header sort: this panel swaps its list for an empty state when a
   // timeframe settles with no rows, which would otherwise silently reset it.
-  const { sorting: listSorting, onSortingChange: setListSorting } = usePatternListSorting(
-    () => state().filters.sort,
-    () => "list",
-  );
+  const { sorting: listSorting, onSortingChange: setListSorting } = usePatternListSorting(sort, () => "list");
 
   // The window can be opened on a desk where the patterns page never mounted,
   // so its registries are still empty. Trigger the store's single-flight
@@ -45,9 +53,7 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
   onMount(() => {
     void ensureCatalogLoaded();
   });
-  const registryReady = createMemo(
-    () => state().timeframes.length > 0 && state().universes.length > 0,
-  );
+  const registryReady = createMemo(() => timeframes().length > 0 && universes().length > 0);
 
   // A ctx market owns the scope, but market universes and pattern universes
   // are different registries — never conflate them. India resolves to the
@@ -61,37 +67,35 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
     const descriptor = ctxDescriptor();
     if (!descriptor) return undefined;
     if (descriptor.chartMarket === "usa") return descriptor.universe;
-    return state().defaultUniverse || undefined;
+    return defaultUniverse() || undefined;
   });
   createEffect(() => {
     if (!ctxDescriptor() || !registryReady()) return;
     const target = targetPatternUniverse();
     if (!target) return;
-    if (!state().universes.some((universe) => universe.id === target)) return;
-    if (state().universe !== target) selectUniverse(target);
+    if (!universes().some((entry) => entry.id === target)) return;
+    if (universe() !== target) selectUniverse(target);
   });
   const marketUniverseMissing = createMemo(() => {
     if (!ctxDescriptor() || !registryReady()) return false;
     const target = targetPatternUniverse();
-    return (
-      target !== undefined &&
-      !state().universes.some((universe) => universe.id === target)
-    );
+    return target !== undefined && !universes().some((entry) => entry.id === target);
   });
 
   // Both selects read the store's own registries — a new timeframe or universe
   // appears here without this panel knowing its id.
   const timeframeOptions = createMemo(() =>
-    state().timeframes.map((tf) => ({ value: tf.id, label: tf.label })),
+    timeframes().map((tf) => ({ value: tf.id, label: tf.label })),
   );
   const universeOptions = createMemo(() =>
-    state().universes.map((universe) => ({ value: universe.id, label: universe.label })),
+    universes().map((entry) => ({ value: entry.id, label: entry.label })),
   );
   const asOfLabel = createMemo(() => {
-    const { dataThrough, lastScanAsOf } = state();
+    const dataThroughValue = dataThrough();
+    const lastScanAsOfValue = lastScanAsOf();
     return [
-      dataThrough ? `Data through ${dataThrough}` : null,
-      lastScanAsOf ? `As of ${lastScanAsOf}` : null,
+      dataThroughValue ? `Data through ${dataThroughValue}` : null,
+      lastScanAsOfValue ? `As of ${lastScanAsOfValue}` : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -113,7 +117,7 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
             <Select
               size="xs"
               w={104}
-              value={state().timeframe}
+              value={timeframe()}
               onChange={(value) => value && selectTimeframe(value)}
               data={timeframeOptions()}
               aria-label="Pattern timeframe"
@@ -123,7 +127,7 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
               <Select
                 size="xs"
                 w={128}
-                value={state().universe}
+                value={universe()}
                 onChange={(value) => value && selectUniverse(value)}
                 data={universeOptions()}
                 aria-label="Pattern universe"
@@ -142,7 +146,7 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
           </Button>
           <Box className="min-w-0 flex-1" />
           <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="patterns-results-total">
-            {state().total} hits
+            {total()} hits
           </Text>
         </ToolbarRow>
         <Show when={asOfLabel()}>
@@ -170,68 +174,68 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
           }
         >
           <Show
-            when={!state().error}
-          fallback={
-            <Box
-              data-testid="patterns-results-error"
-              role="alert"
-              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 p-3 text-center"
-            >
-              <Text size="xs" fw={600}>Patterns unavailable</Text>
-              <Text size="xs" c="error">{state().error}</Text>
-              <Button
-                size="xs"
-                variant="subtle"
-                onClick={() => void ensureCatalogLoaded(true)}
-                data-testid="patterns-results-error-retry"
-              >
-                Retry
-              </Button>
-            </Box>
-          }
-        >
-          <Show
-            when={!state().scanning || state().results.length > 0}
+            when={!error()}
             fallback={
               <Box
-                data-testid="patterns-results-loading"
-                className="flex min-h-0 flex-1 items-center justify-center gap-2 p-2"
+                data-testid="patterns-results-error"
+                role="alert"
+                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 p-3 text-center"
               >
-                <Loader size="sm" />
-                <Text size="xs" c="dimmed">Scanning patterns…</Text>
+                <Text size="xs" fw={600}>Patterns unavailable</Text>
+                <Text size="xs" c="error">{error()}</Text>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => void ensureCatalogLoaded(true)}
+                  data-testid="patterns-results-error-retry"
+                >
+                  Retry
+                </Button>
               </Box>
             }
           >
             <Show
-              when={state().results.length > 0}
+              when={!scanning() || results().length > 0}
               fallback={
                 <Box
-                  data-testid="patterns-results-empty"
-                  className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-2"
+                  data-testid="patterns-results-loading"
+                  className="flex min-h-0 flex-1 items-center justify-center gap-2 p-2"
                 >
-                  <Text size="xs" c="dimmed">No patterns — run a scan</Text>
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    disabled={!registryReady()}
-                    onClick={() => void triggerScan()}
-                    data-testid="patterns-results-empty-action"
-                  >
-                    Scan
-                  </Button>
+                  <Loader size="sm" />
+                  <Text size="xs" c="dimmed">Scanning patterns…</Text>
                 </Box>
               }
             >
-              <PatternListView
-                hits={state().results}
-                sort={state().filters.sort}
-                sorting={listSorting()}
-                onSortingChange={setListSorting}
-                onSelect={(hit) => dock.open(hit.symbol)}
-                onSymbolOpen={(symbol) => dock.open(symbol)}
-              />
+              <Show
+                when={results().length > 0}
+                fallback={
+                  <Box
+                    data-testid="patterns-results-empty"
+                    className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-2"
+                  >
+                    <Text size="xs" c="dimmed">No patterns — run a scan</Text>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={!registryReady()}
+                      onClick={() => void triggerScan()}
+                      data-testid="patterns-results-empty-action"
+                    >
+                      Scan
+                    </Button>
+                  </Box>
+                }
+              >
+                <PatternListView
+                  hits={results()}
+                  sort={sort()}
+                  sorting={listSorting()}
+                  onSortingChange={setListSorting}
+                  onSelect={(hit) => dock.open(hit.symbol)}
+                  onSymbolOpen={(symbol) => dock.open(symbol)}
+                />
+              </Show>
             </Show>
-          </Show>
           </Show>
         </Show>
       </Box>

@@ -207,15 +207,20 @@ _MIGRATED_PATHS: set[str] = set()
 
 def _ensure_migrated(path: Path) -> None:
     """Apply additive columns to an existing cache once before read-only use."""
-    key = str(path.resolve())
-    if key in _MIGRATED_PATHS:
+    raw = os.fspath(path)
+    if raw in _MIGRATED_PATHS:
+        return
+    resolved = str(path.resolve())
+    if resolved in _MIGRATED_PATHS:
+        _MIGRATED_PATHS.add(raw)
         return
     conn = _connect(path, read_only=False)
     try:
         ensure_schema(conn)
     finally:
         conn.close()
-    _MIGRATED_PATHS.add(key)
+    _MIGRATED_PATHS.add(resolved)
+    _MIGRATED_PATHS.add(raw)
 
 
 def open_reader(
