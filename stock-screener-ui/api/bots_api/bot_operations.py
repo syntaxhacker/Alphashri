@@ -693,19 +693,30 @@ def get_strategy_performance(
             ).fetchall()
             bot_strategy_ids = [row.strategy_id for row in result]
 
-            all_trades = db.query(TradeModel).filter(
-                TradeModel.user_id == user_id,
-                TradeModel.exit_time.isnot(None),
-                TradeModel.exit_time >= cutoff,
+            trade_rows = (
+                db.query(
+                    TradeModel.strategy_id,
+                    TradeModel.strategy_name,
+                    TradeModel.net_pnl,
+                    TradeModel.pnl,
+                    TradeModel.costs,
+                )
+                .filter(
+                    TradeModel.user_id == user_id,
+                    TradeModel.exit_time.isnot(None),
+                    TradeModel.exit_time >= cutoff,
+                    TradeModel.strategy_id.in_(bot_strategy_ids),
+                )
             )
             if not include_test:
-                all_trades = all_trades.filter(TradeModel.is_test == False)
-            all_trades = all_trades.all()
+                trade_rows = trade_rows.filter(TradeModel.is_test == False)
+            trade_rows = trade_rows.all()
 
-            all_strategy_perf = {}
             strat_trades = defaultdict(list)
-            for t in all_trades:
+            for t in trade_rows:
                 strat_trades[t.strategy_id].append(t)
+
+            bot_performance = {}
             for sid, sts in strat_trades.items():
                 # Canonical (lane15, cf. backtest/stats.py): win = net_pnl
                 # > 0, loss = net_pnl < 0, breakeven (== 0) is neither —
@@ -713,7 +724,7 @@ def get_strategy_performance(
                 # below stay total trades (existing choice).
                 wins = [t for t in sts if (t.net_pnl or 0) > 0]
                 losses = [t for t in sts if (t.net_pnl or 0) < 0]
-                all_strategy_perf[sid] = {
+                bot_performance[str(sid)] = {
                     'strategy_id': sid,
                     'strategy_name': sts[0].strategy_name,
                     'trades': len(sts),
@@ -726,12 +737,6 @@ def get_strategy_performance(
                     'avg_win': round(sum(t.net_pnl or 0 for t in wins) / len(wins), 2) if wins else 0,
                     'avg_loss': round(sum(t.net_pnl or 0 for t in losses) / len(losses), 2) if losses else 0,
                 }
-
-            bot_performance = {
-                str(sid): perf
-                for sid, perf in all_strategy_perf.items()
-                if sid in bot_strategy_ids
-            }
 
             combined = {
                 'total_trades': 0,
@@ -775,13 +780,19 @@ def _collect_active_bots() -> dict[int, list[tuple[int, bool]]]:
     """Active non-headless bots grouped by owner, read in one worker thread."""
     from db.database import SessionLocal
     from db.models.bot import BotConfig
+    from sqlalchemy.orm import selectinload
 
     user_bots: dict[int, list[tuple[int, bool]]] = {}
     with SessionLocal() as db:
-        bots = db.query(BotConfig).filter(
-            BotConfig.is_active == True,
-            BotConfig.user_id.isnot(None),
-        ).all()
+        bots = (
+            db.query(BotConfig)
+            .options(selectinload(BotConfig.strategies))
+            .filter(
+                BotConfig.is_active == True,
+                BotConfig.user_id.isnot(None),
+            )
+            .all()
+        )
         for b in bots:
             # Options-paper bots are headless (run by options_paper.runner, not
             # the equity runner). Restarting one here is what produced the OPT_*
