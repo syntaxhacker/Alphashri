@@ -164,7 +164,10 @@ from db.database import SessionLocal
 from db.models import Stock52WeekTouch, Screener
 from db.models.user import User
 from api.auth import get_current_user
-from api.symbols import _load_instruments, _instruments_cache, _instruments_loaded
+# _instruments_cache/_instruments_loaded are re-exported so tests can patch
+# api_server_fastapi._instruments_cache/_instruments_loaded and
+# api.symbols._current_instruments() can observe them via this module.
+from api.symbols import _instruments_cache, _instruments_loaded
 from api.news_routes import (
     news_poller_task, news_startup_prefetch,
     news_ws_manager, sector_ws_manager,
@@ -2047,7 +2050,8 @@ async def lifespan(app: FastAPI):
                 print("✅ Redis cache connected")
             else:
                 print("⚠️ Redis unavailable — caching disabled")
-        _load_instruments()
+        # Instruments are lazy-loaded on first symbol-search/use (_current_instruments
+        # / _load_instruments) to avoid startup I/O and steady-state memory pressure.
         try:
             from api.fyers_refresh import ensure_fyers_access_token
 
