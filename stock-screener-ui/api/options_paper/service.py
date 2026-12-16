@@ -1027,6 +1027,76 @@ def _live_preview_legs(filled) -> list[dict]:
     return keyed
 
 
+def _place_order_persist(
+    db,
+    *,
+    user_id: int,
+    order: OptionPaperOrderRequest,
+    underlying: str,
+    expiry: str,
+    entry_ts: datetime,
+    entry_spot: float,
+    specs,
+    filled,
+    instrument_keys,
+    metrics: dict,
+    market_closed_live: bool,
+    slippage: float,
+) -> dict:
+    position = OptionPaperPosition(
+        user_id=user_id,
+        source=order.source,
+        status="open",
+        underlying=underlying,
+        expiry=expiry,
+        name=str(order.name or "")[:120],
+        entry_ts=entry_ts,
+        entry_spot=float(entry_spot or 0.0),
+        lots=max(spec.lots for spec in specs),
+        net_debit=metrics["net_debit"],
+        costs_est=metrics["costs"],
+        max_profit=metrics["max_profit"],
+        max_loss=metrics["max_loss"],
+        breakevens=json.dumps(metrics["breakevens"]),
+        realized_pnl=0.0,
+        close_reason="",
+        notes=str(order.notes or "")[:500],
+        comment=str(order.comment or "")[:1000],
+    )
+    db.add(position)
+    db.flush()
+    for leg, instrument_key in zip(filled, instrument_keys):
+        db.add(
+            OptionPaperLeg(
+                position_id=position.id,
+                action=leg.action,
+                opt_type=leg.opt,
+                strike=leg.strike,
+                lots=leg.lots,
+                qty=leg.qty,
+                instrument_key=instrument_key or None,
+                entry_premium=leg.entry_premium,
+                mark_premium=leg.entry_premium,
+                mark_ts=entry_ts,
+                exit_premium=None,
+            )
+        )
+    db.commit()
+    db.refresh(position)
+    position_payload = serialize_position(db, position)
+    # No slippage column exists; the placement response carries the wire
+    # fields (later reads cannot recover them — see R8 report).
+    position_payload["slippageTicks"] = slippage
+    position_payload["slippagePoints"] = slippage * 0.05
+    if market_closed_live:
+        position_payload["marketClosed"] = True
+    return {
+        "dryRun": False,
+        "position": position_payload,
+        "replay": None,
+    }
+
+
 async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
     """Place (or preview) a live or backdated multi-leg paper order."""
     specs, underlying, _expiry_date, expiry = parse_order(order)
@@ -1154,65 +1224,28 @@ async def place_order(db, user_id: int, order: OptionPaperOrderRequest) -> dict:
             "replay": payload,
         }
 
-    position = OptionPaperPosition(
+    return await asyncio.to_thread(
+        _place_order_persist,
+        db,
         user_id=user_id,
-        source=order.source,
-        status="open",
+        order=order,
         underlying=underlying,
         expiry=expiry,
-        name=str(order.name or "")[:120],
         entry_ts=entry_ts,
         entry_spot=float(entry_spot or 0.0),
-        lots=max(spec.lots for spec in specs),
-        net_debit=metrics["net_debit"],
-        costs_est=metrics["costs"],
-        max_profit=metrics["max_profit"],
-        max_loss=metrics["max_loss"],
-        breakevens=json.dumps(metrics["breakevens"]),
-        realized_pnl=0.0,
-        close_reason="",
-        notes=str(order.notes or "")[:500],
-        comment=str(order.comment or "")[:1000],
+        specs=specs,
+        filled=filled,
+        instrument_keys=instrument_keys,
+        metrics=metrics,
+        market_closed_live=market_closed_live,
+        slippage=slippage,
     )
-    db.add(position)
-    db.flush()
-    for leg, instrument_key in zip(filled, instrument_keys):
-        db.add(
-            OptionPaperLeg(
-                position_id=position.id,
-                action=leg.action,
-                opt_type=leg.opt,
-                strike=leg.strike,
-                lots=leg.lots,
-                qty=leg.qty,
-                instrument_key=instrument_key or None,
-                entry_premium=leg.entry_premium,
-                mark_premium=leg.entry_premium,
-                mark_ts=entry_ts,
-                exit_premium=None,
-            )
-        )
-    db.commit()
-    db.refresh(position)
-    position_payload = serialize_position(db, position)
-    # No slippage column exists; the placement response carries the wire
-    # fields (later reads cannot recover them — see R8 report).
-    position_payload["slippageTicks"] = slippage
-    position_payload["slippagePoints"] = slippage * 0.05
-    if market_closed_live:
-        position_payload["marketClosed"] = True
-    return {
-        "dryRun": False,
-        "position": position_payload,
-        "replay": None,
-    }
 
 
 # ---------------------------------------------------------------------------
 # Staggered leg additions
 # ---------------------------------------------------------------------------
-async def add_leg(db, position, payload: AddLegRequest) -> dict:
-    """Append one leg at its own entry time and reprice the whole structure."""
+def _add_leg_precheck(db, position, payload: AddLegRequest) -> dict:
     if position.status != "open":
         raise OrderError(f"status: position is already {position.status}")
     if len(position.legs) >= 4:
@@ -1247,19 +1280,15 @@ async def add_leg(db, position, payload: AddLegRequest) -> dict:
             for item in position.legs
         )
 
-    def _reject_duplicate(strike: float) -> None:
-        if _duplicate(spec.action, spec.opt, strike):
-            raise OrderError(
-                f"legs: duplicate {spec.action} {spec.opt} {float(strike):g}"
-            )
-
     # A numeric strike is its own identity; symbolic refs need a ladder first.
     try:
         numeric_strike = float(spec.strike)
     except (TypeError, ValueError):
         numeric_strike = None
-    if numeric_strike is not None:
-        _reject_duplicate(numeric_strike)
+    if numeric_strike is not None and _duplicate(spec.action, spec.opt, numeric_strike):
+        raise OrderError(
+            f"legs: duplicate {spec.action} {spec.opt} {float(numeric_strike):g}"
+        )
 
     entry_ts = (
         _as_ist(payload.entry_ts) if payload.entry_ts
@@ -1271,51 +1300,79 @@ async def add_leg(db, position, payload: AddLegRequest) -> dict:
             f"entryTs: a staggered leg cannot be entered before the position "
             f"entry {position_entry.isoformat()}"
         )
-    underlying, expiry = str(position.underlying), str(position.expiry)
-    if payload.entry_ts is None and _market_open_now():
-        _spot, resolved, filled, keys = await _live_pricing(
-            db, [spec], underlying, expiry, 0.0, [payload]
-        )
-        strike = float(resolved[0].strike)
-        premium = float(filled[0].entry_premium)
-        qty = int(filled[0].qty)
-        instrument_key = str(keys[0] or "").strip() or None
-    else:
-        provider = make_provider(db)
-        try:
-            quote = provider.chain_at(underlying, expiry, entry_ts)
-        except Exception as exc:
-            raise OrderError(f"entryTs: chain data unavailable ({exc})") from None
-        if quote is None:
-            raise OrderError(
-                f"entryTs: no chain snapshot for {underlying} {expiry} at "
-                f"{entry_ts.isoformat()}"
-            )
-        _require_same_session(
-            quote, entry_ts, "entryTs", f"{underlying} {expiry}"
-        )
-        spot = _require_spot(
-            quote.spot, f"{underlying} {expiry} at {entry_ts.isoformat()}"
-        )
-        try:
-            resolved = structures.resolve_legs(
-                [spec], spot, quote.ladder, _lot_size(db, underlying, expiry)
-            )
-        except ValueError as exc:
-            raise OrderError(f"strike: {exc}") from None
-        new_leg = resolved[0]
-        strike, qty = float(new_leg.strike), int(new_leg.qty)
-        try:
-            premium = float(quote.premiums.get((new_leg.strike, new_leg.opt)))
-        except (TypeError, ValueError):
-            premium = 0.0
-        if not premium > 0:
-            raise OrderError(
-                f"strike: {strike:g} {new_leg.opt} is unpriced at {entry_ts.isoformat()}"
-            )
-        instrument_key = str(payload.instrument_key or "").strip() or None
+    return {
+        "spec": spec,
+        "entry_ts": entry_ts,
+        "underlying": str(position.underlying),
+        "expiry": str(position.expiry),
+        "use_live": payload.entry_ts is None and _market_open_now(),
+    }
 
-    _reject_duplicate(strike)
+
+def _add_leg_price_from_chain(db, position, payload: AddLegRequest, plan: dict) -> dict:
+    spec = plan["spec"]
+    entry_ts = plan["entry_ts"]
+    underlying = plan["underlying"]
+    expiry = plan["expiry"]
+    provider = make_provider(db)
+    try:
+        quote = provider.chain_at(underlying, expiry, entry_ts)
+    except Exception as exc:
+        raise OrderError(f"entryTs: chain data unavailable ({exc})") from None
+    if quote is None:
+        raise OrderError(
+            f"entryTs: no chain snapshot for {underlying} {expiry} at "
+            f"{entry_ts.isoformat()}"
+        )
+    _require_same_session(
+        quote, entry_ts, "entryTs", f"{underlying} {expiry}"
+    )
+    spot = _require_spot(
+        quote.spot, f"{underlying} {expiry} at {entry_ts.isoformat()}"
+    )
+    try:
+        resolved = structures.resolve_legs(
+            [spec], spot, quote.ladder, _lot_size(db, underlying, expiry)
+        )
+    except ValueError as exc:
+        raise OrderError(f"strike: {exc}") from None
+    new_leg = resolved[0]
+    strike, qty = float(new_leg.strike), int(new_leg.qty)
+    try:
+        premium = float(quote.premiums.get((new_leg.strike, new_leg.opt)))
+    except (TypeError, ValueError):
+        premium = 0.0
+    if not premium > 0:
+        raise OrderError(
+            f"strike: {strike:g} {new_leg.opt} is unpriced at {entry_ts.isoformat()}"
+        )
+    return {
+        "strike": strike,
+        "premium": premium,
+        "qty": qty,
+        "instrument_key": str(payload.instrument_key or "").strip() or None,
+    }
+
+
+def _add_leg_persist(db, position, plan: dict, pricing: dict) -> dict:
+    spec = plan["spec"]
+    entry_ts = plan["entry_ts"]
+    strike = float(pricing["strike"])
+    premium = float(pricing["premium"])
+    qty = int(pricing["qty"])
+    instrument_key = pricing.get("instrument_key")
+
+    identity = (spec.action, spec.opt, round(float(strike), 2))
+    for item in position.legs:
+        if (
+            str(item.action).upper(),
+            str(item.opt_type).upper(),
+            round(float(item.strike), 2),
+        ) == identity:
+            raise OrderError(
+                f"legs: duplicate {spec.action} {spec.opt} {float(strike):g}"
+            )
+
     leg = OptionPaperLeg(
         position=position,
         action=spec.action,
@@ -1351,6 +1408,26 @@ async def add_leg(db, position, payload: AddLegRequest) -> dict:
     db.commit()
     db.refresh(position)
     return serialize_position(db, position)
+
+
+async def add_leg(db, position, payload: AddLegRequest) -> dict:
+    """Append one leg at its own entry time and reprice the whole structure."""
+    plan = await asyncio.to_thread(_add_leg_precheck, db, position, payload)
+    if plan["use_live"]:
+        _spot, resolved, filled, keys = await _live_pricing(
+            db, [plan["spec"]], plan["underlying"], plan["expiry"], 0.0, [payload]
+        )
+        pricing = {
+            "strike": float(resolved[0].strike),
+            "premium": float(filled[0].entry_premium),
+            "qty": int(filled[0].qty),
+            "instrument_key": str(keys[0] or "").strip() or None,
+        }
+    else:
+        pricing = await asyncio.to_thread(
+            _add_leg_price_from_chain, db, position, payload, plan
+        )
+    return await asyncio.to_thread(_add_leg_persist, db, position, plan, pricing)
 
 
 # ---------------------------------------------------------------------------
