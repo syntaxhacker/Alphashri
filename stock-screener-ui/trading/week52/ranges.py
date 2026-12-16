@@ -111,8 +111,18 @@ def get_52w_range(symbol: str) -> dict | None:
 
     db = SessionLocal()
     try:
+        # Same column projection as _load_db_ranges: the full entity would
+        # load the large sources_json/levels_json payloads for a few fields.
         row = _populated_1d(
-            db.query(StockLevelBook).filter(StockLevelBook.symbol == symbol)
+            db.query(
+                StockLevelBook.symbol,
+                StockLevelBook.high_52w,
+                StockLevelBook.low_52w,
+                StockLevelBook.close_52w,
+                StockLevelBook.days_ago_52w,
+                StockLevelBook.computed_at,
+                StockLevelBook.updated_at,
+            ).filter(StockLevelBook.symbol == symbol)
         ).first()
         if row is None:
             return None
