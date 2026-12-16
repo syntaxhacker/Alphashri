@@ -2438,6 +2438,21 @@ class NiftySnapshotRequest(BaseModel):
 SNAPSHOT_ARCHIVE_DIR = SNAPSHOT_DIR / "archive"
 
 
+def _write_archive_snapshot(date_str: str, snapshot: dict) -> Path:
+    """Persist a past-day snapshot to the archive dir atomically.
+
+    Blocking: callers on the event loop must use ``asyncio.to_thread``.
+    """
+    SNAPSHOT_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    archive = SNAPSHOT_ARCHIVE_DIR / f"{date_str}.json"
+    tmp = archive.with_suffix(".json.tmp")
+    with open(tmp, "w") as f:
+        json.dump({**snapshot, "archived_at": snapshot["snapshot_at"]},
+                  f, separators=(",", ":"))
+    os.replace(tmp, archive)
+    return archive
+
+
 @router.post("/nifty/snapshot", dependencies=[Depends(get_current_user)])
 async def create_nifty_snapshot(body: NiftySnapshotRequest):
     """Build a snapshot from live data and persist it under ``date``.
@@ -2472,17 +2487,11 @@ async def create_nifty_snapshot(body: NiftySnapshotRequest):
     report = await _compute_live(body.expiry, for_date=date_str, walkback_days=0)
     snapshot = _build_snapshot_dict(report, date_str)
     if is_today:
-        write_snapshot(date_str, snapshot)
+        await asyncio.to_thread(write_snapshot, date_str, snapshot)
     else:
         # Archive only: the past day's own record must not be replaced by a
         # frame that describes today's market.
-        SNAPSHOT_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-        archive = SNAPSHOT_ARCHIVE_DIR / f"{date_str}.json"
-        tmp = archive.with_suffix(".json.tmp")
-        with open(tmp, "w") as f:
-            json.dump({**snapshot, "archived_at": snapshot["snapshot_at"]},
-                      f, separators=(",", ":"))
-        os.replace(tmp, archive)
+        await asyncio.to_thread(_write_archive_snapshot, date_str, snapshot)
     # Also land it in the replay log (one line) so a manual/EOD snapshot is
     # replayable even on a day the per-minute recorder never ran. ONLY for
     # today: a past day's log must never receive a frame stamped with "now".
@@ -2493,9 +2502,10 @@ async def create_nifty_snapshot(body: NiftySnapshotRequest):
                 sensex = await _get_cached_sensex()
             except Exception:
                 sensex = None
-            _append_snapshot_line(date_str,
-                                  snapshot.get("snapshot_at") or datetime.now(config.IST).isoformat(),
-                                  report, sensex)
+            await asyncio.to_thread(
+                _append_snapshot_line, date_str,
+                snapshot.get("snapshot_at") or datetime.now(config.IST).isoformat(),
+                report, sensex)
         except Exception:
             pass
     # Response-only grid projection: everything persisted above (snapshot
@@ -2530,7 +2540,7 @@ async def nifty_snapshot_task() -> None:
                 date_str = _today_str()
                 report = await _compute_live(None, for_date=date_str, walkback_days=0)
                 snapshot = _build_snapshot_dict(report, date_str)
-                write_snapshot(date_str, snapshot)
+                await asyncio.to_thread(write_snapshot, date_str, snapshot)
         except Exception:
             pass
         elapsed = time.time() - started
