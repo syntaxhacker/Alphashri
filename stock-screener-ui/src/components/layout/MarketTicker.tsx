@@ -581,24 +581,40 @@ export function MarketTicker(props: MarketTickerProps) {
     return t ? sortTickersByPriority(t) : [];
   });
 
+  let abortController: AbortController | null = null;
+
   const fetchTicker = async () => {
     if (!isMarketOpenNow()) return;
+    abortController?.abort();
+    const current = new AbortController();
+    abortController = current;
     try {
-      const response = await fetch(MARKET_TICKER_API, { priority: "low" });
+      const response = await fetch(MARKET_TICKER_API, {
+        priority: "low",
+        signal: current.signal,
+      });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
       const tickerData = await response.json();
-      setData(tickerData);
+      if (!current.signal.aborted) {
+        setData(tickerData);
+      }
     } catch (error) {
+      if (current.signal.aborted) return;
       setData(createErrorState(error));
     }
   };
 
+  onCleanup(() => {
+    abortController?.abort();
+  });
+
   usePolling(fetchTicker, POLL_INTERVAL_MS, {
     enabled: enabled() && !closed(),
     immediate: true,
-    skipIfRunning: false,
+    skipIfRunning: true,
+    pauseWhenHidden: true,
   });
 
   return (

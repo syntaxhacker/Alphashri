@@ -19,24 +19,25 @@ export function LiveSpotChart(props: { underlying: string }) {
       setLoading(false);
       return;
     }
-    let cancelled = false;
-    fetch(`${API_BASE}/api/options/spot-history/${underlying}`)
+    const controller = new AbortController();
+    fetch(`${API_BASE}/api/options/spot-history/${underlying}`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
       .then((data) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (data.history) setHistory(data.history);
       })
       .catch((e) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
         console.error(e);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     onCleanup(() => {
-      cancelled = true;
+      controller.abort();
     });
   });
 
