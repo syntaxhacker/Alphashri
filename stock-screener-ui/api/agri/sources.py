@@ -152,20 +152,53 @@ def _manifest_source(directory: Path, root: Path, manifest: dict[str, Any]) -> S
     )
 
 
-def discover(
-    root: Optional[str | Path] = None,
-    *,
-    local_path: Optional[str | Path] = None,
-) -> list[SourceInfo]:
-    """List the local source followed by every valid release snapshot."""
-    sources = [local_source(local_path)]
-    base = Path(root) if root is not None else releases_root()
-    if not base.is_dir():
-        return sources
+_RELEASES_CACHE: dict[str, tuple[tuple[Any, ...], list[SourceInfo]]] = {}
+_RELEASES_CACHE_MAX = 32
+
+
+def _stat_sig(path: Path) -> tuple[int, int, int] | None:
+    """Cheap identity for a path: mtime, size, mode (or None if missing)."""
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_mode)
+
+
+def _releases_signature(base: Path) -> tuple[Any, ...]:
+    """Signature of the releases dir listing + manifest/DB stats.
+
+    Captures enough to invalidate when any release manifest or snapshot DB
+    changes, appears, or disappears, without reading/parsing manifest content.
+    """
+    base_sig = _stat_sig(base)
+    if base_sig is None:
+        return ("missing", str(base))
     try:
         entries = sorted(base.iterdir(), key=lambda item: item.name)
     except OSError:
-        return sources
+        entries = []
+    entry_sigs: list[tuple[Any, ...]] = []
+    for entry in entries:
+        name = entry.name
+        entry_sigs.append((
+            name,
+            _stat_sig(entry),
+            _stat_sig(entry / MANIFEST_NAME),
+            _stat_sig(entry / SNAPSHOT_DB_NAME),
+        ))
+    return (str(base), base_sig, tuple(entry_sigs))
+
+
+def _scan_releases(base: Path) -> list[SourceInfo]:
+    """Scan release directories and parse manifests (uncached)."""
+    if not base.is_dir():
+        return []
+    try:
+        entries = sorted(base.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return []
+    sources: list[SourceInfo] = []
     for directory in entries:
         if directory.is_symlink() or not directory.is_dir() or not is_release_tag(directory.name):
             continue
@@ -182,6 +215,35 @@ def discover(
             sources.append(_manifest_source(directory, base, manifest))
         except (ValueError, OSError):
             continue
+    return sources
+
+
+def _discover_releases(base: Path) -> list[SourceInfo]:
+    """Return valid release sources, reusing a cached parse when unchanged."""
+    signature = _releases_signature(base)
+    cache_key = str(base)
+    cached = _RELEASES_CACHE.get(cache_key)
+    if cached is not None and cached[0] == signature:
+        return list(cached[1])
+    sources = _scan_releases(base)
+    _RELEASES_CACHE[cache_key] = (signature, list(sources))
+    if len(_RELEASES_CACHE) > _RELEASES_CACHE_MAX:
+        # Drop oldest entries (tests create many tmp roots); keep the newest.
+        for stale_key in list(_RELEASES_CACHE)[:-8]:
+            if stale_key != cache_key:
+                del _RELEASES_CACHE[stale_key]
+    return sources
+
+
+def discover(
+    root: Optional[str | Path] = None,
+    *,
+    local_path: Optional[str | Path] = None,
+) -> list[SourceInfo]:
+    """List the local source followed by every valid release snapshot."""
+    sources = [local_source(local_path)]
+    base = Path(root) if root is not None else releases_root()
+    sources.extend(_discover_releases(base))
     return sources
 
 
