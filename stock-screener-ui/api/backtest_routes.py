@@ -4,6 +4,7 @@ Backtest API — routes for running, viewing, and managing backtests.
 
 from typing import Optional, Dict, Any, List
 import asyncio
+import time
 
 from fastapi import APIRouter, Query, HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -119,9 +120,24 @@ class WalkForwardRequest(BaseModel):
     log_to_journal: bool = False
 
 
+# The STRATEGIES registry is static per process (strategy modules are
+# loaded at import; list_strategies only reads class metadata), so the
+# listing is cached for 60s instead of rebuilt per call. Cold misses run
+# in a thread so lazy strategy imports cannot stall the event loop.
+_strategies_cache: Optional[dict] = None
+_strategies_cache_expires_at: float = 0.0
+
+
 @router.get("/strategies")
 async def get_strategies():
-    return handle_get_strategies()
+    global _strategies_cache, _strategies_cache_expires_at
+    now = time.monotonic()
+    if _strategies_cache is not None and now < _strategies_cache_expires_at:
+        return _strategies_cache
+    result = await asyncio.to_thread(handle_get_strategies)
+    _strategies_cache = result
+    _strategies_cache_expires_at = now + 60
+    return result
 
 
 @router.get("/costs")
@@ -162,7 +178,9 @@ async def run_backtest(
         include_costs=body.get('include_costs', True),
     )
 
-    cached = cache_get(cache_key) if is_cache_available() else None
+    # Sync Redis (get + JSON/gzip deserialize of a large payload) must not
+    # run on the event loop; is_cache_available() is a cheap flag read.
+    cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[user_id] = build_backtest_inmem_cache(cached)
         _backtest_handler.set_progress_done()
@@ -174,11 +192,12 @@ async def run_backtest(
             cfg = cached.get('config', {}) or {}
             or_minutes = (cfg.get('params') or {}).get('or_minutes', 45)
             response['candles'] = candles
-            response['chart_data'] = _build_full_chart_data(
+            response['chart_data'] = await asyncio.to_thread(
+                _build_full_chart_data,
                 candles, chart_data_raw, or_minutes, cached.get('strategy') == '52w_chaser',
                 timeframe=(cfg.get('params') or {}).get('timeframe'),
             )
-        return _sanitize_for_json(response)
+        return await asyncio.to_thread(_sanitize_for_json, response)
 
     _backtest_handler.reset_progress(len(body.get('symbols', [])))
 
@@ -211,11 +230,12 @@ async def run_backtest(
             cache_data = _base_backtest_response(result)
             cache_data['candles'] = result.get('candles', {})
             cache_data['chart_data'] = result.get('chart_data', {})
-            cache_set(cache_key, cache_data, ttl=86400)
+            # Serialize (JSON+gzip of candles) off the event loop.
+            await asyncio.to_thread(cache_set, cache_key, cache_data, ttl=86400)
 
         if body.get('save_to_history', False):
             from cache.redis_client import cache_delete_pattern
-            cache_delete_pattern(f"backtest:{user_id}:history:list")
+            await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
 
     _backtest_handler.set_progress_done()
 
@@ -228,12 +248,14 @@ async def run_backtest(
         include_52w_line = result.get('strategy', '') == '52w_chaser'
 
         response['candles'] = candles
-        response['chart_data'] = _build_full_chart_data(
+        # Chart building is per-symbol CPU work; keep it off the loop.
+        response['chart_data'] = await asyncio.to_thread(
+            _build_full_chart_data,
             candles, chart_data_raw, or_minutes, include_52w_line,
             timeframe=(result.get('config', {}).get('params', {}) or {}).get('timeframe'),
         )
 
-    return _sanitize_for_json(response)
+    return await asyncio.to_thread(_sanitize_for_json, response)
 
 
 @router.post("/walkforward")
@@ -293,11 +315,11 @@ async def run_walkforward(
         variation_id=body.get('variation_id'),
     )
 
-    cached = cache_get(cache_key) if is_cache_available() else None
+    cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(cached)
         _backtest_handler.set_progress_done()
-        response = _sanitize_for_json(cached)
+        response = await asyncio.to_thread(_sanitize_for_json, cached)
         response['from_cache'] = True
         return response
 
@@ -311,10 +333,10 @@ async def run_walkforward(
     _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(result)
 
     if is_cache_available() and result.get('totals', {}).get('oos_trades', 0) > 0:
-        cache_set(cache_key, result, ttl=86400)
+        await asyncio.to_thread(cache_set, cache_key, result, ttl=86400)
 
     _backtest_handler.set_progress_done()
-    return _sanitize_for_json(result)
+    return await asyncio.to_thread(_sanitize_for_json, result)
 
 
 @router.get("/chart/{symbol}")
