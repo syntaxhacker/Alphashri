@@ -1,5 +1,6 @@
+import type { JSX } from "solid-js";
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { Badge, Box, Text } from "@/ui";
+import { Badge, Stack, Text } from "@/ui";
 import {
   TradeStatsGrid,
   computeTradeStats,
@@ -7,7 +8,46 @@ import {
   type TradeStatsTradeLike,
 } from "@/components/common/TradeStatsGrid";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const SAMPLE_LABEL = "paper trade ledger · 20 Nov 2026, 15:10 IST";
 
@@ -57,37 +97,22 @@ const meta: Meta<TradeStatsArgs> = {
 export default meta;
 type Story = StoryObj<TradeStatsArgs>;
 
-/** The strip sits on a raised desk band, the way the paper tab stages it. */
-const StatStrip = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "12px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
-  </Box>
-);
-
 export const Populated: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade stats · explicit summary"
-          detail={SAMPLE_LABEL}
-          meta="3 closed trades · net +₹134.00"
-          testId="story-trade-stats-frame"
-        >
-          <Specimen label="Ledger outcome strip" detail="Summary is passed explicitly; nothing is derived at render.">
-            <StatStrip>
-              <TradeStatsGrid
-                trades={FROZEN_TRADES}
-                summary={FROZEN_SUMMARY}
-                isRunning={args.isRunning}
-                emptyText={args.emptyText}
-                testId="story-trade-stats"
-              />
-            </StatStrip>
-            <Text size="xs" c="secondary">Two winning trades and one loss; the ledger ends positive.</Text>
+      <Gallery title="Trade stats — explicit summary" note={`${SAMPLE_LABEL} · 3 closed trades · net +₹134.00`}>
+        <Section title="Ledger outcome strip" note="Summary is passed explicitly; nothing is derived at render. Two winners, one loss — the ledger ends positive.">
+          <Specimen label="Win rate 66.7% · profit factor 5.0 · net +₹134.00" fill>
+            <TradeStatsGrid
+              trades={FROZEN_TRADES}
+              summary={FROZEN_SUMMARY}
+              isRunning={args.isRunning}
+              emptyText={args.emptyText}
+              testId="story-trade-stats"
+            />
           </Specimen>
-        </DemoPanel>
-      </DemoStack>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -96,14 +121,9 @@ export const DerivedFromTrades: Story = {
     solidStory(() => {
       const derived = computeTradeStats(FROZEN_TRADES, null);
       return (
-        <DemoStack>
-          <DemoPanel
-            title="Trade stats · derived summary"
-            detail={`${SAMPLE_LABEL} · ${derived.winners} wins and ${derived.losers} loss in this ledger`}
-            meta="3 closed trades"
-            testId="story-trade-stats-derived-frame"
-          >
-            <StatStrip>
+        <Gallery title="Trade stats — derived summary" note={`${SAMPLE_LABEL} · ${derived.winners} wins and ${derived.losers} loss in this ledger.`}>
+          <Section title="Derived from the trade rows" note="Passing summary={null} derives win rate, net P&L and win/loss counts from the same three trades; profit factor stays — without an explicit summary.">
+            <Specimen label="Derived · 3 closed trades" fill>
               <TradeStatsGrid
                 trades={FROZEN_TRADES}
                 summary={null}
@@ -111,9 +131,9 @@ export const DerivedFromTrades: Story = {
                 emptyText="No closed trades yet"
                 testId="story-trade-stats-derived"
               />
-            </StatStrip>
-          </DemoPanel>
-        </DemoStack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -121,32 +141,22 @@ export const DerivedFromTrades: Story = {
 export const Empty: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade stats · empty ledger"
-          detail={`${SAMPLE_LABEL} · no trades`}
-          meta="0 closed trades"
-          testId="story-trade-stats-empty-frame"
-        >
-          <StatStrip>
+      <Gallery title="Trade stats — empty ledger" note={`${SAMPLE_LABEL} · no trades.`}>
+        <Section title="Nothing closed yet" note="With no trades and nothing running, the strip shows the empty copy instead of zeroed stats.">
+          <Specimen label="0 closed trades" fill>
             <TradeStatsGrid trades={[]} summary={null} isRunning={args.isRunning} emptyText={args.emptyText} testId="story-trade-stats-empty" />
-          </StatStrip>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const Running: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade stats · running"
-          detail={`${SAMPLE_LABEL} · running with progress slots`}
-          meta="18 / 24 scanned"
-          testId="story-trade-stats-running-frame"
-        >
-          <StatStrip>
+      <Gallery title="Trade stats — running" note={`${SAMPLE_LABEL} · running with progress slots: 18 / 24 scanned.`}>
+        <Section title="Live scan in progress" note="The SCANNING badge, scanned count and progress bar ride along with the settled stats.">
+          <Specimen label="18 / 24 tickers scanned · 75%" fill>
             <TradeStatsGrid
               trades={FROZEN_TRADES}
               summary={FROZEN_SUMMARY}
@@ -157,9 +167,9 @@ export const Running: Story = {
               progressBar={{ percent: 75 }}
               testId="story-trade-stats-running"
             />
-          </StatStrip>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -167,14 +177,9 @@ export const Running: Story = {
 export const NullProfitFactor: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trade stats · null profit factor"
-          detail={`${SAMPLE_LABEL} · no profit factor for this replay summary`}
-          meta="replay summary · PF = —"
-          testId="story-trade-stats-null-pf-frame"
-        >
-          <StatStrip>
+      <Gallery title="Trade stats — null profit factor" note={`${SAMPLE_LABEL} · replay summary with no profit factor (PF = —).`}>
+        <Section title="Replay summary" note="A null profit factor is a valid replay result — it renders as an em dash, never as 0 or ∞.">
+          <Specimen label="1 win · 1 loss · PF —" fill>
             <TradeStatsGrid
               trades={[]}
               summary={{ win_rate: 50, profit_factor: null, net_pnl: 0, winners: 1, losers: 1 }}
@@ -182,8 +187,8 @@ export const NullProfitFactor: Story = {
               emptyText="No closed trades yet"
               testId="story-trade-stats-null-pf"
             />
-          </StatStrip>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
