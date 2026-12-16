@@ -193,6 +193,13 @@ let screenerStreamController: AbortController | null = null;
 let screenerStreamGeneration = 0;
 let screenerStreamConnected = false;
 let freshnessRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let autoRefreshVisibilityHandler: (() => void) | null = null;
+
+function detachAutoRefreshVisibilityHandler(): void {
+  if (!autoRefreshVisibilityHandler) return;
+  document.removeEventListener("visibilitychange", autoRefreshVisibilityHandler);
+  autoRefreshVisibilityHandler = null;
+}
 
 function normalizeFreshnessScreener(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -330,6 +337,7 @@ export function setupAutoRefresh() {
     clearInterval(state.autoRefreshInterval);
     state.setAutoRefreshInterval(null);
   }
+  detachAutoRefreshVisibilityHandler();
   const generation = stopScreenerStream();
   if (state.autoRefreshSeconds <= 0) {
     renderCallback();
@@ -341,10 +349,17 @@ export function setupAutoRefresh() {
   const intervalMs = isIntradayMover && isOpen ? 10_000 : state.autoRefreshSeconds * 1000;
   const interval = setInterval(() => {
     // Poll runs only while the freshness stream is not connected.
+    if (document.visibilityState === "hidden") return;
     if (screenerStreamConnected) return;
     autoRefreshNow();
   }, intervalMs);
   state.setAutoRefreshInterval(interval);
+  autoRefreshVisibilityHandler = () => {
+    if (document.visibilityState === "hidden") return;
+    if (screenerStreamConnected) return;
+    autoRefreshNow();
+  };
+  document.addEventListener("visibilitychange", autoRefreshVisibilityHandler);
   void runScreenerFreshnessStream(generation, state.activeScreener);
   renderCallback();
 }
