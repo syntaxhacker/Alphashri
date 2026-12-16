@@ -116,36 +116,70 @@ class Week52ChaserCandleAdapter:
             adx_arr = rsi_arr = vol_avg_arr = None
             last_pos_by_date = {}
 
+        _veto_log_seen: set[str] = set()
+        _exc_log_seen: set[type] = set()
+
+        def _log_veto_once(key: str, msg: str, *args) -> None:
+            # Rate-limit per-bar veto debug logs: emit first occurrence per reason
+            # per run to avoid tight-loop spam while preserving observability.
+            if key in _veto_log_seen:
+                return
+            _veto_log_seen.add(key)
+            logger.debug(msg, *args)
+
         def filters_pass(i: int, bar_time: datetime) -> bool:
             try:
                 if adx_arr is None:
-                    logger.debug("chaser backtest filter veto: indicators not precalculated")
+                    _log_veto_once(
+                        "indicators_not_precalculated",
+                        "chaser backtest filter veto: indicators not precalculated",
+                    )
                     return False
                 idx = last_pos_by_date.get(bar_time.date())
                 if idx is None:
-                    logger.debug("chaser backtest filter veto: no bar for %s", bar_time.date())
+                    _log_veto_once(
+                        "no_bar",
+                        "chaser backtest filter veto: no bar for %s",
+                        bar_time.date(),
+                    )
                     return False
                 adx_val = adx_arr[idx] if idx < len(adx_arr) else np.nan
                 rsi_val = rsi_arr[idx] if idx < len(rsi_arr) else np.nan
                 vol_avg_val = vol_avg_arr[idx] if idx < len(vol_avg_arr) else np.nan
                 volume_val = volumes[idx] if idx < len(volumes) else np.nan
                 if pd.isna(adx_val):
-                    logger.debug("chaser backtest filter veto: adx NaN at %s", bar_time.date())
+                    _log_veto_once(
+                        "adx_nan",
+                        "chaser backtest filter veto: adx NaN at %s",
+                        bar_time.date(),
+                    )
                     return False
                 if adx_val < CHASER_ADX_MIN:
                     return False
                 if pd.isna(rsi_val):
-                    logger.debug("chaser backtest filter veto: rsi NaN at %s", bar_time.date())
+                    _log_veto_once(
+                        "rsi_nan",
+                        "chaser backtest filter veto: rsi NaN at %s",
+                        bar_time.date(),
+                    )
                     return False
                 if rsi_val > CHASER_RSI_HI:
                     return False
                 if pd.isna(vol_avg_val) or pd.isna(volume_val):
-                    logger.debug("chaser backtest filter veto: volume NaN at %s", bar_time.date())
+                    _log_veto_once(
+                        "volume_nan",
+                        "chaser backtest filter veto: volume NaN at %s",
+                        bar_time.date(),
+                    )
                     return False
                 if volume_val < vol_avg_val * CHASER_VOLUME_MULT:
                     return False
                 return True
-            except Exception:
+            except Exception as exc:
+                exc_type = type(exc)
+                if exc_type in _exc_log_seen:
+                    return False
+                _exc_log_seen.add(exc_type)
                 logger.exception("chaser backtest filter veto: lookup error (fail closed)")
                 return False
 
