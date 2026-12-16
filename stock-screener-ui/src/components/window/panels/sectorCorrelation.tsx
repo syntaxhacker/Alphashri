@@ -1,7 +1,6 @@
 import { createEffect, createMemo, onMount, Show, type Accessor } from "solid-js";
 import { Box, Loader, Select, Text, ToolbarRow, useColorScheme } from "@/ui";
-import { useStoreSubscription } from "@/hooks/useStoreSubscription";
-import type { SectorCorrelationResponse } from "@/types/sector";
+import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import {
   market as storeMarket,
   lookbackDays as storeLookbackDays,
@@ -42,41 +41,30 @@ const BENCHMARK_BY_MARKET: Record<CorrelationMarket, string> = {
   america: "SPY",
 };
 
-type CorrelationSnapshot = {
-  market: CorrelationMarket;
-  lookbackDays: number;
-  data: SectorCorrelationResponse | null;
-  isLoading: boolean;
-  error: string | null;
-};
-
 function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
-  const version = useStoreSubscription(subscribe);
-  const state = createMemo<CorrelationSnapshot>(() => {
-    version();
-    return {
-      market: storeMarket,
-      lookbackDays: storeLookbackDays,
-      data: storeData,
-      isLoading: storeIsLoading,
-      error: storeError,
-    };
-  });
+  // Subscribe per field so an unrelated store update (e.g. isLoading toggling)
+  // doesn't rebuild a combined snapshot object and force every downstream memo
+  // to recompute. Each selector is a primitive/ref compared by ===.
+  const market = useStoreSnapshot(subscribe, () => storeMarket);
+  const lookbackDays = useStoreSnapshot(subscribe, () => storeLookbackDays);
+  const data = useStoreSnapshot(subscribe, () => storeData);
+  const isLoading = useStoreSnapshot(subscribe, () => storeIsLoading);
+  const error = useStoreSnapshot(subscribe, () => storeError);
   const { colorScheme } = useColorScheme();
   const isDark = () => colorScheme() === "dark";
 
   const sortedSectors = createMemo(() => {
-    const sectors = state().data?.sectors;
+    const sectors = data()?.sectors;
     if (!sectors) return [];
     return [...sectors].sort((a, b) => a.rank_current - b.rank_current);
   });
 
-  const showLoading = () => state().isLoading && !state().data;
-  const showError = () => !!state().error && !showLoading();
+  const showLoading = () => isLoading() && !data();
+  const showError = () => !!error() && !showLoading();
   const showEmpty = () =>
     !showLoading() &&
     !showError() &&
-    (!state().data || state().data!.sector_names.length === 0);
+    (!data() || data()!.sector_names.length === 0);
 
   // Host ctx market wins over the panel's own selector. Registered before
   // onMount so the switch (and its fetch, which flips isLoading synchronously)
@@ -99,13 +87,13 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
   });
 
   const onMarketChange = (value: string | null) => {
-    if (!value || value === state().market) return;
+    if (!value || value === market()) return;
     setMarket(value as CorrelationMarket);
     void fetchCorrelationData();
   };
 
   const onLookbackChange = (value: string | null) => {
-    if (!value || Number(value) === state().lookbackDays) return;
+    if (!value || Number(value) === lookbackDays()) return;
     setLookbackDays(Number(value));
     void fetchCorrelationData();
   };
@@ -126,7 +114,7 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
             w={92}
             data-testid="window-sector-correlation-market"
             aria-label="Correlation market"
-            value={state().market}
+            value={market()}
             onChange={onMarketChange}
             data={CORRELATION_MARKETS.map((option) => ({ value: option.value, label: option.label }))}
           />
@@ -137,7 +125,7 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
           w={72}
           data-testid="window-sector-correlation-lookback"
           aria-label="Correlation lookback"
-          value={String(state().lookbackDays)}
+          value={String(lookbackDays())}
           onChange={onLookbackChange}
           data={CORRELATION_LOOKBACKS.map((option) => ({ value: String(option.value), label: option.label }))}
         />
@@ -166,7 +154,7 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
               className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2 p-3 text-center"
             >
               <Text size="xs" c="error">
-                {state().error}
+                {error()}
               </Text>
               <button
                 type="button"
@@ -217,8 +205,8 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
                 </Text>
                 <Box className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                   <CorrelationHeatmap
-                    matrix={state().data!.correlation_matrix}
-                    symbols={state().data!.sector_names}
+                    matrix={data()!.correlation_matrix}
+                    symbols={data()!.sector_names}
                     isDark={isDark()}
                     testId="window-sector-correlation-matrix"
                   />
@@ -234,7 +222,7 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
                 <Box className="flex min-h-0 min-w-0 flex-1">
                   <SectorBetaChart
                     sectors={sortedSectors()}
-                    benchmark={BENCHMARK_BY_MARKET[homeMarketDescriptor(state().market).apiMarket]}
+                    benchmark={BENCHMARK_BY_MARKET[homeMarketDescriptor(market()).apiMarket]}
                     isDark={isDark()}
                   />
                 </Box>
