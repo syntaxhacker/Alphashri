@@ -1,4 +1,4 @@
-import { Show, For, createEffect, createSignal, createMemo, onCleanup } from "solid-js";
+import { Show, For, createEffect, createSignal } from "solid-js";
 import {
   Modal, Stack, Text, Badge, Group, Button, Paper,
   ScrollArea, Loader, Center,
@@ -9,9 +9,12 @@ import { fetchSurges } from "../../api/notifications";
 import type { PriceSurgeEvent } from "../../types/notifications";
 import { formatTimeAgo } from "../../utils/ui-helpers";
 import { ErrorAlert } from "../common/states";
-import { unreadSurgeCount } from "../../state/store/notificationsSlice";
 import { useSymbolDock } from "../common/symbolDockContext";
-import { resolveTodayCount, acknowledgeFromResponse } from "./surgeAlertCount";
+import { acknowledgeFromResponse } from "./surgeAlertCount";
+
+// Compatibility re-export: the bell hook lives in its own module so consumers
+// like AppLayout can use it without pulling this panel into the initial bundle.
+export { useSurgeAlertTotal } from "./useSurgeAlertTotal";
 
 const PAGE_SIZE = 10;
 
@@ -26,34 +29,6 @@ export function mergeSurgeEvents(previous: PriceSurgeEvent[], next: PriceSurgeEv
   return Array.from(
     new Map([...previous, ...next].map((event) => [event.id, event] as const)).values(),
   );
-}
-
-/**
- * Unread surge alerts for the current IST session. `refreshKey` may be a value
- * or an accessor — the refetch re-arms whenever it changes. The all-time row
- * count is never used here: it grows without bound and made the bell announce
- * thousands of "surge alerts".
- */
-export function useSurgeAlertTotal(refreshKey: number | (() => number) = 0): () => number {
-  const [todayCount, setTodayCount] = createSignal(0);
-
-  createEffect(() => {
-    const key = typeof refreshKey === "function" ? refreshKey() : refreshKey;
-    void key;
-    let active = true;
-    fetchSurges(1, 0)
-      .then((data) => {
-        if (active) setTodayCount(resolveTodayCount(data));
-      })
-      .catch(() => {
-        if (active) setTodayCount(0);
-      });
-    onCleanup(() => {
-      active = false;
-    });
-  });
-
-  return createMemo(() => unreadSurgeCount(todayCount()));
 }
 
 export function NotificationsPanel(props: { opened: boolean; onClose: () => void }) {

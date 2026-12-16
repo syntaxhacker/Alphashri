@@ -396,12 +396,27 @@ function treemapRects(chart: unknown): Map<string, { width: number; height: numb
   return rects;
 }
 
+/** Merge fit results back; `includeOverlay` also re-sends the logo series. */
+function mergeFitData(chart: unknown, option: unknown, includeOverlay: boolean): void {
+  const series = (option as { series?: Array<{ data?: unknown }> }).series ?? [];
+  const patch =
+    includeOverlay && series.length > 1
+      ? { series: [{ data: series[0]?.data }, { data: series[1]?.data }] }
+      : { series: [{ data: series[0]?.data }] };
+  (chart as { setOption?: (option: unknown, opts?: unknown) => void }).setOption?.(patch, {
+    lazyUpdate: false,
+  });
+}
+
 /**
  * ECharts sizes a treemap label to its tile's content box and then truncates
  * with an ellipsis. Re-check the real rects after layout and suppress labels
  * that cannot carry both lines; the legend names every sector anyway.
+ *
+ * Mutates the option's data in place and reports whether anything changed;
+ * the caller decides how to merge the result back.
  */
-export function fitTreemapLabelVisibility(chart: unknown, option: unknown): boolean {
+function fitTreemapLabelData(chart: unknown, option: unknown): boolean {
   const allSeries = (option as { series?: Array<{ type?: string; data?: SectorTreemapDatum[] }> })
     .series;
   const series = allSeries?.[0];
@@ -449,12 +464,12 @@ export function fitTreemapLabelVisibility(chart: unknown, option: unknown): bool
       changed = true;
     }
   }
-  if (changed) {
-    (chart as { setOption?: (option: unknown, opts?: unknown) => void }).setOption?.(
-      { series: [{ data: series.data }] },
-      { lazyUpdate: false },
-    );
-  }
+  return changed;
+}
+
+export function fitTreemapLabelVisibility(chart: unknown, option: unknown): boolean {
+  const changed = fitTreemapLabelData(chart, option);
+  if (changed) mergeFitData(chart, option, false);
   return changed;
 }
 
@@ -740,8 +755,11 @@ export function buildStockLogoOverlaySeries(
  * built, Tier 2 centred logo-only on tiles too small for badge + labels,
  * Tier 3 hidden. Without Tier 2 the all-sectors stock view (~500 uniform
  * ~28px tiles) rendered completely blank — no labels fit either.
+ *
+ * Mutates the option's data in place and reports whether anything changed;
+ * the caller decides how to merge the result back.
  */
-export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean {
+function fitStockLogoData(chart: unknown, option: unknown): boolean {
   const series = (option as { series?: Array<{ type?: string; data?: StockLogoDatum[] }> }).series;
   const logoSeries = series?.[1];
   if (!logoSeries || logoSeries.type !== "treemap" || !Array.isArray(logoSeries.data)) return false;
@@ -803,13 +821,26 @@ export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean
       changed = true;
     }
   }
-  if (changed) {
-    (chart as { setOption?: (option: unknown, opts?: unknown) => void }).setOption?.(
-      { series: [{ data: series[0]?.data }, { data: logoSeries.data }] },
-      { lazyUpdate: false },
-    );
-  }
   return changed;
+}
+
+export function fitStockLogoVisibility(chart: unknown, option: unknown): boolean {
+  const changed = fitStockLogoData(chart, option);
+  if (changed) mergeFitData(chart, option, true);
+  return changed;
+}
+
+/**
+ * One post-layout pass for both fits: label visibility and logo tiers are
+ * derived from the same treemap rects, so their results merge back with a
+ * single `setOption` instead of one merge per fit.
+ */
+function fitTreemapOverlays(chart: unknown, option: unknown): boolean {
+  const labelsChanged = fitTreemapLabelData(chart, option);
+  const logosChanged = fitStockLogoData(chart, option);
+  if (!labelsChanged && !logosChanged) return false;
+  mergeFitData(chart, option, true);
+  return true;
 }
 
 export function SectorHeatmapView(props: SectorHeatmapViewProps) {
@@ -1055,6 +1086,36 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
 
   const activate = (symbol: string) => props.onSymbolClick?.(symbol);
 
+  // Post-layout fits (label visibility + logo tiers) share one frame: both
+  // read the same treemap rects and merge back together, so a burst of
+  // applies or resize events costs at most one fit + one merge per frame.
+  let fitFrame: number | undefined;
+  let resizeFrame: number | undefined;
+
+  const cancelFitFrame = () => {
+    if (fitFrame !== undefined && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(fitFrame);
+    }
+    fitFrame = undefined;
+  };
+
+  const runFitPass = () => {
+    if (disposed || !chart || !appliedOption) return;
+    fitTreemapOverlays(chart, appliedOption);
+  };
+
+  const scheduleFitPass = () => {
+    if (typeof requestAnimationFrame !== "function") {
+      runFitPass();
+      return;
+    }
+    if (fitFrame !== undefined) return;
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = undefined;
+      runFitPass();
+    });
+  };
+
   async function applyOption(next: ReturnType<typeof option>) {
     const lib = await loadEcharts();
     if (disposed || !chartEl || !lib) return;
@@ -1082,18 +1143,8 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
     appliedOption = next;
     // Treemap nodes receive their final rects during the render step, not in
     // the setOption call itself. Measure on the next frame, then hide labels
-    // that cannot carry their two lines.
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => {
-        if (!disposed && chart && appliedOption) {
-          fitTreemapLabelVisibility(chart, appliedOption);
-          fitStockLogoVisibility(chart, appliedOption);
-        }
-      });
-    } else {
-      fitTreemapLabelVisibility(chart, next);
-      fitStockLogoVisibility(chart, next);
-    }
+    // and badges that cannot carry their lines.
+    scheduleFitPass();
   }
 
   createEffect(() => {
@@ -1102,22 +1153,38 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
 
   createEffect(() => {
     const handleResize = () => {
-      chart?.resize();
-      if (chart && appliedOption && typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => {
-          if (!disposed && chart && appliedOption) {
-            fitTreemapLabelVisibility(chart, appliedOption);
-            fitStockLogoVisibility(chart, appliedOption);
-          }
-        });
+      if (typeof requestAnimationFrame !== "function") {
+        chart?.resize();
+        cancelFitFrame();
+        runFitPass();
+        return;
       }
+      // One pending frame per burst: every resize event before it fires
+      // measures the same final size, so coalescing loses nothing.
+      if (resizeFrame !== undefined) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined;
+        if (disposed || !chart) return;
+        // A fit queued by the last apply measured the pre-resize rects; this
+        // frame re-measures after resize, so it supersedes that one.
+        cancelFitFrame();
+        chart.resize();
+        runFitPass();
+      });
     };
     window.addEventListener("resize", handleResize);
-    onCleanup(() => window.removeEventListener("resize", handleResize));
+    onCleanup(() => {
+      window.removeEventListener("resize", handleResize);
+      if (resizeFrame !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(resizeFrame);
+      }
+      resizeFrame = undefined;
+    });
   });
 
   onCleanup(() => {
     disposed = true;
+    cancelFitFrame();
     cancelLogoIdle();
     chart?.dispose();
     chart = undefined;

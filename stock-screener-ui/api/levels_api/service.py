@@ -17,6 +17,8 @@ import json
 import logging
 import math
 import threading
+import time
+from copy import deepcopy
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -449,8 +451,92 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
     }
 
 
+#: Upper bound on how long a cached bulk payload is reused even when its cheap
+#: version aggregate still matches. The 52W columns change only on the daily
+#: sync, so this bounds staleness for writes that bypass ``updated_at``; the
+#: version check is the primary invalidation signal.
+_WEEK52_BULK_CACHE_MAX_AGE_SECONDS = 300.0
+
+_WEEK52_BULK_CACHE_LOCK = threading.Lock()
+_WEEK52_BULK_CACHE: dict[str, Any] = {
+    "bind": None,
+    "version": None,
+    "stored_at": 0.0,
+    "payload": None,
+}
+
+
+def _week52_bulk_version(db: Any) -> tuple[Any, ...]:
+    """Cheap content version of the populated 52W rows.
+
+    ``count`` catches inserts/deletes, ``updated_at`` advances on every row
+    write (the sync sets it explicitly) and ``computed_at`` catches rewrites
+    that keep both. A failed read raises ``Week52ReadError``: a cache probe
+    must never be mistaken for an empty table.
+    """
+    from db.models.level_book import StockLevelBook
+
+    try:
+        count, max_computed, max_updated = (
+            db.query(
+                func.count(StockLevelBook.symbol),
+                func.max(StockLevelBook.computed_at),
+                func.max(StockLevelBook.updated_at),
+            )
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .one()
+        )
+    except Exception as exc:
+        logger.warning("52W LevelBook bulk version read failed: %s", exc)
+        raise Week52ReadError("52W LevelBook store unavailable") from exc
+    return (count, max_computed, max_updated)
+
+
+def _cached_week52_bulk(bind: Any, version: tuple[Any, ...]) -> Optional[dict[str, Any]]:
+    """Return the cached payload for this store/version, if still fresh.
+
+    The cache is scoped to the session's bind so a different database (tests,
+    a second store) can never be served another store's rows.
+    """
+    with _WEEK52_BULK_CACHE_LOCK:
+        if (
+            _WEEK52_BULK_CACHE["bind"] is bind
+            and _WEEK52_BULK_CACHE["version"] == version
+            and _WEEK52_BULK_CACHE["payload"] is not None
+            and time.monotonic() - _WEEK52_BULK_CACHE["stored_at"]
+            < _WEEK52_BULK_CACHE_MAX_AGE_SECONDS
+        ):
+            return _WEEK52_BULK_CACHE["payload"]
+    return None
+
+
+def _store_week52_bulk(
+    bind: Any, version: tuple[Any, ...], payload: dict[str, Any]
+) -> None:
+    with _WEEK52_BULK_CACHE_LOCK:
+        _WEEK52_BULK_CACHE.update(
+            {
+                "bind": bind,
+                "version": version,
+                "stored_at": time.monotonic(),
+                "payload": payload,
+            }
+        )
+
+
 def load_week52_bulk() -> dict[str, Any]:
     """Read every populated 52W LevelBook 1D row plus its snapshot metadata.
+
+    The projected payload is cached in-process and reused while a cheap
+    aggregate (row count + newest ``computed_at``/``updated_at``) is unchanged,
+    so repeated requests no longer reload and re-project every row; the daily
+    sync is the only writer. Callers receive a deep copy, so they cannot
+    mutate the cached payload.
 
     An empty table is the documented empty payload, never an error; a failed
     read raises ``Week52ReadError`` instead of pretending there are no rows.
@@ -459,6 +545,11 @@ def load_week52_bulk() -> dict[str, Any]:
 
     db = _week52_session()
     try:
+        bind = db.get_bind()
+        version = _week52_bulk_version(db)
+        cached = _cached_week52_bulk(bind, version)
+        if cached is not None:
+            return deepcopy(cached)
         try:
             rows = (
                 db.query(StockLevelBook)
@@ -473,7 +564,9 @@ def load_week52_bulk() -> dict[str, Any]:
         except Exception as exc:
             logger.warning("52W LevelBook bulk read failed: %s", exc)
             raise Week52ReadError("52W LevelBook store unavailable") from exc
-        return _week52_bulk_from_rows(rows)
+        payload = _week52_bulk_from_rows(rows)
+        _store_week52_bulk(bind, version, payload)
+        return deepcopy(payload)
     finally:
         db.close()
 
