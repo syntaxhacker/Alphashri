@@ -59,7 +59,7 @@ __all__ = [
     "COOLDOWN_SEC_MAX",
     "MAX_ID_LENGTH",
     "SYMBOL_RE",
-    "MARKETS",
+    "WATCH_MARKETS",
     "SEVERITIES",
     "WatchSeverity",
     "WatchMarket",
@@ -123,7 +123,11 @@ MAX_ID_LENGTH = 36
 SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]{1,32}$")
 
 #: Storage-layer markets (brief-locked); engine ticks india only in v1.
-MARKETS = ("india", "usa")
+#: Named WATCH_MARKETS, not the api.tv transport dict of the same bare
+#: name: that one maps public keys to scanner URL segments (usa ->
+#: america, plus global/futures), while these are the stored watchlist
+#: markets only -- a different concept that must not widen with it.
+WATCH_MARKETS = ("india", "usa")
 WatchMarket = Literal["india", "usa"]
 
 SEVERITIES = ("info", "warning", "high", "critical")
