@@ -82,14 +82,14 @@ moves point the same way as the rest of the hour - shown as chances, not certain
 
 <section id="highlights">
 <div class="kpis">
-<div class="kpi amber"><div class="k">Minute-0 range</div><div class="v">2.14x</div><div class="d">vs the bucket's middle - core 1.09x</div></div>
-<div class="kpi amber"><div class="k">Hourly first-5 range</div><div class="v">1.36x</div><div class="d">vs middle - core 1.03x</div></div>
-<div class="kpi red"><div class="k">Hourly last-5 range</div><div class="v">0.95x</div><div class="d">vs middle - core 0.97x</div></div>
-<div class="kpi"><div class="k">Core minute-59 range</div><div class="v">0.95x</div><div class="d">core buckets' last minute vs middle</div></div>
+<div class="kpi amber"><div class="k">Minute-0 range</div><div class="v">2.14x</div><div class="d">pooled over all bars vs middle - core 1.09x</div></div>
+<div class="kpi amber"><div class="k">Hourly first-5 range</div><div class="v">1.36x</div><div class="d">per-day median vs middle - core 1.03x</div></div>
+<div class="kpi red"><div class="k">Hourly last-5 range</div><div class="v">0.95x</div><div class="d">per-day median vs middle - core 0.97x</div></div>
+<div class="kpi"><div class="k">Core minute-59 range</div><div class="v">0.95x</div><div class="d">per-day median: core buckets' last minute vs middle</div></div>
 <div class="kpi blue"><div class="k">First 5 -&gt; rest</div><div class="v">50.8%</div><div class="d">rest of hour same way - core 49.8%</div></div>
 <div class="kpi blue"><div class="k">Hour -&gt; last 5 continues</div><div class="v">52.6%</div><div class="d">core 53.4%</div></div>
 <div class="kpi"><div class="k">Top-2 buckets share</div><div class="v">40.8%</div><div class="d">of all points travelled (full buckets)</div></div>
-<div class="kpi amber"><div class="k">Futures first-5 volume</div><div class="v">2.16x</div><div class="d">vs middle - 21-session supplement only</div></div>
+<div class="kpi amber"><div class="k">Futures first-5 volume</div><div class="v">2.16x</div><div class="d">pooled vs middle - 21-session supplement only</div></div>
 </div>
 <div class="callout"><b>Verdict in one line:</b> the all-bucket hot start is mostly the 09:15 OPEN bucket; ordinary buckets start only slightly hot and end quiet. Minute 0 runs 2.14x full / 1.09x core the middle range; the first 5 minutes run 1.39x / 1.04x pooled over bars (points; index volume does not exist) - per day against itself the core first-5 median is only 1.03x, because the 09:15 bucket (first 5 at 2.71x its own middle) is excluded from core. The last 5 minutes run 0.95x full / 0.97x core (each day against itself; core minute 59: 0.95x). Inside the hour, first 5 minutes -&gt; rest is a coin flip (50.8%), and hour-so-far -&gt; last 5 slightly <i>continues</i> (52.6% full / 53.4% core) - unlike MNQ, where endings fade. Boundaries: the 09:15 open first 5 run 2.71x its own bucket's middle (3.75x the day's core middle per day); excluding the 09:15 bucket moves the pooled first-5 ratio by 26.4%; the 14:15 bucket's last 5 run 1.02x - see boundary cases.</div>
 </section>
@@ -152,10 +152,10 @@ Treat this as a directional cross-check on 21 sessions, not a headline: it canno
 
 <h2 id="verdict">Verdict - how to use these probabilities</h2>
 <div class="panel"><ul>
-<li><b>Every hourly bucket (H): open-bucket hot start, quiet endings.</b> First minutes run hot mainly in the 09:15 bucket - first 5 minutes 1.36x that bucket's middle (full buckets; core 1.03x; minute 0: 2.14x / 1.09x), in points. Last 5 minutes run 0.95x full / 0.97x core (core minute 59: 0.95x) - except at boundaries (14:15 bucket last 5: 1.02x). Inside the hour, first 5 -&gt; rest is a coin flip (50.8% full), first 1 minute -&gt; rest is slightly above coin flip (52.7% full / 54.5% core), and hour-so-far -&gt; last 5 slightly continues (52.6% full / 53.4% core) - the opposite sign from MNQ's fading endings. It is mostly range travelled, not net travel: first-5 net move beats a middle block in only 51.2% of hours.</li>
+<li><b>Every hourly bucket (H): open-bucket hot start, quiet endings.</b> First minutes run hot mainly in the 09:15 bucket - first 5 minutes 1.36x the middle (per-day median, full buckets; core 1.03x per-day median; minute 0 pooled over all bars: 2.14x / 1.09x), in points. Last 5 minutes run 0.95x full / 0.97x core (per-day medians; core minute 59: 0.95x per-day median) - except at boundaries (14:15 bucket last 5: 1.02x). Inside the hour, first 5 -&gt; rest is a coin flip (50.8% full), first 1 minute -&gt; rest is slightly above coin flip (52.7% full / 54.5% core), and hour-so-far -&gt; last 5 slightly continues (52.6% full / 53.4% core) - the opposite sign from MNQ's fading endings. It is mostly range travelled, not net travel: first-5 net move beats a middle block in only 51.2% of hours.</li>
 <li><b>Where movement concentrates:</b> the top-2 buckets carry 40.8% of points travelled; busiest is 09:15 IST (24.0%). Inside buckets, first/last-5 shares vs the uniform 8.3% benchmark are in the concentration table.</li>
 <li><b>Boundary cases only (session open/close):</b> the 09:15 open is the extreme version of the hot-start pattern - first 5 min 3.75x the day's core middle per day. The close lifts only the 14:15 bucket's last minutes (1.02x). The 15:15 partial is excluded from headlines (0.71x the 14:15 middle level). Treat all three as boundaries of the hourly pattern, not separate effects.</li>
-<li><b>Volume:</b> the 257-day headline is points-only because index candles have no volume. The 21-session live-contract supplement (first-5 volume 2.16xx its middle) is a small-sample cross-check only.</li>
+<li><b>Volume:</b> the 257-day headline is points-only because index candles have no volume. The 21-session live-contract supplement (pooled first-5 volume 2.16x its middle) is a small-sample cross-check only.</li>
 </ul></div>
 
 <h2 id="method">Method &amp; data sources</h2>
