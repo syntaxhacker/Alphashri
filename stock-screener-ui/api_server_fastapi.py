@@ -216,6 +216,9 @@ PREWARM_INTERVAL = int(os.environ.get("PREWARM_INTERVAL_SEC", "60"))
 # in unrelated endpoints. Each screener now gets its own slot, so at most one
 # heavy job is in flight at a time.
 PREWARM_STAGGER_SEC = float(os.environ.get("PREWARM_STAGGER_SEC", "10"))
+# Let boot finish before the first heavy prewarm pass (avoids compute spike at
+# startup during market hours). Env-tunable for constrained environments.
+PREWARM_STARTUP_DELAY_SEC = float(os.environ.get("PREWARM_STARTUP_DELAY_SEC", "30"))
 
 # The 52W sweep makes ~200 sequential Upstox calls (~100s), so the lock must
 # outlive the compute: the 30s default expires mid-flight and lets a second
@@ -228,6 +231,11 @@ SCREENER_WAIT_TIMEOUT = 15.0
 
 
 async def screener_prewarm_task():
+    # Let boot finish before the first heavy prewarm pass.
+    try:
+        await asyncio.sleep(PREWARM_STARTUP_DELAY_SEC)
+    except asyncio.CancelledError:
+        return
     while True:
         try:
             if _is_market_hours():
