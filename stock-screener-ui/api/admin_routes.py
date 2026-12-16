@@ -166,8 +166,9 @@ def clear_52w_range_data(*, clear_db: bool) -> dict:
                 StockLevelBook.close_52w.isnot(None),
                 StockLevelBook.days_ago_52w.isnot(None),
             )
-            db_deleted = db.query(StockLevelBook).filter(populated).count()
-            db.query(StockLevelBook).filter(populated).update(
+            # The update's rowcount is the number of rows cleared, so no
+            # separate count() query is needed.
+            db_deleted = db.query(StockLevelBook).filter(populated).update(
                 {
                     StockLevelBook.high_52w: None,
                     StockLevelBook.low_52w: None,
