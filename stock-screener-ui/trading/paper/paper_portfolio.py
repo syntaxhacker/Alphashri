@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
@@ -42,6 +42,11 @@ class PaperTrader:
     - Trading cost simulation
     - Performance tracking
     """
+
+    # Cap on the retained PaperTrade objects. The rolling aggregates below
+    # are lifetime-exact, so trimming the list only bounds memory, never the
+    # values reported by get_portfolio_status().
+    MAX_TRADES_IN_MEMORY = 1000
 
     def __init__(
         self,
@@ -100,12 +105,28 @@ class PaperTrader:
         self.pending_orders: Dict[str, PaperOrder] = {}
         self.trades: List[PaperTrade] = []
 
+        # Rolling trade aggregates, updated on append so the status method
+        # never re-scans the (capped) trade history.
+        self._total_trades = 0
+        self._realized_total = 0.0
+        self._realized_by_day: Dict[date, float] = {}
+        self._realized_split_day: Optional[date] = None
+        self._realized_before_today = 0.0
+        self._realized_today = 0.0
+        self._strategy_realized: Dict[int, float] = {}
+        self._strategy_trade_counts: Dict[int, int] = {}
+        self._agg_valid = False
+        self._last_recorded_trade: Optional[PaperTrade] = None
+
         self._order_counter = 0
         self._trade_counter = 0
 
         self.daily_pnl = 0.0
         self.daily_trades = 0
         self.day_start = datetime.now(app_config.IST).date()
+        # The today/before-today split starts valid for the current session;
+        # appends then keep it exact in trade order until the day rolls over.
+        self._realized_split_day = self.day_start
 
         self._init_trade_counter()
 
@@ -353,7 +374,7 @@ class PaperTrader:
 
         del self.positions[symbol]
 
-        self.trades.append(trade)
+        self._record_trade(trade)
 
         self.daily_pnl += net_pnl
         self.daily_trades += 1
@@ -392,6 +413,99 @@ class PaperTrader:
         except Exception:
             return None
 
+    def _accumulate_trade(self, trade: PaperTrade) -> Optional[date]:
+        """Fold one trade into the rolling aggregates; return its IST exit date."""
+        net_pnl = float(trade.net_pnl or 0)
+        self._total_trades += 1
+        self._realized_total += net_pnl
+
+        strategy_id = getattr(trade, 'strategy_id', 0)
+        self._strategy_realized[strategy_id] = (
+            self._strategy_realized.get(strategy_id, 0.0) + net_pnl
+        )
+        self._strategy_trade_counts[strategy_id] = (
+            self._strategy_trade_counts.get(strategy_id, 0) + 1
+        )
+
+        exit_date = self._ist_session_date(getattr(trade, 'exit_time', None))
+        if exit_date is not None:
+            self._realized_by_day[exit_date] = (
+                self._realized_by_day.get(exit_date, 0.0) + net_pnl
+            )
+        return exit_date
+
+    def _ensure_aggregates(self):
+        """Rebuild the rolling aggregates if trades were replaced externally.
+
+        Direct assignment (tests, restores) bypasses _record_trade; the
+        one-time rebuild keeps status values identical to a full re-scan.
+        """
+        trades = self.trades
+        last = trades[-1] if trades else None
+        if (
+            getattr(self, '_agg_valid', False)
+            and getattr(self, '_last_recorded_trade', None) is last
+            and len(trades) == min(getattr(self, '_total_trades', 0), self.MAX_TRADES_IN_MEMORY)
+        ):
+            return
+
+        self._total_trades = 0
+        self._realized_total = 0.0
+        self._realized_by_day = {}
+        self._strategy_realized = {}
+        self._strategy_trade_counts = {}
+        self._realized_split_day = None
+        self._realized_before_today = 0.0
+        self._realized_today = 0.0
+        for trade in trades:
+            self._accumulate_trade(trade)
+        self._last_recorded_trade = last
+        self._agg_valid = True
+
+    def _record_trade(self, trade: PaperTrade):
+        """Append a completed trade and update the rolling aggregates.
+
+        The retained list is capped at MAX_TRADES_IN_MEMORY (oldest dropped);
+        every aggregate stays lifetime-exact, so status output is the same as
+        a full re-scan of all trades ever recorded.
+        """
+        self._ensure_aggregates()
+        self.trades.append(trade)
+
+        exit_date = self._accumulate_trade(trade)
+        # Keep the cached today/before-today split exact without a rescan.
+        if exit_date is not None:
+            if exit_date == self._realized_split_day:
+                self._realized_today += float(trade.net_pnl or 0)
+            elif self._realized_split_day is not None and exit_date < self._realized_split_day:
+                self._realized_before_today += float(trade.net_pnl or 0)
+
+        if len(self.trades) > self.MAX_TRADES_IN_MEMORY:
+            del self.trades[:len(self.trades) - self.MAX_TRADES_IN_MEMORY]
+
+        self._last_recorded_trade = trade
+        self._agg_valid = True
+
+    def _realized_split(self, today: date) -> tuple:
+        """Return (realized before today, realized today) net of all trades.
+
+        Cached per session day and rebuilt from per-day buckets only when the
+        day rolls over (or after an external trade-list replacement), never
+        from the trade list.
+        """
+        if self._realized_split_day != today:
+            realized_before_today = 0.0
+            realized_today = 0.0
+            for exit_date, net_pnl in self._realized_by_day.items():
+                if exit_date < today:
+                    realized_before_today += net_pnl
+                elif exit_date == today:
+                    realized_today += net_pnl
+            self._realized_split_day = today
+            self._realized_before_today = realized_before_today
+            self._realized_today = realized_today
+        return self._realized_before_today, self._realized_today
+
     def _position_pnl_fields(self, pos) -> dict:
         gross = pos.unrealized_pnl
         costs_est_entry = self._entry_costs_est(pos.entry_price, pos.quantity, pos.side)
@@ -428,23 +542,16 @@ class PaperTrader:
 
         total_value = self.cash + total_position_value
 
-        realized_pnl = sum(t.net_pnl for t in self.trades)
+        self._ensure_aggregates()
+        realized_pnl = self._realized_total
 
         # Canonical daily definition: realized today (IST session, net) +
         # unrealized net of open positions. day_start_total_value is the
         # start-of-day capital base (initial + realized before today).
         # total_pnl/total_pnl_pct remain vs initial_capital (all-time).
+        # Both splits come from rolling aggregates, not a trade-list rescan.
         today = datetime.now(app_config.IST).date()
-        realized_today_net = 0.0
-        realized_before_today_net = 0.0
-        for t in self.trades:
-            exit_date = self._ist_session_date(getattr(t, 'exit_time', None))
-            if exit_date is None:
-                continue
-            if exit_date == today:
-                realized_today_net += float(t.net_pnl or 0)
-            elif exit_date < today:
-                realized_before_today_net += float(t.net_pnl or 0)
+        realized_before_today_net, realized_today_net = self._realized_split(today)
         day_start_total_value = self.initial_capital + realized_before_today_net
         daily_pnl = realized_today_net + unrealized_pnl_net
 
@@ -462,7 +569,7 @@ class PaperTrader:
             'total_pnl': round(total_value - self.initial_capital, 2),
             'total_pnl_pct': round((total_value - self.initial_capital) / self.initial_capital * 100, 2) if self.initial_capital else 0.0,
             'positions': len(self.positions),
-            'trades': len(self.trades),
+            'trades': self._total_trades,
             'daily_pnl': round(daily_pnl, 2),
             'day_start_total_value': round(day_start_total_value, 2),
             'daily_pnl_pct': round(daily_pnl / day_start_total_value * 100, 2) if day_start_total_value else 0.0,
