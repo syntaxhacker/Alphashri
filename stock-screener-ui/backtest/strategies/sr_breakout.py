@@ -234,15 +234,10 @@ def run_single_stock_backtest(args):
         except Exception:
             pass
 
-        # Normalize bars for nautilus (requires UTC)
-        # Data from Upstox is in IST, we localize to UTC so nautilus treats 9:15 as 9:15
+        # Column-select once for both engines. The candle engine normalises the
+        # index itself (CandleData.from_frame: naive -> UTC, tz-aware -> UTC),
+        # so only the legacy nautilus path needs the explicit conversion below.
         df_copy = df[['open', 'high', 'low', 'close', 'volume']].copy()
-        if not isinstance(df_copy.index, pd.DatetimeIndex):
-            df_copy.index = pd.to_datetime(df_copy.index)
-        if df_copy.index.tz is None:
-            df_copy.index = df_copy.index.tz_localize('UTC')
-        else:
-            df_copy.index = df_copy.index.tz_convert('UTC')
 
         if get_engine_name is not None and get_engine_name() == "candle":
             from backtest.candle_engine import CandleData
@@ -264,6 +259,15 @@ def run_single_stock_backtest(args):
                 return {'symbol': symbol, 'success': False, 'error': 'No bars'}
             trades = validate_trades(trades, context="sr_breakout")
         else:
+            # Normalize bars for nautilus (requires UTC)
+            # Data from Upstox is in IST, we localize to UTC so nautilus treats 9:15 as 9:15
+            if not isinstance(df_copy.index, pd.DatetimeIndex):
+                df_copy.index = pd.to_datetime(df_copy.index)
+            if df_copy.index.tz is None:
+                df_copy.index = df_copy.index.tz_localize('UTC')
+            else:
+                df_copy.index = df_copy.index.tz_convert('UTC')
+
             if not _NAUTILUS_AVAILABLE:
                 return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
             trades = _legacy_trades_on_frame(
