@@ -1,8 +1,7 @@
-import { Show, Suspense, createEffect, createSignal, lazy, type JSX } from "solid-js";
+import { Show, Suspense, createEffect, lazy, type JSX } from "solid-js";
 import { Center, Loader, Notifications } from "@/ui";
 import { Navigate, Route, Router, useLocation } from "@solidjs/router";
 import { AuthProvider, useAuth } from "./components/auth/AuthProvider";
-import { LoginForm, RegisterForm } from "./components/auth/LoginForm";
 import { NotificationContainer } from "./components/notifications/NotificationContainer";
 import { GlobalSpotlightHost } from "./components/search/GlobalSpotlightHost";
 import { PreviewChartProvider } from "./components/common/PreviewChartProvider";
@@ -40,6 +39,9 @@ const SmcTrades = lazy(() => import("./pages/poc/SmcTrades"));
 const TickReplay = lazy(() => import("./pages/poc/TickReplay"));
 const ReplayStrategyPage = lazy(() => import("./pages/poc/ReplayStrategyPage"));
 const ReplayIndexPage = lazy(() => import("./pages/poc/ReplayIndexPage"));
+// The auth forms only render for logged-out visitors, so keep them out of the
+// initial bundle and load them on demand.
+const AuthScreen = lazy(() => import("./components/auth/AuthScreen"));
 
 /**
  * `/` is a back-compat alias. A legacy `?tab=` becomes a path segment so every
@@ -60,19 +62,6 @@ function RootRedirect() {
     );
   }
   return <Navigate href={`/screener${location.search}${location.hash}`} />;
-}
-
-function AuthScreen() {
-  const [showRegister, setShowRegister] = createSignal(false);
-
-  return (
-    <Show
-      when={showRegister()}
-      fallback={<LoginForm onSwitchToRegister={() => setShowRegister(true)} />}
-    >
-      <RegisterForm onSwitchToLogin={() => setShowRegister(false)} />
-    </Show>
-  );
 }
 
 /**
@@ -137,7 +126,20 @@ function AppContent() {
         </Center>
       }
     >
-      <Show when={auth.isAuthenticated} fallback={<AuthScreen />}>
+      <Show
+        when={auth.isAuthenticated}
+        fallback={
+          <Suspense
+            fallback={
+              <Center className="auth-loading">
+                <Loader size="sm" />
+              </Center>
+            }
+          >
+            <AuthScreen />
+          </Suspense>
+        }
+      >
         <Router root={Shell}>
           <Route path="/" component={RootRedirect} />
           <Route path="/home" component={HomePage} />
