@@ -71,6 +71,9 @@ function bundleBudgetReporter() {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const sentryEnabled = Boolean(
+    process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT,
+  );
 
   return {
     // Solid ships browser + server builds behind export conditions. Keep the
@@ -92,18 +95,22 @@ export default defineConfig(({ mode }) => {
     plugins: [
       solid(),
       tailwindcss(),
-      sentryVitePlugin({
-        org: process.env.SENTRY_ORG,
-        project: process.env.SENTRY_PROJECT,
-        authToken: process.env.SENTRY_AUTH_TOKEN,
-        sourcemaps: {
-          filesToDeleteAfterUpload: ['dist/**/*.map'],
-        },
-      }),
+      ...(sentryEnabled
+        ? [
+            sentryVitePlugin({
+              org: process.env.SENTRY_ORG,
+              project: process.env.SENTRY_PROJECT,
+              authToken: process.env.SENTRY_AUTH_TOKEN,
+              sourcemaps: {
+                filesToDeleteAfterUpload: ['dist/**/*.map'],
+              },
+            }),
+          ]
+        : []),
       bundleBudgetReporter(),
     ],
     build: {
-      sourcemap: true,
+      sourcemap: sentryEnabled,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
