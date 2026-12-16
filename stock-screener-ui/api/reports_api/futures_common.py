@@ -54,6 +54,65 @@ REQUEST_TIMEOUT_SEC = 12.0
 #: futures plus the sibling symbols each query also returns.
 SEARCH_RECORDS = 10
 
+# Repeated loop/tick failures log a full traceback once, then a periodic summary.
+# This keeps persistent failures visible without flooding logs every interval.
+_ERROR_SUMMARY_EVERY_SEC = 300.0
+_LOOP_ERROR_BACKOFF_MAX_SEC = 300.0
+
+
+def _error_signature(exc: BaseException) -> str:
+    return f"{type(exc).__name__}:{exc}"
+
+
+def _log_failure_deduped(
+    logger: logging.Logger,
+    status: dict[str, Any],
+    state_key: str,
+    prefix: str,
+    *,
+    exc: BaseException | None = None,
+    signature: str | None = None,
+    level: int = logging.WARNING,
+) -> dict[str, Any]:
+    """Log a full traceback once per signature, then periodic summaries.
+
+    State is stored in ``status[state_key]`` (per-recorder) and cleared by
+    :func:`reset_state`.
+    """
+    now = time.monotonic()
+    sig = signature or (_error_signature(exc) if exc is not None else "unknown")
+    state = status.get(state_key)
+    if not isinstance(state, dict) or state.get("sig") != sig:
+        state = {"sig": sig, "first": now, "last_log": now, "suppressed": 0, "count": 1}
+        status[state_key] = state
+        logger.log(level, "%s (%s)", prefix, sig, exc_info=exc)
+        return state
+
+    state["count"] = int(state.get("count") or 0) + 1
+    state["suppressed"] = int(state.get("suppressed") or 0) + 1
+    last_log = float(state.get("last_log") or now)
+    elapsed = now - last_log
+    if elapsed >= _ERROR_SUMMARY_EVERY_SEC:
+        logger.log(
+            level,
+            "%s (%s) — repeating (%d occurrences in last %.0fs; traceback suppressed)",
+            prefix,
+            sig,
+            int(state.get("suppressed") or 0),
+            elapsed,
+        )
+        state["last_log"] = now
+        state["suppressed"] = 0
+    status[state_key] = state
+    return state
+
+
+def _loop_error_backoff_sec(state: dict[str, Any], *, base_sec: float) -> float:
+    """Simple bounded backoff for consecutive identical loop errors."""
+    count = int(state.get("count") or 1)
+    shift = min(max(0, count - 1), 4)  # base, 2x, 4x, 8x, 16x (capped)
+    return float(min(_LOOP_ERROR_BACKOFF_MAX_SEC, base_sec * (2 ** shift)))
+
 
 @dataclass(frozen=True)
 class RecorderSpec:
@@ -126,6 +185,7 @@ def reset_state(status: dict[str, Any], seen_cache: dict[str, set[str]],
     """Drop every in-process cache/counter (tests, manual restart)."""
     seen_cache.clear()
     contract_cache.clear()
+    status.clear()
     status.update(empty_status())
 
 
@@ -371,17 +431,28 @@ def _append_jsonl(path: Path, rows: list[dict]) -> None:
             fh.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 
+_TOKEN_ERROR_STATE: dict[str, Any] = {}
+
+
 def get_token() -> str:
     """Shared Upstox credential via the single resolver; ``""`` when unavailable."""
     try:
         from api.options import get_upstox_token
 
-        return str(get_upstox_token() or "")
-    except Exception:
+        token = str(get_upstox_token() or "")
+    except Exception as exc:
         # Recorder path: callers proceed tokenless and fail upstream, so the
         # missing credential must at least be visible in the log.
-        logger.warning("upstox token unavailable for futures recorder", exc_info=True)
+        _log_failure_deduped(
+            logger, _TOKEN_ERROR_STATE, "err",
+            "upstox token unavailable for futures recorder",
+            exc=exc,
+        )
         return ""
+    else:
+        if token:
+            _TOKEN_ERROR_STATE.pop("err", None)
+        return token
 
 
 async def get_json(url: str, params: Optional[dict], token: str) -> Any:
@@ -642,18 +713,31 @@ def advance(next_tick: float, interval_sec: float, now: float) -> float:
 
 async def run_tick(rt: Runtime) -> dict:
     try:
-        return await asyncio.wait_for(rt.record(), timeout=max(20.0, INTERVAL_SEC))
-    except asyncio.TimeoutError:
+        result = await asyncio.wait_for(rt.record(), timeout=max(20.0, INTERVAL_SEC))
+    except asyncio.TimeoutError as exc:
         rt.status["last_error"] = "tick timed out"
-        rt.logger.warning("%s: tick timed out", rt.spec.label)
+        _log_failure_deduped(
+            rt.logger, rt.status, "_tick_error",
+            f"{rt.spec.label}: tick timed out",
+            exc=exc, signature="TimeoutError:tick timed out",
+        )
         return {}
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # pragma: no cover - defensive
         rt.status["last_error"] = f"{type(exc).__name__}: {str(exc)[:180]}"
-        rt.logger.warning("%s: tick raised %s: %s", rt.spec.label,
-                          type(exc).__name__, exc)
+        _log_failure_deduped(
+            rt.logger, rt.status, "_tick_error",
+            f"{rt.spec.label}: tick raised",
+            exc=exc,
+        )
         return {}
+    else:
+        # A clean tick ends any prior error-dedupe window so a future incident
+        # logs its full traceback again.
+        if "_tick_error" in rt.status:
+            rt.status.pop("_tick_error", None)
+        return result
 
 
 async def recorder_loop(interval_sec: float, rt: Runtime) -> None:
@@ -679,10 +763,17 @@ async def recorder_loop(interval_sec: float, rt: Runtime) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # pragma: no cover - defensive
-            rt.logger.exception("%s: loop error (%s) — retrying",
-                                rt.spec.label, type(exc).__name__)
+            state = _log_failure_deduped(
+                rt.logger, rt.status, "_loop_error",
+                f"{rt.spec.label}: loop error — retrying",
+                exc=exc,
+            )
+            delay = _loop_error_backoff_sec(state, base_sec=interval_sec)
             next_tick = loop.time() + interval_sec
-            await asyncio.sleep(interval_sec)
+            await asyncio.sleep(delay)
+        else:
+            if "_loop_error" in rt.status:
+                rt.status.pop("_loop_error", None)
 
 
 async def start_task(interval_sec: float, rt: Runtime, enabled: bool,

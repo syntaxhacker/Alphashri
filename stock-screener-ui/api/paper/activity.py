@@ -40,6 +40,13 @@ def get_activity_feed(
     user_id = _get_user_id(user)
     events: list[dict] = []
 
+    # Clamp to prevent unbounded DB loads / oversized responses from user-controlled limit.
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 50
+    limit = max(1, min(limit, 200))
+
     from db.database import SessionLocal
     from db.models import Trade as TradeModel
     cutoff = datetime.now(config.IST) - timedelta(days=7)
@@ -58,6 +65,8 @@ def get_activity_feed(
                 except (ValueError, TypeError):
                     pass
             query = query.filter(TradeModel.exit_time >= cutoff)
+            # Fetch at most 2x the capped limit so merge with in-memory events
+            # can still surface recent items without loading an unbounded set.
             query = query.order_by(TradeModel.exit_time.desc()).limit(limit * 2)
             trades = query.all()
 

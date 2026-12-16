@@ -226,6 +226,10 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
         self.replay_mode = False
         self._replay_time = None
         self._replay_on_event = None
+        # Persist-state failure log dedupe/rate-limit
+        self._persist_state_last_error_key = None
+        self._persist_state_error_count = 0
+        self._persist_state_last_log_at = 0.0
 
     @classmethod
     def create_for_replay(cls, bot_config):
@@ -1111,8 +1115,32 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                     db.flush()
         except Exception as e:
             import traceback as _tb
-            console.print(f"[red]persist_state bot/strategy state failed: {e}[/red]")
-            console.print(_tb.format_exc())
+            err_key = f"{type(e).__name__}:{e}"
+            now = time.monotonic()
+            last_key = getattr(self, "_persist_state_last_error_key", None)
+            count = getattr(self, "_persist_state_error_count", 0)
+            last_log_at = getattr(self, "_persist_state_last_log_at", 0.0)
+            if err_key != last_key:
+                self._persist_state_last_error_key = err_key
+                self._persist_state_error_count = 1
+                self._persist_state_last_log_at = now
+                console.print(f"[red]persist_state bot/strategy state failed: {e}[/red]")
+                console.print(_tb.format_exc())
+            else:
+                count += 1
+                self._persist_state_error_count = count
+                if now - last_log_at >= 60:
+                    self._persist_state_last_log_at = now
+                    console.print(
+                        f"[red]persist_state bot/strategy state still failing (x{count}, same error): {e}[/red]"
+                        f" [dim](traceback suppressed; repeat)[/dim]"
+                    )
+        else:
+            if getattr(self, "_persist_state_error_count", 0):
+                console.print("[green]persist_state recovered after previous failures[/green]")
+            self._persist_state_last_error_key = None
+            self._persist_state_error_count = 0
+            self._persist_state_last_log_at = 0.0
 
         self._persist_scan_items_to_redis()
         self._persist_scan_items_to_db()
