@@ -820,16 +820,24 @@ def _ohlc_instrument_keys(symbols: list[str]) -> dict[str, str]:
     from chart_patterns._symbols import norm_symbol
     from db.database import SessionLocal
     from db.models import Instrument
+    from sqlalchemy import func
 
     want = {norm_symbol(s) for s in symbols}
     want.discard("")
     if not want:
         return {}
+    # Push symbol filter into SQL (small wanted set) instead of loading the
+    # whole NSE_EQ segment. Candidates are normalized; DB side is normalized
+    # too so behavior stays identical to the previous Python-side comparison.
+    candidates = list(want)
     db = SessionLocal()
     try:
         rows = (
             db.query(Instrument.trading_symbol, Instrument.instrument_key)
-            .filter(Instrument.segment == "NSE_EQ")
+            .filter(
+                Instrument.segment == "NSE_EQ",
+                func.upper(func.trim(Instrument.trading_symbol)).in_(candidates),
+            )
             .all()
         )
     finally:

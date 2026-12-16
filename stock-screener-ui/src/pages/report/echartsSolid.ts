@@ -20,6 +20,9 @@ export function createECharts(options: { onChartClick?: (params: unknown) => voi
   let pending: unknown = null;
   let cancelled = false;
   let ro: ResizeObserver | null = null;
+  let rafId = 0;
+  let lastW = 0;
+  let lastH = 0;
 
   /**
    * ECharts prints "Can't get DOM width or height" and leaves an unusable
@@ -33,6 +36,10 @@ export function createECharts(options: { onChartClick?: (params: unknown) => voi
       if (el.clientWidth <= 0 || el.clientHeight <= 0) return;
       chart = lib.init(el, null) as EChartsHandle;
       if (options.onChartClick) chart.on("click", options.onChartClick);
+      // init() sizes the canvas to the current box; record it so the first
+      // observer callback doesn't trigger a redundant resize.
+      lastW = el.clientWidth;
+      lastH = el.clientHeight;
     }
     if (pending !== null) {
       chart.setOption(pending, true);
@@ -40,15 +47,40 @@ export function createECharts(options: { onChartClick?: (params: unknown) => voi
     }
   };
 
-  const handleResize = () => {
+  const flushResize = () => {
+    rafId = 0;
+    if (!el || cancelled) return;
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    if (w <= 0 || h <= 0) {
+      // Reset so a re-show at the previous size is treated as a real change.
+      lastW = 0;
+      lastH = 0;
+      return;
+    }
+    const sizeChanged = w !== lastW || h !== lastH;
+    const hadChart = chart != null;
     ensure();
-    chart?.resize();
+    if (chart && hadChart && sizeChanged) {
+      chart.resize();
+    }
+    if (chart) {
+      lastW = w;
+      lastH = h;
+    }
   };
-  window.addEventListener("resize", handleResize);
+
+  const scheduleResize = () => {
+    if (cancelled || rafId) return;
+    rafId = requestAnimationFrame(flushResize);
+  };
 
   onCleanup(() => {
     cancelled = true;
-    window.removeEventListener("resize", handleResize);
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     ro?.disconnect();
     ro = null;
     chart?.dispose();
@@ -61,15 +93,14 @@ export function createECharts(options: { onChartClick?: (params: unknown) => voi
     lib = lib ?? (await loadEcharts());
     if (!el || cancelled || !lib) return;
     ensure();
-    chart?.resize();
   };
 
   return {
     ref: (node: HTMLDivElement) => {
       el = node;
-      if (typeof ResizeObserver !== "undefined" && el && !ro) {
+      if (typeof ResizeObserver !== "undefined" && !ro) {
         ro = new ResizeObserver(() => {
-          handleResize();
+          scheduleResize();
         });
         ro.observe(el);
       }
