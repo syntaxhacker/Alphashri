@@ -1,4 +1,4 @@
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber, createSubscriber } from "./createSubscriber";
 import type {
   ScreenerData,
   ScreenerOption,
@@ -18,8 +18,34 @@ export const DEFAULT_SCREENER_DATA: ScreenerData = {
   screener: "trending",
 };
 
-const { subscribe, notify: notifySubscribers } = createSubscriber();
-export { subscribe, notifySubscribers };
+const SCREENER_FIELDS = [
+  "data",
+  "isLoading",
+  "error",
+  "autoRefreshSeconds",
+  "sortColumn",
+  "sortDirection",
+  "screenerOptions",
+  "activeScreener",
+  "profileMetaById",
+  "profileFilters",
+] as const;
+
+/** Fields a screener-store consumer may subscribe to individually (see {@link subscribeToFields}). */
+export type ScreenerField = (typeof SCREENER_FIELDS)[number];
+
+// `subscribe` keeps its old meaning: a global listener fires on every notify.
+// `subscribeToFields` adds the narrow channel so a consumer can ignore writes
+// to fields it does not read.
+const { subscribe, subscribeToFields, notify } = createFieldSubscriber<ScreenerField>();
+export { subscribe, subscribeToFields };
+
+/** Global notification without a field list, kept for callers that predate the field channel. */
+export function notifySubscribers() {
+  // No field information means "everything may have changed": reach the field
+  // listeners as well so this stays equivalent to the pre-field-channel notify.
+  notify(SCREENER_FIELDS);
+}
 
 const { subscribe: subscribeToSelection, notify: notifySelectionSubscribers } = createSubscriber();
 export { subscribeToSelection };
@@ -48,17 +74,17 @@ export let recentAddedSymbols: Record<string, number> = {};
 
 export function setData(newData: ScreenerData) {
   data = newData;
-  notifySubscribers();
+  notify(["data"]);
 }
 
 export function setIsLoading(loading: boolean) {
   isLoading = loading;
-  notifySubscribers();
+  notify(["isLoading"]);
 }
 
 export function setError(err: string | null) {
   error = err;
-  notifySubscribers();
+  notify(["error"]);
 }
 
 export function setAutoRefreshInterval(interval: ReturnType<typeof setInterval> | null) {
@@ -67,48 +93,48 @@ export function setAutoRefreshInterval(interval: ReturnType<typeof setInterval> 
 
 export function setAutoRefreshSeconds(seconds: number) {
   autoRefreshSeconds = seconds;
-  notifySubscribers();
+  notify(["autoRefreshSeconds"]);
 }
 
 export function setSortColumn(column: string | null) {
   sortColumn = column;
-  notifySubscribers();
+  notify(["sortColumn"]);
 }
 
 export function setSortDirection(direction: SortDirection) {
   sortDirection = direction;
-  notifySubscribers();
+  notify(["sortDirection"]);
 }
 
 export function setScreenerOptions(options: ScreenerOption[]) {
   screenerOptions = options;
-  notifySubscribers();
+  notify(["screenerOptions"]);
 }
 
 export function setActiveScreener(screener: string) {
   activeScreener = screener;
-  notifySubscribers();
+  notify(["activeScreener"]);
 }
 
 export function setActiveProvider(provider: string) {
   data = { ...data, provider };
-  notifySubscribers();
+  notify(["data"]);
 }
 
 export function setActiveMode(mode: string) {
   data = { ...data, mode };
-  notifySubscribers();
+  notify(["data"]);
 }
 
 export function setProfileMetaById(meta: Record<string, ProfileMeta>) {
   if (profileMetaById === meta) return;
   profileMetaById = meta;
-  notifySubscribers();
+  notify(["profileMetaById"]);
 }
 
 export function setProfileFilters(filters: Record<string, number | string>) {
   profileFilters = filters;
-  notifySubscribers();
+  notify(["profileFilters"]);
 }
 
 export function addNotification(notification: ChangeNotification) {
