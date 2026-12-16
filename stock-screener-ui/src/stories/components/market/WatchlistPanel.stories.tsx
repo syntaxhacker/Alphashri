@@ -9,16 +9,12 @@ import type {
 } from "@/state/watchlistStore";
 import { writeCachedMarketSnapshot } from "@/api/marketScreener";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, jsonResponse, stubFetchPath } from "../charts/chartStoryFrame";
 import { MARKET_ROWS, SNAPSHOT_LABEL } from "../charts/market.fixtures";
 
-type WatchlistScenario = "data" | "empty" | "loading" | "error";
-type WatchlistArgs = { scenario: WatchlistScenario };
+type Scenario = "data" | "empty" | "loading" | "error";
 
 const SNAPSHOT_CACHE_KEY = "alphashri.market_snapshot.v1.all_equity";
-
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /**
  * WatchlistPanel's designed test/host seams are its `store` prop and the
@@ -30,32 +26,23 @@ const jsonResponse = (body: unknown, status = 200): Response =>
  * request leaves the page; symbol search on typing still delegates.
  */
 function stubWatchlistFetch(): () => void {
-  const original = window.fetch;
-  const stub: typeof fetch = (input, init) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const restoreNotifications = stubFetchPath("/api/notifications/", (url) => {
     if (url.includes("/api/notifications/events")) {
-      return Promise.resolve(
-        jsonResponse({ events: [], unread_count: 0, next_cursor: null }),
-      );
+      return jsonResponse({ events: [], unread_count: 0, next_cursor: null });
     }
     if (url.includes("/api/notifications/unread-count")) {
-      return Promise.resolve(jsonResponse({ unread: 0, today_count: 0 }));
+      return jsonResponse({ unread: 0, today_count: 0 });
     }
     if (url.includes("/api/notifications/prefs")) {
-      return Promise.resolve(
-        jsonResponse({ types: {}, cooldown_scale: 1, telegram_chat_ref: null }),
-      );
+      return jsonResponse({ types: {}, cooldown_scale: 1, telegram_chat_ref: null });
     }
     if (url.includes("/api/notifications/catalog")) {
-      return Promise.resolve(jsonResponse({ types: [] }));
+      return jsonResponse({ types: [] });
     }
-    if (url.includes("/api/notifications/stream") || url.includes("/api/market/snapshot")) {
-      return new Promise<Response>(() => {});
-    }
-    return original(input, init);
-  };
-  window.fetch = stub;
+    if (url.includes("/api/notifications/stream")) return new Promise<Response>(() => {});
+    return undefined;
+  });
+  const restoreSnapshot = stubFetchPath("/api/market/snapshot", () => new Promise<Response>(() => {}));
   writeCachedMarketSnapshot("all_equity", {
     asOf: "2026-11-20T15:30:00+05:30",
     universe: "all_equity",
@@ -64,7 +51,8 @@ function stubWatchlistFetch(): () => void {
     rows: MARKET_ROWS,
   });
   return () => {
-    window.fetch = original;
+    restoreSnapshot();
+    restoreNotifications();
     try {
       sessionStorage.removeItem(SNAPSHOT_CACHE_KEY);
     } catch {
@@ -142,7 +130,7 @@ const fixtureStore = (state: WatchlistState): WatchlistStoreHandle => {
   };
 };
 
-const stateFor = (scenario: WatchlistScenario): WatchlistState => {
+const stateFor = (scenario: Scenario): WatchlistState => {
   const base: WatchlistState = {
     items: [],
     loading: false,
@@ -163,8 +151,8 @@ const stateFor = (scenario: WatchlistScenario): WatchlistState => {
   }
 };
 
-const meta: Meta<WatchlistArgs> = {
-  title: "App/Components/WatchlistPanel",
+const meta: Meta = {
+  title: "App/Market/WatchlistPanel",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -179,61 +167,50 @@ const meta: Meta<WatchlistArgs> = {
       },
     },
   },
-  args: { scenario: "data" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty", "loading", "error"],
-      description: "Fixture store state: populated watchlist, empty, loading or load-error.",
-    },
-  },
 };
 export default meta;
-type Story = StoryObj<WatchlistArgs>;
+type Story = StoryObj;
 
-const watchlistStory = (args: WatchlistArgs, note: string) => {
+const watchlistStory = (scenario: Scenario, title: string, detail: string) => {
   const restore = stubWatchlistFetch();
   return solidStory(() => {
     onCleanup(restore);
     const [lastAction, setLastAction] = createSignal<string | null>(null);
     return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Watchlist"
-          detail={SNAPSHOT_LABEL}
-          meta={note}
-          testId="story-watchlist-frame"
-        >
-          <Show when={lastAction()}>
-            <Text size="xs" c="dimmed">{lastAction()}</Text>
-          </Show>
-          <WatchlistPanel
-            store={fixtureStore(stateFor(args.scenario))}
-            onOpenSymbol={(item) => setLastAction(`Open symbol: ${item.symbol} (${item.market})`)}
-            onManageAlerts={(item) =>
-              setLastAction(`Manage alerts: ${item.symbol} (${item.alerts.length} rules)`)}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · ${detail}`}>
+        <Show when={lastAction()}>
+          <Text size="xs" c="dimmed">{lastAction()}</Text>
+        </Show>
+        <WatchlistPanel
+          store={fixtureStore(stateFor(scenario))}
+          onOpenSymbol={(item) => setLastAction(`Open symbol: ${item.symbol} (${item.market})`)}
+          onManageAlerts={(item) =>
+            setLastAction(`Manage alerts: ${item.symbol} (${item.alerts.length} rules)`)}
+        />
+      </ChartStoryFrame>
     );
   });
 };
 
-export const Playground: Story = {
-  render: (args) => watchlistStory(args, "3 items · price/SMA/pct rules · fixture store"),
+/** Three items with price/SMA/pct rules; quotes resolve against the seeded snapshot. */
+export const Populated: Story = {
+  name: "Populated · 3 items with alert rules",
+  render: () => watchlistStory("data", "Watchlist", "3 items · price/SMA/pct rules · fixture store"),
 };
 
 /** No items in the store, so the panel shows its empty state and add bar. */
 export const Empty: Story = {
-  render: (args) => watchlistStory({ ...args, scenario: "empty" }, "no watched symbols yet"),
+  name: "Empty · no watched symbols",
+  render: () => watchlistStory("empty", "Watchlist · empty", "no watched symbols yet"),
 };
 
 /** The store reports loading with no items, holding the panel skeleton. */
 export const Loading: Story = {
-  render: (args) => watchlistStory({ ...args, scenario: "loading" }, "store loading · no items yet"),
+  name: "Loading · store loading",
+  render: () => watchlistStory("loading", "Watchlist · loading", "store loading · no items yet"),
 };
 
 export const Error: Story = {
-  render: (args) =>
-    watchlistStory({ ...args, scenario: "error" }, "store load error, surfaced in-panel (no retry here)"),
+  name: "Error · store load failed",
+  render: () => watchlistStory("error", "Watchlist · error", "store load error, surfaced in-panel (no retry here)"),
 };

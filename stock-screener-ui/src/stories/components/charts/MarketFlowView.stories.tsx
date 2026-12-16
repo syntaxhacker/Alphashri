@@ -3,64 +3,33 @@ import { MarketFlowView } from "@/components/market/MarketFlowView";
 import type { MarketSnapshotAggregates } from "@/components/market/marketTreemap";
 import type { MarketRow } from "@/types/marketScreener";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { INFLOW_ROWS, MARKET_ROWS, OUTFLOW_ROWS, SNAPSHOT_LABEL } from "./market.fixtures";
 
-type FlowArgs = {
-  scenario: "inflow" | "outflow" | "mixed" | "empty";
-  currency: "INR" | "USD";
-};
-
-const meta: Meta<FlowArgs> = {
-  title: "App/Components/MarketFlowView",
+const meta: Meta = {
+  title: "App/Charts/MarketFlowView",
   tags: ["autodocs"],
   parameters: {
     docs: {
       description: {
         component:
           "The Market → Vis 'Money flow' renderer from src/components/market/MarketFlowView.tsx. " +
-          "Diverging sector bars read only the backend sector_flow aggregates: bar length is the " +
-          "signed-turnover proxy, the meta line carries the median change, and the lists rank " +
-          "inflows and outflows. It is a proxy, never observed buy/sell flow. Fixture aggregate " +
-          "values deliberately differ from any sum over the rows passed beside them.",
+          "Diverging sector bars read only the backend sector_flow aggregates (unfiltered path): " +
+          "bar length is the signed-turnover proxy, the meta line carries the median change, and " +
+          "the lists rank inflows and outflows. It is a proxy, never observed buy/sell flow. " +
+          "Fixture aggregate values deliberately differ from any sum over the rows passed beside " +
+          "them. No loading/error props exist — the states are the aggregate scenarios plus empty.",
       },
-    },
-  },
-  args: { scenario: "mixed", currency: "INR" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["inflow", "outflow", "mixed", "empty"],
-      description: "Aggregate fixture slice: all-inflow, all-outflow, mixed or empty aggregates; rows alone never drive the bars.",
-    },
-    currency: {
-      control: "inline-radio",
-      options: ["INR", "USD"],
-      description: "Amount grouping and symbol for the turnover labels.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<FlowArgs>;
+type Story = StoryObj;
 
-const rowsFor = (args: FlowArgs): MarketRow[] => {
-  switch (args.scenario) {
-    case "inflow":
-      return INFLOW_ROWS;
-    case "outflow":
-      return OUTFLOW_ROWS;
-    case "empty":
-      return [];
-    default:
-      return MARKET_ROWS;
-  }
-};
-
-// Universe-level sector_flow aggregates (sector, turnover, signed_turnover,
-// median_change, advances, declines, missing; members/stock_count optional).
-// Values are deliberately unlike any sum over rowsFor(args): Finance signed
-// +6.2bn here while its fixture rows trade far larger notionals.
+// Universe-level sector_flow aggregates. Values are deliberately unlike any
+// sum over the rows: Finance signed +6.2bn here while its fixture rows
+// trade far larger notionals, so backend-wins bars are provable by eye.
 const MIXED_AGGREGATES: MarketSnapshotAggregates = {
   sector_flow: [
     { sector: "Finance", turnover: 48_000_000_000, signed_turnover: 6_200_000_000, positive_turnover: 27_100_000_000, negative_turnover: 20_900_000_000, median_change: 0.84, advances: 41, declines: 18, missing: 2, members: 61 },
@@ -86,64 +55,61 @@ const OUTFLOW_AGGREGATES: MarketSnapshotAggregates = {
   ],
 };
 
-const aggregatesFor = (args: FlowArgs): MarketSnapshotAggregates => {
-  switch (args.scenario) {
-    case "inflow":
-      return INFLOW_AGGREGATES;
-    case "outflow":
-      return OUTFLOW_AGGREGATES;
-    case "empty":
-      return { sector_flow: [] };
-    default:
-      return MIXED_AGGREGATES;
-  }
-};
-
-const flowStory = (args: FlowArgs, note: string, initialMode?: "net" | "inflow" | "outflow" | "gross") =>
+const flowStory = (
+  rows: MarketRow[],
+  aggregates: MarketSnapshotAggregates,
+  title: string,
+  detail: string,
+  opts: { initialMode?: "net" | "inflow" | "outflow" | "gross"; currency?: "INR" | "USD" } = {},
+) =>
   solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel
-        title="Money flow · sector bars"
-        detail={SNAPSHOT_LABEL}
-        meta={note}
-        testId="story-market-flow-frame"
-      >
-        <ChartStage height={500}>
-          <MarketFlowView
-            rows={rowsFor(args)}
-            currency={args.currency}
-            aggregates={aggregatesFor(args)}
-            initialMode={initialMode}
-          />
-        </ChartStage>
-      </DemoPanel>
-    </DemoStack>
+    <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · ${detail}`}>
+      <ChartStage height={CHART_STAGE_HEIGHT}>
+        <MarketFlowView
+          rows={rows}
+          currency={opts.currency ?? "INR"}
+          aggregates={aggregates}
+          initialMode={opts.initialMode}
+        />
+      </ChartStage>
+    </ChartStoryFrame>
   ));
 
-export const Playground: Story = {
-  render: (args) => flowStory(args, "signed-turnover bars · median-change meta · aggregate fixture"),
+/** Mixed signed turnovers: bars grow both ways from the aggregate fixture. */
+export const MixedSession: Story = {
+  name: "Populated · mixed signed turnover",
+  render: () =>
+    flowStory(MARKET_ROWS, MIXED_AGGREGATES, "Money flow · sector bars", "signed-turnover bars · median-change meta"),
 };
 
 /** Every aggregate signed turnover is positive, so every bar grows right. */
 export const InflowSession: Story = {
-  render: (args) => flowStory({ ...args, scenario: "inflow" }, "all aggregate signed turnovers positive"),
+  name: "Populated · all inflow",
+  render: () => flowStory(INFLOW_ROWS, INFLOW_AGGREGATES, "Money flow · inflow session", "all aggregate signed turnovers positive"),
 };
 
 /** Every aggregate signed turnover is negative; bars left must not imply observed selling. */
 export const OutflowSession: Story = {
-  render: (args) => flowStory({ ...args, scenario: "outflow" }, "all aggregate signed turnovers negative"),
-};
-
-export const MixedSession: Story = {
-  render: (args) => flowStory({ ...args, scenario: "mixed" }, "aggregate fixture · values distinct from row sums"),
+  name: "Populated · all outflow",
+  render: () => flowStory(OUTFLOW_ROWS, OUTFLOW_AGGREGATES, "Money flow · outflow session", "all aggregate signed turnovers negative"),
 };
 
 /** Gross mode: single-sided advancers + decliners magnitude bars from zero. */
 export const GrossMode: Story = {
-  render: (args) => flowStory({ ...args, scenario: "mixed" }, "gross magnitude · advancers + decliners", "gross"),
+  name: "Populated · gross magnitude mode",
+  render: () =>
+    flowStory(MARKET_ROWS, MIXED_AGGREGATES, "Money flow · gross mode", "advancers + decliners magnitude", { initialMode: "gross" }),
+};
+
+/** The genuine `currency` prop relabels grouping/symbol; amounts stay the frozen fixture notionals. */
+export const DollarLabels: Story = {
+  name: "Populated · USD currency labels",
+  render: () =>
+    flowStory(MARKET_ROWS, MIXED_AGGREGATES, "Money flow · USD labels", "currency prop switches symbol/grouping", { currency: "USD" }),
 };
 
 /** Empty aggregates have no sectors to draw, so the explicit empty state shows. */
 export const Empty: Story = {
-  render: (args) => flowStory({ ...args, scenario: "empty" }, "no sector data in the current filter"),
+  name: "Empty · no sector aggregates",
+  render: () => flowStory([], { sector_flow: [] }, "Money flow · empty", "no sector data in the current filter"),
 };

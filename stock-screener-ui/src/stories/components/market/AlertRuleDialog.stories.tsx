@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
 import { Text } from "@/ui";
 import {
   AlertRuleDialog,
@@ -7,13 +7,11 @@ import {
   type AlertRuleDraft,
 } from "@/components/market/AlertRuleDialog";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame } from "../charts/chartStoryFrame";
 import { SNAPSHOT_LABEL } from "../charts/market.fixtures";
 
-type AlertScenario = "create" | "edit" | "smaCross" | "usa";
-
 const meta: Meta = {
-  title: "App/Components/AlertRuleDialog",
+  title: "App/Market/AlertRuleDialog",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -24,7 +22,7 @@ const meta: Meta = {
           "direction), cooldown presets, severity with the Telegram high/critical gate, and the " +
           "existing-rules list with per-rule edit/delete and clear-all. The dialog is props-only — " +
           "save/delete callbacks are the host boundary — so this story records the last action below " +
-          "the dialog instead of persisting anything.",
+          "the dialog instead of persisting anything. No loading/error props exist on the dialog.",
       },
     },
   },
@@ -71,7 +69,7 @@ const EXISTING_RULES: AlertRuleDialogExistingRule[] = [
   },
 ];
 
-const alertStory = (scenario: AlertScenario, note: string) =>
+const alertStory = (renderDialog: (opened: () => boolean, close: () => void, noteSave: (d: AlertRuleDraft) => void, noteAction: (a: string) => void) => JSX.Element, title: string, detail: string) =>
   solidStory(() => {
     const [opened, setOpened] = createSignal(true);
     const [lastAction, setLastAction] = createSignal<string | null>(null);
@@ -79,94 +77,92 @@ const alertStory = (scenario: AlertScenario, note: string) =>
       setLastAction(`Saved draft: ${JSON.stringify(draft)}`);
     };
     return (
-      <DemoStack width={640}>
-        <DemoPanel
-          title="Alert rule dialog"
-          detail={SNAPSHOT_LABEL}
-          meta={note}
-          testId="story-alert-rule-frame"
-        >
-          <Show when={lastAction()}>
-            <Text size="xs" c="dimmed">{lastAction()}</Text>
-          </Show>
-          <Show when={!opened()}>
-            <Text size="xs" c="dimmed">Dialog closed — remount the story to reopen it.</Text>
-          </Show>
-          {scenario === "create" && (
-            <AlertRuleDialog
-              opened={opened()}
-              onClose={() => setOpened(false)}
-              symbol="RELIANCE"
-              market="india"
-              onSave={noteSave}
-            />
-          )}
-          {scenario === "edit" && (
-            <AlertRuleDialog
-              opened={opened()}
-              onClose={() => setOpened(false)}
-              symbol="RELIANCE"
-              market="india"
-              initialRule={EXISTING_RULES[0]!.draft}
-              existingRules={EXISTING_RULES}
-              onSave={noteSave}
-              onDeleteRule={(ruleId) => {
-                setLastAction(`Delete requested: ${ruleId}`);
-              }}
-              onClearAllRules={() => {
-                setLastAction("Clear-all requested");
-              }}
-            />
-          )}
-          {scenario === "smaCross" && (
-            <AlertRuleDialog
-              opened={opened()}
-              onClose={() => setOpened(false)}
-              symbol="HDFCBANK"
-              market="india"
-              initialRule={{
-                id: "rule-sma",
-                kind: "sma20_daily_cross",
-                enabled: true,
-                operator: "crosses_below",
-                timeframe: "1D",
-                period: 20,
-                cooldown_sec: 14400,
-                severity: "warning",
-                telegram: false,
-              }}
-              onSave={noteSave}
-            />
-          )}
-          {scenario === "usa" && (
-            <AlertRuleDialog
-              opened={opened()}
-              onClose={() => setOpened(false)}
-              symbol="AAPL"
-              market="usa"
-              onSave={noteSave}
-            />
-          )}
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame width={880} title={title} detail={`${SNAPSHOT_LABEL} · ${detail}`}>
+        <Show when={lastAction()}>
+          <Text size="xs" c="dimmed">{lastAction()}</Text>
+        </Show>
+        <Show when={!opened()}>
+          <Text size="xs" c="dimmed">Dialog closed — remount the story to reopen it.</Text>
+        </Show>
+        {renderDialog(opened, () => setOpened(false), noteSave, setLastAction)}
+      </ChartStoryFrame>
     );
   });
 
-export const Playground: Story = {
-  render: () => alertStory("create", "new price alert · RELIANCE (india) · ₹ threshold"),
+export const CreateIndia: Story = {
+  name: "Create · RELIANCE (₹ threshold)",
+  render: () =>
+    alertStory(
+      (opened, onClose, onSave) => (
+        <AlertRuleDialog opened={opened()} onClose={onClose} symbol="RELIANCE" market="india" onSave={onSave} />
+      ),
+      "Alert rule dialog · create",
+      "new price alert · RELIANCE (india) · ₹ threshold",
+    ),
 };
 
 /** Seeded from a stored rule; the existing-rules list carries edit/delete/clear-all. */
 export const EditExisting: Story = {
-  render: () => alertStory("edit", "editing rule-1 · one excluded rule cannot be seeded"),
+  name: "Edit · stored rule with existing-rules list",
+  render: () =>
+    alertStory(
+      (opened, onClose, onSave, noteAction) => (
+        <AlertRuleDialog
+          opened={opened()}
+          onClose={onClose}
+          symbol="RELIANCE"
+          market="india"
+          initialRule={EXISTING_RULES[0]!.draft}
+          existingRules={EXISTING_RULES}
+          onSave={onSave}
+          onDeleteRule={(ruleId) => noteAction(`Delete requested: ${ruleId}`)}
+          onClearAllRules={() => noteAction("Clear-all requested")}
+        />
+      ),
+      "Alert rule dialog · edit",
+      "editing rule-1 · one excluded rule cannot be seeded",
+    ),
 };
 
 /** SMA kind swaps the threshold for direction + the fixed period-20 field. */
 export const SmaCrossEdit: Story = {
-  render: () => alertStory("smaCross", "SMA20 daily cross below · HDFCBANK"),
+  name: "Edit · SMA20 daily cross below",
+  render: () =>
+    alertStory(
+      (opened, onClose, onSave) => (
+        <AlertRuleDialog
+          opened={opened()}
+          onClose={onClose}
+          symbol="HDFCBANK"
+          market="india"
+          initialRule={{
+            id: "rule-sma",
+            kind: "sma20_daily_cross",
+            enabled: true,
+            operator: "crosses_below",
+            timeframe: "1D",
+            period: 20,
+            cooldown_sec: 14400,
+            severity: "warning",
+            telegram: false,
+          }}
+          onSave={onSave}
+        />
+      ),
+      "Alert rule dialog · SMA cross",
+      "SMA20 daily cross below · HDFCBANK",
+    ),
 };
 
 /** USA market switches the threshold prefix and validation copy to $. */
 export const UsaCreate: Story = {
-  render: () => alertStory("usa", "new price alert · AAPL (usa) · $ threshold"),
+  name: "Create · AAPL (usa, $ threshold)",
+  render: () =>
+    alertStory(
+      (opened, onClose, onSave) => (
+        <AlertRuleDialog opened={opened()} onClose={onClose} symbol="AAPL" market="usa" onSave={onSave} />
+      ),
+      "Alert rule dialog · create (usa)",
+      "new price alert · AAPL (usa) · $ threshold",
+    ),
 };
