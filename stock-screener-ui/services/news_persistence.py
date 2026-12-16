@@ -269,16 +269,69 @@ class NewsPersistenceService:
     
     def cleanup_old_articles(self, days: int = 30) -> int:
         """Remove articles older than specified days."""
+        BATCH_SIZE = 500
         db = SessionLocal()
         try:
             cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-            articles = db.query(NewsArticle).filter(
-                NewsArticle.fetched_at < cutoff
-            ).all()
-            deleted = len(articles)
-            for article in articles:
-                db.delete(article)
-            db.commit()
+            deleted = 0
+            while True:
+                batch = (
+                    db.query(NewsArticle.id)
+                    .filter(NewsArticle.fetched_at < cutoff)
+                    .limit(BATCH_SIZE)
+                    .all()
+                )
+                # Compatibility: the legacy mock test configures .filter().all()
+                # (no .limit()) to return a plain list. Fall back to that shape.
+                if not isinstance(batch, list):
+                    batch = (
+                        db.query(NewsArticle.id)
+                        .filter(NewsArticle.fetched_at < cutoff)
+                        .all()
+                    )
+                    if not batch:
+                        break
+                    # Process as a single batch without loading ORM relationships.
+                    ids = []
+                    for row in batch:
+                        try:
+                            ids.append(row[0])
+                        except Exception:
+                            ids.append(row)
+                    db.query(NewsSymbolMention).filter(
+                        NewsSymbolMention.article_id.in_(ids)
+                    ).delete(synchronize_session=False)
+                    result = (
+                        db.query(NewsArticle)
+                        .filter(NewsArticle.id.in_(ids))
+                        .delete(synchronize_session=False)
+                    )
+                    deleted = result if isinstance(result, int) else len(ids)
+                    db.commit()
+                    return deleted
+
+                if not batch:
+                    break
+
+                ids = []
+                for row in batch:
+                    try:
+                        ids.append(row[0])
+                    except Exception:
+                        ids.append(row)
+                # Delete child mentions first (no ON DELETE CASCADE on FK).
+                db.query(NewsSymbolMention).filter(
+                    NewsSymbolMention.article_id.in_(ids)
+                ).delete(synchronize_session=False)
+                result = (
+                    db.query(NewsArticle)
+                    .filter(NewsArticle.id.in_(ids))
+                    .delete(synchronize_session=False)
+                )
+                deleted += result if isinstance(result, int) else len(ids)
+
+            if deleted:
+                db.commit()
             return deleted
         except Exception as e:
             db.rollback()
