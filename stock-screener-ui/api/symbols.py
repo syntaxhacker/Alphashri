@@ -471,7 +471,11 @@ async def search_symbols(
     if src not in ("local", "tv", "auto"):
         src = "local"
 
-    instruments = [] if src == "tv" and not fno else _current_instruments()
+    if src == "tv" and not fno:
+        instruments = []
+    else:
+        # Lazy-load off the event loop on first use (file fallback can read ~45 MB).
+        instruments = await asyncio.to_thread(_current_instruments)
 
     qq = q.strip() if isinstance(q, str) else ""
     if not qq:
@@ -576,6 +580,9 @@ async def debug_instruments(user=Depends(_require_admin)):
     from db.models import Instrument
 
     def _query():
+        # Lazy-load on first use (debug is a use) so this endpoint reflects the
+        # same cache state as symbol search without requiring startup preload.
+        _current_instruments()
         db = SessionLocal()
         try:
             total = db.query(Instrument).count()
