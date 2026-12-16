@@ -39,9 +39,10 @@ FULL = all six buckets; CORE = 10:15/11:15/12:15/13:15 buckets (excludes the
 09:15 open bucket and the 14:15 close bucket).
 
 - **The all-bucket hot start is mostly the 09:15 open bucket.** Pooled over
-  all bars, minute 0 = 2.14× MID (full) / 1.09× (core); first 5 minutes =
-  1.39× / 1.03×. Per day against itself: first-5 points median 1.36× full
-  [1.33–1.39] but only 1.03× core; first-1 median 2.06× full / 1.07× core.
+  all bars, minute 0 = 2.14× MID (full) / 1.09× (core); pooled first 5 minutes =
+  1.39× (full) / 1.04× (core). Per day against itself (per-day median):
+  first-5 points median 1.36× full [1.33–1.39] but only 1.03× core;
+  first-1 median 2.06× full / 1.07× core.
   The 09:15 bucket alone runs first-5 = 2.71× its own middle (minute 0 =
   5.98×), the open itself.
 - **Endings are quiet in range, slightly continuing in direction.** Last-5
