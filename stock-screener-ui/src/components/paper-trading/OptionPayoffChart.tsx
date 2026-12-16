@@ -42,8 +42,11 @@ export function OptionPayoffChart(props: {
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
   let echartsLib: any = null;
-  let resizeHandler: (() => void) | null = null;
   let ro: ResizeObserver | null = null;
+  let resizeRaf = 0;
+  let resizeForce = false;
+  let lastW = -1;
+  let lastH = -1;
   const [libReady, setLibReady] = createSignal(false);
 
   const buildOption = () => {
@@ -123,26 +126,54 @@ export function OptionPayoffChart(props: {
     };
   };
 
-  const applyOption = () => {
-    if (!chart) return;
+  const flushResize = () => {
+    resizeRaf = 0;
+    const force = resizeForce;
+    resizeForce = false;
+    if (!chart || !chartEl) return;
+    const w = chartEl.clientWidth;
+    const h = chartEl.clientHeight;
+    if (!force && w === lastW && h === lastH) return;
+    lastW = w;
+    lastH = h;
     try {
-      chart.setOption(buildOption(), true);
       chart.resize();
     } catch {
       /* headless DOM without canvas 2d */
     }
   };
 
+  const scheduleResize = (force = false) => {
+    if (force) resizeForce = true;
+    if (resizeRaf) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushResize();
+      return;
+    }
+    resizeRaf = requestAnimationFrame(flushResize);
+  };
+
+  const applyOption = () => {
+    if (!chart) return;
+    try {
+      chart.setOption(buildOption(), true);
+    } catch {
+      /* headless DOM without canvas 2d */
+    }
+    // Data-only updates: skip resize when the chart container size is unchanged.
+    scheduleResize(false);
+  };
+
   const initChart = () => {
     if (chart || !chartEl || !echartsLib) return;
     chart = echartsLib.init(chartEl, null);
-    resizeHandler = () => chart?.resize();
-    window.addEventListener("resize", resizeHandler);
     if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(() => chart?.resize());
+      ro = new ResizeObserver(() => scheduleResize(false));
       ro.observe(chartEl);
     }
+    // Initial paint: apply data and ensure a correctly sized render.
     applyOption();
+    scheduleResize(true);
   };
 
   onMount(async () => {
@@ -155,8 +186,12 @@ export function OptionPayoffChart(props: {
   });
 
   onCleanup(() => {
-    if (resizeHandler) window.removeEventListener("resize", resizeHandler);
+    if (resizeRaf) {
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
     ro?.disconnect();
+    ro = null;
     if (chart) {
       chart.dispose();
       chart = null;
