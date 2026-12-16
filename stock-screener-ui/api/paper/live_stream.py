@@ -22,6 +22,52 @@ from db.models import User
 router = APIRouter(prefix="/api/paper/live", tags=["Paper Trading Live"])
 
 
+# Cache for nse_instruments.json: avoids re-reading/parsing the 43MB file on
+# every SSE connection when unresolved symbols exist. Keyed by (path, mtime_ns, size).
+_NSE_INSTRUMENTS_CACHE: dict = {
+    "path": None,
+    "mtime_ns": None,
+    "size": None,
+    "by_symbol": None,
+}
+
+
+def _load_nse_instruments_by_symbol(inst_file: Path) -> dict[str, str]:
+    """Return trading_symbol -> instrument_key map, cached by file mtime/size."""
+    try:
+        st = inst_file.stat()
+    except Exception:
+        st = None
+
+    path_str = str(inst_file)
+    if (
+        st is not None
+        and _NSE_INSTRUMENTS_CACHE["path"] == path_str
+        and _NSE_INSTRUMENTS_CACHE["mtime_ns"] == st.st_mtime_ns
+        and _NSE_INSTRUMENTS_CACHE["size"] == st.st_size
+        and isinstance(_NSE_INSTRUMENTS_CACHE["by_symbol"], dict)
+    ):
+        return _NSE_INSTRUMENTS_CACHE["by_symbol"]
+
+    with open(inst_file) as f:
+        all_inst = json.load(f)
+
+    by_symbol: dict[str, str] = {}
+    for item in all_inst:
+        sym = item.get("trading_symbol")
+        if not sym:
+            continue
+        if "instrument_key" in item:
+            by_symbol[sym] = item["instrument_key"]
+
+    if st is not None:
+        _NSE_INSTRUMENTS_CACHE["path"] = path_str
+        _NSE_INSTRUMENTS_CACHE["mtime_ns"] = st.st_mtime_ns
+        _NSE_INSTRUMENTS_CACHE["size"] = st.st_size
+        _NSE_INSTRUMENTS_CACHE["by_symbol"] = by_symbol
+    return by_symbol
+
+
 def _build_price_event(instrument_key, sym, ltpc, current_ts=""):
     """Build one price tick; prev_close/day_change only when payload carries cp.
 
@@ -136,17 +182,14 @@ def _get_instrument_keys(user_id: int) -> tuple[list[str], dict[str, str]]:
         unresolved = [s for s in trading_symbols if s not in sym_to_key]
         if unresolved:
             try:
-                import json
-                from pathlib import Path
                 import config as app_config
                 base_dir = Path(app_config.BASE_DIR)
                 inst_file = base_dir.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
                 if inst_file.exists():
-                    with open(inst_file) as f:
-                        all_inst = json.load(f)
-                    for item in all_inst:
-                        if item.get("trading_symbol") in unresolved:
-                            sym_to_key[item["trading_symbol"]] = item["instrument_key"]
+                    by_symbol = _load_nse_instruments_by_symbol(inst_file)
+                    for sym in unresolved:
+                        if sym in by_symbol:
+                            sym_to_key[sym] = by_symbol[sym]
             except Exception:
                 pass
 
