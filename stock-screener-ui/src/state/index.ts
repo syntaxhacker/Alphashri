@@ -101,7 +101,9 @@ export function setActiveMode(mode: string) {
 }
 
 export function setProfileMetaById(meta: Record<string, ProfileMeta>) {
+  if (profileMetaById === meta) return;
   profileMetaById = meta;
+  notifySubscribers();
 }
 
 export function setProfileFilters(filters: Record<string, number | string>) {
