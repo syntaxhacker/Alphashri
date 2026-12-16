@@ -137,6 +137,10 @@ class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
         self._precalc_ma200: Optional[pd.Series] = None
         self._precalc_vol_avg: Optional[pd.Series] = None
 
+        # Per-run log rate-limit guards (avoid per-bar spam in tight loops).
+        self._filter_veto_log_seen: set[str] = set()
+        self._filter_exc_log_seen: set[type] = set()
+
         # Trade history
         self.trades: List[Dict] = []
 
@@ -227,6 +231,14 @@ class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
 
         return exit_reason
 
+    def _log_filter_veto_once(self, key: str, msg: str, *args) -> None:
+        # Rate-limit per-bar veto debug logs: emit first occurrence per reason
+        # per run to avoid tight-loop spam while preserving observability.
+        if key in self._filter_veto_log_seen:
+            return
+        self._filter_veto_log_seen.add(key)
+        logger.debug(msg, *args)
+
     def _check_entry_filters(self, close_price: float, bar_time: datetime) -> bool:
         """Check optional entry filters. Fail CLOSED: any missing/NaN input
         or lookup failure vetoes the entry (never silently passes).
@@ -237,7 +249,10 @@ class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
         gates were removed (ablation: ~100% pass, zero discrimination).
         """
         if self._precalc_adx is None:
-            logger.debug("chaser backtest filter veto: indicators not precalculated")
+            self._log_filter_veto_once(
+                "indicators_not_precalculated",
+                "chaser backtest filter veto: indicators not precalculated",
+            )
             return False
 
         try:
@@ -254,7 +269,11 @@ class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
             target = pd.Timestamp(bar_date).tz_localize(dates.tz) if dates.tz is not None else pd.Timestamp(bar_date)
             positions = np.flatnonzero(dates == target)
             if len(positions) == 0:
-                logger.debug("chaser backtest filter veto: no bar for %s", bar_date)
+                self._log_filter_veto_once(
+                    "no_bar",
+                    "chaser backtest filter veto: no bar for %s",
+                    bar_date,
+                )
                 return False
             idx = int(positions[-1])
 
@@ -265,25 +284,41 @@ class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
 
             # NaN fails closed — every gate requires a real value.
             if pd.isna(adx_val):
-                logger.debug("chaser backtest filter veto: adx NaN at %s", bar_date)
+                self._log_filter_veto_once(
+                    "adx_nan",
+                    "chaser backtest filter veto: adx NaN at %s",
+                    bar_date,
+                )
                 return False
             if adx_val < self._adx_min:
                 return False
 
             if pd.isna(rsi_val):
-                logger.debug("chaser backtest filter veto: rsi NaN at %s", bar_date)
+                self._log_filter_veto_once(
+                    "rsi_nan",
+                    "chaser backtest filter veto: rsi NaN at %s",
+                    bar_date,
+                )
                 return False
             if rsi_val > self._rsi_hi:
                 return False
 
             if pd.isna(vol_avg_val) or pd.isna(volume_val):
-                logger.debug("chaser backtest filter veto: volume NaN at %s", bar_date)
+                self._log_filter_veto_once(
+                    "volume_nan",
+                    "chaser backtest filter veto: volume NaN at %s",
+                    bar_date,
+                )
                 return False
             if volume_val < vol_avg_val * self._volume_mult:
                 return False
 
             return True
-        except Exception:
+        except Exception as exc:
+            exc_type = type(exc)
+            if exc_type in self._filter_exc_log_seen:
+                return False
+            self._filter_exc_log_seen.add(exc_type)
             logger.exception("chaser backtest filter veto: lookup error (fail closed)")
             return False
 
@@ -304,6 +339,8 @@ class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
     def on_reset(self):
         self._reset_common_state()
         # chaser specific already covered by _reset_52w_common (high_prices, current_...)
+        self._filter_veto_log_seen.clear()
+        self._filter_exc_log_seen.clear()
 
 
 if _NAUTILUS_AVAILABLE:

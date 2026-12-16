@@ -12,6 +12,7 @@ Strategy logic:
 - Cooldown period after exit
 """
 
+import logging
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -39,6 +40,19 @@ from backtest.adapters.week52_target import Week52TargetCandleAdapter
 from backtest.candle_engine import CandleData
 
 register_adapter("52w_target", Week52TargetCandleAdapter())
+
+logger = logging.getLogger(__name__)
+
+# Rate-limit noisy per-symbol backtest tracebacks (perf/log-noise finding #6).
+# Log the first failure with full traceback, then suppress per-item tracebacks.
+_backtest_error_log_count = 0
+_BACKTEST_ERROR_LOG_LIMIT = 1
+
+
+def _reset_backtest_error_log() -> None:
+    """Reset per-batch/run traceback logging so the next batch logs once."""
+    global _backtest_error_log_count
+    _backtest_error_log_count = 0
 
 
 if _NAUTILUS_AVAILABLE:
@@ -304,12 +318,11 @@ class Week52TargetStrategy(BaseStrategy):
 
     def run(self, symbols: List[str], days: int, params: Dict, progress_callback=None) -> Dict:
         """Run backtest for the strategy."""
+        _reset_backtest_error_log()
         access_token = get_broker_access_token()
 
         worker_args = [(symbol, params, days, access_token) for symbol in symbols]
 
-        import logging
-        logger = logging.getLogger(__name__)
         logger.info(f"[52W Target] Running for {symbols}, params={params}, days={days}")
 
         # Use shared helper with parallel forced off (cleans the ~15 line if/else internal dup in this run()).
@@ -492,8 +505,15 @@ def run_single_stock_week52_target(args):
         }
 
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        global _backtest_error_log_count
+        if _backtest_error_log_count < _BACKTEST_ERROR_LOG_LIMIT:
+            logger.exception(
+                "Backtest failed for %s (first failure in batch; suppressing per-symbol tracebacks)",
+                symbol,
+            )
+            _backtest_error_log_count += 1
+        else:
+            logger.warning("Backtest failed for %s: %s", symbol, e)
         return {'symbol': symbol, 'success': False, 'error': str(e)}
 
 if not _NAUTILUS_AVAILABLE:
