@@ -8,12 +8,9 @@ import type {
   MarketConnectionsResponse,
 } from "@/api/marketConnections";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT, jsonResponse, stubFetchPath } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { MARKET_ROWS, SNAPSHOT_LABEL } from "./market.fixtures";
-
-type ConnectionsScenario = "data" | "empty" | "loading" | "error";
-type ConnectionsArgs = { scenario: ConnectionsScenario };
 
 // Graph fixture in the shape ConnectionsView.test.tsx's GRAPH pins (nodes with
 // members carrying mcap_cr, edges carrying shared_mcap_cr/top_symbols), but
@@ -94,8 +91,7 @@ const GRAPH: MarketConnectionsResponse = {
   ],
 };
 
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+type Scenario = "data" | "empty" | "loading" | "error";
 
 /**
  * ConnectionsView owns its fetch via fetchMarketConnections/fetchWithAuth (the
@@ -103,29 +99,17 @@ const jsonResponse = (body: unknown, status = 200): Response =>
  * connections path at the network boundary and delegates everything else.
  * Refresh replays the same fixture.
  */
-function stubConnectionsFetch(scenario: ConnectionsScenario): () => void {
-  const original = window.fetch;
-  const stub: typeof fetch = (input, init) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.includes("/api/market/connections")) return original(input, init);
+function stubConnectionsFetch(scenario: Scenario): () => void {
+  return stubFetchPath("/api/market/connections", () => {
     if (scenario === "loading") return new Promise<Response>(() => {});
-    if (scenario === "error") {
-      return Promise.resolve(jsonResponse({ detail: "connections down" }, 503));
-    }
-    if (scenario === "empty") {
-      return Promise.resolve(jsonResponse({ meta: {}, nodes: [], edges: [] }));
-    }
-    return Promise.resolve(jsonResponse(GRAPH));
-  };
-  window.fetch = stub;
-  return () => {
-    window.fetch = original;
-  };
+    if (scenario === "error") return jsonResponse({ detail: "connections down" }, 503);
+    if (scenario === "empty") return jsonResponse({ meta: {}, nodes: [], edges: [] });
+    return jsonResponse(GRAPH);
+  });
 }
 
-const meta: Meta<ConnectionsArgs> = {
-  title: "App/Components/ConnectionsView",
+const meta: Meta = {
+  title: "App/Charts/ConnectionsView",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -140,53 +124,43 @@ const meta: Meta<ConnectionsArgs> = {
       },
     },
   },
-  args: { scenario: "data" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty", "loading", "error"],
-      description: "Frozen connections graph, or the empty / loading / error state.",
-    },
-  },
 };
 export default meta;
-type Story = StoryObj<ConnectionsArgs>;
+type Story = StoryObj;
 
-const connectionsStory = (args: ConnectionsArgs) => {
-  const restore = stubConnectionsFetch(args.scenario);
+const connectionsStory = (scenario: Scenario, title: string) => {
+  const restore = stubConnectionsFetch(scenario);
   return solidStory(() => {
     onCleanup(restore);
     return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Connections · NSE snapshot"
-          detail={SNAPSHOT_LABEL}
-          meta="stubbed /api/market/connections · flow = shared ₹Cr market cap"
-          testId="story-connections-frame"
-        >
-          <ChartStage height={500}>
-            <ConnectionsView rows={MARKET_ROWS} currency="INR" />
-          </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · stubbed /api/market/connections · flow = shared ₹Cr`}>
+        <ChartStage height={CHART_STAGE_HEIGHT}>
+          <ConnectionsView rows={MARKET_ROWS} currency="INR" />
+        </ChartStage>
+      </ChartStoryFrame>
     );
   });
 };
 
-export const Playground: Story = {
-  render: (args) => connectionsStory(args),
+/** Frozen graph: Sankey bands sized by shared ₹Cr; Matrix mode is the in-view toggle. */
+export const Populated: Story = {
+  name: "Populated · Sankey flows",
+  render: () => connectionsStory("data", "Connections · NSE snapshot"),
 };
 
 /** A payload with no nodes/edges is the explicit empty state, never a blank chart. */
 export const Empty: Story = {
-  render: (args) => connectionsStory({ ...args, scenario: "empty" }),
+  name: "Empty · no nodes or edges",
+  render: () => connectionsStory("empty", "Connections · empty"),
 };
 
 /** The connections request never settles, holding the loading skeleton. */
 export const Loading: Story = {
-  render: (args) => connectionsStory({ ...args, scenario: "loading" }),
+  name: "Loading · skeleton",
+  render: () => connectionsStory("loading", "Connections · loading"),
 };
 
 export const Error: Story = {
-  render: (args) => connectionsStory({ ...args, scenario: "error" }),
+  name: "Error · request failed",
+  render: () => connectionsStory("error", "Connections · error"),
 };

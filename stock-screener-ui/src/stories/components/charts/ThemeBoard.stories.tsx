@@ -5,12 +5,9 @@ import { ThemeBoard } from "@/components/market/ThemeBoard";
 import type { SectorGroup, SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { ThemeDetailResponse } from "@/types/rotation";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT, jsonResponse, stubFetchPath } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { MARKET_ROWS, SNAPSHOT_LABEL } from "./market.fixtures";
-
-type ThemeScenario = "data" | "empty" | "loading" | "error";
-type ThemeArgs = { scenario: ThemeScenario };
 
 const THEME_GROUPS: SectorGroup[] = [
   { name: "AI Infrastructure", change: 3.42, stock_count: 18, advances: 14, declines: 4, slug: "ai-infrastructure", near_high_pct: 44, near_low_pct: 0, median_pos_52w: 61 },
@@ -34,45 +31,38 @@ const DETAIL: ThemeDetailResponse = {
   constituents: ["RELIANCE", "ICICIBANK", "BHARTIARTL", "TCS", "UNKNOWNCO"],
 };
 
-const jsonResponse = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+type Scenario = "data" | "empty" | "loading" | "error";
 
 /**
  * ThemeBoard owns its fetches (the test suite mocks `@/api/sector` and
  * `@/api/rotation`), so the story intercepts only those two paths at the
  * network boundary and delegates everything else. No request leaves the page.
  */
-function stubThemeFetch(scenario: ThemeScenario): () => void {
-  const original = window.fetch;
-  const stub: typeof fetch = (input, init) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes("/api/sector/groups")) {
-      if (scenario === "loading") return new Promise<Response>(() => {});
-      if (scenario === "error") {
-        return Promise.resolve(jsonResponse({ detail: "Theme feed unavailable in this frozen snapshot" }, 503));
-      }
-      const period = new URL(url, window.location.origin).searchParams.get("period") ?? "1D";
-      const payload: SectorGroupsPayload = {
-        classify: "theme",
-        period: period as SectorPeriod,
-        market: "india",
-        last_updated: "2026-11-20T10:00:00Z",
-        groups: scenario === "empty" ? [] : THEME_GROUPS,
-      };
-      return Promise.resolve(jsonResponse(payload));
+function stubThemeFetch(scenario: Scenario): () => void {
+  const restoreGroups = stubFetchPath("/api/sector/groups", (url) => {
+    if (scenario === "loading") return new Promise<Response>(() => {});
+    if (scenario === "error") {
+      return jsonResponse({ detail: "Theme feed unavailable in this frozen snapshot" }, 503);
     }
-    if (url.includes("/api/sector/themes/")) return Promise.resolve(jsonResponse(DETAIL));
-    return original(input, init);
-  };
-  window.fetch = stub;
+    const period = new URL(url, window.location.origin).searchParams.get("period") ?? "1D";
+    const payload: SectorGroupsPayload = {
+      classify: "theme",
+      period: period as SectorPeriod,
+      market: "india",
+      last_updated: "2026-11-20T10:00:00Z",
+      groups: scenario === "empty" ? [] : THEME_GROUPS,
+    };
+    return jsonResponse(payload);
+  });
+  const restoreDetail = stubFetchPath("/api/sector/themes/", () => jsonResponse(DETAIL));
   return () => {
-    window.fetch = original;
+    restoreDetail();
+    restoreGroups();
   };
 }
 
-const meta: Meta<ThemeArgs> = {
-  title: "App/Components/ThemeBoard",
+const meta: Meta = {
+  title: "App/Charts/ThemeBoard",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -86,63 +76,55 @@ const meta: Meta<ThemeArgs> = {
       },
     },
   },
-  args: { scenario: "data" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty", "loading", "error"],
-      description: "Frozen groups payload, or the empty / loading / error state.",
-    },
-  },
 };
 export default meta;
-type Story = StoryObj<ThemeArgs>;
+type Story = StoryObj;
 
-const themeStory = (args: ThemeArgs) => {
-  const restore = stubThemeFetch(args.scenario);
+const themeStory = (scenario: Scenario, title: string) => {
+  const restore = stubThemeFetch(scenario);
   return solidStory(() => {
     onCleanup(restore);
     const [picked, setPicked] = createSignal<string | null>(null);
-    const hasRows = args.scenario !== "empty";
+    const hasRows = scenario !== "empty";
     return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Themes · NSE snapshot"
-          detail={SNAPSHOT_LABEL}
-          meta="stubbed /api/sector/groups + /api/sector/themes · click a row for members"
-          testId="story-theme-board-frame"
-        >
-          <Show when={picked()}>
-            <Text size="xs" c="dimmed">Selected member: {picked()}</Text>
-          </Show>
-          <ChartStage height={560}>
-            <ThemeBoard
-              rows={hasRows ? MARKET_ROWS : []}
-              overallRows={hasRows ? MARKET_ROWS : []}
-              currency="INR"
-              onSymbolClick={setPicked}
-            />
-          </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · stubbed /api/sector/groups + /api/sector/themes`}>
+        <Show when={picked()}>
+          <Text size="xs" c="dimmed">
+            Selected member: {picked()}
+          </Text>
+        </Show>
+        <ChartStage height={CHART_STAGE_HEIGHT}>
+          <ThemeBoard
+            rows={hasRows ? MARKET_ROWS : []}
+            overallRows={hasRows ? MARKET_ROWS : []}
+            currency="INR"
+            onSymbolClick={setPicked}
+          />
+        </ChartStage>
+      </ChartStoryFrame>
     );
   });
 };
 
-export const Playground: Story = {
-  render: (args) => themeStory(args),
+/** Frozen groups: diverging board; clicking a slugged row opens member detail. */
+export const Populated: Story = {
+  name: "Populated · diverging theme board",
+  render: () => themeStory("data", "Themes · NSE snapshot"),
 };
 
 /** Groups resolve empty and no fallback rows exist, so the explicit empty state shows. */
 export const Empty: Story = {
-  render: (args) => themeStory({ ...args, scenario: "empty" }),
+  name: "Empty · no theme groups",
+  render: () => themeStory("empty", "Themes · empty"),
 };
 
 /** The groups request never settles, holding the skeleton list. */
 export const Loading: Story = {
-  render: (args) => themeStory({ ...args, scenario: "loading" }),
+  name: "Loading · skeleton list",
+  render: () => themeStory("loading", "Themes · loading"),
 };
 
 export const Error: Story = {
-  render: (args) => themeStory({ ...args, scenario: "error" }),
+  name: "Error · request failed",
+  render: () => themeStory("error", "Themes · error"),
 };

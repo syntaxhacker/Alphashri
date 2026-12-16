@@ -1,18 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { MarketMapView } from "@/components/market/MarketMapView";
-import {
-  MARKET_SIZE_METRIC_VALUES,
-  type MarketSizeMetric,
-} from "@/components/market/marketTreemap";
+import type { MarketSizeMetric } from "@/components/market/marketTreemap";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { MARKET_AGGREGATES, MARKET_ROWS, SNAPSHOT_LABEL } from "./market.fixtures";
 
-type HeatmapArgs = { scenario: "data" | "empty"; sizeBy: MarketSizeMetric };
-
-const meta: Meta<HeatmapArgs> = {
-  title: "App/Components/MarketMapView",
+const meta: Meta = {
+  title: "App/Charts/MarketMapView",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -21,63 +16,48 @@ const meta: Meta<HeatmapArgs> = {
           "The flat stock heatmap from src/components/market/MarketMapView.tsx, the first Vis " +
           "renderer. Tile area comes from Size by and the fill from the same metric unless a " +
           "separate Colour by is supplied by the host. The fill's colour domain is the backend " +
-          "pre-gate aggregate `aggregates.color_domains[metric]` (passed via the `aggregates` " +
-          "prop from MARKET_AGGREGATES, whose per-metric {min,max} bounds are deliberately " +
-          "wider than this 18-row slice's own min/max, so the legend shows the backend domain " +
-          "winning); without aggregates the component falls back to the visible rows' min/max. " +
-          "Tiles are an ECharts canvas, so the story gives it a bounded flex parent. An empty " +
-          "filter shows the canvas fallback.",
+          "pre-gate aggregate `aggregates.color_domains[metric]` (from MARKET_AGGREGATES, whose " +
+          "per-metric {min,max} bounds are deliberately wider than this 18-row slice's own " +
+          "min/max, so the legend shows the backend domain winning); without aggregates the " +
+          "component falls back to the visible rows' min/max. Tiles are an ECharts canvas in a " +
+          "bounded flex parent. Rows-only props: no loading/error surface, so populated metrics " +
+          "plus empty.",
       },
-    },
-  },
-  args: { scenario: "data", sizeBy: "change_pct" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty"],
-      description:
-        "Frozen NSE snapshot or the filtered-to-nothing state; aggregates stay universe-level in both.",
-    },
-    sizeBy: {
-      control: "select",
-      options: MARKET_SIZE_METRIC_VALUES,
-      description:
-        "Metric driving tile area and colour; the colour domain is aggregates.color_domains[metric], not the visible row range.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<HeatmapArgs>;
+type Story = StoryObj;
 
-const heatmapStory = (args: HeatmapArgs) =>
+const heatmapStory = (sizeBy: MarketSizeMetric, title: string, rows: typeof MARKET_ROWS) =>
   solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel
-        title="Market heatmap · NSE snapshot"
-        detail={SNAPSHOT_LABEL}
-        meta={`size by ${args.sizeBy} · backend color_domains · 18 liquid names`}
-        testId="story-market-map-frame"
-      >
-        <ChartStage>
-          <MarketMapView
-            rows={args.scenario === "data" ? MARKET_ROWS : []}
-            sizeBy={args.sizeBy}
-            aggregates={MARKET_AGGREGATES}
-          />
-        </ChartStage>
-      </DemoPanel>
-    </DemoStack>
+    <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · backend color_domains · 18 liquid names`}>
+      <ChartStage height={CHART_STAGE_HEIGHT}>
+        <MarketMapView rows={rows} sizeBy={sizeBy} aggregates={MARKET_AGGREGATES} />
+      </ChartStage>
+    </ChartStoryFrame>
   ));
 
-export const Playground: Story = {
-  render: (args) => heatmapStory(args),
+/** Default host wiring: size and colour both track day change. */
+export const Populated: Story = {
+  name: "Populated · sized by day change",
+  render: () => heatmapStory("change_pct", "Market heatmap · day change", MARKET_ROWS),
 };
 
+/** Area follows market cap while fill stays on the same single metric model. */
 export const SizedByMarketCap: Story = {
-  render: (args) => heatmapStory({ ...args, sizeBy: "market_cap" }),
+  name: "Populated · sized by market cap",
+  render: () => heatmapStory("market_cap", "Market heatmap · market cap", MARKET_ROWS),
 };
 
-/** No rows means no drawable tiles, so the canvas is never mounted; aggregates are still passed (universe-level, pre-gate). */
+/** Area and fill track relative volume (0–8 backend domain). */
+export const SizedByRelativeVolume: Story = {
+  name: "Populated · sized by relative volume",
+  render: () => heatmapStory("relative_volume", "Market heatmap · relative volume", MARKET_ROWS),
+};
+
+/** No rows means no drawable tiles, so the canvas is never mounted; aggregates stay universe-level. */
 export const Empty: Story = {
-  render: (args) => heatmapStory({ ...args, scenario: "empty" }),
+  name: "Empty · filtered to nothing",
+  render: () => heatmapStory("change_pct", "Market heatmap · empty", []),
 };

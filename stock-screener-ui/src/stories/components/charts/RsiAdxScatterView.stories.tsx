@@ -3,14 +3,12 @@ import { createSignal, Show } from "solid-js";
 import { Text } from "@/ui";
 import { RsiAdxScatterView } from "@/components/market/RsiAdxScatterView";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { RSI_ADX_ROWS, SNAPSHOT_LABEL } from "./market.fixtures";
 
-type RsiAdxArgs = { scenario: "data" | "empty" };
-
-const meta: Meta<RsiAdxArgs> = {
-  title: "App/Components/RsiAdxScatterView",
+const meta: Meta = {
+  title: "App/Charts/RsiAdxScatterView",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -19,52 +17,45 @@ const meta: Meta<RsiAdxArgs> = {
           "The Market → Vis 'RSI × ADX' scatter from src/components/market/RsiAdxScatterView.tsx. " +
           "RSI is horizontal, ADX vertical, marker area follows √market cap and hue follows the " +
           "day change on the diverging P&L ramp. Reference lines split weak, trending and " +
-          "overbought quadrants. Rows missing either indicator are not plotted.",
+          "overbought quadrants. Rows missing either indicator are not plotted. Rows-only props: " +
+          "no loading/error surface exists, so the states are populated and empty.",
       },
-    },
-  },
-  args: { scenario: "data" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty"],
-      description: "Frozen rows or the filtered-to-nothing state.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<RsiAdxArgs>;
+type Story = StoryObj;
 
-const rsiAdxStory = (args: RsiAdxArgs) =>
-  solidStory(() => {
-    const [picked, setPicked] = createSignal<string | null>(null);
-    return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="RSI × ADX · NSE snapshot"
-          detail={SNAPSHOT_LABEL}
-          meta="12 names · RSI 38–72 · ADX 16–34"
-          testId="story-rsi-adx-frame"
-        >
+// Clicking a point reports the symbol in the readout above the stage.
+export const Populated: Story = {
+  name: "Populated · 12 names across all quadrants",
+  render: () =>
+    solidStory(() => {
+      const [picked, setPicked] = createSignal<string | null>(null);
+      return (
+        <ChartStoryFrame title="RSI × ADX · NSE snapshot" detail={`${SNAPSHOT_LABEL} · RSI 38–72 · ADX 16–34`}>
           <Show when={picked()}>
-            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
+            <Text size="xs" c="dimmed">
+              Selected symbol: {picked()}
+            </Text>
           </Show>
-          <ChartStage>
-            <RsiAdxScatterView
-              rows={args.scenario === "data" ? RSI_ADX_ROWS : []}
-              onSymbolClick={setPicked}
-            />
+          <ChartStage height={CHART_STAGE_HEIGHT}>
+            <RsiAdxScatterView rows={RSI_ADX_ROWS} onSymbolClick={setPicked} />
           </ChartStage>
-        </DemoPanel>
-      </DemoStack>
-    );
-  });
-
-export const Playground: Story = {
-  render: (args) => rsiAdxStory(args),
+        </ChartStoryFrame>
+      );
+    }),
 };
 
 /** No row carries both RSI and ADX, so the empty message replaces the canvas. */
 export const Empty: Story = {
-  render: (args) => rsiAdxStory({ ...args, scenario: "empty" }),
+  name: "Empty · no row carries both indicators",
+  render: () =>
+    solidStory(() => (
+      <ChartStoryFrame title="RSI × ADX · empty" detail={SNAPSHOT_LABEL}>
+        <ChartStage height={CHART_STAGE_HEIGHT}>
+          <RsiAdxScatterView rows={[]} />
+        </ChartStage>
+      </ChartStoryFrame>
+    )),
 };

@@ -1,24 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { MarketBreadthStrip, type BreadthClusterForm } from "@/components/market/MarketBreadthStrip";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame } from "../charts/chartStoryFrame";
 import { SNAPSHOT_LABEL } from "../charts/market.fixtures";
 
 const AS_OF = "2026-11-20T15:30:00+05:30";
 
-type BreadthArgs = {
-  state: "loaded" | "loading" | "empty" | "thin";
-  variant: "strip" | "cluster";
-  form: BreadthClusterForm;
-};
+type BreadthState = "loaded" | "loading" | "empty" | "thin";
 
 /**
  * Backend aggregates breadth (`snapshot.aggregates.breadth`, snake_case as
- * shipped) for the loaded story. Derived from the former MARKET_ROWS
- * fixture intent: 11 advances / 7 declines / 0 unchanged over 18 rows,
+ * shipped) for the loaded story. Derived from the frozen MARKET_ROWS
+ * fixture: 11 advances / 7 declines / 0 unchanged over 18 rows,
  * avg_change 0.3683 / median_change 0.43, and no 52W touches. Volume counts
- * stay null — the fixture rows carried volume without avgVolume, so the
- * old volume coverage was 0/18 and up/down-volume dashed with a note.
+ * stay null — the fixture rows carried volume without avgVolume, so the old
+ * volume coverage was 0/18 and up/down-volume dashed with a note.
  */
 const BREADTH = {
   total: 18,
@@ -59,8 +55,8 @@ const THIN_BREADTH = {
   volume_coverage: { covered: 0, total: 18, ratio: 0, reliable: false },
 };
 
-const meta: Meta<BreadthArgs> = {
-  title: "App/Components/MarketBreadthStrip",
+const meta: Meta = {
+  title: "App/Market/MarketBreadthStrip",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -71,81 +67,69 @@ const meta: Meta<BreadthArgs> = {
           "count, all consumed from the backend aggregates (`snapshot.aggregates.breadth`, computed server-side " +
           "over the full pre-filter snapshot) — never recomputed from rows client-side. The cluster variant is the " +
           "one-line command-bar form with the full sentence in its title. A bare load shows the loader; aggregates " +
-          "without 52W/volume coverage show dashes plus an explicit low-coverage note.",
+          "without 52W/volume coverage show dashes plus an explicit low-coverage note. There is no error prop — " +
+          "absent aggregates are the honest empty state.",
       },
-    },
-  },
-  args: { state: "loaded", variant: "strip", form: "compact" },
-  argTypes: {
-    state: {
-      control: "inline-radio",
-      options: ["loaded", "loading", "empty", "thin"],
-      description: "Backend breadth aggregates, bare loading, absent aggregates, or thin-coverage aggregates.",
-    },
-    variant: {
-      control: "inline-radio",
-      options: ["strip", "cluster"],
-      description: "Standalone band or inline command-bar cluster.",
-    },
-    form: {
-      control: "inline-radio",
-      options: ["full", "compact", "counts"],
-      description: "Cluster short form (ignored by the strip variant).",
     },
   },
 };
 export default meta;
-type Story = StoryObj<BreadthArgs>;
+type Story = StoryObj;
 
-const breadthStory = (args: BreadthArgs) =>
+const breadthStory = (
+  state: BreadthState,
+  variant: "strip" | "cluster",
+  form: BreadthClusterForm,
+  title: string,
+) =>
   solidStory(() => (
-    <DemoStack width={880}>
-      <DemoPanel
-        title={`Market breadth · ${args.variant}`}
-        detail={SNAPSHOT_LABEL}
-        meta="backend aggregates (snapshot.aggregates.breadth), never recomputed from rows or the filtered table"
-        testId="story-market-breadth-frame"
-      >
-        <MarketBreadthStrip
-          breadth={
-            args.state === "loaded" ? BREADTH : args.state === "thin" ? THIN_BREADTH : undefined
-          }
-          asOf={args.state === "empty" || args.state === "loading" ? null : AS_OF}
-          isLoading={args.state === "loading"}
-          variant={args.variant}
-          form={args.form}
-        />
-      </DemoPanel>
-    </DemoStack>
+    <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · backend aggregates, never recomputed from rows`}>
+      <MarketBreadthStrip
+        breadth={state === "loaded" ? BREADTH : state === "thin" ? THIN_BREADTH : undefined}
+        asOf={state === "empty" || state === "loading" ? null : AS_OF}
+        isLoading={state === "loading"}
+        variant={variant}
+        form={form}
+      />
+    </ChartStoryFrame>
   ));
 
-export const Playground: Story = {
-  render: (args) => breadthStory(args),
+/** Standalone band with full aggregates at real Market-tab width. */
+export const PopulatedStrip: Story = {
+  name: "Populated · strip",
+  render: () => breadthStory("loaded", "strip", "compact", "Market breadth · strip"),
 };
 
 /** Bare load: no aggregates yet, so only the loader shows. */
 export const Loading: Story = {
-  render: (args) => breadthStory({ ...args, state: "loading" }),
+  name: "Loading · bare load",
+  render: () => breadthStory("loading", "strip", "compact", "Market breadth · loading"),
 };
 
+/** Absent aggregates render the honest empty band — rows are never recomputed client-side. */
 export const Empty: Story = {
-  render: (args) => breadthStory({ ...args, state: "empty" }),
+  name: "Empty · aggregates absent",
+  render: () => breadthStory("empty", "strip", "compact", "Market breadth · empty"),
 };
 
 /** Thin coverage: affected stats dash out and the note names the missing fields. */
 export const ThinCoverage: Story = {
-  render: (args) => breadthStory({ ...args, state: "thin" }),
+  name: "Populated · thin 52W/volume coverage",
+  render: () => breadthStory("thin", "strip", "compact", "Market breadth · thin coverage"),
 };
 
 /** Compact cluster form — the command-bar one-liner with detail in the title. */
 export const ClusterCompact: Story = {
-  render: (args) => breadthStory({ ...args, variant: "cluster", form: "compact", state: "loaded" }),
+  name: "Cluster · compact",
+  render: () => breadthStory("loaded", "cluster", "compact", "Market breadth · cluster compact"),
 };
 
 export const ClusterFull: Story = {
-  render: (args) => breadthStory({ ...args, variant: "cluster", form: "full", state: "loaded" }),
+  name: "Cluster · full",
+  render: () => breadthStory("loaded", "cluster", "full", "Market breadth · cluster full"),
 };
 
 export const ClusterCounts: Story = {
-  render: (args) => breadthStory({ ...args, variant: "cluster", form: "counts", state: "loaded" }),
+  name: "Cluster · counts",
+  render: () => breadthStory("loaded", "cluster", "counts", "Market breadth · cluster counts"),
 };

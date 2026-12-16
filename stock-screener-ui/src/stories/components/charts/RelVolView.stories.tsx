@@ -3,14 +3,12 @@ import { createSignal, Show } from "solid-js";
 import { Text } from "@/ui";
 import { RelVolView } from "@/components/market/RelVolView";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { REL_VOL_ROWS, SNAPSHOT_LABEL } from "./market.fixtures";
 
-type RelVolArgs = { scenario: "data" | "empty" };
-
-const meta: Meta<RelVolArgs> = {
-  title: "App/Components/RelVolView",
+const meta: Meta = {
+  title: "App/Charts/RelVolView",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -19,52 +17,45 @@ const meta: Meta<RelVolArgs> = {
           "The Market → Vis 'Relative volume' renderer from src/components/market/RelVolView.tsx: " +
           "a lollipop chart ordered by today's volume against its trailing average, with a 2× " +
           "reference line. The track and dot use the diverging P&L ramp while the signed change " +
-          "keeps semantic ink. Rows with no finite relative volume are excluded.",
+          "keeps semantic ink. Rows with no finite relative volume are excluded. Rows-only props: " +
+          "no loading/error surface exists, so the states are populated and empty.",
       },
-    },
-  },
-  args: { scenario: "data" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty"],
-      description: "Frozen rows or the filtered-to-nothing state.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<RelVolArgs>;
+type Story = StoryObj;
 
-const relVolStory = (args: RelVolArgs) =>
-  solidStory(() => {
-    const [picked, setPicked] = createSignal<string | null>(null);
-    return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Relative volume · NSE snapshot"
-          detail={SNAPSHOT_LABEL}
-          meta="top 12 names · 2× / 3× chips · 0.7× to 4.2×"
-          testId="story-relvol-frame"
-        >
+// Clicking a lollipop reports the symbol in the readout above the stage.
+export const Populated: Story = {
+  name: "Populated · top 12 by relative volume",
+  render: () =>
+    solidStory(() => {
+      const [picked, setPicked] = createSignal<string | null>(null);
+      return (
+        <ChartStoryFrame title="Relative volume · NSE snapshot" detail={`${SNAPSHOT_LABEL} · 1.2× to 4.2×`}>
           <Show when={picked()}>
-            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
+            <Text size="xs" c="dimmed">
+              Selected symbol: {picked()}
+            </Text>
           </Show>
-          <ChartStage>
-            <RelVolView
-              rows={args.scenario === "data" ? REL_VOL_ROWS : []}
-              onSymbolClick={setPicked}
-            />
+          <ChartStage height={CHART_STAGE_HEIGHT}>
+            <RelVolView rows={REL_VOL_ROWS} onSymbolClick={setPicked} />
           </ChartStage>
-        </DemoPanel>
-      </DemoStack>
-    );
-  });
-
-export const Playground: Story = {
-  render: (args) => relVolStory(args),
+        </ChartStoryFrame>
+      );
+    }),
 };
 
 /** No finite relative-volume reading leaves no lollipops to draw. */
 export const Empty: Story = {
-  render: (args) => relVolStory({ ...args, scenario: "empty" }),
+  name: "Empty · no relative-volume readings",
+  render: () =>
+    solidStory(() => (
+      <ChartStoryFrame title="Relative volume · empty" detail={SNAPSHOT_LABEL}>
+        <ChartStage height={CHART_STAGE_HEIGHT}>
+          <RelVolView rows={[]} />
+        </ChartStage>
+      </ChartStoryFrame>
+    )),
 };

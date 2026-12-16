@@ -7,14 +7,12 @@ import {
   type TrendViewMode,
 } from "@/components/market/TrendAlignmentView";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { ChartStoryFrame, CHART_STAGE_HEIGHT } from "./chartStoryFrame";
 import { ChartStage } from "./ChartStage";
 import { SNAPSHOT_LABEL, TREND_ROWS } from "./market.fixtures";
 
-type TrendArgs = { scenario: "data" | "empty" };
-
-const meta: Meta<TrendArgs> = {
-  title: "App/Components/TrendAlignmentView",
+const meta: Meta = {
+  title: "App/Charts/TrendAlignmentView",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -24,65 +22,50 @@ const meta: Meta<TrendArgs> = {
           "Default form is the scatter: x = % distance vs SMA200, y = 1D change %, colour = alignment " +
           "count (0/3 red → 3/3 green), area = √market cap, largest caps carry logo overlays. The Table " +
           "form is the dot matrix: three MA-status dots (20/50/200), an aligned-count label and the " +
-          "signed day change. The chips filter 3/3, 2+ and below-200 in both forms.",
+          "signed day change. The chips filter 3/3, 2+ and below-200 in both forms. The form toggle " +
+          "persists in localStorage, so each story presets that key before mount. Rows-only props: " +
+          "no loading/error surface exists.",
       },
-    },
-  },
-  args: { scenario: "data" },
-  argTypes: {
-    scenario: {
-      control: "inline-radio",
-      options: ["data", "empty"],
-      description: "Frozen rows or the filtered-to-nothing state.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<TrendArgs>;
+type Story = StoryObj;
 
-const trendStory = (args: TrendArgs, presetView?: TrendViewMode) =>
+const trendStory = (rows: typeof TREND_ROWS, view: TrendViewMode, title: string) =>
   solidStory(() => {
-    // The view toggle persists in localStorage and reads it on mount; preset
-    // before the JSX below mounts so each frame opens in its named form.
-    if (presetView) localStorage.setItem(TREND_VIEW_STORAGE_KEY, presetView);
+    // The view toggle reads localStorage on mount; preset it so each frame
+    // opens in its named form (the toggle inside still switches live).
+    localStorage.setItem(TREND_VIEW_STORAGE_KEY, view);
     const [picked, setPicked] = createSignal<string | null>(null);
     return (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Trend alignment · NSE snapshot"
-          detail={SNAPSHOT_LABEL}
-          meta="20 / 50 / 200-day MA · 3/3 · 2+ · below 200"
-          testId="story-trend-alignment-frame"
-        >
-          <Show when={picked()}>
-            <Text size="xs" c="dimmed">Selected symbol: {picked()}</Text>
-          </Show>
-          <ChartStage>
-            <TrendAlignmentView
-              rows={args.scenario === "data" ? TREND_ROWS : []}
-              onSymbolClick={setPicked}
-            />
-          </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · 20 / 50 / 200-day MA · 3/3 · 2+ · below 200`}>
+        <Show when={picked()}>
+          <Text size="xs" c="dimmed">
+            Selected symbol: {picked()}
+          </Text>
+        </Show>
+        <ChartStage height={CHART_STAGE_HEIGHT}>
+          <TrendAlignmentView rows={rows} onSymbolClick={setPicked} />
+        </ChartStage>
+      </ChartStoryFrame>
     );
   });
 
-export const Playground: Story = {
-  render: (args) => trendStory(args, "chart"),
-};
-
 /** The default form: the dist-vs-SMA200 × 1D-change scatter. */
-export const Chart: Story = {
-  render: (args) => trendStory({ ...args, scenario: "data" }, "chart"),
+export const ChartPopulated: Story = {
+  name: "Populated · chart (scatter)",
+  render: () => trendStory(TREND_ROWS, "chart", "Trend alignment · chart"),
 };
 
 /** The dot-matrix table, via the view toggle's persisted Table choice. */
-export const Table: Story = {
-  render: (args) => trendStory({ ...args, scenario: "data" }, "table"),
+export const TablePopulated: Story = {
+  name: "Populated · table (dot matrix)",
+  render: () => trendStory(TREND_ROWS, "table", "Trend alignment · table"),
 };
 
 /** No moving-average data means there is no alignment to show. */
 export const Empty: Story = {
-  render: (args) => trendStory({ ...args, scenario: "empty" }, "chart"),
+  name: "Empty · no MA data",
+  render: () => trendStory([], "chart", "Trend alignment · empty"),
 };
