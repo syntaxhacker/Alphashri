@@ -25,6 +25,10 @@ from trading.symbol_aliases import alias_map
 
 _instruments_cache: List[Dict] = []
 _instruments_loaded = False
+#: Serialises the lazy instrument load. With no startup eager load, concurrent
+#: first-use requests would otherwise each run the NSE_EQ query / parse the
+#: instruments JSON before the cache is published.
+_instruments_lock = threading.Lock()
 
 #: F&O underlyings are re-derived hourly: the fallback source is the 43 MB
 #: Upstox instruments file and search runs on every keystroke.
@@ -80,70 +84,77 @@ def _load_instruments():
     if _instruments_loaded:
         return _instruments_cache
 
-    db_error = None
-    rows: List[Dict] = []
-    try:
-        # Only search_symbols consumes this cache; it reads these four keys.
-        # Projecting them keeps the cold-start load off the wide instrument row.
-        with SessionLocal() as db:
-            instruments = (
-                db.query(
-                    Instrument.trading_symbol,
-                    Instrument.name,
-                    Instrument.isin,
-                    Instrument.segment,
+    # Double-checked locking: one caller runs the load; concurrent first-use
+    # callers block here and then reuse the cache the winner published instead
+    # of repeating the NSE_EQ query / instruments JSON parse.
+    with _instruments_lock:
+        if _instruments_loaded:
+            return _instruments_cache
+
+        db_error = None
+        rows: List[Dict] = []
+        try:
+            # Only search_symbols consumes this cache; it reads these four keys.
+            # Projecting them keeps the cold-start load off the wide instrument row.
+            with SessionLocal() as db:
+                instruments = (
+                    db.query(
+                        Instrument.trading_symbol,
+                        Instrument.name,
+                        Instrument.isin,
+                        Instrument.segment,
+                    )
+                    .filter(Instrument.segment == 'NSE_EQ')
+                    .all()
                 )
-                .filter(Instrument.segment == 'NSE_EQ')
-                .all()
+            rows = [
+                {
+                    "trading_symbol": symbol,
+                    "name": name,
+                    "isin": isin,
+                    "segment": segment,
+                }
+                for symbol, name, isin, segment in instruments
+            ]
+        except Exception as e:
+            db_error = e
+
+        if rows:
+            _instruments_cache = rows
+            _instruments_loaded = True
+            print(f"✅ Loaded {len(rows)} instruments from database")
+            return _instruments_cache
+
+        # Live envs can have an empty instruments table (seed_instruments.py is
+        # manual and never runs at startup), which used to cache [] forever and
+        # silently break every local-only caller. Fall back to the shared
+        # instruments JSON file — the same source the options endpoints use.
+        if db_error is not None:
+            print(
+                f"⚠️ Failed to load instruments from database: {db_error} "
+                f"— falling back to instruments file {_instruments_json_path()}"
             )
-        rows = [
-            {
-                "trading_symbol": symbol,
-                "name": name,
-                "isin": isin,
-                "segment": segment,
-            }
-            for symbol, name, isin, segment in instruments
-        ]
-    except Exception as e:
-        db_error = e
+        else:
+            print(
+                "⚠️ Database has 0 NSE_EQ instruments — falling back to "
+                f"instruments file {_instruments_json_path()}"
+            )
+        rows = _load_instruments_from_file()
+        if rows:
+            _instruments_cache = rows
+            _instruments_loaded = True
+            print(
+                f"✅ Loaded {len(rows)} instruments from {_instruments_json_path()} "
+                "(database instruments empty/unavailable)"
+            )
+            return _instruments_cache
 
-    if rows:
-        _instruments_cache = rows
-        _instruments_loaded = True
-        print(f"✅ Loaded {len(rows)} instruments from database")
+        # Leave _instruments_loaded False: an empty/failed load must not latch
+        # for the process lifetime — a later DB seed or instruments file is
+        # picked up by the next load instead of requiring a restart. (Same
+        # retryable latch fix on both the empty and exception paths.)
+        _instruments_cache = []
         return _instruments_cache
-
-    # Live envs can have an empty instruments table (seed_instruments.py is
-    # manual and never runs at startup), which used to cache [] forever and
-    # silently break every local-only caller. Fall back to the shared
-    # instruments JSON file — the same source the options endpoints use.
-    if db_error is not None:
-        print(
-            f"⚠️ Failed to load instruments from database: {db_error} "
-            f"— falling back to instruments file {_instruments_json_path()}"
-        )
-    else:
-        print(
-            "⚠️ Database has 0 NSE_EQ instruments — falling back to "
-            f"instruments file {_instruments_json_path()}"
-        )
-    rows = _load_instruments_from_file()
-    if rows:
-        _instruments_cache = rows
-        _instruments_loaded = True
-        print(
-            f"✅ Loaded {len(rows)} instruments from {_instruments_json_path()} "
-            "(database instruments empty/unavailable)"
-        )
-        return _instruments_cache
-
-    # Leave _instruments_loaded False: an empty/failed load must not latch
-    # for the process lifetime — a later DB seed or instruments file is
-    # picked up by the next load instead of requiring a restart. (Same
-    # retryable latch fix on both the empty and exception paths.)
-    _instruments_cache = []
-    return _instruments_cache
 
 
 def _instruments_json_path() -> Path:
