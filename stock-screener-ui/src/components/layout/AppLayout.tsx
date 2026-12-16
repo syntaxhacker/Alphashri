@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
+import { Show, Suspense, createEffect, createSignal, lazy, onCleanup, type JSX } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { useDisclosure } from "@/ui/hooks";
 import { Box, Divider, ActionIcon } from "@/ui";
@@ -7,8 +7,7 @@ import { useMediaQuery } from "@/ui/hooks";
 import { IconMenu2 } from "../common/Icons";
 import { NavbarNested } from "./NavbarNested";
 import { SidebarHeader } from "./SidebarHeader";
-import { NotificationsPanel, useSurgeAlertTotal } from "../notifications/NotificationsPanel";
-import { NotificationsDrawer } from "../notifier/NotificationsDrawer";
+import { useSurgeAlertTotal } from "../notifications/useSurgeAlertTotal";
 import { useNotifierStore } from "@/state/notifierStore";
 import { useOrderFlowFeedHealth } from "@/hooks/useOrderFlowFeedHealth";
 
@@ -24,6 +23,16 @@ const MD_BREAKPOINT = "(min-width: 900px)";
 const NAV_WIDTH_EXPANDED = 176;
 const NAV_WIDTH_COLLAPSED = 48;
 
+// Closed-by-default overlays: both chunks are requested on first open instead
+// of riding the initial shell bundle. Their props/markup are unchanged; the
+// Suspense boundary keeps a pending chunk from suspending the routed page.
+const NotificationsDrawer = lazy(() =>
+  import("../notifier/NotificationsDrawer").then((m) => ({ default: m.NotificationsDrawer })),
+);
+const NotificationsPanel = lazy(() =>
+  import("../notifications/NotificationsPanel").then((m) => ({ default: m.NotificationsPanel })),
+);
+
 export function AppLayout(props: AppLayoutProps) {
   const location = useLocation();
   const [mobileOpened, { toggle: toggleMobile, close: closeMobile }] = useDisclosure();
@@ -36,8 +45,8 @@ export function AppLayout(props: AppLayoutProps) {
   const [notifRefreshKey, setNotifRefreshKey] = createSignal(0);
   // Read-through accessor: the surge total refetches when the key bumps.
   const surgeTotal = useSurgeAlertTotal(notifRefreshKey);
-  // Global notifier: first shell consumer starts the 15 s bell poll; the
-  // drawer mounting below joins the same refcount (plan §3.1).
+  // Global notifier: the shell consumer starts the 15 s bell poll; the
+  // drawer joins the same refcount while it is open (plan §3.1).
   const notifier = useNotifierStore();
   // Global order-flow feed health: surfaces socket/feed failures even when the
   // user is not on /orderflow. Runs for the whole authenticated shell.
@@ -98,12 +107,20 @@ export function AppLayout(props: AppLayoutProps) {
       id="app-shell"
       data-testid="app-shell"
     >
-      <NotificationsDrawer
-        opened={notifOpen()}
-        onClose={handleNotifClose}
-        onOpenSurgeAlerts={handleOpenSurgeAlerts}
-      />
-      <NotificationsPanel opened={surgeOpen()} onClose={handleSurgeClose} />
+      <Show when={notifOpen()}>
+        <Suspense fallback={null}>
+          <NotificationsDrawer
+            opened={notifOpen()}
+            onClose={handleNotifClose}
+            onOpenSurgeAlerts={handleOpenSurgeAlerts}
+          />
+        </Suspense>
+      </Show>
+      <Show when={surgeOpen()}>
+        <Suspense fallback={null}>
+          <NotificationsPanel opened={surgeOpen()} onClose={handleSurgeClose} />
+        </Suspense>
+      </Show>
 
       <Show when={!isDesktop()}>
         <>

@@ -3939,6 +3939,12 @@ _tape_task = None
 _tape_loop: Optional[asyncio.AbstractEventLoop] = None
 #: Delay before a dead recorder is restarted.
 TAPE_RESTART_DELAY_SEC = 5.0
+#: A loop-level error keeps repeating every tick while its bug persists, so the
+#: retry delay doubles per identical repeat up to this cap (the first error keeps
+#: the plain poll cadence). The full traceback is logged once per error
+#: signature; repeats are summarised at most every TAPE_LOOP_SUMMARY_SEC.
+TAPE_LOOP_BACKOFF_MAX_SEC = 300.0
+TAPE_LOOP_SUMMARY_SEC = 300.0
 #: Per-day writer locks. Two ticks (two loops, or a manual tick racing the
 #: loop) could both read "the last row is from minute X" and then both write
 #: a row for minute X+1. The write section of a tick is serialised per
@@ -4061,6 +4067,12 @@ async def _tape_recorder_loop(poll_sec: int) -> None:
     on 2026-10-22 a 401 took the tape, the burst feed and the desk watchers
     blind for ten minutes because the failure was swallowed with no retry and
     no log. Every failure is logged, journalled and retried on the next tick.
+
+    A loop-level error (a bug outside ``_tape_tick``'s own guard) is retried
+    too, but it normally repeats every tick: its full traceback is logged once
+    per identical error signature, repeats get a periodic count summary, and
+    the retry delay doubles (bounded by :data:`TAPE_LOOP_BACKOFF_MAX_SEC`)
+    until a clean iteration resets it.
     """
     global _tape_task, _tape_loop, _tape_failure_streak, _tape_last_error
     current = asyncio.current_task()
@@ -4072,6 +4084,12 @@ async def _tape_recorder_loop(poll_sec: int) -> None:
     _tape_loop = asyncio.get_running_loop()
     loop = _tape_loop
     next_tick = loop.time()
+    # Loop-error log/backoff state: an identical error repeats every tick while
+    # its bug persists, so it is logged in full once, summarised periodically,
+    # and retried with a bounded, doubling delay until a clean iteration.
+    loop_err_sig: Optional[tuple[str, str]] = None
+    loop_err_count = 0
+    loop_err_last_log = 0.0
     while True:
         try:
             if _market_open():
@@ -4092,13 +4110,44 @@ async def _tape_recorder_loop(poll_sec: int) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            # A bug in the tick path must not end the recorder.
-            logger.exception("nifty tape: recorder loop error (%s) — retrying",
-                             type(exc).__name__)
+            # A bug in the tick path must not end the recorder. The same error
+            # normally repeats every tick: log its traceback once, summarise
+            # repeats, and back off (bounded) instead of flooding the log at a
+            # flat cadence.
+            sig = (type(exc).__name__, str(exc)[:200])
+            now = loop.time()
+            if sig == loop_err_sig:
+                loop_err_count += 1
+            else:
+                loop_err_sig = sig
+                loop_err_count = 1
+                loop_err_last_log = now
+                logger.exception(
+                    "nifty tape: recorder loop error (%s) — retrying",
+                    type(exc).__name__)
+            if (loop_err_count > 1
+                    and now - loop_err_last_log >= TAPE_LOOP_SUMMARY_SEC):
+                logger.warning(
+                    "nifty tape: recorder loop error (%s) repeated %d times "
+                    "(%s) — traceback suppressed, retrying with backoff",
+                    sig[0], loop_err_count, sig[1])
+                loop_err_last_log = now
             if not _tape_last_error:
-                _tape_last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
-            next_tick = loop.time() + poll_sec
-            await asyncio.sleep(poll_sec)
+                _tape_last_error = f"{sig[0]}: {sig[1]}"
+            backoff = min(
+                poll_sec * (2 ** min(loop_err_count - 1, 4)),
+                max(poll_sec, TAPE_LOOP_BACKOFF_MAX_SEC),
+            )
+            next_tick = now + backoff
+            await asyncio.sleep(backoff)
+        else:
+            if loop_err_count:
+                logger.warning(
+                    "nifty tape: recorder loop recovered after %d repeated "
+                    "errors (%s)", loop_err_count,
+                    (loop_err_sig or ("?", ""))[0])
+            loop_err_sig = None
+            loop_err_count = 0
 
 
 async def start_nifty_tape_task(poll_sec: int = TAPE_INTERVAL_SEC) -> None:

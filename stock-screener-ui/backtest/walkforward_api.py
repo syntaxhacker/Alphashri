@@ -765,9 +765,22 @@ _ARRAY_FIELDS = ("ts_ns", "open", "high", "low", "close", "volume",
 
 
 def _slice_candles(candles, start: int, end: int):
+    """Zero-copy window slice of a CandleData (views into the parent arrays).
+
+    The only consumers are the candle adapters via
+    ``_walk_forward_symbol`` (train/test ``run_on_candles`` calls), and every
+    registered adapter family (orb, sr_breakout, ema_cross, smc,
+    week52_chaser, week52_target, week42) only READS the OHLCV/IST fields --
+    week42's frame reconstruction is copied by ``_add_indicators`` before any
+    mutation. Slices are built per train/test window, so copying 9 numpy
+    arrays here was pure memory churn. ``CandleData.__post_init__``
+    re-wraps with ``np.asarray(dtype=...)``, a no-op for these already
+    correct dtypes, so the views survive. A future adapter that mutates its
+    input must copy the fields it writes first.
+    """
     kwargs: Dict[str, Any] = {}
     for name in _ARRAY_FIELDS:
-        kwargs[name] = np.asarray(getattr(candles, name))[start:end].copy()
+        kwargs[name] = np.asarray(getattr(candles, name))[start:end]
     kwargs["index"] = candles.index[start:end]
     return type(candles)(**kwargs)
 
@@ -959,14 +972,21 @@ def _frame_to_candles(frame, symbol: str, start: Optional[date], end: Optional[d
         raise ValueError(f"frame for {symbol} missing columns: {missing}")
     if "volume" not in df.columns:
         df["volume"] = 0.0
-    df = df[["open", "high", "low", "close", "volume"]].copy()
+    # Single working frame: prune non-OHLCV columns in place instead of
+    # re-selecting them into a second full-frame copy.
+    _keep = ("open", "high", "low", "close", "volume")
+    _drop = [c for c in dict.fromkeys(df.columns) if c not in _keep]
+    if _drop:
+        df.drop(columns=_drop, inplace=True)
     if not isinstance(df.index, pd.DatetimeIndex):
         df.index = pd.DatetimeIndex(pd.to_datetime(df.index))
     if df.index.tz is None:
         df.index = df.index.tz_localize("UTC")
     else:
         df.index = df.index.tz_convert("UTC")
-    df = df[~df.index.duplicated(keep="last")].sort_index()
+    if df.index.has_duplicates:
+        df = df[~df.index.duplicated(keep="last")]
+    df.sort_index(inplace=True)
 
     if start is not None and end is not None:
         ist_dates = df.index.tz_convert("Asia/Kolkata").date
