@@ -209,6 +209,27 @@ function MatrixFrame(props: { height: number; children: import("solid-js").JSX.E
   );
 }
 
+/**
+ * Deliberate-width scroll frame for the near-trigger rail, matching its real
+ * PatternsPage slot (full page column, rail chips scroll sideways inside it):
+ * the frame owns the horizontal scrollport and min-width:0 keeps the ancestor
+ * chain shrinkable, so a 12-chip rail never widens the page.
+ */
+function RailFrame(props: { children: import("solid-js").JSX.Element }) {
+  return (
+    <Box
+      style={{
+        width: "100%",
+        "max-width": "100%",
+        "min-width": 0,
+        "overflow-x": "auto",
+      }}
+    >
+      {props.children}
+    </Box>
+  );
+}
+
 const meta: Meta = {
   title: "App/Patterns/Rails & Matrix",
   tags: ["autodocs"],
@@ -446,7 +467,9 @@ export const NearTriggerRailLoaded: Story = {
           "Qualifying hits only (confirmed, armed when display_status is present, |distance| ≤ 2%), sorted by " +
           "absolute distance: RELIANCE +0.4% (strong, green) leads, then SBIN −1.2%, TCS −1.8%, INFY −2.0%. " +
           "The far (−4.5%), forming and −2.01% hits are excluded. The second panel pins the 12-chip cap: " +
-          "15 qualifying hits show 12 chips plus “+3 more”. Clicking a chip echoes the exact hit.",
+          "15 qualifying hits show 12 chips plus “+3 more”. Both rails sit in a deliberate-width scroll " +
+          "frame (the PatternsPage column): chips scroll sideways inside the frame, never widening the page. " +
+          "Clicking a chip echoes the exact hit.",
       },
     },
   },
@@ -456,13 +479,17 @@ export const NearTriggerRailLoaded: Story = {
       return (
         <DemoStack width={1180}>
           <DemoPanel title="Near-trigger rail" detail={FIXTURE_LABEL} meta="4 qualifying · far/forming excluded" testId="story-near-trigger-frame">
-            <Stack gap="sm">
+            <Stack gap="sm" className="min-w-0">
               <Text size="xs" c="secondary" aria-live="polite">{`Selected: ${selected()}`}</Text>
-              <NearTriggerRail hits={RAIL_HITS} onSelect={(hit) => setSelected(hitLabel(hit))} />
+              <RailFrame>
+                <NearTriggerRail hits={RAIL_HITS} onSelect={(hit) => setSelected(hitLabel(hit))} />
+              </RailFrame>
             </Stack>
           </DemoPanel>
           <DemoPanel title="Near-trigger rail · overflow cap" detail={FIXTURE_LABEL} meta="15 qualifying · 12 chips + +3 more" testId="story-near-trigger-overflow-frame">
-            <NearTriggerRail hits={OVERFLOW_HITS} onSelect={(hit) => setSelected(hitLabel(hit))} />
+            <RailFrame>
+              <NearTriggerRail hits={OVERFLOW_HITS} onSelect={(hit) => setSelected(hitLabel(hit))} />
+            </RailFrame>
           </DemoPanel>
         </DemoStack>
       );
