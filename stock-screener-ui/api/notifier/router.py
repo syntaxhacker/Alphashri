@@ -16,6 +16,7 @@ tolerant reads, exactly the ``api/user_configs.py`` contract.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import logging
@@ -539,6 +540,38 @@ def _event_dict(event: NotifierEvent, read_at: Optional[datetime]) -> dict[str, 
 # --------------------------------------------------------------------------- #
 
 
+def _load_stream_head_and_replay(
+    db: Session,
+    user: User,
+    effective: dict[str, Any],
+    cursor_id: Optional[int],
+) -> tuple[Optional[int], list[dict[str, Any]]]:
+    base_query = (
+        db.query(NotifierEvent, NotifierRead.read_at)
+        .outerjoin(
+            NotifierRead,
+            and_(NotifierRead.event_id == NotifierEvent.id, NotifierRead.user_id == user.id),
+        )
+        .filter(or_(NotifierEvent.user_id.is_(None), NotifierEvent.user_id == user.id))
+    )
+    base_query = _apply_prefs_filter(base_query, effective)
+    head_row = base_query.order_by(NotifierEvent.id.desc()).first()
+    head_id = head_row[0].id if head_row is not None else None
+    replay: list[dict[str, Any]] = []
+    if cursor_id is not None:
+        rows = (
+            base_query.filter(NotifierEvent.id > cursor_id)
+            .order_by(NotifierEvent.id.asc())
+            .limit(notifier_stream.REPLAY_LIMIT)
+            .all()
+        )
+        replay = [
+            {**_event_dict(event, read_at), "user_id": event.user_id}
+            for event, read_at in rows
+        ]
+    return head_id, replay
+
+
 @router.get("/stream", summary="Stream notifier events (SSE push transport)")
 async def stream_events(
     request: Request,
@@ -575,32 +608,12 @@ async def stream_events(
         )
     except Exception:
         raise HTTPException(status_code=400, detail="invalid_cursor")
-    effective = _effective_prefs(db, user.id)
+    effective = await asyncio.to_thread(_effective_prefs, db, user.id)
     subscriber = notifier_stream.subscribe(user.id, copy.deepcopy(effective))
     try:
-        base_query = (
-            db.query(NotifierEvent, NotifierRead.read_at)
-            .outerjoin(
-                NotifierRead,
-                and_(NotifierRead.event_id == NotifierEvent.id, NotifierRead.user_id == user.id),
-            )
-            .filter(or_(NotifierEvent.user_id.is_(None), NotifierEvent.user_id == user.id))
+        head_id, replay = await asyncio.to_thread(
+            _load_stream_head_and_replay, db, user, effective, cursor_id
         )
-        base_query = _apply_prefs_filter(base_query, effective)
-        head_row = base_query.order_by(NotifierEvent.id.desc()).first()
-        head_id = head_row[0].id if head_row is not None else None
-        replay: list[dict[str, Any]] = []
-        if cursor_id is not None:
-            rows = (
-                base_query.filter(NotifierEvent.id > cursor_id)
-                .order_by(NotifierEvent.id.asc())
-                .limit(notifier_stream.REPLAY_LIMIT)
-                .all()
-            )
-            replay = [
-                {**_event_dict(event, read_at), "user_id": event.user_id}
-                for event, read_at in rows
-            ]
     except Exception:
         notifier_stream.unsubscribe(subscriber)
         raise
