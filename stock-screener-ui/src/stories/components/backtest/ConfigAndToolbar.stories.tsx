@@ -41,7 +41,7 @@ export const ConfigLoaded: Story = {
       description: {
         story:
           "The Config rail panel open at its real 440px width: ORB Base variation, NETWEB + SBILIFE chips, generated " +
-          "ORB param fields, 180 days, costs on. Param edits, days and chips are signal-driven; Run is inert here.",
+          "ORB param fields, 90 days, costs on. Param edits, days and chips are signal-driven; Run is inert here.",
       },
     },
   },
@@ -50,7 +50,7 @@ export const ConfigLoaded: Story = {
       const [open, setOpen] = createSignal(true);
       const [symbols, setSymbols] = createSignal<string[]>(["NETWEB", "SBILIFE"]);
       const [params, setParams] = createSignal<Record<string, unknown>>({ sl_pct: 1, tp_pct: 2, mode: "long", include_costs: true });
-      const [days, setDays] = createSignal(180);
+      const [days, setDays] = createSignal(90);
       const [costs, setCosts] = createSignal(true);
       const [save, setSave] = createSignal(false);
       return (

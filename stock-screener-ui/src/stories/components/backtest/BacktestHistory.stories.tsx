@@ -67,14 +67,14 @@ function stubHistoryFetch(scenario: HistoryScenario, rows: BacktestHistoryItem[]
   };
 }
 
-function historyStory(scenario: HistoryScenario, rows: BacktestHistoryItem[] = STORY_HISTORY_ROWS) {
+function historyStory(scenario: HistoryScenario, rows: BacktestHistoryItem[] = STORY_HISTORY_ROWS, height = 520) {
   const restore = stubHistoryFetch(scenario, rows);
   return solidStory(() => {
     onCleanup(restore);
     return (
       // padded=false: the rail panel body is edge-to-edge in the app, so the frame
       // must not eat 32px the real panel never spends (D6 framing).
-      <BacktestFrame width={STORY_RAIL_WIDTH} height={520} padded={false}>
+      <BacktestFrame width={STORY_RAIL_WIDTH} height={height} padded={false}>
         <BacktestHistory active onLoad={() => undefined} />
       </BacktestFrame>
     );
@@ -105,7 +105,7 @@ export const HistoryEmpty: Story = {
       },
     },
   },
-  render: () => historyStory("empty", []),
+  render: () => historyStory("empty", [], 320),
 };
 
 export const HistoryLoading: Story = {
@@ -119,5 +119,5 @@ export const HistoryLoading: Story = {
       },
     },
   },
-  render: () => historyStory("pending", []),
+  render: () => historyStory("pending", [], 260),
 };
