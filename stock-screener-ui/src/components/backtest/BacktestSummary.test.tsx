@@ -2,7 +2,7 @@
 import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { render, screen, cleanup } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { BacktestSummary, resolveTotals, formatCosts, formatWinRate, formatPf } from "./BacktestSummary";
 import "@testing-library/jest-dom/vitest";
@@ -213,6 +213,10 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-week42-caption")).toHaveTextContent(
       "Oct 5–9 window · 42 signals · 5 unfilled (Fri)",
     );
+    // Single-line ellipsis with full text on hover (rail-ux provenance pattern).
+    const caption = screen.getByTestId("summary-week42-caption");
+    expect(caption).toHaveAttribute("title", "Oct 5–9 window · 42 signals · 5 unfilled (Fri)");
+    expect(caption.className).toContain("truncate");
   });
 
   it("omits the week42 caption for non-week42 totals (R55 guard)", () => {
@@ -220,13 +224,59 @@ describe("BacktestSummary", () => {
     expect(screen.queryByTestId("summary-week42-caption")).not.toBeInTheDocument();
   });
 
-  it("constrains height container-relatively with internal scroll (layout fix)", () => {
-    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+  it("has no internal scroll: primary KPIs always visible, rest behind More stats (rail-ux)", async () => {
+    render(() => <BacktestSummary totals={richTotals} />, { wrapper: Wrapper });
     const root = screen.getByTestId("results-summary");
-    expect(root.style.maxHeight).toContain("100cqh");
-    expect(root.className).toContain("overflow-y-auto");
+    expect(root.style.maxHeight).toBe("");
+    expect(root.className).not.toContain("overflow-y-auto");
+    expect(screen.queryByTestId("summary-scroll-cue")).not.toBeInTheDocument();
     // Uniform rhythm: subtext row reserved even when empty (NBSP placeholder).
     expect(screen.getByTestId("summary-pf").closest("div")?.parentElement?.textContent).toContain("\u00A0");
+
+    // Primary strip: Net/PF/Trades/WR outside the collapsible region.
+    for (const id of ["summary-net-pnl", "summary-pf", "summary-trades", "summary-wr"]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+      expect(screen.getByTestId(id).closest('[data-testid="summary-grid"]')).toBeNull();
+    }
+    expect(screen.getByTestId("summary-primary-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-secondary-grid")).toBeInTheDocument();
+
+    // Collapsed by default (DOM-preserved, display:none like the hero disclosure).
+    const toggle = screen.getByTestId("summary-more-stats-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveTextContent("More stats");
+    const grid = screen.getByTestId("summary-grid");
+    expect(grid.style.display).toBe("none");
+    expect(toggle.getAttribute("aria-controls")).toBe(grid.id);
+    // All 9 expanded metrics stay in the DOM with their values while collapsed.
+    for (const id of ["summary-wlbe", "summary-costs", "summary-gross", "summary-gross-profit", "summary-gross-loss", "summary-avg-win", "summary-avg-loss", "summary-net-pct", "summary-payoff"]) {
+      expect(screen.getByTestId(id).closest('[data-testid="summary-grid"]')).not.toBeNull();
+    }
+    expect(screen.getByTestId("summary-costs")).toHaveTextContent("₹2.5K");
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(grid.style.display).toBe("grid");
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(grid.style.display).toBe("none");
+  });
+
+  it("keeps sentinel dash semantics inside the expanded grid after expanding", async () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{ ...richTotals, wins: 0, losses: 14, breakeven: 0, trades: 14, pf: 0, avg_win: 0, gross_profit: 0, gross_loss: 5000, expectancy: -357.14 }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    await fireEvent.click(screen.getByTestId("summary-more-stats-toggle"));
+    expect(screen.getByTestId("summary-grid").style.display).toBe("grid");
+    expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-gross-profit")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-payoff")).toHaveTextContent("—");
   });
 
   it("handles zero values", () => {
@@ -398,6 +448,9 @@ describe("BacktestSummary", () => {
     expect(strip).toHaveTextContent("2 skipped");
     expect(strip).toHaveTextContent("BAD1 (No data)");
     expect(strip).toHaveTextContent("BAD2 (fetch failed)");
+    // Single-line ellipsis; full list preserved in the title on hover.
+    expect(strip).toHaveAttribute("title", "2 skipped — BAD1 (No data), BAD2 (fetch failed)");
+    expect(strip.className).toContain("truncate");
   });
 
   it("surfaces skipped stocks attached to totals by the normaliser", () => {
