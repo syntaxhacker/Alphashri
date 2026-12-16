@@ -3,7 +3,7 @@ import { createMemo } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Button, Group, Stack, Text, useMediaQuery } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, Section, Tile,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, ResponsiveReadout, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -53,9 +53,13 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Group {...args} style={{ border: `1px solid ${C.border}`, background: C.surface, padding: "8px" }}>
-        {unequal()}
-      </Group>
+      <Page>
+        <Section title="Playground" caption="Direction, gap, align, justify and wrap come from the controls above.">
+          <Group {...args} style={{ border: `1px solid ${C.border}`, background: C.surface, padding: "8px" }}>
+            {unequal()}
+          </Group>
+        </Section>
+      </Page>
     )),
 };
 
@@ -64,7 +68,7 @@ export const Alignment: Story = {
     solidStory(() => (
       <Page>
         <Section title="Alignment" caption="Default stretch makes the buttons fill the 64px row height; align='center' keeps their natural heights. This is why control rows use ToolbarRow.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "16px" }}>
+          <GalleryGrid>
             <Box p="md" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
               <Note>Group — default (stretch)</Note>
               <Group gap="sm" style={{ "margin-top": "8px", "min-height": "72px" }}>
@@ -77,7 +81,7 @@ export const Alignment: Story = {
                 {unequal()}
               </Group>
             </Box>
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),

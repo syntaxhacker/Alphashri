@@ -35,11 +35,15 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <SimpleGrid {...args}>
-        {Array.from({ length: 6 }, (_, i) => (
-          <Tile label={`card ${i + 1}`} sub="gap-x sm · gap-y md" h={56} tone={i % 2 === 0 ? C.primary : C.border} />
-        ))}
-      </SimpleGrid>
+      <Page>
+        <Section title="Playground" caption="Column count and spacing come from the controls above.">
+          <SimpleGrid {...args}>
+            {Array.from({ length: 6 }, (_, i) => (
+              <Tile label={`card ${i + 1}`} sub="gap-x sm · gap-y md" h={56} tone={i % 2 === 0 ? C.primary : C.border} />
+            ))}
+          </SimpleGrid>
+        </Section>
+      </Page>
     )),
 };
 

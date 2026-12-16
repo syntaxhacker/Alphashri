@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Col, Row, ScrollArea, Stack, Text } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ROWS, Section, Tile,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, ROWS, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -40,14 +40,18 @@ export const Playground: Story = {
     solidStory(() => {
       const [pos, setPos] = createSignal({ x: 0, y: 0 });
       return (
-        <Stack gap="xs">
-          <Note>{`scroll position: x=${pos().x} · y=${pos().y}`}</Note>
-          <ScrollArea {...args} onScrollPositionChange={setPos} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
-            <Stack gap="xs" p="xs">
-              {ROWS.map((symbol) => <Tile label={symbol} sub="15m · watchlist" h={44} />)}
+        <Page>
+          <Section title="Playground" caption="Height comes from the controls above; scroll and watch the position readout.">
+            <Stack gap="md">
+              <Note>{`scroll position: x=${pos().x} · y=${pos().y}`}</Note>
+              <ScrollArea {...args} onScrollPositionChange={setPos} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
+                <Stack gap="xs" p="xs">
+                  {ROWS.map((symbol) => <Tile label={symbol} sub="15m · watchlist" h={44} />)}
+                </Stack>
+              </ScrollArea>
             </Stack>
-          </ScrollArea>
-        </Stack>
+          </Section>
+        </Page>
       );
     }),
 };
@@ -57,7 +61,7 @@ export const VerticalAndHorizontal: Story = {
     solidStory(() => (
       <Page>
         <Section title="Both axes" caption="h constrains the vertical viewport; w constrains the horizontal one. Numbers are px.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "16px" }}>
+          <GalleryGrid>
             <Box p="sm" style={{ border: `1px solid ${C.border}` }}>
               <Note>ScrollArea h={'{168}'}</Note>
               <ScrollArea h={168} style={{ "margin-top": "8px", border: `1px dashed ${C.border}` }}>
@@ -76,7 +80,7 @@ export const VerticalAndHorizontal: Story = {
                 </Row>
               </ScrollArea>
             </Box>
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -107,7 +111,7 @@ export const LegacyTypeValues: Story = {
     solidStory(() => (
       <Page>
         <Section title="Legacy type props" caption="type/offsetScrollbars/scrollbarSize/scrollHideDelay are swallowed. Each value below produces the same native overflow:auto viewport; nothing is hidden or offset.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "8px" }}>
+          <GalleryGrid>
             {(["auto", "always", "scroll", "hover", "never"] as const).map((type) => (
               <Box>
                 <Note>{`type='${type}'`}</Note>
@@ -118,7 +122,7 @@ export const LegacyTypeValues: Story = {
                 </ScrollArea>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),

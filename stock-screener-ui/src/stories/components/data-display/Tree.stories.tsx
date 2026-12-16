@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
-import { Badge, Box, Group, Stack, Text, Tree, type UITreeNode } from "@/ui";
+import { Badge, Group, SimpleGrid, Stack, Text, Tree, type UITreeNode } from "@/ui";
 import { Page, Readout, Specimen, SpecimenGrid } from "./fixtures";
 
 const meta: Meta = {
@@ -213,15 +213,7 @@ export const Composition: Story = {
       return (
         <Page>
           <Specimen title="Instrument universe" note="Pick an instrument to see its details here.">
-            <Box
-              style={{
-                display: "grid",
-                gap: "16px",
-                "grid-template-columns": "repeat(auto-fit, minmax(260px, 1fr))",
-                "align-items": "start",
-                width: "100%",
-              }}
-            >
+            <SimpleGrid cols={2} spacing="lg" style={{ width: "100%" }}>
               <Tree
                 data={demoData}
                 expanded={expanded()}
@@ -244,7 +236,7 @@ export const Composition: Story = {
                   <Text size="xs" c="dimmed">Pick a node in the tree to inspect it.</Text>
                 )}
               </Stack>
-            </Box>
+            </SimpleGrid>
           </Specimen>
         </Page>
       );

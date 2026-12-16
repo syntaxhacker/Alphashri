@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { Button, Notifications, Stack, Text, showError, showNotification, showSuccess } from "@/ui";
+import { Button, Group, Notifications, Text, showError, showNotification, showSuccess } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
 import { Catalog, Section } from "./fixtures";
 
@@ -28,7 +28,7 @@ export const Tones: Story = {
       <Notifications>
         <Catalog title="Notifications — tones" note="Click a labelled button to enqueue a toast. Messages and tones are frozen copy; nothing reads the clock or the network.">
           <Section title="Tone options" note="Maps success / error / warning / info / default to the toast variant; toasts stack bottom-right.">
-            <Stack gap="sm">
+            <Group gap="md" align="center" wrap="wrap">
               <Button variant="outline" color="success" onClick={() => showNotification({
                 title: "Order accepted",
                 message: "The paper order was written to the book.",
@@ -68,7 +68,7 @@ export const Tones: Story = {
               >
                 Neutral notice
               </Button>
-            </Stack>
+            </Group>
           </Section>
         </Catalog>
       </Notifications>
@@ -81,17 +81,17 @@ export const HelpersAndAutoClose: Story = {
       <Notifications>
         <Catalog title="Notifications — helpers" note="Fixed-tone helpers and lifetime control, exercised through the same toast host.">
           <Section title="Fixed-tone helpers" note="showSuccess and showError are shortcuts; the message falls back to the title when it is empty.">
-            <Stack gap="sm">
+            <Group gap="md" align="center" wrap="wrap">
               <Button color="success" onClick={() => showSuccess("Order accepted", "The paper order was written to the book.")}>
                 Order accepted · fixed tone
               </Button>
               <Button color="error" onClick={() => showError("Feed unavailable", "The option chain is temporarily unavailable.")}>
                 Feed unavailable · fixed tone
               </Button>
-            </Stack>
+            </Group>
           </Section>
           <Section title="Auto-close control" note="autoClose accepts a duration in ms or false to keep the toast until dismissed.">
-            <Stack gap="sm">
+            <Group gap="md" align="center" wrap="wrap">
               <Button variant="outline" color="info" onClick={() => showNotification({
                 title: "Long-lived",
                 message: "This toast stays until you dismiss it (autoClose=false).",
@@ -109,8 +109,8 @@ export const HelpersAndAutoClose: Story = {
               >
                 Closes after 1.5 s
               </Button>
-            </Stack>
-            <Text size="xs" c="dimmed" style={{ "padding-top": "16px" }}>Each button has a visible label; the toaster is rendered by the host.</Text>
+            </Group>
+            <Text size="xs" c="dimmed">Each button has a visible label; the toaster is rendered by the host.</Text>
           </Section>
         </Catalog>
       </Notifications>
