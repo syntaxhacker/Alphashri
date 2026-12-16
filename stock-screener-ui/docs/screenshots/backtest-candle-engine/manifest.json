@@ -6,42 +6,42 @@
     1600
   ],
   "sha256": {
-    "backtest-candle-engine-empty-1600.png": "f9d0b5b0e32dedc94c5a429bac3819c3c7b590121d6c9dc040f3625054cc88ca",
-    "backtest-candle-engine-loading-1600.png": "b82d6d2bec0855ca616378e7021a00d82ae0d0811231bc0cf63b1642d0d9d77a",
-    "backtest-candle-engine-results-1600.png": "f2361a05cd55c4ddfa203122f2e2a5f4b1117282430c3ede06186b5b4aa628d8",
-    "backtest-candle-engine-trades-1600.png": "915c54499b0c04df56d44b89aa268e3a74349af48b0c30c249714caa1682ea0a",
-    "backtest-candle-engine-52w-chaser-1600.png": "ddf6969ee428c3e2be525b9c7c56ec1f5cdb548fa3905d3481784599813e646b",
-    "backtest-candle-engine-52w-target-1600.png": "21264c1db881209652d5a5082d02f6533b1d9df0ed9ab76d4cbd6daeb44a7dff",
+    "backtest-candle-engine-empty-1600.png": "1ed7e1806199368c6c677edd3f12f849af49bb83be5c2b97f561f5b55f2c3b6b",
+    "backtest-candle-engine-loading-1600.png": "536d0eb7e11668e58f6b559ea1dc7ef289842d6633c6516e63a50b6ebe139f8c",
+    "backtest-candle-engine-results-1600.png": "a68d2e02a1b8af7381f45196b7c799a14f2f80cec35425ec5347117f99d066a0",
+    "backtest-candle-engine-trades-1600.png": "69a09b72d3cd163bcaa6213f5b97c81a3bf0bb1f2b29c310d39fc0170f1725e9",
+    "backtest-candle-engine-52w-chaser-1600.png": "279422cab2e1008c71adf89f6d96dda05dac1c54312277e421f6cc0ffea96371",
+    "backtest-candle-engine-52w-target-1600.png": "9ee8deeba58b90cd8ac725bd0dfec2ea4a7e16822bcc7506718d2a71da2cc29a",
     "backtest-candle-engine-accum-adx-gated-1600.png": "2a636c35bcf09eb5dd036e3a3d7ec3d75b12f574ec9483783b7850ef4e065495",
     "backtest-candle-engine-accum-breakout-1600.png": "e452987b664047a7472e65f461ce6df66fc6d811f277e7527f04e85841473db7",
     "backtest-candle-engine-adx-breakout-1600.png": "58beb82b279000119c9be5a93f6a78e5a8e12a6373529f7d6020f90ab02c5de7",
     "backtest-candle-engine-adx-breakout-nogate-1600.png": "d793e4369779bb0cb943db957006a3da78f50ff7f3dbe245a2f12c453d2f5190",
     "backtest-candle-engine-base-20d-1600.png": "364ee6295500619cb521ffaf20ea02e06a9305347a19f49ccb729c297c81488c",
     "backtest-candle-engine-base-52w-1600.png": "2d34bf7cfd25b8a2189cf9867832f30ee46d0f2c8ee6705ef0bd4f5c6fa80c30",
-    "backtest-candle-engine-ema-cross-1600.png": "48b9854a36378136b9b7314792bcb210a10ed2f5513e50e1cf056d8aab86e0c9",
+    "backtest-candle-engine-ema-cross-1600.png": "d203d035285ce23a749f730c128d9ef44da098d3a799d3c41feac3817089791e",
     "backtest-candle-engine-ema-stack-1600.png": "49dc8d7562b2c855fa3ad74f39822ffc9d7734321099196d553d3bc508a0bc24",
     "backtest-candle-engine-ema-stack-nogate-1600.png": "360a26844f21fa0f735f38f188f8f0bf2a7a8576fa498f2b11f6949320555b51",
     "backtest-candle-engine-failed-breakdown-1600.png": "1bb026a2e6941084bfe8be8c0f16c9e7422280eb53929ea12244f70caba7511d",
     "backtest-candle-engine-gap-and-go-1600.png": "9f6ac0609ff2f41aed46c8b61bc804a023320062baf7ca154e1a3c4bf2fa816d",
     "backtest-candle-engine-high52w-vol-1600.png": "690c8e303896fbb5bf1b0d754e4385457c7c8f43096b05721252cfb91daaccbe",
-    "backtest-candle-engine-orb-1600.png": "df575448d99cdd6334db3fa6a4604f1c95f8ddceb2f958fa14564f0bedd87aaa",
+    "backtest-candle-engine-orb-1600.png": "de2f4e91e04638ba5673c32542c19064203fe0057611aa1b965ff8567d6e4de9",
     "backtest-candle-engine-rsi-thrust-1600.png": "5f46fd040da27ade03579034655eadd39e8fd7b7aca04df20156a2e9178bb202",
-    "backtest-candle-engine-smc-1600.png": "b6da13c158ebfcb07e14fabb069e29feff9f40fe87495b15f0aa58a881f326f3",
-    "backtest-candle-engine-sr-breakout-1600.png": "a62c2552e85a08e4a1ae29db9ec56915e88d9d69c0e308255cef07c64dfd4189",
+    "backtest-candle-engine-smc-1600.png": "8afbfb9fe119559ffea95acd4ae3166462f1500238fa3109f4837dd26c350b66",
+    "backtest-candle-engine-sr-breakout-1600.png": "800efb90bf9ef87bfa299ec1ea4401e7b0137c1c94b3796aa700f3989ed6e6bf",
     "backtest-candle-engine-walkforward-1600.png": "0c78cc6b685ac1110938af39d6623faa3dfc5f084a800bbab18e44cbd3a01f9d",
     "backtest-candle-engine-walkforward-results-1600.png": "4c3b762bad7ad1e569e6953911363a9263bbf24ebbffcc84ce6ae623e27b783c",
-    "backtest-candle-engine-error-1600.png": "91df67b1fa807237b30ce73e79038f071b6d1cc940e6a9a9e3cbd8a57d837244",
-    "backtest-candle-engine-per-trade-1600.png": "10946db7b69b6bb9d94a9871688e1dbb3b15cb3fd5faf2f43de882f6bba75aaa",
-    "backtest-candle-engine-chips-overflow-1600.png": "7789cac228c00ac0fa114afb8eade94f3f1f6e9f4329ff9200173a83c8185805",
-    "backtest-candle-engine-costs-off-1600.png": "bbf6b358677b804e49b0874446e2db845690b280240ae7c6ec088e317708bd24",
+    "backtest-candle-engine-error-1600.png": "48ee842a53a43e2f6655a8dcdccb42fc7ee673db38bcb0bfd345b2f4a739eb3d",
+    "backtest-candle-engine-per-trade-1600.png": "0cd4e47a4760ed799c68cb51be22c6a717aced08f4f5f45ca66b0c93cd8a6d13",
+    "backtest-candle-engine-chips-overflow-1600.png": "0969f48e6488175afb216b817f87a0aacc359ba682dd866ac4e5dfee6a2a2c16",
+    "backtest-candle-engine-costs-off-1600.png": "bc2251abe9781a867ce17e49ecfcd5467a899eaf74b94e64225ad39d77d058fd",
     "backtest-candle-engine-detail-1600.png": "1a4a15facc182e4ce4c66bb0fbf4b7450faed9d6c84edbd6dbb92600cf066dcc",
-    "backtest-candle-engine-disabled-1600.png": "61891b31404c9a7ffe2bbd9675d4374cc040182a6518fc01413f5a01ed211ee3",
+    "backtest-candle-engine-disabled-1600.png": "bfd7ed3eb4043167f0c0e34a1d8b2b1ba15d085062cd57c6458727d7a6cc49a5",
     "backtest-candle-engine-edge-1600.png": "165c50ca3e826f237f3f126f49805df314670e82435f96079a010179834421cb",
-    "backtest-candle-engine-history-1600.png": "40674c8ba1ac5b11b80981eaff81668e99f37e9b9224b1f52ffd15a10fcca4d1",
-    "backtest-candle-engine-picker-open-1600.png": "07a4bc31e7dc67ac7838a19b5e986b33e9824ea37c491263b3dc4bbc97307799",
+    "backtest-candle-engine-history-1600.png": "fcab47d77621b48fab6f33341eb79877dcd6c7728f6cb5c3f9de6a9fcb9f1af5",
+    "backtest-candle-engine-picker-open-1600.png": "c5c781b24043819b679d2a1c3393ff0820e0756bc2300c196cba7bc88ba96d84",
     "backtest-candle-engine-rail-min-1600.png": "cd1ae6bbbe0c6b83f5d146c4667d0f88454136c75fbf629ce585263ce0c57462",
-    "backtest-candle-engine-skipped-1600.png": "464d059663c83b02fe024618bd3ee43a892bde27d7c60d4cffa3cefbbe0f75e2",
-    "backtest-candle-engine-stale-1600.png": "b7ffa5caef21023230c108531101f9a3e50b8222dd4087a9c570e316c329cae5",
+    "backtest-candle-engine-skipped-1600.png": "57b60d121068e495e168c1856647e24d0e6117dd5c87451b50afe99e08fa31ef",
+    "backtest-candle-engine-stale-1600.png": "62474618acdb22c4594aa7bf0f4edffe22928f73d0f86f536ec05472e6d4a587",
     "backtest-candle-engine-walkforward-form-1600.png": "8bf79e8a10a38a48095238fa2ca3e4d9ed532d32e6aaa1521d34201cd914f506"
   },
   "states": [
@@ -64,7 +64,7 @@
       "files": {
         "1600": "backtest-candle-engine-results-1600.png"
       },
-      "covers": "ORB results chart with BUY/TP/EOD markers and equity/drawdown panel visible (NETWEB, 90d live fetch)."
+      "covers": "ORB results chart with BUY/TP/EOD markers and equity/drawdown panel visible (NETWEB, 90d live fetch). KPI strip (Net/PF/Trades/WR) + More stats disclosure; config pinned footer (Days/Run always visible)."
     },
     {
       "id": "trades",
@@ -134,7 +134,7 @@
       "files": {
         "1600": "backtest-candle-engine-ema-cross-1600.png"
       },
-      "covers": "EMA Crossover backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app"
+      "covers": "EMA Crossover backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app. KPI strip (Net/PF/Trades/WR) + More stats disclosure; config pinned footer (Days/Run always visible)."
     },
     {
       "id": "strategy-ema_stack",
@@ -176,7 +176,7 @@
       "files": {
         "1600": "backtest-candle-engine-orb-1600.png"
       },
-      "covers": "ORB - Opening Range Breakout backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app"
+      "covers": "ORB - Opening Range Breakout backtest results (NETWEB+SBILIFE, 30d UI-minimum live fetch; equity/drawdown panel visible) captured from running app. KPI strip (Net/PF/Trades/WR) + More stats disclosure; config pinned footer (Days/Run always visible)."
     },
     {
       "id": "strategy-rsi_thrust",
@@ -260,7 +260,7 @@
       "files": {
         "1600": "backtest-candle-engine-history-1600.png"
       },
-      "covers": "History tab after ORB run (NETWEB+SBILIFE, 90d): provenance line, 2 backtests saved, history table scrolled to NET P&L / Sharpe / MaxDD % / Actions (Load) columns with Scroll affordance."
+      "covers": "History tab after ORB run (NETWEB+SBILIFE, 90d): provenance line, 2 backtests saved, history table scrolled to NET P&L / Sharpe / MaxDD % / Actions (Load) columns with Scroll affordance. Config pinned footer (Days/Run always visible)."
     },
     {
       "id": "disabled",
