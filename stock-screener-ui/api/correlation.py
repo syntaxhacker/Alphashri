@@ -354,7 +354,9 @@ async def compute_correlation(body: CorrelationRequest, user=Depends(get_current
 
     dfs = {sym: df for sym, df in zip(symbols, results)}
 
-    matrix, valid_symbols, normalized, meta = _compute_correlation(dfs, timeframe=timeframe)
+    matrix, valid_symbols, normalized, meta = await asyncio.to_thread(
+        _compute_correlation, dfs, timeframe=timeframe
+    )
 
     if matrix is None or valid_symbols is None:
         return CorrelationResponse(

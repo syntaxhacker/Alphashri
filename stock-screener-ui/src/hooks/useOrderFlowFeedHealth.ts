@@ -66,7 +66,7 @@ export function useOrderFlowFeedHealth(): void {
     seenError.current = status.last_error;
   };
 
-  usePolling(poll, POLL_MS, { immediate: true });
+  usePolling(poll, POLL_MS, { immediate: true, pauseWhenHidden: true });
 
   onCleanup(() => {
     controller?.abort();
