@@ -10,7 +10,6 @@ from api.news.news_poller import (
     news_startup_prefetch,
     news_poller_task,
     sector_poller_task,
-    _init_news_modules,
 )
 from api.news.news_ws import (
     NewsConnectionManager,
@@ -25,11 +24,6 @@ fetch_news = None
 fetch_article_content = None
 NEWS_SOURCES = []
 article_analyzer = None
-
-try:
-    _news_available, _llm_available, article_analyzer, fetch_news, fetch_article_content, NEWS_SOURCES = _init_news_modules()
-except Exception:
-    pass
 
 __all__ = [
     "router",
