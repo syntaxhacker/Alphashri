@@ -6,6 +6,9 @@ import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
 const SNAPSHOT_LABEL = "frozen F&O row fixture · payoff computed locally from the leg, no fetch";
 
+/** The detail expands inside the F&O tab table: frame at the tab's page width. */
+const PAGE_WIDTH = 1180;
+
 // Same row shapes as FnoRowDetail.test.tsx, so the story and the test pin one contract.
 const CALL_ROW: FnoScreenerRow = {
   symbol: "RELIANCE",
@@ -48,7 +51,7 @@ const PUT_ROW: FnoScreenerRow = {
 };
 
 const meta: Meta = {
-  title: "App/Screener/F&O Row Detail",
+  title: "App/Screener/FnoRowDetail",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -58,8 +61,9 @@ const meta: Meta = {
           "FnoScreenerTab.tsx: header strip with strike/setup badges and the Δ Γ Θ ν greek " +
           "strip, the local PayoffChartCore curve (ECharts from the bundle, IV converted from " +
           "vol points), and the spot/strike/premium/cost/breakeven/POP metrics rail. The tab " +
-          "that owns it is excluded: it fetches via fetchFnoScreener in a createEffect on " +
-          "mount and every filter change — see Coverage Notes.",
+          "that owns it is storied separately in FnoScreenerTab (scoped fetch stub). This " +
+          "surface is purely prop-driven (row + optional expiry): there is no loading, empty " +
+          "or error state to stage, so the three populated variants are the full coverage.",
       },
     },
   },
@@ -80,8 +84,8 @@ export const CallWithExpiry: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="F&O row detail · CE" detail={SNAPSHOT_LABEL} testId="story-fno-detail-ce-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O row detail · CE" detail={SNAPSHOT_LABEL} meta="RELIANCE 3000 CE · expiry 2026-12-24" testId="story-fno-detail-ce-frame">
           <FnoRowDetail row={CALL_ROW} expiry="2026-12-24" />
         </DemoPanel>
       </DemoStack>
@@ -101,8 +105,8 @@ export const PutFromStrikeLabel: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="F&O row detail · PE" detail={SNAPSHOT_LABEL} testId="story-fno-detail-pe-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O row detail · PE" detail={SNAPSHOT_LABEL} meta="TCS 4200 PE · put from strike label" testId="story-fno-detail-pe-frame">
           <FnoRowDetail row={PUT_ROW} expiry="2026-12-24" />
         </DemoPanel>
       </DemoStack>
@@ -122,8 +126,8 @@ export const NoExpiry: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="F&O row detail · no expiry" detail={SNAPSHOT_LABEL} testId="story-fno-detail-noexpiry-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O row detail · no expiry" detail={SNAPSHOT_LABEL} meta="no DTE → no ±1σ guides" testId="story-fno-detail-noexpiry-frame">
           <FnoRowDetail row={CALL_ROW} />
         </DemoPanel>
       </DemoStack>

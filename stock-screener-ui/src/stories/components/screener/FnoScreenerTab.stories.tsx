@@ -8,7 +8,10 @@ import { DemoPanel, DemoStack } from "../app/StoryFrame";
 
 const SNAPSHOT_LABEL = "frozen F&O screener rows · 2026-11-20 IST · stubbed /api/options/screener, no network";
 
-type FnoScenario = "data" | "empty" | "error";
+/** Page-level tab surface: frame at the screener page width. */
+const PAGE_WIDTH = 1180;
+
+type FnoScenario = "data" | "empty" | "error" | "loading";
 
 // Fixture rows mirror FnoScreenerTab.test.tsx (baseResponse) so story and test
 // pin the same cells. The duplicate IRFC row is deliberate: symbol mode
@@ -27,7 +30,7 @@ const ROWS: FnoScreenerRow[] = [
     setup: "BASE", call: "PE", side: "put", strike: 4200, otm_pct: 1.2,
     premium: 32, cost_lot: 6400, breakeven: 4168, pop: 48, delta: -0.4,
     gamma: 0.008, theta: -12, vega: 0.31, iv: 19, oi: 98000, volume: 30000,
-    spread_pct: 1.1, move_2pct_est: 1.2,
+    spread_pct: 1.1, move_2pct_est: 2.0,
   },
   {
     symbol: "NMDC", spot: 145, d1: 0.8, d5: 3.2, vol_ratio: 1.1, above20: 1,
@@ -91,6 +94,8 @@ const jsonResponse = (body: unknown, status = 200): Response =>
  * network boundary and delegates everything else — the ThemeBoard pattern.
  * The symbol autocomplete only searches on typed input; its search path is
  * answered with no results so typing in the story cannot leave the page.
+ * The `loading` scenario answers with a never-resolving promise so the
+ * tab's own loading surface paints; nothing is streamed or polled.
  * Symbol clicks go to the inert default SymbolDockContext (designed for
  * Storybook, see symbolDockContext.ts), so no dock or router mounts.
  */
@@ -99,6 +104,7 @@ function stubFnoFetch(scenario: FnoScenario): () => void {
   const stub: typeof fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.includes("/api/options/screener")) {
+      if (scenario === "loading") return new Promise<Response>(() => undefined);
       if (scenario === "error") {
         return Promise.resolve(jsonResponse({ detail: "F&O screener unavailable in this frozen snapshot" }, 503));
       }
@@ -114,7 +120,7 @@ function stubFnoFetch(scenario: FnoScenario): () => void {
 }
 
 const meta: Meta = {
-  title: "App/Screener/F&O Screener Tab",
+  title: "App/Screener/FnoScreenerTab",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -126,7 +132,7 @@ const meta: Meta = {
           "param; the tab never filters locally) over the TanStackTable of option rows. It owns its " +
           "fetch, so these stories stub only /api/options/screener with the test fixture. Expanding " +
           "a row mounts FnoRowDetail (with its payoff chart) — that detail surface is storied " +
-          "separately in F&O Row Detail.",
+          "separately in FnoRowDetail.",
       },
     },
   },
@@ -166,8 +172,32 @@ export const Loaded: Story = {
   },
   render: () =>
     fnoStory("data", () => (
-      <DemoStack width={1180}>
-        <DemoPanel title="F&O screener tab" detail={SNAPSHOT_LABEL} testId="story-fno-tab-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O screener tab" detail={SNAPSHOT_LABEL} meta="6 contracts · 5 symbols · Cheap Momentum" testId="story-fno-tab-frame">
+          <TabFrame>
+            <FnoScreenerTab />
+          </TabFrame>
+        </DemoPanel>
+      </DemoStack>
+    )),
+};
+
+export const Loading: Story = {
+  name: "FnoScreenerTab · loading",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The screener request never resolves (never-resolving stub promise): toolbars stay " +
+          "mounted and the body swaps to the fno-loading loader row. No filter row, because no " +
+          "response has landed yet.",
+      },
+    },
+  },
+  render: () =>
+    fnoStory("loading", () => (
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O screener tab · loading" detail={SNAPSHOT_LABEL} meta="request pending · loader row" testId="story-fno-tab-loading-frame">
           <TabFrame>
             <FnoScreenerTab />
           </TabFrame>
@@ -189,8 +219,8 @@ export const Empty: Story = {
   },
   render: () =>
     fnoStory("empty", () => (
-      <DemoStack width={1180}>
-        <DemoPanel title="F&O screener tab · empty" detail={SNAPSHOT_LABEL} testId="story-fno-tab-empty-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O screener tab · empty" detail={SNAPSHOT_LABEL} meta="0 rows · widen the range" testId="story-fno-tab-empty-frame">
           <TabFrame>
             <FnoScreenerTab />
           </TabFrame>
@@ -212,8 +242,8 @@ export const ErrorState: Story = {
   },
   render: () =>
     fnoStory("error", () => (
-      <DemoStack width={1180}>
-        <DemoPanel title="F&O screener tab · error" detail={SNAPSHOT_LABEL} testId="story-fno-tab-error-frame">
+      <DemoStack width={PAGE_WIDTH}>
+        <DemoPanel title="F&O screener tab · error" detail={SNAPSHOT_LABEL} meta="503 envelope · alert under toolbar" testId="story-fno-tab-error-frame">
           <TabFrame>
             <FnoScreenerTab />
           </TabFrame>
