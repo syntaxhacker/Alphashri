@@ -175,9 +175,23 @@ setup_log() {
   mkdir -p "$(dirname "$API_LOG")"
   # Keep the previous run instead of truncating it: an overnight death must
   # stay diagnosable, and the supervisor appends every restart reason here.
-  # One rotated file is enough for a post-mortem.
+  # One rotated file is enough for a post-mortem. Cap the rotated copy so a
+  # noisy run (per-symbol spam/tracebacks) cannot leave an unbounded log behind.
+  local max_bytes="${API_LOG_MAX_BYTES:-5242880}" # 5 MiB
   if [ -s "$API_LOG" ]; then
-    mv -f "$API_LOG" "$API_LOG.1"
+    local size
+    size=$(wc -c < "$API_LOG" 2>/dev/null | tr -d '[:space:]')
+    size=${size:-0}
+    if [ "$size" -gt "$max_bytes" ] 2>/dev/null; then
+      if tail -c "$max_bytes" "$API_LOG" > "${API_LOG}.1.tmp" 2>/dev/null; then
+        mv -f "${API_LOG}.1.tmp" "$API_LOG.1"
+      else
+        rm -f "${API_LOG}.1.tmp"
+        mv -f "$API_LOG" "$API_LOG.1"
+      fi
+    else
+      mv -f "$API_LOG" "$API_LOG.1"
+    fi
   fi
   : > "$API_LOG"
   echo "Logging to: $API_LOG (previous run: $API_LOG.1)"
