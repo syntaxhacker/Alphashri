@@ -1,15 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
-import { Box, Text } from "@/ui";
+import { Box, Stack, Text } from "@/ui";
 import { BacktestChart } from "@/components/backtest/BacktestChart";
-import { BacktestChartTabs } from "@/components/backtest/BacktestChartTabs";
 import { BacktestLeftPanel } from "@/components/backtest/BacktestPanels";
-import { BacktestRightRail } from "@/components/backtest/BacktestRightRail";
 import { BacktestTradeCharts } from "@/components/backtest/BacktestTradeCharts";
 import { ChartErrorBoundary } from "@/components/backtest/ChartErrorBoundary";
-import { CollapsiblePanel } from "@/components/backtest/CollapsiblePanel";
 import { solidStory } from "@/stories/solidStory";
-import { backtestChartData, BT_RESULTS, BT_TOTALS, Frame } from "./fixtures";
+import {
+  BacktestFrame,
+  STORY_CHART_WIDTH,
+  STORY_RAIL_WIDTH,
+  STORY_RESULTS,
+  STORY_TOTALS_POSITIVE,
+  STORY_TRADES,
+  storyChartData,
+} from "./BacktestStoryFixtures";
 
 const meta: Meta = {
   title: "App/Backtest/Charts & Panels",
@@ -18,10 +23,10 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "Chart surfaces and the left/right panel shells over one frozen NETWEB session. Loaded charts use the real lightweight-charts renderer in the browser " +
-          "(tests stub TradingViewChart because jsdom has no canvas — the story does not stub it). " +
-          "Excluded: BacktestHistory — its rows come from fetchBacktestHistory() when the History tab activates and loading a row writes the global backtest store; " +
-          "there is no row prop to freeze, and active=false would freeze a permanent loader. The left panel’s History tab is therefore not exercised here.",
+          "Chart surfaces and the left-panel shell at their real BacktestPage widths: the chart in the 960px chart column, " +
+          "the left panel in the 440px right rail. Loaded charts use the real lightweight-charts renderer (tests stub " +
+          "TradingViewChart because jsdom has no canvas). Symbol tabs and the resizable right rail live in " +
+          "\"Chart Tabs & Right Rail\"; saved-run History has its own group.",
       },
     },
   },
@@ -29,176 +34,202 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const ChartLoadingAndEmpty: Story = {
-  name: "Chart · loading / empty",
-  render: () =>
-    solidStory(() => (
-      <Frame width={880} height={440}>
-        <Box style={{ display: "grid", gap: "8px" }}>
-          <BacktestChart symbol="NETWEB" chartData={null} isLoading />
-          <BacktestChart symbol="NETWEB" chartData={null} isLoading={false} />
-        </Box>
-      </Frame>
-    )),
-};
-
 export const ChartLoaded: Story = {
-  name: "Chart · loaded",
-  parameters: { docs: { description: { story: "12 frozen 1-minute candles, OR levels and one entry/exit marker pair." } } },
+  name: "Loaded · NETWEB session chart with OR zone and TP markers",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "30 frozen 1-minute NETWEB bars (2026-05-07 09:15–09:44, ~₹2,500): opening-range band, breakout entry at " +
+          "09:32 (₹2,528.40) and TP exit at 09:44 (₹2,548.10) from storyChartData in BacktestStoryFixtures.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Frame width={880} height={420}>
-        <BacktestChart symbol="NETWEB" chartData={backtestChartData()} isLoading={false} zoomValue="all" />
-      </Frame>
+      <BacktestFrame width={STORY_CHART_WIDTH} height={560}>
+        <BacktestChart symbol="NETWEB" chartData={storyChartData("NETWEB")} isLoading={false} zoomValue="all" />
+      </BacktestFrame>
     )),
 };
 
-export const ChartTabsStates: Story = {
-  name: "Chart tabs · empty / no selection / loaded",
+export const ChartLoading: Story = {
+  name: "Loading · chart data pending",
+  parameters: {
+    docs: {
+      description: {
+        story: "isLoading with no chart data renders the centred loader in the chart surface (BacktestChartTabs passes this while a timeframe refetch is in flight).",
+      },
+    },
+  },
   render: () =>
-    solidStory(() => {
-      const [selected, setSelected] = createSignal<string | null>("NETWEB");
-      const data = backtestChartData();
-      return (
-        <Frame width={880}>
-          <Box style={{ display: "grid", gap: "12px" }}>
-            <BacktestChartTabs
-              symbols={[]}
-              selectedSymbol={null}
-              onSymbolSelect={() => undefined}
-              zoomValue="all"
-              onZoomChange={() => undefined}
-              chartDataMap={new Map()}
-              selectedTf={null}
-              onTfChange={() => undefined}
-            />
-            <Text size="xs" c="dimmed">Symbols present but none selected → placeholder:</Text>
-            <BacktestChartTabs
-              symbols={["NETWEB"]}
-              selectedSymbol={null}
-              onSymbolSelect={setSelected}
-              zoomValue="all"
-              onZoomChange={() => undefined}
-              chartDataMap={new Map([["NETWEB", data]])}
-              selectedTf={null}
-              onTfChange={() => undefined}
-            />
-            <Text size="xs" c="dimmed">Selected symbol → real chart:</Text>
-            <BacktestChartTabs
-              symbols={["NETWEB", "RELIANCE"]}
-              selectedSymbol={selected()}
-              onSymbolSelect={setSelected}
-              zoomValue="all"
-              onZoomChange={() => undefined}
-              chartDataMap={new Map([["NETWEB", data]])}
-              selectedTf={null}
-              onTfChange={() => undefined}
-            />
-          </Box>
-        </Frame>
-      );
-    }),
+    solidStory(() => (
+      <BacktestFrame width={STORY_CHART_WIDTH} height={440}>
+        <BacktestChart symbol="NETWEB" chartData={null} isLoading />
+      </BacktestFrame>
+    )),
 };
 
-export const TradeChartsLoadedAndEmpty: Story = {
-  name: "Per-trade charts · loaded / empty",
+export const ChartEmpty: Story = {
+  name: "Empty · no chart data for symbol",
+  parameters: {
+    docs: {
+      description: {
+        story: "Not loading and no chart data: the \"No chart data for NETWEB\" empty surface, centred in the same chart column.",
+      },
+    },
+  },
   render: () =>
-    solidStory(() => {
-      const data = backtestChartData();
-      return (
-        <Frame width={880} height={560}>
-          <Box style={{ display: "grid", gap: "12px", height: "100%" }}>
-            <BacktestTradeCharts chartData={data} params={{ sl_pct: 1, take_profit_pct: 2 }} strategyType="ORB" symbols={["NETWEB"]} selectedSymbol="NETWEB" onSymbolSelect={() => undefined} />
-            <BacktestTradeCharts chartData={{ ...data, trades: [] }} />
-          </Box>
-        </Frame>
-      );
-    }),
+    solidStory(() => (
+      <BacktestFrame width={STORY_CHART_WIDTH} height={440}>
+        <BacktestChart symbol="NETWEB" chartData={null} isLoading={false} />
+      </BacktestFrame>
+    )),
+};
+
+export const TradeChartsLoaded: Story = {
+  name: "Loaded · per-trade charts for NETWEB session",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The per-trade view (toolbar \"Per trade\" mode) over the frozen NETWEB session: trade strip plus the chart " +
+          "positioned on the marked TP trade. ORB params come from the real strategy defaults shape.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <BacktestFrame width={STORY_CHART_WIDTH} height={600}>
+        <BacktestTradeCharts
+          chartData={storyChartData("NETWEB")}
+          params={{ sl_pct: 1, take_profit_pct: 1.5 }}
+          strategyType="ORB"
+          symbols={["NETWEB"]}
+          selectedSymbol="NETWEB"
+          onSymbolSelect={() => undefined}
+        />
+      </BacktestFrame>
+    )),
+};
+
+export const TradeChartsEmpty: Story = {
+  name: "Empty · per-trade charts, no trades",
+  parameters: {
+    docs: {
+      description: {
+        story: "Same session with the trade list emptied: the component's no-trades surface in the chart column.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <BacktestFrame width={STORY_CHART_WIDTH} height={340}>
+        <BacktestTradeCharts chartData={{ ...storyChartData("NETWEB"), trades: [] }} />
+      </BacktestFrame>
+    )),
 };
 
 export const LeftPanelResults: Story = {
-  name: "Left panel · results",
+  name: "Loaded · left panel results tab at rail width",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "BacktestLeftPanel as mounted inside the rail's Results panel: summary totals (net +₹16,800 over 83 trades) " +
+          "above the per-symbol results table, NETWEB selected. Tabs and sort are signal-driven.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [tab, setTab] = createSignal<string | null>("results");
+      const [selected, setSelected] = createSignal<string | null>("NETWEB");
+      const [column, setColumn] = createSignal("symbol");
+      const [direction, setDirection] = createSignal<"asc" | "desc">("asc");
       return (
-        <Frame width={520} height={460}>
+        <BacktestFrame width={STORY_RAIL_WIDTH} height={540}>
           <BacktestLeftPanel
             activeTab={tab()}
             setActiveTab={setTab}
             isRunning={false}
             progress={{ current: 0, total: 0, message: "" }}
-            results={BT_RESULTS}
-            totals={BT_TOTALS}
-            selectedChartSymbol="NETWEB"
-            sortedResults={BT_RESULTS}
+            results={STORY_RESULTS}
+            totals={STORY_TOTALS_POSITIVE}
+            selectedChartSymbol={selected()}
+            sortedResults={STORY_RESULTS}
+            resultsSortColumn={column()}
+            resultsSortDirection={direction()}
+            onRowClick={setSelected}
+            onSort={(col) => { setColumn(col); setDirection((d) => (col === column() && d === "asc" ? "desc" : "asc")); }}
+          />
+        </BacktestFrame>
+      );
+    }),
+};
+
+export const LeftPanelRunning: Story = {
+  name: "Running · left panel progress while a run is in flight",
+  parameters: {
+    docs: {
+      description: {
+        story: "isRunning swaps the results body for the centred BacktestProgress surface (14 of 42 symbol loads, NETWEB candles).",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => {
+      const [tab, setTab] = createSignal<string | null>("results");
+      return (
+        <BacktestFrame width={STORY_RAIL_WIDTH} height={340}>
+          <BacktestLeftPanel
+            activeTab={tab()}
+            setActiveTab={setTab}
+            isRunning
+            progress={{ current: 14, total: 42, message: "Loading NETWEB candles…" }}
+            results={null}
+            totals={null}
+            selectedChartSymbol={null}
+            sortedResults={[]}
             resultsSortColumn="symbol"
             resultsSortDirection="asc"
             onRowClick={() => undefined}
             onSort={() => undefined}
           />
-        </Frame>
+        </BacktestFrame>
       );
     }),
 };
 
-export const LeftPanelRunningAndEmpty: Story = {
-  name: "Left panel · running / empty results",
+export const LeftPanelEmpty: Story = {
+  name: "Empty · left panel before any run",
+  parameters: {
+    docs: {
+      description: {
+        story: "No results yet: the panel shows its \"No results yet. Run a backtest.\" surface under the Results/History tabs.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
-      const [tab] = createSignal<string | null>("results");
+      const [tab, setTab] = createSignal<string | null>("results");
       return (
-        <Frame width={520} height={460}>
-          <Box style={{ display: "grid", gap: "12px", height: "100%" }}>
-            <BacktestLeftPanel
-              activeTab={tab()}
-              setActiveTab={() => undefined}
-              isRunning
-              progress={{ current: 14, total: 42, message: "Loading NETWEB candles…" }}
-              results={null}
-              totals={null}
-              selectedChartSymbol={null}
-              sortedResults={[]}
-              resultsSortColumn="symbol"
-              resultsSortDirection="asc"
-              onRowClick={() => undefined}
-              onSort={() => undefined}
-            />
-            <BacktestLeftPanel
-              activeTab={tab()}
-              setActiveTab={() => undefined}
-              isRunning={false}
-              progress={{ current: 0, total: 0, message: "" }}
-              results={[]}
-              totals={null}
-              selectedChartSymbol={null}
-              sortedResults={[]}
-              resultsSortColumn="symbol"
-              resultsSortDirection="asc"
-              onRowClick={() => undefined}
-              onSort={() => undefined}
-            />
-          </Box>
-        </Frame>
-      );
-    }),
-};
-
-export const RightRailWithPanel: Story = {
-  name: "Right rail · collapsible child",
-  parameters: { docs: { description: { story: "Fixed-width rail (440px) holding one collapsible panel; the resize handle is inert unless dragged." } } },
-  render: () =>
-    solidStory(() => {
-      const [width, setWidth] = createSignal(440);
-      const [open, setOpen] = createSignal(true);
-      return (
-        <Frame width={880} height={320}>
-          <BacktestRightRail width={width()} onWidthChange={setWidth}>
-            <CollapsiblePanel id="edge" title="Edge breakdown" open={open()} onToggle={() => setOpen((v) => !v)}>
-              <Box className="p-2"><Text size="xs">Rail content at {width()}px.</Text></Box>
-            </CollapsiblePanel>
-          </BacktestRightRail>
-        </Frame>
+        <BacktestFrame width={STORY_RAIL_WIDTH} height={340}>
+          <BacktestLeftPanel
+            activeTab={tab()}
+            setActiveTab={setTab}
+            isRunning={false}
+            progress={{ current: 0, total: 0, message: "" }}
+            results={[]}
+            totals={null}
+            selectedChartSymbol={null}
+            sortedResults={[]}
+            resultsSortColumn="symbol"
+            resultsSortDirection="asc"
+            onRowClick={() => undefined}
+            onSort={() => undefined}
+          />
+        </BacktestFrame>
       );
     }),
 };
@@ -208,19 +239,36 @@ const Boom = () => {
 };
 
 export const ChartErrorBoundaryStates: Story = {
-  name: "Chart error boundary · normal / crashed",
-  parameters: { docs: { description: { story: "A throwing child is contained by the backtest-local boundary; the fallback names the error." } } },
+  name: "Error · chart error boundary contains a crash",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A healthy child renders normally; a throwing child is contained by the backtest-local boundary and the " +
+          "fallback names the error instead of unmounting the page. resetKey re-arms it.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Frame width={520}>
-        <Box style={{ display: "grid", gap: "12px" }}>
-          <ChartErrorBoundary>
-            <Box className="p-2"><Text size="xs">Healthy chart child</Text></Box>
-          </ChartErrorBoundary>
-          <ChartErrorBoundary resetKey="fixture-1">
-            <Boom />
-          </ChartErrorBoundary>
-        </Box>
-      </Frame>
+      <BacktestFrame width={STORY_RAIL_WIDTH}>
+        <Stack gap="md">
+          <Box>
+            <Text size="xs" c="dimmed">Normal child:</Text>
+            <ChartErrorBoundary>
+              <Box className="p-2"><Text size="xs">NETWEB chart surface (healthy)</Text></Box>
+            </ChartErrorBoundary>
+          </Box>
+          <Box>
+            <Text size="xs" c="dimmed">Throwing child:</Text>
+            <ChartErrorBoundary resetKey="fixture-1">
+              <Boom />
+            </ChartErrorBoundary>
+          </Box>
+          <Text size="xs" c="dimmed">
+            Fixture trades behind the healthy surface: {STORY_TRADES.length} NETWEB trades in BacktestStoryFixtures.
+          </Text>
+        </Stack>
+      </BacktestFrame>
     )),
 };

@@ -41,10 +41,10 @@ function NavIcon(props: { children: string }) {
 
 const groupStyle = {
   width: "100%",
-  "max-width": "640px",
+  "max-width": "420px",
   background: "var(--color-fin-surface)",
   border: "1px solid var(--color-fin-border)",
-  "border-radius": "4px",
+  "border-radius": "6px",
 } as const;
 
 export const OpenGroup: Story = {

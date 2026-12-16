@@ -1,11 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { Box, Stack, Text } from "@/ui";
+import { Box, Stack } from "@/ui";
 import { EChartsHost } from "@/components/charts/EChartsHost";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
-
-const FIXTURE_LABEL = "frozen options · echarts loads lazily in the browser, no network";
+import { Frame, Section } from "./storyFrame";
 
 const meta: Meta = {
   title: "Charts/Common/EChartsHost",
@@ -16,10 +14,10 @@ const meta: Meta = {
         component:
           "The single ECharts lifecycle owner from src/components/charts/EChartsHost.tsx: lazy load, " +
           "init, accessor-driven setOption, ResizeObserver sizing and dispose. Consumers build options " +
-          "only. The host root is a focusable role=img div sized by the caller's style (its tests pass " +
-          "explicit height/width), so every story here gives it a fixed-size box. A null option defers " +
-          "loading entirely until the first real option arrives. The sibling EChart wrapper has its own " +
-          "specimen under Patterns/Common Chart Widgets; this is the host underneath it.",
+          "only. The host root is a focusable role=img div sized by the caller's style, so every story " +
+          "here gives it a deliberate box at a real chart-pane size. A null option defers loading " +
+          "entirely until the first real option arrives (the empty/loading state). The sibling EChart " +
+          "wrapper has its own specimen under Patterns/Common Chart Widgets; this is the host underneath it.",
       },
     },
   },
@@ -63,64 +61,64 @@ const barOption = {
   ],
 };
 
-export const LineOption: Story = {
+export const LoadedOptions: Story = {
+  name: "Loaded · line & bar options",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Frozen options through the real host (echarts loads lazily in the browser, no network): a line series and a bar series, each in a labelled section at a real 880×300 chart-pane size.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="EChartsHost · line option" detail={FIXTURE_LABEL} meta="canvas renderer, 320px box" testId="story-echartshost-line-frame">
-          <Specimen label="Line series">
+      <Frame width={880}>
+        <Stack gap="md">
+          <Section label="Line series" note="NIFTY frozen session · smooth line · axis tooltip">
             <EChartsHost
               option={() => lineOption}
               data-testid="story-echartshost-line"
               label="NIFTY frozen session line chart"
-              style={{ height: "240px", width: "100%" }}
+              style={{ height: "300px", width: "100%" }}
             />
-          </Specimen>
-        </DemoPanel>
-      </DemoStack>
-    )),
-};
-
-export const BarOption: Story = {
-  render: () =>
-    solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="EChartsHost · bar option" detail={FIXTURE_LABEL} meta="canvas renderer, 320px box" testId="story-echartshost-bar-frame">
-          <Specimen label="Bar series">
+          </Section>
+          <Section label="Bar series" note="Volume frozen session · same six time buckets">
             <EChartsHost
               option={() => barOption}
               data-testid="story-echartshost-bar"
               label="Volume frozen session bar chart"
-              style={{ height: "240px", width: "100%" }}
+              style={{ height: "300px", width: "100%" }}
             />
-          </Specimen>
-        </DemoPanel>
-      </DemoStack>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };
 
-/** Null option: the host defers loadEcharts/init, leaving only its labelled empty box. */
-export const EmptyOption: Story = {
+export const EmptyOptionLoading: Story = {
+  name: "Empty option · loading deferred",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The option accessor returns null — the state every consumer shows while its data is loading: no chart is initialised, only the focusable labelled host box remains at 880×200.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="EChartsHost · empty option" detail={FIXTURE_LABEL} meta="null option defers loading" testId="story-echartshost-empty-frame">
-          <Stack gap="sm">
-            <Text size="xs" c="dimmed">
-              The option accessor returns null, so no chart is initialised — only the focusable host box remains.
-            </Text>
-            <Specimen label="No option yet">
-              <Box style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px" }}>
-                <EChartsHost
-                  option={() => null}
-                  data-testid="story-echartshost-empty"
-                  label="Chart not loaded yet"
-                  style={{ height: "120px", width: "100%" }}
-                />
-              </Box>
-            </Specimen>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={880}>
+        <Section label="No option yet (loading)" note="Null option defers loadEcharts/init entirely — only the labelled host box renders">
+          <Box style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px" }}>
+            <EChartsHost
+              option={() => null}
+              data-testid="story-echartshost-empty"
+              label="Chart not loaded yet"
+              style={{ height: "200px", width: "100%" }}
+            />
+          </Box>
+        </Section>
+      </Frame>
     )),
 };

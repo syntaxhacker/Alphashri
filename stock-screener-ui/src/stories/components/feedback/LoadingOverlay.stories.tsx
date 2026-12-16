@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
-import { Box, LoadingOverlay, Stack, Text } from "@/ui";
+import { Box, Button, LoadingOverlay, Stack, Text } from "@/ui";
 import type { UILoadingOverlayProps } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
 import { Catalog, Section } from "./fixtures";
@@ -97,11 +97,13 @@ export const Toggle: Story = {
             <Host>
               <LoadingOverlay visible={visible()} loaderProps={{ type: "bars", color: "warning" }} />
             </Host>
-            <Stack gap="xs" style={{ "padding-top": "16px" }}>
+            <Stack gap="sm" style={{ "padding-top": "16px" }}>
               <Text size="xs" c="dimmed">visible = {String(visible())}</Text>
-              <button type="button" aria-label="Toggle loading overlay" onClick={() => setVisible(!visible())}>
-                {visible() ? "Hide overlay" : "Show overlay"}
-              </button>
+              <Box>
+                <Button size="sm" variant="outline" aria-label="Toggle loading overlay" onClick={() => setVisible(!visible())}>
+                  {visible() ? "Hide overlay" : "Show overlay"}
+                </Button>
+              </Box>
             </Stack>
           </Section>
         </Catalog>

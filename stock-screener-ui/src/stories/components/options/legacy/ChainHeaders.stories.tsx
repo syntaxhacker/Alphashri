@@ -7,7 +7,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 
 const meta: Meta = {
-  title: "Options/Legacy/Chain Headers",
+  title: "App/Options/Legacy/Chain Headers",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -51,9 +51,25 @@ function renderHeaders(compact: boolean) {
 }
 
 export const FullHeaders: Story = {
+  name: "ChainHeaders · full (11 numeric columns)",
+  parameters: {
+    docs: {
+      description: {
+        story: "CALLS (CE) / STRIKE / PUTS (PE) over eleven numeric labels at full page width; numeric columns right-align, strike centres.",
+      },
+    },
+  },
   render: () => renderHeaders(false),
 };
 
 export const CompactHeaders: Story = {
+  name: "ChainHeaders · compact (OI/LTP only)",
+  parameters: {
+    docs: {
+      description: {
+        story: "The compact phone variant keeping only OI and LTP per side, staged at the same canvas so the label drop is reviewable.",
+      },
+    },
+  },
   render: () => renderHeaders(true),
 };

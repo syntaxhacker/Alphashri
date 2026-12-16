@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { For } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../../app/StoryFrame";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Replay/Coverage Notes",
@@ -24,12 +24,12 @@ type Story = StoryObj;
 
 const NOTES: ReadonlyArray<readonly [string, string]> = [
   [
-    "ReplayConfigBar (src/components/replay/ReplayConfig.tsx)",
-    "excluded: onMount fires listBots(), loadHolidays(2026) and fetchSavedConfigs(); symbol search is a debounced searchSymbols() call, holiday warnings read the global holiday store via useStoreSnapshot, and save/load/delete go through the replay-config API. ReplayConfig.test mocks ../../api/bots, ../../state/holidays and TradingDatePicker, so its harness is not a storyable prop surface. Indirect: ScreenerSymbolPicker in App/Replay/Controls & Picker (closed-trigger state only — its Load action fetches and is not exercised) and TradingDatePicker in App/Components.",
+    "ReplayConfigBar (src/components/replay/ReplayConfig.tsx) — now storied",
+    "onMount fires listBots(), loadHolidays(2026) and fetchSavedConfigs(); symbol search is a debounced searchSymbols() call, holiday warnings read the global holiday store via useStoreSnapshot, and save/load/delete go through the replay-config API. ReplayConfig.test mocks ../../api/bots, ../../state/holidays and TradingDatePicker. Storied directly under App/Replay/Page Sections (idle / no-date / running / holiday) in the replay lane, with its mount GETs served by a scoped fetch stub; ScreenerSymbolPicker (Controls & Picker) and TradingDatePicker (App/Components) cover the picker states.",
   ],
   [
-    "ReplayPage (src/components/replay/ReplayPage.tsx)",
-    "excluded: zero-prop page whose useReplayState() hook drives the replay engine (candle streaming, run/stop, highlighting timers); ReplayPage.test mocks ./useReplayState and every child module (ReplayConfig, ReplayStats, ReplayPositions, ReplayMainView, ReplaySummary). No props exist to freeze. Indirect: the loaded chart+log composition is shown through ReplayMainView/ReplayChart in App/Replay/Charts, with stats/positions/summary in Tables & Stats.",
+    "ReplayPage (src/components/replay/ReplayPage.tsx) — now storied (empty state)",
+    "zero-prop page whose useReplayState() hook drives the replay engine (candle streaming, run/stop, highlighting timers); ReplayPage.test mocks ./useReplayState and every child module. Storied at its designed empty initial state under App/Replay/Page Sections (store reset to fresh default; the SSE stream only starts from Run, which is never clicked — no fake stream). Loaded chart+log composition remains in App/Replay/Charts + Tables & Stats.",
   ],
   [
     "src/pages/replay/index.tsx",
@@ -39,20 +39,31 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
 
 export const Exclusions: Story = {
   name: "Exclusions and indirect coverage",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Updated audit: ReplayConfigBar and ReplayPage are now storied under App/Replay/Page Sections (scoped fetch stub; SSE never started). This file records the boundary reasons and pointers. Each surface is its own labelled section at 980px.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={980}>
-        <DemoPanel title="Replay containers · coverage notes" detail="Why the unstaged surfaces are absent" testId="story-replay-coverage-frame">
-          <Stack gap="xs">
-            <For each={NOTES}>
-              {([surface, reason], index) => (
-                <Text size="sm" c="dimmed" data-testid={`story-replay-coverage-${index()}`}>
-                  {surface} — {reason}
-                </Text>
-              )}
-            </For>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={980}>
+        <Stack gap="md">
+          <Section label="Replay containers · coverage notes" note="Config bar + page now storied under App/Replay/Page Sections">
+            <Stack gap="md">
+              <For each={NOTES}>
+                {([surface, reason]) => (
+                  <Stack gap="xs">
+                    <Text size="sm" fw={700}>{surface}</Text>
+                    <Text size="sm" c="dimmed" style={{ "line-height": 1.6 }}>{reason}</Text>
+                  </Stack>
+                )}
+              </For>
+            </Stack>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };

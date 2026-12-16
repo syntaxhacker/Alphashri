@@ -444,6 +444,15 @@ describe("BacktestPage stale-results badge (U08)", () => {
     expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("NETWEB, SBILIFE");
     expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("90d");
     expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("Costs on");
+    // Single-line ellipsis: full provenance preserved in the title on hover.
+    const provenance = screen.getByTestId("run-provenance-line");
+    expect(provenance.className).toContain("min-w-0");
+    const provenanceText = provenance.firstElementChild as HTMLElement;
+    expect(provenanceText).toHaveAttribute("title", provenance.textContent?.trim());
+    expect(provenanceText.className).toContain("truncate");
+    expect(provenanceText.style.whiteSpace).toBe("nowrap");
+    expect(provenanceText.style.textOverflow).toBe("ellipsis");
+    expect(provenanceText.style.overflow).toBe("hidden");
 
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
     await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());

@@ -9,7 +9,7 @@ import type { PaperSetup, SetupLeg } from "@/components/options/PremiumTracker/s
 import type { Conviction } from "@/components/options/PremiumTracker/paperTrades";
 
 const meta: Meta = {
-  title: "Options/Legacy/Paper Setup Card",
+  title: "App/Options/Legacy/Paper Setup Card",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -28,6 +28,15 @@ const localLtp = (strike: number, optionType: "CE" | "PE"): number | null =>
   strike === 24350 && optionType === "CE" ? 158.2 : strike === 24500 && optionType === "CE" ? 84.6 : null;
 
 export const EditableSetup: Story = {
+  name: "SetupCard · editable bull call spread",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Two-leg setup with payoff curve and live LTP (158.2 / 84.6): leg edits and the paper-fill readout stay in story-local signals.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [setup, setSetup] = createSignal<PaperSetup>(SETUP);
@@ -60,6 +69,14 @@ export const EditableSetup: Story = {
 };
 
 export const NoLiveLtp: Story = {
+  name: "SetupCard · no live LTP",
+  parameters: {
+    docs: {
+      description: {
+        story: "ltpOf returns null for every leg: marks fall back to entry premiums instead of zeros.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={980}>

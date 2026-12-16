@@ -657,8 +657,8 @@ export function BacktestPage() {
             }
           >
             <Show when={hasResults() && provenanceLine()}>
-              <Box className="px-2 pt-2" data-testid="run-provenance-line">
-                <Text size="xs" c="dimmed">{provenanceLine()}</Text>
+              <Box className="px-2 pt-2 min-w-0" data-testid="run-provenance-line">
+                <Text size="xs" c="dimmed" truncate className="truncate" title={provenanceLine() ?? undefined}>{provenanceLine()}</Text>
               </Box>
             </Show>
             <Show when={hasResults() && actions.isResultsStale()}>

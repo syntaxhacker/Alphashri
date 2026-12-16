@@ -11,7 +11,7 @@ import {
 } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { Frame } from "./storyFrame";
 
 /**
  * Design-picker specimens for the notification card (V886). Static mock rows
@@ -175,17 +175,19 @@ function VariantPanel(props: {
   specimenWidth: string;
   children: JSX.Element;
 }): JSX.Element {
+  const width = Number.parseInt(props.specimenWidth, 10);
   return (
-    <DemoStack>
-      <DemoPanel title={props.name} detail={props.note} meta={props.meta} testId={props.testId}>
+    <Frame width={Number.isFinite(width) ? width : 640}>
+      <div data-testid={props.testId}>
         <Stack gap="sm">
           <VariantCaption name={props.name} note={props.note} />
-          <Specimen label={props.name} detail={props.note} width={props.specimenWidth}>
+          <Text size="xs" c="secondary" className="font-mono">{props.meta}</Text>
+          <Box style={{ width: props.specimenWidth, "max-width": "100%", "overflow-x": "auto" }}>
             {props.children}
-          </Specimen>
+          </Box>
         </Stack>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Frame>
   );
 }
 
@@ -724,6 +726,39 @@ export const V8SectorWideCard: Story = {
             <Text size="xs" c="secondary" className="font-mono tabular-nums">9m ago</Text>
           </Group>
         </Box>
+      </VariantPanel>
+    )),
+};
+
+export const EmptyTray: Story = {
+  name: "Empty — tray with no alerts",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The empty tray every variant must also survive: the V1 compact shell at its real 420px drawer width with 'No notifications' copy instead of rows — the header chrome stays, the list area says why it is empty.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <VariantPanel
+        name="Empty — no alerts"
+        note="Same 420px shell, zero rows: the tray must say it is empty instead of collapsing to a blank box."
+        meta="CardShell · 420px · empty copy centred in the list area"
+        testId="story-notifcard-empty-frame"
+        specimenWidth="420px"
+      >
+        <CardShell width="420px">
+          <Box className="px-3 py-6" style={{ "text-align": "center" }}>
+            <Stack gap="xs" align="center">
+              <Text size="sm" fw={600}>No notifications</Text>
+              <Text size="xs" c="secondary" className="text-pretty">
+                Nothing crossed a watch threshold yet. New day-move, sector-velocity and pattern alerts will appear here.
+              </Text>
+            </Stack>
+          </Box>
+        </CardShell>
       </VariantPanel>
     )),
 };

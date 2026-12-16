@@ -7,13 +7,11 @@ import {
   VALUE_SCAN_FIELDS,
 } from "@/components/market/presets/presetFields";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { ChartStoryFrame } from "../charts/chartStoryFrame";
 import { SNAPSHOT_LABEL } from "../charts/market.fixtures";
 
-type FieldArgs = { state: "mixed" | "empty" };
-
-const meta: Meta<FieldArgs> = {
-  title: "App/Components/PresetNumberField",
+const meta: Meta = {
+  title: "App/Market/PresetNumberField",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -22,27 +20,17 @@ const meta: Meta<FieldArgs> = {
           "One manual preset bound from src/components/market/presets/presetFields.tsx: a labelled number input " +
           "where empty means 'off' (Any) and in-progress keystrokes like '1.' are not bounds. External changes " +
           "(a preset apply or chip removal) repaint the field without stomping typing. The grids below are the " +
-          "real VALUE_FIELDS and VALUE_SCAN_FIELDS definitions the gallery renders.",
+          "real VALUE_FIELDS and VALUE_SCAN_FIELDS definitions the gallery renders, at gallery-dialog width.",
       },
-    },
-  },
-  args: { state: "mixed" },
-  argTypes: {
-    state: {
-      control: "inline-radio",
-      options: ["mixed", "empty"],
-      description: "Some bounds preset, or every bound off.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<FieldArgs>;
+type Story = StoryObj;
 
-const fieldsStory = (args: FieldArgs) =>
+const fieldsStory = (initial: Record<string, number | null>, title: string) =>
   solidStory(() => {
-    const [bounds, setBounds] = createSignal<Record<string, number | null>>(
-      args.state === "mixed" ? { pePctMax: 0.35, roeMin: 12, max_pe: 20 } : {},
-    );
+    const [bounds, setBounds] = createSignal<Record<string, number | null>>(initial);
     const setBound = (key: string, value: number | null) =>
       setBounds((current) => ({ ...current, [key]: value }));
     const activeKeys = () =>
@@ -51,55 +39,54 @@ const fieldsStory = (args: FieldArgs) =>
         .map(([key, value]) => `${key}=${value}`)
         .join(" · ");
     return (
-      <DemoStack width={880}>
-        <DemoPanel
-          title="Preset number fields · manual bounds"
-          detail={SNAPSHOT_LABEL}
-          meta="empty = off (Any) · suffix/min/step come from each field definition"
-          testId="story-preset-number-field-frame"
-        >
-          <Box className="flex flex-col gap-4">
-            <Text size="xs" c="dimmed" data-testid="story-preset-field-readout">
-              Active bounds: {activeKeys() || "none"}
-            </Text>
-            <Specimen label="Market value fields (VALUE_FIELDS)">
-              <Box className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-3 lg:grid-cols-4">
-                <For each={VALUE_FIELDS}>
-                  {(def) => (
-                    <PresetNumberField
-                      def={def}
-                      value={bounds()[def.key] ?? null}
-                      onChange={(value) => setBound(def.key, value)}
-                    />
-                  )}
-                </For>
-              </Box>
-            </Specimen>
-            <Specimen label="Value-scan fields (VALUE_SCAN_FIELDS)">
-              <Box className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-3 lg:grid-cols-4">
-                <For each={VALUE_SCAN_FIELDS}>
-                  {(def) => (
-                    <PresetNumberField
-                      def={def}
-                      value={bounds()[def.key] ?? null}
-                      testIdPrefix="value-filter"
-                      onChange={(value) => setBound(def.key, value)}
-                    />
-                  )}
-                </For>
-              </Box>
-            </Specimen>
+      <ChartStoryFrame width={1024} title={title} detail={`${SNAPSHOT_LABEL} · empty = off (Any)`}>
+        <Box className="flex flex-col gap-4">
+          <Text size="xs" c="dimmed" data-testid="story-preset-field-readout">
+            Active bounds: {activeKeys() || "none"}
+          </Text>
+          <Box>
+            <Text size="xs" fw={700} c="secondary">Market value fields (VALUE_FIELDS)</Text>
+            <Box className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-3 lg:grid-cols-4">
+              <For each={VALUE_FIELDS}>
+                {(def) => (
+                  <PresetNumberField
+                    def={def}
+                    value={bounds()[def.key] ?? null}
+                    onChange={(value) => setBound(def.key, value)}
+                  />
+                )}
+              </For>
+            </Box>
           </Box>
-        </DemoPanel>
-      </DemoStack>
+          <Box>
+            <Text size="xs" fw={700} c="secondary">Value-scan fields (VALUE_SCAN_FIELDS)</Text>
+            <Box className="grid grid-cols-2 gap-2 min-w-0 sm:grid-cols-3 lg:grid-cols-4">
+              <For each={VALUE_SCAN_FIELDS}>
+                {(def) => (
+                  <PresetNumberField
+                    def={def}
+                    value={bounds()[def.key] ?? null}
+                    testIdPrefix="value-filter"
+                    onChange={(value) => setBound(def.key, value)}
+                  />
+                )}
+              </For>
+            </Box>
+          </Box>
+        </Box>
+      </ChartStoryFrame>
     );
   });
 
-export const Playground: Story = {
-  render: (args) => fieldsStory(args),
+/** Some bounds preset across both field definitions. */
+export const MixedBounds: Story = {
+  name: "Populated · some bounds preset",
+  render: () =>
+    fieldsStory({ pePctMax: 0.35, roeMin: 12, max_pe: 20 }, "Preset number fields · manual bounds"),
 };
 
 /** Every field off: the Any placeholder is the bound. */
 export const AllOff: Story = {
-  render: (args) => fieldsStory({ ...args, state: "empty" }),
+  name: "Empty · every bound off (Any)",
+  render: () => fieldsStory({}, "Preset number fields · all off"),
 };

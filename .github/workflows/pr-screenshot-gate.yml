@@ -21,8 +21,19 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: List changed UI files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr diff ${{ github.event.pull_request.number }} --name-only > /tmp/changed-files.txt || true
+          grep -E '^stock-screener-ui/src/(components|pages|ui)/' /tmp/changed-files.txt | grep -E '\.(tsx|ts|css)$' > /tmp/ui-changed-files.txt || true
+          grep -E '^stock-screener-ui/src/(tailwind|style|index)\.css$' /tmp/changed-files.txt >> /tmp/ui-changed-files.txt || true
+          echo "Changed UI files:"; cat /tmp/ui-changed-files.txt || true
+
       - name: Check PR body for embedded screenshots
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-        run: node .github/scripts/check-pr-screenshots.mjs
+        run: |
+          UI_FILES="$(tr '\n' ',' < /tmp/ui-changed-files.txt)"
+          UI_CHANGED_FILES="$UI_FILES" node .github/scripts/check-pr-screenshots.mjs

@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
 import { Box, Group, Stack, Text } from "@/ui";
+import { ChartDataBadge } from "@/components/patterns/ChartDataBadge";
 import { JobStatus } from "@/components/patterns/JobStatus";
+import { PatternFreshnessDot } from "@/components/patterns/PatternFreshnessDot";
+import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { PatternGridSkeleton, PatternSkeleton } from "@/components/patterns/PatternSkeleton";
 import { QualityBadge } from "@/components/patterns/QualityBadge";
 import { PatternTags } from "@/components/patterns/rowBadges";
@@ -11,7 +14,7 @@ import { ScrollSidewaysCue } from "@/components/patterns/ScrollSidewaysCue";
 import { StatusBadge } from "@/components/patterns/StatusBadge";
 import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
-import { makeJob, MIXED_CACHE_JOB, REUSED_JOB, STORY_SUMMARY } from "./fixtures";
+import { makeHit, makeJob, MIXED_CACHE_JOB, REUSED_JOB, STORY_SUMMARY } from "./fixtures";
 
 const FIXTURE_LABEL = "frozen job/summary payloads · 2026-09-30 session";
 
@@ -182,4 +185,59 @@ export const SkeletonsAndCue: Story = {
         </DemoPanel>
       </DemoStack>
     )),
+};
+
+/**
+ * P3 append (coverage audit): ChartDataBadge, PatternFreshnessDot and
+ * PatternsErrorCopy — fixtures mirror ChartDataBadge.test.tsx,
+ * PatternsErrorCopy.test.tsx and patternFormat.test.ts freshness buckets.
+ */
+export const ChartDataFreshnessAndError: Story = {
+  render: () =>
+    solidStory(() => {
+      const [retried, setRetried] = createSignal("chart retry not clicked yet");
+      const freshnessCases = [
+        { caption: "0 bars ago · fresh", hit: makeHit({ bars_ago: 0 }) },
+        { caption: "5 bars ago · recent", hit: makeHit({ bars_ago: 5 }) },
+        { caption: "16 bars ago · stale", hit: makeHit({ bars_ago: 16 }) },
+        { caption: "unknown bars · unknown", hit: makeHit({ bars_ago: Number.NaN }) },
+        { caption: "2 bars ago but failed · failed bucket", hit: makeHit({ bars_ago: 2, status: "failed" }) },
+      ];
+      return (
+        <DemoStack>
+          <DemoPanel title="Chart data, freshness and error states" detail={FIXTURE_LABEL} meta="ChartDataBadge unavailable/error · PatternFreshnessDot five buckets · PatternsErrorCopy fixed copy" testId="story-pattern-chart-freshness-frame">
+            <Stack gap="md">
+              <Specimen label="ChartDataBadge" detail="Unavailable is the routine missing-payload marker: neutral, and no retry is offered even when a handler is passed. Error tone and the retry button exist only for a failed fetch.">
+                <Stack gap="xs">
+                  <Group gap="md" align="center" wrap="wrap">
+                    <ChartDataBadge symbol="IRCON" onRetry={() => setRetried("unavailable retry fired (routine miss must not offer one)")} data-testid="story-chart-badge-unavailable" />
+                    <ChartDataBadge symbol="IRCON" state="error" reason="fetch_timeout" onRetry={() => setRetried("chart retry clicked for IRCON (story callback)")} data-testid="story-chart-badge-error" />
+                    <ChartDataBadge symbol="IRCON" state="error" data-testid="story-chart-badge-error-no-retry" />
+                  </Group>
+                  <Text size="xs" c="secondary" aria-live="polite">{retried()}</Text>
+                </Stack>
+              </Specimen>
+              <Specimen label="PatternFreshnessDot" detail="Decorative 8px dot paired with its sr-only sentence: green at most 2 bars, amber 3-15, muted past that, and muted for raw-failed hits at any age.">
+                <Stack gap="xs">
+                  {freshnessCases.map((entry) => (
+                    <Group gap="xs" align="center" wrap="nowrap">
+                      <PatternFreshnessDot hit={entry.hit} testId={`story-freshness-${entry.caption}`} />
+                      <Text size="xs">{`${entry.hit.pattern_name} · ${entry.caption}`}</Text>
+                    </Group>
+                  ))}
+                </Stack>
+              </Specimen>
+              <Specimen label="PatternsErrorCopy" detail="The one Patterns failure surface: fixed copy only, with the raw detail kept in the console and never rendered.">
+                <Box style={{ width: "min(560px, 100%)" }}>
+                  <Stack gap="sm">
+                    <PatternsErrorCopy data-testid="story-patterns-error-plain" />
+                    <PatternsErrorCopy label="5m" detail="evidence fixture: feed exploded" data-testid="story-patterns-error-labelled" />
+                  </Stack>
+                </Box>
+              </Specimen>
+            </Stack>
+          </DemoPanel>
+        </DemoStack>
+      );
+    }),
 };

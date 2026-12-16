@@ -1,10 +1,14 @@
 import type { JSX } from "solid-js";
-import { Box, Group, Paper, Stack, Text } from "@/ui";
+import { Box, Divider, Group, Paper, Stack, Text } from "@/ui";
 
-/** Local specimen chrome — theme variables only, so it follows the active theme. */
+/**
+ * Gallery frame shared by the data-display catalog: a centred 960px column
+ * at the xl token gap, with labelled Paper sections at lg padding — the
+ * standard the inputs catalog sets. Theme variables only.
+ */
 export function Page(props: { children: JSX.Element }) {
   return (
-    <Stack gap="lg" style={{ width: "100%", "max-width": "880px", "box-sizing": "border-box" }}>
+    <Stack gap="xl" style={{ width: "100%", "max-width": "960px", margin: "0 auto", "box-sizing": "border-box" }}>
       {props.children}
     </Stack>
   );
@@ -18,8 +22,9 @@ export function Specimen(props: {
 }) {
   return (
     <Paper
-      p="md"
-      radius="sm"
+      component="section"
+      p="lg"
+      radius="md"
       style={{
         border: "1px solid var(--color-fin-border)",
         background: "var(--color-fin-surface)",
@@ -28,19 +33,17 @@ export function Specimen(props: {
         "box-sizing": "border-box",
       }}
     >
-      <Stack gap="sm">
+      <Stack gap="lg">
         <Stack gap="xs">
-          <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">
-            {props.title}
-          </Text>
+          <Text size="xs" fw={700} tt="uppercase" c="dimmed">{props.title}</Text>
           {props.code ? (
-            <Text size="xs" c="primary" className="font-mono">{props.code}</Text>
+            <Text size="xs" c="dimmed" className="font-mono">{props.code}</Text>
           ) : null}
           {props.note ? (
             <Text size="xs" c="dimmed" style={{ "line-height": 1.5 }}>{props.note}</Text>
           ) : null}
+          <Divider />
         </Stack>
-        <Box style={{ width: "24px", height: "2px", background: "var(--color-fin-primary)" }} />
         <Box style={{ "min-width": 0, width: "100%" }}>{props.children}</Box>
       </Stack>
     </Paper>
@@ -54,7 +57,7 @@ export function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
       style={{
         display: "grid",
         gap: "16px",
-        "grid-template-columns": `repeat(auto-fit, minmax(${props.min ?? 280}px, 1fr))`,
+        "grid-template-columns": `repeat(auto-fit, minmax(${props.min ?? 320}px, 1fr))`,
         "align-items": "start",
         width: "100%",
       }}
@@ -70,7 +73,7 @@ export function Readout(props: { children: JSX.Element }) {
       style={{
         padding: "8px 12px",
         border: "1px solid var(--color-fin-border)",
-        "border-radius": "4px",
+        "border-radius": "6px",
         background: "var(--color-fin-surface-alt)",
         "min-width": 0,
       }}
@@ -91,7 +94,7 @@ export function SampleRow(props: { label: string; value: string; tone?: string }
       style={{
         padding: "8px 12px",
         border: "1px solid var(--color-fin-border)",
-        "border-radius": "4px",
+        "border-radius": "6px",
         background: "var(--color-fin-surface-alt)",
         "min-width": 0,
       }}

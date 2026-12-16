@@ -2139,3 +2139,35 @@ export const SPARK_VALUES: (number | null)[] = [
 export const SPARK_CUMULATIVE_VALUES: (number | null)[] = [
   -3.2, -4.17, -2.16, null, 1.17, 0.67, 2.48, 4.73, 3.79, 4.2, 5.35, 6.09,
 ];
+
+/**
+ * Composed SectorPage payloads (the /api/sector and /api/heatmap shapes),
+ * frozen from the same rows above so the page story and the table stories
+ * show one snapshot. `avg_change_delta`/`surging` are the backend snapshot
+ * fields the alerts card reads.
+ */
+export const SECTOR_PAGE_SECTORS: SectorItem[] = SECTOR_ITEMS.map((item, index) => ({
+  ...item,
+  avg_change_delta: [0.42, -0.35, 0.18, 0.31, -0.06, 0.09][index] ?? null,
+  surging: (item.avg_change_delta ?? 0) >= 0.3,
+}));
+
+export const SECTOR_PAGE_RESPONSE = {
+  sectors: SECTOR_PAGE_SECTORS,
+  top_stock_movers: [
+    { symbol: "SUNPHARMA", change: 2.12, prev_change: 1.81, delta: 0.31 },
+    { symbol: "ICICIBANK", change: 1.86, prev_change: 1.44, delta: 0.42 },
+    { symbol: "RELIANCE", change: 1.24, prev_change: 1.04, delta: 0.2 },
+    { symbol: "NTPC", change: 0.44, prev_change: 0.35, delta: 0.09 },
+    { symbol: "INFY", change: -1.12, prev_change: -0.77, delta: -0.35 },
+    { symbol: "TCS", change: -0.86, prev_change: -0.41, delta: -0.45 },
+  ],
+  last_updated: "2026-11-20T15:30:00+05:30",
+  market: "india",
+};
+
+export const SECTOR_HEATMAP_RESPONSE = {
+  stocks: HEATMAP_STOCKS,
+  sectors: SECTOR_ITEMS.map((item) => item.sector),
+  last_updated: "2026-11-20T15:30:00+05:30",
+};

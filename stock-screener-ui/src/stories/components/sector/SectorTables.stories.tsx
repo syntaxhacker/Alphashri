@@ -7,20 +7,22 @@ import { IntervalMoversTable } from "@/components/sector/IntervalMoversTable";
 import { CompactToggle } from "@/components/sector/CompactToggle";
 import { SectorSectionNav, type SectorSectionId } from "@/components/sector/SectorSectionNav";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { NarrowSpecimen, SectorFrame, SectorSection } from "./SectorFrame";
 import { INTERVAL_MOVERS, SECTOR_ALERTS, SECTOR_ITEMS, SECTOR_SNAPSHOT_LABEL } from "./fixtures";
 
 const meta: Meta = {
   title: "App/Sector/SectorTables",
   tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     docs: {
       description: {
         component:
-          "Sector page list surfaces from src/components/sector: SectorTable, SectorAlertsList, " +
-          "IntervalMoversTable, plus the shared CompactToggle and the SectorSectionNav section " +
-          "links. Symbol clicks are routed to a story-local readout instead of the app dock, so " +
-          "no story navigates. All rows are frozen fixture data.",
+          "Sector page list surfaces from src/components/sector at full page width (1600px " +
+          "specimen): SectorTable, SectorAlertsList, IntervalMoversTable, plus the shared " +
+          "CompactToggle and the SectorSectionNav section links. Symbol clicks are routed to a " +
+          "story-local readout instead of the app dock, so no story navigates. All rows are frozen " +
+          "fixture data from the one snapshot.",
       },
     },
   },
@@ -34,8 +36,9 @@ export const SectorTableLoaded: Story = {
     docs: {
       description: {
         story:
-          "Strength badges follow ADX (Strong above 25, Weak below 15), the movement bar is " +
-          "centred on zero change, and top movers render as symbol buttons.",
+          "Full-width table: strength badges follow ADX (Strong above 25, Weak below 15), the " +
+          "movement bar is centred on zero change, and top movers render as symbol buttons that " +
+          "report to the readout below.",
       },
     },
   },
@@ -43,18 +46,14 @@ export const SectorTableLoaded: Story = {
     solidStory(() => {
       const [last, setLast] = createSignal("—");
       return (
-        <DemoStack width={880}>
-          <DemoPanel
-            title="Sector table"
-            detail={SECTOR_SNAPSHOT_LABEL}
-            testId="story-sector-table-frame"
-          >
+        <SectorFrame testId="story-sector-table-frame">
+          <SectorSection title="Sector table" detail={SECTOR_SNAPSHOT_LABEL} badge={SECTOR_ITEMS.length} testId="story-sector-table-section">
             <SectorTable sectors={SECTOR_ITEMS} onSymbolClick={(symbol) => setLast(symbol)} />
             <Text size="xs" c="dimmed" data-testid="story-sector-table-last-symbol">
               Last symbol: {last()}
             </Text>
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -63,16 +62,16 @@ export const SectorTableEmpty: Story = {
   name: "SectorTable · empty",
   parameters: {
     docs: {
-      description: { story: "No sector rows renders the explicit No sector data available state." },
+      description: { story: "No sector rows renders the explicit No sector data available state at page width." },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector table · empty" testId="story-sector-table-empty-frame">
+      <SectorFrame testId="story-sector-table-empty-frame">
+        <SectorSection title="Sector table" detail="empty · no rows" testId="story-sector-table-empty-section">
           <SectorTable sectors={[]} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -82,20 +81,21 @@ export const SectorTableNarrow390: Story = {
     docs: {
       description: {
         story:
-          "At 390px the 760px-minimum table scrolls inside its panel instead of widening the " +
-          "canvas; the sector column stays pinned by the shared table chrome.",
+          "Deliberate 390px specimen inside the full-width frame: the 760px-minimum table scrolls " +
+          "inside its panel instead of widening the canvas; the sector column stays pinned by the " +
+          "shared table chrome.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector table · 390" testId="story-sector-table-narrow-frame">
-          <Specimen label="390px viewport" width="390px">
+      <SectorFrame testId="story-sector-table-narrow-frame">
+        <SectorSection title="Sector table" detail="390px specimen · table scrolls inside its panel" testId="story-sector-table-narrow-section">
+          <NarrowSpecimen testId="story-sector-table-narrow-390">
             <SectorTable sectors={SECTOR_ITEMS} onSymbolClick={() => undefined} />
-          </Specimen>
-        </DemoPanel>
-      </DemoStack>
+          </NarrowSpecimen>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -105,8 +105,9 @@ export const SectorAlertsLoaded: Story = {
     docs: {
       description: {
         story:
-          "SURGING/DROPPING deltas against the previous poll. With a click handler the sector " +
-          "label is a real button that resolves to its lead stock chart in the app.",
+          "SURGING/DROPPING deltas against the previous poll at full width. With a click handler the " +
+          "sector label is a real button that resolves to its lead stock chart in the app; here it " +
+          "reports to the readout.",
       },
     },
   },
@@ -114,18 +115,14 @@ export const SectorAlertsLoaded: Story = {
     solidStory(() => {
       const [last, setLast] = createSignal("—");
       return (
-        <DemoStack width={880}>
-          <DemoPanel
-            title="Sector alerts"
-            detail={SECTOR_SNAPSHOT_LABEL}
-            testId="story-sector-alerts-frame"
-          >
+        <SectorFrame testId="story-sector-alerts-frame">
+          <SectorSection title="Sector alerts" detail={SECTOR_SNAPSHOT_LABEL} badge={SECTOR_ALERTS.length} testId="story-sector-alerts-section">
             <SectorAlertsList alerts={SECTOR_ALERTS} onSectorClick={(sector) => setLast(sector)} />
             <Text size="xs" c="dimmed" data-testid="story-sector-alerts-last-sector">
               Last sector: {last()}
             </Text>
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -139,11 +136,11 @@ export const SectorAlertsEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector alerts · empty" testId="story-sector-alerts-empty-frame">
+      <SectorFrame testId="story-sector-alerts-empty-frame">
+        <SectorSection title="Sector alerts" detail="empty · quiet poll" testId="story-sector-alerts-empty-section">
           <SectorAlertsList alerts={[]} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -153,8 +150,8 @@ export const IntervalMoversLoaded: Story = {
     docs: {
       description: {
         story:
-          "Prev → Now → Δ per symbol. The decorated feed symbol (NSE:SBIN) renders as a bare " +
-          "ticker with a canonical chart href and a copy affordance.",
+          "Prev → Now → Δ per symbol at full width. The decorated feed symbol (NSE:SBIN) renders as " +
+          "a bare ticker with a canonical chart href and a copy affordance.",
       },
     },
   },
@@ -162,21 +159,14 @@ export const IntervalMoversLoaded: Story = {
     solidStory(() => {
       const [last, setLast] = createSignal("—");
       return (
-        <DemoStack width={880}>
-          <DemoPanel
-            title="Interval movers · 1m"
-            detail={SECTOR_SNAPSHOT_LABEL}
-            testId="story-interval-movers-frame"
-          >
-            <IntervalMoversTable
-              movers={INTERVAL_MOVERS}
-              onSymbolClick={(symbol) => setLast(symbol)}
-            />
+        <SectorFrame testId="story-interval-movers-frame">
+          <SectorSection title="Interval movers · 1m" detail={SECTOR_SNAPSHOT_LABEL} badge={INTERVAL_MOVERS.length} testId="story-interval-movers-section">
+            <IntervalMoversTable movers={INTERVAL_MOVERS} onSymbolClick={(symbol) => setLast(symbol)} />
             <Text size="xs" c="dimmed" data-testid="story-interval-movers-last-symbol">
               Last symbol: {last()}
             </Text>
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -192,11 +182,11 @@ export const IntervalMoversEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Interval movers · empty" testId="story-interval-movers-empty-frame">
+      <SectorFrame testId="story-interval-movers-empty-frame">
+        <SectorSection title="Interval movers · 1m" detail="empty · first poll" testId="story-interval-movers-empty-section">
           <IntervalMoversTable movers={[]} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -215,8 +205,8 @@ export const CompactToggleInteractive: Story = {
     solidStory(() => {
       const [value, setValue] = createSignal("sector");
       return (
-        <DemoStack width={880}>
-          <DemoPanel title="Compact toggle" testId="story-compact-toggle-frame">
+        <SectorFrame testId="story-compact-toggle-frame">
+          <SectorSection title="Compact toggle" detail="heatmap layer switch · live signal" testId="story-compact-toggle-section">
             <CompactToggle
               testId="story-compact-toggle"
               label="Heatmap layer"
@@ -230,8 +220,8 @@ export const CompactToggleInteractive: Story = {
             <Text size="xs" c="dimmed" data-testid="story-compact-toggle-value">
               Value: {value()}
             </Text>
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -242,8 +232,8 @@ export const SectorSectionNavInteractive: Story = {
     docs: {
       description: {
         story:
-          "Sticky section links for Overview/Rotation/Correlation/History. Clicking moves " +
-          "aria-current with the signal instead of scrolling the page.",
+          "Sticky section links for Overview/Rotation/Correlation/History at page width. Clicking " +
+          "moves aria-current with the signal instead of scrolling the page.",
       },
     },
   },
@@ -251,14 +241,14 @@ export const SectorSectionNavInteractive: Story = {
     solidStory(() => {
       const [active, setActive] = createSignal<SectorSectionId>("overview");
       return (
-        <DemoStack width={880}>
-          <DemoPanel title="Sector sections" testId="story-sector-section-nav-frame">
+        <SectorFrame testId="story-sector-section-nav-frame">
+          <SectorSection title="Sector sections" detail="aria-current follows the click" testId="story-sector-section-nav-section">
             <SectorSectionNav active={active()} onNavigate={setActive} />
             <Text size="xs" c="dimmed" data-testid="story-sector-section-nav-active">
               Active section: {active()}
             </Text>
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };

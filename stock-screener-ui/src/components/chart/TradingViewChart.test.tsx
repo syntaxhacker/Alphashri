@@ -734,6 +734,43 @@ describe("TradingViewChart disposal", () => {
     expect(chart.remove).toHaveBeenCalledTimes(1);
   });
 
+  test("defers the mount fit when created at zero size and runs it on the first real-size observation", () => {
+    // happy-dom reports a 0×0 rect, so the chart is born 1×1: fitContent at
+    // that width locks in minimum bar spacing (the right-edge sliver the
+    // TradingViewChart story showed). The fit must wait for the observer.
+    vi.stubGlobal("ResizeObserver", CapturingRO);
+    CapturingRO.instances = [];
+    try {
+      render(() => <TradingViewChart candles={CANDLES} />);
+      const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+      const ts = {
+        subscribeVisibleLogicalRangeChange: vi.fn(),
+        unsubscribeVisibleLogicalRangeChange: vi.fn(),
+        fitContent: vi.fn(),
+        setVisibleLogicalRange: vi.fn(),
+        setVisibleRange: vi.fn(),
+        timeToCoordinate: vi.fn(() => null),
+        height: vi.fn(() => 0),
+      };
+      chart.timeScale.mockImplementation(() => ts);
+      // Data was pushed by the ready-gated data effect; the fit is pending.
+      expect(ts.fitContent).not.toHaveBeenCalled();
+
+      const fit = CapturingRO.instances.find((ro) =>
+        ro.targets.some((el) => el.getAttribute("data-testid") === "tradingview-chart"),
+      );
+      expect(fit).toBeTruthy();
+      fit!.emit(800, 420);
+      expect(ts.fitContent).toHaveBeenCalledTimes(1);
+
+      // A duplicate observation at the same size does not refit.
+      fit!.emit(800, 420);
+      expect(ts.fitContent).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("unmount does not throw when remove() reports the chart already disposed, and sibling cleanups still run", () => {
     vi.stubGlobal("ResizeObserver", CapturingRO);
     CapturingRO.instances = [];

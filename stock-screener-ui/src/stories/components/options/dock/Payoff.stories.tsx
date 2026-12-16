@@ -3,7 +3,7 @@ import { Box } from "@/ui";
 import { PayoffPanel } from "@/components/options-dock/PayoffPanel";
 import { PayoffChartCore, legGuides } from "@/components/options-dock/PayoffChartCore";
 import { solidStory } from "@/stories/solidStory";
-import { Specimen } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, Specimen } from "../workspace/workspaceStoryFixtures";
 import {
   DOCK_ATM_IV,
   DOCK_BACKEND_SIGMA,
@@ -47,7 +47,7 @@ export const PanelWithLegs: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={560} height={320}>
+      <Specimen width={DOCK_W} height={320}>
         <Box className="flex h-full min-h-0 flex-col">
           <PayoffPanel
             legs={dockLegsForExpiry()}
@@ -74,7 +74,7 @@ export const PanelWithoutHeader: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={480} height={280}>
+      <Specimen width={DOCK_W} height={280}>
         <Box className="flex h-full min-h-0 flex-col">
           <PayoffPanel
             legs={dockLegsForExpiry()}
@@ -100,7 +100,7 @@ export const PanelNoLegs: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={560} height={260}>
+      <Specimen width={DOCK_W} height={260}>
         <Box className="flex h-full min-h-0 flex-col">
           <PayoffPanel legs={[]} spot={DOCK_SPOT} iv={15} dteYears={DOCK_DTE_YEARS} />
         </Box>

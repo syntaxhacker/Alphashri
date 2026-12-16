@@ -4,6 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
+- [2026-12-16](./2026-12-16.md) — sweep fixes, rail UX rework, NIFTY open/close EDA, v0.7.0 syncs
 - [2026-12-15](./2026-12-15.md)
 - [2026-12-14](./2026-12-14.md)
 - [2026-12-13](./2026-12-13.md)

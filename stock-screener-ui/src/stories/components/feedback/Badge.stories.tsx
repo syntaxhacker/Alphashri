@@ -53,7 +53,7 @@ export const Variants: Story = {
     solidStory(() => (
       <Catalog title="Badge — chrome" note="Light is the quiet default; filled inverts onto a theme fill; outline is a hairline; dot drops the pill chrome.">
         <Section title="Variants" note="Each cell pairs the badge with its variant name.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             <Specimen label="light (default)"><Badge>light (default)</Badge></Specimen>
             <Specimen label="filled"><Badge variant="filled" color="primary">filled</Badge></Specimen>
             <Specimen label="outline"><Badge variant="outline" color="info">outline</Badge></Specimen>
@@ -81,7 +81,7 @@ export const Tones: Story = {
     solidStory(() => (
       <Catalog title="Badge — tones" note="The full semantic scale plus the order/feed labels that use it in the app.">
         <Section title="Semantic tones" note="Rejections and feed failures share the same negative colour; low-priority states use muted ink, so the important labels still stand out.">
-          <SpecimenGrid min={180}>
+          <SpecimenGrid min={240}>
             {colorOptions.map((color) => (
               <Specimen label={color}>
                 <Badge color={color}>{color}</Badge>
@@ -90,7 +90,7 @@ export const Tones: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Error and success states" note="Typical order/feed status labels using the negative and positive tones.">
-          <SpecimenGrid min={200}>
+          <SpecimenGrid min={240}>
             <Specimen label="accepted"><Badge variant="filled" color="success">Order accepted</Badge></Specimen>
             <Specimen label="rejected"><Badge variant="light" color="error">Rejected</Badge></Specimen>
             <Specimen label="feed down"><Badge variant="dot" color="error">Feed down</Badge></Specimen>
@@ -115,7 +115,7 @@ export const SizesAndRadius: Story = {
     solidStory(() => (
       <Catalog title="Badge — scale" note="Five height steps and five radius steps, all set at the 12px micro floor so labels stay readable.">
         <Section title="Sizes" note="xs 14px → xl 22px tall; every size uses the 12px micro type step.">
-          <SpecimenGrid min={180}>
+          <SpecimenGrid min={240}>
             {sizeOptions.map((size) => (
               <Specimen label={size}>
                 <Badge size={size} color="primary">{size}</Badge>
@@ -124,7 +124,7 @@ export const SizesAndRadius: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Radius" note="Radius steps are the design-system tokens; numeric values are also accepted by the component.">
-          <SpecimenGrid min={180}>
+          <SpecimenGrid min={240}>
             {radiusOptions.map((radius) => (
               <Specimen label={`radius ${radius}`}>
                 <Badge radius={radius} variant="outline" color="secondary">radius {radius}</Badge>

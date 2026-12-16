@@ -126,7 +126,7 @@ export const VariantsAndRadius: Story = {
           </SpecimenGrid>
         </Section>
         <Section title="Radius" note="Radius steps map to the shared design tokens.">
-          <SpecimenGrid min={220}>
+          <SpecimenGrid min={240}>
             {radiusOptions.map((radius) => (
               <Specimen fill label={`radius ${radius}`}>
                 <Alert radius={radius} color="info">Feed paused; the last snapshot is still shown.</Alert>

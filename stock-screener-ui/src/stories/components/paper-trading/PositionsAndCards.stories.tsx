@@ -6,7 +6,7 @@ import { SelectedPositionBar } from "@/components/paper-trading/SelectedPosition
 import { StrategySummaryFooter, PnLDisplay } from "@/components/paper-trading/PositionsHelpers";
 import { WatchlistNarrowCards } from "@/components/paper-trading/WatchlistNarrowCards";
 import { solidStory } from "@/stories/solidStory";
-import { Frame, PAPER_POSITIONS, PAPER_SCAN_ITEMS } from "./fixtures";
+import { Frame, PAGE_W, PAPER_POSITIONS, PAPER_SCAN_ITEMS } from "./fixtures";
 
 const meta: Meta = {
   title: "App/Paper Trading/Positions & Cards",
@@ -28,6 +28,14 @@ type Story = StoryObj;
 
 export const PositionNarrowCards390: Story = {
   name: "Position narrow cards · 390",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The narrow-card variant at its real 390px column width: RELIANCE long (+₹5,000) over TCS long (−₹1,600), frozen 2026-11-20 session.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <Frame width={390}>
@@ -52,6 +60,13 @@ export const PositionNarrowCardsEmpty: Story = {
 
 export const WatchlistNarrowCards390: Story = {
   name: "Watchlist narrow cards · 390, NETWEB selected",
+  parameters: {
+    docs: {
+      description: {
+        story: "Scan narrow cards at 390px with NETWEB (signal) selected; RELIANCE watching and TCS rejected rows follow.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <Frame width={390}>
@@ -74,10 +89,18 @@ export const WatchlistNarrowCardsEmpty: Story = {
 };
 
 export const SelectedPositionBarStates: Story = {
-  name: "Selected position bar · selected / none",
+  name: "Selected position bar · selected / none (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The bar spans the positions page, so it is framed at 1180px: RELIANCE selected over the none state rendering nothing (captioned stack).",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Frame width={880}>
+      <Frame width={PAGE_W}>
         <Stack gap="md">
           <SelectedPositionBar position={PAPER_POSITIONS[0]} onClose={() => undefined} />
           <SelectedPositionBar position={null} />
@@ -88,6 +111,14 @@ export const SelectedPositionBarStates: Story = {
 
 export const PortfolioCardStates: Story = {
   name: "Portfolio card · loaded / loading",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Loaded strip (value ₹10,42,500, cash ₹6,12,500, margin ₹3,30,000, day P&L +₹3,400, 2 positions) over the null-portfolio loading form.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <Frame width={880}>

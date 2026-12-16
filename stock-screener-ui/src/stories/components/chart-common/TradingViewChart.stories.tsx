@@ -1,31 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import type { JSX } from "solid-js";
-import { Box, Stack, Text } from "@/ui";
+import { Box, Stack } from "@/ui";
 import { TradingViewChart } from "@/components/chart/TradingViewChart";
 import type { ReplayCandle } from "@/types/replay";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
-
-const FIXTURE_LABEL = "frozen NIFTY 1-minute candles · 12 Oct 2026 · lightweight-charts canvas, no network";
-
-function Frame(props: { children: JSX.Element }): JSX.Element {
-  return (
-    <Box
-      style={{
-        height: "340px",
-        "min-height": 0,
-        border: "1px solid var(--color-fin-border)",
-        "border-radius": "4px",
-        "background-color": "var(--color-fin-surface)",
-        "max-width": "100%",
-        "min-width": 0,
-        overflow: "hidden",
-      }}
-    >
-      {props.children}
-    </Box>
-  );
-}
+import { Frame, Section } from "./storyFrame";
 
 const meta: Meta = {
   title: "Charts/Common/TradingViewChart",
@@ -48,69 +26,97 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-const bar = (minute: number, open: number, high: number, low: number, close: number, volume: number): ReplayCandle => ({
-  time: `2026-10-12 09:${String(minute).padStart(2, "0")}:00`,
-  open,
-  high,
-  low,
-  close,
-  volume,
+/**
+ * Frozen 1-minute NIFTY session slice: 120 bars from the 09:15 open
+ * (09:15–11:14 IST), timestamps in the naive IST wall-clock shape every
+ * real consumer passes (`YYYY-MM-DD HH:MM:SS`, pinned to IST by
+ * `toEpochSeconds`). A handful of bars reads as a sliver at any realistic
+ * bar spacing; a session slice is what the consuming pages actually show.
+ */
+const CANDLES: ReplayCandle[] = Array.from({ length: 120 }, (_, i) => {
+  const open = 25700 + Math.sin(i / 9) * 18 + i * 0.35;
+  const close = open + Math.sin(i / 5) * 7 + (i % 7 === 3 ? -6 : 5);
+  const totalMinutes = 9 * 60 + 15 + i;
+  const hh = String(Math.floor(totalMinutes / 60)).padStart(2, "0");
+  const mm = String(totalMinutes % 60).padStart(2, "0");
+  return {
+    time: `2026-10-12 ${hh}:${mm}:00`,
+    open: +open.toFixed(2),
+    high: +(Math.max(open, close) + 6).toFixed(2),
+    low: +(Math.min(open, close) - 6).toFixed(2),
+    close: +close.toFixed(2),
+    volume: 900 + ((i * 137) % 800),
+  };
 });
 
-const CANDLES: ReplayCandle[] = [
-  bar(15, 25700, 25720, 25690, 25710, 1000),
-  bar(16, 25710, 25730, 25700, 25725, 1200),
-  bar(17, 25725, 25728, 25705, 25708, 900),
-  bar(18, 25708, 25735, 25702, 25732, 1400),
-  bar(19, 25732, 25745, 25720, 25724, 1100),
-  bar(20, 25724, 25752, 25718, 25748, 1600),
-  bar(21, 25748, 25755, 25730, 25736, 1000),
-  bar(22, 25736, 25760, 25728, 25758, 1500),
-];
+/** Deliberate 1024×340 chart-pane box: the component sizes to its host. */
+function ChartBox(props: { height?: number; testId?: string; children: import("solid-js").JSX.Element }) {
+  return (
+    <Box
+      data-testid={props.testId}
+      style={{
+        height: `${props.height ?? 340}px`,
+        "min-height": 0,
+        border: "1px solid var(--color-fin-border)",
+        "border-radius": "4px",
+        "background-color": "var(--color-fin-surface)",
+        "max-width": "100%",
+        "min-width": 0,
+        overflow: "hidden",
+      }}
+    >
+      {props.children}
+    </Box>
+  );
+}
 
-export const LoadedCandles: Story = {
-  name: "Loaded candles",
+export const LoadedCandlesAndLine: Story = {
+  name: "Loaded candles · close-price line",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Frozen NIFTY 1-minute candles (12 Oct 2026, 120 bars from the 09:15 open) in two labelled sections at a real 1024×340 pane: the default candlestick + volume series, then the same candles as a close-price line (`chartType=\"line\"`).",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="TradingViewChart · loaded candles" detail={FIXTURE_LABEL} meta="candlestick + volume series, fixed height" testId="story-tradingviewchart-loaded-frame">
-          <Frame>
-            <TradingViewChart candles={CANDLES} height={320} />
-          </Frame>
-        </DemoPanel>
-      </DemoStack>
-    )),
-};
-
-export const LoadedLine: Story = {
-  name: "Loaded close-price line",
-  render: () =>
-    solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="TradingViewChart · close-price line" detail={FIXTURE_LABEL} meta="chartType=line, same frozen candles" testId="story-tradingviewchart-line-frame">
-          <Frame>
-            <TradingViewChart candles={CANDLES} chartType="line" height={320} />
-          </Frame>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={1024}>
+        <Stack gap="md">
+          <Section label="Candlestick + volume" note="Frozen NIFTY 1-minute candles · 12 Oct 2026 · lightweight-charts canvas, no network">
+            <ChartBox testId="story-tradingviewchart-loaded-frame">
+              <TradingViewChart candles={CANDLES} height={320} leftOffsetBars={3} />
+            </ChartBox>
+          </Section>
+          <Section label="Close-price line" note="chartType=line over the same frozen candles">
+            <ChartBox testId="story-tradingviewchart-line-frame">
+              <TradingViewChart candles={CANDLES} chartType="line" height={320} leftOffsetBars={3} />
+            </ChartBox>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };
 
 export const Empty: Story = {
   name: "Empty candles",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "No candles: the engine surface is created (axes/grid paint) but both series stay empty — the component's real empty behaviour, with no fabricated placeholder copy.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel title="TradingViewChart · empty" detail={FIXTURE_LABEL} meta="chart created, empty series pushed" testId="story-tradingviewchart-empty-frame">
-          <Stack gap="sm">
-            <Text size="xs" c="dimmed">
-              No candles: the engine surface is created but both series stay empty.
-            </Text>
-            <Frame>
-              <TradingViewChart candles={[]} height={320} />
-            </Frame>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={1024}>
+        <Section label="Empty candles" note="Chart created, empty series pushed · callers own loading/empty chrome">
+          <ChartBox testId="story-tradingviewchart-empty-frame">
+            <TradingViewChart candles={[]} height={320} />
+          </ChartBox>
+        </Section>
+      </Frame>
     )),
 };

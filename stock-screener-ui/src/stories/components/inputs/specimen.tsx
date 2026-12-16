@@ -2,9 +2,10 @@ import type { JSX } from "solid-js";
 import { Divider, Paper, SimpleGrid, Stack, Text } from "@/ui";
 
 /**
- * Shared specimen frame for the input catalog. A labelled, bordered surface
- * gives each control a context instead of leaving it on the bare story canvas;
- * the border uses the theme hairline token so it follows light/dark themes.
+ * Shared gallery frame for the inputs catalog — the layout standard every
+ * design-system story in this repo follows: a centred 960px canvas, grouped
+ * labelled Paper sections at token padding/spacing, and two-column specimen
+ * grids so no row of controls is cramped into a sample wall.
  */
 export function Specimen(props: {
   title: string;
@@ -17,7 +18,7 @@ export function Specimen(props: {
       component="section"
       p="lg"
       radius="md"
-      maw={props.width ?? 920}
+      maw={props.width ?? 960}
       style={{ width: "100%", border: "1px solid var(--color-fin-border)" }}
     >
       <Stack gap="lg">
@@ -32,10 +33,10 @@ export function Specimen(props: {
   );
 }
 
-/** Consistent outer rhythm and a readable measure for every inputs story. */
+/** Consistent outer rhythm: centred 960px column at the xl token gap. */
 export function SpecimenCanvas(props: { children: JSX.Element }) {
   return (
-    <Stack gap="lg" style={{ width: "100%", "max-width": "960px", margin: "0 auto" }}>
+    <Stack gap="xl" style={{ width: "100%", "max-width": "960px", margin: "0 auto" }}>
       {props.children}
     </Stack>
   );

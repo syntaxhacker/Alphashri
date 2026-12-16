@@ -5,8 +5,8 @@ import { SectorHeatmapView, type ViewMode } from "@/components/sector/SectorHeat
 import { SectorHeatmapControls } from "@/components/sector/SectorHeatmapContext";
 import { SectorTreemap } from "@/components/sector/SectorHelpers";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import { ChartStage } from "../charts/ChartStage";
+import { SectorFrame, SectorSection } from "./SectorFrame";
 import {
   HEATMAP_STOCKS,
   SECTOR_FILTER_OPTIONS,
@@ -18,15 +18,17 @@ const meta: Meta = {
   title: "App/Sector/SectorHeatmap",
   tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     docs: {
       description: {
         component:
-          "Sector page heatmap surfaces from src/components/sector: SectorHeatmapView (sector and " +
-          "stock layers, ECharts treemap with a text legend and sr-only data table), its page-band " +
-          "controls SectorHeatmapControls, and the legacy DOM SectorTreemap in SectorHelpers. Stock " +
-          "tiles load lazily through the shared ECharts loader; every story is frozen fixture data " +
-          "with no poll and no request. SectorTreemap has no production caller today (tests only) " +
-          "and renders a bare grid when given no sectors.",
+          "Sector page heatmap surfaces from src/components/sector at full page width (1600px " +
+          "specimen, 480px chart stage): SectorHeatmapView (sector and stock layers, ECharts " +
+          "treemap with a text legend and sr-only data table), its page-band controls " +
+          "SectorHeatmapControls, and the legacy DOM SectorTreemap in SectorHelpers. Stock tiles " +
+          "load lazily through the shared ECharts loader; every story is frozen fixture data with " +
+          "no poll and no request. SectorTreemap has no production caller today (tests only) and " +
+          "renders a bare grid when given no sectors.",
       },
     },
   },
@@ -47,23 +49,13 @@ export const ViewSectors: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Sector heatmap · sectors"
-          detail={SECTOR_SNAPSHOT_LABEL}
-          meta="6 sectors · area = stocks · fill = avg change"
-          testId="story-sector-heatmap-sectors-frame"
-        >
-          <ChartStage height={420}>
-            <SectorHeatmapView
-              viewMode="sector"
-              sectors={SECTOR_ITEMS}
-              stocks={[]}
-              metric="change_pct"
-            />
+      <SectorFrame testId="story-sector-heatmap-sectors-frame">
+        <SectorSection title="Sector heatmap · sectors" detail={`${SECTOR_SNAPSHOT_LABEL} · area = stocks · fill = avg change`} testId="story-sector-heatmap-sectors-section">
+          <ChartStage height={480}>
+            <SectorHeatmapView viewMode="sector" sectors={SECTOR_ITEMS} stocks={[]} metric="change_pct" />
           </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -82,14 +74,9 @@ export const ViewStocksSelectedSector: Story = {
     solidStory(() => {
       const [last, setLast] = createSignal("—");
       return (
-        <DemoStack width={1024}>
-          <DemoPanel
-            title="Sector heatmap · stocks"
-            detail={SECTOR_SNAPSHOT_LABEL}
-            meta="Finance filter · coloured by change_pct"
-            testId="story-sector-heatmap-stocks-frame"
-          >
-            <ChartStage height={420}>
+        <SectorFrame testId="story-sector-heatmap-stocks-frame">
+          <SectorSection title="Sector heatmap · stocks" detail={`${SECTOR_SNAPSHOT_LABEL} · Finance filter · coloured by change_pct`} testId="story-sector-heatmap-stocks-section">
+            <ChartStage height={480}>
               <SectorHeatmapView
                 viewMode="stock"
                 sectors={SECTOR_ITEMS}
@@ -102,8 +89,8 @@ export const ViewStocksSelectedSector: Story = {
             <Text size="xs" c="dimmed" data-testid="story-sector-heatmap-last-symbol">
               Last symbol: {last()}
             </Text>
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -120,23 +107,13 @@ export const ViewStocksLoading: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Sector heatmap · loading"
-          detail={SECTOR_SNAPSHOT_LABEL}
-          testId="story-sector-heatmap-loading-frame"
-        >
-          <ChartStage height={420}>
-            <SectorHeatmapView
-              viewMode="stock"
-              sectors={SECTOR_ITEMS}
-              stocks={[]}
-              metric="change_pct"
-              loading
-            />
+      <SectorFrame testId="story-sector-heatmap-loading-frame">
+        <SectorSection title="Sector heatmap · stocks" detail="loading · chart body covered" testId="story-sector-heatmap-loading-section">
+          <ChartStage height={480}>
+            <SectorHeatmapView viewMode="stock" sectors={SECTOR_ITEMS} stocks={[]} metric="change_pct" loading />
           </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -144,30 +121,18 @@ export const ViewStocksError: Story = {
   name: "SectorHeatmapView · stocks error",
   parameters: {
     docs: {
-      description: {
-        story: "A failed stock-layer fetch reads as unavailable, never as an empty mosaic.",
-      },
+      description: { story: "A failed stock-layer fetch reads as unavailable, never as an empty mosaic." },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Sector heatmap · error"
-          detail={SECTOR_SNAPSHOT_LABEL}
-          testId="story-sector-heatmap-error-frame"
-        >
-          <ChartStage height={420}>
-            <SectorHeatmapView
-              viewMode="stock"
-              sectors={SECTOR_ITEMS}
-              stocks={[]}
-              metric="change_pct"
-              error="heatmap request failed"
-            />
+      <SectorFrame testId="story-sector-heatmap-error-frame">
+        <SectorSection title="Sector heatmap · stocks" detail="error · unavailable, not empty" testId="story-sector-heatmap-error-section">
+          <ChartStage height={480}>
+            <SectorHeatmapView viewMode="stock" sectors={SECTOR_ITEMS} stocks={[]} metric="change_pct" error="heatmap request failed" />
           </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -183,23 +148,13 @@ export const ViewStocksEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Sector heatmap · empty"
-          detail={SECTOR_SNAPSHOT_LABEL}
-          testId="story-sector-heatmap-empty-frame"
-        >
-          <ChartStage height={420}>
-            <SectorHeatmapView
-              viewMode="stock"
-              sectors={SECTOR_ITEMS}
-              stocks={[]}
-              metric="change_pct"
-              sectorFilter="Finance"
-            />
+      <SectorFrame testId="story-sector-heatmap-empty-frame">
+        <SectorSection title="Sector heatmap · stocks" detail="empty · no stocks for the Finance filter" testId="story-sector-heatmap-empty-section">
+          <ChartStage height={480}>
+            <SectorHeatmapView viewMode="stock" sectors={SECTOR_ITEMS} stocks={[]} metric="change_pct" sectorFilter="Finance" />
           </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -209,8 +164,8 @@ export const ControlsSectorMode: Story = {
     docs: {
       description: {
         story:
-          "Page-band controls in sector mode: only the layer toggle shows; metric and sector " +
-          "selects belong to the stock layer and stay hidden.",
+          "Page-band controls at full width in sector mode: only the layer toggle shows; metric and " +
+          "sector selects belong to the stock layer and stay hidden.",
       },
     },
   },
@@ -220,11 +175,8 @@ export const ControlsSectorMode: Story = {
       const [metric, setMetric] = createSignal("change_pct");
       const [filter, setFilter] = createSignal<string | null>(null);
       return (
-        <DemoStack width={880}>
-          <DemoPanel
-            title="Heatmap controls · sector mode"
-            testId="story-sector-controls-sector-frame"
-          >
+        <SectorFrame testId="story-sector-controls-sector-frame">
+          <SectorSection title="Heatmap controls" detail="sector mode · layer toggle only" testId="story-sector-controls-sector-section">
             <SectorHeatmapControls
               viewMode={mode()}
               onViewModeChange={setMode}
@@ -234,8 +186,8 @@ export const ControlsSectorMode: Story = {
               sectorOptions={SECTOR_FILTER_OPTIONS}
               onSectorFilterChange={setFilter}
             />
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -257,11 +209,8 @@ export const ControlsStockModeSelectedSector: Story = {
       const [metric, setMetric] = createSignal("change_pct");
       const [filter, setFilter] = createSignal<string | null>("Finance");
       return (
-        <DemoStack width={880}>
-          <DemoPanel
-            title="Heatmap controls · stock mode"
-            testId="story-sector-controls-stock-frame"
-          >
+        <SectorFrame testId="story-sector-controls-stock-frame">
+          <SectorSection title="Heatmap controls" detail="stock mode · Finance selected · live signals" testId="story-sector-controls-stock-section">
             <SectorHeatmapControls
               viewMode={mode()}
               onViewModeChange={setMode}
@@ -271,8 +220,11 @@ export const ControlsStockModeSelectedSector: Story = {
               sectorOptions={SECTOR_FILTER_OPTIONS}
               onSectorFilterChange={setFilter}
             />
-          </DemoPanel>
-        </DemoStack>
+            <Text size="xs" c="dimmed" data-testid="story-sector-controls-stock-readout">
+              Layer: {mode()} · metric: {metric()} · sector: {filter() ?? "All sectors"}
+            </Text>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -288,8 +240,8 @@ export const ControlsStockModeLoading: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Heatmap controls · loading" testId="story-sector-controls-loading-frame">
+      <SectorFrame testId="story-sector-controls-loading-frame">
+        <SectorSection title="Heatmap controls" detail="sector options loading" testId="story-sector-controls-loading-section">
           <SectorHeatmapControls
             viewMode="stock"
             onViewModeChange={() => undefined}
@@ -300,8 +252,8 @@ export const ControlsStockModeLoading: Story = {
             onSectorFilterChange={() => undefined}
             loading
           />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -318,8 +270,8 @@ export const ControlsStockModeOptionStates: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Heatmap controls · error" testId="story-sector-controls-error-frame">
+      <SectorFrame testId="story-sector-controls-error-frame">
+        <SectorSection title="Heatmap controls" detail="options error · Sectors unavailable" testId="story-sector-controls-error-section">
           <SectorHeatmapControls
             viewMode="stock"
             onViewModeChange={() => undefined}
@@ -330,11 +282,8 @@ export const ControlsStockModeOptionStates: Story = {
             onSectorFilterChange={() => undefined}
             error="sector list request failed"
           />
-        </DemoPanel>
-        <DemoPanel
-          title="Heatmap controls · empty options"
-          testId="story-sector-controls-empty-frame"
-        >
+        </SectorSection>
+        <SectorSection title="Heatmap controls" detail="empty options · No sectors yet" testId="story-sector-controls-empty-section">
           <SectorHeatmapControls
             viewMode="stock"
             onViewModeChange={() => undefined}
@@ -344,8 +293,8 @@ export const ControlsStockModeOptionStates: Story = {
             sectorOptions={[]}
             onSectorFilterChange={() => undefined}
           />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -362,14 +311,10 @@ export const SectorTreemapLegacy: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel
-          title="Sector treemap · legacy DOM grid"
-          detail={SECTOR_SNAPSHOT_LABEL}
-          testId="story-sector-treemap-frame"
-        >
+      <SectorFrame testId="story-sector-treemap-frame">
+        <SectorSection title="Sector treemap · legacy DOM grid" detail={SECTOR_SNAPSHOT_LABEL} testId="story-sector-treemap-section">
           <SectorTreemap sectors={SECTOR_ITEMS} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };

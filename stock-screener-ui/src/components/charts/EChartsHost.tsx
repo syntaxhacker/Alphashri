@@ -5,6 +5,10 @@ import { loadEcharts } from "../../utils/loadEcharts";
 const hasArea = (size?: { width: number; height: number }): size is { width: number; height: number } =>
   !!size && size.width > 0 && size.height > 0;
 
+// Poll cadence for hosts mounted detached (Storybook/test harnesses append
+// the subtree after the mount effect already ran).
+const CONNECT_RETRY_DELAY_MS = 50;
+
 /** Only the lifecycle methods the host owns are exposed to consumers. */
 export type EChartsHostInstance = Pick<
   ECharts.ECharts,
@@ -49,6 +53,7 @@ export function EChartsHost(props: EChartsHostProps) {
   let readyNotified = false;
   let resizeFrame = 0;
   let resizeUseCachedSize = true;
+  let connectRetryTimer: ReturnType<typeof setTimeout> | undefined;
 
   // An observation can arrive while the host is mounted but its node has been
   // detached (e.g. a window desk removed the panel). ECharts throws when a
@@ -88,23 +93,61 @@ export function EChartsHost(props: EChartsHostProps) {
   // measure the live DOM instead of repainting at the last observed size.
   const onWindowResize = () => scheduleResize(false);
 
+  const stopConnectRetry = () => {
+    if (connectRetryTimer !== undefined) {
+      clearTimeout(connectRetryTimer);
+      connectRetryTimer = undefined;
+    }
+  };
+
+  // A detached mount (e.g. Storybook's solidStory renders into a detached
+  // div, appended later) fires the option effect while !isConnected, and
+  // that effect never re-runs on append — poll until connected or disposed
+  // instead of dropping the load. App-mounted hosts never enter this path.
+  const scheduleConnectRetry = () => {
+    if (disposed || chart || loadStarted || connectRetryTimer !== undefined) return;
+    connectRetryTimer = setTimeout(() => {
+      connectRetryTimer = undefined;
+      ensureChart();
+    }, CONNECT_RETRY_DELAY_MS);
+  };
+
   const ensureChart = () => {
-    if (loadStarted || !hasOption || !isAlive()) return;
+    if (loadStarted || chart || !hasOption || disposed) return;
+    if (!isAlive()) {
+      scheduleConnectRetry();
+      return;
+    }
+    stopConnectRetry();
     loadStarted = true;
-    void loadEcharts().then((lib: any) => {
-      // The load is async: the host may have been unmounted, or its element
-      // detached, before the lazy chunk resolved.
-      if (!lib || !isAlive() || chart) return;
-      chart = lib.init(hostEl, undefined, {
-        renderer: props.renderer ?? "canvas",
-      }) as EChartsHostInstance;
-      if (clickHandler) {
-        chart.on("click", clickHandler);
-        boundClick = clickHandler;
-      }
-      applyOption(pendingOption);
-      scheduleResize();
-    });
+    void loadEcharts()
+      .then((lib: any) => {
+        // The load is async: the host may have been unmounted, or its element
+        // detached, before the lazy chunk resolved. Re-arm so the retry poll
+        // can re-enter once connected (loadEcharts caches its promise, so
+        // the chunk still loads only once).
+        if (!lib || disposed || chart) {
+          loadStarted = false;
+          return;
+        }
+        if (!isAlive()) {
+          loadStarted = false;
+          scheduleConnectRetry();
+          return;
+        }
+        chart = lib.init(hostEl, undefined, {
+          renderer: props.renderer ?? "canvas",
+        }) as EChartsHostInstance;
+        if (clickHandler) {
+          chart.on("click", clickHandler);
+          boundClick = clickHandler;
+        }
+        applyOption(pendingOption);
+        scheduleResize();
+      })
+      .catch(() => {
+        loadStarted = false;
+      });
   };
 
   createEffect(() => {
@@ -144,6 +187,7 @@ export function EChartsHost(props: EChartsHostProps) {
         if (!rect || rect.width <= 0 || rect.height <= 0) return;
         lastSize = { width: rect.width, height: rect.height };
         if (chart) scheduleResize();
+        else ensureChart();
       });
       resizeObserver.observe(el);
     }
@@ -151,6 +195,7 @@ export function EChartsHost(props: EChartsHostProps) {
 
   onCleanup(() => {
     disposed = true;
+    stopConnectRetry();
     window.removeEventListener("resize", onWindowResize);
     resizeObserver?.disconnect();
     resizeObserver = undefined;

@@ -4,13 +4,13 @@ import { StrategyPicker } from "@/components/options/workspace/common/StrategyPi
 import { solidStory } from "@/stories/solidStory";
 import {
   ActionReadout,
-  DESKTOP,
   NARROW,
   Specimen,
   strategyChainRows,
   strategyPickerFixture,
   WS_EXPIRY,
   WS_LOT,
+  WS_LEFT_W,
   WS_SPOT,
   WS_SYMBOL,
 } from "./workspaceStoryFixtures";
@@ -24,7 +24,8 @@ const meta: Meta = {
         component:
           "Tiered preset/template list over the frozen NIFTY chain (17 strikes, 50-point step, 15% ATM IV " +
           "as of 2026-11-20 09:15 IST). Applying a preset only calls the injected store spy; legs are built " +
-          "at ₹ per unit × 75 lot, expiry 2026-11-26.",
+          "at ₹ per unit × 75 lot, expiry 2026-11-26. In the shell the picker is the 264px left rail, " +
+          "so the desktop specimen uses that width (the rail scrolls internally).",
       },
     },
   },
@@ -51,13 +52,13 @@ function Picker() {
 }
 
 export const PickerDesktop: Story = {
-  name: "Picker · desktop 1600",
+  name: "Picker · left rail 264",
   parameters: {
-    docs: { description: { story: "Four tiers with live leg summaries; selecting a row records the preset on the spy." } },
+    docs: { description: { story: "Four tiers with live leg summaries at the real 264px rail width; selecting a row records the preset on the spy." } },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={440}>
+      <Specimen width={WS_LEFT_W} height={880}>
         <Picker />
       </Specimen>
     )),

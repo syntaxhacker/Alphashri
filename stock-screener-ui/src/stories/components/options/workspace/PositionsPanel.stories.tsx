@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { PositionsPanel } from "@/components/options/workspace/positions/PositionsPanel";
 import { solidStory } from "@/stories/solidStory";
-import { DESKTOP, NARROW, PAPER_POSITIONS, RouterFallback, Specimen } from "./workspaceStoryFixtures";
+import { NARROW, PAPER_POSITIONS, RouterFallback, Specimen, WS_PAGE_W } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/PositionsPanel",
@@ -40,13 +40,13 @@ function Book() {
 }
 
 export const OpenAndClosed: Story = {
-  name: "Positions · book 1600",
+  name: "Positions · book (page width)",
   parameters: {
     docs: { description: { story: "Two open structures and one closed condor; switch Open/Closed to compare the filter." } },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={440}>
+      <Specimen width={WS_PAGE_W} height={440}>
         <RouterFallback><Book /></RouterFallback>
       </Specimen>
     )),
@@ -72,7 +72,7 @@ export const EmptyBook: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={220}>
+      <Specimen width={WS_PAGE_W} height={220}>
         <RouterFallback><PositionsPanel positions={[]} onBuild={() => undefined} /></RouterFallback>
       </Specimen>
     )),

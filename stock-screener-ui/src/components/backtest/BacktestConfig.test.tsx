@@ -379,14 +379,63 @@ describe("BacktestConfig", () => {
     expect(onRun).not.toHaveBeenCalled();
   });
 
-  it("wraps the action footer and gives Run full width at narrow viewports", () => {
+  it("wraps the pinned footer row and gives Run full width at narrow viewports", () => {
     render(() => <BacktestConfig {...defaultProps({ selectedSymbols: ["TCS"] })} />, {
       wrapper: Wrapper,
     });
     const run = screen.getByTestId("run-backtest-btn");
-    const footer = run.parentElement;
-    expect(footer).toHaveClass("min-w-0", "flex-wrap", "justify-start");
-    expect(footer).toHaveClass("max-w-full", "sm:max-w-none", "sm:justify-end");
+    // Run sits in a right-pushed group inside the pinned footer's wrapping row.
+    const group = run.parentElement;
+    expect(group).toHaveClass("ml-auto", "flex", "items-center", "gap-2");
+    const row = screen.getByTestId("config-pinned-footer").firstElementChild;
+    expect(row).toHaveClass("min-w-0", "max-w-full", "flex-wrap", "items-center");
     expect(run).toHaveClass("w-full", "sm:w-auto");
+  });
+
+  // Pinned layout: Strategy+Symbols and Days+Include+Run are shrink-0 bands
+  // outside the params scroller, so neither end can scroll or clip away
+  // when post-run panels squeeze the Config panel (the old single grid
+  // buried Days/Run below the fold behind the panel's Scroll cue).
+  it("pins Strategy+Symbols top and Days+Include+Run bottom around a scrolling params middle", () => {
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "orb",
+          selectedVariation: "var-1",
+          strategies: [mockStrategy({ id: "orb", name: "ORB" })],
+          variations: [mockVariation({ strategy_type: "orb" })],
+          selectedSymbols: ["TCS"],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const root = screen.getByTestId("strategy-config");
+    expect(root).toHaveClass("flex", "h-full", "min-h-0", "flex-col");
+
+    const top = screen.getByTestId("config-pinned-top");
+    expect(top).toHaveClass("shrink-0", "border-b", "bg-fin-surface");
+    expect(top.contains(screen.getByTestId("variation-select"))).toBe(true);
+    expect(top.contains(screen.getByTestId("symbol-multiselect"))).toBe(true);
+
+    const scroll = screen.getByTestId("config-params-scroll");
+    expect(scroll).toHaveClass("flex-1", "min-h-0", "overflow-auto");
+    expect(scroll.contains(screen.getByTestId("param-or_minutes"))).toBe(true);
+    expect(scroll.contains(screen.getByTestId("days-input"))).toBe(false);
+    // No half-clipped label row at rest (verifier O1): proximity snap on the
+    // scroller + snap targets on heading/rows settle scrolls on row
+    // boundaries, and the bottom fade marks the partial row at rest. The
+    // fade itself renders only while overflowing (unmeasurable in happy-dom,
+    // so its absence here pins the non-overflow state); geometry is covered
+    // by the DOM measure in P2_CLIP_FIX_REPORT.
+    expect(scroll).toHaveClass("snap-y", "snap-proximity");
+    expect(screen.getByText("Parameters").parentElement).toHaveClass("snap-start");
+    expect(screen.getByTestId("param-sl_pct").closest(".snap-start")).not.toBeNull();
+    expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
+
+    const footer = screen.getByTestId("config-pinned-footer");
+    expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface");
+    expect(footer.contains(screen.getByTestId("days-input"))).toBe(true);
+    expect(footer.contains(screen.getByTestId("include-costs-checkbox"))).toBe(true);
+    expect(footer.contains(screen.getByTestId("run-backtest-btn"))).toBe(true);
+    expect(footer.contains(screen.getByTestId("run-menu-btn"))).toBe(true);
   });
 });

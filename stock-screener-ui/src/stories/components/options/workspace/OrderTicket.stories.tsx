@@ -6,7 +6,7 @@ import type { PaperOrderRequest } from "@/components/options-paper/optionOrder.s
 import { solidStory } from "@/stories/solidStory";
 import {
   bearPutLegs,
-  DESKTOP,
+  WS_RIGHT_W,
   ironCondorLegs,
   NARROW,
   ORDER_QUOTES,
@@ -51,13 +51,13 @@ function Ticket(props: { legs: ReturnType<typeof bearPutLegs>; name: string }) {
 }
 
 export const BearPutSpread: Story = {
-  name: "Order · bear put spread",
+  name: "Order · bear put spread (right rail 440)",
   parameters: {
     docs: { description: { story: "One-lot spread; net debit ≈ ₹7,200 plus estimated charges at LTP, no margin warning." } },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={460}>
+      <Specimen width={WS_RIGHT_W} height={460}>
         <Ticket legs={bearPutLegs()} name="Bear put spread" />
       </Specimen>
     )),
@@ -83,7 +83,7 @@ export const EmptyTicket: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={260}>
+      <Specimen width={WS_RIGHT_W} height={260}>
         <OrderTicket store={workspaceStore({ legs: [], name: "Custom" })} onSubmit={() => undefined} />
       </Specimen>
     )),

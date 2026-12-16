@@ -50,13 +50,17 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Stack gap="xs">
-        {ruler(args.gap ?? 8)}
-        <Grid {...args}>
-          <GridCol span={4}><Tile label="span 4" sub="one third" h={56} tone={C.primary} /></GridCol>
-          <GridCol span={8}><Tile label="span 8" sub="two thirds" h={56} tone={C.info} /></GridCol>
-        </Grid>
-      </Stack>
+      <Page>
+        <Section title="Playground" caption="Track count, gap, rows and flow come from the controls above; the ruler marks every track.">
+          <Stack gap="md">
+            {ruler(args.gap ?? 8)}
+            <Grid {...args}>
+              <GridCol span={4}><Tile label="span 4" sub="one third" h={56} tone={C.primary} /></GridCol>
+              <GridCol span={8}><Tile label="span 8" sub="two thirds" h={56} tone={C.info} /></GridCol>
+            </Grid>
+          </Stack>
+        </Section>
+      </Page>
     )),
 };
 

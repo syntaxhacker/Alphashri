@@ -569,6 +569,31 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹65 / ₹-50");
   });
 
+  test("filtered summary pairs wrap whole with nowrap label/value pairs (rail-ux)", () => {
+    const trades = [
+      makeTrade({ net_pnl: 100 }),
+      makeTrade({ net_pnl: -50 }),
+      makeTrade({ net_pnl: 30 }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const strip = screen.getByTestId("trade-history-summary");
+    expect(strip.className).toContain("flex-wrap");
+    expect(strip.className).toContain("items-baseline");
+    expect(strip.className).toContain("gap-x-3");
+    // Every pair is a baseline-aligned nowrap flex unit so a value never
+    // breaks mid-pair (the Avg W/L "₹65 / ₹-50" split across lines bug).
+    for (const id of ["trade-summary-pnl", "trade-summary-wr", "trade-summary-wins", "trade-summary-pf", "trade-summary-expectancy", "trade-summary-avgwl"]) {
+      const pair = screen.getByTestId(id).parentElement;
+      expect(pair?.className).toContain("whitespace-nowrap");
+      expect(pair?.className).toContain("items-baseline");
+      expect(screen.getByTestId(id).className).toContain("whitespace-nowrap");
+    }
+    expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹65 / ₹-50");
+    expect(screen.getByTestId("trade-summary-wins")).toHaveTextContent("Wins: 2/3");
+  });
+
   test("summary strip PF is infinity with no losses; avg loss dashes (R53)", () => {
     const trades = [makeTrade({ net_pnl: 100 }), makeTrade({ net_pnl: 40 })];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {

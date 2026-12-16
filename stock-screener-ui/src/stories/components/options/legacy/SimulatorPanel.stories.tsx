@@ -6,7 +6,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { CHAIN_ROWS, EXPIRY_LABEL, SPOT } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/Simulator",
+  title: "App/Options/Legacy/Simulator",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -23,6 +23,15 @@ export default meta;
 type Story = StoryObj;
 
 export const TemplatePicker: Story = {
+  name: "SimulatorPanel · template picker (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Multi-leg builder at page width over the frozen 15-strike chain; picking a template fills legs from fixture premiums, no search API is mounted.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1180}>
@@ -42,6 +51,14 @@ export const TemplatePicker: Story = {
 };
 
 export const NoChain: Story = {
+  name: "SimulatorPanel · chain pending (loading/empty)",
+  parameters: {
+    docs: {
+      description: {
+        story: "loading with no strikes: templates report a pending chain instead of filling zero-premium legs.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1180}>

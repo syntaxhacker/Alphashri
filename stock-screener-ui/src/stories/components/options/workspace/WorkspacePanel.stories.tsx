@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Button, Text } from "@/ui";
 import { WorkspacePanel } from "@/components/options/workspace/common/WorkspacePanel";
 import { solidStory } from "@/stories/solidStory";
-import { DESKTOP, NARROW, Specimen, WS_AS_OF, WS_EXPIRY } from "./workspaceStoryFixtures";
+import { NARROW, Specimen, WS_AS_OF, WS_CENTER_W, WS_EXPIRY } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/WorkspacePanel",
@@ -28,7 +28,7 @@ export const Panel: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_CENTER_W}>
         <WorkspacePanel
           title="Chain"
           kicker={`${WS_EXPIRY} · ${WS_AS_OF}`}

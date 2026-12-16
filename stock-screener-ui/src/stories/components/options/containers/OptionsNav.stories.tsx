@@ -6,7 +6,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoStack, Specimen } from "../../app/StoryFrame";
 
 const meta: Meta = {
-  title: "Options/Containers/OptionsNav",
+  title: "App/Options/Containers/OptionsNav",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -25,13 +25,21 @@ export default meta;
 type Story = StoryObj;
 
 export const InteractiveTabs: Story = {
-  name: "Interactive tabs",
+  name: "OptionsNav · interactive tabs (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Legacy tab strip (chain / positions / premium / simulator / positioning + Analytics dock link) at page width; clicking tabs moves the signal-backed aria-selected state.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [activeTab, setActiveTab] = createSignal("chain");
       return (
         <UIProvider>
-          <DemoStack>
+          <DemoStack width={1180}>
             <Specimen label="OptionsNav · signal-backed active tab" detail="Click tabs — aria-selected follows the signal, as in OptionsNav.test.tsx">
               <OptionsNav activeTab={activeTab()} onTabChange={setActiveTab} />
             </Specimen>
@@ -42,11 +50,18 @@ export const InteractiveTabs: Story = {
 };
 
 export const EachActiveTab: Story = {
-  name: "Each tab active",
+  name: "OptionsNav · each tab active",
+  parameters: {
+    docs: {
+      description: {
+        story: "One frozen specimen per selected tab (positions / premium / simulator / positioning) in a single stack.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <UIProvider>
-        <DemoStack>
+        <DemoStack width={1180}>
           <Specimen label="OptionsNav · positions active" detail="Frozen props, one specimen per selected tab">
             <OptionsNav activeTab="positions" onTabChange={() => undefined} />
           </Specimen>

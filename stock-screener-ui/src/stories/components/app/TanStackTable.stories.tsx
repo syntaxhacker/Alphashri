@@ -1,6 +1,7 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
-import { DensityProvider, DENSITY_TOKENS, Text } from "@/ui";
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { DensityProvider, DENSITY_TOKENS, Stack, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import {
   TanStackTable,
@@ -10,7 +11,46 @@ import {
   type TableColumnDef,
 } from "@/components/common/TanStackTable";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, TABLE_WIDTH } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const FIXTURE_LABEL = "frozen index quote snapshot · 2026-11-20 09:15 IST";
 
@@ -212,27 +252,24 @@ const rowMeta = (count: number, extra?: string) => `${count} rows · 4 columns${
 export const Normal: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Index quotes · normal density"
-          detail={`${FIXTURE_LABEL} · default metrics · row ${TABLE_METRICS.default.rowHeight}px · pad ${TABLE_METRICS.default.cellPadding}`}
-          meta={rowMeta(INDEX_QUOTES.length)}
-          testId="story-table-normal-frame"
-        >
-          <TanStackTable
-            data={INDEX_QUOTES}
-            columns={INDEX_COLUMNS}
-            dataTestId="story-table-normal"
-            ariaLabel={args.ariaLabel}
-            dense={args.dense}
-            stickyHeader={args.stickyHeader}
-            loading={args.loading}
-            emptyMessage={args.emptyMessage}
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="TanStackTable — normal density" note={`${FIXTURE_LABEL} · ${rowMeta(INDEX_QUOTES.length)}`}>
+        <Section title="Index quotes" note={`Default metrics · row ${TABLE_METRICS.default.rowHeight}px · pad ${TABLE_METRICS.default.cellPadding}. Text left, numbers right.`}>
+          <Specimen label="8 index quotes · normal density" fill>
+            <TanStackTable
+              data={INDEX_QUOTES}
+              columns={INDEX_COLUMNS}
+              dataTestId="story-table-normal"
+              ariaLabel={args.ariaLabel}
+              dense={args.dense}
+              stickyHeader={args.stickyHeader}
+              loading={args.loading}
+              emptyMessage={args.emptyMessage}
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -241,27 +278,24 @@ export const Dense: Story = {
   args: { dense: true, ariaLabel: "Frozen index quotes, ultra-dense" },
   render: (args) =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Index quotes · ultra-dense"
-          detail={`${FIXTURE_LABEL} · dense metrics · row ${TABLE_METRICS.dense.rowHeight}px · pad ${TABLE_METRICS.dense.cellPadding}`}
-          meta={rowMeta(INDEX_QUOTES.length, "dense")}
-          testId="story-table-dense-frame"
-        >
-          <TanStackTable
-            data={INDEX_QUOTES}
-            columns={INDEX_COLUMNS}
-            dataTestId="story-table-dense"
-            ariaLabel={args.ariaLabel}
-            dense={args.dense}
-            stickyHeader={args.stickyHeader}
-            loading={args.loading}
-            emptyMessage={args.emptyMessage}
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="TanStackTable — ultra-dense" note={`${FIXTURE_LABEL} · ${rowMeta(INDEX_QUOTES.length, "dense")}`}>
+        <Section title="Index quotes" note={`Dense metrics · row ${TABLE_METRICS.dense.rowHeight}px · pad ${TABLE_METRICS.dense.cellPadding} — the screener/market contract for large quote tables.`}>
+          <Specimen label="8 index quotes · 18px rows" fill>
+            <TanStackTable
+              data={INDEX_QUOTES}
+              columns={INDEX_COLUMNS}
+              dataTestId="story-table-dense"
+              ariaLabel={args.ariaLabel}
+              dense={args.dense}
+              stickyHeader={args.stickyHeader}
+              loading={args.loading}
+              emptyMessage={args.emptyMessage}
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -273,24 +307,21 @@ export const Compact: Story = {
   render: () =>
     solidStory(() => (
       <DensityProvider value="compact">
-        <DemoStack width={TABLE_WIDTH}>
-          <DemoPanel
-            title="Index quotes · compact density"
-            detail={`${FIXTURE_LABEL} · DENSITY_TOKENS.compact · row ${DENSITY_TOKENS.compact.tableRowHeight}px · pad ${DENSITY_TOKENS.compact.tableCellPad}`}
-            meta={rowMeta(INDEX_QUOTES.length, "compact")}
-            testId="story-table-compact-frame"
-          >
-            <TanStackTable
-              data={INDEX_QUOTES}
-              columns={INDEX_COLUMNS}
-              dataTestId="story-table-compact"
-              ariaLabel="Frozen index quotes, compact density"
-              stickyHeader
-              bare
-              style={{ width: "100%" }}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="TanStackTable — compact density" note={`${FIXTURE_LABEL} · ${rowMeta(INDEX_QUOTES.length, "compact")} · the app default.`}>
+          <Section title="Index quotes" note={`DENSITY_TOKENS.compact · row ${DENSITY_TOKENS.compact.tableRowHeight}px · pad ${DENSITY_TOKENS.compact.tableCellPad}.`}>
+            <Specimen label="8 index quotes · compact rows" fill>
+              <TanStackTable
+                data={INDEX_QUOTES}
+                columns={INDEX_COLUMNS}
+                dataTestId="story-table-compact"
+                ariaLabel="Frozen index quotes, compact density"
+                stickyHeader
+                bare
+                style={{ width: "100%" }}
+              />
+            </Specimen>
+          </Section>
+        </Gallery>
       </DensityProvider>
     )),
 };
@@ -300,24 +331,21 @@ export const Comfortable: Story = {
   render: () =>
     solidStory(() => (
       <DensityProvider value="comfortable">
-        <DemoStack width={TABLE_WIDTH}>
-          <DemoPanel
-            title="Index quotes · comfortable density"
-            detail={`${FIXTURE_LABEL} · DENSITY_TOKENS.comfortable · row ${DENSITY_TOKENS.comfortable.tableRowHeight}px · pad ${DENSITY_TOKENS.comfortable.tableCellPad}`}
-            meta={rowMeta(INDEX_QUOTES.length, "comfortable")}
-            testId="story-table-comfortable-frame"
-          >
-            <TanStackTable
-              data={INDEX_QUOTES}
-              columns={INDEX_COLUMNS}
-              dataTestId="story-table-comfortable"
-              ariaLabel="Frozen index quotes, comfortable density"
-              stickyHeader
-              bare
-              style={{ width: "100%" }}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="TanStackTable — comfortable density" note={`${FIXTURE_LABEL} · ${rowMeta(INDEX_QUOTES.length, "comfortable")}`}>
+          <Section title="Index quotes" note={`DENSITY_TOKENS.comfortable · row ${DENSITY_TOKENS.comfortable.tableRowHeight}px · pad ${DENSITY_TOKENS.comfortable.tableCellPad} — the taller counterpart to Compact.`}>
+            <Specimen label="8 index quotes · comfortable rows" fill>
+              <TanStackTable
+                data={INDEX_QUOTES}
+                columns={INDEX_COLUMNS}
+                dataTestId="story-table-comfortable"
+                ariaLabel="Frozen index quotes, comfortable density"
+                stickyHeader
+                bare
+                style={{ width: "100%" }}
+              />
+            </Specimen>
+          </Section>
+        </Gallery>
       </DensityProvider>
     )),
 };
@@ -328,32 +356,32 @@ export const Sortable: Story = {
     solidStory(() => {
       const [sorting, setSorting] = createSignal<SortEntry[]>([{ id: "ltp", desc: true }]);
       return (
-        <DemoStack width={TABLE_WIDTH}>
-          <DemoPanel
-            title="Index quotes · sortable headers"
-            detail={`${FIXTURE_LABEL} · click a numeric header to sort`}
-            testId="story-table-sortable-frame"
-          >
-            <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
-              {sorting().length
-                ? `Sorted by ${sorting().map((entry) => `${COLUMN_LABELS[entry.id] ?? entry.id}, ${entry.desc ? "high to low" : "low to high"}`).join(" then ")}`
-                : "No sort applied · click a header to sort"}
-            </Text>
-            <TanStackTable
-              data={INDEX_QUOTES}
-              columns={INDEX_COLUMNS}
-              dataTestId="story-table-sortable"
-              ariaLabel="Sortable frozen index quotes"
-              enableSorting
-              enableSortingRemoval
-              initialSorting={sorting()}
-              onSortingChange={setSorting}
-              stickyHeader
-              bare
-              style={{ width: "100%" }}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="TanStackTable — sortable headers" note={`${FIXTURE_LABEL} · click a numeric header to sort.`}>
+          <Section title="Index quotes" note="Uncontrolled initial sort on LTP; the readout below the heading tracks every header click.">
+            <Specimen label="Sortable · click a header" fill>
+              <Stack gap="sm">
+                <Text size="xs" c="secondary" aria-live="polite">
+                  {sorting().length
+                    ? `Sorted by ${sorting().map((entry) => `${COLUMN_LABELS[entry.id] ?? entry.id}, ${entry.desc ? "high to low" : "low to high"}`).join(" then ")}`
+                    : "No sort applied · click a header to sort"}
+                </Text>
+                <TanStackTable
+                  data={INDEX_QUOTES}
+                  columns={INDEX_COLUMNS}
+                  dataTestId="story-table-sortable"
+                  ariaLabel="Sortable frozen index quotes"
+                  enableSorting
+                  enableSortingRemoval
+                  initialSorting={sorting()}
+                  onSortingChange={setSorting}
+                  stickyHeader
+                  bare
+                  style={{ width: "100%" }}
+                />
+              </Stack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -364,31 +392,31 @@ export const ControlledSorting: Story = {
     solidStory(() => {
       const [sorting, setSorting] = createSignal<SortEntry[]>([{ id: "changePct", desc: true }]);
       return (
-        <DemoStack width={TABLE_WIDTH}>
-          <DemoPanel
-            title="Index quotes · controlled sorting"
-            detail={`${FIXTURE_LABEL} · directive is the only source of truth`}
-            testId="story-table-controlled-sort-frame"
-          >
-            <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
-              {sorting().length
-                ? `Current sort: ${sorting().map((entry) => `${COLUMN_LABELS[entry.id] ?? entry.id}, ${entry.desc ? "high to low" : "low to high"}`).join(" then ")}`
-                : "No sort applied · click a header to change the directive"}
-            </Text>
-            <TanStackTable
-              data={INDEX_QUOTES}
-              columns={INDEX_COLUMNS}
-              dataTestId="story-table-controlled-sort"
-              ariaLabel="Controlled-sort frozen index quotes"
-              sorting={sorting()}
-              onSortingChange={setSorting}
-              enableSorting
-              stickyHeader
-              bare
-              style={{ width: "100%" }}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="TanStackTable — controlled sorting" note={`${FIXTURE_LABEL} · the emitted directive is the only source of truth.`}>
+          <Section title="Index quotes" note="The table renders exactly the signal the story owns; header clicks rewrite it.">
+            <Specimen label="Controlled sort · change % high to low" fill>
+              <Stack gap="sm">
+                <Text size="xs" c="secondary" aria-live="polite">
+                  {sorting().length
+                    ? `Current sort: ${sorting().map((entry) => `${COLUMN_LABELS[entry.id] ?? entry.id}, ${entry.desc ? "high to low" : "low to high"}`).join(" then ")}`
+                    : "No sort applied · click a header to change the directive"}
+                </Text>
+                <TanStackTable
+                  data={INDEX_QUOTES}
+                  columns={INDEX_COLUMNS}
+                  dataTestId="story-table-controlled-sort"
+                  ariaLabel="Controlled-sort frozen index quotes"
+                  sorting={sorting()}
+                  onSortingChange={setSorting}
+                  enableSorting
+                  stickyHeader
+                  bare
+                  style={{ width: "100%" }}
+                />
+              </Stack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -398,27 +426,24 @@ export const Loading: Story = {
   args: { loading: true, ariaLabel: "Loading index quotes" },
   render: (args) =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Index quotes · loading"
-          detail={`${FIXTURE_LABEL} · no rows yet: loadingMessage is shown in the table body`}
-          meta="0 rows · loading"
-          testId="story-table-loading-frame"
-        >
-          <TanStackTable
-            data={[]}
-            columns={INDEX_COLUMNS}
-            dataTestId="story-table-loading"
-            ariaLabel={args.ariaLabel}
-            loading={args.loading}
-            loadingMessage="Loading index quotes"
-            emptyMessage={args.emptyMessage}
-            stickyHeader={args.stickyHeader}
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="TanStackTable — loading" note={`${FIXTURE_LABEL} · 0 rows · loading`}>
+        <Section title="No rows yet" note="With an empty data set, loadingMessage renders in the table body instead of the empty copy.">
+          <Specimen label="Loading index quotes" fill>
+            <TanStackTable
+              data={[]}
+              columns={INDEX_COLUMNS}
+              dataTestId="story-table-loading"
+              ariaLabel={args.ariaLabel}
+              loading={args.loading}
+              loadingMessage="Loading index quotes"
+              emptyMessage={args.emptyMessage}
+              stickyHeader={args.stickyHeader}
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -426,27 +451,24 @@ export const Loading: Story = {
 export const Empty: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Index quotes · empty"
-          detail={`${FIXTURE_LABEL} · emptyMessage, emptyIcon and emptyAction are real TableProps`}
-          meta="0 rows · filter matched nothing"
-          testId="story-table-empty-frame"
-        >
-          <TanStackTable
-            data={[]}
-            columns={INDEX_COLUMNS}
-            dataTestId="story-table-empty"
-            ariaLabel="Empty frozen index quotes"
-            emptyMessage="No rows match this filter"
-            emptyIcon={<span aria-hidden="true">○</span>}
-            emptyAction={<Text size="xs" c="secondary">Widen the universe filter</Text>}
-            stickyHeader
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="TanStackTable — empty" note={`${FIXTURE_LABEL} · 0 rows · filter matched nothing`}>
+        <Section title="No matching rows" note="emptyMessage, emptyIcon and emptyAction are real TableProps — the widen-the-filter action sits in the body.">
+          <Specimen label="No rows match this filter" fill>
+            <TanStackTable
+              data={[]}
+              columns={INDEX_COLUMNS}
+              dataTestId="story-table-empty"
+              ariaLabel="Empty frozen index quotes"
+              emptyMessage="No rows match this filter"
+              emptyIcon={<span aria-hidden="true">○</span>}
+              emptyAction={<Text size="xs" c="secondary">Widen the universe filter</Text>}
+              stickyHeader
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -456,37 +478,37 @@ export const SelectedRow: Story = {
     solidStory(() => {
       const [selected, setSelected] = createSignal<string>("NIFTY");
       return (
-        <DemoStack width={TABLE_WIDTH}>
-          <DemoPanel
-            title="Index quotes · selected row"
-            detail={`${FIXTURE_LABEL} · selection via getRowStyle + getRowAttributes`}
-            testId="story-table-selected-frame"
-          >
-            <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
-              {selected() ? `Active index quote: ${selected()}` : "No index quote selected"}
-            </Text>
-            <TanStackTable
-              data={INDEX_QUOTES}
-              columns={INDEX_COLUMNS}
-              dataTestId="story-table-selected"
-              ariaLabel="Frozen index quotes with one selected row"
-              stickyHeader
-              onRowClick={(row) => setSelected(row.symbol)}
-              getRowStyle={(row) =>
-                row.symbol === selected()
-                  ? {
-                      "background-color": palette.alpha(palette.PRIMARY, 0.14),
-                      "box-shadow": `inset 2px 0 0 ${palette.PRIMARY}`,
-                    }
-                  : undefined
-              }
-              getRowAttributes={(row) => ({ "data-selected": row.symbol === selected() ? "true" : "false" })}
-              getRowTestId={(row) => `story-selected-row-${row.symbol}`}
-              bare
-              style={{ width: "100%" }}
-            />
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="TanStackTable — selected row" note={`${FIXTURE_LABEL} · selection via getRowStyle + getRowAttributes. Click a row to move it.`}>
+          <Section title="Index quotes" note="The active row carries a primary tint and inset rail; the readout names it.">
+            <Specimen label={selected() ? `Active index quote: ${selected()}` : "No index quote selected"} fill>
+              <Stack gap="sm">
+                <Text size="xs" c="secondary" aria-live="polite">
+                  {selected() ? `Active index quote: ${selected()}` : "No index quote selected"}
+                </Text>
+                <TanStackTable
+                  data={INDEX_QUOTES}
+                  columns={INDEX_COLUMNS}
+                  dataTestId="story-table-selected"
+                  ariaLabel="Frozen index quotes with one selected row"
+                  stickyHeader
+                  onRowClick={(row) => setSelected(row.symbol)}
+                  getRowStyle={(row) =>
+                    row.symbol === selected()
+                      ? {
+                          "background-color": palette.alpha(palette.PRIMARY, 0.14),
+                          "box-shadow": `inset 2px 0 0 ${palette.PRIMARY}`,
+                        }
+                      : undefined
+                  }
+                  getRowAttributes={(row) => ({ "data-selected": row.symbol === selected() ? "true" : "false" })}
+                  getRowTestId={(row) => `story-selected-row-${row.symbol}`}
+                  bare
+                  style={{ width: "100%" }}
+                />
+              </Stack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -501,34 +523,31 @@ export const ColumnControls: Story = {
       const hidden = () =>
         prefs().hidden.map((id) => COLUMN_LABELS[id] ?? id).join(", ");
       return (
-        <DemoStack width={TABLE_WIDTH}>
-          <DemoPanel
-            title="Index quotes · column controls"
-            detail={`${FIXTURE_LABEL} · visibility + reorder + reset (Symbol locked visible)`}
-            meta={`${INDEX_QUOTES.length} frozen index rows · picker enabled`}
-            testId="story-table-column-controls-frame"
-          >
-            <>
-              <Text size="xs" c="secondary" aria-live="polite" style={{ "margin-bottom": "8px" }}>
-                {`Showing ${shown() || "no columns"}${hidden() ? ` · hidden: ${hidden()}` : " · all columns visible"}. Use Columns to change them.`}
-              </Text>
-              <TanStackTable
-                data={INDEX_QUOTES}
-                columns={INDEX_COLUMNS}
-                dataTestId="story-table-column-controls"
-                ariaLabel="Frozen index quotes with column controls"
-                enableColumnControls
-                tableId="story.table.index"
-                columnPrefs={prefs()}
-                onColumnPrefsChange={setPrefs}
-                lockVisible={["symbol"]}
-                stickyHeader
-                bare
-                style={{ width: "100%" }}
-              />
-            </>
-          </DemoPanel>
-        </DemoStack>
+        <Gallery title="TanStackTable — column controls" note={`${FIXTURE_LABEL} · ${INDEX_QUOTES.length} frozen index rows · picker enabled (Symbol locked visible).`}>
+          <Section title="Index quotes" note="Visibility, reorder and reset are fully controlled; use the Columns picker on the table.">
+            <Specimen label="Column picker · Symbol locked visible" fill>
+              <Stack gap="sm">
+                <Text size="xs" c="secondary" aria-live="polite">
+                  {`Showing ${shown() || "no columns"}${hidden() ? ` · hidden: ${hidden()}` : " · all columns visible"}. Use Columns to change them.`}
+                </Text>
+                <TanStackTable
+                  data={INDEX_QUOTES}
+                  columns={INDEX_COLUMNS}
+                  dataTestId="story-table-column-controls"
+                  ariaLabel="Frozen index quotes with column controls"
+                  enableColumnControls
+                  tableId="story.table.index"
+                  columnPrefs={prefs()}
+                  onColumnPrefsChange={setPrefs}
+                  lockVisible={["symbol"]}
+                  stickyHeader
+                  bare
+                  style={{ width: "100%" }}
+                />
+              </Stack>
+            </Specimen>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -537,32 +556,29 @@ export const ColumnControls: Story = {
 export const Grouped: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Index quotes · grouped by direction"
-          detail={`${FIXTURE_LABEL} · full-width renderGroupHeader`}
-          meta={`${INDEX_QUOTES.length} rows · 2 groups`}
-          testId="story-table-grouped-frame"
-        >
-          <TanStackTable
-            data={INDEX_QUOTES}
-            columns={INDEX_COLUMNS}
-            dataTestId="story-table-grouped"
-            ariaLabel="Frozen index quotes grouped by direction"
-            enableGrouping
-            grouping={["direction"]}
-            getGroupRowTestId={(value) => `story-group-${String(value)}`}
-            renderGroupHeader={(group) => (
-              <span className="text-ui-micro" style={{ color: "var(--color-fin-primary)" }}>
-                {String(group.value)} · {group.rows.length} rows · {group.isExpanded() ? "expanded" : "collapsed"}
-              </span>
-            )}
-            stickyHeader
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="TanStackTable — grouped by direction" note={`${FIXTURE_LABEL} · ${INDEX_QUOTES.length} rows · 2 groups`}>
+        <Section title="Advancing / declining" note="Full-width group headers from renderGroupHeader; the direction accessor stays hidden (size 0).">
+          <Specimen label="Grouped · Advancing + Declining" fill>
+            <TanStackTable
+              data={INDEX_QUOTES}
+              columns={INDEX_COLUMNS}
+              dataTestId="story-table-grouped"
+              ariaLabel="Frozen index quotes grouped by direction"
+              enableGrouping
+              grouping={["direction"]}
+              getGroupRowTestId={(value) => `story-group-${String(value)}`}
+              renderGroupHeader={(group) => (
+                <span className="text-ui-micro" style={{ color: "var(--color-fin-primary)" }}>
+                  {String(group.value)} · {group.rows.length} rows · {group.isExpanded() ? "expanded" : "collapsed"}
+                </span>
+              )}
+              stickyHeader
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -570,26 +586,23 @@ export const Grouped: Story = {
 export const PaperDensity: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Paper book · paper density"
-          detail={`${PAPER_FIXTURE_LABEL} · metricsPreset paper · row ${TABLE_METRICS.paper.rowHeight}px · pad ${TABLE_METRICS.paper.cellPadding}`}
-          meta={`${PAPER_POSITIONS.length} rows · 6 columns`}
-          testId="story-table-paper-density-frame"
-        >
-          <TanStackTable
-            data={PAPER_POSITIONS}
-            columns={PAPER_COLUMNS}
-            dataTestId="story-table-paper-density"
-            ariaLabel="Frozen paper positions, 23px rows"
-            metricsPreset="paper"
-            stickyHeader
-            getRowKey={(row) => row.symbol}
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Paper book — paper density" note={`${PAPER_FIXTURE_LABEL} · ${PAPER_POSITIONS.length} rows · 6 columns`}>
+        <Section title="Paper positions" note={`metricsPreset paper · row ${TABLE_METRICS.paper.rowHeight}px · pad ${TABLE_METRICS.paper.cellPadding}. Side is centred; numbers right.`}>
+          <Specimen label="5 paper positions · 23px rows" fill>
+            <TanStackTable
+              data={PAPER_POSITIONS}
+              columns={PAPER_COLUMNS}
+              dataTestId="story-table-paper-density"
+              ariaLabel="Frozen paper positions, 23px rows"
+              metricsPreset="paper"
+              stickyHeader
+              getRowKey={(row) => row.symbol}
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -597,29 +610,26 @@ export const PaperDensity: Story = {
 export const Expandable: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack width={TABLE_WIDTH}>
-        <DemoPanel
-          title="Paper book · expandable rows"
-          detail={`${PAPER_FIXTURE_LABEL} · click the NIFTY row to expand its frozen entry reason`}
-          meta={`${PAPER_POSITIONS.length} rows · 1 expandable`}
-          testId="story-table-expandable-frame"
-        >
-          <TanStackTable
-            data={PAPER_POSITIONS}
-            columns={PAPER_COLUMNS}
-            dataTestId="story-table-expandable"
-            ariaLabel="Expandable frozen paper positions"
-            metricsPreset="paper"
-            stickyHeader
-            getRowKey={(row) => row.symbol}
-            getRowCanExpand={(row) => row.symbol.startsWith("NIFTY")}
-            renderSubComponent={(row) => (
-              <Text size="xs">{`${row.symbol} · frozen entry reason: ORB breakout · qty ${row.qty}`}</Text>
-            )}
-            bare
-            style={{ width: "100%" }}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Paper book — expandable rows" note={`${PAPER_FIXTURE_LABEL} · ${PAPER_POSITIONS.length} rows · 1 expandable — click the NIFTY row to expand its frozen entry reason.`}>
+        <Section title="Paper positions" note="Only the NIFTY future row expands (getRowCanExpand); the sub-row shows its frozen ORB entry reason and quantity.">
+          <Specimen label="NIFTY 24SEP FUT · expandable" fill>
+            <TanStackTable
+              data={PAPER_POSITIONS}
+              columns={PAPER_COLUMNS}
+              dataTestId="story-table-expandable"
+              ariaLabel="Expandable frozen paper positions"
+              metricsPreset="paper"
+              stickyHeader
+              getRowKey={(row) => row.symbol}
+              getRowCanExpand={(row) => row.symbol.startsWith("NIFTY")}
+              renderSubComponent={(row) => (
+                <Text size="xs">{`${row.symbol} · frozen entry reason: ORB breakout · qty ${row.qty}`}</Text>
+              )}
+              bare
+              style={{ width: "100%" }}
+            />
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };

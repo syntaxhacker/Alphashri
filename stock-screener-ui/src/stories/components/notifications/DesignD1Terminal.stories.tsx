@@ -4,7 +4,7 @@ import { ActionIcon, Box, Button, Group, Stack, Text } from "@/ui";
 import { IconChevronRight, IconTrash, IconX } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { Frame } from "./storyFrame";
 
 /**
  * Lane D1 — TRADING TERMINAL philosophy specimen for notifications.
@@ -150,20 +150,21 @@ function VariantPanel(props: {
   specimenWidth: string;
   children: JSX.Element;
 }): JSX.Element {
+  const width = Number.parseInt(props.specimenWidth, 10);
   return (
-    <DemoStack>
-      <DemoPanel title={props.name} detail={props.note} testId={props.testId}>
+    <Frame width={Number.isFinite(width) ? width : 640}>
+      <div data-testid={props.testId}>
         <Stack gap="sm">
           <Stack gap="xs">
             <Text size="sm" fw={700}>{props.name}</Text>
             <Text size="xs" c="secondary">{props.note}</Text>
           </Stack>
-          <Specimen label={props.name} detail={props.note} width={props.specimenWidth}>
+          <Box style={{ width: props.specimenWidth, "max-width": "100%", "overflow-x": "auto" }}>
             {props.children}
-          </Specimen>
+          </Box>
         </Stack>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Frame>
   );
 }
 
@@ -509,6 +510,70 @@ export const TerminalDrawerBar: Story = {
           <For each={EVENTS}>
             {(event, i) => <TableTerminalRow event={event} last={i() === EVENTS.length - 1} />}
           </For>
+        </Box>
+      </VariantPanel>
+    )),
+};
+
+export const EmptyDrawer: Story = {
+  name: "Empty — terminal drawer, no alerts",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The terminal drawer at zero alerts: count reads 00, the TIME/SYMBOL/EVENT/MOVE/SEV column strip keeps the table contract visible, and one mono empty line replaces the rows — no spinner, no fabricated rows.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <VariantPanel
+        name="Empty — no alerts"
+        note="Count 00 · column strip kept · one mono empty line · 600px drawer frame"
+        testId="story-d1-empty-frame"
+        specimenWidth="600px"
+      >
+        <Box
+          role="dialog"
+          aria-label="Notifications (0 unread)"
+          data-testid="d1-drawer-empty"
+          style={{
+            width: "600px",
+            "max-width": "100%",
+            background: palette.SURFACE,
+            border: `1px solid ${palette.BORDER}`,
+            "border-radius": "4px",
+            overflow: "hidden",
+            "box-shadow": palette.ELEVATION_DRAWER,
+            "font-family": palette.MONO,
+          }}
+        >
+          <Box
+            className="px-2 py-1"
+            style={{
+              display: "flex",
+              "align-items": "center",
+              gap: "8px",
+              background: palette.SURFACE_ALT,
+              "border-bottom": `1px solid ${palette.BORDER}`,
+            }}
+          >
+            <Group align="center" gap="xs" className="shrink-0">
+              <Text size="xs" fw={700} className="font-mono uppercase">Notifications</Text>
+              <Text size="xs" fw={700} c="primary" className="font-mono tabular-nums">00</Text>
+            </Group>
+            <Box style={{ flex: "1" }} />
+            <span className="shrink-0">
+              <Button variant="subtle" size="xs" onClick={noop} className="font-mono">CLEAR ALL</Button>
+            </span>
+            <ActionIcon variant="subtle" size="xs" aria-label="Close notifications" onClick={noop} className="shrink-0">
+              <IconX size={14} />
+            </ActionIcon>
+          </Box>
+          <ColumnStrip />
+          <Box className="px-2 py-3" style={{ "font-family": palette.MONO }}>
+            <Text size="xs" c="secondary" className="font-mono">— no alerts · watcher quiet —</Text>
+          </Box>
         </Box>
       </VariantPanel>
     )),
