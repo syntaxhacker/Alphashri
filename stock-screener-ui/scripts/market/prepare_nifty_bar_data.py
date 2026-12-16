@@ -46,7 +46,7 @@ OUT_DIR = ROOT / "reports" / "NIFTY_OPEN_CLOSE_EDA" / "data"
 IST = "Asia/Kolkata"
 SESSION_START_MIN = 9 * 60 + 15   # 09:15 IST
 SESSION_END_MIN = 15 * 60 + 30    # 15:30 IST (exclusive)
-WINDOW_END = "2026-12-15"
+WINDOW_END = "2026-12-16"
 WINDOW_DAYS = 380                 # ~240 trading sessions after holidays/gaps
 
 
@@ -71,6 +71,23 @@ def fetch_candles(token: str, instrument_key: str, to_date: str, from_date: str)
     resp.raise_for_status()
     payload = resp.json()
     candles = ((payload.get("data") or {}).get("candles") or [])
+    if not candles:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
+    df = pd.DataFrame(candles, columns=["ts", "open", "high", "low", "close", "volume", "oi"])
+    df["ts"] = pd.to_datetime(df["ts"], utc=True)
+    df = df.set_index("ts").sort_index()
+    for col in ("open", "high", "low", "close", "volume", "oi"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    return df
+
+
+def fetch_intraday_today(token: str, instrument_key: str) -> pd.DataFrame:
+    """Today's intraday candles (historical endpoint lags the current session)."""
+    enc = urllib.parse.quote(instrument_key, safe="")
+    url = f"https://api.upstox.com/v3/historical-candle/intraday/{enc}/minutes/1"
+    resp = requests.get(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}, timeout=90)
+    resp.raise_for_status()
+    candles = ((resp.json().get("data") or {}).get("candles") or [])
     if not candles:
         return pd.DataFrame(columns=["open", "high", "low", "close", "volume", "oi"])
     df = pd.DataFrame(candles, columns=["ts", "open", "high", "low", "close", "volume", "oi"])
@@ -166,6 +183,17 @@ def main() -> None:
     index_key = INDEX_KEYS["NIFTY"]
 
     raw = fetch_window(token, index_key, start_d.isoformat(), WINDOW_END)
+    # Historical candles lag the current session; merge today's intraday bars
+    # so a same-day rebuild includes the (complete) current session.
+    today_ist = datetime.now(tz=timezone.utc).astimezone().date().isoformat()
+    if WINDOW_END >= today_ist:
+        try:
+            intra = fetch_intraday_today(token, index_key)
+            if not intra.empty:
+                raw = pd.concat([raw, intra])
+                raw = raw[~raw.index.duplicated(keep="last")].sort_index()
+        except Exception as exc:  # keep historical-only dataset on failure
+            print(f"WARNING intraday fetch failed: {type(exc).__name__}")
     minute = session_pin(raw)
     minute = minute.reset_index().rename(columns={"index": "ts"}).set_index("ts")
 
@@ -177,6 +205,14 @@ def main() -> None:
         fut_start = (datetime.strptime(fut["expiry"], "%Y-%m-%d").date() - timedelta(days=45)).isoformat()
         fut_start = max(fut_start, start_d.isoformat())
         fut_raw = fetch_window(token, fut["instrument_key"], fut_start, WINDOW_END)
+        if WINDOW_END >= today_ist:
+            try:
+                fut_intra = fetch_intraday_today(token, fut["instrument_key"])
+                if not fut_intra.empty:
+                    fut_raw = pd.concat([fut_raw, fut_intra])
+                    fut_raw = fut_raw[~fut_raw.index.duplicated(keep="last")].sort_index()
+            except Exception as exc:
+                print(f"WARNING futures intraday fetch failed: {type(exc).__name__}")
         if not fut_raw.empty:
             fut_minute = session_pin(fut_raw)
             fut_info = {"trading_symbol": fut["trading_symbol"], "expiry": fut["expiry"],
