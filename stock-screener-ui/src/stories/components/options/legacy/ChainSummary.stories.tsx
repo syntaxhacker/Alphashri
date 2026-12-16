@@ -5,7 +5,7 @@ import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 import { CHAIN_ROWS, CHAIN_SUMMARY, EXPIRY_LABEL, SPOT } from "../shared/fixtures";
 
 const meta: Meta = {
-  title: "Options/Legacy/Chain Summary",
+  title: "App/Options/Legacy/Chain Summary",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -22,6 +22,14 @@ export default meta;
 type Story = StoryObj;
 
 export const WithSummary: Story = {
+  name: "ChainSummary · full payload (PCR 1.14)",
+  parameters: {
+    docs: {
+      description: {
+        story: "PCR ring, expected-move band (±480 around 24,350), CE/PE support-resistance pair and max pain 24,200 from the frozen summary.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1180}>
@@ -38,6 +46,14 @@ export const WithSummary: Story = {
 };
 
 export const DerivedFromChain: Story = {
+  name: "ChainSummary · derived from chain only",
+  parameters: {
+    docs: {
+      description: {
+        story: "No summary payload: support/resistance derive from the largest side OI and the expected move reads Data pending.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={1180}>

@@ -6,7 +6,7 @@ import { solidStory } from "@/stories/solidStory";
 import { FIRST_EXPIRY, PILLAR_HEIGHT, PILLAR_WIDTH, PillarSpecimen, useStoryExpiry } from "./dashboardStoryFixtures";
 
 const meta: Meta = {
-  title: "Options/Dashboard/Dealer Pillar",
+  title: "App/Options/Dashboard/Dealer Pillar",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -38,9 +38,26 @@ function renderPillar(data: OptionsDashboardData) {
 }
 
 export const FullFixture: Story = {
+  name: "DealerPillar · full fixture (page width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Net gamma/delta profiles with wall and spot guides at analytics-page width (1180px specimen, 720px tall); expiry chips move a local signal only.",
+      },
+    },
+  },
   render: () => renderPillar(fullFixture()),
 };
 
 export const EmptyPayload: Story = {
+  name: "DealerPillar · empty payload",
+  parameters: {
+    docs: {
+      description: {
+        story: "Empty DTO: each frame shows its fail-soft reason instead of a fabricated profile. Loading/error belong to the page container, not this prop-only pillar.",
+      },
+    },
+  },
   render: () => renderPillar(emptyFixture()),
 };

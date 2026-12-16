@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { netPremium, optionsDockState, type DockLeg } from "@/state/optionsDock";
 import { LegBuilder } from "@/components/options-dock/LegBuilder";
 import { solidStory } from "@/stories/solidStory";
-import { Specimen } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, Specimen } from "../workspace/workspaceStoryFixtures";
 import { DOCK_EXPIRY, dockLegsForExpiry, seedDock } from "./dockStoryFixtures";
 
 const meta: Meta = {
@@ -54,7 +54,7 @@ export const BearPutDebit: Story = {
   render: () => {
     seedDock({ legs: dockLegsForExpiry() });
     return solidStory(() => (
-      <Specimen width={480} height={200}>
+      <Specimen width={DOCK_W} height={200}>
         <LiveLegs currentExpiry={DOCK_EXPIRY} />
       </Specimen>
     ));
@@ -82,7 +82,7 @@ export const IronCondorCredit: Story = {
       ],
     });
     return solidStory(() => (
-      <Specimen width={480} height={240}>
+      <Specimen width={DOCK_W} height={240}>
         <LiveLegs currentExpiry={DOCK_EXPIRY} />
       </Specimen>
     ));
@@ -101,7 +101,7 @@ export const Empty: Story = {
   render: () => {
     seedDock({ legs: [] });
     return solidStory(() => (
-      <Specimen width={480} height={160}>
+      <Specimen width={DOCK_W} height={160}>
         <LiveLegs currentExpiry={DOCK_EXPIRY} />
       </Specimen>
     ));
@@ -124,7 +124,7 @@ export const StaleExpiryLeg: Story = {
     legs[1] = { ...legs[1], expiry: "2026-11-26", key: `2026-11-26|${legs[1].type}|${legs[1].strike}` };
     seedDock({ legs });
     return solidStory(() => (
-      <Specimen width={480} height={220}>
+      <Specimen width={DOCK_W} height={220}>
         <LiveLegs currentExpiry={DOCK_EXPIRY} />
       </Specimen>
     ));

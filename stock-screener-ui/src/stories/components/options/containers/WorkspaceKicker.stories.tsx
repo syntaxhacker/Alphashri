@@ -6,7 +6,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoStack, Specimen } from "../../app/StoryFrame";
 
 const meta: Meta = {
-  title: "Options/Containers/WorkspaceKicker",
+  title: "App/Options/Containers/WorkspaceKicker",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -23,11 +23,19 @@ export default meta;
 type Story = StoryObj;
 
 export const Variants: Story = {
-  name: "Default and overridden colour",
+  name: "WorkspaceKicker · default and overridden colour",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Uppercase micro kicker at panel-header width (440px right-rail specimen): default muted treatment, an explicit palette colour, and a dimmed variant.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <UIProvider>
-        <DemoStack>
+        <DemoStack width={440}>
           <Specimen label="WorkspaceKicker · default" detail="OPTIONS_MUTED, uppercase, tracked">
             <Stack gap="sm">
               <WorkspaceKicker>Structure</WorkspaceKicker>

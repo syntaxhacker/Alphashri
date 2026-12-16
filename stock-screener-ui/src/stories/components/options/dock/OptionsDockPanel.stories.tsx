@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Box } from "@/ui";
 import { OptionsDockPanel } from "@/components/options-dock/OptionsDockPanel";
-import { solidStory } from "@/stories/solidStory";
-import { NARROW, Specimen } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, NARROW, Specimen } from "../workspace/workspaceStoryFixtures";
 import {
   dockLegsForExpiry,
   primeDockCaches,
+  renderWithDockStub,
   seedDock,
   withNarrowMatchMedia,
 } from "./dockStoryFixtures";
@@ -20,8 +20,14 @@ const meta: Meta = {
           "The composed dock over the real options-dock store: frozen NIFTY chain (17 strikes, 50-point " +
           "step, spot 24,150, ATM IV 15, as of 2026-11-20 09:45 IST), expiry 2026-12-24 (34d). The store " +
           "is seeded directly and both single-flight caches are primed, so mounting issues no listing, " +
-          "chain or analytics request. The panel's expiry label and T read its own clock, so they follow " +
-          "the real date rather than the frozen frame.",
+          "chain or analytics request; the panel's once-per-session underlyings catalogue fetch for the " +
+          "header switcher is answered by a scoped stub (NIFTY/BANKNIFTY/FINNIFTY rows), so no request " +
+          "leaves the page. Frame is the real dock rail: 576px wide (clamp(480px, 36vw, " +
+          "620px) at a 1600px viewport, SymbolDockProvider) and 900px tall (the rail fills the " +
+          "952px below the 48px app header at a 1000px viewport; 900px keeps the payoff footer " +
+          "inside the capture); the narrow story forces the <640px chain branch at 390px. The " +
+          "panel's expiry label and T read its own clock, so they follow the real date rather " +
+          "than the frozen frame.",
       },
     },
   },
@@ -53,7 +59,7 @@ export const LoadedWithLegs: Story = {
   render: () => {
     seedDock({ legs: dockLegsForExpiry() });
     primeDockCaches();
-    return solidStory(() => <DockSurface width={480} height={1040} />);
+    return renderWithDockStub(() => <DockSurface width={DOCK_W} height={900} />);
   },
 };
 
@@ -71,7 +77,7 @@ export const LoadedNoLegs: Story = {
   render: () => {
     seedDock({ legs: [] });
     primeDockCaches();
-    return solidStory(() => <DockSurface width={480} height={760} />);
+    return renderWithDockStub(() => <DockSurface width={DOCK_W} height={900} />);
   },
 };
 
@@ -89,7 +95,7 @@ export const Narrow390: Story = {
   render: () => {
     seedDock({ legs: [] });
     primeDockCaches();
-    return withNarrowMatchMedia(() => solidStory(() => <DockSurface width={NARROW} height={780} />));
+    return withNarrowMatchMedia(() => renderWithDockStub(() => <DockSurface width={NARROW} height={780} />));
   },
 };
 
@@ -100,7 +106,7 @@ export const Loading: Story = {
   },
   render: () => {
     seedDock({ status: "loading", withChain: false });
-    return solidStory(() => <DockSurface width={480} height={320} />);
+    return renderWithDockStub(() => <DockSurface width={DOCK_W} height={640} />);
   },
 };
 
@@ -111,7 +117,7 @@ export const Empty: Story = {
   },
   render: () => {
     seedDock({ status: "empty", withChain: false });
-    return solidStory(() => <DockSurface width={480} height={320} />);
+    return renderWithDockStub(() => <DockSurface width={DOCK_W} height={640} />);
   },
 };
 
@@ -126,6 +132,6 @@ export const ErrorAuth: Story = {
   },
   render: () => {
     seedDock({ status: "error", withChain: false, error: { kind: "auth", message: "Upstox session expired" } });
-    return solidStory(() => <DockSurface width={480} height={320} />);
+    return renderWithDockStub(() => <DockSurface width={DOCK_W} height={640} />);
   },
 };

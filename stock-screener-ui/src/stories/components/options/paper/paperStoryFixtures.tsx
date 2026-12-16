@@ -1,5 +1,6 @@
-import type { JSX } from "solid-js";
+import { onCleanup, type JSX } from "solid-js";
 import { Box, UIProvider } from "@/ui";
+import { solidStory } from "@/stories/solidStory";
 import type { OptionPaperLeg, OptionPaperPosition } from "@/types/optionsPaper";
 import type { OrderLegInput } from "@/components/options-paper/optionOrder.spec";
 import { resetOptionsPaper } from "@/state/optionsPaper";
@@ -27,16 +28,23 @@ export function PaperSpecimen(props: {
   );
 }
 
-function leg(id: number, strike: number, action: "BUY" | "SELL", entryPremium: number, markPremium: number): OptionPaperLeg {
+function leg(
+  id: number,
+  strike: number,
+  action: "BUY" | "SELL",
+  entryPremium: number,
+  markPremium: number,
+  optType: "CE" | "PE" = "CE",
+): OptionPaperLeg {
   return {
     id,
     positionId: 901,
     action,
-    optType: "CE",
+    optType,
     strike,
     lots: 1,
     qty: 75,
-    instrumentKey: `NSE_OPTIDX|2026-12-24|${strike}|CE`,
+    instrumentKey: `NSE_OPTIDX|2026-12-24|${strike}|${optType}`,
     entryPremium,
     markPremium,
     markTs: null,
@@ -80,18 +88,26 @@ export function paperPosition(overrides: Partial<OptionPaperPosition> = {}): Opt
   };
 }
 
-/** Four-leg structure: the add-leg ceiling (MAX_LEGS) is reached. */
+/**
+ * Four-leg iron condor around the 24,350 spot — the add-leg ceiling
+ * (MAX_LEGS) is reached. Premiums are the frozen fixture set: sell PE 24,250
+ * @96.4, buy PE 24,100 @41.2, sell CE 24,500 @68.2, buy CE 24,650 @24.6, so
+ * the structure is a net credit of (96.4+68.2−41.2−24.6)×75 = 7,410
+ * (netDebit −7,410), breakevens 24,250−98.8 / 24,500+98.8.
+ */
 export function fullPosition(): OptionPaperPosition {
-  const base = paperPosition();
   return paperPosition({
     legs: [
-      leg(9021, 24250, "BUY", 96.4, 91.9),
-      leg(9022, 24350, "BUY", 142.5, 158.2),
-      leg(9023, 24500, "SELL", 68.2, 54.1),
-      leg(9024, 24600, "SELL", 36.8, 28.4),
+      leg(9021, 24100, "BUY", 41.2, 36.8, "PE"),
+      leg(9022, 24250, "SELL", 96.4, 82.3, "PE"),
+      leg(9023, 24500, "SELL", 68.2, 54.1, "CE"),
+      leg(9024, 24650, "BUY", 24.6, 19.4, "CE"),
     ],
     name: "Iron condor",
-    netDebit: base.netDebit,
+    netDebit: -7410,
+    maxProfit: 7410,
+    maxLoss: 3840,
+    breakevens: [24151.2, 24598.8],
   });
 }
 
@@ -109,13 +125,16 @@ export const STORY_SYNTHETIC_ORDER_LEGS: OrderLegInput[] = [
 /**
  * Scope a `window.fetch` stub to the paper positions GET only, so a story
  * mounting `OptionPositionsPanel` (which fetches on mount with no injection
- * point) renders frozen rows instead of calling the API. Every other URL
- * delegates to the real fetch. The shared paper store is reset first so no
- * rows leak between stories.
+ * point) renders frozen rows instead of calling the API. No `/api/*` URL
+ * ever reaches the network from a story: the scoped path returns the payload
+ * and every other API path answers an empty 404 envelope; non-API requests
+ * delegate to the real fetch. The stub is restored when the Solid root is
+ * disposed (the F&O screener story precedent). The shared paper store is
+ * reset first so no rows leak between stories.
  */
 export function renderWithPaperPositions(
   payload: unknown,
-  story: () => HTMLElement,
+  render: () => JSX.Element,
   status = 200,
 ): HTMLElement {
   resetOptionsPaper();
@@ -129,11 +148,18 @@ export function renderWithPaperPositions(
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (url.includes("/api/")) {
+      return new Response(JSON.stringify({ detail: "No API in stories — fetch stubbed" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     return original.call(window, input, init);
   }) as typeof fetch;
-  const host = story();
-  window.setTimeout(() => {
-    window.fetch = original;
-  }, 250);
-  return host;
+  return solidStory(() => {
+    onCleanup(() => {
+      window.fetch = original;
+    });
+    return render();
+  });
 }
