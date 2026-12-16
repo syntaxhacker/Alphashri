@@ -721,6 +721,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let disposed = false;
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
+  /** Last fit ran at a tiny pane width; the ResizeObserver re-runs it at real size. */
+  let tinyFitPending = false;
+  /** A tiny-fit retry frame chain is already scheduled (one at a time). */
+  let tinyRetryScheduled = false;
   let lastAppliedSignature: string | null = null;
   // Viewport ownership: once the user pans/zooms after the identity fit,
   // programmatic range moves (the implied-move extension) must not shift it.
@@ -981,6 +985,16 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           width,
           height: containerEl.clientHeight || initialHeight,
         });
+        // A fit computed at a tiny pane width (host not laid out yet at
+        // mount, e.g. a Storybook host measured 0×0) locks in minimum bar
+        // spacing that this resize keeps — every candle compresses into a
+        // right-edge sliver. Re-run the identity fit once the engine holds
+        // a real pane width, unless the user has taken over the viewport.
+        // The engine's own auto-size resize lands after this callback, so
+        // the check runs on animation frames, not synchronously here.
+        if (tinyFitPending && !userViewportInteracted && fittedKey != null) {
+          scheduleTinyFitRetry();
+        }
         const top = priceScaleTopMargin(width);
         if (top !== appliedTopMargin) {
           appliedTopMargin = top;
@@ -1089,6 +1103,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       impliedMoveConeSeries = [];
       oiLevelPriceLines = [];
       lastAppliedSignature = null;
+      tinyFitPending = false;
+      tinyRetryScheduled = false;
       userViewportInteracted = false;
       programmaticLogicalRange = null;
       pendingProgrammaticLogicalRange = null;
@@ -1156,8 +1172,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const ts = chart?.timeScale();
     if (!ts) return;
     let range: { from: number; to: number } | null = null;
+    let paneWidth = 0;
     if (typeof ts.width === "function") {
-      const paneWidth = ts.width();
+      paneWidth = ts.width();
       const timeScaleOptions = typeof ts.options === "function" ? ts.options() : null;
       range = initialVisibleLogicalRange(
         data().candles.length,
@@ -1170,6 +1187,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         },
       );
     }
+    // At a tiny pane width the range above is null (or padded by hundreds
+    // of bars), so the fit below cannot fill a real pane. Flag it; the
+    // ResizeObserver re-runs this fit at the first real size.
+    tinyFitPending = !(paneWidth > 120);
     // Record the final padded range before applying it so its range-change
     // echo is recognised as programmatic, not as a user pan/zoom.
     if (range) noteProgrammaticRange(range);
@@ -1191,6 +1212,31 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     // the user flag, and they must not stick to the new window.
     userViewportInteracted = false;
   };
+
+  /**
+   * Re-run a tiny-width identity fit once the engine pane is real. The
+   * chart is created at the host's mount size (0×0 when the host has not
+   * laid out yet), and the engine's auto-size resize lands a frame or two
+   * after our own ResizeObserver callback — so poll on animation frames,
+   * bounded, and give up quietly if the pane never becomes real (the
+   * observer reschedules if the host later gains a real size).
+   */
+  function scheduleTinyFitRetry(attempt = 0) {
+    if (tinyRetryScheduled || disposed) return;
+    tinyRetryScheduled = true;
+    requestAnimationFrame(() => {
+      tinyRetryScheduled = false;
+      if (disposed || !tinyFitPending || userViewportInteracted || fittedKey == null || !chart) return;
+      const ts = chart.timeScale();
+      const paneWidth = typeof ts.width === "function" ? ts.width() : 0;
+      if (paneWidth > 120) {
+        tinyFitPending = false;
+        fitContentWithTimePadding();
+        return;
+      }
+      if (attempt < 60) scheduleTinyFitRetry(attempt + 1);
+    });
+  }
 
   /** Data/hidden-dependent marker index; rebuilt only when either changes. */
   const buildMarkerCache = (
