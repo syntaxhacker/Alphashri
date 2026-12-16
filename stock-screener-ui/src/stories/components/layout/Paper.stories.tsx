@@ -4,7 +4,7 @@ import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Paper, Stack, Text, useMediaQuery } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, PAPER_RADIUS_PX, RADIUS_TOKENS,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, PAPER_RADIUS_PX, RADIUS_TOKENS,
   ResponsiveReadout, Section, SHADOW_STEPS,
 } from "./fixtures";
 
@@ -46,10 +46,14 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Paper {...args} style={{ "max-width": "480px", border: `1px solid ${C.border}` }}>
-        <Text size="sm" fw={700} fs={MONO}>Paper · playground</Text>
-        <Text size="xs" c={C.muted} fs={MONO}>padding md · radius md · shadow sm</Text>
-      </Paper>
+      <Page>
+        <Section title="Playground" caption="The controls above drive this surface; padding, radius and shadow are the real Paper props.">
+          <Paper {...args} style={{ "max-width": "480px", border: `1px solid ${C.border}` }}>
+            <Text size="sm" fw={700} fs={MONO}>Paper · playground</Text>
+            <Text size="xs" c={C.muted} fs={MONO}>padding md · radius md · shadow sm</Text>
+          </Paper>
+        </Section>
+      </Page>
     )),
 };
 
@@ -58,7 +62,7 @@ export const RadiusScale: Story = {
     solidStory(() => (
       <Page>
         <Section title="Radius" caption="Paper and Card share one container radius ramp: xs 2 · sm 4 · md 6 · lg 10 · xl 14 px. Control aliases (4 / 6 / 10) live on form controls.">
-          <div style={{ display: "grid", "grid-template-columns": `repeat(${RADIUS_TOKENS.length}, minmax(0,1fr))`, gap: "8px" }}>
+          <GalleryGrid cols={3}>
             {RADIUS_TOKENS.map((r, i) => (
               <Box>
                 <Paper p="sm" radius={r} shadow="xs" component="div" className="border border-fin-border" style={{ height: "56px", display: "grid", "place-items": "center" }}>
@@ -67,7 +71,7 @@ export const RadiusScale: Story = {
                 <Note>{PAPER_RADIUS_PX[i]}</Note>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -80,13 +84,13 @@ export const ShadowScale: Story = {
         <Section title="Elevation" caption="Named steps map to Tailwind shadow utilities. An unnamed value is caller-owned raw CSS — here the app's single dialog shadow.">
           <Stack gap="md">
             <Demo label="shadow = xs / sm / md / lg / xl.">
-              <div style={{ display: "grid", "grid-template-columns": `repeat(${SHADOW_STEPS.length}, minmax(0,1fr))`, gap: "8px" }}>
+              <GalleryGrid cols={3}>
                 {SHADOW_STEPS.map((s) => (
                   <Paper p="sm" radius="sm" shadow={s} component="article" className="border border-fin-border" style={{ height: "64px", display: "grid", "place-items": "center" }}>
                     <Text size="xs" fs={MONO}>{`shadow ${s}`}</Text>
                   </Paper>
                 ))}
-              </div>
+              </GalleryGrid>
             </Demo>
             <Demo label="shadow = palette.DIALOG_SHADOW (raw CSS stored once in palette.ts).">
               <Paper p="md" radius="sm" shadow={palette.DIALOG_SHADOW} className="border border-fin-border" style={{ "max-width": "420px" }}>
@@ -107,23 +111,23 @@ export const SurfacesAndPadding: Story = {
         <Section title="Surfaces & padding" caption="bg overrides the default surface; c sets text colour. Padding follows the sp() ramp (xs 4 · sm 8 · md 16 · lg 24 · xl 32).">
           <Stack gap="md">
             <Demo label="Theme backgrounds: page / surface / surface-alt.">
-              <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "8px" }}>
+              <GalleryGrid cols={3}>
                 {([C.bg, C.surface, C.alt] as const).map((bg, i) => (
                   <Paper p="sm" radius="sm" bg={bg} component="div" style={{ height: "56px", display: "grid", "place-items": "center", border: `1px solid ${C.border}` }}>
                     <Text size="xs" fs={MONO}>{["bg", "surface", "surface-alt"][i]}</Text>
                   </Paper>
                 ))}
-              </div>
+              </GalleryGrid>
             </Demo>
             <Demo label="Padding xs → xl over the same child.">
-              <div style={{ display: "grid", "grid-template-columns": "repeat(5, minmax(0,1fr))", gap: "8px" }}>
+              <GalleryGrid cols={3}>
                 {(["xs", "sm", "md", "lg", "xl"] as const).map((p) => (
                   <Paper p={p} radius="sm" component="div" className="border border-fin-border">
                     <Box bg={C.alt} p="xs" className="text-ui-micro" style={{ "font-family": MONO }}>content</Box>
                     <Note>{`p='${p}'`}</Note>
                   </Paper>
                 ))}
-              </div>
+              </GalleryGrid>
             </Demo>
           </Stack>
         </Section>
