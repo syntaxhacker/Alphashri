@@ -1,5 +1,7 @@
 """Aggregated multi-bot dashboard endpoints."""
 
+import threading
+import time
 from datetime import datetime
 from typing import Optional
 
@@ -15,6 +17,50 @@ import config
 
 from .paper_api import router, _get_user_id
 from pathlib import Path
+
+
+# The dashboard polls this endpoint and each bot has its own PID file, so
+# without a cache every poll pays an exists()+read per bot. A short TTL keeps
+# that from happening on every request while still tracking starts/stops
+# within a couple of seconds; the "running" flag is only an indicator.
+_PID_CACHE_TTL_SECONDS = 2.0
+_PID_CACHE_MAX_ENTRIES = 1024
+_pid_cache: dict = {}
+_pid_cache_lock = threading.Lock()
+
+
+def _read_bot_runner_pid(bot_uuid) -> tuple:
+    """Return (running, pid) for a bot's runner PID file, cached briefly."""
+    try:
+        pid_file = Path(f"/tmp/bot-{bot_uuid}-runner.pid")
+    except Exception:
+        return False, None
+
+    cache_key = str(pid_file)
+    now = time.monotonic()
+    with _pid_cache_lock:
+        cached = _pid_cache.get(cache_key)
+        if cached is not None and cached[0] > now:
+            return cached[1], cached[2]
+
+    running = False
+    pid = None
+    try:
+        if pid_file.exists():
+            pid = int(pid_file.read_text().strip())
+            running = True
+    except Exception:
+        pass
+
+    with _pid_cache_lock:
+        if len(_pid_cache) >= _PID_CACHE_MAX_ENTRIES:
+            expired = [key for key, entry in _pid_cache.items() if entry[0] <= now]
+            for key in expired:
+                _pid_cache.pop(key, None)
+            if len(_pid_cache) >= _PID_CACHE_MAX_ENTRIES:
+                _pid_cache.clear()
+        _pid_cache[cache_key] = (now + _PID_CACHE_TTL_SECONDS, running, pid)
+    return running, pid
 
 
 # Sync `def`: the DB batch-reads and the per-bot paper-trader snapshot run on the
@@ -108,6 +154,20 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
         except Exception:
             trader_positions = []
 
+    # Index the shared snapshot once by strategy id so each bot walks only its
+    # own positions instead of rescanning the whole list (was O(bots x positions)).
+    positions_by_strategy: dict = {}
+    scannable_positions = trader_positions
+    for _order, _position in enumerate(trader_positions):
+        try:
+            _strategy_key = str(_position.get("strategy_id"))
+        except Exception:
+            # The old per-bot scan aborted at the first bad position, so a bot
+            # only ever saw the prefix before it. Keep that behaviour.
+            scannable_positions = trader_positions[:_order]
+            break
+        positions_by_strategy.setdefault(_strategy_key, []).append((_order, _position))
+
     bot_data = []
     total_positions = 0
     total_daily_pnl = 0.0
@@ -119,28 +179,32 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
         strategy_ids = strategy_ids_by_bot.get(bot.id, frozenset())
         raw_ids = strategy_raw_ids_by_bot.get(bot.id, ())
 
-        running = False
-        pid = None
-        try:
-            pid_file = Path(f"/tmp/bot-{bot.uuid}-runner.pid")
-            if pid_file.exists():
-                pid = int(pid_file.read_text().strip())
-                running = True
-        except Exception:
-            pass
+        running, pid = _read_bot_runner_pid(bot.uuid)
 
         positions = []
         bot_unrealized_pnl = 0.0
         try:
-            for p in trader_positions:
-                if str(p.get("strategy_id")) in strategy_ids or not strategy_ids:
-                    positions.append(p)
-                    total_positions += 1
-                    _raw_pnl = p.get("unrealized_pnl")
-                    pnl = float(_raw_pnl) if _raw_pnl is not None else 0.0
-                    bot_unrealized_pnl += pnl
-                    total_unrealized_pnl += pnl
-                    total_value += float(p.get("current_price", 0)) * float(p.get("quantity", 0))
+            if strategy_ids:
+                # Merge this bot's per-strategy slices back into snapshot order.
+                candidates = [
+                    item
+                    for sid in strategy_ids
+                    for item in positions_by_strategy.get(sid, ())
+                ]
+                if len(strategy_ids) > 1:
+                    candidates.sort(key=lambda item: item[0])
+                bot_positions = (p for _order, p in candidates)
+            else:
+                # A bot with no strategies sees every position, as before.
+                bot_positions = iter(scannable_positions)
+            for p in bot_positions:
+                positions.append(p)
+                total_positions += 1
+                _raw_pnl = p.get("unrealized_pnl")
+                pnl = float(_raw_pnl) if _raw_pnl is not None else 0.0
+                bot_unrealized_pnl += pnl
+                total_unrealized_pnl += pnl
+                total_value += float(p.get("current_price", 0)) * float(p.get("quantity", 0))
         except Exception:
             pass
 
