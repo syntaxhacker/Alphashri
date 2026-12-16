@@ -374,10 +374,11 @@ def user(test_user: User) -> User:
     return test_user
 
 @pytest.fixture
-def auth_tokens(client: TestClient, test_user: User, test_password: str) -> Dict[str, str]:
-    resp = client.post("/api/auth/login", json={"email": test_user.email, "password": test_password})
-    data = resp.json()
-    return {"access_token": data["access_token"], "refresh_token": data["refresh_token"]}
+def auth_tokens(db: Session, test_user: User) -> Dict[str, str]:
+    """Mint tokens directly for the fixture user instead of exercising /api/auth/login."""
+    access_token, _ = create_access_token(test_user.id)
+    refresh_token = create_refresh_token(test_user.id, db)
+    return {"access_token": access_token, "refresh_token": refresh_token}
 
 @pytest.fixture
 def auth_headers(auth_tokens: Dict[str, str]) -> Dict[str, str]:
