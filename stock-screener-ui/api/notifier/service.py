@@ -736,6 +736,24 @@ def _publish_sse_after_commit(created_events: Any) -> None:
 # --------------------------------------------------------------------------- #
 # Input loaders (in-process; no HTTP self-calls)
 # --------------------------------------------------------------------------- #
+_TV_COOKIES_WARNED_UNIVERSES: set[str] = set()
+
+
+def _is_tv_cookies_unavailable(exc: BaseException) -> bool:
+    """True for the TradingView no-cookies config fault.
+
+    Matches by isinstance when importable, else falls back to class-name
+    matching so the guard does not hard-depend on the api.tv import path.
+    """
+    try:
+        from api.tv.client import TvCookiesUnavailable
+    except Exception:
+        TvCookiesUnavailable = None  # type: ignore[assignment,misc]
+    if TvCookiesUnavailable is not None and isinstance(exc, TvCookiesUnavailable):
+        return True
+    return type(exc).__name__ == "TvCookiesUnavailable"
+
+
 def _default_snapshot(universe: str, limit: int) -> dict:
     from api.market_screen.snapshot import MAX_LIMIT, build_snapshot
 
@@ -2466,7 +2484,17 @@ def tick_snapshot_detectors(
         envelope = fn(universe, limit)
     except TypeError:
         envelope = fn(universe)  # tolerate one-arg test doubles
-    except Exception:
+    except Exception as exc:
+        if _is_tv_cookies_unavailable(exc):
+            if universe not in _TV_COOKIES_WARNED_UNIVERSES:
+                _TV_COOKIES_WARNED_UNIVERSES.add(universe)
+                logger.warning(
+                    "notifier snapshot tick skipped for universe=%s: TradingView cookies unavailable; "
+                    "skipping this universe until cookies are configured (suppressing repeats)",
+                    universe,
+                )
+            summary.update({"skipped": True, "reason": "tv_cookies_unavailable"})
+            return summary
         logger.warning("notifier snapshot tick failed for universe=%s", universe, exc_info=True)
         summary.update({"skipped": True, "reason": "snapshot_error"})
         return summary
