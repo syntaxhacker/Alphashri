@@ -136,7 +136,8 @@ class SlowAPIMiddleware:
         if error:
             record["error"] = "exception"
 
-        line = "SLOW_API " + json.dumps(record, separators=(",", ":"))
+        payload = json.dumps(record, separators=(",", ":"))
+        line = "SLOW_API " + payload
         if slow or error:
             _log.warning(line)
         else:
@@ -147,7 +148,7 @@ class SlowAPIMiddleware:
         try:
             with _jsonl_lock:
                 with self.jsonl_path.open("a", encoding="utf-8") as fh:
-                    fh.write(json.dumps(record, separators=(",", ":")) + "\n")
+                    fh.write(payload + "\n")
         except OSError:
             # A missing/unwritable log directory must never break a request.
             pass
