@@ -5,10 +5,8 @@ import { PageHeader } from "@/pages/patterns/page/PageHeader";
 import { PageShell } from "@/pages/patterns/page/PageShell";
 import { ScanToolbar } from "@/pages/patterns/page/ScanToolbar";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../../app/StoryFrame";
 import { makeJob, REUSED_JOB, STORY_SUMMARY, STORY_UNIVERSES } from "../../patterns/fixtures";
-
-const FIXTURE_LABEL = "frozen summary/job props · callbacks write to a local readout";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Patterns Pages/Page Chrome",
@@ -32,31 +30,37 @@ type Story = StoryObj;
 
 export const PageHeaderStates: Story = {
   name: "PageHeader · loaded / empty",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "PageHeader inside a Tabs root exactly as PageShell mounts it, at the patterns page's 1180px width: loaded summary + running job above, the no-summary/no-job empty state (every stat dashes) below. Stat picks write to the readout.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [picked, setPicked] = createSignal("no stat picked yet");
       return (
-        <DemoStack>
-          <DemoPanel title="Page header" detail={FIXTURE_LABEL} meta="tab list + stat strip; confirmed/bullish/bearish are filter buttons" testId="story-page-header-frame">
-            <Stack gap="md">
-              <Specimen label="Loaded summary, running job" detail="PageHeader is rendered inside a Tabs root here, exactly as PageShell mounts it in the app.">
-                <Tabs value="scan" data-testid="story-page-header-tabs">
-                  <PageHeader
-                    displaySummary={() => STORY_SUMMARY}
-                    job={makeJob()}
-                    onSelectStat={(kind) => setPicked(`stat filter: ${kind}`)}
-                  />
-                </Tabs>
-              </Specimen>
-              <Specimen label="No summary, no job" detail="Every stat cell falls back to an em dash.">
-                <Tabs value="scan">
-                  <PageHeader displaySummary={() => null} job={null} onSelectStat={(kind) => setPicked(`stat filter: ${kind}`)} />
-                </Tabs>
-              </Specimen>
-              <Text size="xs" c="secondary" aria-live="polite">{picked()}</Text>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+        <Frame width={1180}>
+          <Stack gap="md">
+            <Section label="Loaded summary, running job" note="PageHeader rendered inside a Tabs root, exactly as PageShell mounts it in the app">
+              <Tabs value="scan" data-testid="story-page-header-tabs">
+                <PageHeader
+                  displaySummary={() => STORY_SUMMARY}
+                  job={makeJob()}
+                  onSelectStat={(kind) => setPicked(`stat filter: ${kind}`)}
+                />
+              </Tabs>
+            </Section>
+            <Section label="No summary, no job (empty)" note="Every stat cell falls back to an em dash">
+              <Tabs value="scan">
+                <PageHeader displaySummary={() => null} job={null} onSelectStat={(kind) => setPicked(`stat filter: ${kind}`)} />
+              </Tabs>
+            </Section>
+            <Text size="xs" c="secondary" aria-live="polite">{picked()}</Text>
+          </Stack>
+        </Frame>
       );
     }),
 };
@@ -69,7 +73,7 @@ export const PageShellTabs: Story = {
         story:
           "The watch panel is a labelled placeholder slot, not the real WatchPanel: PageShell's contract " +
           "is that watchPanel() is only invoked while the watch tab is selected (WatchView streams and " +
-          "polls, so it must never mount hidden behind the scan tab). Clicking the header tabs switches.",
+          "polls, so it must never mount hidden behind the scan tab). Clicking the header tabs switches; the readout proves it.",
       },
     },
   },
@@ -78,10 +82,10 @@ export const PageShellTabs: Story = {
       const [tab, setTab] = createSignal<"scan" | "watch">("scan");
       const [scans, setScans] = createSignal(0);
       return (
-        <DemoStack>
-          <DemoPanel title="Page shell" detail={FIXTURE_LABEL} meta="scan panel · lazily-created watch panel · overlays slot" testId="story-page-shell-frame">
+        <Frame width={1180}>
+          <Section label="Page shell · scan panel / lazily-created watch panel / overlays slot" note="Frozen summary/job props · callbacks write to a local readout">
             <Stack gap="md">
-              <Box style={{ height: "220px", display: "flex", "flex-direction": "column" }}>
+              <Box style={{ height: "300px", display: "flex", "flex-direction": "column" }}>
                 <PageShell
                   model={{
                     activeTab: () => tab(),
@@ -118,14 +122,22 @@ export const PageShellTabs: Story = {
               </Box>
               <Text size="xs" c="secondary" aria-live="polite">{`activeTab=${tab()} · scans=${scans()}`}</Text>
             </Stack>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+        </Frame>
       );
     }),
 };
 
 export const ScanToolbarStates: Story = {
   name: "ScanToolbar · cache chip / no chip / custom scope",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "ScanToolbar in its three prop states at the patterns width: completed reused job with the cache chip, no job/no chip (the plain idle toolbar), and custom scope with 3 symbols. Scan/force-refresh write to the readout.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => {
       const [msg, setMsg] = createSignal("no toolbar action yet");
@@ -145,46 +157,44 @@ export const ScanToolbarStates: Story = {
         <Text size="xs" c="dimmed">ResultsToolbar slot (see Coverage Notes for its exclusion).</Text>
       );
       return (
-        <DemoStack>
-          <DemoPanel title="Scan toolbar" detail={FIXTURE_LABEL} meta="universe band · reused-cache chip · custom scope count" testId="story-scan-toolbar-frame">
-            <Stack gap="md">
-              <Specimen label="Completed reused job, cache chip shown">
-                <ScanToolbar
-                  {...base}
-                  universe={() => "nifty500"}
-                  customSymbolCount={() => 0}
-                  scanning={() => false}
-                  job={() => REUSED_JOB}
-                  showCacheChip={() => true}
-                  actions={makeActions()}
-                />
-              </Specimen>
-              <Specimen label="No job, no cache chip">
-                <ScanToolbar
-                  {...base}
-                  universe={() => "nifty50"}
-                  customSymbolCount={() => 0}
-                  scanning={() => false}
-                  job={() => null}
-                  showCacheChip={() => false}
-                  actions={makeActions()}
-                />
-              </Specimen>
-              <Specimen label="Custom scope with 3 symbols">
-                <ScanToolbar
-                  {...base}
-                  universe={() => "custom"}
-                  customSymbolCount={() => 3}
-                  scanning={() => false}
-                  job={() => null}
-                  showCacheChip={() => false}
-                  actions={makeActions()}
-                />
-              </Specimen>
-              <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+        <Frame width={1180}>
+          <Stack gap="md">
+            <Section label="Completed reused job, cache chip shown" note="Universe band · reused-cache chip">
+              <ScanToolbar
+                {...base}
+                universe={() => "nifty500"}
+                customSymbolCount={() => 0}
+                scanning={() => false}
+                job={() => REUSED_JOB}
+                showCacheChip={() => true}
+                actions={makeActions()}
+              />
+            </Section>
+            <Section label="No job, no cache chip (idle)" note="Plain toolbar before any scan completes">
+              <ScanToolbar
+                {...base}
+                universe={() => "nifty50"}
+                customSymbolCount={() => 0}
+                scanning={() => false}
+                job={() => null}
+                showCacheChip={() => false}
+                actions={makeActions()}
+              />
+            </Section>
+            <Section label="Custom scope with 3 symbols" note="Custom universe count chip">
+              <ScanToolbar
+                {...base}
+                universe={() => "custom"}
+                customSymbolCount={() => 3}
+                scanning={() => false}
+                job={() => null}
+                showCacheChip={() => false}
+                actions={makeActions()}
+              />
+            </Section>
+            <Text size="xs" c="secondary" aria-live="polite">{msg()}</Text>
+          </Stack>
+        </Frame>
       );
     }),
 };

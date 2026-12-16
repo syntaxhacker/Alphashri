@@ -3,7 +3,7 @@ import { onCleanup } from "solid-js";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { AgriPage } from "@/pages/agri/AgriPage";
 import type { AgriFiltersResponse, AgriPricesResponse, AgriSourcesResponse } from "@/types/agri";
-import { Box, UIProvider } from "@/ui";
+import { Box, Stack, Text, UIProvider } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
 import { DemoStack } from "../app/StoryFrame";
 
@@ -232,7 +232,7 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-function agriPageStory(scenario: AgriScenario, url: string) {
+function agriPageStory(scenario: AgriScenario, url: string, label: string, note: string) {
   const restore = stubAgriFetch(scenario);
   return solidStory(() => {
     onCleanup(restore);
@@ -241,14 +241,28 @@ function agriPageStory(scenario: AgriScenario, url: string) {
     return (
       <UIProvider>
         <DemoStack width={1440}>
-          <Box
-            data-testid="story-agri-page-frame"
-            style={{ height: "940px", "min-height": 0, "min-width": 0 }}
-          >
-            <MemoryRouter history={history}>
-              <Route path="/agri" component={AgriPage} />
-            </MemoryRouter>
-          </Box>
+          <Stack gap="sm">
+            <Stack gap="xs">
+              <Text size="xs" fw={700} tt="uppercase" c="primary">{label}</Text>
+              <Text size="xs" c="dimmed" style={{ "line-height": 1.5 }}>{note}</Text>
+            </Stack>
+            <Box
+              data-testid="story-agri-page-frame"
+              style={{
+                height: "940px",
+                "min-height": 0,
+                "min-width": 0,
+                border: "1px solid var(--color-fin-border)",
+                "border-radius": "4px",
+                "background-color": "var(--color-fin-surface)",
+                overflow: "hidden",
+              }}
+            >
+              <MemoryRouter history={history}>
+                <Route path="/agri" component={AgriPage} />
+              </MemoryRouter>
+            </Box>
+          </Stack>
         </DemoStack>
       </UIProvider>
     );
@@ -266,7 +280,13 @@ export const LoadedOverview: Story = {
         "strip and Overview/Categories/Data toggles are live against the stub.",
     },
   },
-  render: () => agriPageStory("loaded", "/agri"),
+  render: () =>
+    agriPageStory(
+      "loaded",
+      "/agri",
+      "Agri page · loaded — onion, 6m",
+      "Real AgriPage at 1440×940 · scoped /api/agri/* stub over frozen test payloads · real EChart",
+    ),
 };
 
 export const DeepLinkHydration: Story = {
@@ -283,6 +303,8 @@ export const DeepLinkHydration: Story = {
     agriPageStory(
       "loaded",
       "/agri?commodity=wheat&group=cereals&state=Karnataka&district=Kolar&market=Kolar&range=1m&mode=distribution",
+      "Agri page · deep link — wheat cascade, distribution mode",
+      "URL-hydrated selections · frozen payload served for any prices request (test-mock behaviour)",
     ),
 };
 
@@ -296,5 +318,11 @@ export const PricesError: Story = {
         "Retry (which re-runs the stubbed failing request), keeping the toolbar visible.",
     },
   },
-  render: () => agriPageStory("prices-error", "/agri"),
+  render: () =>
+    agriPageStory(
+      "prices-error",
+      "/agri",
+      "Agri page · error — prices fetch fails",
+      "Toolbar renders; /api/agri/prices answers 500 · banner + Retry stays wired to the stub",
+    ),
 };

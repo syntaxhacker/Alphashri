@@ -4,7 +4,7 @@ import { ActionIcon, Badge, Box, Button, Chip, Group, Stack, Text } from "@/ui";
 import { IconChevronRight, IconX } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { Frame } from "./storyFrame";
 
 /**
  * Design-picker specimens for the notifications drawer bar (V886). Fixed
@@ -157,16 +157,17 @@ function VariantPanel(props: {
   children: JSX.Element;
 }): JSX.Element {
   return (
-    <DemoStack>
-      <DemoPanel title={props.name} detail={props.note} meta={props.meta} testId={props.testId}>
+    <Frame width={420}>
+      <div data-testid={props.testId}>
         <Stack gap="sm">
           <VariantCaption name={props.name} note={props.note} />
-          <Specimen label={props.name} detail={props.note} width="420px">
+          <Text size="xs" c="secondary" className="font-mono">{props.meta}</Text>
+          <Box style={{ width: "420px", "max-width": "100%", "overflow-x": "auto" }}>
             {props.children}
-          </Specimen>
+          </Box>
         </Stack>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Frame>
   );
 }
 
@@ -486,6 +487,58 @@ export const B3GroupedSectionHeader: Story = {
           <For each={[SECTOR, IOC]}>
             {(row, i) => <RailRow row={row} last={i() === 1} />}
           </For>
+        </DrawerFrame>
+      </VariantPanel>
+    )),
+};
+
+export const EmptyDrawer: Story = {
+  name: "Empty — drawer with no alerts",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The B1 header at count zero inside the same fixed 420px drawer frame: Mark all read / Clear all stay visible but the list area carries 'No notifications' copy instead of rows.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <VariantPanel
+        name="Empty — no alerts"
+        note="Header count drops to zero; the body must say the tray is empty rather than rendering a blank drawer."
+        meta="420px drawer · B1 header (0) · empty copy in the list area"
+        testId="story-notifbar-empty-frame"
+      >
+        <DrawerFrame
+          header={
+            <Box className="px-3 py-2" style={{ "border-bottom": `1px solid ${palette.BORDER}` }}>
+              <Group justify="space-between" align="center" gap="xs">
+                <Text size="sm" fw={600}>Notifications (0)</Text>
+                <ActionIcon variant="subtle" size="sm" aria-label="Close notifications" onClick={noop}>
+                  <IconX size={16} />
+                </ActionIcon>
+              </Group>
+              <Group justify="space-between" align="center" gap="xs" className="mt-1">
+                <Group align="center" gap="xs">
+                  <Button variant="subtle" size="xs" onClick={noop}>Mark all read</Button>
+                  <Button variant="subtle" size="xs" onClick={noop}>Clear all</Button>
+                </Group>
+                <ActionIcon variant="subtle" size="sm" aria-label="Notification preferences" onClick={noop}>
+                  <GearGlyph />
+                </ActionIcon>
+              </Group>
+            </Box>
+          }
+        >
+          <Box className="px-3 py-6" style={{ "text-align": "center" }}>
+            <Stack gap="xs" align="center">
+              <Text size="sm" fw={600}>No notifications</Text>
+              <Text size="xs" c="secondary" className="text-pretty">
+                No alerts yet — day moves, sector velocity and pattern breakouts will land here as they fire.
+              </Text>
+            </Stack>
+          </Box>
         </DrawerFrame>
       </VariantPanel>
     )),

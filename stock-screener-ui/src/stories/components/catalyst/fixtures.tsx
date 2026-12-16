@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js";
-import { Box, UIProvider } from "@/ui";
+import { Box, Stack, Text, UIProvider } from "@/ui";
 import type { CatalystRowLike, CatalystSectorView } from "@/components/catalyst/catalystRows";
 
 /** Dark provider frame: @/ui colour-scheme reads stay deterministic. */
@@ -18,6 +18,43 @@ export function Frame(props: { width?: number; height?: number; children: JSX.El
         {props.children}
       </Box>
     </UIProvider>
+  );
+}
+
+/**
+ * Visible labelled section painted into the canvas. StoryFrame's DemoPanel /
+ * Specimen no longer paint their title/label, so sections here always paint
+ * their heading + note above the specimen.
+ */
+export function Section(props: {
+  label: string;
+  note?: string;
+  children: JSX.Element;
+}): JSX.Element {
+  return (
+    <Box
+      style={{
+        width: "100%",
+        "max-width": "100%",
+        "min-width": 0,
+        border: "1px solid var(--color-fin-border)",
+        "border-radius": "4px",
+        background: "var(--color-fin-surface)",
+        padding: "12px",
+        "box-sizing": "border-box",
+        "overflow-x": "auto",
+      }}
+    >
+      <Stack gap="sm">
+        <Stack gap="xs">
+          <Text size="xs" fw={700} tt="uppercase" c="primary">{props.label}</Text>
+          {props.note ? (
+            <Text size="xs" c="dimmed" style={{ "line-height": 1.5 }}>{props.note}</Text>
+          ) : null}
+        </Stack>
+        {props.children}
+      </Stack>
+    </Box>
   );
 }
 

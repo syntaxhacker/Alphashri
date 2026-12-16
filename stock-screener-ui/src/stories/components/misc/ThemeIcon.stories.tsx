@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
+import { For } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Badge, Group, Stack, Text, ThemeIcon } from "@/ui";
 import { IconActivity, IconAlertCircle, IconBolt, IconRefresh } from "@/ui/icons";
-import { LabelledSample, Page, SampleRow, Specimen, SpecimenGrid } from "./fixtures";
+import { Frame, Section } from "./fixtures";
 
 const meta: Meta = {
   title: "Design System/Components/Misc/ThemeIcon",
@@ -40,125 +41,145 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
+const SIZE_ROWS: Array<{ size: "xs" | "sm" | "md" | "lg" | "xl" | 44; label: string }> = [
+  { size: "xs", label: "xs · 20" },
+  { size: "sm", label: "sm · 28" },
+  { size: "md", label: "md · 36" },
+  { size: "lg", label: "lg · 48" },
+  { size: "xl", label: "xl · 56" },
+  { size: 44, label: "44 · numeric" },
+];
+
 export const Playground: Story = {
+  name: "Playground · controls",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Controls drive one ThemeIcon inside a status-row frame at 480px, so size/variant/colour changes read against a real label + badge row instead of a floating tile.",
+      },
+    },
+  },
   render: (args) =>
     solidStory(() => (
-      <Page>
-        <Specimen
-          title="Playground"
-          code={`size="${String(args.size)}" · variant="${String(args.variant)}" · color="${String(args.color)}"`}
+      <Frame width={480}>
+        <Section
+          label="Status row"
+          note={`size="${String(args.size)}" · variant="${String(args.variant)}" · color="${String(args.color)}" · radius="${String(args.radius)}"`}
         >
-          <Stack gap="sm" align="flex-start">
-            <Text size="xs" c="dimmed" className="font-mono">Icon badge · {String(args.radius)} corners</Text>
+          <Group
+            gap="sm"
+            align="center"
+            style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}
+          >
             <ThemeIcon size={args.size} color={args.color} variant={args.variant} radius={args.radius}>
-              {args.children ?? "★"}
+              {args.children ?? <IconBolt size={16} />}
             </ThemeIcon>
-          </Stack>
-        </Specimen>
-      </Page>
-    )),
-};
-
-export const Sizes: Story = {
-  render: () =>
-    solidStory(() => (
-      <Page>
-        <Specimen title="Sizes" note="Preset sizes map to 20 / 28 / 36 / 48 / 56px; numeric sizes pass through as px.">
-          <Group gap="sm" align="flex-start" wrap="wrap">
-            <LabelledSample label="xs · 20"><ThemeIcon size="xs" color="primary" aria-label="Extra small icon">x</ThemeIcon></LabelledSample>
-            <LabelledSample label="sm · 28"><ThemeIcon size="sm" color="primary" aria-label="Small icon">s</ThemeIcon></LabelledSample>
-            <LabelledSample label="md · 36"><ThemeIcon size="md" color="primary" aria-label="Medium icon">m</ThemeIcon></LabelledSample>
-            <LabelledSample label="lg · 48"><ThemeIcon size="lg" color="primary" aria-label="Large icon">l</ThemeIcon></LabelledSample>
-            <LabelledSample label="xl · 56"><ThemeIcon size="xl" color="primary" aria-label="Extra large icon">x</ThemeIcon></LabelledSample>
-            <LabelledSample label="44 · numeric"><ThemeIcon size={44} color="primary" aria-label="Numeric size icon">44</ThemeIcon></LabelledSample>
+            <Text size="sm" style={{ flex: 1, "min-width": 0 }}>Market data feed</Text>
+            <Badge size="xs" color="success">live</Badge>
           </Group>
-        </Specimen>
-      </Page>
+        </Section>
+      </Frame>
     )),
 };
 
-export const Colors: Story = {
+export const SizesColoursAndVariants: Story = {
+  name: "Sizes · colours · variants",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Every size, semantic colour (light and filled) and variant in one 880px frame as labelled sections, all carrying real icons from @/ui/icons — the same glyphs the app places, at the sizes the app uses.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Page>
-        <SpecimenGrid>
-          <Specimen title="Light (default)" note="The default fill is the palette hue at its subtle tint.">
+      <Frame width={880}>
+        <Stack gap="md">
+          <Section label="Sizes" note="Preset sizes map to 20 / 28 / 36 / 48 / 56px; numeric sizes pass through as px.">
             <Group gap="sm" align="flex-start" wrap="wrap">
-              <LabelledSample label="primary"><ThemeIcon color="primary" aria-label="Primary light"><IconBolt size={16} /></ThemeIcon></LabelledSample>
-              <LabelledSample label="secondary"><ThemeIcon color="secondary" aria-label="Secondary light"><IconActivity size={16} /></ThemeIcon></LabelledSample>
-              <LabelledSample label="success"><ThemeIcon color="success" aria-label="Success light">✓</ThemeIcon></LabelledSample>
-              <LabelledSample label="error"><ThemeIcon color="error" aria-label="Error light">×</ThemeIcon></LabelledSample>
-              <LabelledSample label="warning"><ThemeIcon color="warning" aria-label="Warning light">!</ThemeIcon></LabelledSample>
-              <LabelledSample label="info"><ThemeIcon color="info" aria-label="Info light">i</ThemeIcon></LabelledSample>
+              <For each={SIZE_ROWS}>
+                {(row) => (
+                  <Stack gap="xs" align="center">
+                    <ThemeIcon size={row.size} color="primary" aria-label={`Icon ${row.label}`}>
+                      <IconBolt size={16} />
+                    </ThemeIcon>
+                    <Text size="xs" c="dimmed">{row.label}</Text>
+                  </Stack>
+                )}
+              </For>
             </Group>
-          </Specimen>
-          <Specimen title="Filled" note="filled uses the palette contrast text as a solid background.">
+          </Section>
+
+          <Section label="Colours · light (default)" note="The default fill is the palette hue at its subtle tint.">
             <Group gap="sm" align="flex-start" wrap="wrap">
-              <LabelledSample label="primary"><ThemeIcon variant="filled" color="primary" aria-label="Primary filled"><IconRefresh size={16} /></ThemeIcon></LabelledSample>
-              <LabelledSample label="success"><ThemeIcon variant="filled" color="success" aria-label="Success filled">✓</ThemeIcon></LabelledSample>
-              <LabelledSample label="error"><ThemeIcon variant="filled" color="error" aria-label="Error filled">×</ThemeIcon></LabelledSample>
-              <LabelledSample label="warning"><ThemeIcon variant="filled" color="warning" aria-label="Warning filled">!</ThemeIcon></LabelledSample>
-              <LabelledSample label="info"><ThemeIcon variant="filled" color="info" aria-label="Info filled">i</ThemeIcon></LabelledSample>
+              <Stack gap="xs" align="center"><ThemeIcon color="primary" aria-label="Primary light"><IconBolt size={16} /></ThemeIcon><Text size="xs" c="dimmed">primary</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon color="secondary" aria-label="Secondary light"><IconActivity size={16} /></ThemeIcon><Text size="xs" c="dimmed">secondary</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon color="success" aria-label="Success light"><IconActivity size={16} /></ThemeIcon><Text size="xs" c="dimmed">success</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon color="error" aria-label="Error light"><IconAlertCircle size={16} /></ThemeIcon><Text size="xs" c="dimmed">error</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon color="warning" aria-label="Warning light"><IconAlertCircle size={16} /></ThemeIcon><Text size="xs" c="dimmed">warning</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon color="info" aria-label="Info light"><IconRefresh size={16} /></ThemeIcon><Text size="xs" c="dimmed">info</Text></Stack>
             </Group>
-          </Specimen>
-        </SpecimenGrid>
-      </Page>
+          </Section>
+
+          <Section label="Colours · filled" note="Filled uses the palette contrast text as a solid background.">
+            <Group gap="sm" align="flex-start" wrap="wrap">
+              <Stack gap="xs" align="center"><ThemeIcon variant="filled" color="primary" aria-label="Primary filled"><IconBolt size={16} /></ThemeIcon><Text size="xs" c="dimmed">primary</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon variant="filled" color="success" aria-label="Success filled"><IconActivity size={16} /></ThemeIcon><Text size="xs" c="dimmed">success</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon variant="filled" color="error" aria-label="Error filled"><IconAlertCircle size={16} /></ThemeIcon><Text size="xs" c="dimmed">error</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon variant="filled" color="warning" aria-label="Warning filled"><IconAlertCircle size={16} /></ThemeIcon><Text size="xs" c="dimmed">warning</Text></Stack>
+              <Stack gap="xs" align="center"><ThemeIcon variant="filled" color="info" aria-label="Info filled"><IconRefresh size={16} /></ThemeIcon><Text size="xs" c="dimmed">info</Text></Stack>
+            </Group>
+          </Section>
+
+          <Section label="Variants" note="outline keeps a transparent background; default and white both use the paper background.">
+            <Group gap="sm" align="flex-start" wrap="wrap">
+              {(["light", "filled", "outline", "default", "white"] as const).map((variant) => (
+                <Stack gap="xs" align="center">
+                  <ThemeIcon variant={variant} color="primary" aria-label={`${variant} theme icon`}><IconBolt size={16} /></ThemeIcon>
+                  <Text size="xs" c="dimmed">{variant}</Text>
+                </Stack>
+              ))}
+            </Group>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };
 
-export const Variants: Story = {
+export const UsageRows: Story = {
+  name: "Usage · status rows",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "ThemeIcon at its app usage size (sm, 28px) carrying real status glyphs: healthy feed, exposure warning, queued refresh — label and badge carry the meaning, the icon tile carries the glyph.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Page>
-        <SpecimenGrid>
-          {(["light", "filled", "outline", "default", "white"] as const).map((variant) => (
-            <Specimen title="Variant" code={`variant="${variant}"`}>
-              <LabelledSample label={variant}>
-                <ThemeIcon variant={variant} color="primary" aria-label={`${variant} theme icon`}><IconBolt size={16} /></ThemeIcon>
-              </LabelledSample>
-            </Specimen>
-          ))}
-        </SpecimenGrid>
-      </Page>
-    )),
-};
-
-export const Composition: Story = {
-  render: () =>
-    solidStory(() => (
-      <Page>
-        <Specimen title="Status rows" note="ThemeIcon carries the glyph; the label and Badge carry the meaning.">
+      <Frame width={520}>
+        <Section label="Status rows" note="Last check: frame pinned · 09:41 IST">
           <Stack gap="sm">
-            <Group
-              gap="sm"
-              align="center"
-              style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}
-            >
+            <Group gap="sm" align="center" style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}>
               <ThemeIcon size="sm" variant="light" color="success" aria-label="Feed healthy"><IconActivity size={14} /></ThemeIcon>
               <Text size="sm" style={{ flex: 1, "min-width": 0 }}>Market data feed</Text>
               <Badge size="xs" color="success">live</Badge>
             </Group>
-            <Group
-              gap="sm"
-              align="center"
-              style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}
-            >
+            <Group gap="sm" align="center" style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}>
               <ThemeIcon size="sm" variant="filled" color="warning" aria-label="Risk warning"><IconAlertCircle size={14} /></ThemeIcon>
               <Text size="sm" style={{ flex: 1, "min-width": 0 }}>Exposure cap near limit</Text>
               <Badge size="xs" color="warning">review</Badge>
             </Group>
-            <Group
-              gap="sm"
-              align="center"
-              style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}
-            >
+            <Group gap="sm" align="center" style={{ border: "1px solid var(--color-fin-border)", "border-radius": "4px", background: "var(--color-fin-surface-alt)", padding: "8px" }}>
               <ThemeIcon size="sm" variant="outline" color="info" radius="xl" aria-label="Refresh in progress"><IconRefresh size={14} /></ThemeIcon>
               <Text size="sm" style={{ flex: 1, "min-width": 0 }}>Snapshot refresh</Text>
               <Badge size="xs" color="info">queued</Badge>
             </Group>
-            <SampleRow label="Last check" value="frame pinned" />
           </Stack>
-        </Specimen>
-      </Page>
+        </Section>
+      </Frame>
     )),
 };
