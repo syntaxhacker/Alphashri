@@ -1,4 +1,5 @@
 """Debug API — 52-week high analysis endpoint."""
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -37,7 +38,7 @@ async def debug_52w(
     date: Optional[str] = None,
     user=Depends(get_current_user),
 ):
-    md = _fetch_daily_data_for_debug(symbol, date)
+    md = await asyncio.to_thread(_fetch_daily_data_for_debug, symbol, date)
     current_price = md["current_price"]
     high_52w = md["high_52w"]
     # Calendar days is the display contract; the strategy pre-checks below
