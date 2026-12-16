@@ -113,7 +113,7 @@ def normalize_df_for_nautilus(df: pd.DataFrame) -> pd.DataFrame:
         df_copy.index = df_copy.index.tz_localize('UTC')
     else:
         df_copy.index = df_copy.index.tz_convert('UTC')
-    df_copy = df_copy.sort_index()
+    df_copy.sort_index(inplace=True)
     return df_copy
 
 
@@ -121,7 +121,9 @@ def filter_df_to_requested_range(df_utc: pd.DataFrame, days: int) -> Tuple[pd.Da
     """Return (df_for_backtest, cutoff_date) for the 'days' window."""
     today = datetime.now(IST)
     cutoff_date = (today - timedelta(days=days)).date()
-    df_for = df_utc[df_utc.index.date >= cutoff_date].copy()
+    tz = df_utc.index.tz
+    cutoff_ts = pd.Timestamp(cutoff_date, tz=tz) if tz is not None else pd.Timestamp(cutoff_date)
+    df_for = df_utc[df_utc.index >= cutoff_ts]
     return df_for, cutoff_date
 
 
