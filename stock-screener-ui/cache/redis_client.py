@@ -277,9 +277,7 @@ def cached(prefix: str, ttl: Optional[int] = None, key_builder: Optional[Callabl
             key = _build_key(*args, **kwargs)
             result = cache_get(key)
             if result is not None:
-                logger.debug("cache HIT: %s", key)
                 return result
-            logger.debug("cache MISS: %s", key)
             result = func(*args, **kwargs)
             cache_set(key, result, ttl=ttl)
             return result
@@ -289,9 +287,7 @@ def cached(prefix: str, ttl: Optional[int] = None, key_builder: Optional[Callabl
             key = _build_key(*args, **kwargs)
             result = cache_get(key)
             if result is not None:
-                logger.debug("cache HIT: %s", key)
                 return result
-            logger.debug("cache MISS: %s", key)
             result = await func(*args, **kwargs)
             cache_set(key, result, ttl=ttl)
             return result
