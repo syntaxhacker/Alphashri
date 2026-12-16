@@ -89,6 +89,32 @@ export function tapeRows(count = 12): NiftyTapeRow[] {
   }));
 }
 
+/** Twelve 1-minute tape rows for the full-width tape table (test `tapeRow` shape). */
+export function deskTapeRows(): NiftyTapeRow[] {
+  return Array.from({ length: 12 }, (_, i) => ({
+    t: hm(i),
+    spot: SPOT - 35 + i * 6,
+    call_doi: 900_000 + i * 420_000,
+    put_doi: -380_000 - i * 90_000,
+    net: 52_000_000 + i * 9_800_000,
+    net_pct: 0.9 + i * 0.13,
+    call_tick: 210 + i * 55,
+    put_tick: -140 - i * 18,
+    pcr_vol: 0.88 + i * 0.01,
+    pcr_oi: 1.05 + i * 0.008,
+    pcr_doi: 0.04 + i * 0.004,
+    spot_flip: i === 0 ? null : 8,
+    max_pain: 25_700,
+    flip: 25_750,
+    walls: { call: 25_900, put: 25_600 },
+    atm_strike: 25_750,
+    atm_ce_ltp: 118 + i * 2,
+    atm_pe_ltp: 126 - i,
+    ce_vol: 42_000 + i * 6_500,
+    pe_vol: 55_000 + i * 4_200,
+  }));
+}
+
 /** Same frozen tape under each reader's row type (their `chain` tuples differ
  *  only in nullability, exactly as `ReportAnalytics` casts at its seams). */
 export function participantRows(): ParticipantFlowRow[] {
@@ -231,6 +257,42 @@ export const ivStrikes: NiftyStrike[] = [
   strikeRow(27_000, { iv: 40, delta: 0.95, volume: 100 }, { iv: 42, delta: -0.05, volume: 150 }),
 ];
 
+/**
+ * Seventeen strikes at the 50-point step around spot (25,350–26,150) for
+ * full-width chain/IV specimens. OI peaks at the 25,900 call wall and the
+ * 25,600 put wall; IV smiles away from ATM (25,750).
+ */
+export const chainStrikes: NiftyStrike[] = Array.from({ length: 17 }, (_, i) => {
+  const strike = 25_350 + i * 50;
+  const dist = Math.abs(i - 8);
+  const putWallBoost = strike === 25_600 ? 0.8 : 0;
+  const callWallBoost = strike === 25_900 ? 0.9 : 0;
+  const ceOi = Math.round(1_200_000 * (1 - dist * 0.07) + callWallBoost * 9_800_000);
+  const peOi = Math.round(1_500_000 * (1 - dist * 0.06) + putWallBoost * 7_600_000);
+  const iv = 13.4 + dist * 0.55;
+  return strikeRow(
+    strike,
+    {
+      iv,
+      delta: Math.max(0.02, 0.52 - dist * 0.11),
+      oi: ceOi,
+      prevOi: Math.round(ceOi * 0.92),
+      oiChange: Math.round(ceOi * 0.08),
+      volume: 18_000 + dist * 3_100,
+      ltp: Math.max(6, 122 - dist * 17),
+    },
+    {
+      iv: iv + 0.4,
+      delta: -Math.max(0.02, 0.52 - dist * 0.11),
+      oi: peOi,
+      prevOi: Math.round(peOi * 0.94),
+      oiChange: Math.round(peOi * 0.06),
+      volume: 21_000 + dist * 2_700,
+      ltp: Math.max(5, 118 - dist * 16),
+    },
+  );
+});
+
 export const shortGex: NiftyGex = {
   strikes: [
     { strike: 25_100, callGex: -18, putGex: -2, netGex: -20 },
@@ -266,6 +328,20 @@ export const positioning: NiftyPositioningBlock = {
   deltaFlip: 25_750,
   strikes: [
     {
+      strike: 25_600,
+      ce: { class: "CE", doi: 400, initiated: 250 },
+      pe: { class: "PE", doi: 1_500, initiated: 1_100 },
+      netInitiated: -850,
+      netState: -4_500,
+    },
+    {
+      strike: 25_650,
+      ce: { class: "CE", doi: 700, initiated: 500 },
+      pe: { class: "PE", doi: 600, initiated: 420 },
+      netInitiated: 80,
+      netState: -2_800,
+    },
+    {
       strike: 25_700,
       ce: { class: "CE", doi: 1_200, initiated: 900 },
       pe: { class: "PE", doi: -800, initiated: -600 },
@@ -285,6 +361,20 @@ export const positioning: NiftyPositioningBlock = {
       pe: { class: "PE", doi: -1_100, initiated: -9_000 },
       netInitiated: -1_000,
       netState: 38_385,
+    },
+    {
+      strike: 25_850,
+      ce: { class: "CE", doi: 900, initiated: 1_400 },
+      pe: { class: "PE", doi: -500, initiated: -350 },
+      netInitiated: 1_050,
+      netState: 43_500,
+    },
+    {
+      strike: 25_900,
+      ce: { class: "CE", doi: 1_800, initiated: 2_200 },
+      pe: { class: "PE", doi: -700, initiated: -480 },
+      netInitiated: 1_720,
+      netState: 47_900,
     },
   ],
 };
@@ -322,6 +412,21 @@ export function intradayBars(): NiftyIntradayCandle[] {
 
 export function replayCandles(): ReplayCandle[] {
   return intradayBars().map((b) => ({ ...b, volume: 1_000 }));
+}
+
+/** Seventy-five 1-minute bars (09:15–10:29) so the chart panel paints a real session arc. */
+export function chartCandles(count = 75): NiftyIntradayCandle[] {
+  return Array.from({ length: count }, (_, i) => {
+    const open = SPOT - 78 + i * 1.7 + (i % 7 === 3 ? -6 : 0);
+    const close = open + (i % 5 === 2 ? -4 : 3);
+    return {
+      time: isoAt(i),
+      open,
+      high: Math.max(open, close) + 5,
+      low: Math.min(open, close) - 5,
+      close,
+    };
+  });
 }
 
 /** Minimal full report; overrides keep the typed surface honest. */
