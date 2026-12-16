@@ -86,12 +86,12 @@ export const LoadedCandlesAndLine: Story = {
         <Stack gap="md">
           <Section label="Candlestick + volume" note="Frozen NIFTY 1-minute candles · 12 Oct 2026 · lightweight-charts canvas, no network">
             <ChartBox testId="story-tradingviewchart-loaded-frame">
-              <TradingViewChart candles={CANDLES} height={320} />
+              <TradingViewChart candles={CANDLES} height={320} leftOffsetBars={3} />
             </ChartBox>
           </Section>
           <Section label="Close-price line" note="chartType=line over the same frozen candles">
             <ChartBox testId="story-tradingviewchart-line-frame">
-              <TradingViewChart candles={CANDLES} chartType="line" height={320} />
+              <TradingViewChart candles={CANDLES} chartType="line" height={320} leftOffsetBars={3} />
             </ChartBox>
           </Section>
         </Stack>
