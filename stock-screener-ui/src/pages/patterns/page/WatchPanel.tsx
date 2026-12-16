@@ -1,6 +1,7 @@
-import { Tabs } from "@/ui";
+import { Show } from "solid-js";
+import { Box, Tabs, Text } from "@/ui";
 import { WatchView } from "@/components/patterns/WatchView";
-import type { PatternsPageModel } from "./usePatternsPage";
+import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 
 export type WatchPanelModel = Pick<
   PatternsPageModel,
@@ -9,7 +10,10 @@ export type WatchPanelModel = Pick<
   | "filters"
   | "openFromSymbol"
   | "prefetchSymbolChart"
->;
+> & {
+  // Optional so existing model doubles/stories stay valid.
+  usaUnavailable?: PatternsPageModel["usaUnavailable"];
+};
 
 /** Watch tab shell. */
 export function WatchPanel(props: { model: WatchPanelModel }) {
@@ -21,13 +25,27 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
       className="flex flex-1 min-h-0 flex-col overflow-hidden"
       style={{ "padding-top": 0, "padding-bottom": 0 }}
     >
-      <WatchView
-        universe={m.universe()}
-        timeframe={m.timeframe()}
-        minBaseDays={m.filters().min_base_days}
-        onOpenSymbol={m.openFromSymbol}
-        onChartPrefetch={m.prefetchSymbolChart}
-      />
+      <Show
+        when={m.usaUnavailable?.()}
+        fallback={
+          <WatchView
+            universe={m.universe()}
+            timeframe={m.timeframe()}
+            minBaseDays={m.filters().min_base_days}
+            onOpenSymbol={m.openFromSymbol}
+            onChartPrefetch={m.prefetchSymbolChart}
+          />
+        }
+      >
+        <Box
+          data-testid="patterns-usa-unavailable"
+          className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
+        >
+          <Text size="sm" c="dimmed">
+            {PATTERNS_USA_GUIDANCE}
+          </Text>
+        </Box>
+      </Show>
     </Tabs.Panel>
   );
 }

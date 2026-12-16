@@ -306,8 +306,10 @@ class TestFillTouchAndApproach:
         stock = self._stock('LTP', 100.0, 99.5, ltp_fresh=True)
         _fill_days_ago_from_upstox([stock], api, True, 1.0)
         assert stock['upstox_price'] == 99.5
-        # 99.5 is within eps of 100 -> touched today -> retest, LTP still kept
-        assert stock['approach_type'] == 'retest'
+        # 99.5 is within eps of 100 -> touched today (Days Ago=0) -> touched
+        # class, consistent with touched-by-recency bucketing; LTP still kept
+        assert stock['approach_type'] == 'touched'
+        assert stock['touched_52w'] is True
         assert stock['days_since_touch'] == 0
 
     def test_no_api_leaves_rows_untouched(self):

@@ -12,6 +12,7 @@ Test cases cover:
 - Data formatting for frontend consumption
 """
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -311,6 +312,80 @@ class TestSymbolSearch:
 
                 assert any(r['symbol'] == 'TCS' for r in data['results'])
 
+    @pytest.mark.parametrize("blank", ["   ", "\t\n", " \t\n\r "])
+    def test_symbol_search_whitespace_only_query_returns_empty(
+        self, client, sample_instruments, blank
+    ):
+        # D1: a whitespace-only q trims to "" and must not match every row
+        # via empty-string `in`/`startswith`; it returns the normal
+        # 200-empty payload with the trimmed query echoed.
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get("/api/symbols/search", params={"q": blank})
+                assert response.status_code == 200
+                data = response.json()
+                assert data["results"] == []
+                assert data["total"] == 0
+                assert data["query"] == ""
+                assert data["source"] == "local"
+
+    def test_symbol_search_whitespace_only_tv_query_returns_tv_empty(
+        self, client, sample_instruments
+    ):
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get(
+                    "/api/symbols/search", params={"q": "   ", "source": "tv"}
+                )
+                assert response.status_code == 200
+                data = response.json()
+                assert data["results"] == []
+                assert data["total"] == 0
+                assert data["query"] == ""
+                assert data["source"] == "tv"
+
+    def test_symbol_search_whitespace_only_auto_query_resolves_source(
+        self, client, sample_instruments
+    ):
+        # auto resolves to local when instruments are loaded, tv when empty.
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get(
+                    "/api/symbols/search", params={"q": " ", "source": "auto"}
+                )
+                assert response.status_code == 200
+                assert response.json()["source"] == "local"
+                assert response.json()["results"] == []
+
+        with patch('api_server_fastapi._instruments_cache', []):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get(
+                    "/api/symbols/search", params={"q": " ", "source": "auto"}
+                )
+                assert response.status_code == 200
+                assert response.json()["source"] == "tv"
+                assert response.json()["results"] == []
+
+    def test_symbol_search_padded_query_is_trimmed_and_still_finds(
+        self, client, sample_instruments
+    ):
+        # A padded non-blank query trims and behaves like the bare query:
+        # " t " finds the T-prefix symbols, and " a " matches bare "a".
+        with patch('api_server_fastapi._instruments_cache', sample_instruments):
+            with patch('api_server_fastapi._instruments_loaded', True):
+                response = client.get("/api/symbols/search", params={"q": " t "})
+                assert response.status_code == 200
+                data = response.json()
+                assert data["query"] == "t"
+                symbols = [r["symbol"] for r in data["results"]]
+                assert "TCS" in symbols
+                assert "TATAMOTORS" in symbols
+
+                padded = client.get("/api/symbols/search", params={"q": " a "}).json()
+                bare = client.get("/api/symbols/search", params={"q": "a"}).json()
+                assert padded["query"] == bare["query"] == "a"
+                assert padded["results"] == bare["results"]
+
     def test_symbol_search_min_query_length(self, client, sample_instruments):
         """
         Test symbol search with minimum query length.
@@ -578,6 +653,127 @@ class TestTvSymbolNormalization:
         assert symbols_api.to_tv_ticker is tv.to_tv_ticker
 
 
+class _EmptyInstrumentsQuery:
+    def filter(self, *args, **kwargs):
+        return self
+
+    def all(self):
+        return []
+
+
+class _EmptyInstrumentsSession:
+    """DB session whose instruments table has 0 NSE_EQ rows (live env)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def close(self):
+        pass
+
+    def query(self, *args, **kwargs):
+        return _EmptyInstrumentsQuery()
+
+
+class TestInstrumentsLoadingFallback:
+    """QA P1 regression: live DB had 0 instruments, so local search was [].
+
+    The shared instruments JSON file (the options endpoints' source) holds
+    the NSE_EQ universe; an empty DB must fall back to it instead of
+    caching an empty result forever. The frontend's exact params
+    (`q=RELIANCE&limit=10`, source omitted -> local) must find RELIANCE.
+    """
+
+    FILE_ROWS = [
+        {
+            "trading_symbol": "RELIANCE",
+            "name": "Reliance Industries Ltd",
+            "isin": "INE002A01018",
+            "segment": "NSE_EQ",
+            "instrument_type": "EQ",
+            "exchange": "NSE",
+        },
+        {
+            "trading_symbol": "RELIANCEFUT",
+            "name": "Reliance Futures",
+            "isin": "",
+            "segment": "NSE_FO",
+            "instrument_type": "FUTSTK",
+            "exchange": "NSE",
+        },
+        {
+            "trading_symbol": "TCS",
+            "name": "Tata Consultancy Services",
+            "isin": "INE467B01029",
+            "segment": "NSE_EQ",
+            "instrument_type": "EQ",
+            "exchange": "NSE",
+        },
+    ]
+
+    @pytest.fixture
+    def empty_db(self, monkeypatch, tmp_path):
+        import api.symbols as symbols_api
+
+        path = tmp_path / "nse_instruments.json"
+        monkeypatch.setattr(symbols_api, "SessionLocal", lambda: _EmptyInstrumentsSession())
+        monkeypatch.setattr(symbols_api, "_instruments_json_path", lambda: path)
+        monkeypatch.setattr(symbols_api, "_instruments_cache", [])
+        monkeypatch.setattr(symbols_api, "_instruments_loaded", False)
+        return symbols_api, path
+
+    def test_empty_db_falls_back_to_instruments_file(self, empty_db, capsys):
+        symbols_api, path = empty_db
+        path.write_text(json.dumps(self.FILE_ROWS))
+
+        rows = symbols_api._load_instruments()
+
+        assert [r["trading_symbol"] for r in rows] == ["RELIANCE", "TCS"]
+        assert all(
+            set(r) == {"trading_symbol", "name", "isin", "segment"} for r in rows
+        )
+        assert symbols_api._instruments_loaded is True
+        out = capsys.readouterr().out
+        assert "0 NSE_EQ" in out
+        assert "nse_instruments.json" in out
+
+    def test_local_search_with_frontend_params_uses_file_when_db_empty(
+        self, client, empty_db
+    ):
+        symbols_api, path = empty_db
+        path.write_text(json.dumps(self.FILE_ROWS))
+
+        with patch("api_server_fastapi._instruments_cache", []):
+            with patch("api_server_fastapi._instruments_loaded", False):
+                response = client.get("/api/symbols/search?q=RELIANCE&limit=10")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["source"] == "local"
+        assert any(r["symbol"] == "RELIANCE" for r in data["results"])
+
+    def test_empty_db_and_missing_file_stays_unloaded_and_recovers(
+        self, empty_db, capsys
+    ):
+        symbols_api, path = empty_db
+
+        rows = symbols_api._load_instruments()
+
+        assert rows == []
+        # Not cached forever: a later seed/file must be picked up w/o restart.
+        assert symbols_api._instruments_loaded is False
+        out = capsys.readouterr().out
+        assert "unavailable" in out
+        assert str(path) in out
+
+        path.write_text(json.dumps(self.FILE_ROWS))
+        recovered = symbols_api._load_instruments()
+        assert [r["trading_symbol"] for r in recovered] == ["RELIANCE", "TCS"]
+        assert symbols_api._instruments_loaded is True
+
+
 # ---------------------------------------------------------------------------
 # Regression: NETWEB search + empty-load latch (symbol-search diagnosis)
 # ---------------------------------------------------------------------------
@@ -612,6 +808,12 @@ class _FakeSession:
 
     def __init__(self, sequences):
         self._seq = list(sequences)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
 
     def query(self, *cols):
         nxt = self._seq.pop(0)
@@ -655,11 +857,17 @@ class TestLoadInstrumentsLatch:
     must pick the rows up without a restart.
     """
 
-    def test_empty_first_load_retries_on_next_call(self, monkeypatch):
+    def test_empty_first_load_retries_on_next_call(self, monkeypatch, tmp_path):
         import api.symbols as symbols_api
 
         monkeypatch.setattr(symbols_api, "_instruments_cache", [])
         monkeypatch.setattr(symbols_api, "_instruments_loaded", False)
+        # Merged impl falls back to the instruments JSON file when the DB is
+        # empty/unavailable (develop); point it at a missing file so this
+        # DB-retry latch test stays hermetic where that file exists locally.
+        monkeypatch.setattr(
+            symbols_api, "_instruments_json_path", lambda: tmp_path / "nse_instruments.json"
+        )
         fake = _FakeSession([[], [NETWEB_TUPLE]])
         monkeypatch.setattr(symbols_api, "SessionLocal", lambda: fake)
 
@@ -671,11 +879,17 @@ class TestLoadInstrumentsLatch:
         assert [r["trading_symbol"] for r in second] == ["NETWEB"]
         assert symbols_api._instruments_loaded is True
 
-    def test_failed_first_load_retries_on_next_call(self, monkeypatch):
+    def test_failed_first_load_retries_on_next_call(self, monkeypatch, tmp_path):
         import api.symbols as symbols_api
 
         monkeypatch.setattr(symbols_api, "_instruments_cache", [])
         monkeypatch.setattr(symbols_api, "_instruments_loaded", False)
+        # Merged impl falls back to the instruments JSON file when the DB is
+        # empty/unavailable (develop); point it at a missing file so this
+        # DB-retry latch test stays hermetic where that file exists locally.
+        monkeypatch.setattr(
+            symbols_api, "_instruments_json_path", lambda: tmp_path / "nse_instruments.json"
+        )
         fake = _FakeSession([RuntimeError("db locked"), [NETWEB_TUPLE]])
         monkeypatch.setattr(symbols_api, "SessionLocal", lambda: fake)
 

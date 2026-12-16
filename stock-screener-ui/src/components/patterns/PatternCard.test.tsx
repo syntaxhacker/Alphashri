@@ -121,7 +121,27 @@ describe("PatternCard", () => {
     expect(screen.getByText("Falling Wedge")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
     expect(screen.getByTestId("patterns-quality-strong")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 2d ago");
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("just formed · 2d");
+    const dot = screen.getByTestId("patterns-card-freshness-IRCON");
+    expect(dot).toHaveAttribute("data-freshness", "fresh");
+    expect(dot).toHaveTextContent("formed 2 days ago");
+  });
+
+  test("a fresh raw-failed hit reads failed with a muted dot, matching list/dock", () => {
+    render(() => <PatternCard hit={{ ...HIT, status: "failed" }} />);
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("failed · 2d");
+    expect(screen.getByTestId("patterns-card-age-IRCON")).not.toHaveTextContent("just formed");
+    const dot = screen.getByTestId("patterns-card-freshness-IRCON");
+    expect(dot).toHaveAttribute("data-freshness", "failed");
+    expect(dot).toHaveTextContent("failed 2 days ago");
+  });
+
+  test("null bars_ago renders an unknown age, never fresh", () => {
+    render(() => <PatternCard hit={{ ...HIT, bars_ago: null }} />);
+    expect(screen.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("—");
+    const dot = screen.getByTestId("patterns-card-freshness-IRCON");
+    expect(dot).toHaveAttribute("data-freshness", "unknown");
+    expect(dot).toHaveTextContent("formation time unknown");
   });
 
   test("missing or unknown quality renders — on the card, matching list/dock", () => {
@@ -132,6 +152,89 @@ describe("PatternCard", () => {
     expect(unknown.getByTestId("patterns-quality-sideways")).toHaveTextContent("—");
   });
 
+  test("PROVISIONAL chip renders only when hit.provisional is true", () => {
+    const view = render(() => <PatternCard hit={{ ...HIT, provisional: true }} />);
+    const chip = view.getByTestId("patterns-card-provisional-IRCON");
+    expect(chip).toHaveTextContent("PROVISIONAL");
+    expect(chip.className).toContain("text-ui-micro");
+    view.unmount();
+    const off = render(() => <PatternCard hit={{ ...HIT, provisional: false }} />);
+    expect(off.queryByTestId("patterns-card-provisional-IRCON")).not.toBeInTheDocument();
+    off.unmount();
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("patterns-card-provisional-IRCON")).not.toBeInTheDocument();
+  });
+
+  // Fixed clock for the ageing tests: end_date instants below are Z-suffixed
+  // so they parse to exact instants regardless of host timezone.
+  const NOW_MS = Date.parse("2026-12-15T10:00:00Z");
+
+  test("AGED tag + dimmed chart when the last bar is older than the timeframe window (5m, 2h old)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "2026-12-15T08:00:00Z" }} nowMs={NOW_MS} />
+    ));
+    const tag = view.getByTestId("patterns-card-aged-IRCON");
+    expect(tag).toHaveTextContent("AGED");
+    expect(tag.className).toContain("text-ui-micro");
+    const slot = view.getByTestId("mini-stub").parentElement!;
+    expect(slot.className).toContain("opacity-60");
+    expect(slot).toHaveAttribute("data-aged", "true");
+  });
+
+  test("no AGED tag and no dimming for a fresh last bar (5m, 1 min old)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "2026-12-15T09:59:00Z" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    const slot = view.getByTestId("mini-stub").parentElement!;
+    expect(slot.className).not.toContain("opacity-60");
+    expect(slot).not.toHaveAttribute("data-aged");
+  });
+
+  test("ageing window scales with timeframe (15m: 30 min old is still fresh, threshold 45 min)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "15m", end_date: "2026-12-15T09:30:00Z" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+  });
+
+  test("1D hits are never aged intraday, however old end_date is", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "1D", end_date: "2026-09-26" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    expect(view.getByTestId("mini-stub").parentElement!.className).not.toContain("opacity-60");
+  });
+
+  test("unparseable end_date leaves the card unchanged (never aged)", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "not-a-date" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    expect(view.getByTestId("mini-stub").parentElement!.className).not.toContain("opacity-60");
+  });
+
+  test("trigger distance bar is full at ~0% distance (pct -0.2 -> 99.8% fill)", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, pct_to_trigger: -0.2 }} />);
+    const fill = screen.getByTestId("patterns-card-trigger-bar-CONS");
+    expect(fill.getAttribute("style") ?? "").toContain("width: 99.8%");
+    expect(fill.className).toContain("bg-fin-primary");
+    const track = fill.parentElement!;
+    expect(track.className).toContain("h-1");
+    expect(track.className).toContain("bg-fin-border");
+    expect(track.getAttribute("title") ?? "").toMatch(/trigger/i);
+  });
+
+  test("trigger distance bar fill shrinks with distance (pct -40 -> 60% fill)", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, pct_to_trigger: -40 }} />);
+    expect(screen.getByTestId("patterns-card-trigger-bar-CONS").getAttribute("style") ?? "").toContain("width: 60%");
+  });
+
+  test("no trigger distance bar when pct_to_trigger is absent", () => {
+    render(() => <PatternCard hit={HIT} />);
+    expect(screen.queryByTestId("patterns-card-trigger-bar-IRCON")).not.toBeInTheDocument();
+  });
+
   test("clicking the card passes the hit to onClick", async () => {
     const onClick = vi.fn();
     render(() => <PatternCard hit={HIT} onClick={onClick} />);
@@ -139,24 +242,30 @@ describe("PatternCard", () => {
     expect(onClick).toHaveBeenCalledWith(HIT);
   });
 
-  test("card is keyboard-operable with role=button", async () => {
+  test("card is not itself interactive; keyboard activation is the labelled chart-overlay button", async () => {
     const onClick = vi.fn();
     render(() => <PatternCard hit={HIT} onClick={onClick} />);
     const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
-    expect(card).toHaveAttribute("role", "button");
-    expect(card).toHaveAttribute("tabIndex", "0");
+    // No role=button/tabIndex on the card: it would nest the focusable
+    // SymbolLink/expand/Members controls inside an interactive element
+    // (axe nested-interactive).
+    expect(card).not.toHaveAttribute("role");
+    expect(card).not.toHaveAttribute("tabIndex");
 
-    card.focus();
-    expect(card).toHaveFocus();
-    fireEvent.keyDown(card, { key: "Enter" });
+    const open = screen.getByTestId("patterns-card-open-IRCON-falling_wedge");
+    expect(open).toHaveAttribute("aria-label", "Open IRCON Falling Wedge chart");
+    open.focus();
+    expect(open).toHaveFocus();
+    // Native button: Enter/Space activation is the click event.
+    fireEvent.click(open);
     expect(onClick).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(card, { key: " " });
-    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick).toHaveBeenCalledWith(HIT);
   });
 
-  test("card without onClick has no button role", () => {
+  test("card without onClick has no button role and no overlay button", () => {
     render(() => <PatternCard hit={HIT} />);
     expect(screen.getByTestId("patterns-card-IRCON-falling_wedge")).not.toHaveAttribute("role");
+    expect(screen.queryByTestId("patterns-card-open-IRCON-falling_wedge")).not.toBeInTheDocument();
   });
 
   test("renders the base length line when base_days is present", () => {
@@ -211,6 +320,25 @@ describe("PatternCard", () => {
     expect(screen.getByText("Base 120d · 13%")).toBeInTheDocument();
   });
 
+  test("bounds values stack on separate lines and never truncate mid-number", () => {
+    render(() => <PatternCard hit={{ ...CONSOLIDATION, trigger_upper: 1337, trigger_lower: 1294.71 }} />);
+    const range = screen.getByTestId("patterns-card-range-CONS");
+    const breakout = screen.getByTestId("patterns-card-breakout-both-CONS");
+    // Stacked footer: range and breakout are siblings in a column, not one row.
+    expect(range.parentElement).toBe(breakout.parentElement);
+    expect(range.parentElement?.className).toContain("flex-col");
+    const rangeValue = within(range).getByText("₹1294.71 – ₹1337.00");
+    expect(rangeValue.className).toContain("whitespace-nowrap");
+    expect(rangeValue.className).toContain("shrink-0");
+    expect(rangeValue.className).not.toContain("truncate");
+    for (const level of ["↑ ₹1337.00", "↓ ₹1294.71"]) {
+      const value = within(breakout).getByText(level);
+      expect(value.className).toContain("whitespace-nowrap");
+      expect(value.className).toContain("shrink-0");
+      expect(value.className).not.toContain("truncate");
+    }
+  });
+
   test("backend trigger levels render the range layout (no trendline derivation)", () => {
     render(() => (
       <PatternCard hit={{ ...HIT, base_days: 60, trigger_upper: 112.6, trigger_lower: 102.5 }} />
@@ -244,7 +372,7 @@ describe("PatternCard", () => {
       render(() => (
         <PatternCard hit={{ ...CONSOLIDATION, display_status: "armed", pct_to_trigger: -7.7 }} />
       ));
-      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
+      expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMED · WAITING");
       const trigger = screen.getByTestId("patterns-card-to-trigger-CONS");
       expect(trigger).toHaveTextContent("−7.7% to trigger");
       expect(trigger).toHaveAttribute("title", "−7.7% to trigger");
@@ -344,8 +472,8 @@ describe("PatternCard missing coverage", () => {
     render(() => <PatternCard hit={HIT} onClick={onClick} onExpand={onExpand} />);
     const expand = screen.getByTestId("patterns-card-expand-IRCON-falling_wedge");
     expand.focus();
-    // happy-dom does not activate buttons on keydown; the card's own
-    // onKeyDown must ignore events whose target is an inner control.
+    // happy-dom does not activate buttons on keydown; no ancestor handler
+    // may turn an Enter/Space keydown on an inner control into a selection.
     fireEvent.keyDown(expand, { key: "Enter" });
     expect(onClick).not.toHaveBeenCalled();
     fireEvent.keyDown(expand, { key: " " });
@@ -403,14 +531,14 @@ describe("PatternCard missing coverage", () => {
     expect(lossEl.getAttribute("style") ?? "").not.toMatch(/\bcolor\s*:/);
   });
 
-  test("the age label anchors a daily hit to its date and uses the 'latest' wording", () => {
+  test("the age label is the freshness bucket; the date rides the tooltip", () => {
     const latest = render(() => <PatternCard hit={{ ...HIT, bars_ago: 0 }} />);
-    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("latest");
-    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep");
+    expect(latest.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("just formed");
+    expect(latest.getByTestId("patterns-card-age-IRCON")).not.toHaveTextContent("26 Sep");
     latest.unmount();
 
     const one = render(() => <PatternCard hit={{ ...HIT, bars_ago: 1 }} />);
-    expect(one.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("26 Sep · 1d ago");
+    expect(one.getByTestId("patterns-card-age-IRCON")).toHaveTextContent("just formed · 1d");
   });
 
   test("renders the direction glyph with a title for each direction", () => {
@@ -418,29 +546,36 @@ describe("PatternCard missing coverage", () => {
     const bull = bullish.getByTestId("patterns-card-direction-IRCON");
     expect(bull).toHaveTextContent("▲");
     expect(bull).toHaveAttribute("title", "Bullish");
-    expect(bull).toHaveAttribute("aria-label", "Bullish");
-    expect(bull.className).toContain("text-fin-positive");
+    // aria-label is prohibited on a generic span (axe aria-prohibited-attr):
+    // the label rides sr-only text and the glyph is aria-hidden.
+    expect(bull).not.toHaveAttribute("aria-label");
+    expect(bull.querySelector(".sr-only")).toHaveTextContent("Bullish");
+    expect(bull.querySelector('[aria-hidden="true"]')).toHaveTextContent("▲");
+    expect(bull.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-text)");
     bullish.unmount();
 
     const bearish = render(() => <PatternCard hit={{ ...HIT, direction: "bearish" }} />);
     const bear = bearish.getByTestId("patterns-card-direction-IRCON");
     expect(bear).toHaveTextContent("▼");
     expect(bear).toHaveAttribute("title", "Bearish");
-    expect(bear.className).toContain("text-fin-negative");
+    expect(bear.querySelector(".sr-only")).toHaveTextContent("Bearish");
+    expect(bear.getAttribute("style") ?? "").toContain("var(--ui-badge-negative-text)");
     bearish.unmount();
 
     const neutral = render(() => <PatternCard hit={{ ...HIT, direction: "neutral" }} />);
     const flat = neutral.getByTestId("patterns-card-direction-IRCON");
     expect(flat).toHaveTextContent("◆");
     expect(flat).toHaveAttribute("title", "Neutral");
-    expect(flat.className).toContain("text-fin-text-muted");
+    expect(flat.querySelector(".sr-only")).toHaveTextContent("Neutral");
+    expect(flat.getAttribute("style") ?? "").toContain("var(--ui-badge-muted-text)");
     neutral.unmount();
 
     const unknown = render(() => <PatternCard hit={{ ...HIT, direction: "sideways" }} />);
     const odd = unknown.getByTestId("patterns-card-direction-IRCON");
     expect(odd).toHaveTextContent("◆");
     expect(odd).toHaveAttribute("title", "Unknown");
-    expect(odd).toHaveAttribute("aria-label", "Unknown");
+    expect(odd).not.toHaveAttribute("aria-label");
+    expect(odd.querySelector(".sr-only")).toHaveTextContent("Unknown");
   });
 
   test("trims a fractional range_pct to one decimal", () => {
@@ -525,5 +660,86 @@ describe("PatternCard offscreen containment", () => {
     expect(screen.getByTestId("patterns-card")).toBeInTheDocument();
     expect(screen.getByTestId("mini-stub")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
+  });
+});
+
+// One crafted row with a distinctive value in every field: every rendered
+// number must be the formatted payload value, never the raw float/ISO date.
+const PROBE_HIT: PatternHitDTO = {
+  id: 987654,
+  symbol: "ZZPRO",
+  name: "Zzprobe Distinctive Co Ltd",
+  timeframe: "15m",
+  pattern_id: "consolidation",
+  pattern_name: "Consolidation",
+  family: "continuation",
+  direction: "bearish",
+  status: "forming",
+  quality: "textbook",
+  confidence: 87.346,
+  start_date: "2026-01-15",
+  end_date: "2026-09-26T04:05:00Z",
+  start_price: 1111.111,
+  end_price: 2222.222,
+  breakout_level: 2600.123,
+  target: 2999.999,
+  stop: 1999.999,
+  rr: 2.3456,
+  trigger_upper: 2567.891,
+  trigger_lower: 2109.876,
+  pct_to_trigger: -7.654,
+  display_status: "armed",
+  bars_ago: 3,
+  volume_confirmed: true,
+  base_days: 97,
+  range_pct: 12.26,
+  range_pos: 68.4,
+  to_52w_high: -4.26,
+  breakout_score: 91.234,
+  last_close: 2345.6789,
+  day_change_pct: -3.4567,
+  tags: ["F&O"],
+  notes: "PROBE NOTE XYZ",
+  trendlines: [],
+  candles: [{ t: "2026-09-26T04:05:00Z", o: 2300, h: 2400, l: 2250, c: 2345.6789, v: 12345 }],
+};
+
+describe("PatternCard crafted-row field fidelity", () => {
+  afterEach(() => cleanup());
+
+  test("every displayed value is the formatted payload value (IST time, 2dp prices, 1dp scores)", () => {
+    const { container } = render(() => <PatternCard hit={PROBE_HIT} />);
+    expect(screen.getByText("ZZPRO")).toBeInTheDocument();
+    const tf = screen.getByTestId("patterns-card-tf-ZZPRO-consolidation");
+    expect(tf).toHaveTextContent("15m");
+    expect(tf).toHaveAttribute("title", "15m");
+    const dir = screen.getByTestId("patterns-card-direction-ZZPRO");
+    expect(dir).toHaveTextContent("▼");
+    expect(dir).toHaveAttribute("title", "Bearish");
+    expect(screen.getByText("Consolidation")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-quality-textbook")).toHaveTextContent("Textbook");
+    expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("FORMED · WAITING");
+    // Bucket text on the card; the IST bar time (04:05Z = 09:35) rides the tooltip.
+    expect(screen.getByTestId("patterns-card-age-ZZPRO")).toHaveTextContent("formed 3 bars ago");
+    expect(screen.getByTestId("patterns-card-age-ZZPRO")).not.toHaveTextContent("09:35");
+    const dot = screen.getByTestId("patterns-card-freshness-ZZPRO");
+    expect(dot).toHaveAttribute("data-freshness", "recent");
+    expect(dot).toHaveTextContent("formed 3 bars ago");
+    expect(screen.getByText("₹2345.68")).toBeInTheDocument();
+    expect(screen.getByText("-3.46%")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-to-trigger-ZZPRO")).toHaveTextContent("−7.7% to trigger");
+    expect(screen.getByTestId("patterns-card-range-ZZPRO")).toHaveTextContent("₹2109.88 – ₹2567.89");
+    expect(screen.getByTestId("patterns-card-breakout-both-ZZPRO")).toHaveTextContent("↑ ₹2567.89");
+    expect(screen.getByTestId("patterns-card-breakout-both-ZZPRO")).toHaveTextContent("↓ ₹2109.88");
+    expect(screen.getByText("Base 97d · 12.3%")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-52w-gap")).toHaveTextContent("52W: -4.3%");
+    expect(screen.getByText("87.3")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-pos-ZZPRO")).toHaveTextContent("68%");
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("2026-09-26T04:05");
+    expect(text).not.toContain("2345.6789");
+    expect(text).not.toContain("87.346");
+    expect(text).not.toContain("2567.891");
+    expect(text).not.toContain("-3.4567");
   });
 });

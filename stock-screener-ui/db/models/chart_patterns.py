@@ -116,6 +116,18 @@ class PatternHit(Base):
         # index backwards instead of building a temp B-tree for every page.
         Index("ix_ph_job_tf_conf", "job_id", "timeframe", "confidence", "id"),
         Index("ix_ph_tf_conf", "timeframe", "confidence", "id"),
+        # Dedupe GROUP BY (MAX(id) per symbol/timeframe/pattern/start_date,
+        # store._deduped_base): identity columns in query order, then id;
+        # job_id trails so the EXISTS job predicate stays covering.
+        Index(
+            "ix_ph_dedupe_identity",
+            "symbol",
+            "timeframe",
+            "pattern_id",
+            "start_date",
+            "id",
+            "job_id",
+        ),
     )
 
     def to_dict(self, payload=None) -> dict:
@@ -184,6 +196,10 @@ class PatternHit(Base):
             "trigger_lower": _payload_number("trigger_lower"),
             "pct_to_trigger": _payload_number("pct_to_trigger"),
             "display_status": derived_display if isinstance(derived_display, str) else None,
+            # Provisional (forming-bar/WS) detections: strict True only, so
+            # legacy/absent payloads read False. Promoted here so every read
+            # path funneling through to_dict surfaces the flag.
+            "provisional": payload.get("provisional") is True,
             "created_at": self.created_at.isoformat() if self.created_at else None,
         }
 

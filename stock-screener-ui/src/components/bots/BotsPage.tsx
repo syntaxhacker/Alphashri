@@ -267,6 +267,8 @@ function BotsTable(props: {
             data={state().bots}
             columns={columns()}
             dataTestId="bots-table"
+            dense
+            stickyHeader
             bare
             fillContainer
             getRowTestId={(row) => `bot-row-${row.id}`}

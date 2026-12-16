@@ -147,6 +147,19 @@ describe("runReplay", () => {
     expect(options.body).toBe(JSON.stringify(mockConfig));
   });
 
+  it("sends the bearer token to /api/replay/run", async () => {
+    localStorage.setItem("alphashri_token", "test-token");
+    try {
+      const { cancel } = startSseReplay(defaultConfig(), [{ type: "complete" }]);
+      await waitAsync();
+      const [, options] = (global.fetch as any).mock.calls[0];
+      expect(options.headers["Authorization"]).toBe("Bearer test-token");
+      cancel();
+    } finally {
+      localStorage.removeItem("alphashri_token");
+    }
+  });
+
   it("aborts when cancel function is called", async () => {
     const mockConfig = defaultConfig();
     const mockEvents = [{ type: "progress", percent: 25 }, { type: "complete" }];

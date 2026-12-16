@@ -18,6 +18,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCle
 import type { Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Box, Text, typeSize } from "@/ui";
+import { IconRefresh } from "@/ui/icons";
 import {
   abortDashboard,
   loadDashboard,
@@ -312,7 +313,7 @@ export function DockPillarsView(props: {
           disabled={refreshing()}
           className="inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 font-mono text-ui-micro leading-none text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <span aria-hidden="true">⟳</span>
+          <IconRefresh size={14} aria-hidden="true" />
         </button>
         <Show when={warningLine()}>
           <Text

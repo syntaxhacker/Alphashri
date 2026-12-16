@@ -75,7 +75,6 @@ function useNiftyStreamCore(args: {
   handlerRef.current = args.handlers;
 
   createEffect(() => {
-    const url = args.url();
     const enabled = args.enabled();
     const { onFrame, onOpen, onReconnect, onDisconnect, onTerminalError } = handlerRef.current;
 
@@ -94,7 +93,9 @@ function useNiftyStreamCore(args: {
       timer = undefined;
       let socket: WebSocket;
       try {
-        socket = new WebSocket(url);
+        // Re-evaluate per attempt so a reconnect after login/token refresh
+        // sends the current access token (the handshake now requires it).
+        socket = new WebSocket(args.url());
       } catch {
         attempt += 1;
         timer = setTimeout(connect, backoffMs(attempt));

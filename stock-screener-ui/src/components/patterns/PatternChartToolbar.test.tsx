@@ -157,7 +157,7 @@ describe("PatternChartToolbar", () => {
     const fromInput = screen.getByTestId("patterns-fullscreen-asof-from");
     fireEvent.input(fromInput as HTMLInputElement, { target: { value: "2026-09-27T09:15" } });
     expect(screen.getByTestId("patterns-fullscreen-asof-hint")).toHaveTextContent(
-      "From must be on or before As of",
+      "From must be on or before the As of date",
     );
     vi.advanceTimersByTime(300);
     fireEvent.blur(fromInput as HTMLInputElement);

@@ -1,5 +1,6 @@
 import { Select, Text, Tooltip, typeSize } from "@/ui";
-import { LOOKBACK_OPTIONS } from "@/config/patterns";
+import { LOOKBACK_OPTIONS, lookbackOptionsForTimeframe } from "@/config/patterns";
+import type { TFSpec } from "@/types/chartPatterns";
 import { usePatternsNarrow } from "./narrowLayout";
 
 /** Re-exported so existing imports from this module keep working. */
@@ -8,13 +9,18 @@ export { LOOKBACK_OPTIONS };
 export interface LookbackSelectProps {
   value: number | null;
   onChange: (value: number | null) => void;
+  /** Selected timeframe (id or catalog spec); options above its backend per-TF cap are hidden. Omitted = all options. */
+  timeframe?: string | TFSpec | null;
+  /** Server timeframe catalog, for resolving custom TF minutes. */
+  timeframes?: TFSpec[];
 }
 
 export function LookbackSelect(props: LookbackSelectProps) {
   const narrow = usePatternsNarrow();
+  const options = lookbackOptionsForTimeframe(props.timeframe ?? null, props.timeframes);
   const data = [
     { value: "auto", label: "Auto" },
-    ...LOOKBACK_OPTIONS.map((n) => ({ value: String(n), label: String(n) })),
+    ...options.map((n) => ({ value: String(n), label: String(n) })),
   ];
   // Keep the full BARS label on phones: the toolbar gives it a real cell in
   // the scan row rather than letting the control collapse to an unidentifiable

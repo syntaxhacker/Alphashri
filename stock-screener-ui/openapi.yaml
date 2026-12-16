@@ -4759,6 +4759,12 @@ components:
             type: string
           title: Constituents
           type: array
+        members:
+          default: []
+          items:
+            $ref: '#/components/schemas/ThemeMember'
+          title: Members
+          type: array
         theme:
           $ref: '#/components/schemas/ThemeSummary'
       required:
@@ -4776,6 +4782,40 @@ components:
       required:
       - themes
       title: ThemeListResponse
+      type: object
+    ThemeMember:
+      properties:
+        change:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Change
+        logoid:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Logoid
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        price:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Price
+        relative_volume:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Relative Volume
+        symbol:
+          title: Symbol
+          type: string
+      required:
+      - symbol
+      title: ThemeMember
       type: object
     ThemeMembership:
       properties:
@@ -6290,6 +6330,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Progress
       tags:
       - backtest
@@ -7413,6 +7455,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Hit
       tags:
       - chart-patterns
@@ -7565,7 +7609,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: List Jobs
+      tags:
+      - chart-patterns
+  /api/chart-patterns/jobs/stream:
+    get:
+      description: 'Push job status: ``connected`` first (current ``status``), ``status``
+
+        per transition/progress change, ``heartbeat`` every 15s idle,
+
+        ``resync`` before a deliberate close. A terminal (completed/failed/
+
+        cancelled) ``status`` frame ends the stream; the client then refetches
+
+        results via the existing results path. Pre-stream failures: 401
+
+        (auth), 404 ``pattern_job_sse_disabled`` (gate off), 404
+
+        ``job not found`` (unknown ``job_id``).'
+      operationId: job_status_stream_api_chart_patterns_jobs_stream_get
+      parameters:
+      - description: Scan job id returned by POST /scan.
+        in: query
+        name: job_id
+        required: true
+        schema:
+          description: Scan job id returned by POST /scan.
+          title: Job Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream chart-pattern scan job status (SSE)
       tags:
       - chart-patterns
   /api/chart-patterns/jobs/{job_id}:
@@ -7590,7 +7678,22 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Job
+      tags:
+      - chart-patterns
+  /api/chart-patterns/live/status:
+    get:
+      description: Live pattern-loop status snapshot (fail-soft ``{}`` when unavailable).
+      operationId: get_live_status_api_chart_patterns_live_status_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      summary: Get Live Status
       tags:
       - chart-patterns
   /api/chart-patterns/market-status:
@@ -7914,6 +8017,24 @@ paths:
           - type: string
           - type: 'null'
           title: To Date
+      - in: query
+        name: display_statuses
+        required: false
+        schema:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Display Statuses
+      - in: query
+        name: min_confidence
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Confidence
       responses:
         '200':
           content:
@@ -8151,6 +8272,24 @@ paths:
           - type: string
           - type: 'null'
           title: To Date
+      - in: query
+        name: display_statuses
+        required: false
+        schema:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Display Statuses
+      - in: query
+        name: min_confidence
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Confidence
       responses:
         '200':
           content:
@@ -8373,6 +8512,24 @@ paths:
           - type: string
           - type: 'null'
           title: To Date
+      - in: query
+        name: display_statuses
+        required: false
+        schema:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Display Statuses
+      - in: query
+        name: min_confidence
+        required: false
+        schema:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Min Confidence
       responses:
         '200':
           content:
@@ -8421,6 +8578,14 @@ paths:
           default: false
           title: Non Overlapping
           type: boolean
+      - in: query
+        name: universe
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Universe
       responses:
         '200':
           content:
@@ -8507,6 +8672,14 @@ paths:
           default: india
           title: Market
           type: string
+      - in: query
+        name: universe
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Universe
       responses:
         '200':
           content:
@@ -8799,6 +8972,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Compute Correlation
       tags:
       - correlation
@@ -8932,6 +9107,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Refresh Cache
       tags:
       - heatmap
@@ -9077,6 +9254,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Debug Instruments
       tags:
       - symbols
@@ -9091,6 +9270,19 @@ paths:
               schema: {}
           description: Successful Response
       summary: Synced 52-week high/low for every symbol
+      tags:
+      - levels
+  /api/levels/week52/bands:
+    get:
+      description: 'Latest dated artifact from the nightly band-stats job (``scripts/compute_band_labels.py``) over the pinned lb500 candle cache: per distance band below the prior-252 high, the share of stock-days that touched / closed through a new high within 20 sessions, median days-to-touch and the fall-10% rate, over a trailing 252 outcome-complete sessions. ``asOfOutcomesComplete`` is ~20 sessions behind ``asOfCache`` by construction. Returns 200 with ``available: false`` when the artifact is missing, unreadable or stale; it never computes on the request path and never 500s on artifact problems. Open read-only like its levels siblings.'
+      operationId: week52_band_stats_api_levels_week52_bands_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+      summary: Rolling 52W band-conversion statistics
       tags:
       - levels
   /api/levels/{symbol}:
@@ -9275,6 +9467,48 @@ paths:
       summary: Get Ticker
       tags:
       - market-ticker
+  /api/market/connections:
+    get:
+      operationId: get_market_connections_api_market_connections_get
+      parameters:
+      - description: Minimum shared snapshot symbols for an edge to be returned.
+        in: query
+        name: min_shared
+        required: false
+        schema:
+          default: 1
+          description: Minimum shared snapshot symbols for an edge to be returned.
+          maximum: 50
+          minimum: 1
+          title: Min Shared
+          type: integer
+      - description: Universe to build connections for (all_equity or us).
+        in: query
+        name: universe
+        required: false
+        schema:
+          default: all_equity
+          description: Universe to build connections for (all_equity or us).
+          pattern: ^(all_equity|us)$
+          title: Universe
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Market connections graph (index / sector / theme overlaps)
+      tags:
+      - market
   /api/market/snapshot:
     get:
       description: 'Return the whole NSE market (one TV scan) shaped for the screener.
@@ -9825,6 +10059,45 @@ paths:
       summary: Market snapshot (NSE / US) for the one-page screener
       tags:
       - market
+  /api/market/snapshot/stream:
+    get:
+      description: 'Notify on each newly computed frame: ``connected`` first (current
+
+        ``version``/``as_of``, possibly null), ``snapshot`` per new frame,
+
+        ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
+
+        Pre-stream failures: 401 (auth), 404 ``market_snapshot_sse_disabled``
+
+        (gate off), 422 ``invalid_universe``.'
+      operationId: snapshot_stream_api_market_snapshot_stream_get
+      parameters:
+      - description: 'Universe: all_equity, us, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+        in: query
+        name: universe
+        required: false
+        schema:
+          default: all_equity
+          description: 'Universe: all_equity, us, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+          title: Universe
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream market snapshot version notifications (SSE)
+      tags:
+      - market
   /api/news:
     get:
       operationId: get_news_api_news_get
@@ -9888,6 +10161,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Analyze News
       tags:
       - news
@@ -9916,6 +10191,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get News Article
       tags:
       - news
@@ -10258,6 +10535,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Symbol Sentiment
       tags:
       - news
@@ -11431,6 +11710,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Option Positions
       tags:
       - options
@@ -11973,6 +12254,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Paper Bot Status
       tags:
       - Paper Trading
@@ -12157,6 +12440,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Strategy Config Endpoint
       tags:
       - Paper Trading
@@ -12285,6 +12570,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Health Check
       tags:
       - Paper Trading
@@ -12449,6 +12736,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Risk Config
       tags:
       - Paper Trading
@@ -12494,6 +12783,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Validate Trade
       tags:
       - Paper Trading
@@ -12574,6 +12865,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Get Signals
       tags:
       - Paper Trading
@@ -13069,6 +13362,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run Replay
       tags:
       - replay
@@ -13140,7 +13435,18 @@ paths:
       - reports
   /api/reports/nifty:
     get:
-      description: 'Serve the saved Nifty snapshot for ``date``; 404 envelope when missing.
+      description: 'Serve the saved Nifty snapshot for ``date``.
+
+
+        A missing snapshot (non-trading day / nothing recorded yet) is an
+
+        expected absence, not an error: it yields a 200-empty flat envelope
+
+        ``{date, available: False, is_trading_day: False, message}`` — never
+
+        404, which logged a browser network error on Report EOD for the quiet
+
+        no-report state (tape/replay precedent).
 
 
         ``tf=5m|15m`` resamples the stored canonical-1m snapshot on read
@@ -13364,6 +13670,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Nifty Bursts
       tags:
       - reports-nifty
@@ -13489,6 +13797,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Get Desk Trades
       tags:
       - reports-nifty
@@ -13627,7 +13937,13 @@ paths:
 
         recorded snapshot line in ascending-order as appended. A missing/empty log
 
-        yields the same 404 ``{is_trading_day: False}`` envelope as ``/nifty/tape``.
+        is an expected absence (non-trading day): a 200-empty payload in whichever
+
+        variant shape was asked for (``available: False``), never a 404 — the EOD
+
+        loader probes meta then full, and each 404 logged a browser network error
+
+        for a state the UI renders quietly (tape #725 precedent).
 
         With ``t``: ``{"date", "snapshot"}`` — the single snapshot whose minute is
 
@@ -13883,9 +14199,13 @@ paths:
 
         value in ``max_pain_computed``). Nothing is ever fabricated as a recorded
 
-        minute. A missing/empty tape yields a 404 ``{is_trading_day: False}``
+        minute. A missing/empty tape is an expected absence, not an error: it
 
-        envelope. See :func:`derive_tape_rows` for the per-row formulas.
+        yields a 200 empty ``{rows: [], available: False, is_trading_day: False}``
+
+        envelope in the success shape. See :func:`derive_tape_rows` for the
+
+        per-row formulas.
 
 
         Per-row ``chain`` snapshots are trimmed to the strikes the report UI can
@@ -14356,7 +14676,11 @@ paths:
 
         otherwise → ``{date, count, interval_sec, snapshots}``.
 
-        A missing/empty log yields the 404 ``{is_trading_day: False}`` envelope.
+        A missing/empty log is an expected absence (non-trading day): a 200-empty
+
+        payload in whichever variant shape was asked for (``available: False``),
+
+        never a 404 — mirrors ``/nifty/replay`` (tape #725 precedent).
 
 
         The ``t`` single frame is enriched on read when it predates the
@@ -14529,9 +14853,15 @@ paths:
 
         the formulas (``call_doi``/``put_doi``/``net``/``call_tick``/``pcr_doi``/
 
-        ``spot_flip``) are identical. A missing/empty tape is a 404 envelope — the
+        ``spot_flip``) are identical. A missing/empty tape is an expected
 
-        recorder only writes rows for minutes it was alive.
+        absence, not an error: it yields a 200 empty ``{rows: [], available:
+
+        False, is_trading_day: False}`` envelope in the success shape (tape
+
+        #725 precedent) — the recorder only writes rows for minutes it was alive,
+
+        so a non-trading day or unrecorded symbol must not 404 in the console.
 
 
         Per-row chains are trimmed by :func:`api.reports_api.nifty._trim_tape_chains`
@@ -14615,7 +14945,14 @@ paths:
       - options-history
   /api/reports/options/{underlying}/walls:
     get:
-      description: Backend-computed wall erosion / pin state for one underlying.
+      description: 'Backend-computed wall erosion / pin state for one underlying.
+
+
+        No tape rows for the date (or none up to ``at``) is an expected absence:
+
+        a 200-empty payload (``available: False``) mirroring the success shape,
+
+        never a 404 — see the empty branch below.'
       operationId: get_options_walls_api_reports_options__underlying__walls_get
       parameters:
       - in: path
@@ -14878,6 +15215,12 @@ paths:
           title: Max 52W Gap
           type: number
       - in: query
+        name: max_52w_low_gap
+        required: false
+        schema:
+          title: Max 52W Low Gap
+          type: number
+      - in: query
         name: max_rsi
         required: false
         schema:
@@ -15003,6 +15346,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run the screener scan
       tags:
       - screener
@@ -15092,6 +15437,44 @@ paths:
       summary: Create a saved screener
       tags:
       - screeners
+  /api/screeners/stream:
+    get:
+      description: 'Notify on each recompute: ``connected`` first (current ``last_updated``,
+
+        a scalar when scoped, a map when not), ``snapshot-freshness`` per recompute,
+
+        ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
+
+        Pre-stream failures: 401 (auth), 404 ``screener_sse_disabled`` (gate off).'
+      operationId: screener_stream_api_screeners_stream_get
+      parameters:
+      - description: Optional screener key (e.g. 52w_high, trending); omit for all screeners.
+        in: query
+        name: screener
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Optional screener key (e.g. 52w_high, trending); omit for all screeners.
+          title: Screener
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Stream screener recompute freshness notifications (SSE)
+      tags:
+      - screener
   /api/screeners/{screener_id}:
     delete:
       operationId: delete_screener_api_screeners__screener_id__delete
@@ -15314,7 +15697,17 @@ paths:
 
         members are covered, and each theme aggregates over the members
 
-        present in the frame.
+        present in the frame. Curated themes are India-only (seeded NSE
+
+        constituents), so classify=theme with market=america returns an
+
+        empty `groups` list without fetching: joining India membership to
+
+        the US frame by bare symbol would collide on tickers like RBA
+
+        (RB Global) and fabricate 1-stock themes. The frontend keys its
+
+        India-only guidance off that empty payload.
 
 
         Fail-soft: returns an empty `groups` list on any error (never 500),
@@ -15434,7 +15827,9 @@ paths:
       - sector
   /api/sector/themes/{slug}:
     get:
-      description: Theme detail + sorted constituent symbols. 404 for unknown slug.
+      description: 'Theme detail + sorted constituent symbols and quote-enriched members
+
+        (same TV frame the groups aggregate uses). 404 for unknown slug.'
       operationId: get_theme_detail_api_sector_themes__slug__get
       parameters:
       - in: path
@@ -15866,6 +16261,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+      security:
+      - bearerAuth: []
       summary: Run Strategy Runner
       tags:
       - strategy-runner

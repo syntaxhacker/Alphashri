@@ -29,15 +29,16 @@ import {
   subscribe,
 } from "@/state/chartPatterns";
 
-vi.mock("@/utils/loadEcharts", () => ({
-  loadEcharts: async () => ({
+vi.mock("@/utils/loadEcharts", () => {
+  const load = async () => ({
     init: () => ({
       setOption: vi.fn(),
       resize: vi.fn(),
       dispose: vi.fn(),
     }),
-  }),
-}));
+  });
+  return { loadEcharts: load, loadEchartsMini: load };
+});
 
 const { dedupeKeyCalls } = vi.hoisted(() => ({ dedupeKeyCalls: { count: 0 } }));
 

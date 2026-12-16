@@ -83,12 +83,15 @@ const CUE_ROW_HEIGHT = "16px";
  *  the catalyst header, so no page text can interleave with the ticker rows. */
 const DRAWER_TICKER_SPACER_HEIGHT = "104px";
 
-/** The tape only ever lives in the 148px desktop rail / 168px mobile drawer.
+/** The tape only ever lives in the 176px desktop rail / 168px mobile drawer.
  *  Stacking label / price / change in three rows makes tile width the widest
  *  *single* field (~65px at 12px) instead of label+price (~136px). Two tiles
- *  then fit the 144px rail scroller, so BANKNIFTY is fully on screen at first
- *  paint instead of showing a cut "BA" at the rail boundary. The signed
- *  absolute + percent change stays in the tooltip (see `title` below). */
+ *  fit the 168px rail strip (176 − 8px header padding), so on desktop the
+ *  scroller wraps: the third tile drops to a second row at full width
+ *  instead of peeking clipped mid-price ("SEN 73,…") at the rail edge
+ *  (§7.4 caps clipped labels). The mobile drawer keeps the single-row
+ *  horizontal scroll — its reserved spacer band is measured against it.
+ *  The signed absolute + percent change stays in the tooltip (see `title`). */
 const TICKER_TILE_WIDTH = 68;
 const TICKER_GRID = {
   display: "grid",
@@ -228,6 +231,9 @@ interface TickerContainerProps {
   children?: JSX.Element;
   title?: string;
   itemCount: number;
+  /** Desktop rail: wrap tiles onto fully visible rows instead of clipping
+   *  the next tile at the strip edge. The mobile drawer scrolls one row. */
+  wrap?: boolean;
 }
 
 function TickerContainer(props: TickerContainerProps) {
@@ -301,10 +307,9 @@ function TickerContainer(props: TickerContainerProps) {
           "align-items": "center",
           gap: "4px",
           width: "100%",
-          height: TICKER_HEIGHT,
-          "overflow-x": "auto",
-          "overflow-y": "hidden",
-          "flex-wrap": "nowrap",
+          ...(props.wrap
+            ? { "flex-wrap": "wrap", "overflow-x": "hidden", "overflow-y": "visible", height: "auto" }
+            : { "flex-wrap": "nowrap", "overflow-x": "auto", "overflow-y": "hidden", height: TICKER_HEIGHT }),
           "min-width": "0px",
           "box-sizing": "border-box",
           "scrollbar-width": "none",
@@ -632,6 +637,7 @@ export function MarketTicker(props: MarketTickerProps) {
               <TickerContainer
                 title={`Updated: ${formatLastUpdated(d().last_updated)}`}
                 itemCount={sortedSymbols().length}
+                wrap={!props.mobile}
               >
                 <For each={sortedSymbols()}>{(symbol) => (
                   <TickerItem symbol={symbol} item={d().tickers[symbol]} />

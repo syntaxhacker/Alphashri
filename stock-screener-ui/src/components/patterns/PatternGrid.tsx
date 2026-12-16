@@ -1,5 +1,5 @@
 import { createMemo, For } from "solid-js";
-import { SimpleGrid, useMediaQuery } from "@/ui";
+import { Box } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternCard } from "./PatternCard";
 
@@ -14,11 +14,6 @@ export interface PatternGridProps {
 }
 
 export function PatternGrid(props: PatternGridProps) {
-  const isWide = useMediaQuery("(min-width: 1400px)");
-  const isDesktop = useMediaQuery("(min-width: 1200px)");
-  const isTablet = useMediaQuery("(min-width: 900px)");
-  const cols = createMemo(() => (isWide() ? 4 : isDesktop() ? 3 : isTablet() ? 2 : 1));
-
   const activeIdentity = createMemo(() => {
     const hit = props.activeHit ?? null;
     return hit
@@ -49,21 +44,31 @@ export function PatternGrid(props: PatternGridProps) {
     );
   };
 
+  // Column count follows the grid container's own width, not the viewport:
+  // opening the docked chart shrinks the region this grid sits in, and a
+  // viewport-based count kept 4 columns there, crushing cards to initials.
+  // Breakpoints keep each card >= ~310px (2 cols from 672px, 3 from 1024px,
+  // 4 from 1280px), the same container-query pattern as PatternFilterRail.
   return (
-    <SimpleGrid cols={cols()} spacing={8} data-testid="patterns-grid" className="min-w-0">
-      <For each={props.hits}>
-        {(hit) => (
-          <PatternCard
-            hit={hit}
-            selected={isActive(hit)}
-            onClick={props.onSelect}
-            onExpand={props.onExpand}
-            onShowMembers={props.onShowMembers}
-            onSymbolOpen={props.onSymbolOpen}
-            onChartPrefetch={props.onChartPrefetch}
-          />
-        )}
-      </For>
-    </SimpleGrid>
+    <Box className="@container min-w-0" data-testid="patterns-grid-container">
+      <Box
+        data-testid="patterns-grid"
+        className="grid min-w-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3 @7xl:grid-cols-4"
+      >
+        <For each={props.hits}>
+          {(hit) => (
+            <PatternCard
+              hit={hit}
+              selected={isActive(hit)}
+              onClick={props.onSelect}
+              onExpand={props.onExpand}
+              onShowMembers={props.onShowMembers}
+              onSymbolOpen={props.onSymbolOpen}
+              onChartPrefetch={props.onChartPrefetch}
+            />
+          )}
+        </For>
+      </Box>
+    </Box>
   );
 }

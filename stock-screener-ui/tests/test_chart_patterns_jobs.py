@@ -9,6 +9,8 @@ from sqlalchemy.orm import sessionmaker
 from chart_patterns import jobs, store
 from db.models.chart_patterns import PatternComputeJob
 
+pytestmark = pytest.mark.unit
+
 
 def _wait_for(pred, timeout=5.0):
     end = time.time() + timeout

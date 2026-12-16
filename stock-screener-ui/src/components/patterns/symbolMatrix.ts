@@ -1,6 +1,5 @@
 import { TIMEFRAME_LABELS, TIMEFRAME_ORDER } from "@/config/patterns";
 import { selectLastN } from "./selectLastN";
-import { directionGlyph as canonicalDirectionGlyph } from "./patternTone";
 import type { PatternHitDTO, PatternMatrixCell, PatternMatrixRow } from "@/types/chartPatterns";
 
 export type MatrixCell = PatternMatrixCell;
@@ -18,18 +17,6 @@ export function formatTfLabel(tf: string): string {
 // Canonical home is `./patternFormat`; re-exported so existing imports keep working.
 export { formatMatrixPrice, formatMatrixPct } from "./patternFormat";
 
-// Both helpers project the canonical direction map in `patternTone`; the
-// wrappers keep the string/string signature existing matrix consumers import.
-export function directionTone(
-  direction: string | null | undefined,
-): "success" | "error" | "dimmed" {
-  return canonicalDirectionGlyph(direction).tone;
-}
-
-export function directionGlyph(direction: string | null | undefined): string {
-  return canonicalDirectionGlyph(direction).glyph;
-}
-
 function tfRank(tf: string): number {
   const exact = TIMEFRAME_ORDER.indexOf(tf);
   if (exact >= 0) return exact;
@@ -42,7 +29,10 @@ export function matrixTfOrder(timeframes: string[]): string[] {
   return [...timeframes].sort((a, b) => tfRank(a) - tfRank(b));
 }
 
-export function isFresherHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
+export function isFresherHit(
+  a: Pick<PatternHitDTO, "bars_ago" | "end_date" | "id">,
+  b: Pick<PatternHitDTO, "bars_ago" | "end_date" | "id">,
+): boolean {
   const barsA = a.bars_ago ?? Number.POSITIVE_INFINITY;
   const barsB = b.bars_ago ?? Number.POSITIVE_INFINITY;
   if (barsA !== barsB) return barsA < barsB;
@@ -70,20 +60,4 @@ export function lastNHitsPerTimeframe(hits: PatternHitDTO[], n: number): Pattern
   // jump ahead of a closer one just because an older duplicate sorted earlier.
   picked.sort((a, b) => (indexOf.get(a[0]) ?? 0) - (indexOf.get(b[0]) ?? 0));
   return picked.flat();
-}
-
-export function latestHitPerTimeframe(hits: PatternHitDTO[]): PatternHitDTO[] {
-  const byKey = new Map<string, PatternHitDTO>();
-  const order: string[] = [];
-  for (const hit of hits) {
-    const key = `${hit.symbol}|${hit.timeframe}`;
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, hit);
-      order.push(key);
-    } else if (isFresherHit(hit, prev)) {
-      byKey.set(key, hit);
-    }
-  }
-  return order.map((key) => byKey.get(key)).filter((hit): hit is PatternHitDTO => Boolean(hit));
 }

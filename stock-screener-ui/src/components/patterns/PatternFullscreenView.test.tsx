@@ -14,6 +14,8 @@ vi.mock("@/ui", async () => {
         type="button"
         data-testid={props["data-testid"]}
         aria-label={props["aria-label"]}
+        title={props.title}
+        aria-pressed={props["aria-pressed"]}
         aria-busy={props.loading ? "true" : undefined}
         disabled={Boolean(props.loading || props.disabled)}
         onClick={props.onClick}
@@ -212,7 +214,7 @@ describe("PatternFullscreenView", () => {
     expect(screen.getByTestId("patterns-chart-legend-item-52W Low")).toHaveTextContent(
       /52W Low\s*₹80\.00/,
     );
-    // PDH/PDL are filtered from the legend (they still exist as price lines on the chart)
+    // PDH/PDL session levels are not drawn on the chart (no legend entries)
     expect(screen.queryByTestId("patterns-chart-legend-item-PDH")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-chart-legend-item-PDL")).not.toBeInTheDocument();
     expect(fetchLevelBook).toHaveBeenCalledWith(
@@ -339,7 +341,9 @@ describe("PatternFullscreenView", () => {
     expect(screen.getByTestId("chart-empty-note")).toHaveTextContent(
       "no candles for QUINTEGRA 1D in session 2026-11-15",
     );
-    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent("no_data");
+    expect(screen.getByTestId("chart-empty-reason")).toHaveTextContent(
+      "No chart data for this symbol.",
+    );
   });
 
   test("keeps the collapsible pivot list in the panel", () => {
@@ -437,7 +441,7 @@ describe("PatternFullscreenView", () => {
     render(() => <PatternFullscreenView opened onClose={vi.fn()} hit={HIT} candles={[]} />);
     expect(screen.getByText("IRCON · Falling Wedge")).toBeInTheDocument();
     expect(screen.getAllByText("IRCON").length).toBeGreaterThan(0);
-    expect(screen.getByText(/1D · 26 Sep · 2d ago/)).toBeInTheDocument();
+    expect(screen.getByText(/1D · just formed · 2d/)).toBeInTheDocument();
     
     expect(screen.getByText("Higher lows into a falling wedge.")).toBeInTheDocument();
     expect(screen.getByText(/113\.40/)).toBeInTheDocument();
@@ -624,6 +628,32 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
     expect(onLive).toHaveBeenCalledTimes(1);
   });
 
+  test("docked pin button toggles the pinned state via onPin", () => {
+    const [pinned, setPinned] = createSignal(false);
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        onPin={() => setPinned((prev) => !prev)}
+        pinned={pinned()}
+        hit={HIT}
+        candles={[]}
+      />
+    ));
+
+    const pin = screen.getByTestId("patterns-chart-pin");
+    expect(pin).toHaveAttribute("aria-label", "Pin chart");
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(pin);
+    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-label", "Chart pinned");
+    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByTestId("patterns-chart-pin"));
+    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("docked variant hides the expand control when no maximize handler is given", () => {
     render(() => <PatternFullscreenView opened docked onClose={vi.fn()} hit={HIT} candles={[]} />);
     expect(screen.getByTestId("patterns-chart-dock")).toBeInTheDocument();
@@ -689,8 +719,8 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         end_date: candles[candles.length - 1]!.t,
       },
     ];
-    // PDH/PDL are drawable only from LevelBook session levels, and a loaded
-    // LevelBook suppresses the srZones fallback — mirror the zone into the book.
+    // A loaded LevelBook suppresses the srZones fallback — mirror the zone
+    // into the book. Its PDH/PDL session fixtures must be ignored by the chart.
     const levelBook: LevelBookPayload = {
       schema_version: 1,
       symbol: "IRCON",
@@ -743,22 +773,22 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
       />
     ));
 
-    // VWAP is disabled on 1D; PDH/PDL are default-enabled. Total 8 active.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
+    // VWAP is disabled on 1D. Total 6 active (PDH/PDL session levels are not drawn).
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
     expect(screen.getByTestId("patterns-chart-indicators-trigger")).toHaveAttribute(
       "aria-label",
-      "Indicators 8 active",
+      "Indicators 6 active",
     );
     const chipRow = screen.getByTestId("chart-active-indicators");
-    expect(chipRow).toHaveAttribute("data-active-count", "8");
-    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(7);
+    expect(chipRow).toHaveAttribute("data-active-count", "6");
+    expect(chipRow.querySelectorAll("[data-indicator]")).toHaveLength(5);
     expect(chipRow).toHaveTextContent("SMA20");
     expect(chipRow).toHaveTextContent("SMA50");
     expect(chipRow).toHaveTextContent("SMA200");
     expect(chipRow).toHaveTextContent("BB");
     expect(chipRow).toHaveTextContent("S/R");
-    expect(chipRow).toHaveTextContent("PDH");
-    expect(chipRow).toHaveTextContent("PDL");
+    expect(chipRow).not.toHaveTextContent("PDH");
+    expect(chipRow).not.toHaveTextContent("PDL");
     expect(chipRow).not.toHaveTextContent("Crosses");
     expect(chipRow.querySelector('[data-indicator="crosses"]')).toBeNull();
 
@@ -777,14 +807,14 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         levelBook={levelBook}
       />
     ));
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("8");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("6");
     expect(screen.getByTestId("chart-active-indicators")).toHaveAttribute(
       "data-active-count",
-      "8",
+      "6",
     );
     expect(
       screen.getByTestId("chart-active-indicators").querySelectorAll("[data-indicator]"),
-    ).toHaveLength(7);
+    ).toHaveLength(5);
   });
 });
 
@@ -815,6 +845,41 @@ describe("PatternFullscreenView full-chart page link", () => {
     expect(screen.getByRole("link", { name: "Open full chart page" })).toHaveAttribute(
       "href",
       "/chart/AAPL?market=usa",
+    );
+  });
+
+  test("the modal chart-page link preserves a non-default timeframe", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        symbol="IRCON"
+        hit={HIT}
+        candles={[]}
+        timeframe="15m"
+      />
+    ));
+    expect(screen.getByRole("link", { name: "Open full chart page" })).toHaveAttribute(
+      "href",
+      "/chart/IRCON?tf=15m",
+    );
+  });
+
+  test("the modal chart-page link preserves timeframe alongside the US market marker", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        symbol="AAPL"
+        market="usa"
+        hit={null}
+        candles={[]}
+        timeframe="5m"
+      />
+    ));
+    expect(screen.getByRole("link", { name: "Open full chart page" })).toHaveAttribute(
+      "href",
+      "/chart/AAPL?market=usa&tf=5m",
     );
   });
 
@@ -1020,6 +1085,151 @@ function renderDockWithNoSymbol(mode: "chart" | "options") {
     </SymbolDockContext.Provider>
   ));
 }
+
+describe("PatternFullscreenView dock header tooltips", () => {
+  afterEach(() => cleanup());
+
+  test("every icon-only dock header control carries a title matching its tooltip copy", () => {
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{
+          preview: vi.fn(),
+          endPreview: vi.fn(),
+          open: vi.fn(),
+          close: vi.fn(),
+          pinned: false,
+          mode: () => "chart",
+          symbol: () => "IRCON",
+          setOutlet: vi.fn(),
+        }}
+      >
+        <PatternFullscreenView
+          opened
+          docked
+          onClose={vi.fn()}
+          onPrev={vi.fn()}
+          onNext={vi.fn()}
+          positionLabel="1 / 3"
+          onRefresh={vi.fn()}
+          onPin={vi.fn()}
+          pinned={false}
+          onMaximize={vi.fn()}
+          asOf="2026-09-20T15:30"
+          onLive={vi.fn()}
+          hit={null}
+          symbol="IRCON"
+          candles={[]}
+          timeframe="1D"
+          timeframes={[]}
+          onTimeframeChange={vi.fn()}
+        />
+      </SymbolDockContext.Provider>
+    ));
+
+    const expectNamed = (testId: string, title: string, ariaLabel: string) => {
+      const el = screen.getByTestId(testId);
+      expect(el, testId).toHaveAttribute("title", title);
+      expect(el, testId).toHaveAttribute("aria-label", ariaLabel);
+    };
+
+    expectNamed("dock-option-chain", "Open option chain", "Open option chain");
+    expectNamed("patterns-chart-prev", "Previous pattern (↑)", "Previous pattern");
+    expectNamed("patterns-chart-next", "Next pattern (↓)", "Next pattern");
+    expectNamed("patterns-dock-refresh", "Refresh chart data", "Refresh chart data");
+    expectNamed("patterns-dock-tv", "View IRCON on TradingView", "Open IRCON on TradingView");
+    expectNamed("patterns-dock-copy", "Copy IRCON", "Copy IRCON");
+    expectNamed("patterns-chart-pin", "Pin chart", "Pin chart");
+    expectNamed("patterns-chart-expand", "Expand to full screen", "Expand chart");
+    expectNamed("patterns-chart-close", "Close preview", "Close chart preview");
+    expect(screen.getByTestId("patterns-chart-live")).toHaveAttribute("title", "Return to live data");
+
+    // The indicators trigger is icon+count in compact pose; its native title
+    // must carry the same dynamic count as its accessible name.
+    const indicators = screen.getByTestId("patterns-chart-indicators-trigger");
+    expect(indicators.getAttribute("title")).toBe(indicators.getAttribute("aria-label"));
+    expect(indicators.getAttribute("title")).toMatch(/^Indicators \d+ active$/);
+
+    // The timeframe control shows its value as text (not icon-only) and is
+    // named by aria-label; the native Select stub carries no title contract.
+    expect(screen.getByTestId("patterns-timeframe-select")).toHaveAttribute("aria-label", "Timeframe");
+  });
+
+  test("dock TV/Copy titles and copy value follow in-dock next navigation without remount", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    // Simulate Next: the dock stays mounted while its symbol moves TRENT -> TATACONSUM.
+    const [symbol, setSymbol] = createSignal("TRENT");
+    render(() => (
+      <SymbolDockContext.Provider
+        value={{
+          preview: vi.fn(),
+          endPreview: vi.fn(),
+          open: vi.fn(),
+          close: vi.fn(),
+          pinned: false,
+          mode: () => "chart",
+          symbol: () => symbol(),
+          setOutlet: vi.fn(),
+        }}
+      >
+        <PatternFullscreenView
+          opened
+          docked
+          onClose={vi.fn()}
+          onPrev={vi.fn()}
+          onNext={vi.fn()}
+          positionLabel="1 / 3"
+          onRefresh={vi.fn()}
+          hit={null}
+          symbol={symbol()}
+          candles={[]}
+          timeframe="1D"
+          timeframes={[]}
+          onTimeframeChange={vi.fn()}
+        />
+      </SymbolDockContext.Provider>
+    ));
+
+    expect(screen.getByTestId("patterns-dock-tv")).toHaveAttribute(
+      "title",
+      "View TRENT on TradingView",
+    );
+    expect(screen.getByTestId("patterns-dock-copy")).toHaveAttribute("title", "Copy TRENT");
+
+    setSymbol("TATACONSUM");
+
+    const tv = screen.getByTestId("patterns-dock-tv");
+    expect(tv).toHaveAttribute("title", "View TATACONSUM on TradingView");
+    expect(tv).toHaveAttribute("aria-label", "Open TATACONSUM on TradingView");
+    expect(tv.getAttribute("title")).not.toContain("TRENT");
+    const copy = screen.getByTestId("patterns-dock-copy");
+    expect(copy).toHaveAttribute("title", "Copy TATACONSUM");
+    expect(copy).toHaveAttribute("aria-label", "Copy TATACONSUM");
+    expect(copy.getAttribute("title")).not.toContain("TRENT");
+
+    await fireEvent.click(copy);
+    expect(writeText).toHaveBeenCalledWith("TATACONSUM");
+    vi.unstubAllGlobals();
+  });
+
+  test("pinned dock control title follows the pinned state", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        onPin={vi.fn()}
+        pinned
+        hit={null}
+        symbol="IRCON"
+        candles={[]}
+      />
+    ));
+    const pin = screen.getByTestId("patterns-chart-pin");
+    expect(pin).toHaveAttribute("title", "Chart pinned");
+    expect(pin).toHaveAttribute("aria-label", "Chart pinned");
+  });
+});
 
 describe("PatternFullscreenView levelbook failure", () => {
   beforeEach(() => vi.clearAllMocks());

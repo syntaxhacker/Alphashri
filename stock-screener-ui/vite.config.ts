@@ -118,6 +118,20 @@ export default defineConfig(({ mode }) => {
             // other, so none of these groups can form a circular chunk. All of
             // them still load only through the loadEcharts() dynamic import.
             if (id.includes("node_modules/zrender")) return "echarts-zrender";
+            const echartsId = id.includes("node_modules/echarts") ? id.split("\\").join("/") : null;
+            if (echartsId) {
+              // Minimal registry (echartsRegistrationMini): its chart/component
+              // trees plus the shared helper/axis trees they import. Grouping
+              // mini charts+components in one chunk keeps their cross-imports
+              // intra-chunk; full-only modules only ever import from it
+              // (one-way), so no circular chunk forms. Without this split the
+              // broad chunks below would bundle full-only charts/components
+              // into the files a mini-only load downloads.
+              const miniChart = /node_modules\/echarts\/lib\/chart\/(line|scatter|candlestick|helper)(\/|\.js$)/.test(echartsId);
+              const miniComponent = /node_modules\/echarts\/lib\/component\/(grid|tooltip|axisPointer|axis|marker|dataZoom|toolbox|legend|title|helper)(\/|\.js$)/.test(echartsId)
+                || /node_modules\/echarts\/lib\/component\/(grid|gridSimple|tooltip|axisPointer|markLine|dataZoom|dataZoomInside|dataZoomSlider|toolbox|legend|legendPlain|legendScroll|title)\.js$/.test(echartsId);
+              if (miniChart || miniComponent) return "echarts-minis";
+            }
             if (id.includes("node_modules/echarts/lib/chart/")) {
               const advanced = /lib[\\/]chart[\\/](graph|tree|treemap|sankey|sunburst|radar|parallel|lines|custom|map|themeRiver|chord|heatmap|gauge|funnel|boxplot|effectScatter|helper|pie|candlestick)[\\/]/.test(id);
               return advanced ? "echarts-charts-advanced" : "echarts-charts";
@@ -156,13 +170,19 @@ export default defineConfig(({ mode }) => {
           '**/*.db-journal',
         ],
       },
+      // VITE_PROXY_TARGET overrides the dev proxy only (server-side, never
+      // sent to the client). VITE_API_BASE_URL is also read client-side as an
+      // absolute base, so pointing it at an alternate local backend port
+      // (start.sh API_PORT, e.g. 8876) would make the browser dial that port
+      // directly — which fails in Codespaces. Use VITE_PROXY_TARGET for the
+      // alternate port and leave the client on the same-origin proxy.
       proxy: {
         '/api': {
-          target: env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
+          target: env.VITE_PROXY_TARGET || env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
           changeOrigin: true
         },
         '/ws': {
-          target: env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
+          target: env.VITE_PROXY_TARGET || env.VITE_API_BASE_URL || 'http://127.0.0.1:8765',
           ws: true,
           changeOrigin: true
         }

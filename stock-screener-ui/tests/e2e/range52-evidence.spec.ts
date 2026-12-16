@@ -231,6 +231,11 @@ async function clickSide(page: Page, side: "high" | "low"): Promise<void> {
   await clickSegmented(page, "range52-side-selector", side);
 }
 
+/** Date-group headers exist only under the recent sort (closest is flat). */
+async function selectRecentSort(page: Page): Promise<void> {
+  await page.getByTestId("range52-sort-select").locator("select").selectOption("recent");
+}
+
 /** ECharts paints asynchronously on its own canvas; visibility of the canvas
  *  element alone does not prove the quadrant rendered. Poll painted pixels
  *  (same read as screener-vis-consistency-evidence) with a bounded budget.
@@ -318,10 +323,13 @@ test.describe("range52 evidence", () => {
           ["SUNPHARMA", { highDays: 0, highDate: "2026-12-04", lowDays: 22, lowDate: "2026-11-12" }],
         ]),
       );
+      await selectRecentSort(page);
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText("High last touched", {
         timeout: 30_000,
       });
+      // Every fixture row touched the high on the 4 Dec snapshot date.
+      await expect(page.getByTestId("range52-new-high-RELIANCE")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("range52-row-RELIANCE")).toBeVisible({ timeout: 30_000 });
       await shoot(page, "range52-timeline-today", vp.width, '[data-testid="range52-list"]');
     });
@@ -341,6 +349,7 @@ test.describe("range52 evidence", () => {
           ["HDFCBANK", { highDays: 1, highDate: "2026-12-03", lowDays: 30, lowDate: "2026-11-04" }],
         ]),
       );
+      await selectRecentSort(page);
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-03")).toContainText("3 Dec", {
         timeout: 30_000,
@@ -366,6 +375,7 @@ test.describe("range52 evidence", () => {
         ]),
       );
       await clickSide(page, "low");
+      await selectRecentSort(page);
       await clickTouchWindow(page, "atClose");
       await expect(page.getByTestId("range52-group-header-2026-12-04")).toContainText(
         "Low last touched",
@@ -387,6 +397,8 @@ test.describe("range52 evidence", () => {
       await expect(page.getByTestId("range52-distance-TCS")).toContainText("below high", {
         timeout: 30_000,
       });
+      // Default closest-to-high sort with gap chips (HDFCBANK ~1% leads FULL_BULK).
+      await expect(page.getByTestId("range52-gap-TCS")).toContainText("to high", { timeout: 30_000 });
       await shoot(page, "range52-range-high", vp.width, '[data-testid="range52-list"]');
     });
 

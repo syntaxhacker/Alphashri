@@ -990,4 +990,59 @@ describe("MarketTicker — responsive rail fit (390px drawer / 1600px sidebar)",
     setRailGeometry(container, 124, 582);
     expect(screen.getByTestId("market-ticker-scroll-cue")).toBeVisible();
   });
+
+  it("1600: every index label renders fully — the third tile wraps, never clipped at the rail edge", async () => {
+    // The evidence payload (tests/mocks/apiResponses.ts): three indices whose
+    // 9-character mono prices (~65px at 12px) cannot shrink below the tile.
+    const threeIndexData = {
+      tickers: {
+        "^NSEI": { symbol: "^NSEI", name: "NIFTY 50", price: 22450.3, change: 125.5, change_percent: 0.56, is_positive: true },
+        "^NSEBANK": { symbol: "^NSEBANK", name: "NIFTY BANK", price: 47890.15, change: -45.2, change_percent: -0.09, is_positive: false },
+        SENSEX: { symbol: "SENSEX", name: "SENSEX", price: 73890.5, change: 210.3, change_percent: 0.29, is_positive: true },
+      },
+      last_updated: "2025-06-15T10:30:00Z",
+      loading: false,
+      error: null,
+    };
+    mockFetch.mockResolvedValue({ ok: true, json: async () => threeIndexData });
+    render(() => (<UIProvider><MarketTicker variant="tape" /></UIProvider>));
+    await screen.findByTestId("ticker-sensex");
+
+    const container = screen.getByTestId("market-ticker");
+    // Wrap, don't scroll-clip: no horizontal scroll owner on desktop, and no
+    // fixed height / hidden overflow to clip the wrapped row vertically.
+    expect(container.style.getPropertyValue("flex-wrap")).toBe("wrap");
+    expect(container.style.getPropertyValue("overflow-x")).toBe("hidden");
+    expect(container.style.getPropertyValue("overflow-y")).toBe("visible");
+    expect(container.style.getPropertyValue("height")).toBe("auto");
+
+    // Rail arithmetic: 176px rail − 8px header padding − 4px tape padding =
+    // 164px content box. Two 68px tiles + gap fit a row (140px); three do
+    // not (212px) — so wrap is what puts SENSEX on its own full row instead
+    // of the old ~22px clipped peek at the rail edge.
+    const tileWidth = Number.parseFloat(screen.getByTestId("ticker-nsei").style.width);
+    const gap = Number.parseFloat(container.style.gap || "0");
+    const padding =
+      Number.parseFloat(container.style.paddingLeft || "0") +
+      Number.parseFloat(container.style.paddingRight || "0");
+    const contentWidth = 176 - 8 - padding;
+    expect(2 * tileWidth + gap).toBeLessThanOrEqual(contentWidth);
+    expect(3 * tileWidth + 2 * gap).toBeGreaterThan(contentWidth);
+
+    // Every label and price renders in full, content-sized inside its tile
+    // (widest mono field 9 chars × 7.2px ≈ 65px ≤ 68px tile, no clipping).
+    for (const [id, label, priceText] of [
+      ["ticker-nsei", "NIFTY", "22,450.30"],
+      ["ticker-nsebank", "BANKNIFTY", "47,890.15"],
+      ["ticker-sensex", "SENSEX", "73,890.50"],
+    ] as const) {
+      const tile = screen.getByTestId(id);
+      expect(within(tile).getByText(label)).toBeInTheDocument();
+      const price = within(tile).getByTestId(`ticker-price-${id.replace("ticker-", "")}`);
+      expect(price).toHaveTextContent(priceText);
+      expect(price.style.whiteSpace).toBe("nowrap");
+      expect(price.style.overflow).not.toBe("hidden");
+      expect(priceText.length * 7.2).toBeLessThanOrEqual(tileWidth);
+    }
+  });
 });

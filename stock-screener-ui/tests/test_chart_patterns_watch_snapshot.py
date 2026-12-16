@@ -14,6 +14,8 @@ import pytest
 
 from chart_patterns import watch as watch_mod
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def snapshot_env(monkeypatch):
@@ -60,26 +62,27 @@ def test_refresh_snapshot_builds_all_combos(monkeypatch, snapshot_env):
     monkeypatch.setattr(watch_mod, "arm", fake_arm)
     monkeypatch.setattr(watch_mod, "live", fake_live)
 
-    assert watch_mod.refresh_snapshot() == len(watch_mod.SETUPS) * len(
-        watch_mod._SNAPSHOT_UNIVERSES
-    )
-    assert sorted(seen) == sorted(
+    # Computed setups are skipped for the "live" job universe (no
+    # constituent list to resolve); every other combo builds.
+    expected = [
         (setup_id, universe, "1D")
-        for setup_id in watch_mod.SETUPS
+        for setup_id, setup in watch_mod.SETUPS.items()
         for universe in watch_mod._SNAPSHOT_UNIVERSES
-    )
-    for setup_id in watch_mod.SETUPS:
-        for universe in watch_mod._SNAPSHOT_UNIVERSES:
-            payload = snapshot_env[(setup_id, universe, "1D")][0]
-            assert set(payload) == {
-                "setup", "min_rel_volume", "updated_at", "items",
-            }
-            assert payload["setup"] == setup_id
-            assert payload["min_rel_volume"] == pytest.approx(
-                watch_mod.SETUPS[setup_id]["default_min_rel_volume"]
-            )
-            assert payload["updated_at"]
-            assert payload["items"][0]["state"] == "triggered"
+        if not (universe == "live" and setup.get("kind", "pattern") == "computed")
+    ]
+    assert watch_mod.refresh_snapshot() == len(expected)
+    assert sorted(seen) == sorted(expected)
+    for setup_id, universe, _tf in expected:
+        payload = snapshot_env[(setup_id, universe, "1D")][0]
+        assert set(payload) == {
+            "setup", "min_rel_volume", "updated_at", "items",
+        }
+        assert payload["setup"] == setup_id
+        assert payload["min_rel_volume"] == pytest.approx(
+            watch_mod.SETUPS[setup_id]["default_min_rel_volume"]
+        )
+        assert payload["updated_at"]
+        assert payload["items"][0]["state"] == "triggered"
 
 
 def test_refresh_snapshot_skips_failing_combo(monkeypatch, snapshot_env):
@@ -93,7 +96,13 @@ def test_refresh_snapshot_skips_failing_combo(monkeypatch, snapshot_env):
     monkeypatch.setattr(watch_mod, "arm", fake_arm)
     monkeypatch.setattr(watch_mod, "live", _fake_live)
 
-    total = len(watch_mod.SETUPS) * len(watch_mod._SNAPSHOT_UNIVERSES)
+    # Same combo set as builds_all_combos: computed × "live" is skipped.
+    total = sum(
+        1
+        for setup in watch_mod.SETUPS.values()
+        for universe in watch_mod._SNAPSHOT_UNIVERSES
+        if not (universe == "live" and setup.get("kind", "pattern") == "computed")
+    )
     assert watch_mod.refresh_snapshot() == total - 1
     assert ("breakout", "nifty500", "1D") not in snapshot_env
     assert ("breakout", "nifty50", "1D") in snapshot_env

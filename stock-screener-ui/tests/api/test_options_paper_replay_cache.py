@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 os.environ.setdefault("CI_MODE", "1")
 
 import config  # noqa: E402
@@ -33,6 +35,9 @@ STRIKES = (82.5, 85.0)
 @pytest.fixture(autouse=True)
 def _lot_size(monkeypatch):
     monkeypatch.setattr(service, "get_lot", lambda symbol: 1000)
+    monkeypatch.setattr(
+        service, "resolve_lot_size",
+        lambda underlying, expiry=None, **kw: 1000, raising=False)
     monkeypatch.setattr(spec, "_live_listing", lambda symbol: [], raising=False)
 
 
@@ -136,6 +141,31 @@ def test_position_replay_cache_invalidates_on_leg_edit(
     payload = auth_client.get(url, params={"endTs": END_TS}).json()
     assert len(calls) == 2
     assert payload["legs"][0]["qty"] == 2000
+
+
+def test_position_replay_cache_invalidates_on_entry_premium_edit(
+        auth_client, chain, db, monkeypatch):
+    """Stored entry premium is part of the fingerprint (booked-price fix)."""
+    position = _place(auth_client, _replay_body())["position"]
+    calls = _count_builds(monkeypatch)
+    url = f"/api/options-paper/replay/{position['id']}"
+
+    first = auth_client.get(url, params={"endTs": END_TS}).json()
+    assert len(calls) == 1
+    first_leg = next(l for l in first["legs"] if l["key"] == "82.5-CE")
+    assert first_leg["entryPremium"] == pytest.approx(2.5)
+
+    leg = next(
+        item for item in db.query(OptionPaperPosition).get(position["id"]).legs
+        if float(item.strike) == 82.5
+    )
+    leg.entry_premium = 1.0
+    db.commit()
+
+    second = auth_client.get(url, params={"endTs": END_TS}).json()
+    assert len(calls) == 2
+    second_leg = next(l for l in second["legs"] if l["key"] == "82.5-CE")
+    assert second_leg["entryPremium"] == pytest.approx(1.0)
 
 
 def test_position_replay_cache_invalidates_on_new_snapshot(

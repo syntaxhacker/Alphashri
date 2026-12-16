@@ -37,6 +37,7 @@ import config
 from sqlalchemy.exc import IntegrityError
 
 from .detectors import (
+    NIFTY500_MOVE_5M_PCT,
     PATTERN_BREAKOUT_HIGH_SCORE,
     PATTERN_BREAKOUT_MIN_SCORE,
     PRICE_MOVE_1M_COOLDOWN_SEC,
@@ -57,6 +58,7 @@ from .detectors import (
     detect_index_level_cross,
     index_level_fingerprint,
     detect_pattern_transitions,
+    detect_nifty500_move,
     detect_pattern_trigger_cross,
     detect_price_move,
     detect_sector_turn,
@@ -73,6 +75,11 @@ from .detectors import (
 )
 
 logger = logging.getLogger(__name__)
+# Root stays WARNING (alembic.ini fileConfig installs the handler, not an
+# INFO level), so INFO lines (e.g. the pattern-tick skip below) are dropped
+# at this logger live. Scope INFO to this logger only — mirrors
+# api/news/news_poller.py's poller_logger.setLevel(logging.INFO).
+logger.setLevel(logging.INFO)
 
 # V498 schema (db/models/notifier.py). Imported defensively so this module
 # stays importable while the schema lane is in flight; the Db store and
@@ -91,6 +98,11 @@ __all__ = [
     "MAX_EVENTS_PER_MINUTE",
     "STALE_MAX_AGE_SEC",
     "WEEK52_REF_TTL_SEC",
+    "NIFTY500_MEMBERS_TTL_SEC",
+    "NIFTY500_MOVE_5M_PCT_ENV",
+    "NIFTY500_DIGEST_ENV",
+    "aggregate_candidates",
+    "bust_nifty500_digest_buffer",
     "WATCHLIST_SCOPE",
     "WATCHLIST_TTL_SEC",
     "WATCH_MAX_EVALUATED_PER_TICK",
@@ -295,6 +307,71 @@ class InMemoryDetectorStateStore:
         self, key: str, payload: Mapping[str, Any], *, expires_at: Optional[datetime] = None
     ) -> None:
         self._rows[key] = (json.loads(json.dumps(dict(payload), default=str)), expires_at)
+
+
+def _release_read_txn(db: Any) -> None:
+    # A read-only commit ends the SELECT txn without discarding flushed
+    # caller rows, so pure detector work runs with no DB txn open; the
+    # tick's write lock is then held only for the closing replay+emit.
+    try:
+        if db is None or not hasattr(db, "in_transaction"):
+            return
+        if getattr(db, "new", None) or getattr(db, "dirty", None) or getattr(db, "deleted", None):
+            return
+        if db.in_transaction():
+            db.commit()
+    except Exception:
+        logger.warning("notifier read-txn release failed; continuing with open txn", exc_info=True)
+
+
+class _BufferedDetectorStateStore:
+    """Per-limb buffer over a DetectorStateStore (prod: DbDetectorStateStore).
+
+    ``put`` records in memory only, so no flush upgrades the session to a
+    write txn during detector computation / snapshot shaping; ``replay``
+    writes the batch in the limb's short closing txn (states + events
+    commit together, so a limb failure rolls back only this limb).
+    """
+
+    def __init__(self, underlying: Any, db: Any = None) -> None:
+        self._underlying = underlying
+        self._db = db
+        self._puts: dict[str, tuple[dict, Optional[datetime]]] = {}
+        self._reads: dict[tuple[str, Optional[datetime]], Optional[dict]] = {}
+
+    @staticmethod
+    def _copy(payload: Optional[Mapping[str, Any]]) -> Optional[dict]:
+        if payload is None:
+            return None
+        return json.loads(json.dumps(dict(payload), default=str))
+
+    def get(self, key: str, *, now: Optional[datetime] = None) -> Optional[dict]:
+        if key in self._puts:
+            payload, expires_at = self._puts[key]
+            return None if _is_expired(expires_at, now) else self._copy(payload)
+        cache_key = (key, now)
+        if cache_key in self._reads:
+            return self._copy(self._reads[cache_key])
+        result = self._underlying.get(key, now=now)
+        if isinstance(self._underlying, DbDetectorStateStore):
+            _release_read_txn(self._db)
+        self._reads[cache_key] = self._copy(result)
+        return self._copy(result)
+
+    def put(
+        self, key: str, payload: Mapping[str, Any], *, expires_at: Optional[datetime] = None
+    ) -> None:
+        self._puts[key] = (self._copy(payload) or {}, expires_at)
+
+    def replay(self) -> None:
+        for key in list(self._puts):
+            payload, expires_at = self._puts[key]
+            self._underlying.put(key, payload, expires_at=expires_at)
+            del self._puts[key]
+
+
+def _buffered_store(db: Any, store: Optional[DetectorStateStore]) -> _BufferedDetectorStateStore:
+    return _BufferedDetectorStateStore(store or make_detector_state_store(db), db)
 
 
 def make_detector_state_store(db: Any) -> DetectorStateStore:
@@ -703,6 +780,184 @@ def _resolve_week52_refs(
         rows = bulk.get("rows") if isinstance(bulk, Mapping) else bulk
         return dict(rows) if isinstance(rows, Mapping) else {}
     return _cached_week52_refs(now)
+
+
+# --- NIFTY 500 5m move (global limb): membership + env threshold ------------
+NIFTY500_MEMBERS_TTL_SEC = 3600
+NIFTY500_MOVE_5M_PCT_ENV = "NOTIFIER_NIFTY500_MOVE_5M_PCT"
+_NIFTY500_MEMBERS_CACHE: dict[str, Any] = {"members": None, "at": 0.0}
+
+
+def bust_nifty500_members_cache() -> None:
+    """Drop the cached NIFTY 500 member set (test isolation)."""
+    _NIFTY500_MEMBERS_CACHE.update({"members": None, "at": 0.0})
+
+
+def _cached_nifty500_members() -> set[str]:
+    """Member symbols via the canonical loader, cached for the TTL window.
+
+    A load failure (exception/None/empty) caches an empty set for the TTL
+    and logs once for that window; the limb then skips without failing ticks.
+    """
+    mono = time.monotonic()
+    cached = _NIFTY500_MEMBERS_CACHE.get("members")
+    if cached is not None and mono - float(_NIFTY500_MEMBERS_CACHE["at"]) < NIFTY500_MEMBERS_TTL_SEC:
+        return cached
+    try:
+        from chart_patterns.index_members import members_for_index
+
+        symbols = members_for_index("NIFTY500")
+    except Exception:
+        symbols = None
+    members = {
+        str(s).strip().upper() for s in (symbols or []) if str(s).strip()
+    }
+    if not members:
+        logger.warning("notifier NIFTY500 membership load failed; skipping nifty500 limb")
+    _NIFTY500_MEMBERS_CACHE.update({"members": members, "at": mono})
+    return members
+
+
+def _nifty500_move_threshold_pct() -> float:
+    """``NOTIFIER_NIFTY500_MOVE_5M_PCT`` clamped to [0.05, 2.0]; default 0.3."""
+    raw = os.getenv(NIFTY500_MOVE_5M_PCT_ENV)
+    if raw is None:
+        return float(NIFTY500_MOVE_5M_PCT)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return float(NIFTY500_MOVE_5M_PCT)
+    if not math.isfinite(value):
+        return float(NIFTY500_MOVE_5M_PCT)
+    return min(2.0, max(0.05, value))
+
+
+NIFTY500_DIGEST_ENV = "NOTIFIER_NIFTY500_DIGEST"
+NIFTY500_DIGEST_TOP_N = 10
+_NIFTY500_DIGEST_BUCKET_SEC = 300
+_NIFTY500_DIGEST_BUFFER: dict[int, dict[str, dict[str, Any]]] = {}
+
+
+def _nifty500_digest_enabled() -> bool:
+    return str(os.getenv(NIFTY500_DIGEST_ENV) or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def bust_nifty500_digest_buffer() -> None:
+    _NIFTY500_DIGEST_BUFFER.clear()
+
+
+def _nifty500_mover_of(cand: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(cand, Mapping):
+        return None
+    payload = cand.get("payload") if isinstance(cand.get("payload"), Mapping) else {}
+    symbol = str(payload.get("symbol") or cand.get("symbol") or "").strip().upper()
+    change = _watch_finite(
+        payload.get("change_5m") if "change_5m" in payload else cand.get("change_5m")
+    )
+    if not symbol or change is None:
+        return None
+    direction = payload.get("direction") or cand.get("direction")
+    if direction not in ("bullish", "bearish"):
+        direction = "bullish" if change > 0 else "bearish"
+    return {"symbol": symbol, "change_5m": change, "direction": direction}
+
+
+def _digest_window_iso(value: Any) -> Optional[str]:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, datetime):
+        return _now_ist(value).isoformat()
+    epoch = _watch_finite(value)
+    return datetime.fromtimestamp(epoch, tz=_IST).isoformat() if epoch is not None else None
+
+
+def aggregate_candidates(
+    cands: Iterable[Any],
+    *,
+    window_start: Any = None,
+    window_end: Any = None,
+    limit: int = NIFTY500_DIGEST_TOP_N,
+) -> dict[str, Any]:
+    by_symbol: dict[str, dict[str, Any]] = {}
+    for cand in cands or []:
+        mover = _nifty500_mover_of(cand)
+        if mover is not None:
+            by_symbol[mover["symbol"]] = mover
+    ordered = sorted(
+        by_symbol.values(), key=lambda m: (-abs(m["change_5m"]), m["symbol"])
+    )
+    cap = _watch_finite(limit)
+    top = ordered[: int(cap)] if cap is not None and cap > 0 else ordered
+    return {
+        "digest": True,
+        "window_start": _digest_window_iso(window_start),
+        "window_end": _digest_window_iso(window_end),
+        "movers": top,
+        "count": len(ordered),
+    }
+
+
+def _buffer_nifty500_digest_candidate(cand: Mapping[str, Any], now: datetime) -> None:
+    mover = _nifty500_mover_of(cand)
+    if mover is None:
+        return
+    bucket = int(_now_ist(now).timestamp()) // _NIFTY500_DIGEST_BUCKET_SEC
+    _NIFTY500_DIGEST_BUFFER.setdefault(bucket, {})[mover["symbol"]] = mover
+
+
+def _nifty500_digest_candidate(
+    bucket: int, movers: Iterable[Any], now: datetime
+) -> dict[str, Any]:
+    start = datetime.fromtimestamp(bucket * _NIFTY500_DIGEST_BUCKET_SEC, tz=_IST)
+    end = datetime.fromtimestamp((bucket + 1) * _NIFTY500_DIGEST_BUCKET_SEC, tz=_IST)
+    payload = aggregate_candidates(movers, window_start=start, window_end=end)
+    listed = payload["movers"]
+    body = "NIFTY 500 movers: " + ", ".join(
+        f"{m['symbol']} {m['change_5m']:+.2f}%" for m in listed
+    )
+    extra = payload["count"] - len(listed)
+    if extra > 0:
+        body += f" (+{extra} more)"
+    return {
+        "event_type": "nifty500_move_5m",
+        "entity_kind": "index",
+        "entity_id": "NIFTY500",
+        "symbol": None,
+        "sector": None,
+        "direction": None,
+        "severity": "info",
+        "title": "NIFTY 500 movers",
+        "body": body[:500],
+        "payload": payload,
+        "dedupe_key": f"digest:{bucket}",
+        "occurred_at": now,
+    }
+
+
+def _pending_nifty500_digests(
+    now: datetime,
+) -> tuple[list[dict[str, Any]], list[int]]:
+    now_epoch = _now_ist(now).timestamp()
+    ready = sorted(
+        bucket
+        for bucket, movers in _NIFTY500_DIGEST_BUFFER.items()
+        if movers and (bucket + 1) * _NIFTY500_DIGEST_BUCKET_SEC <= now_epoch
+    )
+    candidates = [
+        _nifty500_digest_candidate(bucket, _NIFTY500_DIGEST_BUFFER[bucket].values(), now)
+        for bucket in ready
+    ]
+    return candidates, ready
+
+
+def _drop_nifty500_digest_buckets(buckets: Iterable[int]) -> None:
+    for bucket in buckets:
+        _NIFTY500_DIGEST_BUFFER.pop(int(bucket), None)
 
 
 # --- Watchlist rules (BACKEND §2.1 loader, §2.3 clone layer, §2.5 dedupe) ----
@@ -1981,7 +2236,9 @@ def _evaluate_pattern_trigger_crosses(
         return candidates, evaluated
     # Match tick_pattern_detectors' 7-day pattern-state expiry.
     expires = now_ist + timedelta(days=7)
-    for state_key in _pattern_state_keys(db):
+    _pattern_keys = _pattern_state_keys(db)
+    _release_read_txn(db)
+    for state_key in _pattern_keys:
         try:
             state = store.get(state_key, now=now_ist)
         except Exception:
@@ -2158,7 +2415,7 @@ def tick_snapshot_detectors(
     use server closes for read-time ``pct_to_trigger``.
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -2239,6 +2496,11 @@ def tick_snapshot_detectors(
     # params.key is the canonical key ("india"/"us") already resolved (and
     # validated) once at tick entry above, so "india" literals resolve here.
     vol_india = run_globals and params.key == "india"
+    nifty500_india = run_globals and params.key == "india"
+    nifty500_members = _cached_nifty500_members() if nifty500_india else set()
+    nifty500_thr = _nifty500_move_threshold_pct() if nifty500_india else None
+    nifty500_digest = nifty500_india and _nifty500_digest_enabled()
+    nifty500_flushed_buckets: list[int] = []
 
     # S/R universe (R5): India-only via the resolved universe params (no US
     # LevelBook source, V503), allowlist-first then F&O by value_traded desc,
@@ -2288,7 +2550,11 @@ def tick_snapshot_detectors(
     watch_evaluated = 0
     watch_cap_logged = False
 
+    _release_read_txn(db)
     candidates: list[dict] = []
+    if nifty500_digest:
+        digest_candidates, nifty500_flushed_buckets = _pending_nifty500_digests(now_ist)
+        candidates.extend(digest_candidates)
     for sector_row in (sector_flow if run_globals else ()):
         if not isinstance(sector_row, Mapping):
             continue
@@ -2338,6 +2604,29 @@ def tick_snapshot_detectors(
             if new_state is not None and (prev is not None or found or _near_price_move(row)):
                 store.put(key, new_state, expires_at=expires)
             candidates.extend(found)
+        if (
+            nifty500_india
+            and symbol in nifty500_members
+            and _watch_finite(row.get("change_5m")) is not None
+        ):
+            nifty_key = f"symbol:{symbol}:nifty500_5m"
+            nifty_prev = store.get(nifty_key, now=now_ist)
+            try:
+                nifty_state, nifty_found = detect_nifty500_move(
+                    nifty_prev, row, now_ist, threshold_pct=nifty500_thr
+                )
+            except Exception:
+                logger.warning(
+                    "notifier nifty500-move detector failed symbol=%s", symbol, exc_info=True
+                )
+                nifty_found, nifty_state = [], None
+            if nifty_state is not None and (nifty_prev is not None or nifty_found):
+                store.put(nifty_key, nifty_state, expires_at=expires)
+            if nifty500_digest:
+                for cand in nifty_found:
+                    _buffer_nifty500_digest_candidate(cand, now_ist)
+            else:
+                candidates.extend(nifty_found)
         if vol_india:
             vol_key = f"symbol:{symbol}:vol_spike"
             vol_prev = store.get(vol_key, now=now_ist)
@@ -2507,6 +2796,7 @@ def tick_snapshot_detectors(
         except Exception:  # noqa: BLE001 - accounting must never fail a tick
             watch_emitted = 0
             watch_suppressed = 0
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, emit_candidates, now_ist
     )
@@ -2539,6 +2829,8 @@ def tick_snapshot_detectors(
     except Exception:
         db.rollback()
         raise
+    if nifty500_flushed_buckets:
+        _drop_nifty500_digest_buckets(nifty500_flushed_buckets)
     _fanout_telegram_after_commit(db, created_events)
     _publish_sse_after_commit(created_events)
     by_type: dict[str, int] = {}
@@ -2599,7 +2891,7 @@ def tick_index_detectors(
     any loader failure skips only this limb that tick.
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -2688,6 +2980,7 @@ def tick_index_detectors(
         level_entries = []
         level_load_failed = True
 
+    _release_read_txn(db)
     if level_entries and not level_load_failed:
         level_fn = index_level_fn or globals().get("detect_index_level_cross")
         by_index: dict[str, list[dict[str, Any]]] = {}
@@ -2792,6 +3085,7 @@ def tick_index_detectors(
                 store.put(state_key, state_to_put, expires_at=expires)
     candidates.extend(level_candidates)
 
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -2823,12 +3117,39 @@ def tick_index_detectors(
     return summary
 
 
+def _pattern_job_is_reuse(job: Any) -> bool:
+    """True when a completed pattern job *reuses* an earlier scan's result.
+
+    ``chart_patterns/scan.py`` short-circuits a rescan into a reuse whenever
+    the completed session has not changed (weekends/holidays) or the previous
+    scan is younger than the freshness TTL. The reused job row is written
+    ``completed`` with the source job's counts but carries **no hit rows of
+    its own**, so diffing it against the prev state reports every confirmed
+    pattern as "vanished" — a false alert storm on every closed-market
+    rescan. A reuse carries no new hit information: never diff it.
+    """
+    raw = getattr(job, "params_json", None)
+    if not raw:
+        return False
+    try:
+        params = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(params, dict):
+        return False
+    # Mirror chart_patterns/jobs.py::_overlay_persisted_extras: legacy
+    # persisted params carried the per-symbol *count* (int) under ``reused``,
+    # so truthiness alone would misread a normal completion as a reuse.
+    return params.get("reused") is True or bool(params.get("reused_from"))
+
+
 def tick_pattern_detectors(
     db: Any,
     store: Optional[DetectorStateStore] = None,
     *,
     now: Optional[datetime] = None,
     last_close_by_symbol: Optional[Mapping[str, float]] = None,
+    session_open: Optional[bool] = None,
 ) -> dict:
     """Poll for new completed pattern jobs and diff them (#7/#8, 60 s cadence).
 
@@ -2836,9 +3157,15 @@ def tick_pattern_detectors(
     detector state; the first processed job only seeds the baseline.
     ``last_close_by_symbol`` (e.g. from the snapshot tick) is the server
     enrichment close for read-time ``pct_to_trigger`` — never stored.
+
+    ``session_open`` overrides the per-combo market-session gate (``None`` =
+    derive it from the combo universe, exactly like the snapshot / index /
+    watch-SMA limbs). A closed session skips the combo outright: no diff, no
+    event and no state write, so the baseline survives the closed window and
+    the diff resumes at the next open.
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -2847,6 +3174,8 @@ def tick_pattern_detectors(
         "emitted": 0,
         "duplicates": 0,
         "suppressed": 0,
+        "skipped_closed": 0,
+        "skipped_reused": 0,
     }
     from db.models.chart_patterns import PatternComputeJob, PatternHit
 
@@ -2875,6 +3204,15 @@ def tick_pattern_detectors(
                 universe,
             )
             continue
+        # Market-session gate (same helper as the snapshot/index/watch-SMA
+        # limbs): a closed market must not produce pattern notifications —
+        # the diff resumes at the next open, with the baseline untouched.
+        open_now = (
+            session_open if session_open is not None else is_universe_open(universe, now_ist)
+        )
+        if not open_now:
+            summary["skipped_closed"] += 1
+            continue
         job = (
             db.query(PatternComputeJob)
             .filter(
@@ -2886,6 +3224,12 @@ def tick_pattern_detectors(
             .first()
         )
         if job is None:
+            continue
+        if _pattern_job_is_reuse(job):
+            # A reuse job carries no hits of its own — diffing it would
+            # report every confirmed pattern as "vanished". Leave the
+            # baseline on the last real scan and wait for fresh hits.
+            summary["skipped_reused"] += 1
             continue
         key = f"pattern:{universe}:{timeframe}"
         prev_state = store.get(key, now=now_ist)
@@ -2908,6 +3252,7 @@ def tick_pattern_detectors(
             "total": job.total or 0,
             "done": job.done or 0,
         }
+        _release_read_txn(db)
         try:
             new_state, found = detect_pattern_transitions(prev_state, hit_dicts, curr_job, now_ist)
         except Exception:
@@ -2922,6 +3267,7 @@ def tick_pattern_detectors(
         candidates.extend(found)
         processed += 1
 
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -2937,6 +3283,8 @@ def tick_pattern_detectors(
             "suppressed": suppressed,
         }
     )
+    if summary["skipped_closed"] and processed == 0:
+        summary.update({"skipped": True, "reason": "market_closed"})
     return summary
 
 # --------------------------------------------------------------------------- #
@@ -3260,7 +3608,7 @@ def tick_watch_sma_detectors(
     ``snapshot_rows`` is a presence gate only (see section header).
     """
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -3303,6 +3651,7 @@ def tick_watch_sma_detectors(
     if not infos:
         return summary
 
+    _release_read_txn(db)
     fn = candle_fn or _default_watch_sma_candle_fn
     cache = _watch_sma_pair_cache_for(now_ist)
     pairs: dict[str, Any] = cache["pairs"]
@@ -3453,6 +3802,7 @@ def tick_watch_sma_detectors(
             "notifier watch SMA seed budget exhausted deferred_pairs=%d cap=%d",
             deferred_pairs, seed_cap,
         )
+    store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
     )
@@ -3488,7 +3838,7 @@ def tick_eod_reconcile(
 ) -> dict:
     """Daily after-16:00 IST 52W backfill (#3 EOD reconcile, PLAN §2.2)."""
     now_ist = _now_ist(now)
-    store = store or make_detector_state_store(db)
+    store = _buffered_store(db, store)
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
@@ -3519,6 +3869,7 @@ def tick_eod_reconcile(
         {"date": today, "candidates": len(candidates)},
         expires_at=_session_state_expires_at(now_ist),
     )
+    store.replay()
     db.commit()
     _fanout_telegram_after_commit(db, created_events)
     _publish_sse_after_commit(created_events)
@@ -3659,7 +4010,11 @@ def run_notifier_tick(
     )
     try:
         results["patterns"] = tick_pattern_detectors(
-            db, store, now=now_ist, last_close_by_symbol=effective_close
+            db,
+            store,
+            now=now_ist,
+            last_close_by_symbol=effective_close,
+            session_open=session_open,
         )
     except Exception:
         db.rollback()
@@ -3833,13 +4188,31 @@ async def notifier_loop(
                 logger.warning("notifier watch SMA tick failed", exc_info=True)
             mono = time.monotonic()
             if mono >= next_pattern:
-                await asyncio.to_thread(
+                pattern_summary = await asyncio.to_thread(
                     _run_tick_in_session,
                     factory,
                     lambda db, _closes=last_close_by_symbol: tick_pattern_detectors(
                         db, last_close_by_symbol=_closes
                     ),
                 )
+                # Skip-only observability: the loop is otherwise silent on
+                # success, so a closed/reused tick needs one info line or the
+                # market_closed skip is invisible in logs (restart verify).
+                # 60s cadence caps this at <=1/min; open ticks log nothing.
+                if isinstance(pattern_summary, Mapping):
+                    skipped_reused = pattern_summary.get("skipped_reused") or 0
+                    if pattern_summary.get("skipped") or skipped_reused:
+                        skip_reason = pattern_summary.get("reason")
+                        if not skip_reason and skipped_reused:
+                            skip_reason = "skipped_reused"
+                        logger.info(
+                            "notifier pattern tick skipped reason=%s "
+                            "skipped_closed=%s skipped_reused=%s combos=%s",
+                            skip_reason,
+                            pattern_summary.get("skipped_closed", 0),
+                            skipped_reused,
+                            pattern_summary.get("combos", 0),
+                        )
                 next_pattern = mono + pattern_sec
             if mono >= next_eod:
                 await asyncio.to_thread(

@@ -134,23 +134,22 @@ test.describe("Index Report - EOD mode", () => {
     await expect(page.locator('[data-testid="nifty-stat-max-pain"]')).toContainText("22,400");
   });
 
-  test("missing-date EOD shows error state", async ({ page }) => {
-    // Override the EOD endpoint with a 404 non-trading-day AFTER the base mocks
-    // (later handlers take priority in Playwright). Mirror the real backend
-    // envelope; the fixed-copy banner never renders this detail (console only).
+  test("missing-date EOD shows no-report-yet state, not an error", async ({ page }) => {
+    // Override the EOD endpoint with the 200-empty non-trading-day envelope
+    // AFTER the base mocks (later handlers take priority in Playwright).
+    // Mirror the real backend envelope; a 200 logs no console network error.
     await page.route(apiRoute("reports/nifty"), async (route) => {
       const url = route.request().url();
       const path = new URL(url).pathname;
       if (path === "/api/reports/nifty" && url.includes("date=")) {
         await route.fulfill({
-          status: 404,
+          status: 200,
           contentType: "application/json",
           body: JSON.stringify({
-            detail: {
-              is_trading_day: false,
-              date: "2026-10-11",
-              message: "no Nifty snapshot for 2026-10-11",
-            },
+            date: "2026-10-11",
+            available: false,
+            is_trading_day: false,
+            message: "no Nifty snapshot for 2026-10-11",
           }),
         });
       } else {
@@ -182,17 +181,15 @@ test.describe("Index Report - EOD mode", () => {
     // aborted by the mode-change context reset).
     await page.locator('[data-testid="nifty-refresh-button"]').dispatchEvent("click");
 
-    // Fixed-copy contract (#559): every load failure — including a
-    // non-trading-day EOD date — shows the one human banner; the raw
-    // backend detail stays in the console, never in rendered copy.
-    const banner = page.getByTestId("nifty-report-error");
-    await expect(banner).toHaveCount(1);
-    await expect(banner).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("nifty-report-error-message")).toHaveText(
-      "The report could not be loaded. Try again.",
-    );
-    await expect(page.getByTestId("nifty-report-error-retry")).toBeVisible();
-    await expect(page.getByTestId("nifty-report-empty")).toHaveCount(0);
+    // No-report-yet contract: a non-trading-day EOD date (200-empty
+    // envelope) is a quiet no-data state naming the date — never the
+    // failure banner.
+    // Genuine load failures keep the fixed-copy banner (#559).
+    await expect(page.getByTestId("nifty-report-error")).toHaveCount(0);
+    const emptyReason = page.getByTestId("nifty-report-empty-reason");
+    await expect(emptyReason).toBeVisible({ timeout: 10000 });
+    await expect(emptyReason).toContainText("No EOD report for 2026-10-11.");
+    await expect(page.getByTestId("nifty-report-empty")).toHaveCount(1);
   });
 });
 

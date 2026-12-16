@@ -24,6 +24,8 @@ from api.chart_patterns import router
 from api.rate_limit import US_CHART_RATE_CAPACITY, US_CHART_RATE_DETAIL, us_chart_limiter
 
 
+pytestmark = pytest.mark.unit
+
 ROUTE = "/api/chart-patterns/symbol/{symbol}/chart"
 
 
@@ -520,6 +522,33 @@ def test_unknown_market_400(client, us_stack):
     resp = _get(client, market="uk")
     assert resp.status_code == 400
     us_stack.registry.provider_for.assert_not_called()
+
+
+@pytest.mark.parametrize("market", ["USA", "Usa", " usa "])
+def test_usa_market_param_case_insensitive(client, us_stack, market):
+    us_stack.cache.get_us_candles.return_value = us_stack.df
+    resp = _get(client, market=market, timeframe="1m")
+    assert resp.status_code == 200
+    assert resp.json()["market"] == "usa"
+
+
+def test_usa_from_date_rejected_400(client, us_stack):
+    resp = _get(client, market="usa", timeframe="1m", from_date="2026-01-01")
+    assert resp.status_code == 400
+    assert "from_date" in resp.json()["detail"]
+    us_stack.provider.candles.assert_not_called()
+    us_stack.cache.get_us_candles.assert_not_called()
+
+
+def test_usa_timeframe_must_be_enabled_in_registry(client, us_stack, monkeypatch):
+    monkeypatch.setattr(
+        cp_api, "_valid_timeframe_ids", lambda: {"5m", "15m", "1h", "1D"},
+    )
+    assert cp_api._us_timeframe_ids() == frozenset({"5m", "15m", "1h", "1D"})
+    resp = _get(client, market="usa", timeframe="1m")
+    assert resp.status_code == 400
+    assert "'1m'" not in resp.json()["detail"].split("expected one of", 1)[-1]
+    us_stack.provider.candles.assert_not_called()
 
 
 

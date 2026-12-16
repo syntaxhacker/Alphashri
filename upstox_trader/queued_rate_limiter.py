@@ -80,6 +80,21 @@ class CircuitOpenError(requests.ConnectionError):
     """
 
 
+class LocalRateLimitTimeout(requests.Timeout):
+    """Raised when the LOCAL limiter denies a slot until ``max_wait_time``.
+
+    The Redis-backed limiter said no (e.g. the global/per-consumer
+    30-min budget is exhausted) and Upstox was never contacted, so this
+    is backpressure — not evidence of an upstream 429.  Subclasses
+    ``requests.Timeout`` so existing callers catching ``Timeout`` /
+    ``RequestException`` treat it as a skip exactly as before, but it is
+    distinguishable so ``_run`` does NOT ``record_failure()`` for it
+    (otherwise a handful of local denials would spuriously open the
+    shared 429 circuit).  A ``Timeout`` raised by the HTTP layer itself
+    stays a plain ``requests.Timeout`` and still records failure.
+    """
+
+
 class QueuedRateLimiter:
     """Rate limiter with a bounded in-process request queue.
 
@@ -105,9 +120,9 @@ class QueuedRateLimiter:
         kicks in.  ``0`` means unbounded.
     max_wait_time:
         Maximum seconds a request can wait in the rate-limit queue before
-        raising requests.Timeout.  Default 30s — kept short so a saturated
-        window fails fast instead of freezing the caller (bots, scans).
-        0 = no limit.
+        raising LocalRateLimitTimeout (a requests.Timeout subclass).
+        Default 30s — kept short so a saturated window fails fast instead
+        of freezing the caller (bots, scans).  0 = no limit.
     consumer:
         Rate-limit budget slice (``api`` / ``bot`` / ``orderflow``).
         ``None`` (default) resolves via ``UPSTOX_RL_CONSUMER`` env var
@@ -219,7 +234,7 @@ class QueuedRateLimiter:
                 self._wait_for_circuit()
                 while not rl.acquire(timeout=3.0):
                     if time.time() - deadline_start > self._max_wait_time:
-                        raise requests.Timeout(
+                        raise LocalRateLimitTimeout(
                             f"Rate limit queue exceeded max wait time ({self._max_wait_time}s)"
                         )
                     time.sleep(0.5)
@@ -234,6 +249,13 @@ class QueuedRateLimiter:
                 # The circuit was already open — this is NOT a new failure, so
                 # don't record_failure() (5 skips would re-arm the circuit and
                 # it would never recover even after Upstox clears the block).
+                raise
+            except LocalRateLimitTimeout:
+                # Local limiter denial (e.g. 30-min budget exhausted) —
+                # Upstox was never contacted, so this is backpressure, NOT
+                # an upstream 429.  Don't record_failure() (repeated local
+                # denials would spuriously open the shared 429 circuit);
+                # callers already tolerate it as requests.Timeout.
                 raise
             except requests.RequestException:
                 # A failed request (incl. timeout) is not necessarily a 429,

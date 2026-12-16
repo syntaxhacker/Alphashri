@@ -6,8 +6,11 @@ import math
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from chart_patterns import levels
+
+pytestmark = pytest.mark.unit
 from tests.helpers.levels_fixtures import SR_CLOSES
 
 

@@ -40,7 +40,9 @@ def test_non_positive_high_or_close_is_dropped():
     assert _symbols(rows) == ["OK"]
 
 
-def test_price_cap_is_dropped():
+def test_high_price_symbol_is_included():
+    # The close >= 7000 cap is removed: high-priced names (e.g. BOSCHLTD)
+    # are legitimate 52W candidates and must no longer be dropped.
     from trading.week52.config import PRICE_CAP
 
     rows = _candidates(
@@ -49,7 +51,7 @@ def test_price_cap_is_dropped():
             "OK": {"high": 100.0, "low": 50.0, "close": 95.0},
         }
     )
-    assert _symbols(rows) == ["OK"]
+    assert _symbols(rows) == ["HUGE", "OK"]
 
 
 def test_stale_high_is_dropped_not_emitted_as_a_negative_gap():

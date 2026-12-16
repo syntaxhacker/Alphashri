@@ -26,4 +26,53 @@ describe("window panel registry", () => {
     expect(getPanelSpec("catalyst.unknown")).toBeUndefined();
     expect(getPanelSpec("paper.positions")).toBeUndefined();
   });
+
+  it("(e) the four intraday panels register with their shipped meta", () => {
+    const expected = [
+      {
+        id: "screener.intradayboard",
+        page: "screener",
+        title: "INTRADAY SETUP BOARD",
+        size: 1.2,
+        minWidth: 380,
+        singleton: true,
+      },
+      {
+        id: "sector.intradaytailwind",
+        page: "sector",
+        title: "INTRADAY SECTOR TAILWIND",
+        size: 1,
+        minWidth: 360,
+        singleton: false,
+      },
+      {
+        id: "patterns.intraday",
+        page: "patterns",
+        title: "INTRADAY PATTERNS",
+        size: 1.2,
+        minWidth: 360,
+        singleton: true,
+      },
+      {
+        id: "alerts.intraday",
+        page: "screener",
+        title: "INTRADAY ALERTS",
+        size: 1,
+        minWidth: 340,
+        singleton: true,
+      },
+    ] as const;
+    for (const meta of expected) {
+      const spec = getPanelSpec(meta.id);
+      expect(spec, meta.id).toMatchObject(meta);
+      expect(spec?.requires, meta.id).toEqual([]);
+      expect(WINDOW_PANEL_TYPES.has(meta.id), meta.id).toBe(true);
+      expect(WINDOW_PANELS.filter((candidate) => candidate.id === meta.id), meta.id).toHaveLength(1);
+    }
+    // Swing-mirror: the setup board advertises the same synchronous data shape.
+    expect(getPanelSpec("screener.intradayboard")?.data?.(() => ({}))).toEqual({
+      universe: "all_equity",
+      currency: "INR",
+    });
+  });
 });

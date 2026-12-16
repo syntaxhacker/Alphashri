@@ -1,0 +1,40 @@
+{
+  "feature": "patterns-all-inplace",
+  "route": "/patterns",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "list-all-inplace-1600.png": "6e74f8c5fc1b4a2f01e487cf45df208ea5d7e5f4b866704047d523037b419727",
+    "grid-all-inplace-1600.png": "54384933761ae4663f23331a214e2103c3d77c3beaae9afb35db7f10646dfb18",
+    "list-concrete-exit-1600.png": "6674b97a25e042d3b42fcb54224b5365b4cca5d7c87ae057b07412963a20b92c"
+  },
+  "states": [
+    {
+      "id": "list-all-inplace",
+      "files": {
+        "1600": "list-all-inplace-1600.png"
+      },
+      "covers": "Patterns List view with All timeframes active in place: URL view=list&tf=all, List toggle pressed (Matrix not pressed), Timeframe selector shows All timeframes, TF-columns matrix (1D/30m/15m/5m/1m headers) replaces list rows - proves All no longer switches view to Matrix.",
+      "mock": false
+    },
+    {
+      "id": "grid-all-inplace",
+      "files": {
+        "1600": "grid-all-inplace-1600.png"
+      },
+      "covers": "Patterns Grid view with All timeframes active in place: URL view=grid&tf=all, Grid toggle pressed, Timeframe selector shows All timeframes, TF-columns matrix renders instead of grid cards - proves All stays in Grid view.",
+      "mock": false
+    },
+    {
+      "id": "list-concrete-exit",
+      "files": {
+        "1600": "list-concrete-exit-1600.png"
+      },
+      "covers": "Concrete-exit control: after picking 1D from All in List view, URL has no tf=all and keeps view=list, List toggle pressed, Timeframe shows 1D, normal List rows restored and no TF-columns - proves a concrete pick exits All back to the originating view surface.",
+      "mock": false
+    }
+  ],
+  "source": "real-api"
+}

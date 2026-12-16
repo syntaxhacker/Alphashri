@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, Modal, Text, ToolbarRow } from "@/ui";
 import * as palette from "@/ui/palette";
 import { PatternFilterRail } from "@/components/patterns/PatternFilterRail";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import type { PatternsPageModel } from "./usePatternsPage";
 
 /**
@@ -38,7 +39,11 @@ export type FilterModalModel = Pick<
   | "draftChipCount"
   | "cancelDraft"
   | "applyDraft"
->;
+> & {
+  // Optional so non-page constructions (stories/fixtures) stay valid; the
+  // page model always provides it (read-only scopes disable replay scans).
+  replayDisabled?: () => boolean;
+};
 
 /** Draft filter rail modal and its staged-change footer. */
 export function FilterModal(props: { model: FilterModalModel }) {
@@ -123,6 +128,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
               applyFilters={m.applyDraftPreset}
               images={m.patternImages()}
               onReplayScan={m.scanReplay}
+              replayDisabled={m.replayDisabled?.() ?? false}
             />
           </div>
         </Box>
@@ -161,8 +167,8 @@ export function FilterModal(props: { model: FilterModalModel }) {
         <ToolbarRow gap={8}>
           <Text size="xs" c="dimmed" data-testid="patterns-filters-hint">
             {m.draftDirty()
-              ? `${m.draftChipCount()} filter${m.draftChipCount() === 1 ? "" : "s"} staged · ⌘/Ctrl+Enter`
-              : `${m.filteredLatest().length} result${m.filteredLatest().length === 1 ? "" : "s"} shown`}
+              ? `${formatNumberIN(m.draftChipCount())} filter${m.draftChipCount() === 1 ? "" : "s"} staged · ⌘/Ctrl+Enter`
+              : `${formatNumberIN(m.filteredLatest().length)} result${m.filteredLatest().length === 1 ? "" : "s"} shown`}
           </Text>
           <Button
             size="sm"

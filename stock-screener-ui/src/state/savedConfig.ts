@@ -12,6 +12,10 @@
  * - **Autosave**: 800 ms trailing debounce, one in-flight PUT, newest value
  *   wins, never before hydration settles, deduped against the last persisted
  *   payload so applying a saved value cannot echo back as a write.
+ * - **409 (If-Match mismatch)**: refetch the latest revision and re-apply the
+ *   pending local value once. A second conflict keeps the local value on
+ *   screen and surfaces the `conflict` error — the write is never dropped
+ *   silently in favour of the other tab's payload.
  * - **Failure is a chip, not a rollback**: the live UI keeps the user's value;
  *   only the persisted baseline stops advancing.
  */
@@ -114,6 +118,12 @@ function errorCode(error: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/** The server's 409 body carries the current envelope; the refetch fallback. */
+function envelopeFromConflict(error: unknown): UserConfig<Record<string, unknown>> | null {
+  const body = (error as { payload?: unknown } | null)?.payload as { current?: unknown } | null;
+  return asEnvelope(body?.current ?? body);
+}
+
 /** Network-class = no HTTP status at all (fetch rejection). 5xx is not retried silently. */
 function isNetworkFailure(error: unknown): boolean {
   return errorStatus(error) === 0;
@@ -183,6 +193,9 @@ export function createSavedConfigStore<T>(
   // network retry). A new user change or an explicit `retry()` clears it —
   // without this the debounce would re-arm forever against a permanent failure.
   let blocked = false;
+  // Payload key that already spent its one automatic 409 retry (refetch +
+  // re-apply). Keyed, so a newer local value keeps its own single retry.
+  let conflictRetriedKey: string | null = null;
   let disposed = false;
 
   const keyFor = (value: T): string => JSON.stringify(spec.serialize(value));
@@ -245,14 +258,30 @@ export function createSavedConfigStore<T>(
     }, SAVE_DEBOUNCE_MS);
   }
 
-  function adoptEnvelope(current: UserConfig<Record<string, unknown>>): void {
+  /**
+   * After a 409 only the revision is adopted — never the other tab's value.
+   * The pending local write is retried against the fresh `If-Match`; adopting
+   * the payload (the old behaviour) silently reverted the user's clicks.
+   */
+  function adoptRevisionOnly(current: UserConfig<Record<string, unknown>>): void {
     baseRevision = current.updated_at;
     const parsed = spec.parse(current.config);
     lastPersistedKey = parsed ? keyFor(parsed) : null;
-    dropPending();
-    const effective = merge(spec.defaults(), parsed, override);
-    apply(effective);
-    latest = effective;
+  }
+
+  /** Second conflict: keep the local value on screen, surface it, stop retrying. */
+  function surfaceConflict(): void {
+    const desired = pending ?? latest;
+    if (desired !== null) {
+      pending = desired;
+      pendingKey = keyFor(desired);
+    }
+    blocked = true;
+    holdRetry = true;
+    if (typeof console !== "undefined") {
+      console.warn("Saved config conflict: keeping local value unsaved", spec.scope);
+    }
+    setState({ status: "ready", error: "conflict" });
   }
 
   function handleFailure(error: unknown): void {
@@ -263,20 +292,9 @@ export function createSavedConfigStore<T>(
       return;
     }
     if (status === 409) {
-      const body = (error as { payload?: unknown } | null)?.payload as
-        | { current?: unknown }
-        | null;
-      const envelope = asEnvelope(body?.current ?? body);
-      if (envelope) {
-        // Adopt the other tab's value rather than looping retries that never
-        // converge; the chip explains the change.
-        adoptEnvelope(envelope);
-        setState({ status: "ready", error: "conflict" });
-      } else {
-        dropPending();
-        blocked = true;
-        setState({ status: "ready", error: "conflict" });
-      }
+      // `flush` intercepts 409 to refetch + retry once; this is only the
+      // safety net if a 409 ever reaches here — surface, never revert.
+      surfaceConflict();
       return;
     }
     if (status === 422) {
@@ -315,29 +333,84 @@ export function createSavedConfigStore<T>(
     if (disposed || !state.hydrated || inFlight) return;
     if (!pending || state.status === "disabled") return;
 
-    const value = pending;
-    const sentKey = pendingKey ?? keyFor(value);
     inFlight = true;
     holdRetry = false;
     try {
-      const envelope = asEnvelope(
-        await transport.put(spec.scope, spec.serialize(value), {
-          version: spec.version,
-          ifMatch: baseRevision,
-          keepalive: options.keepalive === true,
-        }),
-      );
-      if (disposed) return;
-      if (envelope) {
-        baseRevision = envelope.updated_at;
-        lastPersistedKey = sentKey;
+      // Single in-flight loop: `scheduleSave` only ever overwrites `pending`
+      // (latest wins), and this loop is the only sender, so rapid clicks
+      // coalesce and PUTs never race each other. A newer value arriving
+      // mid-flight is picked up by the next iteration / the `finally` re-arm.
+      while (!disposed && pending) {
+        const value = pending;
+        const sentKey = pendingKey ?? keyFor(value);
+        try {
+          const envelope = asEnvelope(
+            await transport.put(spec.scope, spec.serialize(value), {
+              version: spec.version,
+              ifMatch: baseRevision,
+              keepalive: options.keepalive === true,
+            }),
+          );
+          if (disposed) return;
+          if (envelope) {
+            baseRevision = envelope.updated_at;
+            lastPersistedKey = sentKey;
+          }
+          if (pendingKey === sentKey) dropPending();
+          blocked = false;
+          conflictRetriedKey = null;
+          setState({ error: null, status: "ready" });
+          break;
+        } catch (error) {
+          if (disposed) return;
+          if (errorStatus(error) !== 409) {
+            handleFailure(error);
+            break;
+          }
+          // 409 = our `If-Match` revision is stale (another tab — or an
+          // earlier write of our own — landed first). Refetch the latest
+          // revision and re-apply the pending local value exactly once.
+          const desired: T = pending ?? latest ?? value;
+          const desiredKey = pendingKey ?? keyFor(desired);
+          if (conflictRetriedKey === desiredKey) {
+            pending = desired;
+            pendingKey = desiredKey;
+            surfaceConflict();
+            break;
+          }
+          conflictRetriedKey = desiredKey;
+          pending = desired;
+          pendingKey = desiredKey;
+          let fetched: UserConfig<Record<string, unknown>> | null = null;
+          try {
+            fetched = asEnvelope(await transport.get(spec.scope));
+          } catch (getError) {
+            if (isDisabledStatus(errorStatus(getError))) {
+              dropPending();
+              setState({ status: "disabled", error: null, hydrated: true });
+              break;
+            }
+            fetched = envelopeFromConflict(error);
+          }
+          if (disposed) return;
+          if (!fetched) {
+            surfaceConflict();
+            break;
+          }
+          adoptRevisionOnly(fetched);
+          const serverValue = spec.parse(fetched.config);
+          if (serverValue !== null && keyFor(serverValue) === desiredKey) {
+            // The write that beat us carried the same payload: already saved.
+            lastPersistedKey = desiredKey;
+            dropPending();
+            blocked = false;
+            conflictRetriedKey = null;
+            setState({ error: null, status: "ready" });
+            break;
+          }
+          // Loop: retry the PUT once against the fresh revision.
+        }
       }
-      if (pendingKey === sentKey) dropPending();
-      blocked = false;
-      setState({ error: null, status: "ready" });
-    } catch (error) {
-      if (disposed) return;
-      handleFailure(error);
     } finally {
       inFlight = false;
       // A change that arrived mid-flight leaves exactly one pending save. The
@@ -447,6 +520,8 @@ export function createSavedConfigStore<T>(
     blocked = false;
     holdRetry = false;
     retriedOnce = false;
+    // A fresh user change earns its own single 409 retry.
+    if (key !== conflictRetriedKey) conflictRetriedKey = null;
     notify();
     if (!state.hydrated) return;
     if (state.status === "disabled") {
@@ -469,6 +544,7 @@ export function createSavedConfigStore<T>(
     holdRetry = false;
     blocked = false;
     retriedOnce = false;
+    conflictRetriedKey = null;
     setState({ error: null });
     if (!pending && latest) {
       pending = latest;

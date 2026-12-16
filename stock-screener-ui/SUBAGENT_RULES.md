@@ -16,6 +16,7 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 | Approver | Main agent (or named human); records the verifier's A+ verdict; no self-approval |
 
 - Subagents never ask the user anything and never spawn subagents.
+- Assign file-producing slices to general agents; explore/read-only agents return text only — if an explore lane returns a text deliverable, the integrator/main persists it to a file before relying on it.
 - Ambiguity in the brief = **stop and report**, never guess scope.
 - Main must not implement normal code tasks; it scopes, dispatches, reviews, integrates,
   verifies. **No implementation at all** — not even a one-line or one-character fix.
@@ -28,6 +29,7 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
   session, recaptures the affected states and regrades — it does not hand the list back to
   another agent. It still may not commit/push/PR (main is the only git actor) or approve its
   own verdict.
+- **Verifier modes (state in the brief):** fix-in-place (UI PR gate, current text) vs grade-only (reports/research/docs: verifier grades and lists defects, owner fixes). Local serving of a report does not require A+; A+ remains required before commit/push/PR.
 - **Grade, don't bless.** One A+/A/B/C/F grade with every defect at exact file:line + screenshot coordinates and its fix; A/B/C/F are FAIL, not `looks fine`/`minor`. Fix **every** item, recapture and regrade until A+; a user rejection voids A+.
 - **Approver and commit gate.** The main agent records A+ as approver and is the sole git actor; no
   self-verification or self-approval. No commit, push or PR before A+; only A+ ships, and any later UI change voids it.
@@ -71,7 +73,7 @@ Capture matrix, naming, manifest and replacement checks: [`docs/SCREENSHOT_EVIDE
 - No DB writes, migrations, or seed runs.
 - No server start/stop/restart, no `start.sh`, no killing processes.
 - No dependency installs, no lockfile edits.
-- **Codespaces: never put anything in `/tmp`** — not worktrees, virtualenvs, fixtures, screenshots, logs, benchmark JSON, temporary capture scripts, E2E output, or failing-first copies. A container rebuild or server restart erases it (this has destroyed verifier screenshots). Use `/workspaces/test-rag/.agent-worktrees/<task>/` for worktrees and `/workspaces/test-rag/.agent-artifacts/<task>/` for everything else (outside the repo, so `Alphashri/` stays clean). `/tmp` is usable only outside Codespaces; "single-use" is not an exemption.
+- **Codespaces: never put anything in `/tmp`** — not worktrees, virtualenvs, fixtures, screenshots, logs, benchmark JSON, temporary capture scripts, E2E output, or failing-first copies. A container rebuild or server restart erases it (this has destroyed verifier screenshots). Use `/workspaces/test-rag/.agent-worktrees/<task>/` for worktrees and `/workspaces/test-rag/.agent-artifacts/<task>/` for everything else (outside the repo, so `Alphashri/` stays clean). `/tmp` is usable only outside Codespaces; "single-use" is not an exemption. Downloaded datasets/raw inputs are artifacts too — store them under `/workspaces/test-rag/.agent-artifacts/<task>/data/` with a manifest (source command/URL, row count, sha256), builders must not read RAW inputs from `/tmp` in Codespaces, and copy the download script into the deliverable folder when reproducibility matters (a `/tmp` raw CSV was wiped mid-task and had to be reconstructed).
 
 Violation risk → abort, report `blocked: <command>` + reason.
 
@@ -396,11 +398,12 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 
 | Purpose | Model |
 |---|---|
-| **Default and only model for all subagent work** | `opencode/muse-ember-1.1-free` ("Muse Ember 1.1 Free") |
+| **Default and only model for all subagent work** | `opencode-go/muse-ember-1.1-free` ("Muse Ember 1.1 Free") |
 | Never use | `commandcode/*`, or any other provider/model without explicit user approval |
 | If the current model is unavailable (overload/quota) | stop and report; do not substitute another model |
 | If the user changes the model | update this table first, then dispatch |
 
+- **Provider id:** pass the session provider's own id in `<providerID>/muse-ember-1.1-free` form (verify against your session provider/models list; never pass another provider's id — in the OpenCode Go harness this is `opencode-go/muse-ember-1.1-free`, which is what 35+ lanes ran successfully).
 - The user's standing instruction is **one model for every agent** — do not mix models
   across a wave unless asked.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
@@ -410,7 +413,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
   the task is done, and refill the pool as lanes report). Never let two owners touch
   one file. If fewer than 35 disjoint write slices exist, fill the remaining lanes
   with read-only research, audit or verification slices; never overlap ownership or
-  manufacture fake lanes to hit the number.
+  manufacture fake lanes to hit the number. On many-lane waves the main agent reports progress at milestones/blockers/final, not per-lane acknowledgements.
 - **Prefer reusing an existing owner session over spawning a new one:** send defects and
   follow-ups back to the subagent that owns those files (a follow-up keeps its context
   and file history). Spawn a new session only when a genuinely new file set needs an
@@ -444,7 +447,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 - path/one.tsx
 - path/two.test.tsx
 ## Do not touch
-- db/alphashri.db, reports/**, package.json, lockfiles
+- db/alphashri.db, reports/** except a brief-owned named report folder (overwrite in place, never delete), package.json, lockfiles
 - <other agents' files>
 - no git write commands (incl. switch/checkout -b), no DB writes, no servers
 

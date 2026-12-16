@@ -36,6 +36,87 @@ export interface RowWindow<T> {
   toggleGroup: (value: unknown) => void;
   toggleRow: (row: T, index: number) => void;
   rowKey: (row: T, index: number) => string;
+  /** True windowing is active (opt-in `virtualize`, no grouping/sub-rows). */
+  isVirtual: Accessor<boolean>;
+  /** First mounted body index while virtualizing (0 otherwise). */
+  startIndex: Accessor<number>;
+  topSpacerHeight: Accessor<number>;
+  bottomSpacerHeight: Accessor<number>;
+  setViewport: (scrollTop: number, clientHeight: number) => void;
+  windowResetKey: Accessor<string>;
+}
+
+/** Mounted-row budget used when `virtualize` is set without `rowWindowSize`. */
+export const DEFAULT_VIRTUAL_WINDOW_SIZE = 100;
+
+export interface VirtualWindowInput {
+  total: number;
+  scrollTop: number;
+  clientHeight: number;
+  rowHeight: number;
+  windowSize: number;
+  overscan?: number;
+  focusIndex?: number | null;
+}
+
+export interface VirtualWindow {
+  startIndex: number;
+  endIndex: number;
+  topSpacerHeight: number;
+  bottomSpacerHeight: number;
+}
+
+/**
+ * Slice math for true windowing. `windowSize` is the mounted-row budget
+ * including overscan; the slice follows `scrollTop` row-by-row, so a steady
+ * scroll mounts/unmounts a few rows per frame instead of a page at a time.
+ * The budget is a floor, not a ceiling, when the viewport itself is taller
+ * than it — a slice smaller than the viewport would blank visible rows.
+ * An invalid `rowHeight` falls back to the full range (no spacers): spacer
+ * maths on a guessed height is worse than mounting everything.
+ */
+export function computeVirtualWindow(input: VirtualWindowInput): VirtualWindow {
+  const total = Number.isFinite(input.total) ? Math.max(0, Math.floor(input.total)) : 0;
+  const rowHeight = input.rowHeight;
+  if (total === 0) return { startIndex: 0, endIndex: 0, topSpacerHeight: 0, bottomSpacerHeight: 0 };
+  if (!(Number.isFinite(rowHeight) && rowHeight > 0)) {
+    return { startIndex: 0, endIndex: total, topSpacerHeight: 0, bottomSpacerHeight: 0 };
+  }
+  const visibleCount =
+    Number.isFinite(input.clientHeight) && input.clientHeight > 0
+      ? Math.ceil(input.clientHeight / rowHeight)
+      : 0;
+  const budget =
+    Number.isFinite(input.windowSize) && input.windowSize > 0
+      ? Math.floor(input.windowSize)
+      : DEFAULT_VIRTUAL_WINDOW_SIZE;
+  const size = Math.min(total, Math.max(budget, visibleCount));
+  const overscan =
+    input.overscan !== undefined && Number.isFinite(input.overscan)
+      ? Math.max(0, Math.floor(input.overscan))
+      : Math.max(0, Math.floor((size - visibleCount) / 2));
+  const scrollTop = Number.isFinite(input.scrollTop) ? Math.max(0, input.scrollTop) : 0;
+  const firstVisible = Math.floor(scrollTop / rowHeight);
+  const maxStart = Math.max(0, total - size);
+  let start = Math.min(Math.max(firstVisible - overscan, 0), maxStart);
+  let end = Math.min(total, start + size);
+  const focus = input.focusIndex;
+  if (focus !== undefined && focus !== null && Number.isFinite(focus)) {
+    const f = Math.min(Math.max(Math.floor(focus), 0), total - 1);
+    if (f < start) {
+      start = f;
+      end = Math.min(total, start + size);
+    } else if (f >= end) {
+      end = f + 1;
+      start = Math.max(0, end - size);
+    }
+  }
+  return {
+    startIndex: start,
+    endIndex: end,
+    topSpacerHeight: start * rowHeight,
+    bottomSpacerHeight: (total - end) * rowHeight,
+  };
 }
 
 /** Stable row/group slots plus the mounted-window bookkeeping. */
@@ -45,6 +126,8 @@ export function useRowWindow<T>(
     sortedData: Accessor<T[]>;
     visibleColumns: Accessor<TableColumnDef<T>[]>;
     sorting: Accessor<SortEntry[]>;
+    /** Declared (or measured) fixed row height for spacer maths. */
+    rowHeight?: Accessor<number>;
   },
 ): RowWindow<T> {
   const groups = createMemo(() => {
@@ -202,10 +285,50 @@ export function useRowWindow<T>(
       windowBase(),
     ]),
   );
-  createEffect(on(windowResetKey, () => setVisibleCount(windowBase()), { defer: true }));
+  // True windowing is opt-in and only sound for fixed-height rows: grouping
+  // headers and expanded sub-rows have no fixed height, so those tables keep
+  // the append behaviour even if a caller asks for `virtualize`.
+  const isVirtual = () =>
+    props.virtualize === true && !props.enableGrouping && !props.renderSubComponent;
+
+  const [viewportScrollTop, setViewportScrollTop] = createSignal(0);
+  const [viewportHeight, setViewportHeight] = createSignal(0);
+  const setViewport = (scrollTop: number, clientHeight: number) => {
+    setViewportScrollTop(Number.isFinite(scrollTop) ? Math.max(0, scrollTop) : 0);
+    setViewportHeight(Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0);
+  };
+
+  const virtualWindow = createMemo(() =>
+    computeVirtualWindow({
+      total: bodyItems().length,
+      scrollTop: viewportScrollTop(),
+      clientHeight: viewportHeight(),
+      rowHeight: deps.rowHeight?.() ?? 0,
+      windowSize: Number.isFinite(windowBase()) ? windowBase() : DEFAULT_VIRTUAL_WINDOW_SIZE,
+      focusIndex: props.focusIndex ?? null,
+    }),
+  );
+
+  createEffect(
+    on(
+      windowResetKey,
+      () => {
+        setVisibleCount(windowBase());
+        // A reshaped row set restarts at the top, matching the append window
+        // collapsing back to its first page (the scroll container is scrolled
+        // to 0 by the table, which owns the element).
+        setViewportScrollTop(0);
+      },
+      { defer: true },
+    ),
+  );
 
   const visibleItems = createMemo(() => {
     const items = bodyItems();
+    if (isVirtual()) {
+      const win = virtualWindow();
+      return items.slice(win.startIndex, win.endIndex);
+    }
     return items.slice(0, Math.min(visibleCount(), items.length));
   });
 
@@ -230,6 +353,8 @@ export function useRowWindow<T>(
   });
 
   const loadMore = () => {
+    // Virtualized tables reach every row by scrolling; there is no page to grow.
+    if (isVirtual()) return;
     const total = bodyItems().length;
     const step = Number.isFinite(windowBase()) ? windowBase() : total;
     setVisibleCount((n) => Math.min(n + step, total));
@@ -251,5 +376,11 @@ export function useRowWindow<T>(
     toggleGroup,
     toggleRow,
     rowKey,
+    isVirtual,
+    startIndex: () => (isVirtual() ? virtualWindow().startIndex : 0),
+    topSpacerHeight: () => (isVirtual() ? virtualWindow().topSpacerHeight : 0),
+    bottomSpacerHeight: () => (isVirtual() ? virtualWindow().bottomSpacerHeight : 0),
+    setViewport,
+    windowResetKey,
   };
 }

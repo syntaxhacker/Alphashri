@@ -6,6 +6,10 @@
  * GroupPerformancePanel) and `/api/user-configs/table.screener.trending.*`
  * (per-table sort/order prefs). Without those two and a snapshot mock the route
  * logs "Failed to fetch" and renders an error shell instead of the real table.
+ * The shell's global Spotlight host also fetches the `/api/sector/themes`
+ * list on every route mount; without a list handler here that fail-soft
+ * fetch logs "Failed to fetch themes" (unmocked URL falls through to the
+ * preview server's non-API response).
  *
  * The snapshot is served by the shared `setupMarketSnapshotMocks` (F45): its
  * canonical 9 rows are the same core rows previously copied here from
@@ -98,6 +102,12 @@ export async function setupScreenerEvidenceMocks(page: Page): Promise<void> {
   await page.route(apiRoute("sector/groups"), (route) =>
     route.fulfill(json(SCREENER_EVIDENCE_GROUPS)),
   );
+  // Themes LIST only (detail paths fall through to earlier handlers).
+  await page.route(apiRoute("sector/themes"), (route) => {
+    const url = route.request().url();
+    if (!/\/api\/sector\/themes(\?|$)/.test(url)) return route.fallback();
+    return route.fulfill(json({ themes: [] }));
+  });
   await setupMarketSnapshotMocks(page);
   // Registered after setupApiMocks so this handler wins for the trending tab only.
   await page.route(apiRoute("screener"), (route) => {

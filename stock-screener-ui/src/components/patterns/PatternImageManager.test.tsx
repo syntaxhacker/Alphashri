@@ -35,14 +35,14 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("PatternImageManager", () => {
-  test("renders one card per pattern (19) with placeholders until images exist", async () => {
+  test("renders one card per pattern (49) with placeholders until images exist", async () => {
     mockedFetch.mockResolvedValue({});
 
     render(() => <PatternImageManager />);
 
     const cards = await screen.findAllByTestId(/^pattern-image-card-/);
-    expect(cards).toHaveLength(19);
-    expect(screen.getAllByTestId("pattern-image-placeholder")).toHaveLength(19);
+    expect(cards).toHaveLength(49);
+    expect(screen.getAllByTestId("pattern-image-placeholder")).toHaveLength(49);
   });
 
   test("uploading a file calls the API and refreshes the card", async () => {
@@ -88,7 +88,7 @@ describe("PatternImageManager", () => {
 
     await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith("falling_wedge"));
     await waitFor(() =>
-      expect(screen.getAllByTestId("pattern-image-placeholder").length).toBe(19),
+      expect(screen.getAllByTestId("pattern-image-placeholder").length).toBe(49),
     );
   });
 

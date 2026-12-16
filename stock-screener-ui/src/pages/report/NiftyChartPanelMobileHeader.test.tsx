@@ -113,6 +113,25 @@ describe("NiftyChartPanel — header controls (desktop arm)", () => {
   });
 });
 
+describe("NiftyChartPanel — expand button accessible name", () => {
+  test("names itself in text with no visible text glyph (axe label-content-name)", () => {
+    env.mobile = false;
+    mount();
+    const button = screen.getByTestId("nifty-chart-expand");
+    const label = button.getAttribute("aria-label");
+    expect(label).toBe("Expand chart fullscreen");
+    expect(button.getAttribute("title")?.startsWith(label!)).toBe(true);
+    expect(button.textContent?.trim()).toBe("");
+    const icon = button.querySelector("svg");
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    // Four diagonal arrowheads merge into a speck at 14px; corner brackets
+    // at 16px (inside the 20px button's 24px hit floor) stay readable.
+    expect(icon).toHaveAttribute("width", "16");
+    expect(icon!.querySelector("path")?.getAttribute("d")).toBe("M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5");
+  });
+});
+
 describe("NiftyChartPanel — renamed control keyboard parity", () => {
   test("the chart-options control keeps focus and reports both states by content", () => {
     env.mobile = true;

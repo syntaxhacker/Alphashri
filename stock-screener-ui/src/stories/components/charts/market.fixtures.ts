@@ -215,9 +215,9 @@ export const MARKET_AGGREGATES: MarketSnapshotAggregates = {
     dividend_yield: { min: 0, max: 5 },
   },
   sector_flow: [
-    { sector: "Finance", turnover: 48_000_000_000, signed_turnover: 6_200_000_000, median_change: 0.84, advances: 41, declines: 18, missing_turnover: 2, members: 61 },
-    { sector: "Electronic Technology", turnover: 31_500_000_000, signed_turnover: -4_900_000_000, median_change: -1.27, advances: 9, declines: 23, missing_turnover: 1, stock_count: 34 },
-    { sector: "Energy Minerals", turnover: 22_800_000_000, signed_turnover: 1_150_000_000, median_change: 0.36, advances: 7, declines: 5, missing_turnover: 0, members: 12 },
+    { sector: "Finance", turnover: 48_000_000_000, signed_turnover: 6_200_000_000, positive_turnover: 27_100_000_000, negative_turnover: 20_900_000_000, median_change: 0.84, advances: 41, declines: 18, missing_turnover: 2, members: 61 },
+    { sector: "Electronic Technology", turnover: 31_500_000_000, signed_turnover: -4_900_000_000, positive_turnover: 13_300_000_000, negative_turnover: 18_200_000_000, median_change: -1.27, advances: 9, declines: 23, missing_turnover: 1, stock_count: 34 },
+    { sector: "Energy Minerals", turnover: 22_800_000_000, signed_turnover: 1_150_000_000, positive_turnover: 11_975_000_000, negative_turnover: 10_825_000_000, median_change: 0.36, advances: 7, declines: 5, missing_turnover: 0, members: 12 },
   ],
   sector_period: {
     extent: 6.5,

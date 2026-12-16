@@ -31,8 +31,23 @@ import api_server_fastapi
 api_server_fastapi._news_available = True
 api_server_fastapi._llm_available = True
 
+pytestmark = pytest.mark.unit
+
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def _news_auth_override():
+    """Authenticated caller for the gated fetch/analyze endpoints."""
+    from types import SimpleNamespace
+
+    from api.auth import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, email="test@example.com"
+    )
+    yield
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 class TestArticleEndpointCaching:
@@ -249,6 +264,32 @@ class TestArticleEndpointPersistence:
         data = response.json()
         assert data["id"] == 99
 
+
+
+class TestArticleEndpointAuth:
+    @patch('api_server_fastapi.fetch_article_content')
+    @patch('cache.redis_client.cache_get', return_value=None)
+    def test_article_requires_auth(self, mock_cache_get, mock_fetcher):
+        """Unauthenticated article fetch must 401 before any SSRF fetch."""
+        from api.auth import get_current_user
+
+        mock_fetcher.return_value = {
+            "headline": "Secret Fetch",
+            "description": "content",
+            "sourceUrl": "http://test.com/secret",
+        }
+        override = app.dependency_overrides.pop(get_current_user, None)
+        try:
+            response = client.get("/api/news/article?url=http://test.com/secret")
+            assert response.status_code == 401
+            mock_fetcher.assert_not_called()
+        finally:
+            if override is not None:
+                app.dependency_overrides[get_current_user] = override
+
+        response = client.get("/api/news/article?url=http://test.com/secret")
+        assert response.status_code == 200
+        assert response.json()["headline"] == "Secret Fetch"
 
 
 class TestAnalyzeEndpoint:

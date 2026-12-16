@@ -33,6 +33,9 @@ export interface PatternFullscreenViewProps {
    */
   docked?: boolean;
   onMaximize?: () => void;
+  /** Pinned dock state, shown when `onPin` is wired. */
+  pinned?: boolean;
+  onPin?: () => void;
   onPrev?: () => void;
   onNext?: () => void;
   positionLabel?: string;
@@ -78,6 +81,26 @@ export interface PatternFullscreenViewProps {
   onRefresh?: () => void;
 }
 
+function PinIcon(props: { size?: number; filled?: boolean }) {
+  const size = () => props.size ?? 24;
+  return (
+    <svg
+      width={size()}
+      height={size()}
+      viewBox="0 0 24 24"
+      fill={props.filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z" />
+    </svg>
+  );
+}
+
 export function PatternFullscreenView(props: PatternFullscreenViewProps) {
   // The chart page owns its own 52W read and passes the prop. Other surfaces
   // (patterns results, symbol dock) rely on this fallback; an explicit null
@@ -105,16 +128,19 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
   };
 
   const optionChainButton = showOptionChain ? (
-    <ActionIcon
-      variant="transparent"
-      size="xs"
-      aria-label="Open option chain"
-      data-testid="dock-option-chain"
-      onClick={openOptionChain}
-      className="text-fin-text-muted hover:text-fin-primary"
-    >
-      <IconChartArea size={12} />
-    </ActionIcon>
+    <Tooltip label="Open option chain">
+      <ActionIcon
+        variant="transparent"
+        size="xs"
+        aria-label="Open option chain"
+        title="Open option chain"
+        data-testid="dock-option-chain"
+        onClick={openOptionChain}
+        className="text-fin-text-muted hover:text-fin-primary"
+      >
+        <IconChartArea size={12} />
+      </ActionIcon>
+    </Tooltip>
   ) : null;
 
   const title = () => {
@@ -128,6 +154,9 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
 
   // Render functions, not stored JSX: Modal reads its `title` prop more than
   // once, and re-inserting the same pre-built node left the header empty.
+  // Docked, the compact rail keeps only title + timeframe on one row: the
+  // From/As-of editors belong to the modal/chart page, while an applied
+  // as-of frame still paints (and banners) via the body below.
   const renderToolbar = () => (
     <PatternChartToolbar
       title={title()}
@@ -138,7 +167,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       loading={props.loading ?? false}
       asOf={props.asOf ?? null}
       fromDate={props.fromDate ?? null}
-      onAsOfChange={props.onAsOfChange}
+      onAsOfChange={props.docked ? undefined : props.onAsOfChange}
+      wrap={props.docked ? false : undefined}
     />
   );
 
@@ -179,6 +209,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
             size="xs"
             variant="subtle"
             aria-label="Previous pattern"
+            title="Previous pattern (↑)"
             onClick={props.onPrev}
             data-testid="patterns-chart-prev"
           >
@@ -200,6 +231,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
             size="xs"
             variant="subtle"
             aria-label="Next pattern"
+            title="Next pattern (↓)"
             onClick={props.onNext}
             data-testid="patterns-chart-next"
           >
@@ -215,7 +247,8 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
         <ActionIcon
           size="xs"
           variant="subtle"
-          aria-label="Refresh pattern data"
+          aria-label="Refresh chart data"
+          title="Refresh chart data"
           loading={props.loading ?? false}
           onClick={() => {
             props.onRefresh?.();
@@ -245,8 +278,14 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
     return tradingViewChartUrl(raw, props.market);
   };
 
-  const openChartPageHref = () =>
-    !props.docked && props.symbol ? chartHrefForSymbol(props.symbol, props.market) : null;
+  const openChartPageHref = () => {
+    if (props.docked || !props.symbol) return null;
+    const base = chartHrefForSymbol(props.symbol, props.market);
+    // The chart route reads `?tf=`; dropping it would silently land the user
+    // on the default timeframe after they switched frames in the dock/modal.
+    if (!props.timeframe) return base;
+    return `${base}${base.includes("?") ? "&" : "?"}tf=${encodeURIComponent(props.timeframe)}`;
+  };
 
   const renderOpenChartPageLink = () => (
     <Show when={openChartPageHref()}>
@@ -276,59 +315,67 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           <Box className="min-w-0 flex-1">{renderToolbar()}</Box>
           {renderStepper()}
           {renderRefreshButton()}
+          {/* Labels read dockSymbol() inline: Show children run once, so a
+              captured const would stay on the first symbol through Next/Prev. */}
           <Show when={dockSymbol()}>
-            {(raw) => {
-              const label = displaySymbol(raw());
-              return (
-                <>
-                  <Show when={dockTvUrl()}>
-                    {(href) => (
-                      <Tooltip label={`View ${label} on TradingView`}>
-                        <Box
-                          component="a"
-                          href={href()}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${label} on TradingView`}
-                          title={`View ${label} on TradingView`}
-                          data-testid="patterns-dock-tv"
-                          className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
-                        >
-                          <IconExternalLink size={14} />
-                        </Box>
-                      </Tooltip>
-                    )}
-                  </Show>
-                  <CopyButton value={label}>
-                    {({ copied, copy }) => (
-                      <Tooltip label={copied ? `Copied ${label}` : `Copy ${label}`}>
-                        <ActionIcon
-                          size="xs"
-                          variant="subtle"
-                          color={copied ? "info" : undefined}
-                          aria-label={`Copy ${label}`}
-                          title={copied ? `Copied ${label}` : `Copy ${label}`}
-                          data-testid="patterns-dock-copy"
-                          className="mt-[2px] shrink-0"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            copy();
-                          }}
-                        >
-                          {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                        </ActionIcon>
-                      </Tooltip>
-                    )}
-                  </CopyButton>
-                </>
-              );
-            }}
+            <>
+              <Show when={dockTvUrl()}>
+                {(href) => (
+                  <Tooltip label={`View ${displaySymbol(dockSymbol())} on TradingView`}>
+                    <Box
+                      component="a"
+                      href={href()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${displaySymbol(dockSymbol())} on TradingView`}
+                      title={`View ${displaySymbol(dockSymbol())} on TradingView`}
+                      data-testid="patterns-dock-tv"
+                      className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+                    >
+                      <IconExternalLink size={14} />
+                    </Box>
+                  </Tooltip>
+                )}
+              </Show>
+              <CopyButton value={displaySymbol(dockSymbol())}>
+                {({ copied, copy }) => (
+                  <Tooltip
+                    label={
+                      copied
+                        ? `Copied ${displaySymbol(dockSymbol())}`
+                        : `Copy ${displaySymbol(dockSymbol())}`
+                    }
+                  >
+                    <ActionIcon
+                      size="xs"
+                      variant="subtle"
+                      color={copied ? "info" : undefined}
+                      aria-label={`Copy ${displaySymbol(dockSymbol())}`}
+                      title={
+                        copied
+                          ? `Copied ${displaySymbol(dockSymbol())}`
+                          : `Copy ${displaySymbol(dockSymbol())}`
+                      }
+                      data-testid="patterns-dock-copy"
+                      className="mt-[2px] shrink-0"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        copy();
+                      }}
+                    >
+                      {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </CopyButton>
+            </>
           </Show>
           {props.asOf && props.onLive ? (
             <Tooltip label="Return to live data">
               <Button
                 size="xs"
                 variant="outline"
+                title="Return to live data"
                 onClick={props.onLive}
                 data-testid="patterns-chart-live"
                 className="mt-[2px] shrink-0"
@@ -337,12 +384,29 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
               </Button>
             </Tooltip>
           ) : null}
+          {props.onPin ? (
+            <Tooltip label={props.pinned ? "Chart pinned" : "Pin chart"}>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                aria-label={props.pinned ? "Chart pinned" : "Pin chart"}
+                title={props.pinned ? "Chart pinned" : "Pin chart"}
+                aria-pressed={props.pinned ?? false}
+                onClick={props.onPin}
+                data-testid="patterns-chart-pin"
+                className={`mt-[2px] ${props.pinned ? "text-fin-primary" : ""}`}
+              >
+                <PinIcon size={14} filled={props.pinned ?? false} />
+              </ActionIcon>
+            </Tooltip>
+          ) : null}
           {props.onMaximize ? (
             <Tooltip label="Expand to full screen">
               <ActionIcon
                 size="xs"
                 variant="subtle"
                 aria-label="Expand chart"
+                title="Expand to full screen"
                 onClick={props.onMaximize}
                 data-testid="patterns-chart-expand"
                 className="mt-[2px]"
@@ -356,6 +420,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
               size="xs"
               variant="subtle"
               aria-label="Close chart preview"
+              title="Close preview"
               onClick={props.onClose}
               data-testid="patterns-chart-close"
               className="mt-[2px]"

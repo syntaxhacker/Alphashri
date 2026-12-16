@@ -1,16 +1,24 @@
-import { formatNumberIN } from "@/utils/ui-helpers";
+import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip } from "@/ui";
 import { cn } from "@/ui/cn";
 import {
   IconAlertTriangle,
+  IconBellRinging,
   IconClipboardText,
   IconPencil,
   IconPlayerPlay,
   IconX,
 } from "@/ui/icons";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
+import {
+  LIVE_UNIVERSE,
+  fetchLiveStatus,
+  isLiveBellEnabled,
+  setLiveBellEnabled,
+  type LiveLoopStatus,
+} from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
 import { parseSymbolList } from "./parseSymbolList";
 
@@ -20,8 +28,12 @@ export interface UniverseBarProps {
   setUniverse: (value: string) => void;
   customUniverse?: string;
   customSymbolCount?: number;
+  /** Pseudo-universe id for live-loop hits; scanning is disabled for it. Defaults to `LIVE_UNIVERSE`. */
+  liveUniverse?: string;
   scan: () => void;
   scanning: boolean;
+  /** Externally disabled (e.g. the USA guard): renders the scan action disabled. */
+  scanDisabled?: boolean;
   job: JobDTO | null;
   queuePosition: number | null;
   error: string | null;
@@ -29,6 +41,57 @@ export interface UniverseBarProps {
   /** Scan-status controls rendered next to the scan button (cache, force re-run…). */
   scanActions?: JSX.Element;
   onPasteSymbols?: (symbols: string[]) => void;
+}
+
+const LIVE_STATUS_INTERVAL_MS = 60_000;
+
+/** True when the last live poll is over 120s old (loop presumed stopped). */
+export function isLiveLoopStale(status: LiveLoopStatus | null, nowMs: number = Date.now()): boolean {
+  if (!status?.last_poll_at) return false;
+  const lastPoll = parseUtcTimestampMs(status.last_poll_at);
+  return !Number.isNaN(lastPoll) && nowMs - lastPoll > 120_000;
+}
+
+/** Compact live-loop health line; "" hides the badge (no status yet). */
+export function formatLiveStatusText(
+  status: LiveLoopStatus | null,
+  nowMs: number = Date.now(),
+): string {
+  if (!status) return "";
+  const lastPoll = status.last_poll_at ? parseUtcTimestampMs(status.last_poll_at) : NaN;
+  if (Number.isNaN(lastPoll)) return "Live loop starting…";
+  const agoSec = Math.max(0, Math.floor((nowMs - lastPoll) / 1000));
+  const ago = agoSec < 60 ? `${agoSec}s ago` : formatAgeLong(agoSec * 1000);
+  const seeding =
+    status.seeded_symbols != null &&
+    status.total_symbols != null &&
+    status.seeded_symbols < status.total_symbols
+      ? `seeding ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
+      : null;
+  if (agoSec > 120) {
+    return `Live loop stopped · last poll ${ago}` + (seeding ? ` · ${seeding}` : "");
+  }
+  const parts = [`poll ${ago}`];
+  if (status.seeded_symbols != null) {
+    parts.push(
+      status.total_symbols != null
+        ? `seeded ${formatNumberIN(status.seeded_symbols)}/${formatNumberIN(status.total_symbols)}`
+        : `seeded ${formatNumberIN(status.seeded_symbols)}`,
+    );
+  }
+  if (seeding) parts.push(seeding);
+  if (status.detections_per_min != null) {
+    parts.push(`${formatNumberIN(Math.round(status.detections_per_min))} det/min`);
+  }
+  return `Live loop: ${parts.join(" · ")}`;
+}
+
+/** Trailing integer of a registry label ("NIFTY 50" → 50), commas stripped. */
+function trailingLabelNumber(label: string): number | null {
+  const match = label.trim().match(/(\d[\d,]*)$/);
+  if (!match) return null;
+  const parsed = Number(match[1].replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function Spinner() {
@@ -165,11 +228,65 @@ export function UniverseBar(props: UniverseBarProps) {
   const showStatus = () =>
     props.scanning || (props.job != null && liveStatuses.has(props.job.status));
   const customActive = () => props.universe === customUniverse();
-  const scanDisabled = () => props.scanning || (customActive() && customSymbolCount() === 0);
+  const liveUniverse = () => props.liveUniverse ?? LIVE_UNIVERSE;
+  const liveActive = () => props.universe === liveUniverse();
+  const scanDisabled = () =>
+    props.scanDisabled ||
+    props.scanning ||
+    liveActive() ||
+    (customActive() && customSymbolCount() === 0);
   const scanLabel = () =>
     customActive() && customSymbolCount() > 0
       ? `Scan ${customSymbolCount()} symbol${customSymbolCount() === 1 ? "" : "s"}`
       : "Scan again";
+
+  // Live-loop health: poll only while the live scope is active; any failure
+  // (or a null/non-ok response) clears the signal so the badge hides.
+  const [liveStatus, setLiveStatus] = createSignal<LiveLoopStatus | null>(null);
+  const liveStatusText = createMemo(() => formatLiveStatusText(liveStatus()));
+  createEffect(() => {
+    if (!liveActive()) {
+      setLiveStatus(null);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const status = await fetchLiveStatus();
+        if (!cancelled) setLiveStatus(status);
+      } catch {
+        if (!cancelled) setLiveStatus(null);
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), LIVE_STATUS_INTERVAL_MS);
+    onCleanup(() => {
+      cancelled = true;
+      window.clearInterval(timer);
+    });
+  });
+  const liveStatusStale = createMemo(() => isLiveLoopStale(liveStatus()));
+
+  // The pill group scrolls horizontally (no wrap): when live becomes active,
+  // bring its pill into view so the scope discovery isn't one row down.
+  let wasLiveActive = false;
+  createEffect(() => {
+    const live = liveActive();
+    if (live && !wasLiveActive) {
+      wasLiveActive = true;
+      try {
+        document
+          .querySelector(`[data-testid="patterns-universe-${liveUniverse()}"]`)
+          ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+      } catch {
+        // Best-effort: environments without layout may not implement it.
+      }
+      return;
+    }
+    wasLiveActive = live;
+  });
+
+  const [bellOn, setBellOn] = createSignal(isLiveBellEnabled());
 
   return (
     <Box className="sticky top-0 z-[5] min-w-0 shrink-0 bg-fin-surface pb-1">
@@ -188,7 +305,8 @@ export function UniverseBar(props: UniverseBarProps) {
         <Box
           role="group"
           aria-label="Scan scope"
-          className="inline-flex min-w-0 flex-wrap items-stretch gap-0.5 gap-y-[2px] rounded-xl border border-fin-border bg-fin-surface-alt p-0.5"
+          className="inline-flex max-w-full min-w-0 flex-nowrap items-stretch gap-0.5 overflow-x-auto rounded-xl border border-fin-border bg-fin-surface-alt p-0.5 [&::-webkit-scrollbar]:hidden"
+          style={{ "scrollbar-width": "none" }}
         >
           <For each={props.universes}>
             {(u) => {
@@ -201,7 +319,8 @@ export function UniverseBar(props: UniverseBarProps) {
                   title={u.count > 0 ? `${u.label} · ${formatNumberIN(u.count)} symbols` : u.label}
                   data-testid={`patterns-universe-${u.id}`}
                   className={cn(
-                    "inline-flex cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors",
+                    // The bare chip is ~19px tall (py-[3px] + micro type); phones get the 24px touch floor, desktop keeps the dense pill.
+                    "inline-flex shrink-0 cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6 max-[899px]:items-center",
                     "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
                     active()
                       ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
@@ -209,11 +328,13 @@ export function UniverseBar(props: UniverseBarProps) {
                   )}
                 >
                   {u.label}
-                  <Show when={u.count > 0}>
+                  {/* Registry labels like "NIFTY 50" already carry the count;
+                      repeating it as a badge reads as "NIFTY 50 50". */}
+                  <Show when={u.count > 0 && trailingLabelNumber(u.label) !== u.count}>
                     <span
                       className={cn(
                         "text-ui-micro font-medium tabular-nums",
-                        active() ? "text-fin-primary opacity-90" : "text-fin-text-muted",
+                        active() ? "text-fin-primary" : "text-fin-text-muted",
                       )}
                     >
                       {formatNumberIN(u.count)}
@@ -224,7 +345,7 @@ export function UniverseBar(props: UniverseBarProps) {
             }}
           </For>
 
-          <Divider orientation="vertical" className="my-0.5" />
+          <Divider orientation="vertical" className="my-0.5 shrink-0" />
 
           <button
             type="button"
@@ -232,7 +353,7 @@ export function UniverseBar(props: UniverseBarProps) {
             aria-pressed={customActive()}
             data-testid="patterns-universe-custom"
             className={cn(
-              "inline-flex cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors",
+              "inline-flex shrink-0 cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
               customActive()
                 ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
@@ -253,6 +374,49 @@ export function UniverseBar(props: UniverseBarProps) {
             </Show>
           </button>
         </Box>
+
+        <Show when={liveActive()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            id="patterns-live-note-text"
+            data-testid="patterns-live-note"
+            className="shrink-0 whitespace-nowrap"
+          >
+            Live — updates automatically during market hours
+          </Text>
+          <Show when={liveStatusText()}>
+            <span
+              data-testid="patterns-live-status"
+              className={cn(
+                "shrink-0 whitespace-nowrap text-ui-micro tabular-nums",
+                liveStatusStale() ? "text-fin-warning" : "text-fin-text-muted",
+              )}
+            >
+              {liveStatusText()}
+            </span>
+          </Show>
+          <button
+            type="button"
+            data-testid="patterns-live-bell"
+            aria-pressed={bellOn()}
+            aria-label="Notify on confirmed live hits"
+            title="Notify on confirmed live hits"
+            onClick={() => {
+              const next = !bellOn();
+              setBellOn(next);
+              setLiveBellEnabled(next);
+            }}
+            className={cn(
+              "inline-flex size-6 shrink-0 items-center justify-center rounded border transition-colors",
+              bellOn()
+                ? "border-fin-border bg-fin-primary/12 text-fin-primary"
+                : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text",
+            )}
+          >
+            <IconBellRinging size={12} />
+          </button>
+        </Show>
 
         <Show when={props.onPasteSymbols}>
           <Tooltip label="Paste a comma or newline separated symbol list">
@@ -281,13 +445,24 @@ export function UniverseBar(props: UniverseBarProps) {
               scanning={props.scanning}
             />
           </Box>
-          {props.scanActions}
+          {/* Scan actions (cache chip / force re-run) trigger scans, so they
+              must not render for the read-only live scope. */}
+          <Show when={!liveActive()}>{props.scanActions}</Show>
           <button
             type="button"
             onClick={() => props.scan()}
             disabled={scanDisabled()}
+            aria-describedby={liveActive() ? "patterns-live-note-text" : undefined}
+            aria-disabled={scanDisabled() || undefined}
             data-testid="patterns-scan-again"
-            className="inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin border-0 bg-fin-primary px-2 text-xs font-semibold text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className={cn(
+              "inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+              // Live scope is persistently disabled: muted surface tokens so it
+              // reads inactive instead of an orange fill at reduced opacity.
+              liveActive()
+                ? "border border-fin-border bg-fin-surface-alt text-fin-text-muted"
+                : "border-0 bg-fin-primary text-fin-bg hover:opacity-90 disabled:opacity-50",
+            )}
           >
             <Show when={props.scanning} fallback={<IconPlayerPlay size={14} />}>
               <Spinner />

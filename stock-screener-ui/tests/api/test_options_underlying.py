@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, HTTPException
+
+pytestmark = pytest.mark.unit
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -638,3 +640,44 @@ class TestRedaction:
         assert resp.json()["detail"]["code"] == "upstream_unavailable"
         assert "NETWORKSECRET" not in resp.text
         assert "internal.example" not in resp.text
+
+
+class TestPerExpiryLotResolution:
+    """R13: dated index-lot table stub + expiry-aware listing picker."""
+
+    def test_dated_table_covers_exactly_the_index_aliases(self):
+        assert set(ou.INDEX_LOT_SIZE_BY_EXPIRY) == set(ou.INDEX_ALIASES)
+        for symbol, by_expiry in ou.INDEX_LOT_SIZE_BY_EXPIRY.items():
+            assert isinstance(by_expiry, dict), symbol
+            for expiry, lot in by_expiry.items():
+                assert lot > 0, (symbol, expiry)
+        # No per-expiry variation is recorded in repo data today.
+        assert all(not by_expiry for by_expiry in ou.INDEX_LOT_SIZE_BY_EXPIRY.values())
+
+    def test_index_lot_size_expiry_aware_constant_fallback(self):
+        assert ou.index_lot_size("NIFTY") == 65
+        assert ou.index_lot_size("nifty", "2099-01-28") == 65
+        assert ou.index_lot_size("SENSEX", "2026-12-29") == 20
+        assert ou.index_lot_size("BANKNIFTY", expiry="2099-01-28") == 15
+
+    def test_index_lot_size_dated_entry_wins_for_that_expiry_only(self, monkeypatch):
+        monkeypatch.setitem(ou.INDEX_LOT_SIZE_BY_EXPIRY["NIFTY"], "2099-01-28", 50)
+        assert ou.index_lot_size("NIFTY", "2099-01-28") == 50
+        assert ou.index_lot_size("NIFTY", "2099-02-25") == 65
+        assert ou.index_lot_size("NIFTY") == 65
+
+    def test_index_lot_size_unknown_symbol_raises(self):
+        with pytest.raises(KeyError):
+            ou.index_lot_size("ZZZNOTAREALSYMBOL", "2099-01-28")
+
+    def test_lot_size_for_expiry_reads_the_chosen_series(self):
+        listing = ou._listing([
+            _contract("2026-11-17", 65, 5.0, True, "CE"),
+            _contract("2027-01-26", 50, 5.0, True, "CE"),
+        ])
+        assert ou.lot_size_for_expiry(listing, "2027-01-26") == 50
+        assert ou.lot_size_for_expiry(listing, "2026-11-17") == 65
+        # A different expiry's lot is never substituted.
+        assert ou.lot_size_for_expiry(listing, "2099-01-28") is None
+        assert ou.lot_size_for_expiry(listing, None) is None
+        assert ou.lot_size_for_expiry([], "2027-01-26") is None

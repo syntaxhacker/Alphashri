@@ -187,7 +187,11 @@ class TestPublicRouteHappyPaths:
         routes._backtest_handler.progress_state.update(
             {"current": 2, "total": 5, "message": "halfway", "running": True}
         )
-        resp = _client(user_id=None).get("/api/backtest/progress")
+        # Merged behavior: /progress requires auth (develop hardened it;
+        # pinned by test_auth_low_tail.TestBacktestProgressAuth unauth->401),
+        # so the happy path uses the authenticated client (user_id=7),
+        # unlike the public G01/G02 routes above.
+        resp = _client(user_id=7).get("/api/backtest/progress")
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["current"] == 2

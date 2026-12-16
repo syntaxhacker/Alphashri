@@ -72,7 +72,7 @@ article date.
 | | Desk | Monitor |
 |---|---|---|
 | Layout | draggable windows, saved per tab | fixed grid, not persisted |
-| Presets | Trading / Research / Macro / Monitor / Minimal | none |
+| Presets | Trading / Research / Macro / Monitor (India) / USA Monitor (USA) / Minimal / Swing / Intraday (India) | none |
 | Entry | `Home → Desk` | `Home → Monitor` |
 | Panel source | window registry | same specs, fixed cells |
 

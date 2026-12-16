@@ -1,7 +1,7 @@
 import { lazy, Show, Suspense, createEffect, createSignal, onCleanup, type JSX } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { Box, Loader, Text, Badge, Tooltip, Portal, useMediaQuery } from "@/ui";
-import { useNavigate } from "@solidjs/router";
+import { useLocation, useNavigate } from "@solidjs/router";
 import {
   usePatternFullscreen,
   istSessionDate,
@@ -20,6 +20,7 @@ import {
 } from "./symbolDockContext";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { close as closeOptionsDock, open as openOptionsDock } from "@/state/optionsDock";
+import { getChartPatternsState } from "@/state/chartPatterns";
 
 // The chart engine is heavy; only download it once a dock is actually opened.
 const PatternFullscreenView = lazy(() =>
@@ -36,6 +37,43 @@ const OptionsDockPanel = lazy(() =>
   })),
 );
 
+function loadPatternFullscreenChunk(): Promise<unknown> {
+  // SSR has no first-open to warm; tests reach the mock through this import.
+  if (typeof window === "undefined") return Promise.resolve(null);
+  return import("@/components/patterns/PatternFullscreenView");
+}
+
+let patternFullscreenPreload: Promise<void> | null = null;
+let patternFullscreenLoader: () => Promise<unknown> = loadPatternFullscreenChunk;
+
+/**
+ * Warm the lazy chart chunk once per session on hover/focus intent (via the
+ * dock context), sharing one promise with `lazy()`'s module entry — so a
+ * hovered symbol's first dock open skips the download behind Suspense. A
+ * failed load resets the singleton (never wedges later intent) and is
+ * swallowed: prefetch callers are fire-and-forget. Nothing warms the chunk
+ * on mount: sessions that never open a pattern dock must not pay for it.
+ */
+export function preloadPatternFullscreen(): Promise<void> {
+  if (!patternFullscreenPreload) {
+    patternFullscreenPreload = patternFullscreenLoader().then(
+      () => undefined,
+      () => {
+        patternFullscreenPreload = null;
+      },
+    );
+  }
+  return patternFullscreenPreload;
+}
+
+/** Test seam: swap the chunk loader and reset the singleton. */
+export function __setPatternFullscreenLoaderForTests(
+  loader: (() => Promise<unknown>) | null,
+): void {
+  patternFullscreenLoader = loader ?? loadPatternFullscreenChunk;
+  patternFullscreenPreload = null;
+}
+
 /** App header height (matches `FIN_HEADER_H`). */
 const DOCK_TOP = "48px";
 const PREVIEW_DEBOUNCE_MS = 300;
@@ -51,6 +89,9 @@ const PREVIEW_CLOSE_MS = 800;
  */
 export function SymbolDockProvider(props: { children?: JSX.Element }) {
   const navigate = useNavigate();
+  // This provider is the Router root's child (App.tsx `Shell`), so router
+  // context is already available here — `useNavigate` above relies on it.
+  const location = useLocation();
   const isDesktop = useMediaQuery("(min-width: 1200px)");
   const {
     fullscreen,
@@ -61,7 +102,16 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     closeFullscreen,
     selectFullscreenHit,
     refreshSymbolChart,
-  } = usePatternFullscreen({ timeframe: "1D" });
+    prefetchSymbolChart: prefetchChartData,
+  } = usePatternFullscreen({
+    timeframe: "1D",
+    // Stored hits resolve within the active patterns universe — the same
+    // store state the Patterns list reads — not the newest copy across
+    // universes. Residual: a global open before Patterns was ever visited
+    // (e.g. Spotlight on a fresh session) has an empty store universe and
+    // stays unscoped (newest-row); there is no list row it can contradict.
+    universe: () => getChartPatternsState().universe,
+  });
 
   let previewTimer: number | null = null;
   let closeTimer: number | null = null;
@@ -87,6 +137,59 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
   const [mode, setMode] = createSignal<SymbolDockMode>("chart");
   const [optionsSymbol, setOptionsSymbol] = createSignal<string | null>(null);
   const [maximized, setMaximized] = createSignal(false);
+
+  // Focus management for explicit opens: `open()` is invoked by Enter/click
+  // (and programmatic surfaces like search/notifications) alike, and in every
+  // case the user just asked for the dock — so focus moves into it on open,
+  // instead of staying on the card behind it with dock controls deep in the
+  // Tab order. Hover `preview()` deliberately never captures or moves focus:
+  // mouse hover users keep their place. The opener is remembered so Esc /
+  // close-button returns focus to it, but only when focus is still in (or was
+  // dropped by) the dock — never yanking it from elsewhere on the page.
+  let dockOpener: HTMLElement | null = null;
+  let dockFocusPending = false;
+  const captureDockOpener = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (
+      active &&
+      active !== document.body &&
+      document.body.contains(active) &&
+      !(typeof active.closest === "function" &&
+        active.closest('[data-testid="symbol-dock"]'))
+    ) {
+      dockOpener = active;
+    }
+  };
+  const focusDockContainer = (): boolean => {
+    const el = document.querySelector<HTMLElement>('[data-testid="symbol-dock"]');
+    if (el) el.focus({ preventScroll: true });
+    // A not-yet-connected container silently drops focus; only report success
+    // once focus actually landed so the pending flag survives for a retry.
+    return Boolean(el) && document.activeElement === el;
+  };
+  // Arm the post-open focus: the effect below retries on later dock-state
+  // changes, this microtask covers the render flush right after `open()`.
+  const armDockFocus = () => {
+    captureDockOpener();
+    dockFocusPending = true;
+    queueMicrotask(() => {
+      if (dockFocusPending && focusDockContainer()) dockFocusPending = false;
+    });
+  };
+  const restoreDockFocus = () => {
+    const opener = dockOpener;
+    dockOpener = null;
+    dockFocusPending = false;
+    if (!opener?.isConnected) return;
+    const active = document.activeElement as HTMLElement | null;
+    const inDock =
+      active && typeof active.closest === "function"
+        ? active.closest('[data-testid="symbol-dock"]')
+        : null;
+    if (!active || active === document.body || inDock || !document.body.contains(active)) {
+      opener.focus({ preventScroll: true });
+    }
+  };
 
   // The Modal restores the dock while its Escape is still dispatching, and the
   // provider reattaches the dock listener in that same tick. Chromium drains
@@ -118,6 +221,18 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     previewTimer = window.setTimeout(() => {
       previewFromSymbol(symbol, undefined, false, isUsMarket(market) ? "usa" : undefined);
     }, PREVIEW_DEBOUNCE_MS);
+  };
+
+  // Intent prefetch for every SymbolLink surface: chunk + chart data, both
+  // deduped downstream (singleton promise; cache/in-flight join in the
+  // patternsFullscreen store), so repeat hover/focus is free. Never touches
+  // the displayed frame.
+  const prefetch = (symbol: string, market?: string) => {
+    // US rows route to the US chart page, which bundles the view itself;
+    // there is no NSE chunk or chart data worth warming for them.
+    if (isUsMarket(market)) return;
+    void preloadPatternFullscreen();
+    void prefetchChartData(symbol);
   };
 
   const endPreview = () => {
@@ -158,6 +273,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       return;
     }
     if (nextMode === "options") {
+      armDockFocus();
       setMode("options");
       setOptionsSymbol(symbol);
       openOptionsDock(symbol, "options");
@@ -173,10 +289,14 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       navigate(`/chart/${encodeURIComponent(symbol)}`);
       return;
     }
+    armDockFocus();
     openFromSymbol(symbol, undefined, undefined, chartMarket);
   };
 
   const close = () => {
+    // Restore first: the teardown writes flush the hidden-dock effect, which
+    // clears the captured opener — restoring after them would find it gone.
+    restoreDockFocus();
     clearTimers();
     setMaximized(false);
     if (mode() === "options") {
@@ -187,11 +307,58 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     setMode("chart");
   };
 
+  // Dock/modal state lives above the routed page, so an SPA navigation —
+  // e.g. the maximized modal's "Open full chart page" link — would otherwise
+  // leave the modal intercepting pointers and the rail squeezing the chart
+  // route. Any pathname change drops the modal; a `/chart/*` destination also
+  // closes the dock through the normal close path (preview timers cleared,
+  // live poll stopped). Search/hash are never read, so `?view=`/`?tf=` edits
+  // mid-work cannot close anything, and the seeded prevPathname keeps the
+  // initial mount (and a later back-navigation) from resurrecting the dock.
+  let prevPathname = location.pathname;
+  createEffect(() => {
+    const pathname = location.pathname;
+    if (pathname === prevPathname) return;
+    prevPathname = pathname;
+    if (pathname === "/chart" || pathname.startsWith("/chart/")) {
+      close();
+    } else {
+      setMaximized(false);
+    }
+  });
+
+  // Resize handoff at the dock breakpoint: below 1200px `showDock` hides the
+  // chart rail, so a pinned chart continues on its route instead of vanishing
+  // (the route-cleanup effect above closes the dock there). The route reads
+  // `tf` (and replay `asof`/`from`) from the URL, so non-default dock state
+  // travels with the handoff. An unpinned preview just stays hidden — its
+  // state is retained, so crossing back re-renders it as before. Options mode
+  // has no route and keeps its bottom sheet at every width.
+  let wasDesktop = isDesktop();
+  createEffect(() => {
+    const desktop = isDesktop();
+    const crossedBelow = wasDesktop && !desktop;
+    wasDesktop = desktop;
+    if (!crossedBelow) return;
+    clearTimers();
+    if (mode() === "options") return;
+    const snap = fullscreen();
+    if (!snap?.pinned || !snap.symbol) return;
+    const href = chartHrefForSymbol(snap.symbol, snap.market);
+    const extra = new URLSearchParams();
+    if (snap.timeframe && snap.timeframe !== "1D") extra.set("tf", snap.timeframe);
+    if (snap.asOf) extra.set("asof", snap.asOf);
+    if (snap.fromDate) extra.set("from", snap.fromDate);
+    const qs = extra.toString();
+    navigate(qs ? `${href}${href.includes("?") ? "&" : "?"}${qs}` : href);
+  });
+
   const [outlet, setOutlet] = createSignal<HTMLElement | null>(null);
 
   const [api, setApi] = createStore<SymbolDockApi>({
     preview,
     endPreview,
+    prefetch,
     open,
     close,
     pinned: Boolean(fullscreen()?.pinned),
@@ -221,6 +388,24 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     if (key === dockKey) return;
     dockKey = key;
     setMaximized(false);
+  });
+
+  // Land focus in the dock container once an explicit open has rendered it.
+  // Keeping the pending flag if the container is not mounted yet lets the
+  // next dock-state change retry; previews never set it, so they never steal
+  // focus. A settled hidden dock clears the opener so a later preview-close
+  // cannot restore focus to a stale element.
+  createEffect(() => {
+    if (showDock()) {
+      if (dockFocusPending && focusDockContainer()) {
+        dockFocusPending = false;
+      }
+    } else if (!dockFocusPending) {
+      // Not while an explicit open is in flight: switching chart→options
+      // passes through a transient hidden frame (mode flips before the
+      // symbol lands) that must not discard the armed focus or the opener.
+      dockOpener = null;
+    }
   });
 
   // The inline outlet is a flex item with `basis-[38%]`. Solid's Portal leaves
@@ -293,10 +478,11 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       fallback={
         <Box
           data-testid="symbol-dock"
+          tabIndex={-1}
           onMouseEnter={cancelClose}
           onMouseLeave={endPreview}
           onMouseDown={pinFullscreen}
-          className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"
+          className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
         >
           <DockContent
             state={fullscreen()!}
@@ -313,7 +499,8 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
       <Box
         data-testid="symbol-dock"
         data-mode="options"
-        className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface"
+        tabIndex={-1}
+        className="flex flex-1 min-h-0 w-full flex-col overflow-hidden border-l border-fin-border bg-fin-surface focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
       >
         <ErrorBoundary label="Options" resetKey={optionsSymbol() ?? undefined}>
           <Suspense
@@ -465,7 +652,9 @@ function DockContent(props: {
           </Show>
         </Box>
       </Show>
-      <Show when={props.state.patternsLoading}>
+      {/* Phase-2 detection behind an already-painted chart enhances silently;
+          the chip is only for the frame with no candles yet. */}
+      <Show when={props.state.patternsLoading && !(props.state.candles?.length ?? 0)}>
         <Box
           data-testid="dock-patterns-loading"
           className="pointer-events-none absolute top-2 right-2 z-[1200] flex items-center gap-1 rounded-fin border border-fin-border bg-fin-surface px-1.5 py-0.5"

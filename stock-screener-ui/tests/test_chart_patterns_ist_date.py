@@ -14,6 +14,8 @@ import pytest
 
 from chart_patterns._ist_date import ist_session_date, today_ist_iso
 
+pytestmark = pytest.mark.unit
+
 
 def test_ist_session_date_converts_utc_to_ist():
     # 18:30 UTC on 2026-01-29 -> 00:00 IST on 2026-01-30 (next session day).

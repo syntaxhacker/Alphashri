@@ -140,18 +140,27 @@ export function alertProximity(
   return null;
 }
 
+export function isPastAlertProximity(proximity: AlertProximity): boolean {
+  return proximity.distancePct < 0 || proximity.progress >= 1;
+}
+
 export function closestAlertProximity<T extends AlertProximityRuleInput>(
   rules: readonly (T | WatchlistAlert)[] | null | undefined,
   quote: AlertProximityQuote | null | undefined,
 ): { rule: T | WatchlistAlert; proximity: AlertProximity } | null {
   if (!rules || rules.length === 0) return null;
   let closest: { rule: T | WatchlistAlert; proximity: AlertProximity } | null = null;
+  let firstPast: { rule: T | WatchlistAlert; proximity: AlertProximity } | null = null;
   for (const rule of rules) {
     const proximity = alertProximity(rule, quote);
     if (!proximity) continue;
+    if (isPastAlertProximity(proximity)) {
+      firstPast ??= { rule, proximity };
+      continue;
+    }
     if (!closest || proximity.distancePct < closest.proximity.distancePct) {
       closest = { rule, proximity };
     }
   }
-  return closest;
+  return closest ?? firstPast;
 }

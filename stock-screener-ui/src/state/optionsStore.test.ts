@@ -18,6 +18,7 @@ import {
   __resetOptionsStore,
 } from "./optionsStore";
 import { getExpiries, getOptionChain, getPositions, getSpotPrice, getUnderlyings } from "../api/upstoxOptions";
+import { ApiError } from "../api/apiError";
 import type { OptionContract, Expiry, Position, Underlying } from "../api/upstoxOptions";
 
 vi.mock("../api/upstoxOptions", () => ({
@@ -559,6 +560,26 @@ describe("fetchPositions", () => {
     expect(getOptionsState().error).toBeNull();
     expect((getOptionsState() as any).positionsError).toBe("Reconnect Upstox in Settings");
     expect(getOptionsState().loading).toBe(false);
+  });
+
+  it("treats a typed upstox_auth_required 401 as quiet empty positions, with no console.error", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const state = getOptionsState() as any;
+    state.positions = [createMockPosition()];
+    state.error = null;
+    state.positionsError = "Reconnect Upstox in Settings";
+    vi.mocked(getPositions).mockRejectedValueOnce(
+      new ApiError("Reconnect Upstox in Settings", 401, null, "unauthorized", "upstox_auth_required"),
+    );
+
+    await fetchPositions();
+
+    expect(getOptionsState().positions).toEqual([]);
+    expect(getOptionsState().positionsError).toBeNull();
+    expect(getOptionsState().error).toBeNull();
+    expect(getOptionsState().loading).toBe(false);
+    expect(consoleSpy).not.toHaveBeenCalled();
+    consoleSpy.mockRestore();
   });
 
   it("replaces positions and clears positionsError on success", async () => {

@@ -1,5 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { getMovementBarValue, getStrengthInfo } from "./SectorTable";
+import { getMovementBarValue, getStrengthInfo, sectorScreenerHref } from "./SectorTable";
+
+describe("sectorScreenerHref", () => {
+  test("seeds the market screener sector filter and presets the sector vis", () => {
+    expect(sectorScreenerHref("Energy Minerals")).toBe(
+      "/screener/market?sector=Energy%20Minerals&vis=sector",
+    );
+    expect(sectorScreenerHref("Oil & Gas")).toBe("/screener/market?sector=Oil%20%26%20Gas&vis=sector");
+  });
+});
 
 describe("getMovementBarValue", () => {
   test("returns 50% for zero change (midpoint)", () => {

@@ -2,7 +2,7 @@
 
 One TradingView scan (``api.tv.scan_frame``) per universe. Shaped rows are
 cached per ``(universe, scan_window)`` -- the *scan* window, not the requested
-response cap -- with a read-time TTL: 30s while the universe's cash session is
+response cap -- with a read-time TTL: 5s while the universe's cash session is
 live, 60s while it is closed. An expired memory frame serves stale while a
 background refresh runs; a live cold miss (no memory frame) blocks on a scan. Hygiene
 universes (US) scan one full frame so
@@ -60,10 +60,18 @@ from .config import (
 )
 from .fields import EXTRA_FIELDS
 
+try:
+    from api.logo_store import warm_symbol_logoids
+except Exception:  # snapshot must stay importable without the logo store
+
+    def warm_symbol_logoids(pairs, db=None):  # type: ignore[no-redef]
+        return 0
+
+
 log = logging.getLogger("market_screen.snapshot")
 
-#: Live TTL 30s aligns with the 30s tick cadence (frames are <=30s old by construction) so filter clicks serve the cached frame instead of blocking on a scan; clamped at 3s.
-LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "30")))
+#: Live TTL 5s (was 30s): at 30s, rebuilds ran ~35s apart and TV price moves took 2-24s to appear; 5s bounds displayed age to ~TTL+scan (~7s) while singleflight keeps load to ~1 scan per window per universe; clamped at 3s.
+LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "5")))
 #: Closed-market TTL. Prices do not move between sessions, so reuse is free.
 OFF_TTL_SECONDS = 60.0
 #: India and USA TV scans both cap at 4000 rows, so the request cap and the
@@ -151,6 +159,14 @@ _inflight_lock = threading.Lock()
 _force_last_at: dict[tuple[str, int], float] = {}
 _force_lock = threading.Lock()
 
+#: Bounds concurrent scan+shape+aggregate computes across *distinct* cache
+#: keys. Singleflight already collapses same-key computes, but concurrent
+#: force/universe/rung requests each materialize a full shaped frame plus
+#: aggregates and a disk payload at once (CPU/GIL/memory spike that starved
+#: the event loop in the 2026-12-11 wedge). Two in flight keeps the spike
+#: bounded while sequential singleflight waiters still share one result.
+_compute_semaphore = threading.BoundedSemaphore(2)
+
 
 # --------------------------------------------------------------------------- #
 # Session liveness and read-time freshness
@@ -192,7 +208,7 @@ def _is_fresh(entry: dict[str, Any], universe: str, now: float) -> bool:
 
     The stored ``expires_at`` is diagnostic only. An entry cached shortly
     before the open carries a ~60s ``expires_at``; once the session is live it
-    must expire on the 30s window instead of staying fresh for that whole
+    must expire on the 5s window instead of staying fresh for that whole
     minute.
     """
     return now < entry["stored_at"] + _ttl_seconds(universe)
@@ -326,15 +342,28 @@ def _fetch_frame(universe: str, limit: int) -> pd.DataFrame:
     return _apply_frame_filters(df, spec)
 
 
-def _first_update_mode(df: pd.DataFrame) -> str | None:
-    """``update_mode`` of the first row, or ``None`` for an empty frame."""
+def _frame_update_mode(df: pd.DataFrame) -> str | None:
+    """``update_mode`` derived from the surfaced (post-filter) frame.
+
+    Unique non-null modes in ``df``: none -> ``None``; one -> that value
+    (all-streaming therefore reports ``"streaming"``); genuinely mixed ->
+    ``",".join(sorted(modes))``. Deriving post-filter keeps rows dropped by
+    local hygiene (e.g. OTC ``delayed_streaming_900`` on the US universe)
+    from poisoning the reported mode or triggering a heal retry.
+    """
     try:
-        if len(df) and "update_mode" in df.columns:
-            value = df["update_mode"].iloc[0]
-            return str(value) if pd.notna(value) else None
+        if not len(df) or "update_mode" not in df.columns:
+            return None
+        modes = sorted(
+            {str(value) for value in df["update_mode"].dropna().unique().tolist()}
+        )
     except Exception:
         return None
-    return None
+    if not modes:
+        return None
+    if len(modes) == 1:
+        return modes[0]
+    return ",".join(modes)
 
 
 def _is_delayed(mode: str | None) -> bool:
@@ -356,11 +385,13 @@ def _fetch_frame_with_heal(universe: str, limit: int):
             df = _fetch_frame(universe, limit)  # retry once
         else:
             raise
-    update_mode = tv_feed_status().get("mode") or _first_update_mode(df)
+    # Surfaced (post-filter) frame wins; the global feed status is only a
+    # fallback when the frame carries no mode (e.g. empty/no column).
+    update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     if _is_delayed(update_mode):
         refresh_tv_cookies()  # self-heal: try to regain streaming mode
         df = _fetch_frame(universe, limit)  # retry once
-        update_mode = tv_feed_status().get("mode") or _first_update_mode(df)
+        update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     return df, update_mode
 
 
@@ -1147,6 +1178,8 @@ def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for sector, members in groups.items():
         turnover = 0.0
         signed_turnover = 0.0
+        positive_turnover = 0.0
+        negative_turnover = 0.0
         missing_turnover = 0
         advances = 0
         declines = 0
@@ -1163,6 +1196,10 @@ def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 signed_turnover += traded * (
                     1.0 if change > 0 else -1.0 if change < 0 else 0.0
                 )
+                if change > 0:
+                    positive_turnover += traded
+                elif change < 0:
+                    negative_turnover += traded
             else:
                 missing_turnover += 1
             if change > 0:
@@ -1175,6 +1212,8 @@ def _sector_flow(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "members": len(members),
                 "turnover": turnover,
                 "signed_turnover": signed_turnover,
+                "positive_turnover": positive_turnover,
+                "negative_turnover": negative_turnover,
                 # FE sectorFlowFromAggregates reads median_change only.
                 "median_change": _median_field(members, "change"),
                 "advances": advances,
@@ -1386,15 +1425,52 @@ def select_rows(
     return matched[:limit], len(matched)
 
 
+def _warm_symbol_logoids_from_rows(rows: list[dict[str, Any]]) -> None:
+    """Persist symbol -> logoid pairs from freshly shaped rows (best-effort).
+
+    Called only from ``_compute_once_inner`` -- i.e. after a real scan has
+    shaped a fresh frame -- never on a cache hit in ``build_snapshot``.
+    Rows lacking a symbol or a logoid contribute no pair, and an empty
+    pair list never reaches the (DB-writing) warm helper, so frames
+    without logoids cost nothing. Any failure is logged and swallowed:
+    warming must never fail or stall the snapshot response.
+    """
+    try:
+        pairs = [
+            (row.get("symbol"), row.get("logoid"))
+            for row in rows or []
+            if isinstance(row, dict) and row.get("symbol") and row.get("logoid")
+        ]
+        if not pairs:
+            return
+        warm_symbol_logoids(pairs)
+    except Exception as exc:
+        log.warning("symbol->logoid warm failed (%s): %s", type(exc).__name__, exc)
+
+
 def _compute_once(universe: str, limit: int):
+    """Bounded entry to one TV scan + shape; see ``_compute_semaphore``.
+
+    Returns ``(rows, update_mode, as_of, stored_at, aggregates)``. Waiters
+    beyond the bound block here (in their compute thread), never on the
+    event loop, and same-key joining is unaffected (singleflight decides
+    the winner before this is reached).
+    """
+    with _compute_semaphore:
+        return _compute_once_inner(universe, limit)
+
+
+def _compute_once_inner(universe: str, limit: int):
     """One TV scan + shape (+ cookie self-heal). Never falls back to cache.
 
     Returns ``(rows, update_mode, as_of, stored_at, aggregates)`` with shaped
-    rows and aggregates computed over the pre-gate frame, and persists the
+    rows and aggregates computed over the pre-gate frame, warms the
+    symbol -> logoid mapping from those rows (best-effort), and persists the
     payload as the disk-stale snapshot (best-effort).
     """
     df, update_mode = _fetch_frame_with_heal(universe, limit)
     rows = _shape_rows(df.to_dict("records"), universe=universe)
+    _warm_symbol_logoids_from_rows(rows)
     aggregates = compute_aggregates(rows)
     stored_at = time.time()
     as_of = datetime.now(IST).isoformat()
@@ -1510,11 +1586,118 @@ def _claim_slot(key: tuple[str, int]) -> tuple[dict[str, Any], bool]:
         return inf, True
 
 
+def diff_snapshot_frames(
+    old_rows: list[dict[str, Any]] | None,
+    new_rows: list[dict[str, Any]] | None,
+) -> tuple[list[dict[str, Any]], list[str]] | None:
+    """Symbol-keyed diff between two shaped frames.
+
+    Returns ``(upserts, deletes)``: full new rows whose symbol is new or
+    whose row dict changed (in new-frame order), plus symbols present only
+    in the old frame (old-frame order). Returns ``None`` when a diff is
+    unavailable — either frame missing, any row not a dict, any row without
+    a usable (non-empty str) ``symbol``, or a duplicated symbol — so the
+    caller falls back to a full frame instead of keying changes on a
+    missing/ambiguous identity.
+    """
+    if old_rows is None or new_rows is None:
+        return None
+
+    def _index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
+        by_symbol: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                return None
+            symbol = row.get("symbol")
+            if not isinstance(symbol, str) or not symbol or symbol in by_symbol:
+                return None
+            by_symbol[symbol] = row
+        return by_symbol
+
+    old_by = _index(old_rows)
+    if old_by is None:
+        return None
+    new_by = _index(new_rows)
+    if new_by is None:
+        return None
+    upserts = [row for symbol, row in new_by.items() if old_by.get(symbol) != row]
+    deletes = [symbol for symbol in old_by if symbol not in new_by]
+    return upserts, deletes
+
+
+def _prepare_frame_publish(
+    prev_entry: dict[str, Any] | None,
+    entry: dict[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    """Build the SSE publish payload for a freshly computed cache entry.
+
+    Emits a ``snapshot_delta`` against the previous frame for the same cache
+    key when a symbol diff is available and changed rows (upserts+deletes)
+    are at most half the previous row count; otherwise a full ``snapshot``
+    frame. Aggregates/facets are the new frame's pre-gate envelope values
+    (facets via the canonical ``snapshot_facets`` over the new rows).
+    Sequence assignment is the stream publisher's job, not done here.
+    """
+    new_rows = entry.get("rows") or []
+    aggregates = entry.get("aggregates")
+    as_of = entry.get("as_of")
+    try:
+        facets = snapshot_facets(new_rows)
+    except Exception:
+        facets = {"total_before_filter": len(new_rows), "sectors": [], "cap_tier_counts": {}}
+    prev_rows = prev_entry.get("rows") if prev_entry else None
+    diff = diff_snapshot_frames(prev_rows, new_rows) if prev_rows else None
+    if diff is not None and prev_rows:
+        upserts, deletes = diff
+        if len(upserts) + len(deletes) <= 0.5 * len(prev_rows):
+            return "snapshot_delta", {
+                "version": as_of,
+                "base_version": (prev_entry or {}).get("as_of"),
+                "as_of": as_of,
+                "total": len(new_rows),
+                "upserts": upserts,
+                "deletes": deletes,
+                "aggregates": aggregates,
+                "facets": facets,
+            }
+    return "snapshot", {
+        "version": as_of,
+        "as_of": as_of,
+        "total": len(new_rows),
+        "rows": new_rows,
+        "aggregates": aggregates,
+        "facets": facets,
+    }
+
+
+def _publish_snapshot_version(universe: str, as_of: Any) -> None:
+    try:
+        from .stream import publish
+
+        publish(universe, as_of)
+    except Exception:
+        log.debug("snapshot SSE publish failed for %s", universe, exc_info=True)
+
+
+def _publish_snapshot_frame(universe: str, event: str, data: dict[str, Any]) -> None:
+    try:
+        from .stream import publish_frame
+
+        publish_frame(universe, event, data)
+    except Exception:
+        log.debug("snapshot SSE publish failed for %s", universe, exc_info=True)
+
+
 def _complete_inflight(key: tuple[str, int], inf: dict[str, Any]) -> None:
     """Publish the winner's result (or exception) and clear the inflight slot."""
     with _inflight_lock:
         if _inflight.get(key) is inf:
             _inflight.pop(key, None)
+    if inf.get("exc") is None and inf.get("as_of"):
+        if inf.get("publish_data") is not None and inf.get("publish_event"):
+            _publish_snapshot_frame(key[0], inf["publish_event"], inf["publish_data"])
+        else:
+            _publish_snapshot_version(key[0], inf["as_of"])
     inf["event"].set()
 
 
@@ -1540,11 +1723,15 @@ def _run_singleflight(key: tuple[str, int], universe: str, limit: int) -> dict[s
             "aggregates": aggregates,
         }
         with _cache_lock:
+            prev_entry = _cache.get(key)
             _cache[key] = entry
         inf.update(
             stored_at=stored_at, as_of=as_of, update_mode=update_mode,
             rows=rows, aggregates=aggregates,
         )
+        publish_event, publish_data = _prepare_frame_publish(prev_entry, entry)
+        inf["publish_event"] = publish_event
+        inf["publish_data"] = publish_data
     except Exception as exc:  # waiters surface the upstream failure
         inf["exc"] = exc
         raise
@@ -1583,11 +1770,15 @@ def _maybe_start_background_refresh(key: tuple[str, int], universe: str, limit: 
                 "aggregates": aggregates,
             }
             with _cache_lock:
+                prev_entry = _cache.get(key)
                 _cache[key] = entry
             inf.update(
                 stored_at=stored_at, as_of=as_of, update_mode=update_mode,
                 rows=rows, aggregates=aggregates,
             )
+            publish_event, publish_data = _prepare_frame_publish(prev_entry, entry)
+            inf["publish_event"] = publish_event
+            inf["publish_data"] = publish_data
         except Exception as exc:
             log.warning("background snapshot refresh failed for %s/%s: %s", universe, limit, exc)
             inf["exc"] = exc
@@ -1728,7 +1919,7 @@ def build_snapshot(
         return _envelope(entry, universe, limit=limit, cached=True, stale=False, filters=filters)
 
     # 2. Expired memory entry: serve stale immediately and refresh in the
-    #    background (live included -- frames are <=30s tick-old by construction).
+    #    background (live included -- frames are <=5s tick-old by construction).
     if entry is not None and not force:
         _maybe_start_background_refresh(key, universe, fetch_limit)
         _log(t0, universe, limit, min(len(entry["rows"]), limit), cache="hit", stale=True)

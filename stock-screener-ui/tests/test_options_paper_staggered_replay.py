@@ -17,6 +17,8 @@ from typing import Optional
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 import config
 from options_paper import structures
 from options_paper.costs import option_entry_cost
@@ -359,8 +361,18 @@ def test_leg_after_last_bar_is_refused_with_leg_specific_reason():
             tleg(action="SELL", strike=110.0, entry_time=D3 + timedelta(days=9))]
     r = replay(legs, two_day_bars())
 
-    assert isinstance(r.frames, list) and r.frames == []
-    assert r.skipped == "no fill bar for leg 110-CE"
+    # R2: a leg that can never fill is per-leg unfilled, identified by key;
+    # the filled leg still replays (no whole-replay refusal).
+    assert r.skipped is None
+    assert isinstance(r.frames, list) and r.frames
+    assert {"key": "110-CE", "reason": "no_fill_bar"} in \
+        r.coverage["unfilledLegs"]
+    leg_110 = next(item for item in r.legs if item["key"] == "110-CE")
+    assert leg_110["fillTime"] is None
+    assert all(frame["active"]["110-CE"] is False for frame in r.frames)
+    leg_100 = next(item for item in r.legs if item["key"] == "100-CE")
+    assert leg_100["fillTime"] is not None
+    assert any(frame["active"]["100-CE"] for frame in r.frames)
 
 
 def test_leg_unpriced_at_its_own_fill_is_refused_with_leg_specific_reason():

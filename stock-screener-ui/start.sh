@@ -4,6 +4,11 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 # ── Config ───────────────────────────────────────────────────────────
+# Alternate ports (e.g. a second instance beside the default 8765/5173):
+#   API_PORT=8876 UI_PORT=5273 VITE_PROXY_TARGET=http://127.0.0.1:8876 ./start.sh dev
+# VITE_PROXY_TARGET only moves the vite dev proxy; the browser stays same-origin.
+# PORT/HOST are fallbacks when API_PORT/API_HOST are unset (explicit
+# API_PORT/API_HOST always wins); see .env.example listener-address note.
 API_PORT="${API_PORT:-${PORT:-8765}}"
 API_HOST="${API_HOST:-${HOST:-127.0.0.1}}"
 UI_HOST="${UI_HOST:-127.0.0.1}"
@@ -68,6 +73,9 @@ check_prereqs() {
   if ! command -v lsof &>/dev/null; then
     echo "WARNING: lsof not found — port killing may be unreliable" >&2
   fi
+  if ! command -v pkill &>/dev/null; then
+    echo "WARNING: pkill not found — worker cleanup on listener SIGKILL may be unreliable" >&2
+  fi
   if [ ! -f .venv/bin/activate ]; then
     echo "ERROR: .venv not found — run 'uv venv && uv pip install -r requirements.txt'" >&2
     ok=false
@@ -96,7 +104,7 @@ wait_for() {
 # ── Port killer ───────────────────────────────────────────────────────
 kill_port() {
   local port="$1"
-  local pids waited=0
+  local pids waited=0 pid descendants="" children="" child="" gpid=""
   pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
   if [ -n "$pids" ]; then
     kill $pids 2>/dev/null || true
@@ -111,6 +119,47 @@ kill_port() {
     done
     if [ -n "$pids" ]; then
       echo "  Port $port still held after ${waited}s; sending SIGKILL" >&2
+      # Kill descendants before the listener: with forkserver the
+      # listener's direct child is the forkserver server process and the
+      # pattern_live_task workers (parallel.max_workers, cpu-2 clamp)
+      # are its children. SIGKILLing only the listener orphans that
+      # subtree to PID 1. Snapshot direct children + grandchildren
+      # (pgrep -P twice) BEFORE TERMing: when the forkserver dies,
+      # workers reparent to PID 1 and -P <listener> can no longer find
+      # them — on Linux their PR_SET_PDEATHSIG SIGTERM
+      # (live._worker_init_pdeathsig) usually lands in the grace, but
+      # it is a no-op on macOS and useless if SIGTERM-resistant, so the
+      # KILL pass kills any snapshot pid still alive by pid directly,
+      # then rechecks -P for late spawns. Residual: descendants
+      # spawned after the snapshot (or deeper than grandchildren) that
+      # are no longer direct children at the recheck are missed.
+      if command -v pkill >/dev/null 2>&1; then
+        if command -v pgrep >/dev/null 2>&1; then
+          for pid in $pids; do
+            children="$(pgrep -P "$pid" 2>/dev/null || true)"
+            for child in $children; do
+              descendants="$descendants $child"
+              for gpid in $(pgrep -P "$child" 2>/dev/null || true); do
+                descendants="$descendants $gpid"
+              done
+            done
+          done
+        fi
+        for pid in $pids; do
+          pkill -TERM -P "$pid" 2>/dev/null || true
+        done
+        sleep 2
+        for gpid in $descendants; do
+          if kill -0 "$gpid" 2>/dev/null; then
+            kill -9 "$gpid" 2>/dev/null || true
+          fi
+        done
+        for pid in $pids; do
+          if ! command -v pgrep >/dev/null 2>&1 || [ -n "$(pgrep -P "$pid" 2>/dev/null || true)" ]; then
+            pkill -KILL -P "$pid" 2>/dev/null || true
+          fi
+        done
+      fi
       kill -9 $pids 2>/dev/null || true
       sleep 1
     fi
@@ -190,7 +239,10 @@ start_backend() {
   echo "Starting API on http://${API_HOST}:${API_PORT} ..."
   api_supervisor ${reload_args[@]+"${reload_args[@]}"} &
   echo $! > "$API_PID"
-  wait_for "API" "http://localhost:${API_PORT}/api/health" 20
+  # 60s (not 20s): on a loaded CI/Codespace box a sibling test shard can
+  # saturate all cores and starve uvicorn startup past 20s, tripping the
+  # caller's cleanup and killing a healthy just-started backend.
+  wait_for "API" "http://localhost:${API_PORT}/api/health" 60
 }
 
 start_frontend() {
@@ -202,12 +254,20 @@ start_frontend() {
   echo "Starting UI on http://${UI_HOST}:${UI_PORT} ..."
   bun run dev --host "$UI_HOST" --port "$UI_PORT" >> "$API_LOG" 2>&1 &
   echo $! > "$UI_PID"
-  wait_for "UI" "http://${UI_HOST}:${UI_PORT}" 30
+  # 60s: same loaded-box startup starvation as the API wait above.
+  wait_for "UI" "http://${UI_HOST}:${UI_PORT}" 60
 }
 
 stop_bots() {
   echo "  Stopping running bots..."
-  if ! curl -s -X POST "http://localhost:${API_PORT}/api/bots/internal/stop-all" > /dev/null 2>&1; then
+  # Internal stop-all is admin-gated; mint a QA bearer like start_bots does.
+  # curl -f makes an auth/API failure fall through to the pgrep kill below.
+  local token
+  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+  if [ -z "$token" ] || ! curl -sf -X POST -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/internal/stop-all" > /dev/null 2>&1; then
     local bot_pids
     bot_pids="$(pgrep -f "runner_cli.py" 2>/dev/null || true)"
     if [ -n "$bot_pids" ]; then
@@ -281,7 +341,14 @@ show_status() {
     echo "  UI:        STOPPED"; ok=false
   fi
   local bot_status
-  bot_status="$(curl -s http://localhost:${API_PORT}/api/bots/internal/status 2>/dev/null || echo '{"running":0}')"
+  # Internal status is admin-gated; mint a QA bearer like stop_bots does.
+  # curl -f makes an auth/API failure fall through to the 0-running fallback.
+  local token
+  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+  bot_status="$(curl -sf -H "Authorization: Bearer $token" http://localhost:${API_PORT}/api/bots/internal/status 2>/dev/null || echo '{"running":0}')"
   local bot_count
   bot_count="$(echo "$bot_status" | python3 -c "import json,sys; print(json.load(sys.stdin).get('running',0))" 2>/dev/null || echo "0")"
   if [ "$bot_count" -gt 0 ]; then
@@ -363,7 +430,13 @@ case "${1:-status}" in
       start) start_bots ;;
       stop)  stop_bots ;;
       status)
-        curl -s "http://localhost:${API_PORT}/api/bots/internal/status" 2>/dev/null \
+        # Internal status is admin-gated; mint a QA bearer like stop_bots does.
+        # curl -f makes an auth/API failure fall through to "API unreachable".
+        token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
+          -H 'Content-Type: application/json' \
+          -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+          | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+        curl -sf -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/internal/status" 2>/dev/null \
           | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'{d[\"running\"]} bot(s) running')" 2>/dev/null \
           || echo "API unreachable"
         ;;

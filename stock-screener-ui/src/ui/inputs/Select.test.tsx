@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { Select } from "./Select";
 import { ToolbarRow } from "../layout/ToolbarRow";
@@ -417,6 +417,194 @@ describe("Select — controlled value follows the signal", () => {
     setData(["x", "b", "y"]);
     await waitFor(() => expect(select.value).toBe("b"));
     expect(select.selectedIndex).toBe(1);
+  });
+
+  test("(f) a value arriving together with its brand-new option selects it", async () => {
+    // The Filters-modal shape: one signal change moves both the value and
+    // the option list, and the value's option did not exist before. The
+    // sync effect can run before the new <option> node reaches the DOM, so
+    // it must re-apply after insertion or the browser falls back to option 0.
+    const [value, setValue] = createSignal("a");
+    const [data, setData] = createSignal(["a", "b"]);
+    render(() => <Select data={data()} value={value()} data-testid="joint-value" />);
+    const select = native("joint-value");
+    expect(select.value).toBe("a");
+
+    batch(() => {
+      setData(["a", "b", "c-new"]);
+      setValue("c-new");
+    });
+    await waitFor(() => expect(select.value).toBe("c-new"));
+    expect(select.selectedIndex).toBe(2);
+  });
+});
+
+const PRESET_DATA = [
+  { value: "builtin:fresh_reversals", label: "Fresh reversals" },
+  { value: "builtin:bullish_setups", label: "Bullish setups" },
+];
+
+describe("Select — placeholder is the no-value display", () => {
+  const presetSelect = (testId: string) =>
+    screen.getByTestId(testId).querySelector("select") as HTMLSelectElement;
+
+  test("value=\"\" with a placeholder displays the placeholder, not the first option", () => {
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        value=""
+        onChange={() => {}}
+        placeholder="Apply preset…"
+        data-testid="ph-empty"
+      />
+    ));
+    const select = presetSelect("ph-empty");
+    expect(select.value).toBe("");
+    expect(select.selectedOptions[0]?.textContent).toBe("Apply preset…");
+  });
+
+  test("a real value displays that option's label, not the placeholder", () => {
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        value="builtin:bullish_setups"
+        onChange={() => {}}
+        placeholder="Apply preset…"
+        data-testid="ph-set"
+      />
+    ));
+    const select = presetSelect("ph-set");
+    expect(select.value).toBe("builtin:bullish_setups");
+    expect(select.selectedOptions[0]?.textContent).toBe("Bullish setups");
+  });
+
+  test("selecting another option updates the closed display", async () => {
+    const [value, setValue] = createSignal<string | null>(null);
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        value={value()}
+        onChange={(v) => setValue(v)}
+        placeholder="Apply preset…"
+        data-testid="ph-pick"
+      />
+    ));
+    const select = presetSelect("ph-pick");
+    expect(select.selectedOptions[0]?.textContent).toBe("Apply preset…");
+
+    fireEvent.input(select, { target: { value: "builtin:bullish_setups" } });
+    await waitFor(() => expect(select.value).toBe("builtin:bullish_setups"));
+    expect(select.selectedOptions[0]?.textContent).toBe("Bullish setups");
+  });
+
+  test("clearing a controlled value back to null re-displays the placeholder", async () => {
+    const [value, setValue] = createSignal<string | null>("builtin:bullish_setups");
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        value={value()}
+        onChange={() => {}}
+        placeholder="Apply preset…"
+        data-testid="ph-clear"
+      />
+    ));
+    const select = presetSelect("ph-clear");
+    expect(select.selectedOptions[0]?.textContent).toBe("Bullish setups");
+
+    setValue(null);
+    await waitFor(() => expect(select.value).toBe(""));
+    expect(select.selectedOptions[0]?.textContent).toBe("Apply preset…");
+  });
+
+  test("an action select (value stays \"\") snaps back to the placeholder after a pick", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        value=""
+        onChange={onChange}
+        placeholder="Apply preset…"
+        data-testid="ph-action"
+      />
+    ));
+    const select = presetSelect("ph-action");
+
+    fireEvent.input(select, { target: { value: "builtin:fresh_reversals" } });
+    expect(onChange).toHaveBeenCalledWith("builtin:fresh_reversals");
+    await waitFor(() => expect(select.value).toBe(""));
+    expect(select.selectedOptions[0]?.textContent).toBe("Apply preset…");
+  });
+
+  test("uncontrolled placeholder displays initially, and a pick sticks", async () => {
+    const first = render(() => (
+      <Select data={PRESET_DATA} placeholder="Apply preset…" data-testid="ph-uncontrolled" />
+    ));
+    expect(presetSelect("ph-uncontrolled").selectedOptions[0]?.textContent).toBe("Apply preset…");
+    first.unmount();
+
+    const onChange = vi.fn();
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        placeholder="Apply preset…"
+        defaultValue=""
+        onChange={onChange}
+        data-testid="ph-uncontrolled-pick"
+      />
+    ));
+    const select = presetSelect("ph-uncontrolled-pick");
+    expect(select.selectedOptions[0]?.textContent).toBe("Apply preset…");
+
+    fireEvent.input(select, { target: { value: "builtin:bullish_setups" } });
+    expect(onChange).toHaveBeenCalledWith("builtin:bullish_setups");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(select.value).toBe("builtin:bullish_setups");
+    // selectedIndex, not selectedOptions: happy-dom keeps a stale
+    // selectedOptions collection after a disabled placeholder was selected.
+    expect(select.selectedIndex).toBe(2);
+  });
+
+  test("the native placeholder option is disabled and carries no real choice", () => {
+    render(() => (
+      <Select
+        data={PRESET_DATA}
+        value=""
+        onChange={() => {}}
+        placeholder="Apply preset…"
+        data-testid="ph-disabled"
+      />
+    ));
+    const select = presetSelect("ph-disabled");
+    const placeholder = select.options[0];
+    expect(placeholder.textContent).toBe("Apply preset…");
+    expect(placeholder.value).toBe("");
+    expect(placeholder.disabled).toBe(true);
+    expect([...select.options].slice(1).map((o) => o.value)).toEqual([
+      "builtin:fresh_reversals",
+      "builtin:bullish_setups",
+    ]);
+  });
+
+  test("the searchable variant keeps the placeholder out of the listbox", async () => {
+    render(() => (
+      <Select
+        searchable
+        data={PRESET_DATA}
+        value={null}
+        onChange={() => {}}
+        placeholder="Apply preset…"
+        aria-label="Preset"
+      />
+    ));
+    const combo = screen.getByRole("combobox");
+    expect(combo).toHaveAttribute("placeholder", "Apply preset…");
+    expect(combo).toHaveValue("");
+    await openMenu();
+    expect([...document.querySelectorAll('li[role="option"]')].map((li) => li.textContent?.trim())).toEqual([
+      "Fresh reversals",
+      "Bullish setups",
+    ]);
   });
 });
 

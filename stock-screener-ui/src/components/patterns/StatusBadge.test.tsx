@@ -15,10 +15,10 @@ describe("StatusBadge", () => {
   afterEach(() => cleanup());
 
   test.each([
-    ["confirmed", "Confirmed"],
-    ["forming", "Forming"],
-    ["failed", "Failed"],
-    ["marginal", "Marginal"],
+    ["confirmed", "CONFIRMED"],
+    ["forming", "FORMING"],
+    ["failed", "FAILED"],
+    ["marginal", "MARGINAL"],
   ] as Array<[string, string]>)("renders status %s with label %s", (status, label) => {
     render(() => <StatusBadge status={status} />);
     expect(screen.getByTestId(`patterns-status-${status}`)).toHaveTextContent(label);
@@ -26,12 +26,12 @@ describe("StatusBadge", () => {
 
   test("matches status case-insensitively", () => {
     render(() => <StatusBadge status="CONFIRMED" />);
-    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("Confirmed");
+    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
   });
 
-  test("falls back to a capitalized label for unknown statuses", () => {
+  test("falls back to an uppercase label for unknown statuses", () => {
     render(() => <StatusBadge status="weird" />);
-    expect(screen.getByTestId("patterns-status-weird")).toHaveTextContent("Weird");
+    expect(screen.getByTestId("patterns-status-weird")).toHaveTextContent("WEIRD");
   });
 
   test.each([
@@ -42,46 +42,36 @@ describe("StatusBadge", () => {
     "falls back to Unknown for missing status %s",
     (status, testId) => {
       render(() => <StatusBadge status={status} />);
-      expect(screen.getByTestId(testId)).toHaveTextContent("Unknown");
+      expect(screen.getByTestId(testId)).toHaveTextContent("UNKNOWN");
     },
   );
 
   test("supports a custom data-testid override", () => {
     render(() => <StatusBadge status="failed" data-testid="custom-status" />);
-    expect(screen.getByTestId("custom-status")).toHaveTextContent("Failed");
+    expect(screen.getByTestId("custom-status")).toHaveTextContent("FAILED");
   });
 
-  test("uses the derived display label when provided", () => {
+  test("uses the derived display label verbatim when provided", () => {
     render(() => <StatusBadge status="failed" display={{ label: "ARMED", tone: "info", tooltip: "t" }} />);
-    expect(screen.getByTestId("patterns-status-failed")).toHaveTextContent("Armed");
+    expect(screen.getByTestId("patterns-status-failed")).toHaveTextContent("ARMED");
   });
 
   test("falls back to the raw status when display is null", () => {
     render(() => <StatusBadge status="failed" display={null} />);
-    expect(screen.getByTestId("patterns-status-failed")).toHaveTextContent("Failed");
+    expect(screen.getByTestId("patterns-status-failed")).toHaveTextContent("FAILED");
   });
 
-  test("uppercase keeps the derived display label verbatim", () => {
-    render(() => (
-      <StatusBadge status="forming" display={{ label: "ARMED", tone: "info", tooltip: "t" }} uppercase />
-    ));
-    expect(screen.getByTestId("patterns-status-forming")).toHaveTextContent("ARMED");
-  });
-
-  test("data-tone and title pass through to the badge element", () => {
+  test("title passes through to the badge element", () => {
     render(() => (
       <StatusBadge
         status="confirmed"
         display={{ label: "CONFIRMED", tone: "neutral", tooltip: "raw tip" }}
-        uppercase
-        data-tone="neutral"
         title="raw tip"
         data-testid="custom-narrow-status"
       />
     ));
     const el = screen.getByTestId("custom-narrow-status");
     expect(el).toHaveTextContent("CONFIRMED");
-    expect(el.getAttribute("data-tone")).toBe("neutral");
     expect(el.getAttribute("title")).toBe("raw tip");
   });
 
@@ -90,7 +80,6 @@ describe("StatusBadge", () => {
       <StatusBadge
         status="forming"
         display={{ label: "ARMED", tone: "info", tooltip: "Inside the base" }}
-        uppercase
         tooltip="Inside the base"
       />
     ));

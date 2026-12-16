@@ -32,10 +32,25 @@ export const RANGE52_FILTERS = [
   { id: "0.5", label: "≤0.5%", threshold: 0.5 },
   { id: "1", label: "≤1%", threshold: 1 },
   { id: "2", label: "≤2%", threshold: 2 },
+  { id: "3", label: "≤3%", threshold: 3 },
   { id: "5", label: "≤5%", threshold: 5 },
   { id: "10", label: "≤10%", threshold: 10 },
 ] as const;
 export type Range52Filter = (typeof RANGE52_FILTERS)[number]["id"];
+
+/**
+ * High-side fast-glance presets. Within/All reuse the distance-filter ids
+ * above (single source); atHigh is the one preset a distance cannot express
+ * (touched the high on the snapshot session, even when the close fell away),
+ * so it carries no distance and the view applies `filterAtLevelToday`.
+ */
+export const RANGE52_PRESETS = [
+  { id: "atHigh", label: "At high today", distance: null },
+  { id: "within1", label: "Within 1%", distance: "1" },
+  { id: "within3", label: "Within 3%", distance: "3" },
+  { id: "all", label: "All", distance: "all" },
+] as const;
+export type Range52Preset = (typeof RANGE52_PRESETS)[number]["id"];
 
 export const RANGE52_TOUCH_FILTERS = [
   { id: "known", label: "Known", threshold: null, both: false, known: true },
@@ -253,6 +268,43 @@ export function distancePlainText(row: MarketRow, side: Range52Side = "high"): s
   return `${formatPct(Math.abs(signed))} ${direction} ${side}`;
 }
 
+/**
+ * Compact gap chip for fast scanning: `0.8% to high` (high side) or
+ * `25.0% above low` (low side, `below low` when the close is under it).
+ * The high wording is a magnitude ("to"), so a close above the high still
+ * reads `3.3% to high` — `gapChipTitle` and the plain distance column carry
+ * the direction. At-level rows read `0.0% …` (the same 1-decimal rounding
+ * `distancePlainText` calls "at high"); no distance reads `n/a`.
+ */
+export function gapChipText(row: MarketRow, side: Range52Side = "high"): string {
+  const signed = distancePct(row, side);
+  if (signed === null) return "n/a";
+  const abs = Math.abs(signed);
+  const pct = formatPct(abs);
+  if (side === "high") return `${pct} to high`;
+  if (Number(abs.toFixed(1)) === 0) return `${pct} above low`;
+  return signed < 0 ? `${pct} below low` : `${pct} above low`;
+}
+
+/** Full tooltip behind the gap chip, e.g. `0.8% below 52-week high of ₹1,470`. */
+export function gapChipTitle(row: MarketRow, side: Range52Side = "high"): string {
+  const signed = distancePct(row, side);
+  if (signed === null) return "No 52-week distance";
+  const descriptor = descriptorForCurrency(row.currency);
+  const fmt = (value: unknown): string =>
+    Number(value).toLocaleString(descriptor.priceLocale, { maximumFractionDigits: 0 });
+  const symbol = descriptor.currencySymbol;
+  const abs = Math.abs(signed);
+  const pct = formatPct(abs);
+  const levelWord = side === "high" ? "high" : "low";
+  const levelValue = side === "high" ? row.high52w : row.low52w;
+  const level = `${symbol}${fmt(levelValue)}`;
+  if (Number(abs.toFixed(1)) === 0) return `${pct} at 52-week ${levelWord} of ${level}`;
+  const direction =
+    side === "high" ? (signed < 0 ? "below" : "above") : signed > 0 ? "above" : "below";
+  return `${pct} ${direction} 52-week ${levelWord} of ${level}`;
+}
+
 export function positionText(row: MarketRow): string {
   const value = positionPct(row);
   return value === null ? "n/a" : formatPct(value, 0);
@@ -347,6 +399,13 @@ export interface Range52RowDisplay {
   lowLabel: string;
   highLabel: string;
   distanceText: string;
+  /** Compact gap chip (`0.8% to high`), `n/a` when there is no distance. */
+  gapText: string;
+  /** Full tooltip behind the gap chip (`0.8% below 52-week high of ₹X`). */
+  gapTitle: string;
+  /** High-side badge predicate (`isNewHighToday`); the item renders it only on the high side. */
+  showNewHighBadge: boolean;
+  newHighBadgeTitle: string;
   recencyText: string;
   bothTouchesText: string;
   rowTitle: string;
@@ -373,6 +432,10 @@ export function range52RowDisplay(
     lowLabel: ranged ? `L${symbol}${fmt(row.low52w)}` : "",
     highLabel: ranged ? `H${symbol}${fmt(row.high52w)}` : "",
     distanceText,
+    gapText: gapChipText(row, side),
+    gapTitle: gapChipTitle(row, side),
+    showNewHighBadge: isNewHighToday(row, asOf),
+    newHighBadgeTitle: newHighBadgeTitle(row, asOf),
     recencyText: selectedTouchStatement(row, side, asOf),
     bothTouchesText: bothTouchesText(row),
     rowTitle:
@@ -437,6 +500,27 @@ export function sortRange52Entries<T extends Range52Row>(
     return byDistanceThenSymbol(a, b);
   });
   return out;
+}
+
+/**
+ * User-facing sort modes. "closest" (the session default until the user
+ * picks a sort) is the nearestFirst branch — gap to the selected level
+ * ascending, nulls last; "recent" is the legacy touch-date-desc branch
+ * the timeline grouping keys off.
+ */
+export type Range52SortMode = "closest" | "recent";
+export const DEFAULT_RANGE52_SORT_MODE: Range52SortMode = "closest";
+
+export function range52SortLabel(mode: Range52SortMode, side: Range52Side): string {
+  if (mode === "recent") return "Most recently touched";
+  return side === "high" ? "Closest to high" : "Closest to low";
+}
+
+export function sortRange52EntriesByMode<T extends Range52Row>(
+  entries: readonly Range52SortEntry<T>[],
+  mode: Range52SortMode,
+): Range52SortEntry<T>[] {
+  return sortRange52Entries(entries, mode === "closest");
 }
 
 /** Known touch history outranks distance; then nearest-to-side, then symbol. */
@@ -568,6 +652,58 @@ export function sideLastTouchDate(row: Range52Row, side: Range52Side): string | 
 /** Civil YYYY-MM-DD for a bulk snapshot `as_of` stamp, or null when unusable. */
 export function asOfCivilDate(asOf: string | null | undefined): string | null {
   return normalizeRange52Date(asOf);
+}
+
+/** At the level within display rounding: gap rounds to 0.0% at 1 decimal (the `distancePlainText` "at high" test). */
+function isAtLevelGap(row: MarketRow, side: Range52Side): boolean {
+  const abs = distanceAbsPct(row, side);
+  return abs !== null && Number(abs.toFixed(1)) === 0;
+}
+
+/**
+ * "At the level today" in SNAPSHOT terms: the selected side's last-touch
+ * date equals the bulk as-of civil date, OR the gap rounds to 0.0%.
+ * "Today" is deliberately the snapshot session, never wall-clock today:
+ * the bulk payload is one session's LevelBook (e.g. Friday's rows viewed
+ * on Monday), so a Friday touch is the newest session in the data and
+ * the badge title names its actual date. `days_ago` is never consulted.
+ */
+export function isAtLevelToday(
+  row: MarketRow,
+  side: Range52Side = "high",
+  asOf?: string | null,
+): boolean {
+  if (isAtLevelGap(row, side)) return true;
+  const ref = asOfCivilDate(asOf);
+  if (!ref) return false;
+  return sideLastTouchDate(row as Range52Row, side) === ref;
+}
+
+/** High-side badge predicate: touched the 52-week high on the snapshot date, or closing at it. */
+export function isNewHighToday(row: MarketRow, asOf?: string | null): boolean {
+  return isAtLevelToday(row, "high", asOf);
+}
+
+/** Rows at the selected level today (see `isAtLevelToday`); the At-high/[At-low] preset filter. */
+export function filterAtLevelToday<T extends MarketRow>(
+  rows: readonly T[],
+  side: Range52Side = "high",
+  asOf?: string | null,
+): T[] {
+  return [...(rows ?? [])].filter((row) => isAtLevelToday(row, side, asOf));
+}
+
+/** Tooltip behind the "New high today" badge, naming the actual snapshot date when touch-driven. */
+export function newHighBadgeTitle(row: MarketRow, asOf?: string | null): string {
+  const touch = sideLastTouchDate(row as Range52Row, "high");
+  const ref = asOfCivilDate(asOf);
+  if (touch !== null && ref !== null && touch === ref) {
+    const plain = formatPlainDate(touch);
+    return plain
+      ? `New high today · touched the 52-week high on ${plain} (snapshot date)`
+      : "New high today · touched the 52-week high on the snapshot date";
+  }
+  return "New high today · at the 52-week high (0.0% gap)";
 }
 
 const PLAIN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

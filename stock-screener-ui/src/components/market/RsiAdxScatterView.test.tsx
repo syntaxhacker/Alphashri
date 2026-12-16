@@ -24,6 +24,7 @@ import {
   rsiAdxColor,
   rsiAdxSize,
   selectRsiAdxRows,
+  sortRsiAdxByTrending,
 } from "./RsiAdxScatterView";
 
 const captured = vi.hoisted(() => ({
@@ -696,6 +697,64 @@ describe("RsiAdxScatterView — defect fixes F5 and F10", () => {
         expect(cell).toHaveClass("leading-4");
       }
     }
+  });
+});
+
+describe("RsiAdxScatterView — right rail trending sort", () => {
+  // Cap order is the reverse of trending here, so the two orders cannot pass by accident.
+  const trendingFixture = () => [
+    row("BIGWEAK", 50, 15, 5, 9000),
+    row("SMALLTREND", 60, 40, 0.5, 1000),
+    row("ZULUTREND", 55, 30, -4, 3000),
+    row("ALPHATREND", 55, 30, 4, 2000),
+    row("MIDTREND", 55, 30, -1, 5000),
+  ];
+  const expectedTrending = ["SMALLTREND", "ALPHATREND", "ZULUTREND", "MIDTREND", "BIGWEAK"];
+
+  test("sortRsiAdxByTrending orders ADX desc, then |change| desc, then symbol, without mutating input", () => {
+    const rows = trendingFixture();
+    expect(sortRsiAdxByTrending(rows).map((r) => r.symbol)).toEqual(expectedTrending);
+    expect(rows.map((r) => r.symbol)).toEqual([
+      "BIGWEAK",
+      "SMALLTREND",
+      "ZULUTREND",
+      "ALPHATREND",
+      "MIDTREND",
+    ]);
+    // Missing indicators sink to the 0 floor instead of producing NaN order.
+    expect(
+      sortRsiAdxByTrending([
+        row("NOADX", 50, null, 9, 100),
+        row("TREND", 50, 25, 0, 100),
+      ]).map((r) => r.symbol),
+    ).toEqual(["TREND", "NOADX"]);
+  });
+
+  test("the right rail defaults to trending first while plotting still selects largest caps", async () => {
+    const onSymbolClick = await renderScatter(trendingFixture());
+    // Scatter selection/order unchanged: largest caps first.
+    expect(data().map((p) => p.name)).toEqual([
+      "BIGWEAK",
+      "MIDTREND",
+      "ZULUTREND",
+      "ALPHATREND",
+      "SMALLTREND",
+    ]);
+
+    const ranks = screen.getByTestId("rsi-adx-ranks");
+    expect(ranks).toHaveTextContent("Trending first");
+    expect(ranks).not.toHaveTextContent("Largest caps first");
+    const entries = Array.from(
+      ranks.querySelectorAll<HTMLElement>("[data-testid^='rsi-adx-rank-']"),
+    );
+    expect(entries.map((entry) => entry.textContent)).toEqual(
+      expectedTrending.map((symbol) => expect.stringContaining(symbol)),
+    );
+    expect(screen.getByTestId("rsi-adx-rank-0")).toHaveTextContent("SMALLTREND");
+    expect(screen.getByTestId("rsi-adx-rank-0")).toHaveTextContent("ADX 40");
+
+    fireEvent.click(entries[0]!);
+    expect(onSymbolClick).toHaveBeenCalledWith("SMALLTREND");
   });
 });
 

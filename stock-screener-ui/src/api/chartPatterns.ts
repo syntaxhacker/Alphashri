@@ -18,6 +18,7 @@ import type {
   IndexMembersResponse,
   PatternMatrixResponse,
   PatternSummary,
+  IgnoredFilters,
   ScanProvenance,
   SymbolDetail,
   ChartPayload,
@@ -28,10 +29,11 @@ import type {
 } from "../types/chartPatterns";
 import { fetchWithAuth } from "../state/auth";
 import type { ChartMarket } from "../utils/chart/time";
-import { apiErrorFromResponse } from "./apiError";
+import { ApiError, apiErrorFromResponse, isAbortError } from "./apiError";
 import { API_BASE } from "./config";
 import { readSseStream } from "./sse";
 import { appendParams, buildQueryString } from "./queryParams";
+import { clampLookbackBars } from "@/config/patterns";
 
 const CHART_PATTERNS_BASE = `${API_BASE}/api/chart-patterns`;
 
@@ -152,6 +154,8 @@ export interface ResultsResponse {
   total: number;
   summary: PatternSummary;
   data_through: string | null;
+  /** Client-only filters supplied but not applied server-side (echo only). */
+  ignored_filters?: IgnoredFilters;
 }
 
 export interface JobsResponse {
@@ -198,6 +202,62 @@ async function getJson<T>(
   return (await response.json()) as T;
 }
 
+/**
+ * Bound for one results/summary GET. Mirrors the #720 stuck-loading fix
+ * (`SCREENER_FETCH_TIMEOUT_MS` in `src/api/index.ts`, `CORRELATION_FETCH_TIMEOUT_MS`
+ * in `src/state/sectorCorrelation.ts`): race the fetch against a timeout that
+ * also aborts the request, because aborting alone never settles a fetch
+ * implementation that ignores the signal.
+ */
+export const RESULTS_FETCH_TIMEOUT_MS = 15_000;
+
+export interface ResultsFetchOptions {
+  /** Caller abort (e.g. a superseding load); forwarded to the request. */
+  signal?: AbortSignal;
+  /** Per-call override of `RESULTS_FETCH_TIMEOUT_MS` (<= 0 disables). */
+  timeoutMs?: number;
+}
+
+async function getJsonWithTimeout<T>(
+  url: string,
+  fallback: string,
+  timeoutMessage: string,
+  opts: ResultsFetchOptions = {},
+): Promise<T> {
+  const timeoutMs = opts.timeoutMs ?? RESULTS_FETCH_TIMEOUT_MS;
+  const callerSignal = opts.signal;
+  const controller = new AbortController();
+  const forwardAbort = (): void => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort();
+    else callerSignal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    if (timeoutMs > 0) {
+      timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new ApiError(timeoutMessage, 0, null, "timeout"));
+      }, timeoutMs);
+    }
+  });
+  try {
+    return await Promise.race([getJson<T>(url, fallback, controller.signal), timeout]);
+  } catch (err) {
+    // A fetch that honours the abort may surface AbortError from our own
+    // timeout abort instead of the race rejection; it is still a timeout.
+    if (timedOut && isAbortError(err)) {
+      throw new ApiError(timeoutMessage, 0, null, "timeout");
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    callerSignal?.removeEventListener("abort", forwardAbort);
+  }
+}
+
 /** Serialize a `PatternsQuery` into a query string (repeated keys for arrays). */
 export function buildPatternsQuery(query: PatternsQuery = {}): string {
   // Param order is wire order — do not reorder entries.
@@ -210,7 +270,8 @@ export function buildPatternsQuery(query: PatternsQuery = {}): string {
     ["pattern_id", query.pattern_id],
     ["direction", query.direction],
     ["status", query.status],
-    ["display_statuses", query.display_statuses],
+    // `display_statuses`/`min_confidence` are client-only filters: never
+    // serialised (the server echoes them in `ignored_filters` if supplied).
     ["quality", query.quality],
     ["formed_within_bars", query.formed_within_bars],
     ["volume_confirmed", query.volume_confirmed],
@@ -325,28 +386,55 @@ export async function fetchActiveJobs(): Promise<JobDTO[]> {
   return data.jobs ?? [];
 }
 
-export async function fetchResults(query: PatternsQuery = {}): Promise<ResultsResponse> {
-  const data = await getJson<ResultsResponse>(
+export async function fetchResults(
+  query: PatternsQuery = {},
+  opts: ResultsFetchOptions = {},
+): Promise<ResultsResponse> {
+  const data = await getJsonWithTimeout<ResultsResponse>(
     `${CHART_PATTERNS_BASE}/results${buildPatternsQuery(query)}`,
     "Failed to fetch pattern results",
+    "Pattern results timed out",
+    opts,
   );
   return {
     items: data.items ?? [],
     total: data.total ?? 0,
     summary: data.summary,
     data_through: data.data_through ?? null,
+    ...(data.ignored_filters ? { ignored_filters: data.ignored_filters } : {}),
   };
 }
 
-export async function fetchSummary(query: PatternsQuery = {}): Promise<PatternSummary> {
-  return getJson<PatternSummary>(
+export async function fetchSummary(
+  query: PatternsQuery = {},
+  opts: ResultsFetchOptions = {},
+): Promise<PatternSummary> {
+  // Same bound as `fetchResults`: the summary loader shares the page's
+  // in-flight `loading` counter, so a hung summary alone keeps the skeleton.
+  return getJsonWithTimeout<PatternSummary>(
     `${CHART_PATTERNS_BASE}/summary${buildPatternsQuery(query)}`,
     "Failed to fetch pattern summary",
+    "Pattern summary timed out",
+    opts,
   );
 }
 
-export async function fetchSymbolDetail(symbol: string, timeframe: string): Promise<SymbolDetail> {
+export interface SymbolDetailOptions {
+  /**
+   * Stored-hit universe scope (`universe=`). When set, patterns come from
+   * that universe's jobs — the same row `/results` showed — instead of the
+   * newest row across universes. Omitted keeps the URL byte-identical.
+   */
+  universe?: string;
+}
+
+export async function fetchSymbolDetail(
+  symbol: string,
+  timeframe: string,
+  opts?: SymbolDetailOptions,
+): Promise<SymbolDetail> {
   const params = new URLSearchParams({ timeframe });
+  appendParams(params, [["universe", opts?.universe]]);
   return getJson<SymbolDetail>(
     `${CHART_PATTERNS_BASE}/symbol/${encodeURIComponent(symbol)}?${params.toString()}`,
     `Failed to load ${symbol}`,
@@ -383,12 +471,21 @@ export interface SymbolChartOptions {
   fromDate?: string;
   /** Bypass the candle cache and force a fresh read (`refresh=1`). */
   refresh?: boolean;
+  /**
+   * Stored-hit universe scope (`universe=`). When set, stored hits/overlays
+   * come from that universe's jobs — the same row `/results` showed — instead
+   * of the newest row across universes. Omitted keeps the India URL unchanged.
+   */
+  universe?: string;
+  /** Abort the in-flight request when the caller supersedes it. */
+  signal?: AbortSignal;
 }
 
 export async function fetchSymbolChart(
   symbol: string,
   timeframe: string,
   opts?: number | SymbolChartOptions,
+  signal?: AbortSignal,
 ): Promise<ChartPayload> {
   const params = new URLSearchParams({ timeframe });
   const limit = typeof opts === "number" ? opts : opts?.limit;
@@ -398,18 +495,27 @@ export async function fetchSymbolChart(
   const fromDate = typeof opts === "number" ? undefined : opts?.fromDate;
   const refresh = typeof opts === "number" ? undefined : opts?.refresh;
   const market = typeof opts === "number" ? undefined : opts?.market;
+  const universe = typeof opts === "number" ? undefined : opts?.universe;
+  const requestSignal =
+    signal ?? (typeof opts === "number" ? undefined : opts?.signal);
+  // A non-primary preview can carry the primary TF's lookback (the store only
+  // clamps on a primary switch), so clamp against this chart's timeframe at
+  // the wire — every fetchSymbolChart caller funnels through here.
+  const clampedLookbackBars = clampLookbackBars(lookbackBars, timeframe) ?? lookbackBars;
   appendParams(params, [
     ["limit", limit],
-    ["lookback_bars", lookbackBars],
+    ["lookback_bars", clampedLookbackBars],
     ["detect_patterns", detectPatterns ? "1" : null],
     ["as_of_date", asOf],
     ["from_date", fromDate],
     ["refresh", refresh ? "1" : null],
     ["market", market],
+    ["universe", universe],
   ]);
   return getJson<ChartPayload>(
     `${CHART_PATTERNS_BASE}/symbol/${encodeURIComponent(symbol)}/chart?${params.toString()}`,
     `Failed to load ${symbol} chart`,
+    requestSignal,
   );
 }
 
@@ -426,6 +532,8 @@ export interface ResultsStreamMeta {
   total: number;
   summary: PatternSummary;
   data_through: string | null;
+  /** Client-only filters supplied but not applied server-side (echo only). */
+  ignored_filters?: IgnoredFilters;
 }
 
 /** `meta` event payload for `GET /watch/stream`. */
@@ -568,6 +676,102 @@ export function buildWatchQuery(query: WatchQuery): string {
     ["min_base_days", query.minBaseDays],
     ["min_rel_volume", query.minRelVolume],
   ]);
+}
+
+/** `connected` event payload for `GET /jobs/stream`. */
+export interface JobStreamConnected {
+  job_id: string;
+  status: JobStatus;
+  heartbeat_sec?: number;
+}
+
+/** `status` event payload for `GET /jobs/stream` (status notifications only). */
+export interface JobStatusFrame {
+  job_id: string;
+  status: JobStatus;
+  queue_position?: number | null;
+  done: number;
+  total: number;
+  error?: string;
+  /** Backend reuse short-circuit markers (mirrors `JobDTO.reused*`). */
+  reused?: boolean;
+  reused_from?: string | null;
+  reused_age_sec?: number | null;
+  reused_finished_at?: string | null;
+}
+
+export interface JobStreamHandlers {
+  onConnected?: (frame: JobStreamConnected) => void;
+  onStatus?: (frame: JobStatusFrame) => void;
+  onResync?: () => void;
+  onError?: (error: Error) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Stream one scan job's status (`GET /jobs/stream?job_id=`). Never throws —
+ * failures (including 404 when the gate is off / job unknown) go to `onError`
+ * so the store can fall back to polling. A terminal `status` frame is
+ * forwarded, then the server closes the stream.
+ */
+export async function streamJobStatus(
+  jobId: string,
+  handlers: JobStreamHandlers = {},
+): Promise<void> {
+  const { signal, onError, onConnected, onStatus, onResync } = handlers;
+  const url = `${CHART_PATTERNS_BASE}/jobs/stream?job_id=${encodeURIComponent(jobId)}`;
+  let response: Response;
+  try {
+    response = await fetchWithAuth(url, {
+      headers: { Accept: "text/event-stream" },
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
+    onError?.(err instanceof Error ? err : new Error("Stream request failed"));
+    return;
+  }
+  if (signal?.aborted) return;
+  if (!response.ok) {
+    const { detail } = await readError(response, "Failed to stream scan job");
+    onError?.(new Error(detail));
+    return;
+  }
+  if (!response.body) {
+    onError?.(new Error("Empty stream response"));
+    return;
+  }
+  let failed = false;
+  const fail = (err: unknown): void => {
+    if (failed || signal?.aborted) return;
+    failed = true;
+    onError?.(err instanceof Error ? err : new Error("Stream read failed"));
+  };
+  try {
+    await readSseStream(
+      response,
+      (frame) => {
+        if (signal?.aborted || failed) return;
+        try {
+          if (frame.event === "connected") {
+            onConnected?.((frame.data ? JSON.parse(frame.data) : {}) as JobStreamConnected);
+          } else if (frame.event === "status") {
+            onStatus?.((frame.data ? JSON.parse(frame.data) : {}) as JobStatusFrame);
+          } else if (frame.event === "resync") {
+            onResync?.();
+          } else if (frame.event === "error") {
+            fail(new Error(frame.data || "Stream failed"));
+          }
+        } catch (err) {
+          fail(err);
+        }
+      },
+      { signal },
+    );
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
+    fail(err);
+  }
 }
 
 export async function fetchWatchSetups(force = false): Promise<WatchSetup[]> {

@@ -44,6 +44,48 @@ function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   };
 }
 
+/** Records observers so a test can emit a width to the list's own observer. */
+class FakeResizeObserver {
+  static instances: FakeResizeObserver[] = [];
+  target: Element | null = null;
+  constructor(private readonly callback: ResizeObserverCallback) {
+    FakeResizeObserver.instances.push(this);
+  }
+  observe(el: Element) {
+    this.target = el;
+  }
+  unobserve() {
+    this.target = null;
+  }
+  disconnect() {
+    this.target = null;
+  }
+  emit(width: number) {
+    this.callback(
+      [{ contentRect: { width, height: 100 }, target: this.target } as unknown as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  }
+}
+
+function stubListResizeObserver() {
+  FakeResizeObserver.instances = [];
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+}
+
+function emitListWidth(width: number) {
+  const region = screen.getByTestId("patterns-list-scroll-region");
+  const observer = FakeResizeObserver.instances.find((instance) => instance.target === region);
+  expect(observer, "PatternListView should observe its scroll region").toBeDefined();
+  observer!.emit(width);
+}
+
+function headerTexts(): string[] {
+  return within(screen.getByTestId("patterns-list"))
+    .getAllByRole("columnheader")
+    .map((h) => h.textContent?.trim() ?? "");
+}
+
 
 describe("PatternListView", () => {
   afterEach(() => {
@@ -211,29 +253,38 @@ describe("PatternListView", () => {
     expect(within(row).getByText("₹115.20")).toBeInTheDocument();
     expect(within(row).getByText("+2.50%")).toBeInTheDocument();
     expect(within(row).getByText("13.4%")).toBeInTheDocument();
-    expect(within(row).getByText("Confirmed")).toBeInTheDocument();
-    // Direction is a glyph (value in title/aria); quality is a letter (tier in title).
+    expect(within(row).getByText("CONFIRMED")).toBeInTheDocument();
+    // Direction is a glyph (canonical value in title + sr-only text, never
+    // aria-label on the generic element); quality is a letter.
     const dir = within(row).getByText("▲");
-    expect(dir.getAttribute("title")).toBe("bullish");
-    expect(dir.getAttribute("aria-label")).toBe("bullish");
+    expect(dir.parentElement?.getAttribute("title")).toBe("Bullish");
+    expect(dir.parentElement).not.toHaveAttribute("aria-label");
+    expect(dir.parentElement?.querySelector(".sr-only")).toHaveTextContent("Bullish");
+    expect(dir.parentElement?.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-text)");
     const quality = within(row).getByTestId("patterns-quality-strong");
     expect(quality).toHaveTextContent("S");
     expect(quality.getAttribute("title")).toMatch(/Strong/);
-    expect(quality.getAttribute("aria-label")).toBe("Strong");
+    expect(quality).not.toHaveAttribute("aria-label");
+    expect(quality.querySelector(".sr-only")).toHaveTextContent("Strong");
   });
 
-  test("renders bearish and neutral direction glyphs with the value in title/aria", () => {
+  test("renders bearish and neutral direction glyphs with the value in title/sr-only text", () => {
     const hits = [
       makeHit({ id: 1, symbol: "AAA", direction: "bearish" }),
       makeHit({ id: 2, symbol: "BBB", direction: "neutral" }),
     ];
     render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
     const bear = within(screen.getByTestId("patterns-list-row-AAA-falling_wedge-1")).getByText("▼");
-    expect(bear.getAttribute("title")).toBe("bearish");
-    expect(bear.getAttribute("aria-label")).toBe("bearish");
+    expect(bear.parentElement?.getAttribute("title")).toBe("Bearish");
+    expect(bear.parentElement).not.toHaveAttribute("aria-label");
+    expect(bear.parentElement?.querySelector(".sr-only")).toHaveTextContent("Bearish");
+    // Badge-text ink, not the raw NEGATIVE anchor (4.48:1 on the active-row tint).
+    expect(bear.parentElement?.getAttribute("style") ?? "").toContain("var(--ui-badge-negative-text)");
     const neutral = within(screen.getByTestId("patterns-list-row-BBB-falling_wedge-2")).getByText("◆");
-    expect(neutral.getAttribute("title")).toBe("neutral");
-    expect(neutral.getAttribute("aria-label")).toBe("neutral");
+    expect(neutral.parentElement?.getAttribute("title")).toBe("Neutral");
+    expect(neutral.parentElement).not.toHaveAttribute("aria-label");
+    expect(neutral.parentElement?.querySelector(".sr-only")).toHaveTextContent("Neutral");
+    expect(neutral.parentElement?.getAttribute("style") ?? "").toContain("var(--ui-badge-muted-text)");
   });
 
   test("renders quality letters for every tier with the tier in the title", () => {
@@ -344,7 +395,7 @@ describe("PatternListView", () => {
       ["Score", "78.4"],
       ["52W gap %", "13.4%"],
       ["Pos %", "88%"],
-      ["Age", "26 Sep · 2d ago"],
+      ["Age", "just formed · 2d"],
       ["Price", "₹115.20"],
       ["Chg %", "+2.50%"],
     ];
@@ -418,7 +469,7 @@ describe("PatternListView", () => {
       expect(index).toBeGreaterThanOrEqual(0);
       expect(cells[index].className).toContain("text-center");
     }
-    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("Confirmed");
+    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
   });
 
   test("keeps rows at the 24px h-6 contract", () => {
@@ -433,5 +484,200 @@ describe("PatternListView", () => {
         expect(cls).not.toMatch(/(?:^|\s)(?:py-[2-9]|p-[2-9]|my-[2-9])/);
       }
     }
+  });
+
+  test("wide container keeps BO and Dir; narrow hides them and widening restores them", () => {
+    stubListResizeObserver();
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+
+    emitListWidth(1200);
+    let headers = headerTexts();
+    expect(headers.some((h) => h.includes("BO"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Dir"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Status"))).toBe(true);
+
+    // The 678px desk panel: through-Status was 702px with BO+DIR, 606px without.
+    emitListWidth(678);
+    headers = headerTexts();
+    expect(headers.some((h) => h.includes("BO"))).toBe(false);
+    expect(headers.some((h) => h.startsWith("Dir"))).toBe(false);
+    expect(headers.some((h) => h.startsWith("Status"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Symbol"))).toBe(true);
+    expect(screen.getByTestId("patterns-status-confirmed")).toBeInTheDocument();
+    expect(screen.queryByText("▲")).not.toBeInTheDocument();
+
+    emitListWidth(1200);
+    headers = headerTexts();
+    expect(headers.some((h) => h.includes("BO"))).toBe(true);
+    expect(headers.some((h) => h.startsWith("Dir"))).toBe(true);
+  });
+
+  test("breakout sort still orders rows when BO is hidden at narrow width", () => {
+    stubListResizeObserver();
+    const hits = [
+      makeHit({ id: 1, symbol: "AAA", confidence: 90, breakout_score: 10 }),
+      makeHit({ id: 2, symbol: "BBB", confidence: 60, breakout_score: 80 }),
+    ];
+    render(() => <PatternListView hits={hits} onSelect={vi.fn()} sort="breakout" />);
+    emitListWidth(678);
+
+    expect(headerTexts().some((h) => h.includes("BO"))).toBe(false);
+    const rows = within(screen.getByTestId("patterns-list")).getAllByTestId(/^patterns-list-row-/);
+    expect(rows.map((el) => el.getAttribute("data-testid"))).toEqual([
+      "patterns-list-row-BBB-falling_wedge-2",
+      "patterns-list-row-AAA-falling_wedge-1",
+    ]);
+  });
+
+  test("compact and micro containers shrink the primary columns and truncate the status badge", () => {
+    stubListResizeObserver();
+    const { container } = render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+    const symbolCell = () =>
+      container.querySelector('[id^="paper-tanstack-cell-symbol-"]') as HTMLElement;
+
+    emitListWidth(580);
+    expect(headerTexts().some((h) => h.includes("BO"))).toBe(false);
+    expect(headerTexts().some((h) => h.startsWith("Status"))).toBe(true);
+    expect(symbolCell().style.width).toBe("200px");
+    let badge = screen.getByTestId("patterns-status-confirmed");
+    expect(badge.getAttribute("title")).toContain("CONFIRMED");
+
+    emitListWidth(500);
+    expect(headerTexts().some((h) => h.includes("BO"))).toBe(false);
+    expect(headerTexts().some((h) => h.startsWith("Dir"))).toBe(false);
+    expect(headerTexts().some((h) => h.startsWith("Status"))).toBe(true);
+    expect(symbolCell().style.width).toBe("176px");
+    badge = screen.getByTestId("patterns-status-confirmed");
+    expect(badge).toHaveTextContent("CONFIRMED");
+    // Full label stays available on hover when the pill ellipsises.
+    expect(badge.getAttribute("title")).toContain("CONFIRMED");
+    expect(badge.parentElement?.className).toContain("overflow-hidden");
+    expect(badge.parentElement?.className).toContain("[&>span>span]:truncate");
+  });
+
+  test("crafted row: every cell shows the formatted payload value, TF label and IST age tooltip", () => {
+    const probe = makeHit({
+      id: 987654,
+      symbol: "ZZPRO",
+      name: "Zzprobe Distinctive Co Ltd",
+      timeframe: "15m",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      direction: "bearish",
+      status: "forming",
+      quality: "textbook",
+      confidence: 87.346,
+      end_date: "2026-09-26T04:05:00Z",
+      display_status: "armed",
+      trigger_upper: 2567.891,
+      trigger_lower: 2109.876,
+      pct_to_trigger: -7.654,
+      bars_ago: 3,
+      base_days: 97,
+      range_pct: 12.26,
+      range_pos: 68.4,
+      to_52w_high: -4.26,
+      breakout_score: 91.234,
+      last_close: 2345.6789,
+      day_change_pct: -3.4567,
+    });
+    render(() => <PatternListView hits={[probe]} onSelect={vi.fn()} />);
+    const row = screen.getByTestId("patterns-list-row-ZZPRO-consolidation-987654");
+    expect(within(row).getByText("ZZPRO")).toBeInTheDocument();
+    const tf = screen.getByTestId("patterns-list-tf-ZZPRO");
+    expect(tf).toHaveTextContent("15m");
+    expect(tf).toHaveAttribute("title", "15m");
+    expect(within(row).getByText("Consolidation")).toBeInTheDocument();
+    expect(within(row).getByText("87.3")).toBeInTheDocument();
+    expect(within(row).getByText("91.2")).toBeInTheDocument();
+    expect(row.textContent).toContain("▼");
+    expect(row.textContent).toContain("Bearish");
+    expect(within(row).getByText("FORMED · WAITING")).toBeInTheDocument();
+    // Freshness dot (3 bars = recent/amber) before the pattern name, with
+    // the bucket sentence as sr-only text; the dot itself is aria-hidden.
+    const dot = screen.getByTestId("patterns-list-freshness-ZZPRO");
+    expect(dot).toHaveAttribute("data-freshness", "recent");
+    expect(dot).toHaveTextContent("formed 3 bars ago");
+    expect(dot.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(dot.querySelector(".sr-only")).toHaveTextContent("formed 3 bars ago");
+    const quality = screen.getByTestId("patterns-quality-textbook");
+    expect(quality.textContent).toContain("T");
+    expect(quality.getAttribute("title")).toContain("Textbook");
+    expect(within(row).getByText("-4.3%")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-list-pos-ZZPRO")).toHaveTextContent("68%");
+    // Bucket text is primary; 04:05Z (09:35 IST) stays in the age tooltip.
+    // The age cell carries the formed verb (>2 bars is no longer bare); the
+    // freshness dot's sr-only twin reads the same sentence, so the title
+    // attribute disambiguates the visible cell.
+    const age = row.querySelector('[title^="Pattern completed"]');
+    expect(age?.textContent?.trim()).toBe("formed 3 bars ago");
+    expect(age?.getAttribute("title")).toBe(
+      "Pattern completed 26 Sep, 09:35 — 3 15m bars before the latest scanned bar",
+    );
+    expect(within(row).getByText("₹2345.68")).toBeInTheDocument();
+    expect(within(row).getByText("-3.46%")).toBeInTheDocument();
+    expect(within(row).getByText("−7.7%")).toBeInTheDocument();
+    expect(row.textContent).not.toContain("2026-09-26T04:05");
+    expect(row.textContent).not.toContain("2345.6789");
+    expect(row.textContent).not.toContain("87.346");
+  });
+
+  test("fresh armed, still-forming and stale rows are glanceably distinct", () => {
+    const hits = [
+      // Formed base awaiting trigger on the latest bar: FORMED pill + fresh dot.
+      makeHit({ id: 1, symbol: "ARMEDFRESH", timeframe: "15m", status: "forming", display_status: "armed", bars_ago: 0, confidence: 90 }),
+      // Still developing on the latest bar: FORMING pill + "forming now" age.
+      makeHit({ id: 2, symbol: "STILLFORM", timeframe: "15m", status: "forming", bars_ago: 0, confidence: 80 }),
+      // Old confirmed pattern: stale dot + plain age bucket.
+      makeHit({ id: 3, symbol: "STALEONE", timeframe: "15m", status: "confirmed", bars_ago: 129, confidence: 70 }),
+      // Fresh but failed: muted failed dot + "failed · N", never fresh wording.
+      makeHit({ id: 4, symbol: "FAILEDFRESH", timeframe: "1D", status: "failed", bars_ago: 2, confidence: 60 }),
+      // Still forming well past the fresh bucket: the Age cell alone must
+      // say so ("forming · N ago"), not the bare neutral bucket.
+      makeHit({ id: 5, symbol: "FORMINGOLD", timeframe: "15m", status: "forming", bars_ago: 42, confidence: 50 }),
+    ];
+    render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
+
+    const armedRow = screen.getByTestId("patterns-list-row-ARMEDFRESH-falling_wedge-1");
+    expect(within(armedRow).getByText("FORMED · WAITING")).toBeInTheDocument();
+    // Age cell + dot sr-only text both carry the bucket sentence.
+    expect(within(armedRow).getAllByText("just formed").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("patterns-list-freshness-ARMEDFRESH")).toHaveAttribute("data-freshness", "fresh");
+
+    const formingRow = screen.getByTestId("patterns-list-row-STILLFORM-falling_wedge-2");
+    expect(within(formingRow).getByText("FORMING")).toBeInTheDocument();
+    expect(within(formingRow).getAllByText("forming now").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("patterns-list-freshness-STILLFORM")).toHaveAttribute("data-freshness", "fresh");
+    expect(screen.getByTestId("patterns-list-freshness-STILLFORM")).toHaveTextContent("forming now");
+
+    const staleRow = screen.getByTestId("patterns-list-row-STALEONE-falling_wedge-3");
+    // Age cell + dot sr-only both read "formed 129 bars ago" — never bare.
+    expect(within(staleRow).getAllByText("formed 129 bars ago").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("patterns-list-freshness-STALEONE")).toHaveAttribute("data-freshness", "stale");
+    expect(screen.getByTestId("patterns-list-freshness-STALEONE")).toHaveTextContent("formed 129 bars ago");
+
+    const failedRow = screen.getByTestId("patterns-list-row-FAILEDFRESH-falling_wedge-4");
+    expect(within(failedRow).getByText("failed · 2d")).toBeInTheDocument();
+    expect(failedRow.textContent).not.toContain("just formed");
+    expect(screen.getByTestId("patterns-list-freshness-FAILEDFRESH")).toHaveAttribute("data-freshness", "failed");
+    expect(screen.getByTestId("patterns-list-freshness-FAILEDFRESH")).toHaveTextContent("failed 2 days ago");
+    expect(within(failedRow).getByText("failed · 2d").getAttribute("title")).toContain("Pattern failed");
+
+    const formingOldRow = screen.getByTestId("patterns-list-row-FORMINGOLD-falling_wedge-5");
+    expect(within(formingOldRow).getByText("forming · 42 bars ago")).toBeInTheDocument();
+    expect(formingOldRow.textContent).not.toContain("formed 42 bars ago");
+  });
+
+  test("a null bars_ago row renders an unknown age, never fresh", () => {
+    render(() => (
+      <PatternListView hits={[makeHit({ id: 5, symbol: "UNKNOWNONE", bars_ago: null, confidence: 40 })]} onSelect={vi.fn()} />
+    ));
+    const row = screen.getByTestId("patterns-list-row-UNKNOWNONE-falling_wedge-5");
+    const dot = screen.getByTestId("patterns-list-freshness-UNKNOWNONE");
+    expect(dot).toHaveAttribute("data-freshness", "unknown");
+    expect(dot).toHaveTextContent("formation time unknown");
+    const age = row.querySelector('[title="Pattern age unavailable"]');
+    expect(age).not.toBeNull();
+    expect(age?.textContent?.trim()).toBe("—");
   });
 });

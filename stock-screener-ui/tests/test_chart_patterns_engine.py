@@ -11,6 +11,8 @@ import pytest
 from chart_patterns.detectors.common import PatternHit
 from chart_patterns.engine import _dedupe, detect_patterns
 
+pytestmark = pytest.mark.unit
+
 _INDEX = pd.date_range("2024-01-01", periods=200, freq="D", tz="UTC")
 
 
@@ -205,7 +207,10 @@ def test_detect_patterns_output_is_stable_on_multi_pattern_frame():
     expected = [
         ("triple_bottom", "reversal", "bullish", "confirmed", "strong", 75.0),
         ("rectangle", "continuation", "neutral", "confirmed", "strong", 74.2),
-        ("bull_flag", "continuation", "bullish", "forming", "fair", 47.5),
+        ("v_top", "reversal", "bearish", "failed", "strong", 65.0),
+        ("breakaway_gap", "continuation", "bullish", "confirmed", "fair", 51.0),
+        ("bullish_engulfing", "candlestick", "bullish", "confirmed", "fair", 47.5),
+        ("bearish_engulfing", "candlestick", "bearish", "failed", "fair", 47.5),
     ]
     actual = [(h.pattern_id, h.family, h.direction, h.status, h.quality, h.confidence)
               for h in hits]

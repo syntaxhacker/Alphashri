@@ -3,7 +3,17 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
-import { UniverseBar, type UniverseBarProps } from "./UniverseBar";
+vi.mock("@/state/chartPatterns", () => ({
+  LIVE_UNIVERSE: "live",
+  fetchLiveStatus: vi.fn(),
+  isLiveBellEnabled: vi.fn(() => false),
+  setLiveBellEnabled: vi.fn(),
+}));
+
+import { fetchLiveStatus, setLiveBellEnabled } from "@/state/chartPatterns";
+import { UniverseBar, formatLiveStatusText, type UniverseBarProps } from "./UniverseBar";
+
+const mockedFetchLiveStatus = vi.mocked(fetchLiveStatus);
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -32,7 +42,10 @@ function makeProps(overrides: Partial<UniverseBarProps> = {}): UniverseBarProps 
 }
 
 describe("UniverseBar", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedFetchLiveStatus.mockResolvedValue(null);
+  });
   afterEach(() => cleanup());
 
   test("renders a pill per universe", () => {
@@ -41,6 +54,59 @@ describe("UniverseBar", () => {
     expect(screen.getByTestId("patterns-universe-universe")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-universe-nifty50")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-universe-nifty500")).toBeInTheDocument();
+  });
+
+  test("count badge is omitted when the label already ends with the count", () => {
+    render(() => (
+      <UniverseBar {...makeProps({ universes: [{ id: "nifty50", label: "NIFTY 50", count: 50 }] })} />
+    ));
+    // Label only — no repeated "50" badge span.
+    expect(screen.getByTestId("patterns-universe-nifty50").textContent).toBe("NIFTY 50");
+  });
+
+  test("count badge shows when the trailing label number differs from the count", () => {
+    render(() => (
+      <UniverseBar {...makeProps({ universes: [{ id: "nifty500", label: "NIFTY 500", count: 501 }] })} />
+    ));
+    expect(screen.getByTestId("patterns-universe-nifty500").textContent).toBe("NIFTY 500501");
+  });
+
+  test("count badge shows (formatted) for a non-numeric label", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [{ id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 3637 }],
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-universe-all_equity_tradeable").textContent).toBe(
+      "All NSE Tradeable Equity3,637",
+    );
+  });
+
+  test("active universe count uses the primary token without opacity dimming", () => {
+    // Axe flagged the active count span (.opacity-90) below AA on the pill's
+    // primary wash; the undimmed primary token is the passing active ink (and
+    // matches the Custom pill count below it). Retargeted off the default
+    // Nifty 50/50 pill: its badge is suppressed because the label already ends
+    // with the count (see badge tests above), so use counts that render.
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [
+            { id: "nifty50", label: "Nifty 50", count: 51 },
+            { id: "universe", label: "Universe scan", count: 9700 },
+          ],
+        })}
+      />
+    ));
+    const active = screen.getByTestId("patterns-universe-nifty50");
+    const count = within(active).getByText("51");
+    expect(count.className).toContain("text-fin-primary");
+    expect(count.className).not.toContain("opacity-90");
+    const inactiveCount = within(screen.getByTestId("patterns-universe-universe")).getByText("9,700");
+    expect(inactiveCount.className).toContain("text-fin-text-muted");
+    expect(inactiveCount.className).not.toContain("opacity-90");
   });
 
   test("selecting a universe pill calls setUniverse", async () => {
@@ -55,6 +121,16 @@ describe("UniverseBar", () => {
     render(() => <UniverseBar {...props} />);
     const button = screen.getByTestId("patterns-scan-again");
     expect(button).toBeDisabled();
+  });
+
+  test("scanDisabled prop disables the scan action with aria-disabled and makes clicks inert", async () => {
+    const props = makeProps({ scanDisabled: true });
+    render(() => <UniverseBar {...props} />);
+    const button = screen.getByTestId("patterns-scan-again");
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(props.scan).not.toHaveBeenCalled();
   });
 
   test("shows the error status line", () => {
@@ -87,6 +163,7 @@ describe("UniverseBar", () => {
     render(() => <UniverseBar {...makeProps({ universe: "nifty50" })} />);
     expect(screen.getByTestId("patterns-scan-again")).toHaveTextContent("Scan again");
     expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-disabled");
   });
 
   test("uses the singular symbol label for a one-symbol custom set", () => {
@@ -166,6 +243,16 @@ describe("UniverseBar", () => {
     expect(within(bar).getByTestId("patterns-scan-again")).toBeInTheDocument();
   });
 
+  test("scope pills carry the 24px touch floor below the narrow breakpoint only", () => {
+    render(() => <UniverseBar {...makeProps()} />);
+    // Bare pills are ~19px tall (py-[3px] + micro type); the floor is
+    // variant-scoped so the desktop band keeps its dense height.
+    for (const id of ["patterns-universe-nifty50", "patterns-universe-custom"]) {
+      expect(screen.getByTestId(id).className).toContain("max-[899px]:min-h-6");
+    }
+    expect(screen.getByTestId("patterns-universe-nifty50").className).not.toMatch(/(^|\s)min-h-6(\s|$)/);
+  });
+
   test("Escape closes the paste dialog", async () => {
     render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
     fireEvent.click(screen.getByTestId("patterns-paste-symbols"));
@@ -191,6 +278,74 @@ describe("UniverseBar", () => {
     expect(apply).toHaveFocus();
   });
 
+  test("selecting the live pill calls setUniverse with live", async () => {
+    const props = makeProps({
+      universes: [...UNIVERSES, { id: "live", label: "Live Intraday", count: 2214 }],
+    });
+    render(() => <UniverseBar {...props} />);
+    fireEvent.click(screen.getByTestId("patterns-universe-live"));
+    expect(props.setUniverse).toHaveBeenCalledWith("live");
+  });
+
+  test("live scope disables the scan action, hides scan actions and shows the auto-update note", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [...UNIVERSES, { id: "live", label: "Live Intraday", count: 2214 }],
+          universe: "live",
+          scanActions: <div data-testid="probe-scan-actions" />,
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-universe-live")).toHaveTextContent("Live Intraday");
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+    // Live-disabled reads inactive: muted surface tokens, no orange fill.
+    expect(screen.getByTestId("patterns-scan-again").className).toContain("bg-fin-surface-alt");
+    expect(screen.getByTestId("patterns-scan-again").className).not.toContain("bg-fin-primary");
+    expect(screen.getByTestId("patterns-live-note")).toHaveTextContent(
+      "Live — updates automatically during market hours",
+    );
+    // A11y linkage: the note carries the id the disabled scan button points at.
+    expect(screen.getByTestId("patterns-live-note")).toHaveAttribute("id", "patterns-live-note-text");
+    expect(screen.getByTestId("patterns-scan-again")).toHaveAttribute(
+      "aria-describedby",
+      "patterns-live-note-text",
+    );
+    expect(screen.queryByTestId("probe-scan-actions")).not.toBeInTheDocument();
+  });
+
+  test("a custom liveUniverse id still gates the scan action and note linkage", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({
+          universes: [{ id: "live2", label: "Live Two", count: 10 }],
+          universe: "live2",
+          liveUniverse: "live2",
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+    expect(screen.getByTestId("patterns-scan-again")).toHaveAttribute(
+      "aria-describedby",
+      "patterns-live-note-text",
+    );
+    expect(screen.getByTestId("patterns-live-note")).toHaveAttribute("id", "patterns-live-note-text");
+  });
+
+  test("non-live scope shows scan actions, enables scan and renders no live note", () => {
+    render(() => (
+      <UniverseBar
+        {...makeProps({ scanActions: <div data-testid="probe-scan-actions" /> })}
+      />
+    ));
+    expect(screen.getByTestId("probe-scan-actions")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-live-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again").className).toContain("bg-fin-primary");
+    expect(screen.getByTestId("patterns-scan-again").className).not.toContain("bg-fin-surface-alt");
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-describedby");
+  });
+
   test("closing the paste dialog returns focus to its trigger", async () => {
     render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
     const trigger = screen.getByTestId("patterns-paste-symbols");
@@ -202,5 +357,133 @@ describe("UniverseBar", () => {
     await Promise.resolve();
     expect(screen.queryByTestId("patterns-paste-modal")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  describe("live loop health badge", () => {
+    const liveProps = () =>
+      makeProps({
+        universes: [...UNIVERSES, { id: "live", label: "Live Intraday", count: 0 }],
+        universe: "live",
+      });
+
+    test("formatLiveStatusText renders poll age, seeded counts and detections/min", () => {
+      const now = Date.parse("2026-12-15T10:00:12Z");
+      expect(
+        formatLiveStatusText(
+          {
+            last_poll_at: "2026-12-15T10:00:00Z",
+            seeded_symbols: 2140,
+            total_symbols: 3637,
+            detections_per_min: 42,
+          },
+          now,
+        ),
+      ).toBe("Live loop: poll 12s ago · seeded 2,140/3,637 · seeding 2,140/3,637 · 42 det/min");
+      // Complete seeding omits the seeding segment.
+      expect(
+        formatLiveStatusText(
+          { last_poll_at: "2026-12-15T10:00:00Z", seeded_symbols: 3637, total_symbols: 3637 },
+          now,
+        ),
+      ).toBe("Live loop: poll 12s ago · seeded 3,637/3,637");
+      // Stale (>120s) reads stopped, still carrying seeding progress.
+      expect(
+        formatLiveStatusText({ last_poll_at: "2026-12-15T09:55:12Z" }, now),
+      ).toBe("Live loop stopped · last poll 5 min ago");
+      expect(
+        formatLiveStatusText(
+          { last_poll_at: "2026-12-15T09:50:12Z", seeded_symbols: 100, total_symbols: 200 },
+          now,
+        ),
+      ).toBe("Live loop stopped · last poll 10 min ago · seeding 100/200");
+      expect(formatLiveStatusText({ last_poll_at: null }, now)).toBe("Live loop starting…");
+      expect(formatLiveStatusText({ last_poll_at: "not-a-date" }, now)).toBe(
+        "Live loop starting…",
+      );
+      expect(formatLiveStatusText(null, now)).toBe("");
+    });
+
+    test("renders the health badge in live scope from the status fetch", async () => {
+      mockedFetchLiveStatus.mockResolvedValue({
+        last_poll_at: new Date(Date.now() - 12_000).toISOString(),
+        seeded_symbols: 2140,
+        total_symbols: 3637,
+        detections_per_min: 42,
+      });
+      render(() => <UniverseBar {...liveProps()} />);
+      const badge = await screen.findByTestId("patterns-live-status");
+      expect(badge).toHaveTextContent("seeded 2,140/3,637");
+      expect(badge).toHaveTextContent("42 det/min");
+      expect(badge.textContent).toMatch(/poll \d+s ago/);
+    });
+
+    test("hides the badge when the status fetch fails or returns null", async () => {
+      mockedFetchLiveStatus.mockRejectedValueOnce(new Error("down"));
+      render(() => <UniverseBar {...liveProps()} />);
+      expect(await screen.findByTestId("patterns-live-note")).toBeInTheDocument();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.queryByTestId("patterns-live-status")).not.toBeInTheDocument();
+
+      cleanup();
+      mockedFetchLiveStatus.mockResolvedValue(null);
+      render(() => <UniverseBar {...liveProps()} />);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.queryByTestId("patterns-live-status")).not.toBeInTheDocument();
+    });
+
+    test("polls every 60s while live and stops on unmount", async () => {
+      vi.useFakeTimers();
+      try {
+        mockedFetchLiveStatus.mockResolvedValue({ last_poll_at: null });
+        const { unmount } = render(() => <UniverseBar {...liveProps()} />);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(2);
+
+        unmount();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(mockedFetchLiveStatus).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("stale badge uses the warning tone", async () => {
+      mockedFetchLiveStatus.mockResolvedValue({
+        last_poll_at: new Date(Date.now() - 600_000).toISOString(),
+      });
+      render(() => <UniverseBar {...liveProps()} />);
+      const badge = await screen.findByTestId("patterns-live-status");
+      expect(badge).toHaveTextContent("Live loop stopped · last poll");
+      expect(badge.className).toContain("text-fin-warning");
+    });
+
+    test("bell toggle flips pressed state and calls setLiveBellEnabled", async () => {
+      const setBell = vi.mocked(setLiveBellEnabled);
+      render(() => <UniverseBar {...liveProps()} />);
+      const bell = screen.getByTestId("patterns-live-bell");
+      expect(bell).toHaveAttribute("aria-pressed", "false");
+
+      fireEvent.click(bell);
+      expect(setBell).toHaveBeenCalledWith(true);
+      expect(screen.getByTestId("patterns-live-bell")).toHaveAttribute("aria-pressed", "true");
+
+      fireEvent.click(screen.getByTestId("patterns-live-bell"));
+      expect(setBell).toHaveBeenCalledWith(false);
+      expect(screen.getByTestId("patterns-live-bell")).toHaveAttribute("aria-pressed", "false");
+    });
+
+    test("pill group scrolls horizontally instead of wrapping", () => {
+      render(() => <UniverseBar {...liveProps()} />);
+      const group = screen.getByRole("group", { name: "Scan scope" });
+      expect(group.className).toContain("overflow-x-auto");
+      expect(group.className).toContain("flex-nowrap");
+      expect(group.className).not.toContain("flex-wrap");
+      expect(screen.getByTestId("patterns-universe-live").className).toContain("shrink-0");
+    });
   });
 });

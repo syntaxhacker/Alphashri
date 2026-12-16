@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import type { WatchPayload, WatchRow, WatchSetup } from "@/types/chartPatterns";
-import { WatchView, WATCH_POLL_MS, WATCH_DEFAULT_WITHIN_PCT, WATCH_DEFAULT_MIN_REL_VOLUME, WATCH_SNAPSHOT_TICK_MS, WATCH_AUTO_REFRESH, WATCH_SLOW_HINT_MS, formatSnapshotAge, universeLabel, isWatchLiveNow } from "./WatchView";
+import { WatchView, WATCH_POLL_MS, WATCH_DEFAULT_WITHIN_PCT, WATCH_DEFAULT_MIN_REL_VOLUME, WATCH_SNAPSHOT_TICK_MS, WATCH_AUTO_REFRESH, WATCH_SLOW_HINT_MS, WATCH_DISMISSED_STORAGE_KEY, formatSnapshotAge, universeLabel, isWatchLiveNow } from "./WatchView";
 import { loadHolidays, resetHolidays } from "@/state/holidays";
 
 vi.mock("@/ui", async () => {
@@ -112,6 +112,7 @@ describe("WatchView", () => {
   });
   afterEach(() => {
     cleanup();
+    window.localStorage.removeItem(WATCH_DISMISSED_STORAGE_KEY);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -146,6 +147,7 @@ describe("WatchView", () => {
     expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument();
     expect(screen.getByTestId("watch-row-INFY")).toBeInTheDocument();
 
+    expect(screen.getByTestId("watch-status-confirmed")).toHaveTextContent("CONFIRMED");
     expect(screen.getByTestId("watch-state-armed")).toHaveTextContent("armed");
     expect(screen.getByTestId("watch-state-triggered")).toHaveTextContent("triggered");
     expect(screen.getByTestId("watch-state-invalidated")).toHaveTextContent("invalidated");
@@ -226,6 +228,28 @@ describe("WatchView", () => {
     expect(onOpenSymbol).toHaveBeenCalledWith("TCS");
   });
 
+  test("remove-from-watch button dismisses the row, persists, and survives a refresh", async () => {
+    window.localStorage.removeItem(WATCH_DISMISSED_STORAGE_KEY);
+    const onOpenSymbol = vi.fn();
+    render(() => <WatchView universe="nifty500" timeframe="1D" onOpenSymbol={onOpenSymbol} />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument());
+
+    const remove = screen.getByTestId("watch-remove-TCS");
+    expect(remove).toHaveAttribute("aria-label", "Remove TCS from watch");
+    fireEvent.click(remove);
+
+    await waitFor(() => expect(screen.queryByTestId("watch-row-TCS")).not.toBeInTheDocument());
+    expect(onOpenSymbol).not.toHaveBeenCalled();
+    expect(JSON.parse(window.localStorage.getItem(WATCH_DISMISSED_STORAGE_KEY) ?? "[]")).toContain(
+      "breakout:TCS",
+    );
+
+    fireEvent.click(screen.getByTestId("watch-refresh"));
+    await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("watch-row-TCS")).not.toBeInTheDocument();
+    window.localStorage.removeItem(WATCH_DISMISSED_STORAGE_KEY);
+  });
+
   test("rows are not tab stops when no onOpenSymbol handler is supplied", async () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
     await waitFor(() => expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument());
@@ -286,7 +310,7 @@ describe("WatchView", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
 
     await waitFor(() => expect(screen.getByTestId("watch-empty")).toBeInTheDocument());
-    expect(screen.getByTestId("watch-empty")).toHaveTextContent("nifty500");
+    expect(screen.getByTestId("watch-empty")).toHaveTextContent("NIFTY 500");
   });
 
   test("default-sorts by % to trigger (most advanced first)", async () => {
@@ -478,6 +502,8 @@ describe("WatchView", () => {
 
   test("universeLabel maps known ids and falls back to the raw id", () => {
     expect(universeLabel("all_equity")).toBe("All NSE Equity");
+    expect(universeLabel("all_equity_tradeable")).toBe("All NSE Tradeable Equity");
+    expect(universeLabel("live")).toBe("Live Intraday");
     expect(universeLabel("nifty500")).toBe("NIFTY 500");
     expect(universeLabel("some_custom_universe")).toBe("some_custom_universe");
     expect(WATCH_SLOW_HINT_MS).toBe(8000);
@@ -748,7 +774,7 @@ describe("WatchView last-touch badge", () => {
 
     const badge = screen.getByTestId("watch-last-touch-PDSL");
     expect(badge).toHaveTextContent("touched 5 Nov");
-    expect(screen.getByTitle("52W high touched 2026-11-05")).toBeInTheDocument();
+    expect(screen.getByTitle("52W high touched 05 Nov 2026")).toBeInTheDocument();
     expect(screen.queryByTestId("watch-touched-PDSL")).not.toBeInTheDocument();
   });
 
@@ -1427,8 +1453,8 @@ describe("WatchView near_52w trigger date", () => {
 
     const row = within(screen.getByTestId("watch-row-APLLTD"));
     expect(row.getByText("₹963.35")).toBeInTheDocument();
-    expect(screen.getByTestId("watch-trigger-date-APLLTD")).toHaveTextContent("2026-11-04");
-    expect(screen.getByTitle("52W high ₹963.35 · 2026-11-04")).toHaveTextContent("₹963.35");
+    expect(screen.getByTestId("watch-trigger-date-APLLTD")).toHaveTextContent("04 Nov 2026");
+    expect(screen.getByTitle("52W high ₹963.35 · 04 Nov 2026")).toHaveTextContent("₹963.35");
   });
 
   test("renders nothing extra when trigger_date is null or missing", async () => {

@@ -26,6 +26,11 @@ type MenuContextValue = {
   unregisterDropdownEl: (el: HTMLElement | null) => void;
   /** Live, enabled menu items in DOM order — the source of truth for arrow navigation. */
   getMenuItems: () => HTMLElement[];
+  /** Move the single tab stop to `el` and focus it (roving tabindex). */
+  focusMenuItem: (el: HTMLElement) => void;
+  /** Which end the next open focuses: click/Enter/ArrowDown → first, ArrowUp → last. */
+  initialFocus: () => "first" | "last";
+  setInitialFocus: (where: "first" | "last") => void;
   loop: () => boolean;
 };
 
@@ -44,6 +49,9 @@ const INTRINSICALLY_FOCUSABLE = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"
 // the real control below the top-level node. A fallback <button> around that
 // subtree would nest interactive controls, so look through it as well.
 const FOCUSABLE_SELECTOR = 'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
+// MenuItem renders menuitem; checkable custom rows (TimeframeSelect) render
+// menuitemcheckbox. Arrow navigation must see both or those rows are unreachable.
+const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 
 function isInteractive(node: HTMLElement): boolean {
   if (INTRINSICALLY_FOCUSABLE.has(node.tagName)) return true;
@@ -217,13 +225,15 @@ export function Menu(props: UIMenuProps) {
   ]);
 
   const [internalAnchorEl, setInternalAnchorEl] = createSignal<HTMLElement | null>(null);
-  // Stable across renders so `aria-controls` resolves even before the dropdown
-  // (which only exists while open) has mounted.
+  // Stable across renders. MenuTarget always advertises it via
+  // `aria-controls`: MenuDropdown always mounts the id-bearing container
+  // (a display:none placeholder while closed), so the IDREF always resolves.
   const [dropdownId, setDropdownId] = createSignal(createUniqueId());
   // The dropdown node the outside-click handler must treat as "inside". It is
   // written by `MenuDropdown` only after that node has been inserted, so a
   // construction pass that never reaches the DOM cannot win the slot.
   const [dropdownElRef, setDropdownEl] = createSignal<HTMLElement | null>(null);
+  const [initialFocus, setInitialFocus] = createSignal<"first" | "last">("first");
   let wrapperEl: HTMLDivElement | undefined;
   const containerEl = () => wrapperEl ?? null;
 
@@ -245,6 +255,26 @@ export function Menu(props: UIMenuProps) {
     known.onChange?.(true);
   };
 
+  // The anchor is MenuTarget's wrapper (a span when the child is a real
+  // button), so resolving it must land on the focusable trigger itself —
+  // focusing the span would be a no-op.
+  const resolveTriggerEl = (): HTMLElement | null => {
+    const anchor = internalAnchorEl();
+    if (anchor) return interactiveChildElement(anchor) ?? anchor;
+    // A programmatically opened (controlled) menu has no recorded anchor.
+    return wrapperEl?.querySelector<HTMLElement>("[aria-haspopup='menu']") ?? null;
+  };
+
+  // Close paths that originate from the keyboard or an item activation return
+  // focus to the trigger; the dropdown node unmounting would otherwise drop
+  // focus to <body>. Outside-mousedown dismissal deliberately bypasses this
+  // (the raw onClose) so a click elsewhere keeps the focus it claimed.
+  const closeAndRestoreFocus = () => {
+    const trigger = resolveTriggerEl();
+    onClose();
+    if (trigger?.isConnected) trigger.focus();
+  };
+
   createEffect(() => {
     if (isControlled() && !known.opened) setInternalAnchorEl(null);
   });
@@ -262,7 +292,7 @@ export function Menu(props: UIMenuProps) {
     return typeof value === "function"
       ? (value as unknown as (payload: { open: boolean; close: () => void }) => JSX.Element)({
           open: open(),
-          close: onClose,
+          close: closeAndRestoreFocus,
         })
       : value;
   };
@@ -280,9 +310,14 @@ export function Menu(props: UIMenuProps) {
   const getMenuItems = () => {
     const dropdown = dropdownElRef();
     if (!dropdown) return [];
-    return Array.from(dropdown.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+    return Array.from(dropdown.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR)).filter(
       (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true",
     );
+  };
+
+  const focusMenuItem = (el: HTMLElement) => {
+    for (const item of getMenuItems()) item.setAttribute("tabindex", item === el ? "0" : "-1");
+    el.focus();
   };
 
   createEffect(() => {
@@ -306,7 +341,7 @@ export function Menu(props: UIMenuProps) {
   createEffect(() => {
     if (!open()) return;
     const handleKeydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeAndRestoreFocus();
     };
     document.addEventListener("keydown", handleKeydown);
     return () => document.removeEventListener("keydown", handleKeydown);
@@ -317,7 +352,9 @@ export function Menu(props: UIMenuProps) {
     containerEl,
     setAnchorEl,
     open,
-    onClose,
+    // Activation/Escape closes restore focus; the outside-mousedown handler
+    // above uses the raw onClose and does not.
+    onClose: closeAndRestoreFocus,
     onOpen,
     closeOnItemClick: known.closeOnItemClick ?? true,
     position: () => known.position,
@@ -330,6 +367,9 @@ export function Menu(props: UIMenuProps) {
     registerDropdownEl,
     unregisterDropdownEl,
     getMenuItems,
+    focusMenuItem,
+    initialFocus,
+    setInitialFocus,
     loop: () => known.loop ?? true,
   };
 
@@ -359,7 +399,8 @@ export function MenuTarget(props: UIMenuTargetProps) {
     "onClick",
     "onMouseEnter",
   ]);
-  const { setAnchorEl, anchorEl, open, onClose, trigger, dropdownId } = useMenuContext();
+  const { setAnchorEl, anchorEl, open, onClose, trigger, dropdownId, getMenuItems, focusMenuItem, setInitialFocus } =
+    useMenuContext();
   const isHover = createMemo(() => trigger() === "hover" || trigger() === "click-hover");
 
   // `children` is a lazy getter — every read builds a fresh element tree. Read
@@ -378,7 +419,10 @@ export function MenuTarget(props: UIMenuTargetProps) {
 
   const toggle = (target: HTMLElement) => {
     if (open() && anchorEl() === target) onClose();
-    else setAnchorEl(target);
+    else {
+      setInitialFocus("first");
+      setAnchorEl(target);
+    }
   };
 
   const handleClick = (e: MouseEvent) => {
@@ -387,6 +431,19 @@ export function MenuTarget(props: UIMenuTargetProps) {
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = getMenuItems();
+      if (open()) {
+        if (!items.length) return;
+        focusMenuItem(e.key === "ArrowDown" ? items[0] : items[items.length - 1]);
+      } else {
+        // The dropdown's open effect focuses the end the arrow asked for.
+        setInitialFocus(e.key === "ArrowDown" ? "first" : "last");
+        setAnchorEl(e.currentTarget as HTMLElement);
+      }
+      return;
+    }
     if (e.key !== "Enter" && e.key !== " " && e.key !== "Spacebar") return;
     // The child is usually a native button. Cancel its activation so the menu
     // toggles once instead of opening on keydown then closing on the click.
@@ -395,7 +452,10 @@ export function MenuTarget(props: UIMenuTargetProps) {
   };
 
   const handleMouseEnter = (e: MouseEvent) => {
-    if (isHover() && !open()) setAnchorEl(e.currentTarget as HTMLElement);
+    if (isHover() && !open()) {
+      setInitialFocus("first");
+      setAnchorEl(e.currentTarget as HTMLElement);
+    }
     known.onMouseEnter?.(e);
   };
 
@@ -422,9 +482,10 @@ export function MenuTarget(props: UIMenuTargetProps) {
     }
     el.setAttribute("aria-haspopup", "menu");
     el.setAttribute("aria-expanded", String(open()));
-    const id = dropdownId();
-    if (id) el.setAttribute("aria-controls", id);
-    else el.removeAttribute("aria-controls");
+    // Always-valid IDREF: MenuDropdown always mounts the container bearing
+    // this id (display:none placeholder while closed, role="menu" panel
+    // while open), so aria-controls resolves at all times (R38 contract).
+    el.setAttribute("aria-controls", dropdownId());
     ariaEl = el;
   });
 
@@ -476,6 +537,9 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
     registerDropdownEl,
     unregisterDropdownEl,
     getMenuItems,
+    focusMenuItem,
+    initialFocus,
+    setInitialFocus,
     loop,
     dropdownId,
     setDropdownId,
@@ -546,8 +610,8 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
       setPlacement(null);
       return;
     }
-    // `dropdownEl` is tracked: the node does not exist on the first pass, and
-    // measuring `null` would clamp the menu to a zero-height box.
+    // `dropdownEl` is tracked so placement re-runs once the always-mounted
+    // container has been measured rather than clamping to a zero-height box.
     if (!dropdownEl()) return;
     place();
     // `max-height` is only written once a placement exists, so the first pass
@@ -558,19 +622,14 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
 
   createEffect(() => {
     const el = dropdownEl();
-    // `open` is tracked so closing unregisters: Solid never calls a ref with
-    // `null`, and `Show` unmounting does not dispose this component, so without
-    // this the outside-click handler keeps a detached node and treats a click
-    // inside the live menu as "outside".
+    // `open` is tracked so closing unregisters: the container stays mounted
+    // as the closed placeholder, so Solid never calls its ref with `null`;
+    // without this the outside-click handler would treat the closed shell
+    // as the live dropdown.
     if (!open() || !el) return;
     registerDropdownEl(el);
     onCleanup(() => unregisterDropdownEl(el));
   });
-
-  const focusItem = (el: HTMLElement) => {
-    for (const item of getMenuItems()) item.setAttribute("tabindex", item === el ? "0" : "-1");
-    el.focus();
-  };
 
   createEffect(() => {
     if (!open() || !dropdownEl()) return;
@@ -582,14 +641,20 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
     queueMicrotask(() => {
       if (!open()) return;
       const items = getMenuItems();
-      if (items.length) focusItem(items[0]);
+      if (!items.length) return;
+      const target = initialFocus() === "last" ? items[items.length - 1] : items[0];
+      setInitialFocus("first");
+      focusMenuItem(target);
     });
   });
 
   const handleKeyDown = (e: KeyboardEvent) => {
     const items = getMenuItems();
     if (!items.length) return;
-    const activeIndex = items.indexOf(document.activeElement as HTMLElement);
+    // A pointer click can land focus on a descendant control inside a row
+    // (e.g. TimeframeSelect's decorative checkbox input); its row is active.
+    const active = document.activeElement as HTMLElement | null;
+    const activeIndex = items.findIndex((el) => el === active || (active !== null && el.contains(active)));
     let next: HTMLElement | undefined;
 
     switch (e.key) {
@@ -631,7 +696,7 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
 
     e.preventDefault();
     e.stopPropagation();
-    if (next) focusItem(next);
+    if (next) focusMenuItem(next);
   };
 
   createEffect(() => {
@@ -665,26 +730,34 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
       visibility: p ? "visible" : "hidden",
       "box-shadow": shadow() ?? DEFAULT_SHADOW,
       ...(known.style as Record<string, string | undefined>),
+      // Closed: the always-mounted container is only the aria-controls
+      // target, so it must not participate in layout or the a11y tree.
+      ...(open() ? {} : { display: "none" }),
     };
   });
 
+  // The container is always mounted so the trigger's `aria-controls` is
+  // an always-valid IDREF. While closed it is only that id-bearing shell:
+  // no `role="menu"`, no content (children mount only while open below),
+  // no `data-testid`, and `display: none` via `dropdownStyle` — the same
+  // element becomes the open menu panel, so both states share one id/node.
   return (
-    <Show when={open()}>
-      <div
-        id={resolvedId()}
-        ref={(el) => setDropdownEl(el)}
-        role="menu"
-        className={cn(
-          "ui-menu-dropdown",
-          "fixed z-[100] min-w-[160px] bg-fin-surface border border-fin-border rounded-fin text-fin-text text-ui-label py-1 outline-none",
-          withArrow() ? "with-arrow" : "",
-          known.className,
-        )}
-        onKeyDown={handleKeyDown}
-        style={dropdownStyle()}
-        data-testid={known["data-testid"]}
-        {...(rest as Record<string, unknown>)}
-      >
+    <div
+      id={resolvedId()}
+      ref={(el) => setDropdownEl(el)}
+      role={open() ? "menu" : undefined}
+      className={cn(
+        "ui-menu-dropdown",
+        "fixed z-[100] min-w-[160px] bg-fin-surface border border-fin-border rounded-fin text-fin-text text-ui-label py-1 outline-none",
+        withArrow() ? "with-arrow" : "",
+        known.className,
+      )}
+      onKeyDown={handleKeyDown}
+      style={dropdownStyle()}
+      data-testid={open() ? known["data-testid"] : undefined}
+      {...(rest as Record<string, unknown>)}
+    >
+      <Show when={open()}>
         <Show when={withArrow()}>
           <div
             className={cn(
@@ -703,8 +776,8 @@ export function MenuDropdown(props: UIMenuDropdownProps) {
         >
           {known.children}
         </div>
-      </div>
-    </Show>
+      </Show>
+    </div>
   );
 }
 

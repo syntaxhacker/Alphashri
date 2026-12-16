@@ -2,7 +2,7 @@ import { Show, createEffect, onCleanup } from "solid-js";
 import { Paper, Group, Text, Box, Loader } from "@/ui";
 import type { ChartPreviewData } from "../../../api/chartPreview";
 import { buildChartOption } from "../../chart/chartRenderer";
-import { loadEcharts } from "../../../utils/loadEcharts";
+import { loadEchartsMini } from "../../../utils/loadEcharts";
 import { RETRY_MESSAGE } from "./request";
 import type { ChartInstanceBox } from "./types";
 
@@ -44,7 +44,7 @@ export function HoverPreview(props: HoverPreviewProps) {
     // ECharts is loaded lazily (dynamic import, cached on `window`), so the
     // preview chart renders as soon as the engine is available instead of
     // requiring it in the initial shell.
-    void loadEcharts().then((echartsLib) => {
+    void loadEchartsMini().then((echartsLib) => {
       if (cancelled || !echartsLib) return;
 
       const chartDiv = container.querySelector(".echarts-container") as HTMLElement | null;

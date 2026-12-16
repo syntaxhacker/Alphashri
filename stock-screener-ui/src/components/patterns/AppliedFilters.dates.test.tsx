@@ -27,8 +27,8 @@ describe("AppliedFilters date chips", () => {
       PATTERNS,
     );
     expect(chips).toMatchObject([
-      { id: "from_date", group: "Date", label: "formed ≥ 2026-06-01", nextValue: null },
-      { id: "to_date", group: "Date", label: "formed ≤ 2026-09-30 14:30", nextValue: null },
+      { id: "from_date", group: "Date", label: "formed ≥ 01 Jun 2026", nextValue: null },
+      { id: "to_date", group: "Date", label: "formed ≤ 30 Sep, 14:30", nextValue: null },
     ]);
     expect(chips[0].key).toBe("from_date");
     expect(chips[1].key).toBe("to_date");
@@ -48,8 +48,18 @@ describe("AppliedFilters date chips", () => {
         resetFilters={vi.fn()}
       />);
     expect(screen.getByText("Dates")).toBeInTheDocument();
-    expect(screen.getByText("formed ≥ 2026-06-01")).toBeInTheDocument();
-    expect(screen.getByText("formed ≤ 2026-09-30 14:30")).toBeInTheDocument();
+    expect(screen.getByText("formed ≥ 01 Jun 2026")).toBeInTheDocument();
+    expect(screen.getByText("formed ≤ 30 Sep, 14:30")).toBeInTheDocument();
+  });
+
+  test("annotated backend date strings pass through verbatim", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({ from_date: "2026-10-01 (delayed)", min_avg_volume_10d: null }),
+      PATTERNS,
+    );
+    expect(chips).toMatchObject([
+      { id: "from_date", group: "Date", label: "formed ≥ 2026-10-01 (delayed)", nextValue: null },
+    ]);
   });
 
   test("removing a date chip resets it to null", () => {

@@ -10,6 +10,8 @@ import type { VisRenderProps } from "./MarketMapView";
 import {
   CorrelationMatrixView,
   correlationColor,
+  correlationDetailText,
+  correlationInterpretation,
   formatAsOfShort,
   formatCorrelation,
   normalizeCorrelationPayload,
@@ -112,6 +114,55 @@ describe("CorrelationMatrixView", () => {
     expect(cells[0].style.color).toBe(TEXT);
   });
 
+  test("cells are toggle buttons: click selects a pair with a readout, click again deselects (no navigation)", async () => {
+    mockedFetch.mockResolvedValue(okResponse(PAYLOAD_A));
+    renderView();
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+
+    const cells = screen.getAllByTestId("correlation-cell");
+    expect(cells[1].tagName).toBe("BUTTON");
+    expect(cells[1]).toHaveAttribute("aria-pressed", "false");
+    expect(cells[1]).toHaveAttribute("aria-label", "IT × Banks = 0.42");
+    expect(screen.queryByTestId("correlation-selected")).not.toBeInTheDocument();
+
+    fireEvent.click(cells[1]);
+    expect(cells[1]).toHaveAttribute("aria-pressed", "true");
+    expect(cells[1]).toHaveAttribute("data-selected", "true");
+    expect(screen.getByTestId("correlation-selected")).toHaveTextContent(
+      "IT × Banks = 0.42 · moderate positive co-movement",
+    );
+
+    // Selection moves to the newly clicked pair.
+    fireEvent.click(cells[2]);
+    expect(cells[1]).toHaveAttribute("aria-pressed", "false");
+    expect(cells[2]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("correlation-selected")).toHaveTextContent(
+      "IT × Pharma = -0.37 · weak negative co-movement",
+    );
+
+    // Clicking the selected cell again deselects it and clears the readout.
+    fireEvent.click(cells[2]);
+    expect(cells[2]).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("correlation-selected")).not.toBeInTheDocument();
+  });
+
+  test("cell selection works from the keyboard (Enter selects, Space deselects) and names the diagonal", async () => {
+    mockedFetch.mockResolvedValue(okResponse(PAYLOAD_A));
+    renderView();
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+
+    const diagonal = screen.getAllByTestId("correlation-cell")[0];
+    fireEvent.keyDown(diagonal, { key: "Enter" });
+    expect(diagonal).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("correlation-selected")).toHaveTextContent(
+      "IT × IT = 1.00 · self-correlation (always 1.00)",
+    );
+
+    fireEvent.keyDown(diagonal, { key: " " });
+    expect(diagonal).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("correlation-selected")).not.toBeInTheDocument();
+  });
+
   test("column headers use distinct short codes while row labels keep full names", async () => {
     mockedFetch.mockResolvedValue(okResponse({
       ...PAYLOAD_A,
@@ -134,6 +185,29 @@ describe("CorrelationMatrixView", () => {
       REAL_SECTOR_NAMES,
     );
     expect(screen.getAllByTestId("correlation-cell")[0]).toHaveTextContent("0.42");
+  });
+
+  test("USA column headers show the ETF tickers verbatim, not hashed codes", async () => {
+    mockedFetch.mockResolvedValue(okResponse({
+      ...PAYLOAD_A,
+      sector_names: ["SPY", "XLK", "XLF"],
+      correlation_matrix: [
+        [1, 0.9, 0.8],
+        [0.9, 1, 0.7],
+        [0.8, 0.7, 1],
+      ],
+    }));
+    renderView({ currency: "USD" });
+    await waitFor(() => expect(screen.getAllByTestId("correlation-cell")).toHaveLength(9));
+
+    expect(screen.getAllByTestId("correlation-col-label").map((column) => column.textContent)).toEqual(
+      ["SPY", "XLK", "XLF"],
+    );
+    expect(screen.getAllByTestId("correlation-row-label").map((row) => row.textContent)).toEqual([
+      "SPY",
+      "XLK",
+      "XLF",
+    ]);
   });
 
   test("uses the non-P&L diverging ramp and names it as correlation, not gain/loss", async () => {
@@ -412,6 +486,20 @@ describe("CorrelationMatrixView", () => {
   });
 });
 
+describe("correlation readout helpers", () => {
+  test("interpretation bands by strength and direction, with a neutral middle", () => {
+    expect(correlationInterpretation(0.85)).toBe("strong positive co-movement");
+    expect(correlationInterpretation(0.5)).toBe("moderate positive co-movement");
+    expect(correlationInterpretation(-0.2)).toBe("weak negative co-movement");
+    expect(correlationInterpretation(0.05)).toBe("near-uncorrelated");
+    expect(correlationInterpretation(Number.NaN)).toBe("unknown correlation");
+    expect(correlationDetailText("IT", "Banks", 0.42)).toBe(
+      "IT × Banks = 0.42 · moderate positive co-movement",
+    );
+    expect(correlationDetailText("IT", "IT", 1)).toBe("IT × IT = 1.00 · self-correlation (always 1.00)");
+  });
+});
+
 describe("degenerate correlation helpers", () => {
   test("short codes and as-of formatting survive null-ish input instead of reading trim on undefined", () => {
     expect(() => shortSectorLabel(null as unknown as string)).not.toThrow();
@@ -431,6 +519,13 @@ describe("shortSectorLabel", () => {
     expect(new Set(tokens).size).toBe(10);
     expect(tokens.some((token) => token.includes("…"))).toBe(false);
     expect(tokens.every((token) => token.length <= 5)).toBe(true);
+  });
+
+  test("passes USA ETF tickers through verbatim instead of hashing them", () => {
+    expect(shortSectorLabel("SPY")).toBe("SPY");
+    expect(shortSectorLabel("XLK")).toBe("XLK");
+    expect(shortSectorLabel("XLF")).toBe("XLF");
+    expect(shortSectorLabel("IT")).toBe("IT");
   });
 
   test("falls back to a deterministic, distinct acronym for unlisted sectors", () => {

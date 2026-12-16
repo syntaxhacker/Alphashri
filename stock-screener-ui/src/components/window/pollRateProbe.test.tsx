@@ -8,6 +8,11 @@ import type { DockPanelContext, DockPanelSpec } from "../dock/types";
 import type { CanvasSize } from "./layout";
 import type { WindowState } from "./types";
 import { WindowManager } from "./WindowManager";
+import { MARKET_LIVE_POLL_MS } from "../market/useMarketSnapshotSolid";
+
+// Cadence-derived expectations: a 60s window contains exactly this many live
+// poll ticks at the current MARKET_LIVE_POLL_MS (was 12 at the old 5s cadence).
+const TICKS_PER_MINUTE = 60_000 / MARKET_LIVE_POLL_MS;
 
 // The registry defers these modules; load them so their hoisted mocks are ready.
 await import("./panels/marketHeatmap");
@@ -356,8 +361,12 @@ describe("POLL LIFECYCLE — hidden / in-flight / failure / sharing", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(countOf("snapshot")).toBe(atHide.snapshot + 1);
     expect(countOf("sector")).toBe(atHide.sector + 1);
-    await vi.advanceTimersByTimeAsync(4_000);
+    // The catch-up fetch re-arms the poll a full cadence out: nothing fires
+    // before MARKET_LIVE_POLL_MS elapses, then exactly one tick lands.
+    await vi.advanceTimersByTimeAsync(MARKET_LIVE_POLL_MS - 1);
     expect(countOf("snapshot")).toBe(atHide.snapshot + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(countOf("snapshot")).toBe(atHide.snapshot + 2);
   });
 
   it("(b1) a slow sector request never stacks a second poll", async () => {
@@ -393,7 +402,7 @@ describe("POLL LIFECYCLE — hidden / in-flight / failure / sharing", () => {
     expect(countOf("sector")).toBeLessThan(9);
   });
 
-  it("(c2) repeated snapshot failures back off instead of polling every 5s", async () => {
+  it("(c2) repeated snapshot failures back off instead of polling at the live cadence", async () => {
     vi.useFakeTimers();
     ctl.snapshotMode = "reject";
     await mountSpecs(["market.heatmap"]);
@@ -427,7 +436,7 @@ describe("POLL LIFECYCLE — hidden / in-flight / failure / sharing", () => {
     const atMount = countOf("snapshot");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(atMount).toBe(1);
-    expect(countOf("snapshot") - atMount).toBe(12);
+    expect(countOf("snapshot") - atMount).toBe(TICKS_PER_MINUTE);
   });
 
   it("(d5) two sector windows share one poll", async () => {
@@ -444,7 +453,7 @@ describe("POLL LIFECYCLE — hidden / in-flight / failure / sharing", () => {
     await mountSpecs(["market.heatmap"]);
     const atMount = countOf("snapshot");
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(countOf("snapshot") - atMount).toBe(12);
+    expect(countOf("snapshot") - atMount).toBe(TICKS_PER_MINUTE);
 
     await import("./panels/marketSnapshotHub");
     await import("@/state/sector");

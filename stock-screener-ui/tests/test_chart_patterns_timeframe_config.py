@@ -1,4 +1,7 @@
 """Tests for DB-backed pattern timeframe visibility and ordering."""
+import threading
+import time
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,6 +14,9 @@ from api.chart_patterns import router as cp_router
 from chart_patterns import timeframe_config
 from chart_patterns.timeframes import TIMEFRAME_IDS
 from db.database import get_db
+from db.models.chart_patterns import PatternTimeframeConfig
+
+pytestmark = pytest.mark.unit
 
 
 class _AdminUser:
@@ -104,6 +110,67 @@ def test_disabling_last_enabled_raises(tf_config):
     assert timeframe_config.enabled_timeframe_ids() == ["1D"]
     with pytest.raises(ValueError):
         timeframe_config.set_enabled("1D", False)
+
+
+def test_concurrent_disable_of_last_two_leaves_one_enabled(tf_config):
+    for tf_id in TIMEFRAME_IDS:
+        if tf_id not in {"5m", "15m"}:
+            timeframe_config.set_enabled(tf_id, False)
+    assert set(timeframe_config.enabled_timeframe_ids()) == {"5m", "15m"}
+
+    barrier = threading.Barrier(2)
+    outcomes: dict[str, str] = {}
+
+    def _disable(tf_id):
+        barrier.wait(timeout=10)
+        try:
+            timeframe_config.set_enabled(tf_id, False)
+            outcomes[tf_id] = "ok"
+        except ValueError as exc:
+            outcomes[tf_id] = str(exc)
+
+    threads = [
+        threading.Thread(target=_disable, args=(tf_id,), daemon=True)
+        for tf_id in ("5m", "15m")
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert not any(thread.is_alive() for thread in threads)
+
+    assert list(outcomes.values()).count("ok") == 1
+    rejected = [msg for msg in outcomes.values() if msg != "ok"]
+    assert len(rejected) == 1
+    assert "At least one timeframe must stay enabled" in rejected[0]
+    enabled = timeframe_config.enabled_timeframe_ids()
+    assert len(enabled) == 1
+    assert enabled[0] in {"5m", "15m"}
+
+
+def test_configs_cache_expires_so_external_edits_are_picked_up(tf_config):
+    assert "3m" not in timeframe_config.enabled_timeframe_ids()
+
+    # External editor bypasses timeframe_config's in-process invalidation.
+    session = tf_config()
+    try:
+        row = (
+            session.query(PatternTimeframeConfig)
+            .filter(PatternTimeframeConfig.id == "3m")
+            .one()
+        )
+        row.enabled = True
+        session.commit()
+    finally:
+        session.close()
+
+    # Within the TTL the cached snapshot is still served.
+    assert "3m" not in timeframe_config.enabled_timeframe_ids()
+
+    timeframe_config._configs_cache_at = (
+        time.monotonic() - timeframe_config._CONFIGS_CACHE_TTL_SECONDS - 1
+    )
+    assert "3m" in timeframe_config.enabled_timeframe_ids()
 
 
 def test_set_order_reorders_first(tf_config):

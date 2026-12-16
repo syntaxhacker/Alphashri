@@ -9,7 +9,9 @@ from datetime import datetime
 import config
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
 
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Depends, Query, HTTPException
+
+from api.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["heatmap"])
@@ -205,7 +207,7 @@ async def get_sectors():
 
 
 @router.post("/api/heatmap/refresh")
-async def refresh_cache():
+async def refresh_cache(user=Depends(get_current_user)):
     global _heatmap_cache
     _heatmap_cache = {"data": None, "timestamp": None}
     invalidate(HEATMAP_FRAME)

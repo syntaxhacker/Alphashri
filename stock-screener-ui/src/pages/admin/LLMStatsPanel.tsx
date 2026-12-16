@@ -257,6 +257,7 @@ export function LLMStatsPanel() {
                 enableSorting={false}
                 emptyMessage="No recent runs"
                 dense
+                stickyHeader
                 bare
                 fillContainer
                 rowWindowSize={40}

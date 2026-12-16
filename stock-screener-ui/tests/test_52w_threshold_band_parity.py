@@ -112,7 +112,7 @@ class TestFrozenSiteOutputs:
     @pytest.mark.parametrize(
         'symbol,ltp,expected',
         [
-            ('NEAR', 99.95, (0, 0, 'retest')),   # ltp >= 100 * 0.999
+            ('NEAR', 99.95, (0, 0, 'touched')),   # ltp >= 100 * 0.999; Days Ago=0 -> touched class
             ('BELOW', 99.8, (6, 6, 'fresh')),   # ltp < 100 * 0.999
         ],
     )
@@ -137,6 +137,32 @@ class TestFrozenSiteOutputs:
         screener_52w._fill_days_ago_from_upstox([stock], api, True, 1.0)
         actual = (stock['days_ago'], stock['days_since_touch'], stock['approach_type'])
         assert actual == expected
+
+    def test_fill_stored_days_ago_zero_with_wide_gap_classifies_touched(self):
+        # Stored Days Ago=0 (touched today) with close 8.93% below the high:
+        # touched-by-recency bucketing must classify 'touched', not 'retest',
+        # even though no bar in the frame touches the high.
+        bars = [90.0] * 12
+        api = type('Api', (), {
+            'fetch_historical_data_v3': lambda self, **_kw: _frame(bars),
+        })()
+        stock = {
+            'symbol': 'FADE',
+            'high_52w': 100.0,
+            'upstox_price': 91.07,
+            'tv_price': 91.07,
+            'to_52w_high': 8.93,
+            'touched_52w': False,
+            'days_ago': 0,
+            'ltp_fresh': True,
+            'rsi': 60.0,
+            'adx': 25.0,
+            'volume_m': 1.0,
+        }
+        screener_52w._fill_days_ago_from_upstox([stock], api, True, 1.0)
+        assert stock['days_ago'] == 0
+        assert stock['touched_52w'] is True
+        assert stock['approach_type'] == 'touched'
 
     @pytest.mark.parametrize(
         'highs,high,expected',

@@ -84,7 +84,9 @@ test.describe("F&O screener symbol actions", () => {
     await expect(page.locator('[data-testid="options-chain-table"]')).toBeVisible({
       timeout: 30000,
     });
-    await expect(page.locator('[data-testid="options-dock-symbol"]')).toHaveText(SYM);
+    // Header redesign: the underlying is the dock search input's value, not a
+    // static symbol label (options-dock-symbol was removed).
+    await expect(page.locator('[data-testid="options-dock-underlying-search"]')).toHaveValue(SYM);
   });
 
   test("clicking the symbol body opens the app-wide chart dock without navigating", async ({

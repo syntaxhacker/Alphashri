@@ -297,6 +297,15 @@ def build_parser() -> argparse.ArgumentParser:
 # --- transport and measurement ---
 
 
+def default_temp_base() -> Path:
+    override = os.environ.get("BENCH_API_ARTIFACT_DIR")
+    if override:
+        return Path(override).expanduser()
+    if os.environ.get("CODESPACES") == "true":
+        return Path("/workspaces/codespaces-blank/.artifacts-pr658/bench-api")
+    return Path("/tmp/opencode")
+
+
 def configure_isolated_env(*, disable_chart_refresh: bool = False) -> Path:
     """Force CI mode and a throwaway DB so the in-process app never touches user data.
 
@@ -307,9 +316,8 @@ def configure_isolated_env(*, disable_chart_refresh: bool = False) -> Path:
     keeps the request path (including thread start) intact and the measurement
     network-free.
     """
-    base = Path("/tmp/opencode")
-    if not base.is_dir():
-        base = Path(tempfile.gettempdir())
+    base = default_temp_base()
+    base.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix=f"api-latency-{os.getpid()}-", dir=str(base)))
     os.environ["CI_MODE"] = "1"
     os.environ["SKIP_ALEMBIC"] = "1"

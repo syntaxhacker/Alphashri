@@ -36,6 +36,7 @@ import {
   loadWatchlist,
   newItemId,
   newRuleId,
+  removeItems,
   removeRule,
   removeRules,
   removeSymbol,
@@ -539,6 +540,50 @@ describe("rule mutations", () => {
     expect(watchlistStore.saving).toBe(false);
   });
 
+  it("removeItems removes all listed items in exactly one PUT and keeps the rest", async () => {
+    server.items = [
+      makeItem(),
+      makeItem({ id: "item-tcs", symbol: "TCS" }),
+      makeItem({ id: "item-infy", symbol: "INFY" }),
+    ];
+    await loadWatchlist();
+
+    await expect(removeItems(["item-reliance", "item-infy"])).resolves.toBe(true);
+
+    expect(mockSaveWatchlist).toHaveBeenCalledTimes(1);
+    expect(server.saveCalls).toHaveLength(1);
+    expect(server.saveCalls[0].items.map((item) => item.id)).toEqual(["item-tcs"]);
+    expect(watchlistStore.items.map((item) => item.symbol)).toEqual(["TCS"]);
+  });
+
+  it("removeItems with an empty list resolves true without a PUT", async () => {
+    server.items = [makeItem()];
+    await loadWatchlist();
+
+    await expect(removeItems([])).resolves.toBe(true);
+
+    expect(server.saveCalls).toHaveLength(0);
+    expect(watchlistStore.items).toHaveLength(1);
+  });
+
+  it("removeItems rolls back all listed items when the PUT fails", async () => {
+    server.items = [makeItem(), makeItem({ id: "item-tcs", symbol: "TCS" })];
+    await loadWatchlist();
+    mockSaveWatchlist.mockImplementation(
+      async (items: WatchlistItem[], baseRevision?: string | null) => {
+        server.saveCalls.push({ items: clone(items), baseRevision: baseRevision ?? null });
+        throw new ApiError("save exploded", 500);
+      },
+    );
+
+    await expect(removeItems(["item-reliance", "item-tcs"])).resolves.toBe(false);
+
+    expect(server.saveCalls).toHaveLength(1);
+    expect(watchlistStore.items.map((item) => item.id)).toEqual(["item-reliance", "item-tcs"]);
+    expect(watchlistStore.error).toContain("save exploded");
+    expect(watchlistStore.saving).toBe(false);
+  });
+
   it("addRuleOptimistic resolves on optimistic apply while the PUT is pending, then rolls back + errors on PUT failure", async () => {
     server.items = [makeItem()];
     await loadWatchlist();
@@ -713,6 +758,7 @@ describe("lifecycle", () => {
     expect(first.load).toBe(loadWatchlist);
     expect(first.addSymbol).toBe(addSymbol);
     expect(first.removeSymbol).toBe(removeSymbol);
+    expect(first.removeItems).toBe(removeItems);
     expect(first.bulkAdd).toBe(bulkAdd);
     expect(first.addRule).toBe(addRule);
     expect(first.addRuleOptimistic).toBe(addRuleOptimistic);

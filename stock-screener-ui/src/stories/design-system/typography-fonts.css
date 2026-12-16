@@ -1,5 +1,5 @@
 /*
- * Bundled specimen fonts for the typography story's visual baselines.
+ * Bundled specimen fonts for the family landing stories' visual baselines.
  *
  * The typography landing page is the densest text specimen in the visual gate.
  * Before this file, its sans text came from `body`'s "IBM Plex Sans", Roboto,
@@ -11,7 +11,9 @@
  *
  * These WOFF2 files are checked in next to this stylesheet, so every runner
  * rasterises the exact same glyph outlines and metrics. See ./fonts/ for the
- * SIL Open Font License notice. Scope: imported only by Typography.stories.tsx.
+ * SIL Open Font License notice. Scope: imported by FamilyLanding.tsx, which
+ * every family landing specimen renders through (Typography also wraps its
+ * own page the same way), so baselines cannot drift with host fonts.
  */
 
 @font-face {

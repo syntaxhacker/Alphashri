@@ -8,6 +8,7 @@ import { checkPriceSurges } from "../utils/surgeNotifications";
 import { abortPendingRequest, isAbortError } from "../hooks/useFetch";
 import { fetchWithAuth } from "../state/auth";
 import { isMarketOpenNow } from "../state/holidays";
+import { readSseStream } from "./sse";
 
 // Render callback - set by notifications module
 let renderCallback: () => void = () => {};
@@ -49,6 +50,11 @@ export function detectAutoRefreshChanges(prev: ScreenerData | null, next: Screen
 
 export type FetchSource = "manual" | "auto";
 
+/** A hung upstream must lose the race too: aborting alone never settles a
+ *  fetch implementation that ignores the signal, which is how the screener
+ *  loading state used to spin forever (sector page had the same fix). */
+export const SCREENER_FETCH_TIMEOUT_MS = 15_000;
+
 export async function fetchData(
   provider = "upstox",
   mode = "intraday",
@@ -81,12 +87,24 @@ export async function fetchData(
   renderCallback();
 
   let wasAborted = false;
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+      reject(new Error("Screener fetch timed out"));
+    }, SCREENER_FETCH_TIMEOUT_MS);
+  });
   try {
     const baseUrl = `${API_URL}?provider=${provider}&mode=${mode}&screener=${screener}`;
     const url = filterString ? `${baseUrl}&${filterString}` : baseUrl;
-    const res = await fetchWithAuth(url, {
-      signal: abortController.signal,
-    });
+    const res = await Promise.race([
+      fetchWithAuth(url, {
+        signal: abortController.signal,
+      }),
+      timeout,
+    ]);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     state.setData(data);
@@ -108,13 +126,17 @@ export async function fetchData(
 
     if (source === "auto") detectAutoRefreshChanges(prevData, data);
   } catch (e) {
-    // Don't set error if request was aborted (user switched screeners)
-    if (isAbortError(e)) {
+    // Don't set error if request was aborted (user switched screeners);
+    // a timeout abort is this request's own failure and must surface.
+    if (!timedOut && isAbortError(e)) {
       wasAborted = true;
       return;
     }
-    state.setError(e instanceof Error ? e.message : "Failed to fetch");
+    state.setError(
+      timedOut ? "Screener fetch timed out" : e instanceof Error ? e.message : "Failed to fetch",
+    );
   } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
     // Only update loading state if this request wasn't aborted
     // (another request is now in charge of the loading state)
     if (!wasAborted) {
@@ -165,11 +187,150 @@ export async function loadScreeners(resetActive: boolean = true): Promise<void> 
 
 const INTRADAY_PROFILES = new Set(["intraday_5m", "intraday_10m", "intraday_15m"]);
 
+export const SCREENER_FRESHNESS_DEBOUNCE_MS = 500;
+
+let screenerStreamController: AbortController | null = null;
+let screenerStreamGeneration = 0;
+let screenerStreamConnected = false;
+let freshnessRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+function normalizeFreshnessScreener(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim().toLowerCase().replace(/^builtin:/, "");
+  return text || null;
+}
+
+function stopScreenerStream(): number {
+  screenerStreamGeneration += 1;
+  screenerStreamController?.abort();
+  screenerStreamController = null;
+  screenerStreamConnected = false;
+  if (freshnessRefreshTimer !== null) {
+    clearTimeout(freshnessRefreshTimer);
+    freshnessRefreshTimer = null;
+  }
+  return screenerStreamGeneration;
+}
+
+function autoRefreshNow(): void {
+  if (getBacktestState().currentView === "backtest") return;
+  const params = new URLSearchParams(window.location.search);
+  // Tabs live in the path (`/screener/config`); the query form is the legacy one.
+  const pathTab = /^\/screener\/([^/]+)\/?$/.exec(window.location.pathname)?.[1] ?? null;
+  const activeTab = params.get("tab") ?? pathTab;
+  if (activeTab === "config" || activeTab === "correlation") return;
+  if (!isMarketOpenNow()) return;
+  if (state.data && !state.isLoading) {
+    fetchData(
+      state.data?.provider ?? "upstox",
+      state.data?.mode ?? "intraday",
+      state.activeScreener,
+      "auto",
+    );
+  }
+}
+
+function scheduleFreshnessRefresh(): void {
+  if (freshnessRefreshTimer !== null) clearTimeout(freshnessRefreshTimer);
+  freshnessRefreshTimer = setTimeout(() => {
+    freshnessRefreshTimer = null;
+    autoRefreshNow();
+  }, SCREENER_FRESHNESS_DEBOUNCE_MS);
+}
+
+function parseJsonFrame(data: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function connectedLastUpdated(data: string, wanted: string): string | null {
+  const payload = parseJsonFrame(data);
+  const value = payload?.last_updated;
+  if (typeof value === "string" && value) return value;
+  if (value && typeof value === "object") {
+    const mapped = (value as Record<string, unknown>)[wanted];
+    return typeof mapped === "string" && mapped ? mapped : null;
+  }
+  return null;
+}
+
+async function runScreenerFreshnessStream(generation: number, activeScreener: string): Promise<void> {
+  const wanted = normalizeFreshnessScreener(activeScreener);
+  let lastSeen: string | null = null;
+  while (generation === screenerStreamGeneration) {
+    const connection = new AbortController();
+    screenerStreamController = connection;
+    let resync = false;
+    try {
+      const url = `${SCREENERS_URL}/stream?screener=${encodeURIComponent(activeScreener)}`;
+      const response = await fetchWithAuth(url, {
+        headers: { Accept: "text/event-stream" },
+        signal: connection.signal,
+      });
+      if (generation !== screenerStreamGeneration || connection.signal.aborted) return;
+      if (response.status === 404) {
+        // Gate off / old server: poll-only for this setup's lifetime.
+        screenerStreamConnected = false;
+        return;
+      }
+      if (!response.ok || !response.body) {
+        throw new Error(`screener SSE failed: HTTP ${response.status}`);
+      }
+      await readSseStream(
+        response,
+        (frame) => {
+          if (generation !== screenerStreamGeneration) return;
+          if (frame.event === "connected") {
+            screenerStreamConnected = true;
+            lastSeen = wanted ? connectedLastUpdated(frame.data, wanted) : null;
+          } else if (frame.event === "snapshot-freshness") {
+            const payload = parseJsonFrame(frame.data);
+            if (!payload) return;
+            const frameScreener = normalizeFreshnessScreener(payload.screener);
+            if (frameScreener && wanted && frameScreener !== wanted) return;
+            const lastUpdated = payload.last_updated;
+            if (typeof lastUpdated !== "string" || !lastUpdated) return;
+            if (lastUpdated === lastSeen) return;
+            lastSeen = lastUpdated;
+            screenerStreamConnected = true;
+            scheduleFreshnessRefresh();
+          } else if (frame.event === "resync") {
+            resync = true;
+            connection.abort();
+          }
+        },
+        { signal: connection.signal },
+      );
+    } catch {
+      if (generation !== screenerStreamGeneration || connection.signal.aborted) return;
+      screenerStreamConnected = false;
+      return;
+    }
+    if (generation !== screenerStreamGeneration) return;
+    if (resync) {
+      screenerStreamConnected = false;
+      if (freshnessRefreshTimer !== null) {
+        clearTimeout(freshnessRefreshTimer);
+        freshnessRefreshTimer = null;
+      }
+      autoRefreshNow();
+      continue;
+    }
+    screenerStreamConnected = false;
+    return;
+  }
+}
+
 export function setupAutoRefresh() {
   if (state.autoRefreshInterval) {
     clearInterval(state.autoRefreshInterval);
     state.setAutoRefreshInterval(null);
   }
+  const generation = stopScreenerStream();
   if (state.autoRefreshSeconds <= 0) {
     renderCallback();
     return;
@@ -179,22 +340,11 @@ export function setupAutoRefresh() {
   const isOpen = isMarketOpenNow();
   const intervalMs = isIntradayMover && isOpen ? 10_000 : state.autoRefreshSeconds * 1000;
   const interval = setInterval(() => {
-    if (getBacktestState().currentView === "backtest") return;
-    const params = new URLSearchParams(window.location.search);
-    // Tabs live in the path (`/screener/config`); the query form is the legacy one.
-    const pathTab = /^\/screener\/([^/]+)\/?$/.exec(window.location.pathname)?.[1] ?? null;
-    const activeTab = params.get("tab") ?? pathTab;
-    if (activeTab === "config" || activeTab === "correlation") return;
-    if (!isMarketOpenNow()) return;
-    if (state.data && !state.isLoading) {
-      fetchData(
-        state.data?.provider ?? "upstox",
-        state.data?.mode ?? "intraday",
-        state.activeScreener,
-        "auto",
-      );
-    }
+    // Poll runs only while the freshness stream is not connected.
+    if (screenerStreamConnected) return;
+    autoRefreshNow();
   }, intervalMs);
   state.setAutoRefreshInterval(interval);
+  void runScreenerFreshnessStream(generation, state.activeScreener);
   renderCallback();
 }

@@ -410,15 +410,15 @@ test.describe("Paper Trading - Position Actions", () => {
   test("should click Close All button without error", async ({ page }) => {
     await navigateToPaperTradingWithBot(page, TEST_BOT_UUID);
 
-    page.on("dialog", async (dialog) => {
-      await dialog.accept();
-    });
-
     const closeAllBtn = page.locator('[data-testid="close-all-positions"]');
+    await closeAllBtn.click({ timeout: 15000 });
+    // Close All now opens an in-app confirm modal (not window.confirm); the
+    // POST fires only from its submit button.
+    await expect(page.locator('[data-testid="paper-close-confirm"]')).toBeVisible();
     const closeAllResponse = page.waitForResponse(
       (r) => r.url().includes("/close-all") && r.request().method() === "POST",
     );
-    await closeAllBtn.click({ timeout: 15000 });
+    await page.locator('[data-testid="paper-close-confirm-submit"]').click();
     await closeAllResponse;
   });
 
@@ -439,12 +439,10 @@ test.describe("Paper Trading - Position Actions", () => {
 
     await navigateToPaperTradingWithBot(page, TEST_BOT_UUID);
 
-    page.on("dialog", async (dialog) => {
-      await dialog.accept();
-    });
-
     const closeAllBtn = page.locator('[data-testid="close-all-positions"]');
     await closeAllBtn.click({ timeout: 15000 });
+    await expect(page.locator('[data-testid="paper-close-confirm"]')).toBeVisible();
+    await page.locator('[data-testid="paper-close-confirm-submit"]').click();
 
     await expect.poll(() => closeAllApiCalled).toBe(true);
   });

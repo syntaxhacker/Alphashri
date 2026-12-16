@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal } from "solid-js";
+import { createSignal, onMount } from "solid-js";
 import { Box, Group, Stack, Text } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { ChartIndicatorsMenu } from "@/components/patterns/ChartIndicatorsMenu";
@@ -20,6 +20,7 @@ import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
 import {
   makeFilters,
   makeJob,
+  STORY_DRAWN_INDICATORS_SMA20,
   STORY_HITS,
   STORY_INDICATORS,
   STORY_SR_ZONES,
@@ -41,7 +42,9 @@ const meta: Meta = {
           "ChartIndicatorsMenu, ReplayScanControl, MembersButton and SymbolTvLink. Every control is driven " +
           "by a real Solid signal with a readout, mirroring the component tests. Excluded: SymbolFilter " +
           "(typing fires a debounced symbol search against the API) and IndexMembersDrawer (opening it " +
-          "fetches index constituents); the presentational MembersButton trigger is included instead.",
+          "fetches index constituents); the presentational MembersButton trigger is included instead. " +
+          "PDH/PDL session levels were removed from the indicator registry and menu (no Levels group; " +
+          "S/R zones remain under Zones) — see IndicatorsMenuOpenNoPdhPdl, held open.",
       },
     },
   },
@@ -245,7 +248,7 @@ export const IndicatorsMenuAndReplay: Story = {
         <DemoStack>
           <DemoPanel title="Chart indicators menu and replay scan" detail={FIXTURE_LABEL} meta="indicator prefs are the app-wide store; toggling here changes them for the session" testId="story-indicators-menu-frame">
             <Stack gap="md">
-              <Specimen label="Wide trigger" detail="Trigger first; open it to see grouped availability and reasons.">
+              <Specimen label="Wide trigger" detail="Trigger first; open it to see grouped availability and reasons. The held-open pose is IndicatorsMenuOpenNoPdhPdl below.">
                 <ChartIndicatorsMenu timeframe="1D" candleCount={300} indicators={STORY_INDICATORS} srZones={STORY_SR_ZONES} />
               </Specimen>
               <Specimen label="Compact trigger">
@@ -265,6 +268,64 @@ export const IndicatorsMenuAndReplay: Story = {
         </DemoStack>
       );
     }),
+};
+
+/**
+ * Primary PDH/PDL proof: the full indicator list, held open on a 1D chart.
+ * ChartIndicatorsMenu has no controlled `open` prop (internal signal), so the
+ * pose clicks its own trigger on mount — the same onMount + querySelector
+ * pattern as the design-system focus specimens — guarded by aria-expanded so
+ * the play function cannot toggle it shut. Opening it must show no PDH row,
+ * no PDL row and no Levels heading.
+ */
+export const IndicatorsMenuOpenNoPdhPdl: Story = {
+  render: () =>
+    solidStory(() => {
+      let hostEl: HTMLDivElement | undefined;
+      onMount(() => {
+        const trigger = hostEl?.querySelector<HTMLButtonElement>(
+          '[data-testid="patterns-chart-indicators-trigger"]',
+        );
+        if (trigger && trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+      });
+      return (
+        <DemoStack>
+          <DemoPanel title="Indicators menu · open, no PDH/PDL" detail={FIXTURE_LABEL} meta="1D chart · drawable ids = sma20 only · held open on mount" testId="story-indicators-menu-open-frame">
+            <Stack gap="md">
+              <Specimen label="Full indicator list (held open)" detail="Click the trigger again, or click outside, to close; reopening shows the same list.">
+                <Box style={{ "min-height": "460px" }}>
+                  <div
+                    ref={(el) => {
+                      hostEl = el;
+                    }}
+                  >
+                    <ChartIndicatorsMenu
+                      timeframe="1D"
+                      candleCount={300}
+                      indicators={STORY_INDICATORS}
+                      srZones={STORY_SR_ZONES}
+                      presentIndicatorIds={STORY_DRAWN_INDICATORS_SMA20}
+                    />
+                  </div>
+                </Box>
+              </Specimen>
+              <Text size="xs" c="dimmed">
+                {`Groups in order: MAs (SMA20, SMA50, SMA200) · Studies (VWAP, BB 20,2) · Signals (Crosses 50/200) · Zones (S/R zones). ` +
+                  `PDH and PDL were removed from the registry, so the open menu has no PDH row, no PDL row and no empty Levels heading. ` +
+                  `presentIndicatorIds={sma20} mirrors DRAWN_SMA20 in ChartIndicatorsMenu.test.tsx: SMA20 is the drawable row, VWAP reads ` +
+                  `"Intraday only" on 1D and the remaining rows read "No data" even though the payload fixture carries their series.`}
+              </Text>
+            </Stack>
+          </DemoPanel>
+        </DemoStack>
+      );
+    }),
+  play: ({ canvasElement }) => {
+    const trigger = canvasElement.querySelector<HTMLButtonElement>(
+      '[data-testid="patterns-chart-indicators-trigger"]',
+    );
+    if (trigger && trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+  },
 };
 
 export const MembersAndSymbolLinks: Story = {

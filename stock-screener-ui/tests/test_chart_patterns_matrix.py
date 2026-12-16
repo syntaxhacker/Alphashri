@@ -101,7 +101,7 @@ def _fake_store(monkeypatch, data, through=None):
     calls = []
     through = through or {}
 
-    def fake_query(filters, limit=100, offset=0):
+    def fake_query(filters, limit=100, offset=0, **_lite):
         calls.append({"filters": dict(filters), "limit": limit, "offset": offset})
         items = list(data.get(filters.get("timeframe"), []))
         summary = {
@@ -300,6 +300,57 @@ def test_matrix_empty_store(matrix_client, monkeypatch):
     assert body["data_through"] is None
 
 
+def test_matrix_per_tf_store_failure_surfaces_error(matrix_client, monkeypatch):
+    """One timeframe's store failure degrades only that timeframe: the 200
+    keeps the healthy rows + data_through and names the failed timeframe in
+    `errors`, so the client can tell a DB fault from "no patterns"."""
+    def fake_query(filters, limit=100, offset=0, **_lite):
+        if filters.get("timeframe") == "5m":
+            raise RuntimeError("db down")
+        return [_hit("AAA", "1D", 1, 80.0, 70.0)], 1, {
+            "data_through": "2026-09-26", "patterns": 1,
+        }
+
+    monkeypatch.setattr(cp_api.store, "query_results", fake_query)
+
+    resp = _get(matrix_client, ["1D", "5m"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["errors"] == {"5m": "unavailable"}
+    assert [row["symbol"] for row in body["rows"]] == ["AAA"]
+    assert set(body["rows"][0]["timeframes"]) == {"1D"}
+    assert body["rows"][0]["timeframes"]["1D"]["count"] == 1
+    assert body["data_through"] == "2026-09-26"
+    assert body["truncated"] is False
+
+
+def test_matrix_all_tf_store_failures_surface_errors_for_all(matrix_client, monkeypatch):
+    def fake_query(filters, limit=100, offset=0, **_lite):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(cp_api.store, "query_results", fake_query)
+
+    resp = _get(matrix_client, ["1D", "5m", "15m"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["rows"] == []
+    assert set(body["errors"]) == {"1D", "5m", "15m"}
+    assert set(body["errors"].values()) == {"unavailable"}
+    assert body["data_through"] is None
+
+
+def test_matrix_healthy_payload_has_no_errors_key(matrix_client, monkeypatch):
+    """Success path is unchanged: no `errors` key on a healthy payload."""
+    _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    assert "errors" not in resp.json()
+
+
 def test_matrix_one_query_per_timeframe(matrix_client, monkeypatch):
     calls = _fake_store(
         monkeypatch,
@@ -353,7 +404,7 @@ def test_matrix_dated_close_without_day_change_still_sets_ltp(matrix_client, mon
 def test_matrix_truncated_flag_when_total_exceeds_limit(matrix_client, monkeypatch):
     items = [_hit("AAA", "1D", 1, 80.0, 70.0)]
 
-    def fake_query(filters, limit=100, offset=0):
+    def fake_query(filters, limit=100, offset=0, **_lite):
         return list(items), 999, {"data_through": None, "patterns": 999}
 
     monkeypatch.setattr(cp_api.store, "query_results", fake_query)
@@ -362,6 +413,39 @@ def test_matrix_truncated_flag_when_total_exceeds_limit(matrix_client, monkeypat
 
     assert resp.status_code == 200
     assert resp.json()["truncated"] is True
+
+
+def test_matrix_uses_lite_reads_and_one_52w_attach(matrix_client, monkeypatch):
+    """Multi-TF matrix skips per-TF summary aggregates and attaches 52W gaps
+    once over the union instead of once per timeframe."""
+    seen_kwargs = []
+
+    def fake_query(filters, limit=100, offset=0, **kwargs):
+        seen_kwargs.append(kwargs)
+        tf = filters.get("timeframe")
+        return [_hit("AAA", tf, 1, 80.0, 70.0)], 1, {"data_through": "2026-11-10"}
+
+    monkeypatch.setattr(cp_api.store, "query_results", fake_query)
+    attach_calls = []
+
+    def fake_attach(items):
+        attach_calls.append(list(items))
+        for item in items:
+            item["to_52w_high"] = -3.5
+        return items
+
+    monkeypatch.setattr(cp_api.store, "attach_52w_gaps", fake_attach)
+
+    resp = _get(matrix_client, ["1D", "5m"])
+    assert resp.status_code == 200
+    assert seen_kwargs == [
+        {"include_summary": False, "include_52w": False},
+        {"include_summary": False, "include_52w": False},
+    ]
+    assert len(attach_calls) == 1
+    assert len(attach_calls[0]) == 2
+    row = resp.json()["rows"][0]
+    assert row["best"]["to_52w_high"] == -3.5
 
 
 def test_matrix_not_truncated_when_total_within_limit(matrix_client, monkeypatch):
@@ -408,3 +492,122 @@ def test_matrix_custom_universe_allowed(matrix_client, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["universe"] == "custom"
     assert calls and calls[0]["filters"]["universe"] == "custom"
+
+
+# --- Contract parity pins (FE types: src/types/chartPatterns.ts) -----------
+
+
+def test_matrix_response_field_presence_and_types(matrix_client, monkeypatch):
+    """Envelope/row/cell shapes and types the FE PatternMatrixResponse,
+    PatternMatrixRow and PatternMatrixCell declare. `truncated` and the
+    row's `close_bar_date` are backend extras the FE tolerates (undeclared,
+    ignored); the slim hit key set itself is pinned above via _ALLOWED."""
+    _fake_store(monkeypatch, {"1D": [_hit("AAA", "1D", 1, 80.0, 70.0)]})
+
+    resp = _get(matrix_client, ["1D"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert {"universe", "timeframes", "rows", "data_through"} <= set(body)
+    assert isinstance(body["universe"], str)
+    assert isinstance(body["timeframes"], list)
+    assert all(isinstance(tf, str) for tf in body["timeframes"])
+    assert body["data_through"] is None or isinstance(body["data_through"], str)
+    assert isinstance(body.get("truncated"), bool)
+
+    row = body["rows"][0]
+    assert {"symbol", "name", "ltp", "day_change_pct", "timeframes", "hits", "best", "hit_count"} <= set(row)
+    assert isinstance(row["symbol"], str)
+    assert row["name"] is None or isinstance(row["name"], str)
+    assert row["ltp"] is None or type(row["ltp"]) in (int, float)
+    assert row["day_change_pct"] is None or type(row["day_change_pct"]) in (int, float)
+    assert isinstance(row["timeframes"], dict)
+    assert isinstance(row["hits"], list)
+    assert row["best"] is None or isinstance(row["best"], dict)
+    assert type(row["hit_count"]) is int
+
+    cell = row["timeframes"]["1D"]
+    assert set(cell) == {"direction", "status", "count", "confidence", "patterns", "best_id"}
+    assert isinstance(cell["direction"], str)
+    assert isinstance(cell["status"], str)
+    assert type(cell["count"]) is int
+    assert cell["confidence"] is None or type(cell["confidence"]) in (int, float)
+    assert isinstance(cell["patterns"], list)
+    assert all(isinstance(name, str) for name in cell["patterns"])
+    assert cell["best_id"] is None or type(cell["best_id"]) is int
+
+
+def test_matrix_all_invalid_timeframes_rejected_422(matrix_client, monkeypatch):
+    """A request naming ONLY unknown/disabled timeframes is a request error
+    (422, like /scan, /detect, /symbol and /patterns/lookup), not an empty
+    200 indistinguishable from "no patterns on a valid timeframe". A mixed
+    list still drops the bogus ids (test above) — only zero-valid rejects."""
+    monkeypatch.setattr(cp_api, "_valid_timeframe_ids", lambda: {"1D", "5m"})
+    _fake_store(monkeypatch, {})
+
+    for requested in (["banana"], ["banana", "nope"], ["3m"]):
+        resp = _get(matrix_client, requested)
+
+        assert resp.status_code == 422, requested
+        assert set(resp.json()) == {"detail"}
+        detail = resp.json()["detail"]
+        assert "unknown timeframe" in detail
+        assert requested[0] in detail
+
+
+@pytest.mark.parametrize(
+    "requested,expected_status,expected_tfs",
+    [
+        (["banana"], 422, None),
+        ([""], 422, None),
+        ([" "], 422, None),
+        ([" ", ""], 422, None),
+        (["", "1D"], 200, ["1D"]),
+        ([" ", "1D"], 200, ["1D"]),
+    ],
+)
+def test_matrix_blank_timeframe_tokens(
+    matrix_client, monkeypatch, requested, expected_status, expected_tfs
+):
+    """Explicit blank token(s) are named-but-invalid (422 like all-bogus),
+    while a blank mixed with a valid id is dropped leniently. No param at
+    all is the separate default-all path (pinned by the defaults test)."""
+    monkeypatch.setattr(cp_api, "_valid_timeframe_ids", lambda: {"1D", "5m"})
+    calls = _fake_store(monkeypatch, {"1D": []})
+
+    resp = _get(matrix_client, requested)
+
+    assert resp.status_code == expected_status, requested
+    if expected_status == 422:
+        assert set(resp.json()) == {"detail"}
+        assert "unknown timeframe(s)" in resp.json()["detail"]
+        assert calls == []
+    else:
+        assert resp.json()["timeframes"] == expected_tfs
+        assert [call["filters"]["timeframe"] for call in calls] == expected_tfs
+
+
+def test_matrix_timeframes_absent_defaults_explicit_blank_rejects(monkeypatch):
+    """Unit pin: None/[] (absent) -> registry defaults; [""] -> 422."""
+    monkeypatch.setattr(cp_api, "_valid_timeframe_ids", lambda: {"1D", "5m"})
+    expected_default = [
+        str(spec["id"]) for spec in cp_api._timeframes_payload() if spec.get("id")
+    ]
+    assert cp_api._matrix_timeframes(None) == expected_default
+    assert cp_api._matrix_timeframes([]) == expected_default
+    with pytest.raises(cp_api.HTTPException) as excinfo:
+        cp_api._matrix_timeframes([""])
+    assert excinfo.value.status_code == 422
+
+
+def test_matrix_usa_universe_rejected(matrix_client, monkeypatch):
+    """USA is not a matrix universe in either wire spelling: the Market USA
+    lane reads patterns via /patterns/lookup (empty 200 for universe `us`),
+    never via /matrix."""
+    _fake_store(monkeypatch, {})
+
+    for universe in ("us", "usa"):
+        resp = _get(matrix_client, ["1D"], universe=universe)
+
+        assert resp.status_code == 422, universe
+        assert resp.json()["detail"].startswith(f"unknown universe '{universe}'")

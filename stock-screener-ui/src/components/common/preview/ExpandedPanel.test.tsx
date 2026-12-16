@@ -14,7 +14,10 @@ const h = vi.hoisted(() => {
   return { init: vi.fn(() => instance), instance };
 });
 
-vi.mock("@/utils/loadEcharts", () => ({ loadEcharts: vi.fn(async () => h) }));
+vi.mock("@/utils/loadEcharts", () => {
+  const load = vi.fn(async () => h);
+  return { loadEcharts: load, loadEchartsMini: load };
+});
 
 const candle = {
   time: "2025-10-24T09:15",

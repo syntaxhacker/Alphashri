@@ -44,7 +44,7 @@ const LARGE_ROW_IDS = ["RELIANCE", "HDFCBANK", "TCS"].map((s) => `market-row-${s
 const GRID_HEADERS = '[data-testid="market-grid"] th';
 const SECTOR_CHIP_IT = '[data-testid="market-filter-chip-sector:IT"]';
 const UNIVERSE_COMBO = '[data-testid="market-universe-select"] select';
-const SECTOR_COMBO = '[data-testid="market-filter-sector"] [role="combobox"]';
+const SECTOR_TRIGGER = '[data-testid="market-filter-sector-trigger"]';
 
 /** Row test ids in DOM order — the rendered set *and* the rendered sort. */
 async function renderedRowIds(page: Page): Promise<string[]> {
@@ -76,11 +76,10 @@ async function waitForPersisted(
 }
 
 async function pickSector(page: Page, name: string) {
-  await page.locator(SECTOR_COMBO).click();
-  await page.getByRole("option", { name, exact: true }).getByRole("checkbox").click();
-  // Focus returns to the field and Escape closes the portalled listbox; leaving
-  // it open would let a 1300-z-index menu swallow the chip click.
-  await page.locator(SECTOR_COMBO).press("Escape");
+  await page.locator(SECTOR_TRIGGER).click();
+  await page.getByTestId(`market-filter-sector-leaf-${name}`).click();
+  // Escape closes the panel; leaving it open would swallow the chip click.
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toHaveCount(0);
 }
 
@@ -92,7 +91,7 @@ async function openMarketTab(page: Page, path = SNAPSHOT_PATH) {
   // ≥1400px: the command-bar result count is intentionally hidden below
   // 1400px (a17a29b9 max-[1399px]:hidden), so the visible-count gate needs
   // the wide path. The rail also defaults collapsed (ee5aec15) — open it so
-  // the sector combobox / cap checkboxes below are mounted.
+  // the sector picker / cap checkboxes below are mounted.
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto(path);
   await expect(page.locator('[data-testid="market-screener"]')).toBeVisible();

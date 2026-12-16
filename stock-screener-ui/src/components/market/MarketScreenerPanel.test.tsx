@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, cleanup, within, waitFor } from "@solidjs/testing-library";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
-import { createMemo, createSignal, type JSX } from "solid-js";
+import { createMemo, createSignal, type Accessor, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 import { MarketScreenerPanel, marketSortToSortEntry, sortEntryToMarketSort } from "./MarketScreenerPanel";
 import { valueScan } from "../../api/valueScan";
@@ -17,8 +17,15 @@ import {
   marketMetricOptions,
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
+import type { DockPanelContext } from "../dock/types";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
 import { SymbolDockContext, type SymbolDockApi } from "../common/symbolDockContext";
+import {
+  SPOTLIGHT_PENDING_PATCH_KEY,
+  storePendingSpotlightPatch,
+  type MarketSpotlightOpener,
+} from "@/components/search/GlobalSpotlightHost";
+import type { SpotlightItem } from "@/components/search/spotlightTypes";
 
 // useNavigate needs a Router; the converted suites mock it at the module edge.
 const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
@@ -33,9 +40,26 @@ const marketMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./useMarketSnapshotSolid", () => ({
-  MARKET_LIVE_POLL_MS: 5000,
+  // Literal mirrors MARKET_LIVE_POLL_MS in useMarketSnapshotSolid.ts (2_000); sync mock factory.
+  MARKET_LIVE_POLL_MS: 2_000,
+  MARKET_SAFETY_POLL_WHEN_HEALTHY_MS: 60_000,
   useMarketSnapshotSolid: vi.fn(),
   isLiveUniverse: marketMocks.isLiveUniverse,
+}));
+
+// The panel only acquires hub entries for stream lifetime (entry data is
+// unused); the real hub would open live SSE connections + reconnect timers
+// that leak across tests and kill the worker. Fake the lifetime surface.
+vi.mock("../window/panels/marketSnapshotHub", () => ({
+  acquireMarketSnapshot: vi.fn(() => ({
+    hook: undefined,
+    refs: 1,
+    dispose: vi.fn(),
+    streamHealthy: () => false,
+    streamVersion: () => null,
+  })),
+  releaseMarketSnapshot: vi.fn(),
+  marketSnapshotStreamState: () => ({ healthy: () => false, version: () => null }),
 }));
 
 // The embedded Value view runs its own scan; keep it offline in this suite.
@@ -86,15 +110,236 @@ vi.mock("../../api/symbols", () => ({
   searchSymbols: mockSearchSymbols,
 }));
 
+// Spotlight boundary: the palette is stubbed (it renders four fixed apply
+// buttons + a close button, each mimicking the real applyAndClose contract of
+// onApply-then-onClose), and the data modules are spies with faithful
+// defaults. `useSpotlightHotkey`, `spotlightApply` and `spotlightIndex` stay
+// real (pure / listener-only) so the wiring under test is the panel's.
+const spotlightMocks = vi.hoisted(() => ({
+  loadSpotlightCache: vi.fn(() => null),
+  saveSpotlightCache: vi.fn(() => true),
+  loadRecents: vi.fn(() => [] as Array<Record<string, unknown>>),
+  pushRecent: vi.fn((item: Record<string, unknown>) => [item]),
+  // Mirrors the real fetchers' USA short-circuit (options.universe === "usa"
+  // resolves []/empty Map without fetching).
+  fetchSpotlightThemes: vi.fn(
+    async (_fetcher?: unknown, options?: { universe?: string | null }) =>
+      options?.universe === "usa" ? [] : [{ name: "Defence", memberCount: 1 }],
+  ),
+  fetchSpotlightThemeMembers: vi.fn(
+    async (_fetcher?: unknown, options?: { universe?: string | null }) =>
+      options?.universe === "usa"
+        ? new Map<string, Set<string>>()
+        : new Map<string, Set<string>>([["Defence", new Set(["RELIANCE"])]]),
+  ),
+  // Per-id members so index A (nifty50 → RELIANCE) and B (sensex → MPHASIS)
+  // surface disjoint fixture rows.
+  loadSpotlightIndexMembers: vi.fn(async (id: string) =>
+    id === "sensex" ? ["MPHASIS"] : ["RELIANCE"],
+  ),
+  paletteProps: null as null | {
+    open: boolean;
+    universe: string;
+    index: { universe?: string; items?: Array<{ symbol?: string }> } | null;
+    recents: Array<{ id?: string }>;
+  },
+}));
+
+vi.mock("@/components/search/SpotlightPalette", async () => {
+  const { Show, createEffect } = await import("solid-js");
+  type MockItem = {
+    id: string;
+    kind: string;
+    title: string;
+    symbol?: string;
+    exchange?: string;
+    sector?: string;
+    keywords: string;
+  };
+  const applyButton = (
+    props: { onApply: (item: MockItem) => void; onClose: () => void },
+    testId: string,
+    label: string,
+    item: MockItem,
+  ) => (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={() => {
+        props.onApply(item);
+        props.onClose();
+      }}
+    >
+      {label}
+    </button>
+  );
+  return {
+    SpotlightPalette: (props: {
+      open: boolean;
+      universe: "india" | "usa";
+      index: { universe?: string; items?: Array<{ symbol?: string }> } | null;
+      recents?: Array<{ id?: string }>;
+      onClose: () => void;
+      onApply: (item: MockItem) => void;
+    }) => {
+      createEffect(() => {
+        spotlightMocks.paletteProps = {
+          open: props.open,
+          universe: props.universe,
+          index: props.index,
+          recents: props.recents ?? [],
+        };
+      });
+      return (
+        <Show when={props.open}>
+          <div data-testid="spotlight-palette-mock">
+            {applyButton(props, "spotlight-mock-apply-symbol", "Apply symbol", {
+              id: "stock:NSE:RELIANCE",
+              kind: "stock",
+              title: "Reliance Ltd",
+              symbol: "RELIANCE",
+              exchange: "NSE",
+              keywords: "reliance",
+            })}
+            {applyButton(props, "spotlight-mock-apply-sector", "Apply sector", {
+              id: "sector:IT",
+              kind: "sector",
+              title: "IT",
+              sector: "IT",
+              keywords: "it",
+            })}
+            {applyButton(props, "spotlight-mock-apply-theme", "Apply theme", {
+              id: "theme:Defence",
+              kind: "theme",
+              title: "Defence",
+              keywords: "defence",
+            })}
+            {applyButton(props, "spotlight-mock-apply-index", "Apply index", {
+              id: "index:nifty50",
+              kind: "index",
+              title: "Nifty 50",
+              keywords: "nifty 50",
+            })}
+            {applyButton(props, "spotlight-mock-apply-index-b", "Apply index B", {
+              id: "index:sensex",
+              kind: "index",
+              title: "Sensex",
+              keywords: "sensex",
+            })}
+            <button type="button" data-testid="spotlight-mock-close" onClick={() => props.onClose()}>
+              Close
+            </button>
+          </div>
+        </Show>
+      );
+    },
+  };
+});
+
+vi.mock("@/components/search/spotlightCache", () => ({
+  loadSpotlightCache: spotlightMocks.loadSpotlightCache,
+  saveSpotlightCache: spotlightMocks.saveSpotlightCache,
+}));
+
+vi.mock("@/components/search/spotlightRecents", () => ({
+  loadRecents: spotlightMocks.loadRecents,
+  pushRecent: spotlightMocks.pushRecent,
+}));
+
+vi.mock("@/components/search/spotlightThemes", () => ({
+  fetchSpotlightThemes: spotlightMocks.fetchSpotlightThemes,
+  fetchSpotlightThemeMembers: spotlightMocks.fetchSpotlightThemeMembers,
+}));
+
+vi.mock("@/config/spotlightIndices", () => ({
+  SPOTLIGHT_INDICES: [{ id: "nifty50", title: "Nifty 50", universe: "india", memberCount: 50 }],
+  loadSpotlightIndexMembers: spotlightMocks.loadSpotlightIndexMembers,
+}));
+
+// Faithful stand-in for the I2 predicate: exact sector match, symbol/name/
+// sector substring for the query (mirroring the emulated backend `q` above),
+// and exact theme/index membership sets — fail-closed when an active bound's
+// membership is still pending (null map/set), matching `surfacedRows`.
+vi.mock("@/components/market/surfacedRows", () => ({
+  surfacedRows: (
+    rows: MarketRow[],
+    filters: {
+      sectors?: string[];
+      themes?: string[];
+      indexId?: string | null;
+      symbolQuery?: string;
+      breadthKind?: "newHighs" | "newLows" | "upVolume" | "downVolume" | null;
+    },
+    themeMembers?: ReadonlyMap<string, ReadonlySet<string>> | null,
+    indexMembers?: ReadonlySet<string> | null,
+  ) => {
+    let out = rows;
+    if (filters.sectors && filters.sectors.length > 0) {
+      out = out.filter((r) => filters.sectors!.includes(r.sector ?? ""));
+    }
+    const q = filters.symbolQuery?.trim().toLowerCase();
+    if (q) {
+      out = out.filter((r) =>
+        `${r.symbol} ${r.name} ${r.sector ?? ""}`.toLowerCase().includes(q),
+      );
+    }
+    if (filters.themes && filters.themes.length > 0) {
+      if (!themeMembers) return [];
+      const allowed = new Set<string>();
+      for (const theme of filters.themes) {
+        for (const symbol of themeMembers.get(theme) ?? []) allowed.add(symbol);
+      }
+      out = out.filter((r) => allowed.has(r.symbol));
+    }
+    if (filters.indexId) {
+      if (!indexMembers) return [];
+      out = out.filter((r) => indexMembers.has(r.symbol));
+    }
+    // Breadth-kind stand-in mirroring the real predicate (backend `_breadth`
+    // semantics: close vs the 52W level, signed change + volume >= average).
+    if (filters.breadthKind) {
+      const kind = filters.breadthKind;
+      out = out.filter((r) => {
+        const inverted =
+          r.high52w != null && r.low52w != null && r.high52w <= r.low52w;
+        switch (kind) {
+          case "newHighs":
+            return (
+              (!inverted && r.close != null && r.high52w != null && r.high52w > 0 && r.close >= r.high52w) ||
+              (r.to52wHighPct != null && r.to52wHighPct >= 0)
+            );
+          case "newLows":
+            return (
+              (!inverted && r.close != null && r.low52w != null && r.low52w > 0 && r.close <= r.low52w) ||
+              (r.from52wLowPct != null && r.from52wLowPct <= 0)
+            );
+          case "upVolume":
+            return (
+              r.change != null && r.change > 0 &&
+              r.volume != null && r.avgVolume != null && r.volume >= r.avgVolume
+            );
+          case "downVolume":
+            return (
+              r.change != null && r.change < 0 &&
+              r.volume != null && r.avgVolume != null && r.volume >= r.avgVolume
+            );
+        }
+      });
+    }
+    return out;
+  },
+}));
+
 // happy-dom has no 2D canvas context: the real treemap's async init can land
 // after an unmount and then throws from zrender's dispose. The map's DOM is what
 // these tests assert, so the renderer is stubbed out.
 const echartsStub = vi.hoisted(() => ({
   chart: { setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn(), on: vi.fn() },
 }));
-vi.mock("../../utils/loadEcharts", () => ({
-  loadEcharts: vi.fn(async () => ({ init: vi.fn(() => echartsStub.chart) })),
-}));
+vi.mock("../../utils/loadEcharts", () => {
+  const load = vi.fn(async () => ({ init: vi.fn(() => echartsStub.chart) }));
+  return { loadEcharts: load, loadEchartsMini: load };
+});
 
 // V1 owns the real ThemeBoard. Stub it here so this suite asserts the wiring
 // (option registered, renderer mounted, props/controls handed over) without
@@ -128,7 +373,6 @@ vi.mock("./CorrelationMatrixView", () => ({
 
 const VIS_TEST_IDS: Record<string, string> = {
   Heatmap: "market-map-view",
-  "Sector treemap": "market-sector-map-view",
   Themes: "theme-board",
   "Money flow": "market-flow-view",
   "52W range": "range52-view",
@@ -292,6 +536,8 @@ type HookOverrides = {
   stale?: boolean;
   ageSec?: number | null;
   warming?: boolean;
+  snapshotVersion?: string | null;
+  applyExternalFrame?: (frame: unknown) => boolean;
 };
 
 /** Backend-style aggregates.breadth payload derived from a fixture frame. */
@@ -350,6 +596,8 @@ function hookResult(overrides: HookOverrides = {}) {
     lastUpdated: new Date().toISOString() as string | null,
     stale: false,
     warming: false,
+    snapshotVersion: null as string | null,
+    applyExternalFrame: vi.fn(() => false) as (frame: unknown) => boolean,
     ...overrides,
   };
   // Unless a test supplies its own snapshot, facets/aggregates describe the
@@ -381,6 +629,8 @@ function hookResult(overrides: HookOverrides = {}) {
     stale: () => o.stale,
     ageSec: () => o.ageSec ?? null,
     warming: () => o.warming,
+    snapshotVersion: () => o.snapshotVersion ?? o.asOf,
+    applyExternalFrame: o.applyExternalFrame,
   };
 }
 
@@ -412,6 +662,11 @@ afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  spotlightMocks.paletteProps = null;
+  // Recents mocks keep custom implementations across tests; reset the two
+  // inflow spies to their faithful defaults so seeds cannot leak.
+  spotlightMocks.loadRecents.mockReturnValue([]);
+  spotlightMocks.pushRecent.mockImplementation((item: Record<string, unknown>) => [item]);
   mockIsLiveUniverse.mockReturnValue(true);
   // Default to a wide desktop viewport (dock outlet / vis-toolbar queries).
   // The rail itself now starts collapsed when no preference is saved, so the
@@ -601,6 +856,47 @@ describe("MarketScreenerPanel — stale cache, warming hint, timeout", () => {
   });
 });
 
+describe("MarketScreenerPanel — updating overlay on refetch", () => {
+  test("shows the Updating overlay over stale rows while refetching", () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: true }));
+    r(() => <MarketScreenerPanel />);
+
+    const overlay = screen.getByTestId("market-updating-overlay");
+    expect(overlay).toHaveAttribute("role", "status");
+    expect(overlay).toHaveTextContent("Updating…");
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-skeleton")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-content-region")).toHaveAttribute("aria-busy", "true");
+  });
+
+  test("hides the overlay (and aria-busy) when not loading", () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: false }));
+    r(() => <MarketScreenerPanel />);
+
+    expect(screen.queryByTestId("market-updating-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("market-content-region").getAttribute("aria-busy")).toBeNull();
+  });
+
+  test("initial load still shows the skeleton, not the updating overlay", () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ rows: [], total: 0, snapshot: null, isLoading: true }),
+    );
+    r(() => <MarketScreenerPanel />);
+
+    expect(screen.getByTestId("market-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-updating-overlay")).not.toBeInTheDocument();
+  });
+
+  test("shows the overlay in Vis mode while refetching with rows", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ isLoading: true }));
+    r(() => <MarketScreenerPanel initialView="vis" />);
+    await screen.findByTestId("market-vis-region");
+
+    expect(screen.getByTestId("market-updating-overlay")).toHaveAttribute("role", "status");
+    expect(screen.getByTestId("market-content-region")).toHaveAttribute("aria-busy", "true");
+  });
+});
+
 describe("MarketScreenerPanel — stale badge decays with time", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -762,9 +1058,9 @@ describe("MarketScreenerPanel — server-filtered snapshot params & facets", () 
     expect(screen.getByTestId("market-result-count")).toHaveTextContent("2 / 7");
 
     // "Pharma" exists only in the facet — the rows never carry it.
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    expect(await screen.findByRole("option", { name: "Pharma" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    expect(await screen.findByTestId("market-filter-sector-leaf-Pharma")).toBeInTheDocument();
+    expect(screen.getByTestId("market-filter-sector-group-sectors")).toHaveTextContent("Sectors");
   });
 });
 
@@ -778,7 +1074,10 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(screen.queryByTestId("market-map-sort")).toBeNull();
-    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
+    // The heatmap toolbar carries Group by/Logos only — Size by stays solely
+    // in the Vis pill toolbar (one select there, none inside the map toolbar).
+    expect(screen.getByTestId("market-map-toolbar")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-map-toolbar")).queryByTestId("market-map-metric")).toBeNull();
     expect(screen.getByTestId("market-vis-toolbar").querySelectorAll("select")).toHaveLength(1);
     expect(within(screen.getByTestId("market-vis-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Table"));
@@ -827,7 +1126,7 @@ describe("MarketScreenerPanel — the table owns sorting, the map only sizes", (
 describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => {
   function HeatmapWindow() {
     const spec = getPanelSpec("market.heatmap")!;
-    const ctx = () => ({ market: "india" }) as never;
+    const ctx: Accessor<DockPanelContext> = () => ({ market: "india" });
     const data = createMemo(() => spec.data?.(ctx));
     return <>{spec.mount(ctx, { data, commands: spec.commands ?? {} })}</>;
   }
@@ -1018,7 +1317,18 @@ describe("MarketScreenerPanel — views & presets", () => {
     );
   });
 
-  test("Size by is present only in the two treemap modes, not Money flow; the selector stays mounted", async () => {
+  test("a saved sector vis normalises to the heatmap on read", async () => {
+    renderPanel({ initialView: "vis", initialVis: "sector" as never });
+
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    const selector = screen.getByTestId("market-vis-selector");
+    expect(within(selector).queryByText("Sector treemap")).not.toBeInTheDocument();
+    expect(within(selector).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
+    // Lands flat: grouping is a session-local heatmap choice, not a saved mode.
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+  });
+
+  test("Size by is present only in heatmap mode, not Money flow; the selector stays mounted", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
@@ -1047,11 +1357,6 @@ describe("MarketScreenerPanel — views & presets", () => {
       expect(sizeControl()).toBeNull();
       expect(toolbar.querySelectorAll("select")).toHaveLength(0);
     }
-
-    fireEvent.click(within(selector()).getByText("Sector treemap"));
-    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
-    expect(sizeControl()).toBeInTheDocument();
-    expect(toolbar.querySelectorAll("select")).toHaveLength(1);
 
     fireEvent.click(within(selector()).getByText("Heatmap"));
     expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
@@ -1124,41 +1429,40 @@ describe("MarketScreenerPanel — views & presets", () => {
       expect.arrayContaining(["ASTRAMICRO", "IDEAFORGE", "PARAS"]),
     );
 
-    fireEvent.click(within(selector()).getByText("Sector treemap"));
-    await screen.findByTestId("market-sector-map-view");
+    fireEvent.click(within(selector()).getByText("Heatmap"));
+    await screen.findByTestId("market-map-view");
     expect(overallEnabled()).toBe(false);
   });
 
-  test("fullscreen sector treemap survives a data refresh (rows change does not remount the viz)", async () => {
+  test("fullscreen grouped heatmap survives a data refresh (rows change does not remount the viz)", async () => {
     const [liveRows, setLiveRows] = createSignal<MarketRow[]>([row("AAA"), row("BBB")]);
     mockUseMarketSnapshot.mockReturnValue({ ...hookResult(), rows: liveRows });
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
 
-    const selector = screen.getByTestId("market-vis-selector");
-    fireEvent.click(within(selector).getByText("Sector treemap"));
-    expect(await screen.findByTestId("market-sector-map-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
+    const groupSelect = screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("market-sector-map-expand"));
-    expect(await screen.findByTestId("market-sector-fullscreen-modal")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-map-grouped-expand"));
+    expect(await screen.findByTestId("market-map-grouped-fullscreen-modal")).toBeInTheDocument();
 
     // A local polling refresh swaps in a new rows array. The inline renderer
-    // call used to re-invoke MarketSectorTreemap as a plain function, creating
-    // a fresh `expanded = false` signal and closing the modal on its own.
+    // call used to re-invoke the viz as a plain function, creating a fresh
+    // `expanded = false` signal and closing the modal on its own.
     setLiveRows([row("CCC"), row("DDD")]);
     await Promise.resolve();
-    expect(screen.getByTestId("market-sector-fullscreen-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("market-map-grouped-fullscreen-modal")).toBeInTheDocument();
   });
 
 });
 
 describe("MarketScreenerPanel — active-filter row layout stability", () => {
   async function applySectorFilter() {
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
   }
 
   test("chips render inline in the command bar; empty renders nothing", async () => {
@@ -1230,10 +1534,8 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
     expect(screen.getByText("SECTOR")).toBeInTheDocument();
 
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const itOption = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(itOption).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     // Every visible row is now IT, so the column carries no information.
     await waitFor(() => expect(screen.queryByText("SECTOR")).toBeNull());
@@ -1266,13 +1568,9 @@ describe("MarketScreenerPanel — table mount & sector chips", () => {
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const energy = await screen.findByRole("option", { name: "Energy" });
-    await fireEvent.click(within(energy).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-Energy"));
 
     // Inline contract (§8.3): first sector chip + overflow; the second
     // sector lives behind the overflow until the first is removed.
@@ -1514,10 +1812,8 @@ describe("MarketScreenerPanel — saved filters", () => {
     // starts collapsed with no saved preference, so open it first — that
     // click is itself a pre-GET mutation.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const energy = await screen.findByRole("option", { name: "Energy" });
-    await fireEvent.click(within(energy).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-Energy"));
     expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument();
 
     resolveGet!({
@@ -1541,10 +1837,8 @@ describe("MarketScreenerPanel — saved filters", () => {
     renderPanel();
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     // The debounce is real time here (800ms); the chip is the only new chrome.
     const chip = await screen.findByTestId("saved-config-error", {}, { timeout: 4000 });
@@ -1564,10 +1858,8 @@ describe("MarketScreenerPanel — saved filters", () => {
 
     r(() => <MarketScreenerPanel />);
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     // Wait for the debounce to reach the API, then make the GET answer with
     // exactly what the PUT carried — that is what a page reload sees.
@@ -1686,10 +1978,8 @@ describe("MarketScreenerPanel — saved filters", () => {
     // A 401 applies defaults, which carry no rail preference — the rail
     // starts collapsed, so open it before using its controls.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
-    const sectorSelect = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(sectorSelect).getByRole("combobox"));
-    const it = await screen.findByRole("option", { name: "IT" });
-    await fireEvent.click(within(it).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId("market-filter-sector-leaf-IT"));
 
     expect(screen.queryByTestId("saved-config-error")).toBeNull();
     expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
@@ -1796,6 +2086,10 @@ describe("MarketScreenerPanel — persisted table sort (table.market.grid)", () 
     fireEvent.click(header("rsi")!);
     fireEvent.click(header("rsi")!);
     expect(header("rsi")).toHaveAttribute("aria-sort", "ascending");
+    // Ascending RSI has no MarketSortKey enum; the footer still names the
+    // grid's actual sort instead of the last mappable one.
+    expect(screen.getByTestId("market-status-bar")).toHaveTextContent("Sorted by RSI ↑");
+    expect(screen.getByTestId("market-status-bar")).not.toHaveTextContent("Sorted by Market Cap");
 
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
@@ -1832,6 +2126,109 @@ describe("MarketScreenerPanel — persisted table sort (table.market.grid)", () 
       desc: true,
     });
   }, 10000);
+
+  // Windowing QA: sorted Day asc via headers, pressed Reset, and the grid
+  // showed DAY % ascending PLUS stale descending 52W/MCAP marks while the
+  // footer claimed Market Cap. Rows, the one marked header and the footer
+  // must all derive from the same sorting state.
+  const QA_ROWS: MarketRow[] = [
+    row("AAA", { change: -15, marketCapCr: 500, pos52w: 10 }),
+    row("BBB", { change: -2, marketCapCr: 9000, pos52w: 90 }),
+    row("CCC", { change: 5, marketCapCr: 100, pos52w: 50 }),
+  ];
+  const markedHeaders = () =>
+    screen
+      .getByTestId("market-grid")
+      .querySelectorAll('th[aria-sort="ascending"], th[aria-sort="descending"]');
+  const footerSort = () => screen.getByTestId("market-status-bar").textContent ?? "";
+
+  test("Day asc via header clicks then Reset: rows, single marked header and footer return to mcap desc", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: QA_ROWS, total: QA_ROWS.length }));
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(rowOrder()[0]).toBe("market-row-BBB"));
+
+    // 52W first (as in the QA session), then Day % desc → asc. Neither click
+    // may leave the other column — or the synthesized mcap default — marked.
+    fireEvent.click(header("pos_52w")!);
+    fireEvent.click(header("day_change")!);
+    fireEvent.click(header("day_change")!);
+    expect(rowOrder()).toEqual(["market-row-AAA", "market-row-BBB", "market-row-CCC"]);
+    expect(header("day_change")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("pos_52w")).toHaveAttribute("aria-sort", "none");
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    expect(footerSort()).toContain("Sorted by Day % ↑");
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+
+    // Reset's contract is defaultMarketFilters(): sort back to mcap desc —
+    // in the rows, the one marked header and the footer alike.
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(["market-row-BBB", "market-row-AAA", "market-row-CCC"]),
+    );
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "descending");
+    expect(header("day_change")).toHaveAttribute("aria-sort", "none");
+    expect(header("pos_52w")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    expect(footerSort()).toContain("Sorted by Market Cap ↓");
+    expect(footerSort()).not.toContain("Sorted by Day");
+  });
+
+  test("restore from a saved multi-entry grid sort marks only the primary and the footer agrees", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: QA_ROWS, total: QA_ROWS.length }));
+    withSavedTableSorting([
+      { id: "day_change", desc: false },
+      { id: "market_cap_cr", desc: true },
+      { id: "pos_52w", desc: true },
+    ]);
+    r(() => <MarketScreenerPanel />);
+
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(["market-row-AAA", "market-row-BBB", "market-row-CCC"]),
+    );
+    expect(header("day_change")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "none");
+    expect(header("pos_52w")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    await waitFor(() => expect(footerSort()).toContain("Sorted by Day % ↑"));
+  });
+
+  test("restore from a saved mcap grid sort wins over a stale saved filters sort in the footer", async () => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: QA_ROWS, total: QA_ROWS.length }));
+    const base = defaultMarketConfig();
+    mockGetUserConfig.mockImplementation(async (scope: string) => {
+      if (scope === "table.market.grid") {
+        return {
+          scope,
+          version: 1,
+          saved: true,
+          updated_at: "2026-11-15T09:41:22.192Z",
+          config: { sorting: [{ id: "market_cap_cr", desc: true }], order: [], hidden: [] },
+        } as never;
+      }
+      return {
+        scope: "market.filters",
+        version: 1,
+        saved: true,
+        updated_at: "2026-11-15T09:41:22.192Z",
+        config: serializeMarketConfig({
+          ...base,
+          railCollapsed: false,
+          filters: { ...base.filters, sort: "day_desc" as const },
+        }),
+      } as never;
+    });
+    r(() => <MarketScreenerPanel />);
+
+    await waitFor(() =>
+      expect(rowOrder()).toEqual(["market-row-BBB", "market-row-AAA", "market-row-CCC"]),
+    );
+    expect(header("market_cap_cr")).toHaveAttribute("aria-sort", "descending");
+    expect(header("day_change")).toHaveAttribute("aria-sort", "none");
+    expect(markedHeaders()).toHaveLength(1);
+    await waitFor(() => expect(footerSort()).toContain("Sorted by Market Cap ↓"));
+    expect(footerSort()).not.toContain("Sorted by Day");
+  });
 });
 
 describe("MarketScreenerPanel — persisted column prefs (table.market.grid)", () => {
@@ -2001,10 +2398,8 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
   }
 
   async function selectSector(sector: string) {
-    const select = screen.getByTestId("market-filter-sector");
-    await fireEvent.focus(within(select).getByRole("combobox"));
-    const option = await screen.findByRole("option", { name: sector });
-    await fireEvent.click(within(option).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("market-filter-sector-trigger"));
+    fireEvent.click(await screen.findByTestId(`market-filter-sector-leaf-${sector}`));
   }
 
   test("ticking the ETF tier filters the grid to ETFs", async () => {
@@ -2967,24 +3362,24 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
     echartsStub.chart.setOption.mock.calls.at(-1)?.[0] as
       | { series?: Array<{ data?: Array<{ metricLabel?: string; children?: Array<{ metricLabel?: string }> }> }> }
       | undefined;
-  const switchViz = async (label: string) => {
-    await fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText(label));
-  };
-
-  test("one Size by control in the Vis toolbar drives both renderers and survives a viz switch", async () => {
+  test("one Size by control in the Vis toolbar drives flat and grouped heatmaps, and survives a group switch", async () => {
     await openVis();
     expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(
       within(screen.getByTestId("market-vis-toolbar")).getByTestId("market-map-metric"),
     ).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-toolbar")).toBeNull();
+    // The heatmap's own toolbar carries Group by here — no second Size by.
+    expect(screen.getByTestId("market-map-toolbar")).toBeInTheDocument();
+    expect(within(screen.getByTestId("market-map-toolbar")).queryByTestId("market-map-metric")).toBeNull();
+    expect(screen.getByTestId("market-map-group")).toBeInTheDocument();
 
     fireEvent.input(sizeSelect(), { target: { value: "rsi" } });
     expect(sizeSelect().value).toBe("rsi");
     await waitFor(() => expect(lastOption()?.series?.[0]?.data?.[0]?.metricLabel).toBe("RSI"));
 
-    await switchViz("Sector treemap");
-    expect(screen.getByTestId("market-sector-map-view")).toBeInTheDocument();
+    const groupSelect = screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
+    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
     expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(sizeSelect().value).toBe("rsi");
     await waitFor(() =>
@@ -2992,8 +3387,8 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
     );
 
     fireEvent.input(sizeSelect(), { target: { value: "market_cap" } });
-    await switchViz("Heatmap");
-    expect(screen.getByTestId("market-map-view")).toBeInTheDocument();
+    fireEvent.input(groupSelect, { target: { value: "none" } });
+    expect(await screen.findByTestId("market-map-canvas")).toBeInTheDocument();
     expect(sizeSelect().value).toBe("market_cap");
   });
 });
@@ -3102,12 +3497,25 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(region()).toHaveClass("flex-none");
     expect(region()).toHaveClass("max-h-full");
     expect(region().className).not.toContain("flex-1");
-    expect(region().parentElement).toBe(screen.getByTestId("market-main-column"));
+    // The content-region wrapper (flex-1 under the main column) carries the
+    // height contract the vis region sizes against.
+    expect(region().parentElement).toBe(screen.getByTestId("market-content-region"));
+    expect(screen.getByTestId("market-content-region").parentElement).toBe(
+      screen.getByTestId("market-main-column"),
+    );
 
-    // Money flow (internally scrolling sections) follows the same contract.
+    // Money flow is chart-only (flex-1 ECharts host, no scrolling body), so
+    // it takes the canvas fill contract instead of sizing to content.
     await switchViz("Money flow");
-    expect(region()).toHaveClass("flex-none");
-    expect(region()).toHaveClass("max-h-full");
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
+
+    // Swing scatter is the same class (flex-1 VisFrame canvas, 320px floor):
+    // a content-height region would leave the chart collapsed with a blank tail.
+    await switchViz("Extension × Strength");
+    expect(await screen.findByTestId("swing-scatter-view")).toBeInTheDocument();
+    expect(region()).toHaveClass("flex-1");
+    expect(region().className).not.toContain("max-h-full");
 
     await switchViz("Heatmap");
     expect(region()).toHaveClass("flex-1");
@@ -3258,6 +3666,84 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("Med");
   });
 
+  // DEFECT B (click-all QA): the form is layout-derived from the live
+  // viewport via `useMediaQuery("(min-width: 1700px)")`, so crossing the
+  // cutoff by resizing must swap full <-> compact without a reload. The
+  // stub below is a faithful matchMedia: one MQL per query, `matches`
+  // recomputed from the simulated width, change listeners fired on resize.
+  test("breadth cluster form follows a live resize across the 1700px cutoff (full -> compact -> full)", async () => {
+    let width = 1750;
+    const matchesFor = (query: string): boolean => {
+      const min = /min-width:\s*(\d+)px/.exec(query);
+      if (min) return width >= Number(min[1]);
+      const max = /max-width:\s*(\d+)px/.exec(query);
+      if (max) return width <= Number(max[1]);
+      return false;
+    };
+    type MqlListener = (event: { matches: boolean; media: string }) => void;
+    const mqls = new Map<
+      string,
+      {
+        matches: boolean;
+        media: string;
+        onchange: null;
+        listeners: Set<MqlListener>;
+        addEventListener: (_type: string, handler: MqlListener) => void;
+        removeEventListener: (_type: string, handler: MqlListener) => void;
+        addListener: (handler: MqlListener) => void;
+        removeListener: (handler: MqlListener) => void;
+        dispatchEvent: () => boolean;
+      }
+    >();
+    vi.stubGlobal("matchMedia", (query: string) => {
+      let mql = mqls.get(query);
+      if (!mql) {
+        const listeners = new Set<MqlListener>();
+        mql = {
+          matches: matchesFor(query),
+          media: query,
+          onchange: null,
+          listeners,
+          addEventListener: (_type, handler) => listeners.add(handler),
+          removeEventListener: (_type, handler) => listeners.delete(handler),
+          addListener: (handler) => listeners.add(handler),
+          removeListener: (handler) => listeners.delete(handler),
+          dispatchEvent: () => true,
+        };
+        mqls.set(query, mql);
+      }
+      return mql;
+    });
+    const setWidth = (next: number) => {
+      width = next;
+      for (const mql of mqls.values()) {
+        const matches = matchesFor(mql.media);
+        if (matches !== mql.matches) {
+          mql.matches = matches;
+          for (const handler of mql.listeners) handler({ matches, media: mql.media });
+        }
+      }
+    };
+
+    r(() => <MarketScreenerPanel />);
+    const clusterText = () => screen.getByTestId("market-breadth-cluster-text");
+    await waitFor(() => expect(clusterText()).toHaveTextContent("Adv 1"));
+    expect(clusterText()).toHaveTextContent("Med");
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument();
+
+    // 1750 -> 1600 crosses below 1700: full form must shed to compact.
+    setWidth(1600);
+    await waitFor(() => expect(clusterText()).toHaveTextContent("NH 1"));
+    expect(clusterText().textContent).not.toContain("Adv 1");
+    expect(screen.queryByTestId("market-breadth-filter-medianSort")).toBeNull();
+
+    // ...and back up across the cutoff without a reload.
+    setWidth(1750);
+    await waitFor(() => expect(clusterText()).toHaveTextContent("Adv 1"));
+    expect(clusterText()).toHaveTextContent("Med");
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument();
+  });
+
   test("hidden in Deep Value like the chips row", async () => {
     r(() => <MarketScreenerPanel />);
     expect(screen.getByTestId("market-breadth")).toBeInTheDocument();
@@ -3294,6 +3780,323 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     await waitFor(() =>
       expect(screen.getByTestId("market-breadth-empty-text")).toHaveTextContent("Breadth —"),
     );
+  });
+
+  test("clicking Adv sets the advancer day bound (change_min=0.01); clicking again clears it", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    // Backend bounds are inclusive, so advancers (change > 0) ride the
+    // smallest positive tick instead of change_min=0 (which admits flats).
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.queryByTestId("market-filter-chip-day")).toBeNull();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("clicking NewH narrows to close-at-52W-high rows behind a removable session chip", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-newHighs")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    // Session-local: nothing goes to the snapshot endpoint for this kind.
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    const chip = screen.getByTestId("market-breadth-chip");
+    expect(chip).toHaveTextContent("At 52W high");
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // Touch-only: every day-dimension button stays unpressed.
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-breadth-filter-decliners")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    // UP closes at 130 >= its 120 high52w; DOWN (75/60) and FLAT (100/120) do not.
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-DOWN")).toBeNull();
+    expect(screen.queryByTestId("market-row-FLAT")).toBeNull();
+
+    fireEvent.click(chip);
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("clicking Med cycles the sort day-desc -> day-asc -> default", async () => {
+    // Full cluster form (the only one carrying the Med segment) at >=1700px.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width: 1700px") || query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    const rowOrder = () =>
+      Array.from(document.querySelectorAll('[data-testid^="market-row-"]')).map((el) =>
+        el.getAttribute("data-testid"),
+      );
+    const dayHeader = () => document.getElementById("paper-tanstack-header-day_change");
+    const medButton = () => screen.getByTestId("market-breadth-filter-medianSort");
+
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() => expect(medButton()).toBeInTheDocument());
+
+    fireEvent.click(medButton());
+    expect(medButton()).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(rowOrder()[0]).toBe("market-row-ETF1"));
+    expect(dayHeader()).toHaveAttribute("aria-sort", "descending");
+
+    fireEvent.click(medButton());
+    expect(medButton()).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(rowOrder()[0]).toBe("market-row-DOWN"));
+    expect(dayHeader()).toHaveAttribute("aria-sort", "ascending");
+
+    fireEvent.click(medButton());
+    expect(medButton()).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(dayHeader()?.getAttribute("aria-sort")).not.toBe("descending"));
+    await waitFor(() => expect(dayHeader()?.getAttribute("aria-sort")).not.toBe("ascending"));
+  });
+
+  test("Adv -> Dec direct switch replaces the day bounds cleanly (no min>max stuck)", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-decliners"));
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBe("-0.01");
+    expect(screen.getByTestId("market-breadth-filter-decliners")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-UP")).toBeNull();
+    expect(screen.queryByTestId("market-row-FLAT")).toBeNull();
+  });
+
+  test("NewH -> NewL switch replaces the session touch (old predicate does not linger)", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-newHighs")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W high");
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newLows"));
+    expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W low");
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-UP")).toBeNull();
+  });
+
+  test("Adv + NewH combine with AND semantics (only rows satisfying both survive)", async () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: [
+          row("BOTH", { change: 2, close: 130, high52w: 120 }),
+          row("ADVONLY", { change: 3, close: 100, high52w: 120 }),
+          row("HIGHDECLINER", { change: -2, close: 130, high52w: 120 }),
+          row("NEITHER", { change: -1, close: 90, high52w: 120 }),
+        ],
+        total: 4,
+        asOf: "2026-11-22T09:41:00+05:30",
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(screen.getByTestId("market-row-BOTH")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-ADVONLY")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+    expect(screen.getByTestId("market-breadth-chip")).toHaveTextContent("At 52W high");
+    // DEFECT A: combined day+touch must report both pressed — previously the
+    // single-valued active prop let the day bound win and NewH read "false".
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-decliners")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-row-BOTH")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-ADVONLY")).toBeNull();
+    expect(screen.queryByTestId("market-row-HIGHDECLINER")).toBeNull();
+    expect(screen.queryByTestId("market-row-NEITHER")).toBeNull();
+
+    // Toggling the touch dimension off leaves the day dimension pressed.
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-newHighs")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+  });
+
+  test("Med sort cycle then Adv click: sort persists while rows filter", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("min-width: 1700px") || query.includes("min-width: 1400px"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-medianSort")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-medianSort"));
+    const dayHeader = () => document.getElementById("paper-tanstack-header-day_change");
+    await waitFor(() => expect(dayHeader()).toHaveAttribute("aria-sort", "descending"));
+
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    expect(latestSnapshotFilterParams()?.change_min).toBe("0.01");
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(dayHeader()).toHaveAttribute("aria-sort", "descending");
+    // DEFECT A: the median sort dimension and the day dimension are both
+    // active here, so both buttons must read pressed.
+    expect(screen.getByTestId("market-breadth-filter-medianSort")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const firstRow = document.querySelector('[data-testid^="market-row-"]');
+    expect(firstRow?.getAttribute("data-testid")).toBe("market-row-ETF1");
+  });
+
+  test("Reset clears both the day bounds and the session breadth touch", async () => {
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-advancers")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByTestId("market-breadth-filter-advancers"));
+    fireEvent.click(screen.getByTestId("market-breadth-filter-newHighs"));
+    expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument();
+    expect(screen.getByTestId("market-breadth-chip")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.queryByTestId("market-filter-chip-day")).toBeNull();
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+    expect(screen.getByTestId("market-breadth-filter-advancers")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-FLAT")).toBeInTheDocument();
+  });
+
+  test("null breadth stats render disabled cluster buttons; clicking them filters nothing", async () => {
+    const thinBreadth = {
+      total: 3,
+      loadedRows: 4,
+      etfsExcluded: 1,
+      advances: null,
+      declines: null,
+      unchanged: null,
+      newHighs: null,
+      newLows: null,
+      avgChange: null,
+      medianChange: null,
+      upVolumeCount: null,
+      downVolumeCount: null,
+      coverages: {
+        change: { covered: 0, total: 3 },
+        high52: { covered: 0, total: 3 },
+        low52: { covered: 0, total: 3 },
+        volume: { covered: 0, total: 3 },
+      },
+    };
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        rows: BREADTH_ROWS,
+        total: BREADTH_ROWS.length,
+        asOf: "2026-11-22T09:41:00+05:30",
+        snapshot: {
+          asOf: "2026-11-22T09:41:00+05:30",
+          universe: "all_equity",
+          total: BREADTH_ROWS.length,
+          rows: BREADTH_ROWS,
+          sectors: ["IT"],
+          aggregates: { breadth: thinBreadth },
+        } as unknown,
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-breadth-filter-newHighs")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("NH —");
+    for (const kind of ["advancers", "decliners", "newHighs", "newLows"]) {
+      const button = screen.getByTestId(`market-breadth-filter-${kind}`);
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(button);
+    }
+    expect(screen.queryByTestId("market-breadth-chip")).toBeNull();
+    expect(screen.queryByTestId("market-filter-chip-day")).toBeNull();
+    expect(latestSnapshotFilterParams()?.change_min).toBeUndefined();
+    expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
+    expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
   });
 });
 
@@ -3986,6 +4789,1047 @@ describe("MarketScreenerPanel — bulk add to watchlist", () => {
     fireEvent.click(screen.getByTestId("market-bulk-add-confirm"));
     await waitFor(() => expect(watchlistMocks.bulkAdd).toHaveBeenCalledTimes(1));
     expect(watchlistMocks.bulkAdd).toHaveBeenCalledWith([{ symbol: "RELIANCE", market: "india" }]);
+  });
+
+  test("select-all header tracks row selections: indeterminate, then checked, then back", async () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ rows: [row("RELIANCE"), row("MPHASIS"), row("ONGC")] }),
+    );
+    renderPanel();
+    const header = () => screen.getByTestId("market-bulk-select-all") as HTMLInputElement;
+
+    expect((await screen.findByTestId("market-bulk-select-RELIANCE"))).toBeInTheDocument();
+    expect(header().checked).toBe(false);
+    expect(header().indeterminate).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-RELIANCE"));
+    expect((screen.getByTestId("market-bulk-select-RELIANCE") as HTMLInputElement).checked).toBe(true);
+    expect(header().indeterminate).toBe(true);
+    expect(header().checked).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-MPHASIS"));
+    expect(header().indeterminate).toBe(true);
+    expect(header().checked).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-ONGC"));
+    expect(header().checked).toBe(true);
+    expect(header().indeterminate).toBe(false);
+
+    fireEvent.click(screen.getByTestId("market-bulk-select-ONGC"));
+    expect(header().checked).toBe(false);
+    expect(header().indeterminate).toBe(true);
+
+    fireEvent.click(header());
+    expect(header().checked).toBe(true);
+    expect(header().indeterminate).toBe(false);
+    expect((screen.getByTestId("market-bulk-select-MPHASIS") as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("MarketScreenerPanel — stream-health wiring", () => {
+  test("both snapshot hooks receive the safety-poll contract (healthy=60s accessor)", async () => {
+    renderPanel();
+    await screen.findByTestId("market-universe-select");
+
+    const optionSets = mockUseMarketSnapshot.mock.calls
+      .map((c) => c[1] as Record<string, unknown> | undefined)
+      .filter((o) => o && "safetyPollWhenHealthyMs" in o);
+    expect(optionSets.length).toBeGreaterThanOrEqual(1);
+    for (const options of optionSets) {
+      expect(options.safetyPollWhenHealthyMs).toBe(60_000);
+      expect(typeof options.streamHealthy).toBe("function");
+      expect(typeof (options.streamHealthy as () => unknown)()).toBe("boolean");
+    }
+  });
+
+  test("snapshotVersion from the hook result is readable", async () => {
+    const version = "2026-11-17T10:00:05Z";
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ snapshotVersion: version }));
+    renderPanel();
+    await screen.findByTestId("market-universe-select");
+    const result = mockUseMarketSnapshot.mock.results[0].value as {
+      snapshotVersion?: () => string | null;
+      applyExternalFrame?: unknown;
+    };
+    expect(typeof result.snapshotVersion).toBe("function");
+    expect(result.snapshotVersion?.()).toBe(version);
+    expect(typeof result.applyExternalFrame).toBe("function");
+  });
+});
+
+describe("MarketScreenerPanel — spotlight palette wiring", () => {
+  const openPalette = async () => {
+    fireEvent.click(screen.getByTestId("spotlight-trigger"));
+    expect(await screen.findByTestId("spotlight-palette-mock")).toBeInTheDocument();
+  };
+
+  test("toolbar trigger opens the palette and the debounced index is built from snapshot rows + saved", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    const trigger = screen.getByTestId("spotlight-trigger");
+    expect(trigger).toHaveTextContent("Search");
+    expect(trigger).toHaveTextContent("⌘K");
+    // Existing symbol search box keeps working alongside the trigger.
+    expect(screen.getByTestId("market-search")).toBeInTheDocument();
+
+    await openPalette();
+    await waitFor(() => expect(spotlightMocks.paletteProps?.open).toBe(true));
+    expect(spotlightMocks.paletteProps?.universe).toBe("india");
+
+    // Rows settle -> debounced rebuild -> cache save with the fixture symbols.
+    await waitFor(() => expect(spotlightMocks.saveSpotlightCache).toHaveBeenCalled(), {
+      timeout: 3000,
+    });
+    const savedIndex = spotlightMocks.saveSpotlightCache.mock.calls.at(-1)?.[0] as unknown as {
+      universe: string;
+      items: Array<{ symbol?: string }>;
+    };
+    expect(savedIndex.universe).toBe("india");
+    expect(savedIndex.items.map((item) => item.symbol)).toEqual(
+      expect.arrayContaining(["RELIANCE", "MPHASIS"]),
+    );
+    await waitFor(() =>
+      expect(
+        spotlightMocks.paletteProps?.index?.items?.map((item) => item.symbol),
+      ).toEqual(expect.arrayContaining(["RELIANCE", "MPHASIS"])),
+    );
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-close"));
+    await waitFor(() => expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull());
+    expect(spotlightMocks.paletteProps?.open).toBe(false);
+  });
+
+  const marketOpener = (): MarketSpotlightOpener | undefined =>
+    (window as unknown as { __alphashriMarketSpotlightOpener?: MarketSpotlightOpener })
+      .__alphashriMarketSpotlightOpener;
+
+  test("panel registers the host opener: raw Cmd+K alone no longer opens, opener() toggles", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await waitFor(() => expect(marketOpener()).toBeTypeOf("function"));
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+
+    // The host owns ⌘K now; in a panel-only mount (no host) the chord is inert.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true, cancelable: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+
+    expect(marketOpener()?.()).toBe(true);
+    expect(await screen.findByTestId("spotlight-palette-mock")).toBeInTheDocument();
+
+    expect(marketOpener()?.()).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull());
+  });
+
+  test("window opener is removed on unmount", async () => {
+    renderPanel();
+    await waitFor(() => expect(marketOpener()).toBeTypeOf("function"));
+
+    cleanup();
+    expect(marketOpener()).toBeUndefined();
+  });
+
+  test("opener(item) applies a sector pick through the shared patch path", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await waitFor(() => expect(marketOpener()).toBeTypeOf("function"));
+
+    const handled = marketOpener()?.({
+      id: "sector:Finance",
+      kind: "sector",
+      title: "Finance",
+      sector: "Finance",
+      keywords: "finance",
+    });
+    expect(handled).toBe(true);
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sector:Finance" }),
+      "india",
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Finance")).toHaveTextContent(
+        "Sector: Finance",
+      ),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Finance" });
+  });
+
+  test("opener declines a cross-universe item: returns false and applies nothing", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await waitFor(() => expect(marketOpener()).toBeTypeOf("function"));
+
+    const handled = marketOpener()?.(
+      {
+        id: "sector:Finance",
+        kind: "sector",
+        title: "Finance",
+        sector: "Finance",
+        keywords: "finance",
+      },
+      "usa",
+    );
+    expect(handled).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Finance")).toBeNull();
+    expect(spotlightMocks.pushRecent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sector:Finance" }),
+      expect.anything(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+  });
+
+  test("pending spotlight patch is consumed once after configReady and not reapplied on remount", async () => {
+    sessionStorage.removeItem(SPOTLIGHT_PENDING_PATCH_KEY);
+    storePendingSpotlightPatch({ type: "sectors", sectors: ["Finance"] });
+
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Finance")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Finance" });
+    expect(sessionStorage.getItem(SPOTLIGHT_PENDING_PATCH_KEY)).toBeNull();
+
+    cleanup();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Finance")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({});
+  });
+
+  test("pending patch stamped for this universe applies on consumption", async () => {
+    sessionStorage.removeItem(SPOTLIGHT_PENDING_PATCH_KEY);
+    storePendingSpotlightPatch({ type: "sectors", sectors: ["Finance"], universe: "india" });
+
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Finance")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Finance" });
+    expect(sessionStorage.getItem(SPOTLIGHT_PENDING_PATCH_KEY)).toBeNull();
+  });
+
+  test("pending patch stamped for the other universe is dropped on consumption, not applied verbatim", async () => {
+    sessionStorage.removeItem(SPOTLIGHT_PENDING_PATCH_KEY);
+    storePendingSpotlightPatch({ type: "sectors", sectors: ["Finance"], universe: "usa" });
+
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Finance")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({});
+    expect(sessionStorage.getItem(SPOTLIGHT_PENDING_PATCH_KEY)).toBeNull();
+  });
+
+  // In-page Vis/Tailwind rows navigate to `?sector=<name>` while this panel
+  // stays mounted, so the seed must follow prop *changes*, not just mount.
+  test("initialSector prop change after mount re-seeds the sector, replacing the previous seed", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    const [sector, setSector] = createSignal<string | undefined>(undefined);
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({});
+
+    setSector("Energy");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+
+    // A second drill to a different sector REPLACEs the seed, never merges.
+    setSector("IT");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:IT")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "IT" });
+  });
+
+  test("re-setting the same initialSector value does not resurrect a removed sector chip", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    // equals:false so re-setting the same value still notifies subscribers —
+    // the panel's last-applied latch, not signal equality, must no-op it.
+    const [sector, setSector] = createSignal<string | undefined>("Energy", { equals: false });
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-sector:Energy"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+
+    setSector("Energy");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({});
+  });
+
+  // Chip-remove must drop `?sector=` (replace, other params kept): leaving
+  // it means a same-sector re-drill navigates to the identical URL, the prop
+  // never changes, and the seed latch blocks the re-apply.
+  test("removing the drilled sector chip clears ?sector= (preserving other params) and a same-sector re-drill reapplies", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    window.history.replaceState({}, "", "/screener/market?sector=Energy&view=vis&vis=sector&tf=1D");
+    const [sector, setSector] = createSignal<string | undefined>("Energy");
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-sector:Energy"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+    expect(routerMocks.navigate).toHaveBeenCalledWith(
+      "/screener/market?view=vis&vis=sector&tf=1D",
+      { replace: true },
+    );
+
+    // The mocked navigate cannot change the prop, so simulate the router
+    // echo (`?sector=` gone) before the same-sector re-drill.
+    setSector(undefined);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull();
+
+    setSector("Energy");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
+  test("Reset clears ?sector= too (replace, preserving other params)", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    window.history.replaceState({}, "", "/screener/market?sector=Energy&view=vis&vis=sector");
+
+    r(() => <MarketScreenerPanel initialSector="Energy" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-sector:Energy")).toBeNull(),
+    );
+    expect(latestSnapshotFilterParams()).toEqual({});
+    expect(routerMocks.navigate).toHaveBeenCalledWith("/screener/market?view=vis&vis=sector", {
+      replace: true,
+    });
+  });
+
+  // G05e: a `?sector=` change that lands before the pending spotlight take
+  // (config still hydrating) must keep the ruling — the pending patch is
+  // consumed/cleared, then the URL seed REPLACEs its sectors.
+  test("initialSector change before the pending patch is consumed still replaces its sectors (G05e)", async () => {
+    const rows = [row("RELIANCE", { sector: "Energy" }), row("MPHASIS", { sector: "IT" })];
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ rows, total: rows.length }));
+    sessionStorage.removeItem(SPOTLIGHT_PENDING_PATCH_KEY);
+    storePendingSpotlightPatch({ type: "sectors", sectors: ["Finance"] });
+    let resolveGet: ((value: unknown) => void) | null = null;
+    mockGetUserConfig.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGet = resolve;
+      }) as never,
+    );
+    const [sector, setSector] = createSignal<string | undefined>(undefined);
+
+    r(() => <MarketScreenerPanel initialSector={sector()} />);
+    setSector("Energy");
+    resolveGet!({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({ ...defaultMarketConfig(), railCollapsed: false }),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-sector:Energy")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("market-filter-chip-sector:Finance")).toBeNull();
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "Energy" });
+    expect(sessionStorage.getItem(SPOTLIGHT_PENDING_PATCH_KEY)).toBeNull();
+  });
+
+  test("applying a symbol sets the existing search query, pushes a recent and closes", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-symbol"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "stock:NSE:RELIANCE", symbol: "RELIANCE" }),
+      "india",
+    );
+    expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("RELIANCE");
+    expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" });
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+
+    // The pushed recent is refreshed into the palette props on the next open.
+    await openPalette();
+    expect(spotlightMocks.paletteProps?.recents.map((recent) => recent.id)).toEqual([
+      "stock:NSE:RELIANCE",
+    ]);
+  });
+
+  // D1: storage is shared with the global palette, so page/action recents
+  // seeded there must never enter the market palette (dead rows: the market
+  // apply patch is null for those kinds). This suite mocks the recents
+  // boundary, so `loadRecents` returns the parsed snapshot of the stored
+  // list seeded below; the storage parse itself is covered in
+  // spotlightRecents.test.ts.
+  const d1StockRecent: SpotlightItem = {
+    id: "stock:NSE:RELIANCE",
+    kind: "stock",
+    title: "Reliance Industries",
+    symbol: "RELIANCE",
+    exchange: "NSE",
+    keywords: "reliance",
+  };
+  const d1SectorRecent: SpotlightItem = {
+    id: "sector:IT",
+    kind: "sector",
+    title: "IT",
+    sector: "IT",
+    keywords: "it",
+  };
+  const d1PageRecent: SpotlightItem = {
+    id: "page:market",
+    kind: "page",
+    title: "Market",
+    path: "/screener/market",
+    keywords: "market",
+  };
+  const d1ActionRecent: SpotlightItem = {
+    id: "action:switch-universe-usa",
+    kind: "action",
+    title: "Switch search universe to USA",
+    actionId: "switch-universe-usa",
+    keywords: "switch universe usa",
+  };
+  const seedStoredRecents = (stored: SpotlightItem[]) => {
+    localStorage.setItem("spotlight.recents.v1.india", JSON.stringify(stored));
+    spotlightMocks.loadRecents.mockReturnValue(
+      stored as unknown as Array<Record<string, unknown>>,
+    );
+  };
+
+  test("market palette recents exclude page/action kinds, preserving market-kind order", async () => {
+    seedStoredRecents([d1ActionRecent, d1StockRecent, d1PageRecent, d1SectorRecent]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    await waitFor(() =>
+      expect(spotlightMocks.paletteProps?.recents.map((recent) => recent.id)).toEqual([
+        "stock:NSE:RELIANCE",
+        "sector:IT",
+      ]),
+    );
+    // The first filtered recent heads the Recent group, which is the flat
+    // list's first group — so it is the empty-query default-active pick.
+    expect(spotlightMocks.paletteProps?.recents[0]?.id).toBe("stock:NSE:RELIANCE");
+
+    // Applying that first recent (the Enter path) reaches the panel handler.
+    expect(marketOpener()?.(d1StockRecent)).toBe(true);
+    expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("RELIANCE");
+    expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" });
+  });
+
+  test("page/action-only stored recents leave the market palette with no recents", async () => {
+    seedStoredRecents([d1PageRecent, d1ActionRecent]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    // Empty here means no Recent group downstream (the ranking only emits
+    // the bucket for a non-empty projected list), so the default-active
+    // pick falls through to the first stock row instead of a dead row.
+    await waitFor(() => expect(spotlightMocks.paletteProps?.recents).toEqual([]));
+  });
+
+  test("recents refreshed after an apply are filtered before the next open", async () => {
+    // pushRecent returns the full stored list, page/action rows included.
+    spotlightMocks.pushRecent.mockImplementation(
+      (item: Record<string, unknown>) =>
+        [item, d1PageRecent, d1ActionRecent] as Array<Record<string, unknown>>,
+    );
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-symbol"));
+    expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("RELIANCE");
+
+    await openPalette();
+    await waitFor(() =>
+      expect(spotlightMocks.paletteProps?.recents.map((recent) => recent.id)).toEqual([
+        "stock:NSE:RELIANCE",
+      ]),
+    );
+  });
+
+  test("applying a sector merges it into the sectors filter", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-sector"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sector:IT" }),
+      "india",
+    );
+    expect(latestSnapshotFilterParams()).toEqual({ sectors: "IT" });
+    expect(screen.getByTestId("market-filter-chip-sector:IT")).toHaveTextContent("Sector: IT");
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+  });
+
+  test("applying a theme sets the themes filter and surfacedRows narrows the grid", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "theme:Defence" }),
+      "india",
+    );
+    // Defence members (mocked loader) are {RELIANCE} only: MPHASIS surfaces out.
+    // (Fail-closed while members are pending, so wait for RELIANCE to surface.)
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 2");
+  });
+
+  test("applying an index loads members, then sets the index filter", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await openPalette();
+
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+
+    expect(spotlightMocks.pushRecent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "index:nifty50" }),
+      "india",
+    );
+    await waitFor(() => expect(spotlightMocks.loadSpotlightIndexMembers).toHaveBeenCalledWith("nifty50"));
+    // Members {RELIANCE} land with the filter: only RELIANCE surfaces.
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 2");
+    expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
+  });
+
+  test("a restored saved indexId loads its members instead of staying fail-closed empty", async () => {
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({
+        ...defaultMarketConfig(),
+        filters: { ...defaultMarketFilters(), indexId: "nifty50" },
+        railCollapsed: false,
+      }),
+    });
+    renderPanel();
+
+    await waitFor(() => expect(spotlightMocks.loadSpotlightIndexMembers).toHaveBeenCalledWith("nifty50"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+  });
+
+  test("USA universe passes universe:\"usa\" to both theme fetchers and the built index has no themes", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(spotlightMocks.fetchSpotlightThemes).toHaveBeenCalledWith(undefined, {
+        universe: "india",
+      }),
+    );
+
+    chooseUniverse("USA");
+
+    await waitFor(() =>
+      expect(spotlightMocks.fetchSpotlightThemes).toHaveBeenCalledWith(undefined, {
+        universe: "usa",
+      }),
+    );
+    expect(spotlightMocks.fetchSpotlightThemeMembers).toHaveBeenCalledWith(undefined, {
+      universe: "usa",
+    });
+
+    await openPalette();
+    expect(spotlightMocks.paletteProps?.universe).toBe("usa");
+    // Debounced USA rebuild: themes cleared by the short-circuit, so the
+    // index carries no theme items for the palette to group.
+    await waitFor(
+      () => {
+        const saved = spotlightMocks.saveSpotlightCache.mock.calls.at(-1)?.[0] as unknown as {
+          universe: string;
+          items: Array<{ kind: string }>;
+        };
+        expect(saved.universe).toBe("usa");
+        expect(saved.items.map((item) => item.kind)).not.toContain("theme");
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  // Regression: applying a second spotlight index must replace, not keep, the
+  // first (chip + surfaced rows both follow the newest indexId).
+  test("applying a second index replaces the first (chip and rows follow B, not A)", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-filter-chip-index:nifty50")).toHaveTextContent(
+        "Index: nifty50",
+      );
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index-b"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("market-filter-chip-index:sensex")).toHaveTextContent(
+        "Index: sensex",
+      );
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+    });
+  });
+
+  test("applying index B after a chip-X removal of A surfaces B", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-index:nifty50")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-index:nifty50"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    });
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index-b"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-filter-chip-index:sensex")).toBeInTheDocument();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+    });
+  });
+
+  test("a restored saved index A is replaced by applying index B", async () => {
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({
+        ...defaultMarketConfig(),
+        filters: { ...defaultMarketFilters(), indexId: "nifty50" },
+        railCollapsed: false,
+      }),
+    });
+    renderPanel();
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index-b"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-filter-chip-index:sensex")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+    });
+  });
+
+  test("index B applied after a universe switch replaces index A from the prior universe", async () => {
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-chip-index:nifty50")).toBeInTheDocument(),
+    );
+
+    chooseUniverse("USA");
+    await waitFor(() =>
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull(),
+    );
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index-b"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-filter-chip-index:sensex")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+    });
+  });
+
+  // Deferred-per-id loader: handler + loader-effect calls for the same id
+  // share one pending promise, mirroring the real loader's memoisation.
+  // Installed last in this describe — its implementation must not leak into
+  // the instant-loader tests above.
+  const deferredIndexLoader = () => {
+    const pending = new Map<
+      string,
+      { promise: Promise<string[]>; resolve: (members: string[]) => void }
+    >();
+    spotlightMocks.loadSpotlightIndexMembers.mockImplementation((id: string) => {
+      const existing = pending.get(id);
+      if (existing) return existing.promise;
+      let resolve!: (members: string[]) => void;
+      const promise = new Promise<string[]>((res) => {
+        resolve = res;
+      });
+      pending.set(id, { promise, resolve });
+      return promise;
+    });
+    return pending;
+  };
+
+  test("index pick patches optimistically: chip swaps and rows pend empty before members resolve; rapid B wins", async () => {
+    const pending = deferredIndexLoader();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    // Chip is B-side already (A here) and rows are fail-closed pending — the
+    // previous (here: no) index never lingers as the active filter.
+    expect(screen.getByTestId("market-filter-chip-index:nifty50")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-RELIANCE")).toBeNull();
+    expect(screen.queryByTestId("market-row-MPHASIS")).toBeNull();
+
+    // Rapid second pick before A resolves.
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index-b"));
+    expect(screen.getByTestId("market-filter-chip-index:sensex")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+    expect(screen.queryByTestId("market-row-RELIANCE")).toBeNull();
+    expect(screen.queryByTestId("market-row-MPHASIS")).toBeNull();
+
+    pending.get("sensex")!.resolve(["MPHASIS"]);
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+    });
+
+    // A's late resolution must not resurrect A.
+    pending.get("nifty50")!.resolve(["RELIANCE"]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTestId("market-filter-chip-index:sensex")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-RELIANCE")).not.toBeInTheDocument();
+  });
+
+  test("clearing the index chip (or Reset) during the members flight never resurrects the index", async () => {
+    const pending = deferredIndexLoader();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index-b"));
+    expect(screen.getByTestId("market-filter-chip-index:sensex")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-index:sensex"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("market-filter-chip-index:sensex")).toBeNull();
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    });
+
+    pending.get("sensex")!.resolve(["MPHASIS"]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-index:sensex")).toBeNull();
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+
+    // Same guard via Reset, with the other index id.
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    expect(screen.getByTestId("market-filter-chip-index:nifty50")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("market-reset"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    });
+
+    pending.get("nifty50")!.resolve(["RELIANCE"]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+  });
+
+  // G06: a rejected members load must read as a failure, not as an empty
+  // result. Each test below pins its mock implementations explicitly —
+  // `vi.clearAllMocks` in the shared beforeEach clears calls, not impls,
+  // and this block runs last in the file.
+  const GENERIC_EMPTY = "No rows match the current filters";
+  const rejectIndexMembers = () =>
+    spotlightMocks.loadSpotlightIndexMembers.mockRejectedValue(new Error("index members down"));
+  const resolveIndexMembers = (symbols: string[] = ["RELIANCE"]) =>
+    spotlightMocks.loadSpotlightIndexMembers.mockResolvedValue(symbols);
+  const rejectThemeMembers = () =>
+    spotlightMocks.fetchSpotlightThemeMembers.mockRejectedValue(new Error("theme members down"));
+  const resolveThemeMembers = (symbols: string[] = ["RELIANCE"]) =>
+    spotlightMocks.fetchSpotlightThemeMembers.mockImplementation(async () =>
+      symbols.length > 0
+        ? new Map<string, Set<string>>([["Defence", new Set(symbols)]])
+        : new Map<string, Set<string>>([["Defence", new Set<string>()]]),
+    );
+
+  test("members load failure (G06): rejected index members show the failure copy + Retry, not generic no-match; retry failure persists without looping, retry success renders rows", async () => {
+    rejectIndexMembers();
+    resolveThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Index members")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+    expect(screen.getByTestId("market-members-retry")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-RELIANCE")).toBeNull();
+
+    // Retry while still failing: error returns and no automatic re-load loops.
+    const callsBeforeRetry = spotlightMocks.loadSpotlightIndexMembers.mock.calls.length;
+    fireEvent.click(screen.getByTestId("market-members-retry"));
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Index members")).toBeInTheDocument(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("Couldn’t load Index members")).toBeInTheDocument();
+    expect(spotlightMocks.loadSpotlightIndexMembers.mock.calls.length).toBe(callsBeforeRetry + 1);
+
+    // Retry now succeeding renders the normal filtered grid.
+    resolveIndexMembers(["RELIANCE"]);
+    fireEvent.click(screen.getByTestId("market-members-retry"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+    });
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+  });
+
+  test("members load failure (G06): rejected theme members show the Theme failure copy + Retry; retry success renders rows", async () => {
+    resolveIndexMembers();
+    rejectThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Theme members")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+    expect(screen.getByTestId("market-members-retry")).toBeInTheDocument();
+
+    resolveThemeMembers(["RELIANCE"]);
+    fireEvent.click(screen.getByTestId("market-members-retry"));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+    });
+    expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+  });
+
+  test("members load failure (G06): while index members are loading there is no error and no generic no-match flash", async () => {
+    const pending = deferredIndexLoader();
+    resolveThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    expect(screen.getByTestId("market-filter-chip-index:nifty50")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-RELIANCE")).toBeNull();
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+    expect(screen.getByTestId("table-loading-state")).toBeInTheDocument();
+
+    pending.get("nifty50")!.resolve(["RELIANCE"]);
+    await waitFor(() => expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument());
+  });
+
+  test("members load failure (G06): while theme members are loading there is no error and no generic no-match flash", async () => {
+    resolveIndexMembers();
+    let resolveMembers!: (members: Map<string, Set<string>>) => void;
+    spotlightMocks.fetchSpotlightThemeMembers.mockImplementation(
+      () =>
+        new Promise<Map<string, Set<string>>>((res) => {
+          resolveMembers = res;
+        }),
+    );
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+    expect(screen.getByTestId("market-filter-chip-theme:Defence")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-row-RELIANCE")).toBeNull();
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+    expect(screen.getByTestId("table-loading-state")).toBeInTheDocument();
+
+    resolveMembers(new Map([["Defence", new Set(["RELIANCE"])]]));
+    await waitFor(() => {
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.queryByTestId("market-row-MPHASIS")).not.toBeInTheDocument();
+    });
+  });
+
+  test("members load failure (G06): removing the index chip from the error state recovers the full grid", async () => {
+    rejectIndexMembers();
+    resolveThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Index members")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-index:nifty50"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("market-filter-chip-index:nifty50")).toBeNull();
+      expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    });
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+  });
+
+  test("members load failure (G06): removing the theme chip from the error state recovers the full grid", async () => {
+    resolveIndexMembers();
+    rejectThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Theme members")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByTestId("market-filter-chip-theme:Defence"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("market-filter-chip-theme:Defence")).toBeNull();
+      expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+      expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+      expect(screen.getByTestId("market-row-MPHASIS")).toBeInTheDocument();
+    });
+  });
+
+  test("members load failure (G06): loaded index members with zero intersection keep the generic no-match copy", async () => {
+    // ONGC is not among the fixture rows, so the loaded set intersects nothing.
+    resolveIndexMembers(["ONGC"]);
+    resolveThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+
+    await waitFor(() => expect(screen.getByText(GENERIC_EMPTY)).toBeInTheDocument());
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+    expect(screen.queryByTestId("market-members-retry")).toBeNull();
+    expect(screen.getByTestId("market-empty-reset")).toBeInTheDocument();
+  });
+
+  test("members load failure (G06): loaded theme members with zero intersection keep the generic no-match copy", async () => {
+    resolveIndexMembers();
+    resolveThemeMembers(["ONGC"]);
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+
+    await waitFor(() => expect(screen.getByText(GENERIC_EMPTY)).toBeInTheDocument());
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+    expect(screen.queryByTestId("market-members-retry")).toBeNull();
+  });
+
+  test("members load failure (G06): when index and theme members both fail the copy names both dimensions", async () => {
+    rejectIndexMembers();
+    rejectThemeMembers();
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
+    // No index/theme filter is active yet, so a background theme failure alone
+    // must not surface the copy.
+    expect(screen.queryByText(/Couldn’t load/)).toBeNull();
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-theme"));
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Theme members")).toBeInTheDocument(),
+    );
+
+    await openPalette();
+    fireEvent.click(screen.getByTestId("spotlight-mock-apply-index"));
+    await waitFor(() =>
+      expect(screen.getByText("Couldn’t load Index and theme members")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(GENERIC_EMPTY)).toBeNull();
+    expect(screen.getByTestId("market-members-retry")).toBeInTheDocument();
   });
 });
 

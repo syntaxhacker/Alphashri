@@ -128,9 +128,12 @@ const RESPONSE = {
 
 const CTX: Accessor<DockPanelContext> = () => ({ market: "india" });
 
-// A row name appears in the compact summary and the legend; the legend row
-// carries the id, which is also what the ECharts click handler must select.
-const IT_LABEL = "rrg-legend-sector-it";
+// RRG v2 (#682) removed the legend rows (rrg-legend-*): sector identity now
+// surfaces as the chart datum's name/label (canvas text, captured via the
+// EChart mock) plus the sr-only rotation-rrg-selected label naming the
+// default-selected row. The fixture rows tie on the 1M return, so the panel's
+// stable period sort keeps Information Technology first and it is selected.
+const IT_LABEL = "rotation-rrg-selected";
 
 function MountSpec() {
   const spec = getPanelSpec("sector.rotation");
@@ -148,6 +151,15 @@ function renderPanel() {
       <MountSpec />
     </UIProvider>
   ));
+}
+
+// Heads live in the named "Rotation groups" scatter series; trail series are
+// prepended when a row carries a trail, so series[0] is not a stable anchor.
+function headDatum(id: string) {
+  const heads =
+    chartCtl.option.series.find((s: any) => s.name === "Rotation groups") ??
+    chartCtl.option.series[0];
+  return heads.data.find((item: { id: string }) => item.id === id);
 }
 
 beforeEach(() => {
@@ -217,9 +229,7 @@ describe("sector.rotation window panel", () => {
       expect(screen.getByTestId(IT_LABEL)).toHaveTextContent("Information Technology"),
     );
     expect(screen.getByTestId("rotation-rrg-chart")).toBeInTheDocument();
-    const datum = chartCtl.option.series[0].data.find(
-      (item: { id: string }) => item.id === "sector-it",
-    );
+    const datum = headDatum("sector-it");
     expect(datum.name).toBe("Information Technology");
     expect(datum.label.formatter).toBe("Information Technology");
     expect(WINDOW_PANEL_TYPES.has("sector.rotation")).toBe(true);
@@ -318,9 +328,7 @@ describe("sector.rotation window panel", () => {
       expect(screen.getByTestId(IT_LABEL)).toHaveTextContent("Information Technology"),
     );
 
-    const datum = chartCtl.option.series[0].data.find(
-      (item: { id: string }) => item.id === "sector-it",
-    );
+    const datum = headDatum("sector-it");
     expect(datum.name).toBe("Information Technology");
     chartCtl.onEvents?.click({ data: datum });
 
@@ -334,9 +342,7 @@ describe("sector.rotation window panel", () => {
     );
     expect(ctl.fetchRotationOverview.mock.calls.map((c) => c[0]?.market)).toEqual(["america"]);
 
-    const datum = chartCtl.option.series[0].data.find(
-      (item: { id: string }) => item.id === "sector-it",
-    );
+    const datum = headDatum("sector-it");
     chartCtl.onEvents?.click({ data: datum });
 
     expect(ctl.dockOpen).toHaveBeenCalledWith("TCS", "chart", "usa");

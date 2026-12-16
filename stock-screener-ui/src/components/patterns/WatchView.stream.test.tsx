@@ -162,7 +162,7 @@ describe("WatchView streaming", () => {
 
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
     expect(screen.getByTestId("watch-count")).toHaveTextContent("1 / 10");
-    expect(screen.getByTestId("watch-streaming")).toHaveTextContent("loading more… 1 rows");
+    expect(screen.getByTestId("watch-streaming")).toHaveTextContent("loading more… 1 row");
 
     release();
 
@@ -192,6 +192,8 @@ describe("WatchView streaming", () => {
 
   test("universeLabel maps known ids and falls back to the raw id", () => {
     expect(universeLabel("all_equity")).toBe("All NSE Equity");
+    expect(universeLabel("all_equity_tradeable")).toBe("All NSE Tradeable Equity");
+    expect(universeLabel("live")).toBe("Live Intraday");
     expect(universeLabel("nifty500")).toBe("NIFTY 500");
     expect(universeLabel("some_custom_universe")).toBe("some_custom_universe");
     expect(WATCH_SLOW_HINT_MS).toBe(8000);
@@ -222,7 +224,7 @@ describe("WatchView streaming", () => {
 
       await vi.advanceTimersByTimeAsync(1);
       expect(screen.getByTestId("watch-loading-hint")).toHaveTextContent(
-        "Computing the All NSE Equity screen — this can take a few seconds for All NSE Equity.",
+        "Computing the All NSE Equity screen — this can take a few seconds.",
       );
       // Still loading and still streaming — the hint did not abort anything.
       expect(screen.getByTestId("watch-loading")).toBeInTheDocument();

@@ -109,7 +109,7 @@ describe("PatternsPage chart args stay live after mount", () => {
     controls.setTimeframe("15m");
 
     fireEvent.click(screen.getByRole("button", { name: "Grid" }));
-    fireEvent.click(screen.getByTestId("patterns-card-IRCON-falling_wedge"));
+    fireEvent.click(await screen.findByTestId("patterns-card-IRCON-falling_wedge"));
     expect(await screen.findByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
 
     expect(fetchSymbolChart).toHaveBeenCalledWith(

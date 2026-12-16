@@ -6,6 +6,8 @@ table unusable. Tests seed ``PatternHit`` rows exactly like a completed scan
 does (``store.save_job`` + ``store.save_hits``) and never mock the store, so the
 real query path (symbol filter, timeframe filter, dedupe) is exercised.
 """
+import logging
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -17,6 +19,8 @@ from api.chart_patterns import router
 from chart_patterns import candles, store
 from chart_patterns import engine as engine_mod
 from db.database import get_db
+
+pytestmark = pytest.mark.unit
 
 PATH = "/api/chart-patterns/patterns/lookup"
 
@@ -287,6 +291,67 @@ def test_lookup_rejects_unknown_universe(lookup_client):
     assert "unknown universe" in resp.json()["detail"]
 
 
+def test_lookup_accepts_usa_universe_with_bare_symbols(lookup_client):
+    """The Market table sends its market universe verbatim; for USA that is
+    ``us`` with bare tickers. No USA scan exists, so the answer is an empty
+    200 (a dash in the column), never the 422 that flooded the console."""
+    resp = lookup_client.post(
+        PATH,
+        json={
+            "symbols": ["AAPL", "MSFT", "NVDA", "BRKB"],
+            "timeframe": "1D",
+            "universe": "us",
+        },
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "stored"
+    assert body["items"] == []
+    assert body["data_through"] is None
+
+
+def test_lookup_usa_scope_returns_only_us_job_hits(lookup_client):
+    """Scoped, not unscoped: a same-ticker India hit must not surface on a
+    USA row, and a hit stored under a ``us`` job must be returned."""
+    _seed(
+        [_hit("AAPL", 1, pattern_id="bull_flag", pattern_name="Bull Flag")],
+        universe="all_equity",
+        job_id="cpj_india",
+    )
+    _seed(
+        [_hit("AAPL", 2, pattern_id="cup_handle", pattern_name="Cup & Handle")],
+        universe="us",
+        job_id="cpj_us",
+    )
+
+    resp = lookup_client.post(
+        PATH, json={"symbols": ["AAPL"], "timeframe": "1D", "universe": "us"}
+    )
+
+    assert resp.status_code == 200
+    items = resp.json()["items"]
+    assert [item["symbol"] for item in items] == ["AAPL"]
+    assert [p["pattern_id"] for p in items[0]["patterns"]] == ["cup_handle"]
+
+
+def test_lookup_usa_vocab_universe_rejected(lookup_client):
+    """The unscanned-universe allowance is the FE market wire id `us` only
+    (see test_lookup_accepts_usa_universe_with_bare_symbols). `usa` is the
+    chart-market vocabulary (`?market=usa`), not a universe id, so it stays
+    an unknown-universe 422 like every other non-registry id."""
+    resp = lookup_client.post(
+        PATH,
+        json={
+            "symbols": ["AAPL", "MSFT"],
+            "timeframe": "1D",
+            "universe": "usa",
+        },
+    )
+
+    assert resp.status_code == 422
+    assert "unknown universe" in resp.json()["detail"]
+
 
 def test_lookup_rejects_more_than_500_symbols(lookup_client):
     symbols = [f"SYM{i}" for i in range(501)]
@@ -346,9 +411,9 @@ def test_lookup_second_identical_request_is_cached(lookup_client, monkeypatch):
     queries = []
     real = store.query_results
 
-    def counting(filters, limit=100, offset=0):
+    def counting(filters, limit=100, offset=0, **kwargs):
         queries.append(dict(filters))
-        return real(filters, limit=limit, offset=offset)
+        return real(filters, limit=limit, offset=offset, **kwargs)
 
     monkeypatch.setattr(store, "query_results", counting)
 
@@ -360,14 +425,36 @@ def test_lookup_second_identical_request_is_cached(lookup_client, monkeypatch):
     assert len(queries) == 1
 
 
+def test_lookup_uses_lite_read_without_discarded_aggregates(lookup_client, monkeypatch):
+    """Lookup consumes only data_through + the slim hit keys, so it must not
+    pay for the full summary aggregates or the per-hit 52W attach."""
+    _seed([_hit("RELIANCE", 1)])
+    seen_kwargs = []
+    real = store.query_results
+
+    def recording(filters, limit=100, offset=0, **kwargs):
+        seen_kwargs.append(kwargs)
+        return real(filters, limit=limit, offset=offset, **kwargs)
+
+    monkeypatch.setattr(store, "query_results", recording)
+
+    resp = _post(lookup_client, ["RELIANCE"])
+
+    assert resp.status_code == 200
+    assert seen_kwargs == [{"include_summary": False, "include_52w": False}]
+    body = resp.json()
+    assert body["data_through"] == "2026-11-14"
+    assert body["items"][0]["patterns"][0]["pattern_id"] == "bull_flag"
+
+
 def test_lookup_cache_is_reused_across_request_order(lookup_client, monkeypatch):
     _seed([_hit("RELIANCE", 1), _hit("TCS", 2)])
     queries = []
     real = store.query_results
 
-    def counting(filters, limit=100, offset=0):
+    def counting(filters, limit=100, offset=0, **kwargs):
         queries.append(dict(filters))
-        return real(filters, limit=limit, offset=offset)
+        return real(filters, limit=limit, offset=offset, **kwargs)
 
     monkeypatch.setattr(store, "query_results", counting)
 
@@ -383,9 +470,9 @@ def test_lookup_single_store_query_for_many_symbols(lookup_client, monkeypatch):
     queries = []
     real = store.query_results
 
-    def counting(filters, limit=100, offset=0):
+    def counting(filters, limit=100, offset=0, **kwargs):
         queries.append(dict(filters))
-        return real(filters, limit=limit, offset=offset)
+        return real(filters, limit=limit, offset=offset, **kwargs)
 
     monkeypatch.setattr(store, "query_results", counting)
 
@@ -451,6 +538,43 @@ def test_lookup_fetches_all_rows_before_capping(lookup_client):
     assert set(items) == {"AAA", "ZZZ"}
     assert items["AAA"]["count"] == 45
     assert items["ZZZ"]["count"] == 1
+
+
+def test_lookup_store_failure_logs_warning_and_is_not_cached(
+    lookup_client, monkeypatch, caplog
+):
+    """A store exception degrades to a pinned empty 200 (the Market column
+    shows a dash, never a 500), but it is logged at WARNING and the failed
+    payload is NOT cached: the next request retries the store instead of
+    serving the transient failure for the lookup TTL."""
+    _seed([_hit("RELIANCE", 1)])
+    real_query = store.query_results
+    boom_calls = []
+
+    def _boom(filters, **kwargs):
+        boom_calls.append(dict(filters))
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(store, "query_results", _boom)
+    with caplog.at_level(logging.WARNING, logger="api.chart_patterns"):
+        resp = _post(lookup_client, ["RELIANCE"])
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["items"] == []
+    assert body["data_through"] is None
+    assert body["source"] == "stored"
+    assert body["timeframe"] == "1D"
+    assert "patterns lookup store query failed" in caplog.text
+    assert "db down" in caplog.text
+    assert "timeframe=1D" in caplog.text
+
+    monkeypatch.setattr(store, "query_results", real_query)
+    retry = _post(lookup_client, ["RELIANCE"])
+
+    assert retry.status_code == 200
+    assert [item["symbol"] for item in retry.json()["items"]] == ["RELIANCE"]
+    assert len(boom_calls) == 1
 
 
 def test_lookup_name_falls_back_to_pattern_id_never_company(lookup_client):

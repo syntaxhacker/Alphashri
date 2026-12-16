@@ -351,12 +351,13 @@ export function BacktestHistory(props: BacktestHistoryProps) {
           {/* paper is the governing dense preset for backtest tables; change requires budget re-measure (approver R34). */}
           <TanStackTable<BacktestHistoryItem>
             metricsPreset="paper"
+            dense
+            stickyHeader
             remountChangedRows
             data={history()}
             columns={columns()}
             dataTestId="history-table"
             minTableWidth={HISTORY_TABLE_MIN_WIDTH}
-            stickyHeader
             enableSorting={false}
           />
         </Stack>

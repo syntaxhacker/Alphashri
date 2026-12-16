@@ -21,6 +21,8 @@ from api.reports_api.desk_trades import (
     read_open_positions,
 )
 
+pytestmark = pytest.mark.unit
+
 DATE = "2026-10-21"
 
 
@@ -318,10 +320,17 @@ def test_opt_and_legs_are_derived_from_a_straddle_symbol():
 
 @pytest.fixture()
 def desk_client(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from api.auth import get_current_user
+
     monkeypatch.setattr(desk, "JOURNAL_DIR", tmp_path)
     app = FastAPI()
     # Mirrors how nifty.py mounts the router (parent prefix /api/reports).
     app.include_router(desk.router, prefix="/api/reports")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, email="test@example.com"
+    )
     with TestClient(app) as client:
         yield client
 
@@ -353,13 +362,39 @@ def test_endpoint_rejects_bad_date(desk_client):
 
 
 def test_route_is_registered_on_the_nifty_router(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from api.auth import get_current_user
     from api.reports_api import nifty
 
     monkeypatch.setattr(desk, "JOURNAL_DIR", tmp_path)
     app = FastAPI()
     app.include_router(nifty.router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1, email="test@example.com"
+    )
     with TestClient(app) as client:
         resp = client.get(f"/api/reports/nifty/desk-trades?date={DATE}")
 
     assert resp.status_code == 200
     assert resp.json()["date"] == DATE
+
+
+def test_endpoint_requires_auth(desk_client, tmp_path):
+    from api.auth import get_current_user
+
+    _write_journal(tmp_path, [_record()])
+
+    override = desk_client.app.dependency_overrides.pop(get_current_user, None)
+    try:
+        resp = desk_client.get(f"/api/reports/nifty/desk-trades?date={DATE}")
+        assert resp.status_code == 401
+    finally:
+        if override is not None:
+            desk_client.app.dependency_overrides[get_current_user] = override
+
+    resp = desk_client.get(f"/api/reports/nifty/desk-trades?date={DATE}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["date"] == DATE
+    assert body["summary"]["closed"] == 1

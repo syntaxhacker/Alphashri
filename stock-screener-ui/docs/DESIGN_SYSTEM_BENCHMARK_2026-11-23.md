@@ -1,5 +1,7 @@
 # Design System Benchmark — 2026-11-23
 
+> **Superseded in part (2026-12-12):** this 2026-11-23 snapshot's "no virtualization / table virtualization absent" claims are superseded by opt-in `virtualize` (#710) — see [docs/PERFORMANCE.md](PERFORMANCE.md) + [docs/DESIGN_SYSTEM_A_PLUS_GATE.md](DESIGN_SYSTEM_A_PLUS_GATE.md). Historical snapshot; do not use for current guidance.
+
 **Subject:** `stock-screener-ui/src/ui` ("`@/ui`"), branch `feat/component-variations` @ `696fb937`
 **Comparators:** Ant Design, GitHub Primer, Atlassian Design System, IBM Carbon
 **Method:** source/palette/types/tests/`.storybook`/story catalog/docs read directly; no stories-only judgement. Read-only audit: no builds, servers, or source edits; only `find`, ripgrep-backed content search, and `git status`/`git log`.

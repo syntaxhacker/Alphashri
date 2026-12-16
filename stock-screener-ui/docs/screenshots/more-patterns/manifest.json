@@ -1,0 +1,49 @@
+{
+  "feature": "more-patterns",
+  "route": "/patterns",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "more-patterns-grid-1600.png": "41e60df3b16459aec4a2a727c39c2cf545a8192ba5fc41be3293aba7a872a22c",
+    "more-patterns-symmetric-chart-1600.png": "8d8e128bade9b8942619341c1935623842ff2c303b24657270e3b8fa86682552",
+    "more-patterns-tripletop-chart-1600.png": "a1f122e61b3d30aae508bdbc6de5841e8672644f00a94ea9b0a0728ad4607b39",
+    "more-patterns-morningstar-chart-1600.png": "eb3525530035fa5b437b02254a975b0e7b16e78e79bf461d5587e96a17a81525"
+  },
+  "states": [
+    {
+      "id": "grid",
+      "files": {
+        "1600": "more-patterns-grid-1600.png"
+      },
+      "covers": "Patterns grid with three confirmed new-pattern hits: TMCV Triple Top (88.4 textbook), UNIONBANK Symmetric Triangle (83.5 textbook), ABB Morning Star (62.5 fair).",
+      "mock": true
+    },
+    {
+      "id": "symmetric-chart",
+      "files": {
+        "1600": "more-patterns-symmetric-chart-1600.png"
+      },
+      "covers": "UNIONBANK Symmetric Triangle docked chart: converging resistance/support trendlines, CONFIRMED/TEXTBOOK, 83.5% confidence, detector notes with slopes/width/touches.",
+      "mock": true
+    },
+    {
+      "id": "tripletop-chart",
+      "files": {
+        "1600": "more-patterns-tripletop-chart-1600.png"
+      },
+      "covers": "TMCV Triple Top docked chart: three equal highs under the resistance line, neckline label at 463.5, breakdown follow-through, CONFIRMED/TEXTBOOK 88.4%.",
+      "mock": true
+    },
+    {
+      "id": "morningstar-chart",
+      "files": {
+        "1600": "more-patterns-morningstar-chart-1600.png"
+      },
+      "covers": "ABB Morning Star docked chart: the 3-bar pattern span highlighted with its horizontal levels at the October low-turn, CONFIRMED/FAIR 62.5% with detector notes.",
+      "mock": true
+    }
+  ],
+  "note": "Captured via tests/e2e/patterns-more-capture.spec.ts against the Vite app at the manifest head, with HTTP-layer fixtures carrying the detectors' real output (tests/mocks/morePatternEvidence.ts, generated from the Upstox 1D audit cache over 100 NIFTY symbols). Candles framed around each pattern. Viewport-only 1600x1000 captures."
+}

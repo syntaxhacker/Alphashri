@@ -22,9 +22,17 @@ vi.mock("../api/chartPatterns", async () => {
     streamResults: vi.fn(async (_query: unknown, handlers: { onError?: (e: Error) => void }) => {
       handlers.onError?.(new Error("stream unavailable"));
     }),
+    streamJobStatus: vi.fn(async (_id: unknown, handlers: { onError?: (e: Error) => void }) => {
+      handlers.onError?.(new Error("job stream unavailable"));
+    }),
   };
 });
 
+vi.mock("./auth", () => ({
+  fetchWithAuth: vi.fn(),
+}));
+
+import { fetchWithAuth } from "./auth";
 import {
   QueueFullError,
   fetchTimeframes,
@@ -38,6 +46,7 @@ import {
   fetchSymbolDetail,
   fetchSymbolChart,
   streamResults,
+  streamJobStatus,
 } from "../api/chartPatterns";
 import {
   POLL_INTERVAL_MS,
@@ -48,10 +57,17 @@ import {
   resetChartPatternsState,
   setTimeframe,
   selectTimeframe,
+  setTimeframes,
+  selectTimeframes,
   setUniverse,
   selectUniverse,
   selectSymbols,
   CUSTOM_UNIVERSE,
+  LIVE_UNIVERSE,
+  isLiveUniverse,
+  fetchLiveStatus,
+  isLiveBellEnabled,
+  setLiveBellEnabled,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -59,11 +75,13 @@ import {
   applyFilters,
   passesResultFilters,
   applyResultFilters,
+  batchSelectionLoads,
   loadCatalog,
   loadResults,
   loadSummary,
   loadActiveJobs,
   triggerScan,
+  RESULTS_STREAM_IDLE_TIMEOUT_MS,
   forceRefresh,
   pollJob,
   setScanning,
@@ -72,6 +90,8 @@ import {
   hasRestrictiveFilter,
   sortStreamedHits,
 } from "./chartPatterns";
+
+const mockedFetchWithAuth = vi.mocked(fetchWithAuth);
 
 const mocked = {
   fetchTimeframes: vi.mocked(fetchTimeframes),
@@ -85,6 +105,7 @@ const mocked = {
   fetchSymbolDetail: vi.mocked(fetchSymbolDetail),
   fetchSymbolChart: vi.mocked(fetchSymbolChart),
   streamResults: vi.mocked(streamResults),
+  streamJobStatus: vi.mocked(streamJobStatus),
 };
 
 const SUMMARY: PatternSummary = {
@@ -128,6 +149,9 @@ function mockDefaults() {
   // next case: reset to the deterministic non-streaming fallback every time.
   mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
     handlers.onError?.(new Error("stream unavailable"));
+  });
+  mocked.streamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+    handlers.onError?.(new Error("job stream unavailable"));
   });
   // Auto-scan may fire when results are empty; keep the scan queue happy and
   // its poll pending so no timer work runs unexpectedly.
@@ -211,6 +235,32 @@ describe("selectTimeframe / selectUniverse", () => {
   it("selectTimeframe is a no-op reload when unchanged", () => {
     selectTimeframe("1D");
     expect(mocked.fetchResults).not.toHaveBeenCalled();
+  });
+
+  it("selectTimeframes([]) falls back to the default timeframe and reloads with it", async () => {
+    selectTimeframes(["5m"]);
+    await flush();
+    expect(getChartPatternsState().selectedTimeframes).toEqual(["5m"]);
+    expect(getChartPatternsState().timeframe).toBe("5m");
+
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    selectTimeframes([]);
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.selectedTimeframes).toEqual(["1D"]);
+    expect(state.timeframe).toBe("1D");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(expect.objectContaining({ timeframe: "1D" }));
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(expect.objectContaining({ timeframe: "1D" }));
+  });
+
+  it("setTimeframe('') never empties the primary timeframe", () => {
+    selectTimeframes(["5m"]);
+    setTimeframe("");
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("1D");
+    expect(state.selectedTimeframes).toEqual(["1D"]);
   });
 
   it("selectUniverse reloads with the new universe", async () => {
@@ -382,6 +432,36 @@ describe("auto-scan on empty universe|timeframe", () => {
     await flush();
     expect(mocked.startScan).not.toHaveBeenCalled();
   });
+
+  it("does not auto-scan on loadCatalog when the store universe is the USA alias 'us'", async () => {
+    setUniverse("us");
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+    await flush();
+
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("does not auto-scan when selecting the USA alias 'usa' (reloadSelection path)", async () => {
+    selectUniverse("usa");
+    await flush();
+
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("still auto-scans for an Indian universe on loadCatalog (regression)", async () => {
+    setUniverse("nifty500");
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+    await flush();
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "nifty500" }),
+    );
+  });
 });
 
 describe("filters", () => {
@@ -449,6 +529,45 @@ describe("filters", () => {
     expect(mocked.fetchSummary).toHaveBeenCalledWith(
       expect.objectContaining({ symbols: ["SBIN", "TCS"], q: "bank" }),
     );
+  });
+
+  it("setFilter trims q so padded search forwards the bare query", async () => {
+    setFilter("q", "  bank  ");
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("bank");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ q: "bank" }),
+    );
+    expect(mocked.fetchResults).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: "  bank  " }),
+    );
+  });
+
+  it("spaces-only q commits as no query (blank state, no q on the wire)", async () => {
+    setFilter("q", "   ");
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ q: "" }),
+    );
+    expect(mocked.fetchResults).not.toHaveBeenCalledWith(
+      expect.objectContaining({ q: "   " }),
+    );
+    expect(hasRestrictiveFilter(getChartPatternsState().filters)).toBe(false);
+  });
+
+  it("applyFilters trims q from URL/preset patches", async () => {
+    applyFilters({ q: "  infy " });
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("infy");
+    applyFilters({ q: "   " });
+    await flush();
+    expect(getChartPatternsState().filters.q).toBe("");
+  });
+
+  it("hasRestrictiveFilter treats whitespace-only q as unset", () => {
+    expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, q: "   " })).toBe(false);
+    expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, q: " bank " })).toBe(true);
   });
 
   it("resetFilters restores defaults and reloads", async () => {
@@ -938,7 +1057,12 @@ describe("loaders", () => {
     await loadCatalog();
     const state = getChartPatternsState();
     expect(state.timeframes).toHaveLength(1);
-    expect(state.universes).toHaveLength(1);
+    // The API list plus the client-side live pseudo-universe (count 0 here:
+    // this mock has no `all_equity_tradeable` entry to borrow the count from).
+    expect(state.universes).toEqual([
+      { id: "nifty500", label: "Nifty 500", count: 500 },
+      { id: "live", label: "Live Intraday", count: 0 },
+    ]);
     expect(state.defaultUniverse).toBe("nifty500");
     expect(state.universe).toBe("nifty500");
     expect(state.families).toHaveLength(1);
@@ -1024,7 +1148,7 @@ describe("stale async responses", () => {
       .mockImplementationOnce(() => Promise.resolve({ ...SUMMARY, scanned: 999 }));
 
     const slow = loadSummary();
-    const fast = loadSummary();
+    const fast = loadSummary({ q: "newer" }); // different query: not joined, supersedes the slow one
     await fast;
     await flush();
     expect(getChartPatternsState().summary?.scanned).toBe(999);
@@ -1155,6 +1279,51 @@ describe("selectTimeframe / selectUniverse detail preservation", () => {
 });
 
 describe("pollJob", () => {
+  it("concurrent pollJob calls for the same job share one job stream", async () => {
+    setUniverse("nifty500");
+    setScanning(true);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.streamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+      await gate;
+      handlers.onStatus?.({ job_id: "cpj_1", status: "completed", done: 1, total: 1 });
+    });
+
+    const first = pollJob("cpj_1");
+    const second = pollJob("cpj_1");
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.streamJobStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reused completion (stream) skips the reload — hits are unchanged", async () => {
+    setUniverse("nifty500");
+    setScanning(true);
+    mocked.streamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+      handlers.onStatus?.({
+        job_id: "cpj_1", status: "completed", done: 1, total: 1,
+        reused: true, reused_from: "cpj_0",
+      });
+    });
+
+    await pollJob("cpj_1");
+    expect(getChartPatternsState().scanning).toBe(false);
+    expect(getChartPatternsState().job?.reused).toBe(true);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(mocked.fetchSummary).not.toHaveBeenCalled();
+  });
+
+  it("a reused completion (poll) skips the reload — hits are unchanged", async () => {
+    mocked.fetchJob.mockResolvedValue(makeJob({ status: "completed", reused: true }));
+    setUniverse("nifty500");
+    setScanning(true);
+
+    await pollJob("cpj_1");
+    expect(getChartPatternsState().scanning).toBe(false);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(mocked.fetchSummary).not.toHaveBeenCalled();
+  });
+
   it("transitions through running → completed and stops, then refreshes results", async () => {
     mocked.fetchJob.mockResolvedValueOnce(makeJob({ status: "running", queue_position: 1 })).mockResolvedValueOnce(makeJob({ status: "completed", queue_position: null }));
     setUniverse("nifty500");
@@ -1205,9 +1374,115 @@ describe("pollJob", () => {
     expect(getChartPatternsState().scanning).toBe(false);
     expect(getChartPatternsState().error).toBe("connection lost");
   });
+
+  it("a late frame from a superseded job does not patch state or flip scanning", async () => {
+    setUniverse("nifty500");
+    setScanning(true);
+    setJob(makeJob({ job_id: "cpj_A", status: "running" }));
+
+    type Handlers = import("../api/chartPatterns").JobStreamHandlers;
+    const streams = new Map<string, { handlers: Handlers; release: () => void }>();
+    mocked.streamJobStatus.mockImplementation(async (id: unknown, handlers: Handlers = {}) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      streams.set(String(id), { handlers, release });
+      await gate;
+    });
+
+    const pollA = pollJob("cpj_A");
+    void pollA;
+    // A streams a running frame, then job B supersedes it (as a fresh scan
+    // would: state job/scanning repointed at B, pollJob(B) called).
+    streams.get("cpj_A")?.handlers.onStatus?.({ job_id: "cpj_A", status: "running", done: 5, total: 10 });
+    await flush();
+    expect(getChartPatternsState().job?.job_id).toBe("cpj_A");
+
+    setJob(makeJob({ job_id: "cpj_B", status: "running", done: 0 }));
+    setScanning(true);
+    const pollB = pollJob("cpj_B");
+    void pollB;
+    streams.get("cpj_B")?.handlers.onStatus?.({ job_id: "cpj_B", status: "running", done: 1, total: 10 });
+    await flush();
+    expect(getChartPatternsState().job?.job_id).toBe("cpj_B");
+    expect(getChartPatternsState().scanning).toBe(true);
+
+    // A's late terminal frame arrives after supersede: it must be ignored.
+    streams.get("cpj_A")?.handlers.onStatus?.({ job_id: "cpj_A", status: "completed", done: 10, total: 10 });
+    streams.get("cpj_A")?.release();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.job?.job_id).toBe("cpj_B");
+    expect(state.job?.status).toBe("running");
+    expect(state.scanning).toBe(true);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+    expect(mocked.fetchSummary).not.toHaveBeenCalled();
+
+    streams.get("cpj_B")?.release();
+  });
 });
 
 describe("triggerScan", () => {
+  it("concurrent scans for the same combo share one POST /scan", async () => {
+    setUniverse("nifty500");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.startScan.mockImplementation(async () => {
+      await gate;
+      return { job_id: "cpj_join", status: "queued", queue_position: null, queue_size: 1 };
+    });
+
+    const first = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    const second = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent scans differing only in force do not join (two POSTs)", async () => {
+    setUniverse("nifty500");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let seq = 0;
+    mocked.startScan.mockImplementation(async () => {
+      await gate;
+      seq += 1;
+      return { job_id: `cpj_force_${seq}`, status: "queued", queue_position: null, queue_size: 1 };
+    });
+
+    const first = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    const second = triggerScan(true, { universe: "nifty500", timeframe: "1D" });
+    release();
+    await Promise.all([first, second]);
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(2);
+    expect(mocked.startScan.mock.calls[0][0]).toMatchObject({ force: false });
+    expect(mocked.startScan.mock.calls[1][0]).toMatchObject({ force: true });
+  });
+
+  it("concurrent custom-scope scans differing only in symbol order join (one POST, sorted key)", async () => {
+    selectSymbols(["SBIN", "TCS"]);
+    await flush();
+    mocked.startScan.mockClear();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.startScan.mockImplementation(async () => {
+      await gate;
+      return { job_id: "cpj_syms", status: "queued", queue_position: null, queue_size: 1 };
+    });
+
+    const first = triggerScan(true, { universe: CUSTOM_UNIVERSE, timeframe: "1D" });
+    // Same custom scope, symbols reordered: setFilters patches filters only
+    // (no reload/scan side effects), so the second call must join the first.
+    setFilters({ ...getChartPatternsState().filters, symbols: ["TCS", "SBIN"] });
+    const second = triggerScan(true, { universe: CUSTOM_UNIVERSE, timeframe: "1D" });
+    release();
+    await Promise.all([first, second]);
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan.mock.calls[0][0]).toMatchObject({ symbols: ["SBIN", "TCS"] });
+  });
+
   it("starts a job and begins scanning", async () => {
     mocked.startScan.mockResolvedValue({ job_id: "cpj_9", status: "queued", queue_position: 2, queue_size: 8 });
     // Keep polling pending so no interval work runs during the assertion.
@@ -1462,6 +1737,54 @@ describe("setLookbackBars lifecycle", () => {
   });
 });
 
+describe("lookback per-timeframe caps", () => {
+  it("clamps the lookback when switching the primary to 1M (single reload, clamped value on the wire)", async () => {
+    setUniverse("nifty500");
+    setLookbackBars(1000);
+    await flush();
+    expect(getChartPatternsState().lookbackBars).toBe(1000);
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    selectTimeframe("1M");
+    expect(getChartPatternsState().timeframe).toBe("1M");
+    expect(getChartPatternsState().lookbackBars).toBe(120);
+    await flush();
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ timeframe: "1M", lookback_bars: 120 }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ timeframe: "1M", lookback_bars: 120 }),
+    );
+  });
+
+  it("setLookbackBars clamps an over-cap value for the active timeframe (1W → 500)", async () => {
+    setUniverse("nifty500");
+    selectTimeframe("1W");
+    await flush();
+    setLookbackBars(1000);
+    expect(getChartPatternsState().lookbackBars).toBe(500);
+    await flush();
+    expect(mocked.startScan).toHaveBeenCalledWith(
+      expect.objectContaining({ timeframe: "1W", lookback_bars: 500 }),
+    );
+  });
+
+  it("setTimeframe clamps an over-cap lookback in the same patch", async () => {
+    setLookbackBars(1000);
+    await flush();
+    setTimeframe("1M");
+    expect(getChartPatternsState().lookbackBars).toBe(120);
+  });
+
+  it("leaves a within-cap lookback untouched on timeframe switch", async () => {
+    setUniverse("nifty500");
+    setLookbackBars(120);
+    await flush();
+    selectTimeframe("1M");
+    expect(getChartPatternsState().lookbackBars).toBe(120);
+  });
+});
+
 describe("hasRestrictiveFilter exhaustive", () => {
   it("flags every narrowing key and ignores ordering/default state", () => {
     expect(hasRestrictiveFilter({ ...DEFAULT_PATTERN_FILTERS, family: ["reversal"] })).toBe(true);
@@ -1549,7 +1872,7 @@ describe("loading + error generations", () => {
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectSlow = reject; }))
       .mockImplementationOnce(() => Promise.resolve({ ...SUMMARY, scanned: 5 }));
     const slow = loadSummary();
-    const fast = loadSummary();
+    const fast = loadSummary({ q: "newer" }); // different query: not joined, supersedes the slow one
     await fast;
     await flush();
     expect(getChartPatternsState().error).toBeNull();
@@ -1589,11 +1912,21 @@ describe("resetChartPatternsState", () => {
 });
 
 describe("loadSymbolDetail extras", () => {
+  it("scopes detail + chart to the active universe when one is set", async () => {
+    mocked.fetchSymbolDetail.mockResolvedValue({ symbol: "ASIANPAINT" } as never);
+    mocked.fetchSymbolChart.mockResolvedValue({ symbol: "ASIANPAINT", timeframe: "1D", candles: [], overlays: [] });
+    setUniverse("nifty50");
+    await loadSymbolDetail("ASIANPAINT");
+    expect(mocked.fetchSymbolDetail).toHaveBeenCalledWith("ASIANPAINT", "1D", { universe: "nifty50" });
+    expect(mocked.fetchSymbolChart).toHaveBeenCalledWith("ASIANPAINT", "1D", { universe: "nifty50" });
+  });
+
   it("forwards an explicit timeframe to detail + chart", async () => {
     mocked.fetchSymbolDetail.mockResolvedValue({ symbol: "IRCON" } as never);
     mocked.fetchSymbolChart.mockResolvedValue({ symbol: "IRCON", timeframe: "15m", candles: [], overlays: [] });
     await loadSymbolDetail("IRCON", "15m");
-    expect(mocked.fetchSymbolDetail).toHaveBeenCalledWith("IRCON", "15m");
+    // No active universe in this case: detail stays unscoped (undefined opts).
+    expect(mocked.fetchSymbolDetail).toHaveBeenCalledWith("IRCON", "15m", undefined);
     expect(mocked.fetchSymbolChart).toHaveBeenCalledWith("IRCON", "15m", {});
   });
 
@@ -1638,6 +1971,54 @@ describe("query coalescing and same-query reload", () => {
     expect(getChartPatternsState().streaming).toBe(false);
     expect(mocked.streamResults).toHaveBeenCalledTimes(1);
     expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("a duplicate loadResults call joins the in-flight stream instead of resolving early", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      await gate;
+      handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
+      handlers.onItem?.({ id: 1, symbol: "IRCON", pattern_id: "flag" } as never);
+      handlers.onDone?.();
+    });
+
+    const first = loadResults();
+    let secondSettled = false;
+    const second = loadResults().then(() => { secondSettled = true; });
+    await flush();
+    expect(secondSettled).toBe(false); // joined call waits for the shared load
+
+    release();
+    await first;
+    await second;
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("concurrent loadSummary calls for the same query share one fetch; a later call refetches", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    mocked.fetchSummary.mockImplementation(async () => {
+      await gate;
+      return SUMMARY;
+    });
+
+    const first = loadSummary();
+    const second = loadSummary();
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+
+    // The join is in-flight only (no TTL): after settle the same query refetches.
+    await loadSummary();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("concurrent loadSummary calls for different queries are not joined", async () => {
+    const first = loadSummary();
+    const second = loadSummary({ q: "newer" });
+    await Promise.all([first, second]);
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
   });
 
   it("a same-query reload keeps existing results until new items arrive", async () => {
@@ -1760,6 +2141,134 @@ describe("query coalescing and same-query reload", () => {
   });
 });
 
+describe("hydration load coalescing", () => {
+  const TF_1D = {
+    id: "1D",
+    label: "1D",
+    minutes: 1440,
+    native: true,
+    source_tf: null,
+    max_lookback_days: 730,
+    min_bars: 60,
+  };
+
+  it("batchSelectionLoads fires one pair for the final query, not one per adopted field", async () => {
+    // Cold tf=all URL adoption (container): universe, timeframe and filters
+    // land in sequence; only the final query may hit the network.
+    batchSelectionLoads(() => {
+      selectUniverse("nifty50");
+      selectTimeframes(["5m"]);
+      applyFilters({ q: "bank" });
+    });
+    await flush();
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+    expect(mocked.streamResults.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", timeframe: "5m", q: "bank" }),
+    );
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchSummary.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", timeframe: "5m", q: "bank" }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("a lookback adopted inside the batch fires one pair plus one forced scan for the final scope", async () => {
+    mocked.fetchSummary.mockResolvedValue({ ...SUMMARY, last_scan_at: new Date().toISOString() });
+    batchSelectionLoads(() => {
+      selectUniverse("nifty50");
+      setLookbackBars(250);
+    });
+    await flush();
+    await flush();
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchSummary.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", lookback_bars: 250 }),
+    );
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ universe: "nifty50", timeframe: "1D", force: true, lookback_bars: 250 }),
+    );
+  });
+
+  it("loadCatalog trailing loads skip when the same query settled during the catalog fetch (reload-list)", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [TF_1D];
+    });
+    const catalogPromise = loadCatalog();
+    // Hydration pair for the final query settles while the catalog is in flight.
+    batchSelectionLoads(() => selectUniverse("nifty50"));
+    await flush();
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    // Post-catalog trailing pair must not refetch the identical query.
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("loadCatalog trailing loads still fire when the catalog changes the effective query", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [TF_1D];
+    });
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    const catalogPromise = loadCatalog();
+    // Pre-catalog pair ran with no universe (null query); the catalog then
+    // assigns the default universe, so the trailing pair is a new query.
+    await loadSummary();
+    await loadResults();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
+    expect(mocked.fetchSummary.mock.calls[1][0]).toEqual(
+      expect.objectContaining({ universe: "nifty500", timeframe: "1D" }),
+    );
+    expect(mocked.streamResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("loadCatalog(force) trailing loads bypass the settled-skip (explicit retry)", async () => {
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    mocked.fetchTimeframes.mockImplementation(async () => {
+      await gate;
+      return [TF_1D];
+    });
+    const catalogPromise = loadCatalog(true);
+    batchSelectionLoads(() => selectUniverse("nifty50"));
+    await flush();
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(1);
+
+    releaseCatalog();
+    await catalogPromise;
+    await flush();
+    expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
+    expect(mocked.streamResults).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("filter actions vs re-entrant URL sync", () => {
   it("a stale applyFilters fired during a filter action's patch cannot revert the change", async () => {
     // The patterns URL sync re-parses the not-yet-written URL on a store
@@ -1827,5 +2336,565 @@ describe("typed API errors", () => {
     const state = getChartPatternsState();
     expect(state.apiError).toBeNull();
     expect(state.error).toBeNull();
+  });
+});
+
+describe("live pseudo-universe", () => {
+  const TF_1D = { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 };
+  const tf = (id: string) => ({ id, label: id, minutes: 0, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 });
+
+  it("isLiveUniverse matches every live form (id, label, case, trim) and nothing else", () => {
+    for (const v of ["live", "LIVE", " Live ", "Live Intraday", "LIVE INTRADAY", " live intraday "]) {
+      expect(isLiveUniverse(v), JSON.stringify(v)).toBe(true);
+    }
+    for (const v of ["nifty50", "live2", "lives", "", "custom", "all_equity_tradeable", null, undefined]) {
+      expect(isLiveUniverse(v), JSON.stringify(v)).toBe(false);
+    }
+  });
+
+  it("loadCatalog appends the live pill with an honest zero count, keeping the backend default", async () => {
+    mocked.fetchTimeframes.mockResolvedValue([TF_1D]);
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [
+        { id: "nifty50", label: "Nifty 50", count: 50 },
+        { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      ],
+      default: "nifty50",
+    });
+
+    await loadCatalog();
+    const state = getChartPatternsState();
+    expect(LIVE_UNIVERSE).toBe("live");
+    expect(state.universes).toEqual([
+      { id: "nifty50", label: "Nifty 50", count: 50 },
+      { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      // Count 0 (pill renders no number): the live scope size is backend-mode
+      // dependent, so borrowing all_equity_tradeable's count would lie.
+      { id: "live", label: "Live Intraday", count: 0 },
+    ]);
+    expect(state.defaultUniverse).toBe("nifty50");
+    expect(state.universe).toBe("nifty50");
+  });
+
+  it("loadCatalog does not duplicate the live pill when the API already returns it", async () => {
+    mocked.fetchTimeframes.mockResolvedValue([TF_1D]);
+    const apiUniverses = [
+      { id: "nifty50", label: "Nifty 50", count: 50 },
+      { id: "all_equity_tradeable", label: "All NSE Tradeable Equity", count: 2214 },
+      { id: "live", label: "Live Intraday", count: 77 },
+    ];
+    mocked.fetchUniverses.mockResolvedValue({ universes: apiUniverses, default: "nifty50" });
+
+    await loadCatalog();
+    const state = getChartPatternsState();
+    expect(state.universes).toEqual(apiUniverses);
+    expect(state.universes.filter((u) => u.id === "live")).toHaveLength(1);
+  });
+
+  it("selectUniverse(live) flows universe=live into results/summary and never auto-scans", async () => {
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(mocked.fetchResults).toHaveBeenCalledWith(expect.objectContaining({ universe: "live" }));
+    expect(mocked.fetchSummary).toHaveBeenCalledWith(expect.objectContaining({ universe: "live" }));
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("triggerScan refuses the live scope (current and pinned) without calling startScan", async () => {
+    setUniverse("live");
+    await triggerScan(true);
+    expect(mocked.startScan).not.toHaveBeenCalled();
+    expect(getChartPatternsState().error).toBe(
+      "Live Intraday updates automatically during market hours — scanning is not available for this scope.",
+    );
+    expect(getChartPatternsState().scanning).toBe(false);
+
+    mocked.fetchResults.mockClear();
+    await triggerScan(false, { universe: "live" });
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("setLookbackBars in the live scope reloads results with the new lookback but never scans or errors", async () => {
+    setUniverse("live");
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+    mocked.startScan.mockClear();
+
+    setLookbackBars(250);
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.lookbackBars).toBe(250);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", lookback_bars: 250 }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
+    expect(state.error).toBeNull();
+  });
+
+  it("selecting live from a 1D primary switches primary to 5m and queries 5m; leaving live does not switch back", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    mocked.fetchResults.mockClear();
+    mocked.fetchSummary.mockClear();
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "5m" }),
+    );
+
+    selectUniverse("nifty500");
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("5m");
+  });
+
+  it("selecting live from a 15m primary leaves the timeframe unchanged", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    setTimeframe("15m");
+    mocked.fetchResults.mockClear();
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("15m");
+    expect(state.selectedTimeframes).toEqual(["15m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "15m" }),
+    );
+  });
+
+  it("selecting live from a 1D+15m multi-selection replaces 1D with 5m and retains 15m", async () => {
+    setTimeframes([tf("1D"), tf("5m"), tf("15m")]);
+    selectTimeframes(["1D", "15m"]);
+    await flush();
+    expect(getChartPatternsState().timeframe).toBe("1D");
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m", "15m"]);
+  });
+
+  it("selecting live from 1D is a no-op when 5m is not in the registry", async () => {
+    setTimeframes([tf("1D"), tf("15m")]);
+
+    selectUniverse("live");
+    await flush();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.timeframe).toBe("1D");
+    expect(state.selectedTimeframes).toEqual(["1D"]);
+  });
+
+  it("loadCatalog with a preseeded live universe and 1D primary falls back to 5m", async () => {
+    setUniverse("live");
+    mocked.fetchTimeframes.mockResolvedValue([tf("1D"), tf("5m")]);
+    mocked.fetchUniverses.mockResolvedValue({
+      universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }],
+      default: "nifty500",
+    });
+    mocked.fetchResults.mockClear();
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+
+    const state = getChartPatternsState();
+    expect(state.universe).toBe("live");
+    expect(state.timeframe).toBe("5m");
+    expect(state.selectedTimeframes).toEqual(["5m"]);
+    expect(mocked.fetchResults).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "live", timeframe: "5m" }),
+    );
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("fetchLiveStatus returns the parsed status from the live/status endpoint", async () => {
+    const body = { enabled: true, last_poll_at: "2026-12-15T10:00:00Z", seeded_symbols: 2140 };
+    mockedFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => body,
+    } as unknown as Response);
+
+    await expect(fetchLiveStatus()).resolves.toEqual(body);
+    expect(mockedFetchWithAuth.mock.calls[0][0]).toContain("/api/chart-patterns/live/status");
+  });
+
+  it("fetchLiveStatus returns null on a non-ok response (fail-soft)", async () => {
+    mockedFetchWithAuth.mockResolvedValue({ ok: false, status: 404 } as Response);
+    await expect(fetchLiveStatus()).resolves.toBeNull();
+  });
+
+  it("fetchLiveStatus propagates network failures for the caller to hide on", async () => {
+    mockedFetchWithAuth.mockRejectedValue(new Error("network down"));
+    await expect(fetchLiveStatus()).rejects.toThrow("network down");
+  });
+});
+
+describe("live bell notifications", () => {
+  class MockNotification {
+    static permission = "granted";
+    static instances: Array<{ title: string; body?: string }> = [];
+    static requestPermission = vi.fn(async () => MockNotification.permission);
+    constructor(title: string, options?: { body?: string }) {
+      MockNotification.instances.push({ title, body: options?.body });
+    }
+  }
+
+  const bellHit = (overrides: Record<string, unknown> = {}) => ({
+    id: 1,
+    symbol: "IRCON",
+    timeframe: "5m",
+    pattern_id: "falling_wedge",
+    pattern_name: "Falling Wedge",
+    direction: "bullish",
+    status: "confirmed",
+    start_date: "2026-12-01",
+    ...overrides,
+  });
+
+  let querySeq = 0;
+  async function streamBellItems(items: unknown[]): Promise<void> {
+    const q = `bell${(querySeq += 1)}`;
+    mocked.streamResults.mockImplementationOnce(async (_query, handlers = {}) => {
+      for (const item of items) handlers.onItem?.(item as never);
+      handlers.onDone?.();
+    });
+    await loadResults({ q });
+    await flush();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    MockNotification.instances = [];
+    MockNotification.permission = "granted";
+    MockNotification.requestPermission.mockClear();
+    vi.stubGlobal("Notification", MockNotification);
+    setLiveBellEnabled(false);
+  });
+
+  afterEach(() => {
+    setLiveBellEnabled(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("enabling requests permission once and persists the flag", () => {
+    setLiveBellEnabled(true);
+    expect(isLiveBellEnabled()).toBe(true);
+    expect(MockNotification.requestPermission).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("pattern-live-bell")).toBe("true");
+
+    setLiveBellEnabled(false);
+    expect(isLiveBellEnabled()).toBe(false);
+    expect(localStorage.getItem("pattern-live-bell")).toBe("false");
+  });
+
+  it("notifies once for a new confirmed hit after the silent seed batch; duplicates stay silent", async () => {
+    setLiveBellEnabled(true);
+    // First batch after enabling seeds silently (no flood).
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toEqual([
+      { title: "TCS Falling Wedge confirmed", body: "5m · bullish" },
+    ]);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(1);
+  });
+
+  it("does not notify for forming hits, but a later confirmation of the same identity does", async () => {
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ status: "forming" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ status: "confirmed" })]);
+    expect(MockNotification.instances).toHaveLength(1);
+  });
+
+  it("never notifies while disabled", async () => {
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    setLiveBellEnabled(false);
+    await streamBellItems([bellHit({ symbol: "INFY" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+  });
+
+  it("seeds identities already in results at enable time without notifying for them", async () => {
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(getChartPatternsState().results.map((r) => r.symbol)).toEqual(["RELIANCE"]);
+
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    await streamBellItems([bellHit({ symbol: "RELIANCE" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances.map((n) => n.title)).toEqual([
+      "TCS Falling Wedge confirmed",
+    ]);
+  });
+
+  it("never notifies when permission is denied", async () => {
+    MockNotification.permission = "denied";
+    setLiveBellEnabled(true);
+    await streamBellItems([bellHit({ symbol: "SBIN" })]);
+    await streamBellItems([bellHit({ symbol: "TCS" })]);
+    expect(MockNotification.instances).toHaveLength(0);
+  });
+});
+
+describe("results load timeout bounds", () => {
+  const hit = { id: 1, symbol: "IRCON", pattern_id: "falling_wedge", confidence: 90 } as never;
+
+  it("held stream with no frame falls back to GET /results once on a cold load (tfleg sole-1D probe)", async () => {
+    // Ignores the abort signal entirely: only the raced idle bound can settle.
+    // Live repro: cold sole-1D stream sent headers/meta, then no item for
+    // >15s under load; the client aborted (~20s) and hard-failed with no
+    // /results fallback, while a non-timeout stream error fell back fine.
+    mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    const pending = loadResults();
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
+    await pending;
+
+    const state = getChartPatternsState();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBeNull();
+    expect(state.apiError).toBeNull();
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(state.total).toBe(1);
+  });
+
+  it("meta/item then silence falls back to GET /results, replacing partial items with the full payload", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
+      handlers.onItem?.(hit);
+      await gate;
+    });
+    // Mirror the switch-path onError behaviour: buffered items land, then the
+    // fallback payload replaces them wholesale (never a partial merge).
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [
+        hit,
+        { id: 2, symbol: "TCS", pattern_id: "flag", confidence: 80 } as never,
+      ],
+      total: 2,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    const pending = loadResults();
+    await flush();
+    // One ms short of the bound since the last frame: still loading, item landed.
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS - 1);
+    expect(getChartPatternsState().error).toBeNull();
+    expect(getChartPatternsState().results).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+
+    const state = getChartPatternsState();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBeNull();
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON", "TCS"]);
+    expect(state.total).toBe(2);
+    release();
+  });
+
+  it("cold loadCatalog trailing load falls back to GET /results when the stream times out pre-first-payload", async () => {
+    mocked.fetchSummary.mockResolvedValue({
+      ...SUMMARY,
+      last_scan_at: new Date().toISOString(),
+    });
+    mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    const pending = loadCatalog();
+    await flush();
+    await flush();
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
+    await pending;
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(mocked.streamResults).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBeNull();
+    expect(state.streaming).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+  });
+
+  it("stream idle timeout whose GET fallback also fails surfaces the fallback error and stays retryable", async () => {
+    mocked.streamResults.mockImplementation(() => new Promise(() => {}));
+    mocked.fetchResults.mockRejectedValueOnce(
+      new ApiError("Pattern results timed out", 0, null, "timeout"),
+    );
+
+    const pending = loadResults();
+    await vi.advanceTimersByTimeAsync(RESULTS_STREAM_IDLE_TIMEOUT_MS);
+    await pending;
+    await flush();
+
+    let state = getChartPatternsState();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+
+    // The in-flight signature was cleared, so an immediate Retry refetches.
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      handlers.onError?.(new Error("stream unavailable"));
+    });
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+    await loadResults();
+    await flush();
+
+    state = getChartPatternsState();
+    expect(state.error).toBeNull();
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("slow-but-progressing stream (frames every 10s, 30s total) succeeds without timing out", async () => {
+    let releaseItem!: () => void;
+    let releaseDone!: () => void;
+    const itemGate = new Promise<void>((resolve) => {
+      releaseItem = resolve;
+    });
+    const doneGate = new Promise<void>((resolve) => {
+      releaseDone = resolve;
+    });
+    mocked.streamResults.mockImplementation(async (_query, handlers = {}) => {
+      await itemGate;
+      handlers.onMeta?.({ total: 1, summary: SUMMARY, data_through: "2026-09-30" });
+      handlers.onItem?.(hit);
+      await doneGate;
+      handlers.onDone?.();
+    });
+
+    const pending = loadResults();
+    await vi.advanceTimersByTimeAsync(10_000);
+    releaseItem();
+    await flush();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(getChartPatternsState().error).toBeNull();
+    expect(getChartPatternsState().results).toHaveLength(1);
+    expect(getChartPatternsState().streaming).toBe(true);
+
+    releaseDone();
+    await pending;
+
+    const state = getChartPatternsState();
+    expect(state.error).toBeNull();
+    expect(state.streaming).toBe(false);
+    expect(state.loading).toBe(false);
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(mocked.fetchResults).not.toHaveBeenCalled();
+  });
+
+  it("GET fallback timeout surfaces the timeout error and a retry load refetches successfully", async () => {
+    // Default stream mock errors immediately, so this load takes the GET fallback.
+    mocked.fetchResults.mockRejectedValueOnce(
+      new ApiError("Pattern results timed out", 0, null, "timeout"),
+    );
+
+    await loadResults();
+    await flush();
+
+    let state = getChartPatternsState();
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(state.loading).toBe(false);
+    expect(state.streaming).toBe(false);
+
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [hit],
+      total: 1,
+      summary: SUMMARY,
+      data_through: "2026-09-30",
+    });
+
+    await loadResults();
+    await flush();
+
+    state = getChartPatternsState();
+    expect(state.error).toBeNull();
+    expect(state.results.map((row) => row.symbol)).toEqual(["IRCON"]);
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed results load does not auto-scan over the error surface", async () => {
+    mocked.fetchResults.mockRejectedValue(
+      new ApiError("Pattern results timed out", 0, null, "timeout"),
+    );
+
+    await loadCatalog();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.error).toBe("Pattern results timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
+    expect(mocked.startScan).not.toHaveBeenCalled();
+  });
+
+  it("loadSummary surfaces a summary timeout with kind timeout", async () => {
+    mocked.fetchSummary.mockRejectedValueOnce(
+      new ApiError("Pattern summary timed out", 0, null, "timeout"),
+    );
+
+    await loadSummary();
+    await flush();
+
+    const state = getChartPatternsState();
+    expect(state.error).toBe("Pattern summary timed out");
+    expect(state.apiError).toMatchObject({ kind: "timeout" });
   });
 });

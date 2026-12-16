@@ -18,9 +18,11 @@ import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
 import {
   HIT_HEAD_SHOULDERS,
   HIT_IRCON,
+  HIT_LATEST_ONLY,
   STORY_CANDLES,
   STORY_HITS,
   STORY_INDICATORS,
+  STORY_LATEST_ONLY_HITS,
   STORY_SR_ZONES,
   STORY_TIMEFRAMES,
   STORY_TV_ZONES,
@@ -47,7 +49,9 @@ const meta: Meta = {
           "KeyPointLegend, SRZoneSummary, PivotList). Excluded here: SymbolDockProvider — it needs a " +
           "Router, the symbol-chart hook and lazy dock panels, and its test mocks all three; " +
           "PreviewChartProvider — a context-only provider whose visible outputs (HoverPreview / " +
-          "ExpandedPanel) already have their own stories under App/Components/ChartPreviews.",
+          "ExpandedPanel) already have their own stories under App/Components/ChartPreviews. " +
+          "The chart draws only the latest hit (selectLastN by end_date desc, confidence tie-break); " +
+          "the History selector was removed — see ChartBodyLatestHitOnly.",
       },
     },
   },
@@ -131,6 +135,54 @@ export const ChartBodyLoaded: Story = {
         </DemoPanel>
       </DemoStack>
     )),
+};
+
+/**
+ * Latest-only proof: the History selector is gone and only the latest hit's
+ * lines are drawn. The fixture array is deliberately mis-ordered (latest by
+ * end_date is the middle element); the losing hits' trendline bands sit far
+ * outside the candle range so any wrong selection shows up on the chart.
+ */
+export const ChartBodyLatestHitOnly: Story = {
+  render: () =>
+    solidStory(() => {
+      const [timeframe, setTimeframe] = createSignal("1D");
+      return (
+        <DemoStack>
+          <DemoPanel title="Pattern chart · latest hit only, no History selector" detail={FIXTURE_LABEL} meta="docked fullscreen · 4 hits, latest is the middle array element" testId="story-chart-latest-only-frame">
+            <Stack gap="md">
+              <ChartErrorBoundary label="Pattern chart">
+                <ChartFrame height={560}>
+                  <PatternFullscreenView
+                    opened
+                    docked
+                    onClose={() => {}}
+                    hit={HIT_LATEST_ONLY}
+                    hits={STORY_LATEST_ONLY_HITS}
+                    candles={STORY_CANDLES}
+                    timeframe={timeframe()}
+                    timeframes={STORY_TIMEFRAMES}
+                    onTimeframeChange={setTimeframe}
+                    indicators={STORY_INDICATORS}
+                    srZones={STORY_SR_ZONES}
+                    {...NO_FETCH}
+                  />
+                </ChartFrame>
+              </ChartErrorBoundary>
+              <Text size="xs" c="dimmed">
+                {`Latest hit only — the History selector was removed. PatternChartBody draws the history-selection result ` +
+                  `selectLastN(hits, 1, true): end_date descending, confidence as tie-break; there is no History label and no ` +
+                  `1/3/5 segmented selector in the toolbar above, beside the timeframe select. Fixture order is deliberate: ` +
+                  `[0] id100 end 2026-02-26 conf 91, trendlines 122–132; [1] id101 end 2026-03-16 conf 62, trendlines 101–114 ` +
+                  `(drawn, solid, around the candles); [2] id102 end 2026-03-16 conf 41, trendlines 134–142 (same-end_date ` +
+                  `tie loser); [3] id103 end 2026-03-04 conf 99, trendlines 84–92 (last element, highest confidence). ` +
+                  `Only the id101 wedge is drawn — none of the 122–132, 134–142 or 84–92 bands appear.`}
+              </Text>
+            </Stack>
+          </DemoPanel>
+        </DemoStack>
+      );
+    }),
 };
 
 export const ChartBodyEmptyAndError: Story = {

@@ -471,7 +471,8 @@ const EXIT_BOUND_EXPIRY = new Date(Date.now() + 30 * 86400e3).toISOString().slic
  * end_ts past the last frame to that frame, so the panel's through-today
  * 23:59 bound (and the exact 15:00 deep link) carry the verified close
  * summary; an earlier bound answers with the stale 2026-12-05 10:03
- * numbers the audit found.
+ * numbers the audit found. (Expiry uses EXIT_BOUND_EXPIRY above, so
+ * ReplayPanel's closedState() does not mark the position expired.)
  */
 function exitBoundReplayRaw(url: URL): Raw {
   const endTs = url.searchParams.get("endTs") ?? "";

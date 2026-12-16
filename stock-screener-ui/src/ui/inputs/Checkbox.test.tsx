@@ -8,6 +8,24 @@ import { Switch } from "./Switch";
 
 afterEach(cleanup);
 
+describe("Checkbox — decorative copies inside a labelled row", () => {
+  it("forwards tabIndex, aria-hidden and inert to the native input", () => {
+    render(() => <Checkbox tabIndex={-1} aria-hidden="true" inert data-testid="cb-decorative" />);
+    const input = screen.getByTestId("cb-decorative");
+    expect(input).toHaveAttribute("tabindex", "-1");
+    expect(input).toHaveAttribute("aria-hidden", "true");
+    expect(input).toHaveAttribute("inert");
+  });
+
+  it("leaves all three attributes off by default", () => {
+    render(() => <Checkbox aria-label="Row" data-testid="cb-plain" />);
+    const input = screen.getByTestId("cb-plain");
+    expect(input).not.toHaveAttribute("tabindex");
+    expect(input).not.toHaveAttribute("aria-hidden");
+    expect(input).not.toHaveAttribute("inert");
+  });
+});
+
 const boxOf = (testId: string): HTMLElement =>
   screen.getByTestId(testId).nextElementSibling as HTMLElement;
 

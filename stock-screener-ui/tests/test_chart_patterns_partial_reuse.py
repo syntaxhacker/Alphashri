@@ -17,6 +17,8 @@ import api.chart_patterns as cp_api
 from api.chart_patterns import router
 from chart_patterns import jobs, scan, store
 
+pytestmark = pytest.mark.unit
+
 
 def _make_df(n: int = 80) -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")

@@ -68,14 +68,16 @@ describe("rotation roster scroll cues", () => {
     expect(screen.queryByTestId("rotation-matrix-scroll-cue")).not.toBeInTheDocument();
   });
 
-  test("ranked board shows a bottom cue until the reader reaches the end", () => {
+  // Direction A deleted the board's gradient scroll cue (styled scrollbar
+  // only); the matrix heatmap cue above is unchanged.
+  test("ranked board has no scroll cue — the styled scrollbar is enough", () => {
     render(() => (
       <RankedBoard rows={ROWS} selectedId={null} onSelect={() => {}} period="1M" />
     ));
     const scroller = screen.getByTestId("rotation-board-scroller");
     makeScrollable(scroller);
     fireEvent.scroll(scroller);
-    expect(screen.getByTestId("rotation-board-scroll-cue")).toHaveTextContent("Scroll ↓");
+    expect(screen.queryByTestId("rotation-board-scroll-cue")).not.toBeInTheDocument();
 
     scroller.scrollTop = 300;
     fireEvent.scroll(scroller);

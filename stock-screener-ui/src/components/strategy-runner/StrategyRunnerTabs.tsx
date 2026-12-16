@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, Show } from "solid-js";
 import {
   Tabs,
   Text,
@@ -10,6 +10,7 @@ import {
 } from "@/ui";
 import type { TableColumnDef } from "../common/TanStackTable";
 import * as palette from "@/ui/palette";
+import { IconMinus, IconPlus } from "@/ui/icons";
 import {
   getPnLTextColor,
   formatTimeOnly,
@@ -49,6 +50,15 @@ function f1(v: any): string { return toN(v).toFixed(1); }
 function formatPF(pf: number): string {
   if (pf === 0 || !isFinite(pf)) return "\u2014";
   return pf.toFixed(2);
+}
+
+/** TradeChart fetches by symbol for the entry date, so a trade missing either cannot mount one. */
+function canExpandTrade(trade: StrategyRunnerTrade): boolean {
+  return Boolean(trade.symbol && trade.entry_time);
+}
+
+function tradeKeyOf(trade: StrategyRunnerTrade): string {
+  return `${trade.bot_uuid}-${trade.symbol}-${trade.entry_time}`;
 }
 
 /* ───── By Bot Tab ───── */
@@ -136,7 +146,7 @@ function ByBotTab(props: { summary: StrategyRunnerSummary | null; trades: Strate
   return (
     <Show when={botEntries().length > 0} fallback={<Text c="dimmed" ta="center" py="lg">No bot data yet</Text>}>
       <ScrollArea className="min-h-0 flex-1">
-        <TanStackTable data={botEntries()} columns={columns()} enableSorting={false} />
+        <TanStackTable dense stickyHeader data={botEntries()} columns={columns()} enableSorting={false} />
       </ScrollArea>
     </Show>
   );
@@ -203,8 +213,8 @@ function BySymbolTab(props: TabsProps) {
     {
       id: "bots_traded",
       header: "Bots Hit",
-      meta: { align: "center" },
-      cell: ({ row }) => <Text size="xs" ta="center" class="font-mono tabular-nums">{row.original.bots_traded}/{row.original.total_bots}</Text>,
+      meta: { align: "right" },
+      cell: ({ row }) => <Text size="xs" ta="right" class="font-mono tabular-nums">{row.original.bots_traded}/{row.original.total_bots}</Text>,
     },
     { id: "total_trades", header: "Trades", accessorKey: "total_trades", meta: { align: "right" }, cell: ({ row }) => <Text size="xs" ta="right" class="font-mono tabular-nums">{row.original.total_trades}</Text> },
     {
@@ -254,7 +264,7 @@ function BySymbolTab(props: TabsProps) {
   return (
     <Show when={symbolEntries().length > 0} fallback={<Text c="dimmed" ta="center" py="lg">No symbol data yet</Text>}>
       <ScrollArea className="min-h-0 flex-1">
-        <TanStackTable data={symbolEntries()} columns={columns()} enableSorting={false} />
+        <TanStackTable dense stickyHeader data={symbolEntries()} columns={columns()} enableSorting={false} />
       </ScrollArea>
     </Show>
   );
@@ -264,7 +274,6 @@ function BySymbolTab(props: TabsProps) {
 
 function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
   let bottomRef: HTMLDivElement | undefined;
-  const [expandedTrade, setExpandedTrade] = createSignal<string | null>(null);
 
   createEffect(() => {
     const count = props.trades.length;
@@ -362,19 +371,23 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
       header: "Chart",
       enableSorting: false,
       meta: { align: "center" },
-      cell: ({ row }) => {
-        const tradeKey = `${row.original.bot_uuid}-${row.original.symbol}-${row.original.entry_time}`;
-        return (
-          <ActionIcon
-            size="xs"
-            variant={expandedTrade() === tradeKey ? "filled" : "subtle"}
-            color={expandedTrade() === tradeKey ? "primary" : "secondary"}
-            onClick={(e: MouseEvent) => { e.stopPropagation(); setExpandedTrade(expandedTrade() === tradeKey ? null : tradeKey); }}
-          >
-            <Text size="xs">{expandedTrade() === tradeKey ? "−" : "+"}</Text>
-          </ActionIcon>
-        );
-      },
+      cell: ({ row }) => (
+        <ActionIcon
+          size="xs"
+          variant={row.isExpanded() ? "filled" : "subtle"}
+          color={row.isExpanded() ? "primary" : "secondary"}
+          aria-label={row.isExpanded() ? "Hide trade chart" : "Show trade chart"}
+          aria-expanded={row.isExpanded()}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            // row.toggle() flips the table's expandedRows unconditionally, so
+            // gate here: a non-expandable row must stay labelled "Show".
+            if (canExpandTrade(row.original)) row.toggle();
+          }}
+        >
+          {row.isExpanded() ? <IconMinus size={12} aria-hidden="true" /> : <IconPlus size={12} aria-hidden="true" />}
+        </ActionIcon>
+      ),
     },
   ]);
 
@@ -387,13 +400,13 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
         </Group>
         <ScrollArea className="min-h-0 flex-1" style={{ flex: 1 }} h="100%">
           <TanStackTable<StrategyRunnerTrade>
+            dense
+            stickyHeader
             data={props.trades}
             columns={columns()}
             enableSorting
-            getRowCanExpand={(trade) => {
-              const key = `${trade.bot_uuid}-${trade.symbol}-${trade.entry_time}`;
-              return expandedTrade() === key;
-            }}
+            getRowKey={(trade) => tradeKeyOf(trade)}
+            getRowCanExpand={canExpandTrade}
             renderSubComponent={(trade) => (
               <Box p="md" className="bg-fin-surface">
                 <TradeChart
@@ -452,19 +465,19 @@ function CorrelationTab(props: TabsProps) {
         id: botName,
         header: () => <Text size="xs" fw={500}>{botName}</Text>,
         enableSorting: false,
-        meta: { align: "center" },
+        meta: { align: "right" },
         cell: ({ row }) => {
           const symbol = row.original.symbol;
           const botTrades = props.trades.filter((t) => t.symbol === symbol && t.bot_name === botName);
           if (botTrades.length === 0) {
             return (
-              <Text size="xs" c="dimmed" ta="center">{"\u2014"}</Text>
+              <Text size="xs" c="dimmed" ta="right">{"\u2014"}</Text>
             );
           }
           const netPnl = botTrades.reduce((s, t) => s + t.net_pnl, 0);
           const wins = botTrades.filter((t) => t.pnl > 0).length;
           return (
-            <Box ta="center" className="px-1 py-[2px]" style={{ "background-color": netPnl > 0 ? palette.TINT_POSITIVE : palette.TINT_NEGATIVE }}>
+            <Box ta="right" className="px-1 py-[2px]" style={{ "background-color": netPnl > 0 ? palette.TINT_POSITIVE : palette.TINT_NEGATIVE }}>
               <Text size="xs" fw={500} c={netPnl > 0 ? "success" : "error"} class="font-mono tabular-nums">
                 {netPnl >= 0 ? "+" : ""}{netPnl.toFixed(0)}
               </Text>
@@ -489,7 +502,7 @@ function CorrelationTab(props: TabsProps) {
       }
     >
       <ScrollArea className="min-h-0 flex-1">
-        <TanStackTable data={symbolRows()} columns={columns()} enableSorting={false} />
+        <TanStackTable dense stickyHeader data={symbolRows()} columns={columns()} enableSorting={false} />
       </ScrollArea>
     </Show>
   );

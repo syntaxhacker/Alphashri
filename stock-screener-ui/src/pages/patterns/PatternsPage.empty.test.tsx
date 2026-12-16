@@ -68,8 +68,63 @@ describe("PatternsPage empty and error states", () => {
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
     expect(screen.queryByText(/No patterns match the current filters/i)).not.toBeInTheDocument();
 
+    // Retry refetches the failed load; it must not start a fresh scan job
+    // (the empty state keeps the Scan CTA for that).
+    // Enabled Retry keeps the orange-filled primary treatment.
+    expect(screen.getByTestId("patterns-error-retry").className).toContain("ui-button-primary-bg");
     fireEvent.click(screen.getByTestId("patterns-error-retry"));
-    expect(props.scan).toHaveBeenCalledTimes(1);
+    expect(props.refresh).toHaveBeenCalledTimes(1);
+    expect(props.scan).not.toHaveBeenCalled();
+  });
+
+  // Retry now refetches the failed load (retryLoad, not a scan), but it stays
+  // disabled in the read-only live scope like the other scan-adjacent CTAs.
+  // The surface model carries the display label for the universe id (PatternsPage
+  // `displayUniverse`): pin every form it can take for `live`.
+  test("error-state retry is disabled in the live scope (fallback upper-case label)", () => {
+    r(() => (
+      <PatternsPage
+        {...makeProps({ universe: "live", results: [], total: 0, error: "Scan failed: boom" })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-error-retry")).toBeDisabled();
+    // Live-disabled reads inactive: neutral surface, no orange fill.
+    expect(screen.getByTestId("patterns-error-retry").className).toContain(
+      "ui-button-neutral-surface-alt",
+    );
+    expect(screen.getByTestId("patterns-error-retry").className).not.toContain(
+      "ui-button-primary-bg",
+    );
+  });
+
+  test("error-state retry is disabled in the live scope (registry label)", () => {
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          universes: [{ id: "live", label: "Live Intraday", count: 2214 }],
+          universe: "live",
+          results: [],
+          total: 0,
+          error: "Scan failed: boom",
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-error-retry")).toBeDisabled();
+  });
+
+  test("error-state retry is disabled in the live scope (raw id form)", () => {
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          universes: [{ id: "live", label: "live", count: 0 }],
+          universe: "live",
+          results: [],
+          total: 0,
+          error: "Scan failed: boom",
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-error-retry")).toBeDisabled();
   });
 
   test("a failed scan keeps the alert above rows that are already showing", () => {

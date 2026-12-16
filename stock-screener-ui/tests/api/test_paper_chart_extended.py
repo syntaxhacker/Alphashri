@@ -213,6 +213,34 @@ class TestResampleTimeframe:
         assert response.status_code == 200
         assert len(response.json()["candles"]) > 0
 
+    def test_resample_1hour_today_utc_anchors_at_0915_ist(self, client, auth_headers, mock_trading_deps):
+        mock_trader, mock_journal = mock_trading_deps
+        idx = pd.date_range("2026-12-02 03:45", periods=375, freq="1min", tz="UTC")
+        utc_df = pd.DataFrame({
+            "open": [100.0 + i for i in range(375)],
+            "high": [102.0 + i for i in range(375)],
+            "low": [99.0 + i for i in range(375)],
+            "close": [101.0 + i for i in range(375)],
+            "volume": [10] * 375,
+        }, index=idx)
+        mock_api = MagicMock()
+        mock_api.fetch_intraday_data_v3.return_value = utc_df
+        with patch("api.paper.endpoints.get_cached_candles", return_value=(None, False)), \
+             patch("api.paper.endpoints.save_cached_candles"), \
+             patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api), \
+             patch("api.paper.endpoints.get_paper_trader", return_value=mock_trader), \
+             patch("api.paper_trading.get_journal", return_value=mock_journal, create=True):
+            response = client.get("/api/paper/chart/ONGC?timeframe=1hour", headers=auth_headers)
+        assert response.status_code == 200
+        candles = response.json()["candles"]
+        ist_labels = [
+            pd.Timestamp(c["time"]).tz_convert("Asia/Kolkata").strftime("%H:%M")
+            for c in candles
+        ]
+        assert ist_labels == ["09:15", "10:15", "11:15", "12:15", "13:15", "14:15", "15:15"]
+        assert candles[0]["volume"] == 600  # full opening hour
+        assert candles[-1]["volume"] == 150  # 15:15 stub stays (25% rule)
+
     def test_resample_1min_passthrough(self, client, auth_headers, sample_1min_df, mock_trading_deps):
         mock_trader, mock_journal = mock_trading_deps
         mock_api = MagicMock()

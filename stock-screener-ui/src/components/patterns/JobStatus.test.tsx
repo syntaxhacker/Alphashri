@@ -39,6 +39,39 @@ describe("JobStatus", () => {
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
   });
 
+  test("groups large scan counts in Indian formatting", () => {
+    render(() => (
+      <JobStatus
+        job={{ ...JOB, done: 1234567, total: 2345678, failed: 1234, skipped: 12345 }}
+        queuePosition={null}
+        scanning
+      />
+    ));
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scanning 12,34,567/23,45,678");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("1,234 failed");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("12,345 skipped");
+    cleanup();
+    render(() => (
+      <JobStatus
+        job={{ ...JOB, status: "queued", queue_position: 1234, total: 0, done: 0 }}
+        queuePosition={1234}
+        scanning={false}
+      />
+    ));
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("position 1,234");
+  });
+
+  test("passes an annotated data-through stamp through verbatim", () => {
+    render(() => (
+      <JobStatus
+        job={{ ...JOB, status: "completed", data_through: "2026-10-01 (delayed)" }}
+        queuePosition={null}
+        scanning={false}
+      />
+    ));
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 2026-10-01 (delayed)");
+  });
+
   test("shows the bounded-queue position when queued", () => {
     render(() =>       <JobStatus
         job={{ ...JOB, status: "queued", queue_position: 2, total: 0, done: 0 }}
@@ -54,7 +87,7 @@ describe("JobStatus", () => {
         queuePosition={null}
         scanning={false}
       />);
-    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 2026-09-30");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 30 Sep 2026");
   });
 
   test("reports a completed scan without a data-through stamp", () => {
@@ -68,13 +101,14 @@ describe("JobStatus", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
-  test("reports a failed scan with the error message", () => {
+  test("reports a failed scan without leaking the raw error", () => {
     render(() =>       <JobStatus
         job={{ ...JOB, status: "failed", error: "boom" }}
         queuePosition={null}
         scanning={false}
       />);
-    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scan failed: boom");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scan failed");
+    expect(screen.getByTestId("patterns-job-status")).not.toHaveTextContent("boom");
   });
 
   test("reports a failed scan without an error message", () => {
@@ -134,7 +168,7 @@ describe("JobStatus", () => {
         queuePosition={null}
         scanning={false}
       />);
-    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 2026-09-30");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 30 Sep 2026");
     expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("reused (data unchanged)");
   });
 
@@ -159,7 +193,7 @@ describe("JobStatus", () => {
     // Provenance is a toolbar-chip concern; the status line keeps its contract
     // and must never crash on the extra payload.
     expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Last scan complete");
-    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 2026-09-30");
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("through 30 Sep 2026");
   });
 
   test("reports a fresh completed scan with provenance normally", () => {
@@ -210,6 +244,6 @@ describe("JobStatus", () => {
     setJob({ ...JOB, status: "completed", data_through: "2026-09-30" });
     setScanning(false);
     expect(live).toHaveTextContent("Last scan complete");
-    expect(live).toHaveTextContent("through 2026-09-30");
+    expect(live).toHaveTextContent("through 30 Sep 2026");
   });
 });

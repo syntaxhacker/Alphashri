@@ -7,6 +7,7 @@ import type {
   ChartIndicators,
   ChartPayload,
   PatternHitDTO,
+  PatternMatrixHitDTO,
   PatternMatrixRow,
   SRZone,
 } from "@/types/chartPatterns";
@@ -15,6 +16,8 @@ import {
   __resetFullscreenChartCacheForTests,
   fullscreenChartCacheKey,
   fullscreenHitIdentity,
+  getCachedSymbolChart,
+  mergeFetchedHit,
   prefetchSymbolChart,
   usePatternFullscreen,
 } from "./patternsFullscreen";
@@ -137,6 +140,122 @@ const settled = (api: Api) =>
     expect(api.fullscreen()?.loading).toBe(false);
     expect(api.fullscreen()?.patternsLoading).toBe(false);
   });
+
+describe("mergeFetchedHit (stored-hit resolve)", () => {
+  const enrichedClick = (): PatternHitDTO => ({
+    ...makeHit(11, "2026-11-13"),
+    status: "forming",
+    last_close: 998,
+    day_change_pct: 0.81,
+    display_status: "armed",
+    pct_to_trigger: -0.2,
+    breakout_score: 81.2,
+    to_52w_high: -3.4,
+    trigger_upper: 1000,
+    trigger_lower: 975,
+    candles: candleSeries(3, 998),
+  });
+
+  test("null/undefined fetched hit keeps the clicked hit untouched", () => {
+    const clicked = enrichedClick();
+    expect(mergeFetchedHit(clicked, null)).toBe(clicked);
+    expect(mergeFetchedHit(clicked, undefined)).toBe(clicked);
+  });
+
+  test("fetched nulls do not clobber clicked enriched fields", () => {
+    const merged = mergeFetchedHit(enrichedClick(), {
+      ...makeHit(11, "2026-11-13"),
+      confidence: 55.5,
+      last_close: null,
+      day_change_pct: null,
+      display_status: null,
+      pct_to_trigger: null,
+      breakout_score: null,
+      to_52w_high: null,
+      trigger_upper: null,
+      trigger_lower: null,
+      candles: [],
+    });
+    // Defined fetched values win...
+    expect(merged.confidence).toBe(55.5);
+    // ...but the list values the dock must mirror survive the unenriched fetch.
+    expect(merged.last_close).toBe(998);
+    expect(merged.day_change_pct).toBe(0.81);
+    expect(merged.display_status).toBe("armed");
+    expect(merged.pct_to_trigger).toBe(-0.2);
+    expect(merged.breakout_score).toBe(81.2);
+    expect(merged.to_52w_high).toBe(-3.4);
+    expect(merged.trigger_upper).toBe(1000);
+    expect(merged.candles).toHaveLength(3);
+  });
+
+  test("defined falsy fetched values (0/false) still win over clicked", () => {
+    const merged = mergeFetchedHit(enrichedClick(), {
+      ...makeHit(11, "2026-11-13"),
+      breakout_score: 0,
+      volume_confirmed: false,
+    });
+    expect(merged.breakout_score).toBe(0);
+    expect(merged.volume_confirmed).toBe(false);
+  });
+});
+
+describe("usePatternFullscreen (page) stored-hit resolve keeps list enrichment", () => {
+  beforeEach(() => {
+    vi.mocked(fetchQuotes).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  test("opening a stored card keeps enriched pill/BO/change when /hit returns nulls", async () => {
+    const clicked: PatternHitDTO = {
+      ...makeHit(11, "2026-11-13"),
+      status: "forming",
+      last_close: 998,
+      day_change_pct: 0.81,
+      display_status: "armed",
+      pct_to_trigger: -0.2,
+      breakout_score: 81.2,
+      to_52w_high: -3.4,
+      trigger_upper: 1000,
+      trigger_lower: 975,
+      candles: candleSeries(3, 998),
+    };
+    // Older-backend shape: no frame enrichment, derived fields null.
+    vi.mocked(fetchPatternHit).mockResolvedValue({
+      ...makeHit(11, "2026-11-13"),
+      status: "forming",
+      confidence: 55.5,
+      last_close: null,
+      day_change_pct: null,
+      display_status: null,
+      pct_to_trigger: null,
+      breakout_score: null,
+      to_52w_high: null,
+      trigger_upper: null,
+      trigger_lower: null,
+      candles: [],
+    });
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload());
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.openFromCard(clicked);
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    const resolvedHit = api.fullscreen()?.hit;
+    expect(resolvedHit?.confidence).toBe(55.5);
+    expect(resolvedHit?.display_status).toBe("armed");
+    expect(resolvedHit?.pct_to_trigger).toBe(-0.2);
+    expect(resolvedHit?.breakout_score).toBe(81.2);
+    expect(resolvedHit?.day_change_pct).toBe(0.81);
+    expect(resolvedHit?.last_close).toBe(998);
+  });
+});
 
 describe("usePatternFullscreen (page) hit selection across reloads", () => {
   beforeEach(() => {
@@ -720,7 +839,7 @@ describe("usePatternFullscreen (page) timeframe switch integrity", () => {
     const failedRestore = deferred<ChartPayload>();
     vi.mocked(fetchSymbolChart).mockImplementationOnce(() => failedRestore.promise);
     // Expire the 1D cache so the restore really hits the failing request.
-    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 60_000);
     api.changeFullscreenTimeframe("1D");
     nowSpy.mockRestore();
     expect(api.fullscreen()?.hit).toBeNull();
@@ -811,7 +930,7 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     vi.clearAllMocks();
   });
 
-  const matrixRowFor = (best: PatternHitDTO): PatternMatrixRow => ({
+  const matrixRowFor = (best: PatternMatrixHitDTO): PatternMatrixRow => ({
     symbol: best.symbol,
     name: null,
     ltp: null,
@@ -853,7 +972,8 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     const enriched = { ...slim, candles: candleSeries(3) };
     const row = matrixRowFor(slim);
     const clicked = buildMatrixRows([row], [enriched], 1)[0].best!;
-    expect(clicked.candles).toHaveLength(3);
+    // The enriched swap keeps the full runtime object behind the slim row type.
+    expect((clicked as PatternHitDTO).candles).toHaveLength(3);
 
     const pending = deferred<ChartPayload>();
     vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
@@ -875,12 +995,18 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     const row = matrixRowFor(slim);
     const clicked = buildMatrixRows([row], [other], 1)[0].best!;
     expect(clicked).toBe(slim);
-    expect(clicked.candles).toBeUndefined();
+    expect("candles" in clicked).toBe(false);
 
     vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
       ...chartPayload([slim]),
       candles: candleSeries(2),
     }));
+    // The slim hit carries only identity fields; the dock re-loads the full
+    // hit by id on open, so notes/trendlines come from that fetch.
+    vi.mocked(fetchPatternHit).mockResolvedValue({
+      ...makeHit(7, "2026-11-13"),
+      notes: "full hit notes",
+    });
 
     hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
     const api = hook.result.current;
@@ -892,6 +1018,8 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
 
     await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
     expect(api.fullscreen()?.candles).toHaveLength(2);
+    expect(fetchPatternHit).toHaveBeenCalledWith(7);
+    expect(api.fullscreen()?.hit?.notes).toBe("full hit notes");
   });
 
   test("matrix best-hit without candles paints the warm cache on the first tick", async () => {
@@ -928,7 +1056,7 @@ describe("usePatternFullscreen (page) first-paint without a skeleton", () => {
     const pending = deferred<ChartPayload>();
     vi.mocked(fetchSymbolChart).mockClear();
     vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
-    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 60_000);
     // A different pattern on the same symbol+frame: not the pinned identity,
     // but the painted candle series is still the right frame to keep.
     api.openFromCard(makeHit(2, "2026-11-12"));
@@ -1336,6 +1464,45 @@ describe("usePatternFullscreen market threading (dock US fetch)", () => {
     for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("market");
   });
 
+  test("a universe-scoped hook sends universe on every symbol-chart fetch phase", async () => {
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "nifty50" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ universe: "nifty50" });
+  });
+
+  test("an unscoped hook sends no universe opt (newest-row default unchanged)", async () => {
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("universe");
+  });
+
+  // F2: the list maps `custom` to an unscoped query (chartPatterns baseQuery /
+  // loadSymbolDetail), so the dock must not filter stored hits to `custom` jobs.
+  test("a custom-scoped hook sends no universe opt (matches the unscoped list)", async () => {
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "custom" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).not.toHaveProperty("universe");
+  });
+
   test("refresh and timeframe change keep the usa market on state and fetch", async () => {
     hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
     const api = hook.result.current;
@@ -1482,5 +1649,338 @@ describe("usePatternFullscreen (page) rapid reselection and phase-2 failure", ()
     expect(api.fullscreen()?.patternsLoading).toBe(false);
     expect(api.fullscreen()?.chartError ?? null).toBeNull();
     expect(api.fullscreen()?.hit).toBeNull();
+  });
+});
+
+describe("cached-first seed paint (stale SWR) and abort", () => {
+  beforeEach(() => {
+    marketClock.isMarketOpenNow.mockReturnValue(true);
+    vi.mocked(fetchPatternHit).mockResolvedValue(null as never);
+    vi.mocked(fetchQuotes).mockResolvedValue([{ symbol: "KAYNES", close: 100, change: 1 }]);
+  });
+
+  afterEach(() => {
+    hook?.unmount();
+    hook = undefined;
+    vi.clearAllMocks();
+  });
+
+  const dockHook = () =>
+    renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", storedFirst: true, detectPatternsByDefault: false }),
+    );
+
+  test("a stale payload paints candles+indicators+srZones+hits on reopen before revalidation resolves", async () => {
+    const seededHit = makeHit(11, "2026-11-13");
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([seededHit]),
+      candles: candleSeries(3, 111),
+      indicators: indicatorsFor(3),
+      sr_zones: SR_ZONES,
+      stale: true,
+      data_source: "cache",
+    }));
+
+    hook = dockHook();
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    api.closeFullscreen();
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    api.openFromSymbol("KAYNES");
+    // Synchronous seed tick: stale entries are seed-usable (never fresh).
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(api.fullscreen()?.candles[0].c).toBe(111);
+    expect(api.fullscreen()?.hit?.id).toBe(seededHit.id);
+    expect(api.fullscreen()?.hits.map((h) => h.id)).toEqual([seededHit.id]);
+    expect(api.fullscreen()?.indicators?.series[0].values).toHaveLength(3);
+    expect(api.fullscreen()?.srZones).toHaveLength(1);
+    expect(api.fullscreen()?.stale).toBe(true);
+    // The seed paint clears the spinner (phase-1 semantics); revalidation is
+    // in flight behind it, which the fetch count pins below.
+    expect(api.fullscreen()?.loading).toBe(false);
+    // Revalidation always fires for a seeded-stale entry.
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+
+    const freshHit = makeHit(12, "2026-11-13");
+    pending.resolve({
+      ...chartPayload([freshHit]),
+      candles: candleSeries(2, 222),
+      indicators: indicatorsFor(2),
+      sr_zones: [],
+      stale: false,
+    });
+    await settled(api);
+    expect(api.fullscreen()?.candles[0].c).toBe(222);
+    expect(api.fullscreen()?.hit?.id).toBe(freshHit.id);
+    expect(api.fullscreen()?.stale).toBe(false);
+  });
+
+  test("an appended cache+tail payload seeds hits (no identity skeleton) and still revalidates", async () => {
+    const seededHit = makeHit(21, "2026-11-13");
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([seededHit]),
+      candles: candleSeries(3, 111),
+      data_source: "cache+tail",
+      appended: 2,
+    }));
+
+    hook = dockHook();
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    await settled(api);
+    api.closeFullscreen();
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    api.previewFromSymbol("KAYNES");
+    expect(api.fullscreen()?.hit?.id).toBe(seededHit.id);
+    expect(api.fullscreen()?.hits.map((h) => h.id)).toEqual([seededHit.id]);
+    expect(api.fullscreen()?.candles).toHaveLength(3);
+    expect(fetchSymbolChart).toHaveBeenCalled();
+
+    pending.resolve({ ...chartPayload(), candles: candleSeries(1, 222) });
+    await settled(api);
+  });
+
+  test("cache+tail-failed with zero candles never seeds garbage", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([makeHit(31, "2026-11-13")]),
+      candles: [],
+      stale: true,
+      data_source: "cache+tail-failed",
+      error: "fetch_timeout",
+      note: "tail down",
+    }));
+
+    hook = dockHook();
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    api.closeFullscreen();
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+
+    api.openFromSymbol("KAYNES");
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(api.fullscreen()?.hit).toBeNull();
+    expect(api.fullscreen()?.hits).toEqual([]);
+
+    pending.resolve({ ...chartPayload(), candles: candleSeries(1) });
+    await settled(api);
+  });
+
+  test("a seed older than the seed bound does not paint", async () => {
+    vi.mocked(fetchSymbolChart).mockImplementation(async () => ({
+      ...chartPayload([makeHit(41, "2026-11-13")]),
+      candles: candleSeries(3, 111),
+      stale: true,
+    }));
+
+    hook = dockHook();
+    const api = hook.result.current;
+    api.openFromSymbol("KAYNES");
+    await settled(api);
+    api.closeFullscreen();
+
+    const pending = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => pending.promise);
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 60_000);
+    api.openFromSymbol("KAYNES");
+    nowSpy.mockRestore();
+
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(api.fullscreen()?.hit).toBeNull();
+    expect(api.fullscreen()?.loading).toBe(true);
+
+    pending.resolve({ ...chartPayload(), candles: candleSeries(1, 222) });
+    await settled(api);
+  });
+
+  test("getCachedSymbolChart prefers phase p then l and respects the exact key parts", async () => {
+    const pHit = makeHit(51, "2026-11-13");
+    vi.mocked(fetchSymbolChart).mockImplementation(async (_symbol, _tf, opts) =>
+      typeof opts === "object" && (opts as { detectPatterns?: boolean })?.detectPatterns
+        ? { ...chartPayload([pHit]), candles: candleSeries(3) }
+        : { ...chartPayload([]), candles: candleSeries(2) },
+    );
+
+    await prefetchSymbolChart("KAYNES", { timeframe: "1D" });
+    expect(getCachedSymbolChart("KAYNES", { timeframe: "1D" })?.hits?.map((h) => h.id)).toEqual([51]);
+    expect(getCachedSymbolChart("KAYNES", { timeframe: "5m" })).toBeNull();
+    expect(getCachedSymbolChart("KAYNES", { timeframe: "1D", asOf: "2026-01-01" })).toBeNull();
+    expect(getCachedSymbolChart("OTHER", { timeframe: "1D" })).toBeNull();
+
+    // Phase l alone is the fallback when no p entry exists.
+    __resetFullscreenChartCacheForTests();
+    await prefetchSymbolChart("KAYNES", { timeframe: "1D", detectPatterns: false });
+    expect(getCachedSymbolChart("KAYNES", { timeframe: "1D" })?.candles).toHaveLength(2);
+  });
+
+  test("superseding with a different symbol aborts the previous joined fetch", async () => {
+    const signals = new Map<string, AbortSignal>();
+    const pending = new Map<string, ReturnType<typeof deferred<ChartPayload>>>();
+    const forSymbol = (symbol: string) => {
+      let entry = pending.get(symbol);
+      if (!entry) {
+        entry = deferred<ChartPayload>();
+        pending.set(symbol, entry);
+      }
+      return entry;
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation((symbol, _tf, opts) => {
+      const signal = (opts as { signal?: AbortSignal } | undefined)?.signal;
+      if (signal) signals.set(symbol, signal);
+      return forSymbol(symbol).promise;
+    });
+
+    hook = dockHook();
+    const api = hook.result.current;
+    api.openFromSymbol("AAA");
+    const aaaSignal = signals.get("AAA");
+    expect(aaaSignal).toBeInstanceOf(AbortSignal);
+    expect(aaaSignal?.aborted).toBe(false);
+
+    api.openFromSymbol("BBB");
+    expect(aaaSignal?.aborted).toBe(true);
+    expect(signals.get("BBB")?.aborted).toBe(false);
+
+    forSymbol("BBB").resolve({ ...chartPayload(), symbol: "BBB", candles: candleSeries(1) });
+    await settled(api);
+    forSymbol("AAA").resolve({ ...chartPayload(), symbol: "AAA", candles: candleSeries(9, 999) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(api.fullscreen()?.symbol).toBe("BBB");
+  });
+
+  test("pinning the same symbol+timeframe does not abort the joined preview fetch", async () => {
+    const phase1 = deferred<ChartPayload>();
+    const phase2 = deferred<ChartPayload>();
+    const signals: AbortSignal[] = [];
+    vi.mocked(fetchSymbolChart).mockImplementation((_symbol, _tf, opts) => {
+      const signal = (opts as { signal?: AbortSignal } | undefined)?.signal;
+      if (signal) signals.push(signal);
+      return (opts as { detectPatterns?: boolean } | undefined)?.detectPatterns
+        ? phase2.promise
+        : phase1.promise;
+    });
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+    api.previewFromSymbol("KAYNES");
+    expect(signals[0]?.aborted).toBe(false);
+
+    api.openFromSymbol("KAYNES");
+    expect(signals[0]?.aborted).toBe(false);
+    expect(
+      vi.mocked(fetchSymbolChart).mock.calls.filter(
+        (call) => (call[2] as { detectPatterns?: boolean } | undefined)?.detectPatterns === false,
+      ),
+    ).toHaveLength(1);
+
+    phase1.resolve({ ...chartPayload([]), candles: candleSeries(3) });
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+    phase2.resolve({ ...chartPayload([makeHit(61, "2026-11-13")]), candles: candleSeries(3) });
+    await settled(api);
+    expect(api.fullscreen()?.pinned).toBe(true);
+    expect(api.fullscreen()?.hit?.id).toBe(61);
+  });
+
+  test("an aborted fetch does not write the cache", async () => {
+    const pending = new Map<string, ReturnType<typeof deferred<ChartPayload>>>();
+    const forSymbol = (symbol: string) => {
+      let entry = pending.get(symbol);
+      if (!entry) {
+        entry = deferred<ChartPayload>();
+        pending.set(symbol, entry);
+      }
+      return entry;
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation((symbol) => forSymbol(symbol).promise);
+
+    hook = dockHook();
+    const api = hook.result.current;
+    api.openFromSymbol("AAA");
+    api.openFromSymbol("BBB");
+    forSymbol("BBB").resolve({ ...chartPayload(), symbol: "BBB", candles: candleSeries(1, 222) });
+    await settled(api);
+
+    // The superseded AAA fetch resolves late (mock ignores the signal): its
+    // candles must not land in the shared cache as a seed for the next open.
+    forSymbol("AAA").resolve({ ...chartPayload(), symbol: "AAA", candles: candleSeries(9, 999) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const reopen = deferred<ChartPayload>();
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockImplementation(() => reopen.promise);
+    api.openFromSymbol("AAA");
+    expect(api.fullscreen()?.candles).toEqual([]);
+    expect(getCachedSymbolChart("AAA", { timeframe: "1D" })).toBeNull();
+
+    reopen.resolve({ ...chartPayload(), symbol: "AAA", candles: candleSeries(1, 333) });
+    await settled(api);
+    expect(api.fullscreen()?.candles[0].c).toBe(333);
+  });
+
+  test("rapid card thrash A->B->close->A aborts superseded fetches and paints only the final card", async () => {
+    const pending = new Map<string, ReturnType<typeof deferred<ChartPayload>>>();
+    const signals = new Map<string, AbortSignal[]>();
+    const forSymbol = (symbol: string) => {
+      let entry = pending.get(symbol);
+      if (!entry) {
+        entry = deferred<ChartPayload>();
+        pending.set(symbol, entry);
+      }
+      return entry;
+    };
+    vi.mocked(fetchSymbolChart).mockImplementation((symbol, _tf, opts) => {
+      const signal = (opts as { signal?: AbortSignal } | undefined)?.signal;
+      if (signal) signals.set(symbol, [...(signals.get(symbol) ?? []), signal]);
+      return forSymbol(symbol).promise;
+    });
+
+    const hitA: PatternHitDTO = { ...makeHit(1, "2026-11-13"), symbol: "AAA" };
+    const hitB: PatternHitDTO = { ...makeHit(2, "2026-11-12"), symbol: "BBB" };
+
+    hook = renderSolidHook(() => usePatternFullscreen({ timeframe: "1D" }));
+    const api = hook.result.current;
+
+    api.openFromCard(hitA);
+    const firstA = signals.get("AAA")?.[0];
+    expect(firstA?.aborted).toBe(false);
+
+    api.openFromCard(hitB);
+    expect(firstA?.aborted).toBe(true);
+    const bSignal = signals.get("BBB")?.[0];
+    expect(bSignal?.aborted).toBe(false);
+    expect(api.fullscreen()?.symbol).toBe("BBB");
+
+    api.closeFullscreen();
+    expect(bSignal?.aborted).toBe(true);
+    expect(api.fullscreen()).toBeNull();
+
+    api.openFromCard(hitA);
+    expect(api.fullscreen()?.symbol).toBe("AAA");
+    expect(api.fullscreen()?.hit?.id).toBe(hitA.id);
+
+    // Superseded BBB resolves late (mock ignores the signal): no paint, no cache.
+    forSymbol("BBB").resolve({ ...chartPayload([hitB]), symbol: "BBB", candles: candleSeries(9, 999) });
+    forSymbol("AAA").resolve({ ...chartPayload([hitA]), symbol: "AAA", candles: candleSeries(1, 111) });
+    // Card opens never set patternsLoading; loading alone is the settled signal here.
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    expect(api.fullscreen()?.symbol).toBe("AAA");
+    expect(api.fullscreen()?.hit?.id).toBe(hitA.id);
+    expect(api.fullscreen()?.candles[0].c).toBe(111);
+    expect(getCachedSymbolChart("BBB", { timeframe: "1D" })).toBeNull();
   });
 });

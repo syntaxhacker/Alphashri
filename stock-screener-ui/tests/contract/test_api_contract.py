@@ -55,6 +55,16 @@ def auth_headers():
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
+def _require_auth(auth_headers):
+    """Skip (not fail) when the live QA login is unavailable in this env."""
+    if not auth_headers:
+        pytest.skip(
+            "live auth unavailable: no QA_TEST_PASSWORD token from "
+            f"{BASE_URL}/api/auth/login (set QA_TEST_PASSWORD and ensure the "
+            "qa@test.com account exists on the running server)"
+        )
+
+
 @pytest.mark.contract
 class TestHealthEndpoint:
     """Contract tests for health endpoint."""
@@ -212,6 +222,7 @@ class TestScreenersContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(f"{BASE_URL}/api/screeners", headers=auth_headers, timeout=5)
         assert response.status_code == 200
         data = response.json()
@@ -253,6 +264,7 @@ class TestBacktestContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.post(
             f"{BASE_URL}/api/backtest/run",
             headers=auth_headers,
@@ -287,6 +299,7 @@ class TestBotsContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(f"{BASE_URL}/api/bots", headers=auth_headers, timeout=5)
         # Returns 200 with empty list or 500 if DB unavailable
         assert response.status_code in [200, 500]
@@ -296,6 +309,7 @@ class TestBotsContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(
             f"{BASE_URL}/api/bots/available-strategies",
             headers=auth_headers,
@@ -313,6 +327,7 @@ class TestStrategiesContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(
             f"{BASE_URL}/api/strategies",
             headers=auth_headers,
@@ -325,6 +340,7 @@ class TestStrategiesContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(
             f"{BASE_URL}/api/strategies/templates",
             headers=auth_headers,
@@ -342,6 +358,7 @@ class TestPaperTradingContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(
             f"{BASE_URL}/api/paper/portfolio",
             headers=auth_headers,
@@ -355,6 +372,7 @@ class TestPaperTradingContract:
         if not check_server_running():
             pytest.skip("API server not running")
         
+        _require_auth(auth_headers)
         response = requests.get(
             f"{BASE_URL}/api/paper/positions",
             headers=auth_headers,

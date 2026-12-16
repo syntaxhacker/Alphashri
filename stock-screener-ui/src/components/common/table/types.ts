@@ -146,6 +146,22 @@ export interface TableProps<T> {
   dense?: boolean;
   /** Cap the number of mounted rows (virtualization window). */
   rowWindowSize?: number;
+  /**
+   * True windowing (opt-in): mount only the slice around the scroll viewport
+   * and preserve the full scroll height with spacers, instead of appending
+   * pages until every row is mounted. Requires `rowWindowSize` (defaults to
+   * 100) and fixed-height rows; ignored while grouping or expanded sub-rows
+   * are in use, whose heights are not fixed.
+   */
+  virtualize?: boolean;
+  /**
+   * Row index, in sorted order, that must stay mounted while virtualizing.
+   * Changing it to a row outside the visible viewport scrolls that row into
+   * view. Opt-in callers only — a continuously changing selection would yank
+   * the scroll position, so stepwise keyboard navigation should rely on the
+   * overscan instead.
+   */
+  focusIndex?: number;
   /** When true the table fills its parent's height instead of the 65vh cap. */
   fillContainer?: boolean;
   /** Minimum table width override. Defaults to `max(640, columns * 96)`. */

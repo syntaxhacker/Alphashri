@@ -27,7 +27,7 @@ from .paper_api import (
 
 
 @router.get("/bot/status")
-async def get_paper_bot_status():
+async def get_paper_bot_status(user: "User" = Depends(get_current_user)):
     """Get background paper trading runner status."""
     return _get_bot_status()
 

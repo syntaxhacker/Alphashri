@@ -21,7 +21,9 @@ import {
   VIZ_UP,
 } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
+import type { CurrencyCode } from "@/config/currency";
 import { hasLogo, symbolLogoUrl } from "@/config/logos";
+import { formatCurrencyCompact, formatNumberIN } from "@/utils/ui-helpers";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
@@ -90,6 +92,19 @@ export function relVolTextColor(change: number | null): string {
   return change > 0 ? VIZ_UP : VIZ_DOWN;
 }
 
+/**
+ * Row tooltip. Traded value is money in the row's quote currency (compact,
+ * like the race turnover axis) and volume is a share count (Indian-grouped):
+ * a raw float such as `17696877057.9` is never what a tooltip should print.
+ */
+export function relVolTooltip(row: MarketRow, currency?: CurrencyCode): string {
+  const quoteCurrency = row.currency ?? currency ?? "INR";
+  return (
+    `${displaySymbol(row.symbol)} · ${typeof row.name === "string" && row.name ? row.name : "—"} · rel vol ${formatRelVol(row.relativeVolume)} · ` +
+    `change ${formatChange(row.change)} · value ${finite(row.valueTraded) ? formatCurrencyCompact(row.valueTraded, quoteCurrency) : "n/a"} · volume ${finite(row.volume) ? formatNumberIN(row.volume) : "n/a"}`
+  );
+}
+
 /** Track position as a percent of the visible maximum, clamped to the rail. */
 export function relVolPct(value: number | null, max: number): number {
   if (!finite(value)) return 0;
@@ -121,9 +136,7 @@ export function RelVolView(props: VisRenderProps) {
   });
   const colorOf = (row: MarketRow) => relVolColor(row.change, extent());
   const pctOf = (row: MarketRow) => `${relVolPct(row.relativeVolume, maxRelVol()).toFixed(3)}%`;
-  const tooltip = (row: MarketRow) =>
-    `${displaySymbol(row.symbol)} · ${typeof row.name === "string" && row.name ? row.name : "—"} · rel vol ${formatRelVol(row.relativeVolume)} · ` +
-    `change ${formatChange(row.change)} · value ${finite(row.valueTraded) ? row.valueTraded : "n/a"} · volume ${finite(row.volume) ? row.volume : "n/a"}`;
+  const tooltip = (row: MarketRow) => relVolTooltip(row, props.currency);
 
   return (
     <VisFrame testId="relvol-view">

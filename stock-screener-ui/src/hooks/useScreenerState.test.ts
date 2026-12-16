@@ -96,6 +96,18 @@ describe("useScreenerState", () => {
       expect(setupAutoRefresh).toHaveBeenCalledTimes(1);
     });
 
+    it("still fetches data when loadScreeners rejects instead of wedging empty", async () => {
+      (state as any).screenerOptions = [];
+      (state as any).data = null;
+      (state as any).activeScreener = "52w_high";
+      (loadScreeners as any).mockRejectedValueOnce(new Error("screeners down"));
+
+      mountScreenerState();
+      await flushPromises();
+
+      expect(fetchData).toHaveBeenCalledWith("upstox", "intraday", "52w_high");
+    });
+
     it("fetches data on mount when screenerOptions already exist", () => {
       (state as any).screenerOptions = [{ id: "trending", label: "Trending" }];
 

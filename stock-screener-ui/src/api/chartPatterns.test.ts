@@ -20,6 +20,7 @@ import {
   fetchSymbolChart,
   fetchWatch,
   clearPatternsApiCache,
+  RESULTS_FETCH_TIMEOUT_MS,
 } from "./chartPatterns";
 import { errorResponse, okResponse } from "./apiTestMocks";
 
@@ -224,13 +225,15 @@ describe("results + summary query building", () => {
     expect(buildPatternsQuery({})).not.toContain("sort");
   });
 
-  it("buildPatternsQuery repeats display_statuses for each setup state", () => {
-    const query = buildPatternsQuery({ display_statuses: ["armed", "breakout"] });
-    expect(new URLSearchParams(query.slice(1)).getAll("display_statuses")).toEqual([
-      "armed",
-      "breakout",
-    ]);
-    expect(query).toContain("display_statuses=armed&display_statuses=breakout");
+  it("buildPatternsQuery never emits client-only display_statuses/min_confidence", () => {
+    // Both are applied client-side in passesResultFilters; sending them to
+    // /results would be silently ignored server-side, so they stay off the wire.
+    const query = buildPatternsQuery({
+      display_statuses: ["armed", "breakout"],
+      min_confidence: 70,
+    });
+    expect(query).not.toContain("display_statuses");
+    expect(query).not.toContain("min_confidence");
     expect(buildPatternsQuery({ display_statuses: [] })).not.toContain("display_statuses");
   });
 
@@ -250,6 +253,22 @@ describe("symbol endpoints", () => {
     const url = mockedFetch.mock.calls[0][0] as string;
     expect(url).toContain("/api/chart-patterns/symbol/IRCON?");
     expect(queryOf(url).get("timeframe")).toBe("1D");
+    // No options: the URL stays byte-identical (no universe param).
+    expect(url.endsWith("/symbol/IRCON?timeframe=1D")).toBe(true);
+  });
+
+  it("fetchSymbolDetail appends universe only when provided", async () => {
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "ASIANPAINT" }));
+    await fetchSymbolDetail("ASIANPAINT", "1D", { universe: "nifty50" });
+    let url = mockedFetch.mock.calls[0][0] as string;
+    expect(queryOf(url).get("universe")).toBe("nifty50");
+    expect(queryOf(url).get("timeframe")).toBe("1D");
+
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "ASIANPAINT" }));
+    await fetchSymbolDetail("ASIANPAINT", "1D", { universe: "" });
+    url = mockedFetch.mock.calls[0][0] as string;
+    expect(queryOf(url).get("universe")).toBeNull();
   });
 
   it("fetchSymbolChart includes limit when provided", async () => {
@@ -288,6 +307,39 @@ describe("symbol endpoints", () => {
     expect(queryOf(url).get("lookback_bars")).toBeNull();
   });
 
+  it("fetchSymbolChart clamps an over-cap lookback_bars to the target timeframe's ladder", async () => {
+    const chart = () => okResponse({ symbol: "IRCON", candles: [], overlays: [] });
+
+    // A non-primary preview (e.g. a Matrix 1M column) carries the store's
+    // primary-TF lookback; over-cap values clamp per the *target* TF ladder
+    // (1M cap 121 → largest option ≤ cap = 120, never 121; 1W cap 521 → 500).
+    mockedFetch.mockResolvedValue(chart());
+    await fetchSymbolChart("IRCON", "1M", { lookbackBars: 1000 });
+    expect(queryOf(mockedFetch.mock.calls[0][0] as string).get("lookback_bars")).toBe("120");
+
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(chart());
+    await fetchSymbolChart("IRCON", "1W", { lookbackBars: 1000 });
+    expect(queryOf(mockedFetch.mock.calls[0][0] as string).get("lookback_bars")).toBe("500");
+
+    // Within-cap values (ladder or not) and absent lookback stay byte-identical.
+    for (const [tf, requested, sent] of [
+      ["1M", 120, "120"],
+      ["1M", 121, "121"],
+      ["1D", 1000, "1000"],
+    ] as const) {
+      mockedFetch.mockClear();
+      mockedFetch.mockResolvedValue(chart());
+      await fetchSymbolChart("IRCON", tf, { lookbackBars: requested });
+      expect(queryOf(mockedFetch.mock.calls[0][0] as string).get("lookback_bars")).toBe(sent);
+    }
+
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(chart());
+    await fetchSymbolChart("IRCON", "1M");
+    expect(queryOf(mockedFetch.mock.calls[0][0] as string).get("lookback_bars")).toBeNull();
+  });
+
   it("fetchSymbolChart appends market=usa only when market is set", async () => {
     mockedFetch.mockResolvedValue(okResponse({ symbol: "AAPL", candles: [], overlays: [] }));
     await fetchSymbolChart("AAPL", "1D", { market: "usa" });
@@ -301,6 +353,19 @@ describe("symbol endpoints", () => {
     await fetchSymbolChart("IRCON", "1D", { detectPatterns: false });
     url = mockedFetch.mock.calls[0][0] as string;
     expect(queryOf(url).get("market")).toBeNull();
+  });
+
+  it("fetchSymbolChart appends universe only when provided", async () => {
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "ASIANPAINT", candles: [], overlays: [] }));
+    await fetchSymbolChart("ASIANPAINT", "1D", { universe: "nifty50" });
+    let url = mockedFetch.mock.calls[0][0] as string;
+    expect(queryOf(url).get("universe")).toBe("nifty50");
+    expect(queryOf(url).get("timeframe")).toBe("1D");
+
+    mockedFetch.mockClear();
+    await fetchSymbolChart("ASIANPAINT", "1D", { detectPatterns: false });
+    url = mockedFetch.mock.calls[0][0] as string;
+    expect(queryOf(url).get("universe")).toBeNull();
   });
 
   it("fetchSymbolChart keeps other params alongside market=usa", async () => {
@@ -487,6 +552,31 @@ describe("results/summary/symbol error messages", () => {
     expect(result).toMatchObject(payload);
   });
 
+  it("fetchSymbolChart threads an AbortSignal from options (and positional) into the request", async () => {
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
+    const controller = new AbortController();
+    await fetchSymbolChart("IRCON", "1D", { signal: controller.signal });
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/chart-patterns/symbol/IRCON/chart?"),
+      expect.objectContaining({ signal: controller.signal }),
+    );
+
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
+    const positional = new AbortController();
+    await fetchSymbolChart("IRCON", "1D", { detectPatterns: true }, positional.signal);
+    expect(mockedFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/api/chart-patterns/symbol/IRCON/chart?"),
+      expect.objectContaining({ signal: positional.signal }),
+    );
+
+    // Backwards compatible: no signal keeps the bare call shape.
+    mockedFetch.mockClear();
+    mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
+    await fetchSymbolChart("IRCON", "1D", 300);
+    expect(mockedFetch.mock.calls[0][1]).toBeUndefined();
+  });
+
   it("fetchSymbolChart sends refresh=1 only when refresh is true", async () => {
     mockedFetch.mockResolvedValue(okResponse({ symbol: "IRCON", candles: [], overlays: [] }));
     await fetchSymbolChart("IRCON", "1D", { refresh: true });
@@ -613,6 +703,66 @@ describe("startScan extended body + 429 fallbacks", () => {
     expect(err.name).toBe("QueueFullError");
     expect(err.queueSize).toBeNull();
     expect(err.maxQueue).toBeNull();
+  });
+});
+
+describe("results/summary fetch timeouts", () => {
+  const summary = { scanned: 10, patterns: 3, in_view: 2, confirmed: 1, bullish: 1, bearish: 1, data_through: "2026-09-30" };
+
+  it("bounds results + summary GETs at the 15s precedent value", () => {
+    expect(RESULTS_FETCH_TIMEOUT_MS).toBe(15_000);
+  });
+
+  it("fetchResults times out a hanging fetch into a timeout ApiError and aborts the request signal", async () => {
+    vi.useFakeTimers();
+    try {
+      mockedFetch.mockReturnValue(new Promise(() => {}));
+      const settled = fetchResults({ universe: "nifty500" }).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(RESULTS_FETCH_TIMEOUT_MS);
+      const err = await settled;
+      expect(err).toBeInstanceOf(ApiError);
+      expect(err).toMatchObject({ kind: "timeout", message: "Pattern results timed out" });
+      const signal = (mockedFetch.mock.calls[0][1] as { signal?: AbortSignal } | undefined)?.signal;
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fetchSummary times out a hanging fetch with its own timeout copy", async () => {
+    vi.useFakeTimers();
+    try {
+      mockedFetch.mockReturnValue(new Promise(() => {}));
+      const settled = fetchSummary({ universe: "nifty500" }).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      await vi.advanceTimersByTimeAsync(RESULTS_FETCH_TIMEOUT_MS);
+      expect(await settled).toMatchObject({ kind: "timeout", message: "Pattern summary timed out" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fetchResults resolves a slow-but-within-bound fetch", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveFetch!: (response: Response) => void;
+      mockedFetch.mockReturnValue(
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+      );
+      const pending = fetchResults({});
+      await vi.advanceTimersByTimeAsync(5_000);
+      resolveFetch(okResponse({ items: [], total: 0, summary, data_through: null }));
+      await expect(pending).resolves.toMatchObject({ items: [], total: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -243,7 +243,9 @@ test.describe("Options dock", () => {
     await openDock(page);
 
     await expect(page.locator('[data-testid="options-chain-table"]')).toBeVisible();
-    await expect(page.locator('[data-testid="options-dock-symbol"]')).toHaveText("RELIANCE");
+    // Header redesign: the underlying is the dock search input's value, not a
+    // static symbol label (options-dock-symbol was removed).
+    await expect(page.locator('[data-testid="options-dock-underlying-search"]')).toHaveValue("RELIANCE");
 
     // Nearest listed expiry, not the far one.
     await expect(page.locator('[data-testid="options-expiry-select"]')).toHaveValue("2026-11-26");

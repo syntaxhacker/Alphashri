@@ -1,0 +1,27 @@
+{
+  "feature": "patterns-polish",
+  "route": "/patterns",
+  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "viewports": [1600],
+  "sha256": {
+    "patterns-tfmenu-close-1600.png": "eb1bc6eab62655a3c6adee5253f968b7a4ba2ce8387ab1a4cc1df692b07afca2",
+    "patterns-modal-rail-title-1600.png": "7be02166272f3d9740757e2dc55a847c1fb772815a27d35ea035d97a71189757"
+  },
+  "states": [
+    {
+      "id": "tfmenu-close-after-all",
+      "files": {
+        "1600": "patterns-tfmenu-close-1600.png"
+      },
+      "covers": "Patterns Matrix-All (TF-columns) view immediately after picking All timeframes in the TimeframeSelect dropdown: the trigger reads Timeframe · All timeframes and no dropdown covers the 1D/15m/5m/1m columns it just switched to (menu closed on the [all] sentinel emit)."
+    },
+    {
+      "id": "modal-rail-title-wrap",
+      "files": {
+        "1600": "patterns-modal-rail-title-1600.png"
+      },
+      "covers": "Fullscreen pattern modal rail at 1600x1000: the pattern name Ascending Channel wraps to two lines beside the shrink-0 CONFIRMED/TEXTBOOK badges instead of truncating to Ascending Cha… at rail width (flex-wrap meta row, min-w-24 flex-1 line-clamp-2, full name in title)."
+    }
+  ],
+  "source": "Captured by the fixer against the live app (1600x1000, night theme, real QA login, live data; probes in qa-tfmenu-rail-results.json: tfmenu pre/open/post aria-expanded true->false with dropdownCount 1->0 and tf=all URL, rail modal nameRect 97x32 lineClamp 2 beside 161px badges, no console/page errors). Assembly re-read both PNGs in the worktree and re-graded: tfmenu-close PASS; modal-rail-title PASS with the known aesthetic note that the wrap breaks after Ascending (Channel orphaned on line 2) — cosmetic only."
+}

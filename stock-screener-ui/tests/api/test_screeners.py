@@ -299,13 +299,31 @@ class TestScreenerPrewarm:
 class TestScreenerDataRetrieval:
     """Test GET /api/screener endpoint with various profiles."""
 
+    @patch('api.screener_api.screener_52w.get_scanner_data')
     @patch.object(trending_upside, 'fetch_trending_stocks')
     @patch('api.screener_api.screener_52w.load_all_52w_ranges')
-    def test_fetch_52w_high_screener(self, mock_load_ranges, mock_fetch_trending):
+    def test_fetch_52w_high_screener(self, mock_load_ranges, mock_fetch_trending, mock_get_scanner_data):
         """52w_high uses Upstox ranges, not TradingView trending fetch."""
+        import pandas as pd
+
         mock_load_ranges.return_value = {
             'RELIANCE': {'high': 1611.8, 'low': 1290, 'close': 1320},
         }
+        # Enrichment reads iloc[0]/iloc[1] as ticker/name, then volume/close/
+        # change/sector/market_cap_basic/relative_volume_10d_calc/RSI/ADX.
+        mock_get_scanner_data.return_value = (1, pd.DataFrame([{
+            'ticker': 'NSE:RELIANCE',
+            'name': 'RELIANCE',
+            'close': 1320.0,
+            'volume': 5_000_000,
+            'change': 1.0,
+            'sector': 'Energy',
+            'market_cap_basic': 1_600_000_000_000,
+            'relative_volume_10d_calc': 1.5,
+            'RSI': 60.0,
+            'ADX': 30.0,
+            'Perf.W': 3.0,
+        }]))
 
         result = fetch_screener_data(
             provider='upstox',
@@ -315,6 +333,7 @@ class TestScreenerDataRetrieval:
         )
 
         mock_fetch_trending.assert_not_called()
+        mock_get_scanner_data.assert_called_once()
         assert result['screener'] == '52w_high'
         all_stocks = result['approaching'] + result['touched']
         reliance = next(s for s in all_stocks if s['symbol'] == 'RELIANCE')
@@ -342,13 +361,45 @@ class TestScreenerDataRetrieval:
         assert laurus['days_ago'] == 2
         assert laurus['touched_52w'] is True
 
+    @patch('api.screener_api.screener_52w.get_scanner_data')
     @patch.object(trending_upside, 'fetch_trending_stocks')
     @patch('api.screener_api.screener_52w.load_all_52w_ranges')
-    def test_get_screener_api_52w_high(self, mock_load_ranges, mock_fetch_trending, auth_client):
+    def test_get_screener_api_52w_high(
+        self, mock_load_ranges, mock_fetch_trending, mock_get_scanner_data, auth_client, monkeypatch
+    ):
         """GET /api/screener?screener=52w_high returns Upstox 52W high levels."""
+        import pandas as pd
+
+        import api_server_fastapi as api_mod
+
+        # Cold route serves a DB skeleton and warms in the background, and a
+        # cached payload short-circuits compute entirely; force the synchronous
+        # full compute so TV enrichment runs (mocked) inside this test.
+        monkeypatch.setattr(api_mod, "_screener_probe", lambda _key: (None, False))
+        monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: None)
+        monkeypatch.setattr(
+            "api.screener_api.screener_52w.build_52w_skeleton_data",
+            lambda *args, **kwargs: None,
+        )
+
         mock_load_ranges.return_value = {
             'RELIANCE': {'high': 1611.8, 'low': 1290, 'close': 1320},
         }
+        # Enrichment reads iloc[0]/iloc[1] as ticker/name, then volume/close/
+        # change/sector/market_cap_basic/relative_volume_10d_calc/RSI/ADX.
+        mock_get_scanner_data.return_value = (1, pd.DataFrame([{
+            'ticker': 'NSE:RELIANCE',
+            'name': 'RELIANCE',
+            'close': 1320.0,
+            'volume': 5_000_000,
+            'change': 1.0,
+            'sector': 'Energy',
+            'market_cap_basic': 1_600_000_000_000,
+            'relative_volume_10d_calc': 1.5,
+            'RSI': 60.0,
+            'ADX': 30.0,
+            'Perf.W': 3.0,
+        }]))
 
         response = auth_client.get(
             "/api/screener",
@@ -358,6 +409,7 @@ class TestScreenerDataRetrieval:
         data = response.json()
 
         mock_fetch_trending.assert_not_called()
+        mock_get_scanner_data.assert_called_once()
         all_stocks = data['approaching'] + data['touched']
         reliance = next(s for s in all_stocks if s['symbol'] == 'RELIANCE')
         assert reliance['high_52w'] == 1611.8
@@ -634,7 +686,7 @@ class TestProfileFilters:
             'buyer_interest_enhanced', stock_data,
             {'direction': 'both', 'min_score': '70', 'min_vol_surge': '1.0'})
 
-    def test_screener_endpoint_maps_rsi_range_params(self, client, monkeypatch):
+    def test_screener_endpoint_maps_rsi_range_params(self, auth_client, monkeypatch):
         """Config range params must reach _passes_profile_filters (route mapping)."""
         rows = [
             {'symbol': 'IN', 'rsi': 65, 'volume_m': 2.0},
@@ -659,7 +711,7 @@ class TestProfileFilters:
         monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
         monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
 
-        response = client.get('/api/screener', params={
+        response = auth_client.get('/api/screener', params={
             'screener': 'high_momentum', 'rsi_range_min': 60, 'rsi_range_max': 70,
         })
         assert response.status_code == 200
@@ -667,7 +719,7 @@ class TestProfileFilters:
         assert captured == {'min_rsi': 60.0, 'max_rsi': 70.0}
         assert [r['symbol'] for r in data['approaching']] == ['IN']
 
-    def test_screener_endpoint_accepts_scalar_filter_params(self, client, monkeypatch):
+    def test_screener_endpoint_accepts_scalar_filter_params(self, auth_client, monkeypatch):
         """Scalar profile keys honored by _passes must be accepted by the route."""
         captured = {}
 
@@ -681,7 +733,7 @@ class TestProfileFilters:
         monkeypatch.setattr('api_server_fastapi._compute_screener', fake_compute)
         monkeypatch.setattr('cache.redis_client.stale_while_revalidate', fake_swr)
 
-        response = client.get('/api/screener', params={
+        response = auth_client.get('/api/screener', params={
             'screener': 'price_surge',
             'min_surge_pct': 7, 'min_move_pct': 2, 'max_pe': 20, 'min_roe': 9,
         })
@@ -781,13 +833,20 @@ class TestProfileFilters:
         # Stock with builtin: prefix — same behavior
         assert _passes_profile_filters('builtin:touched_52w_high', approaching, {})
 
-    def test_passes_profile_filters_touched_52w_high_rejects_low_volume(self):
-        """Test touched_52w_high rejects low-volume stocks."""
+    def test_passes_profile_filters_touched_52w_high_volume_gate_is_explicit_only(self):
+        """Touched_52W volume gate fires only on an explicit filter (fallback 0)."""
         low_vol = {'symbol': 'CUBEINVIT', 'touched_52w': True, 'volume_m': 0.01}
-        assert not _passes_profile_filters('touched_52w_high', low_vol, {})
-        # Also rejects stocks without volume_m key
+        # (a) No filters: fallback is 0, so a low-volume row passes.
+        assert _passes_profile_filters('touched_52w_high', low_vol, {})
+        # (b) Explicit min_volume_m still rejects low-volume rows.
+        assert not _passes_profile_filters(
+            'touched_52w_high', low_vol, {'min_volume_m': 0.1}
+        )
+        # Explicit filter also rejects stocks without a volume_m key.
         no_vol = {'symbol': 'XYZ', 'touched_52w': True}
-        assert not _passes_profile_filters('touched_52w_high', no_vol, {})
+        assert not _passes_profile_filters(
+            'touched_52w_high', no_vol, {'min_volume_m': 0.1}
+        )
 
 
 class TestRationaleBuilder:
@@ -1015,9 +1074,9 @@ class TestScreenerSWR:
             mock_api.create_from_config.side_effect = ValueError('No credentials')
             yield sample_result
 
-    def test_screener_response_has_cache_metadata(self, client, swr_fixtures, monkeypatch):
+    def test_screener_response_has_cache_metadata(self, auth_client, swr_fixtures, monkeypatch):
         """Response includes cache_status, served_from_cache, refreshing."""
-        response = client.get("/api/screener")
+        response = auth_client.get("/api/screener")
         assert response.status_code == 200
         data = response.json()
         assert 'cache_status' in data
@@ -1027,15 +1086,15 @@ class TestScreenerSWR:
         assert isinstance(data['served_from_cache'], bool)
         assert isinstance(data['refreshing'], bool)
 
-    def test_screener_has_x_cache_header(self, client, swr_fixtures, monkeypatch):
+    def test_screener_has_x_cache_header(self, auth_client, swr_fixtures, monkeypatch):
         """Response includes X-Cache header."""
-        response = client.get("/api/screener")
+        response = auth_client.get("/api/screener")
         assert 'x-cache' in response.headers
         assert response.headers['x-cache'] in ('fresh', 'stale', 'miss', 'coalesced')
 
-    def test_screener_cache_header_matches_body(self, client, swr_fixtures, monkeypatch):
+    def test_screener_cache_header_matches_body(self, auth_client, swr_fixtures, monkeypatch):
         """X-Cache header matches cache_status in body."""
-        response = client.get("/api/screener")
+        response = auth_client.get("/api/screener")
         data = response.json()
         assert response.headers['x-cache'] == data['cache_status']
 
@@ -1543,7 +1602,11 @@ class Test52wSkeletonTruthfulness:
             'RELIANCE': {'high': 1611.8, 'low': 1290.0, 'close': 1580.0},
         })
 
-        data = build_52w_skeleton_data(profile_filters={'max_52w_gap': 10})
+        # Explicit turnover gate (the default floor is now 0, so an omitted
+        # filter no longer reports min_turnover_cr as pending).
+        data = build_52w_skeleton_data(
+            profile_filters={'max_52w_gap': 10, 'min_turnover_cr': 0.5}
+        )
 
         row = next(s for s in data['approaching'] + data['touched'] if s['symbol'] == 'RELIANCE')
         assert row['volume_m'] is None

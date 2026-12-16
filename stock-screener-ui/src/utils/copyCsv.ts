@@ -65,11 +65,13 @@ export function toSymbolList(
     .filter((v): v is string | number => typeof v === "string" || typeof v === "number")
     .map((v) => String(v).trim())
     .filter((v) => v.length > 0);
-  if (!prefix) return values.join(",");
-  // The shared normalizer detects an existing exchange prefix/suffix, so a
-  // BSE/NASDAQ symbol is never rewritten to the default NSE prefix.
-  const market = prefix.replace(/:$/, "").trim().toUpperCase() || "NSE";
-  return values.map((v) => tradingViewSymbol(v, market)).join(",");
+  // A symbol paste list is a set: repeats (the same symbol once per
+  // matrix section, or written both bare and with a Yahoo suffix) collapse
+  // to their first occurrence, preserving order.
+  const mapped = !prefix
+    ? values
+    : values.map((v) => tradingViewSymbol(v, prefix.replace(/:$/, "").trim().toUpperCase() || "NSE"));
+  return [...new Set(mapped)].join(",");
 }
 
 /**
