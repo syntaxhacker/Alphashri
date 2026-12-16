@@ -1,20 +1,25 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { For } from "solid-js";
-import { Stack, Text } from "@/ui";
+import { Box, Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { SectorFrame, SECTOR_PANEL_WIDTH } from "./SectorFrame";
+import { SECTOR_SNAPSHOT_LABEL } from "./fixtures";
 
 const meta: Meta = {
   title: "App/Sector/Coverage Notes",
   tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     docs: {
       description: {
         component:
           "Audit note for the sector story lane under src/stories/components/sector. Every staged " +
-          "story renders from frozen fixtures in ./fixtures.ts; nothing here calls an API, polls, " +
-          "or needs app providers. Containers that own their fetch are excluded below and their " +
-          "presentational subcomponents are storied instead.",
+          "story renders from frozen fixtures in ./fixtures.ts at its deliberate frame width (full " +
+          "page width for tables/boards/charts, genuine panel widths for rails and small visuals); " +
+          "nothing here calls an API, polls, or needs app providers, except the composed SectorPage " +
+          "story, which answers only the sector/heatmap paths through a scoped fetch stub. Containers " +
+          "that cannot be reached deterministically are excluded below and their presentational " +
+          "subcomponents are storied instead.",
       },
     },
   },
@@ -24,20 +29,20 @@ type Story = StoryObj;
 
 const NOTES: ReadonlyArray<readonly [string, string]> = [
   [
-    "SectorPage (src/pages/sector route)",
-    "excluded: page container owns sector polling, rotation/correlation/history tab state and URL state; no data props to inject. Its heatmap, controls, section nav, tables and tab subcomponents are storied in SectorHeatmap, SectorTables, Rotation, Correlation and History.",
+    "SectorPage (src/components/sector route page)",
+    "staged composed in SectorPage.stories.tsx: the real page at 1600px wide in a 980px stage with only /api/sector and /api/heatmap/pe answered by a scoped window.fetch stub (AgriPage precedent), frozen payloads from ./fixtures.ts, and a recording SymbolDock provider. Loaded / loading / error / empty scenarios. Its section tabs other than Overview mount the fetch-owning tabs below, whose presentational parts are storied in Rotation / Correlation / History.",
   ],
   [
     "RotationTab",
-    "excluded: fetchRotationOverview() on mount plus URL search-param state; takes only a market prop. RotationRrg, RotationBoard/RankedBoard, RotationMatrix/MultiPeriodHeatmap and RotationDetail are storied in Rotation.",
+    "excluded as a container: fetchRotationOverview() on mount plus URL search-param state; takes only a market prop. RotationRrg, RotationBoard/RankedBoard, RotationMatrix/MultiPeriodHeatmap and RotationDetail are storied in Rotation.",
   ],
   [
     "SectorCorrelationTab",
-    "excluded: reads the sectorCorrelation store and fetches on mount; takes no props. BetaDotPlot, CorrelationMatrixBoard, RankChangeBoard and RelativeStrengthBoard are storied in Correlation.",
+    "excluded as a container: reads the sectorCorrelation store and fetches on mount; takes no props. BetaDotPlot, CorrelationMatrixBoard, RankChangeBoard and RelativeStrengthBoard are storied in Correlation.",
   ],
   [
     "SectorHistoryTab",
-    "excluded: useSectorHistory() fetches on mount; takes only a market prop. HistoryHeader, HistoryOverview, HistoryLab, HistoryScroller, HistoryStates and RiskDrawdownPanel are storied in History; every visual is storied in HistoryVisuals.",
+    "excluded as a container: useSectorHistory() fetches on mount; takes only a market prop. HistoryHeader, HistoryOverview, HistoryLab, HistoryScroller, HistoryStates and RiskDrawdownPanel are storied in History; every visual is storied in HistoryVisuals.",
   ],
   [
     "ThemeMembersDrawer",
@@ -67,24 +72,40 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
 
 export const Exclusions: Story = {
   name: "Exclusions and grouped coverage",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Audit rows grouped by surface: the composed page story, each excluded fetch-owning container " +
+          "and the presentational parts that replace it, the empty-prop gaps with their covering specs, " +
+          "and prior coverage. Frame is the deliberate 1180px audit width.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={980}>
-        <DemoPanel
-          title="Sector coverage · exclusions"
-          detail="Why the unstaged surfaces are absent"
-          testId="story-sector-coverage-frame"
-        >
-          <Stack gap="xs">
-            <For each={NOTES}>
-              {([surface, reason], index) => (
-                <Text size="sm" c="dimmed" data-testid={`story-sector-coverage-${index()}`}>
-                  {surface} — {reason}
+      <SectorFrame width={SECTOR_PANEL_WIDTH} testId="story-sector-coverage-frame">
+        <Stack gap="sm">
+          <Text size="xs" c="dimmed">
+            {SECTOR_SNAPSHOT_LABEL} · frozen fixtures only
+          </Text>
+          <For each={NOTES}>
+            {([surface, reason], index) => (
+              <Box
+                data-testid={`story-sector-coverage-${index()}`}
+                className="flex flex-col gap-1 py-2"
+                style={{ "border-bottom": "1px solid var(--color-fin-border)" }}
+              >
+                <Text size="sm" fw={600}>
+                  {surface}
                 </Text>
-              )}
-            </For>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+                <Text size="sm" c="dimmed">
+                  {reason}
+                </Text>
+              </Box>
+            )}
+          </For>
+        </Stack>
+      </SectorFrame>
     )),
 };

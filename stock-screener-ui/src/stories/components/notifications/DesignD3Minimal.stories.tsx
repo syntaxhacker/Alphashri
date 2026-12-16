@@ -4,7 +4,7 @@ import { ActionIcon, Box, Button, Group, Stack, Text } from "@/ui";
 import { IconX } from "@/ui/icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { Frame } from "./storyFrame";
 
 /**
  * Design D3 — radical minimal (Apple / Vercel restraint). Typography does the
@@ -196,19 +196,20 @@ function VariantPanel(props: {
   children: JSX.Element;
 }): JSX.Element {
   return (
-    <DemoStack>
-      <DemoPanel title={props.name} detail={props.note} meta={props.meta} testId={props.testId}>
+    <Frame width={420}>
+      <div data-testid={props.testId}>
         <Stack gap="sm">
           <Stack gap="xs">
             <Text size="sm" fw={700}>{props.name}</Text>
             <Text size="xs" c="secondary">{props.note}</Text>
           </Stack>
-          <Specimen label={props.name} detail={props.note} width="420px">
+          <Text size="xs" c="secondary">{props.meta}</Text>
+          <Box style={{ width: "420px", "max-width": "100%", "overflow-x": "auto" }}>
             {props.children}
-          </Specimen>
+          </Box>
         </Stack>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Frame>
   );
 }
 
@@ -421,6 +422,44 @@ export const BarBareHeader: Story = {
             </Group>
           </Box>
         </Box>
+      </VariantPanel>
+    )),
+};
+
+export const EmptyPanel: Story = {
+  name: "Empty — panel with no alerts",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The minimal panel at zero alerts (420px): the bare header reads 'Nothing new' in the same quiet type scale — one line, no illustration, no empty-state card chrome.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <VariantPanel
+        name="Empty — nothing new"
+        note="Zero rows in the 420px panel: one quiet line in the minimal type scale."
+        meta="420px panel · header line only · no chrome"
+        testId="story-notif-d3-empty-frame"
+      >
+        <PanelFrame>
+          <Box className="px-4 py-4">
+            <Group justify="space-between" align="center" gap="sm" style={{ width: "100%" }}>
+              <Group align="center" gap="xs">
+                <Text size="lg" fw={600}>Notifications</Text>
+                <Text size="sm" c="secondary">Nothing new</Text>
+              </Group>
+              <ActionIcon variant="subtle" size="sm" aria-label="Close notifications" onClick={noop}>
+                <IconX size={16} />
+              </ActionIcon>
+            </Group>
+            <Text size="sm" c="secondary" className="mt-2 text-pretty">
+              No alerts yet. When something you watch moves, it will be written here in a sentence.
+            </Text>
+          </Box>
+        </PanelFrame>
       </VariantPanel>
     )),
 };

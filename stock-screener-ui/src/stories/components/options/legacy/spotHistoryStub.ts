@@ -1,3 +1,6 @@
+import { onCleanup, type JSX } from "solid-js";
+import { solidStory } from "@/stories/solidStory";
+
 export interface SpotHistoryPoint {
   time: string;
   price: number;
@@ -6,18 +9,27 @@ export interface SpotHistoryPoint {
 /**
  * Scope a `window.fetch` stub to the spot-history endpoint only, so a story
  * mounting `LiveSpotChart` (directly or through `OptionChainPanel`) renders
- * frozen points instead of calling the API. Every other URL delegates to the
+ * frozen points instead of calling the API. No `/api/*` URL ever reaches the
+ * network from a story: the scoped path returns the fixture and every other
+ * API path answers an empty 404 envelope; non-API requests delegate to the
  * real fetch. Returns the restore function; `renderWithSpotHistory` installs
- * the stub before mount and restores it once the mount fetch has settled.
+ * the stub before mount and restores it when the Solid root is disposed
+ * (the F&O screener story precedent), not after a timed window.
  */
-export function stubSpotHistory(history: SpotHistoryPoint[]): () => void {
+export function stubSpotHistory(history: SpotHistoryPoint[], status = 200): () => void {
   const original = window.fetch;
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.includes("/api/options/spot-history/")) {
-      return new Response(JSON.stringify({ history }), {
-        status: 200,
+      return new Response(JSON.stringify(status === 200 ? { history } : { detail: "Spot history unavailable" }), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (url.includes("/api/")) {
+      return new Response(JSON.stringify({ detail: "No API in stories — fetch stubbed" }), {
+        status: 404,
         headers: { "Content-Type": "application/json" },
       });
     }
@@ -30,12 +42,14 @@ export function stubSpotHistory(history: SpotHistoryPoint[]): () => void {
 
 export function renderWithSpotHistory(
   history: SpotHistoryPoint[],
-  story: () => HTMLElement,
+  render: () => JSX.Element,
+  status = 200,
 ): HTMLElement {
-  const restore = stubSpotHistory(history);
-  const host = story();
-  window.setTimeout(restore, 250);
-  return host;
+  const restore = stubSpotHistory(history, status);
+  return solidStory(() => {
+    onCleanup(restore);
+    return render();
+  });
 }
 
 /** 09:15–09:45 IST drift up to the frozen fixture spot of 24,350. */

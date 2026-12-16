@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { For } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../../app/StoryFrame";
+import { Frame, Section } from "../storyFrame";
 
 const meta: Meta = {
   title: "Containers/Patterns Pages/Coverage Notes",
@@ -59,20 +59,31 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
 
 export const Exclusions: Story = {
   name: "Exclusions and indirect coverage",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Why PatternsContainer/PatternsPage and the fetch-owned surfaces have no live story here, and where their presentational children are covered instead. Each surface is its own labelled section at 980px.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={980}>
-        <DemoPanel title="Patterns pages · coverage notes" detail="Why the unstaged surfaces are absent" testId="story-patterns-coverage-frame">
-          <Stack gap="xs">
-            <For each={NOTES}>
-              {([surface, reason], index) => (
-                <Text size="sm" c="dimmed" data-testid={`story-patterns-coverage-${index()}`}>
-                  {surface} — {reason}
-                </Text>
-              )}
-            </For>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={980}>
+        <Stack gap="md">
+          <Section label="Patterns pages · coverage notes" note="Why the unstaged surfaces are absent — and where their children are storied">
+            <Stack gap="md">
+              <For each={NOTES}>
+                {([surface, reason]) => (
+                  <Stack gap="xs">
+                    <Text size="sm" fw={700}>{surface}</Text>
+                    <Text size="sm" c="dimmed" style={{ "line-height": 1.6 }}>{reason}</Text>
+                  </Stack>
+                )}
+              </For>
+            </Stack>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };

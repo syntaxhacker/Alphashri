@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { ReplayWorkspace } from "@/components/options/workspace/replay/ReplayWorkspace";
 import { solidStory } from "@/stories/solidStory";
 import {
-  DESKTOP,
+  WS_PAGE_W,
   NARROW,
   RouterFallback,
   seedReplay,
@@ -30,14 +30,14 @@ export default meta;
 type Story = StoryObj;
 
 export const NoStructure: Story = {
-  name: "Replay · no structure 1600",
+  name: "Replay · no structure (page width)",
   parameters: {
     docs: { description: { story: "No pending preview or position id: the existing empty replay state renders; nothing is fetched." } },
   },
   render: () => {
     seedReplay(false);
     return solidStory(() => (
-      <Specimen width={DESKTOP} height={620}>
+      <Specimen width={WS_PAGE_W} height={620}>
         <RouterFallback><ReplayWorkspace /></RouterFallback>
       </Specimen>
     ));
@@ -73,7 +73,7 @@ export const LoadedReplay: Story = {
   render: () => {
     seedReplay(true);
     return solidStory(() => (
-      <Specimen width={DESKTOP} height={760}>
+      <Specimen width={WS_PAGE_W} height={760}>
         <RouterFallback>
           <ReplayWorkspace
             underlying={WS_SYMBOL}

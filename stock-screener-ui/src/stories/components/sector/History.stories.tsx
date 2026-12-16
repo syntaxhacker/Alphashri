@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal } from "solid-js";
+import { Box } from "@/ui";
 import { HistoryHeader, type HistoryView } from "@/components/sector/history/HistoryHeader";
 import { HistoryOverview } from "@/components/sector/history/HistoryOverview";
 import { HistoryLab } from "@/components/sector/history/HistoryLab";
@@ -12,9 +13,10 @@ import {
 } from "@/components/sector/history/HistoryStates";
 import { RiskDrawdownPanel } from "@/components/sector/history/risk/RiskDrawdownPanel";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { SectorFrame, SectorSection, SECTOR_PANEL_WIDTH, SECTOR_SPECIMEN_WIDTH } from "./SectorFrame";
 import {
   HISTORY_MONTHS,
+  HISTORY_PERSISTENCE,
   HISTORY_PERSISTENCE_MATRIX,
   HISTORY_RISK,
   HISTORY_SEASONALITY,
@@ -27,14 +29,16 @@ const meta: Meta = {
   title: "App/Sector/History",
   tags: ["autodocs"],
   parameters: {
+    layout: "fullscreen",
     docs: {
       description: {
         component:
-          "Presentational sector-history surfaces from src/components/sector/history: " +
-          "HistoryHeader, HistoryOverview, HistoryLab (with its HistoryPanel shell), " +
-          "HistoryScroller, the HistoryStates loading/empty/error panels, and RiskDrawdownPanel. " +
-          "Every surface takes plain props from one frozen 18-month fixture — no fetch, no clock. " +
-          "The fetch-owning SectorHistoryTab container is excluded — see Coverage Notes.",
+          "Presentational sector-history surfaces from src/components/sector/history at full page " +
+          "width (1600px specimen): HistoryHeader, HistoryOverview, HistoryLab (with its HistoryPanel " +
+          "shell), HistoryScroller, the HistoryStates loading/empty/error panels, and " +
+          "RiskDrawdownPanel. Every surface takes plain props from one frozen 18-month fixture — no " +
+          "fetch, no clock. The fetch-owning SectorHistoryTab container is excluded — see Coverage " +
+          "Notes.",
       },
     },
   },
@@ -48,8 +52,8 @@ export const HeaderOverview: Story = {
     docs: {
       description: {
         story:
-          "Lookback select, Overview/Rotation Lab toggle and the CACHED read. The years and view " +
-          "controls are live signals in this story.",
+          "Full-width band: lookback select, Overview/Rotation Lab toggle and the CACHED read. The " +
+          "years and view controls are live signals in this story.",
       },
     },
   },
@@ -58,8 +62,8 @@ export const HeaderOverview: Story = {
       const [years, setYears] = createSignal(5);
       const [view, setView] = createSignal<HistoryView>("overview");
       return (
-        <DemoStack width={1024}>
-          <DemoPanel title="Sector history header" testId="story-history-header-frame">
+        <SectorFrame testId="story-history-header-frame">
+          <SectorSection title="Sector history header" detail="overview · cached · live controls" testId="story-history-header-section">
             <HistoryHeader
               market="india"
               years={years()}
@@ -71,8 +75,8 @@ export const HeaderOverview: Story = {
               onViewChange={setView}
               onRefresh={() => undefined}
             />
-          </DemoPanel>
-        </DemoStack>
+          </SectorSection>
+        </SectorFrame>
       );
     }),
 };
@@ -83,15 +87,15 @@ export const HeaderLabLoadingLatest: Story = {
     docs: {
       description: {
         story:
-          "Rotation Lab view with the refresh spinner lit and the LATEST (uncached) read for " +
-          "the US market.",
+          "Full-width band in Rotation Lab view with the refresh spinner lit and the LATEST (uncached) " +
+          "read for the US market.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Sector history header · lab" testId="story-history-header-lab-frame">
+      <SectorFrame testId="story-history-header-lab-frame">
+        <SectorSection title="Sector history header" detail="lab · loading · latest (US)" testId="story-history-header-lab-section">
           <HistoryHeader
             market="america"
             years={10}
@@ -103,8 +107,8 @@ export const HeaderLabLoadingLatest: Story = {
             onViewChange={() => undefined}
             onRefresh={() => undefined}
           />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -114,15 +118,15 @@ export const OverviewLoaded: Story = {
     docs: {
       description: {
         story:
-          "The full overview stack: rank heatmap pinned to the newest months, seasonality and " +
-          "persistence panels, rotation timeline and the risk bars, over the frozen fixture.",
+          "The full overview stack at page width: rank heatmap pinned to the newest months, seasonality " +
+          "and persistence panels, rotation timeline and the risk bars, over the 18-month fixture.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Sector history · overview" testId="story-history-overview-frame">
+      <SectorFrame testId="story-history-overview-frame">
+        <SectorSection title="Sector history · overview" detail={`${HISTORY_MONTHS.length} months · ${HISTORY_UNIVERSE.length} sectors`} testId="story-history-overview-section">
           <HistoryOverview
             months={HISTORY_MONTHS}
             series={HISTORY_SERIES}
@@ -134,8 +138,8 @@ export const OverviewLoaded: Story = {
             disclaimer="Source: fixture · Past performance is not indicative of future results."
             rankResetKey="india:5:18:2026-06"
           />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -145,18 +149,15 @@ export const OverviewEmptySections: Story = {
     docs: {
       description: {
         story:
-          "With rank data present but seasonality, persistence and risk missing, only those " +
-          "three panels fall back to their per-panel empty copy; the rest still renders.",
+          "With rank data present but seasonality, persistence and risk missing, only those three panels " +
+          "fall back to their per-panel empty copy; the rest still renders.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel
-          title="Sector history · empty sections"
-          testId="story-history-overview-empty-frame"
-        >
+      <SectorFrame testId="story-history-overview-empty-frame">
+        <SectorSection title="Sector history · overview" detail="seasonality / persistence / risk missing" testId="story-history-overview-empty-section">
           <HistoryOverview
             months={HISTORY_MONTHS}
             series={HISTORY_SERIES}
@@ -168,8 +169,8 @@ export const OverviewEmptySections: Story = {
             disclaimer=""
             rankResetKey="india:5:18:2026-06"
           />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -179,16 +180,16 @@ export const LabLoaded: Story = {
     docs: {
       description: {
         story:
-          "Rotation Lab grid: rank-transition sankey, monthly movers, underwater drawdown, " +
-          "seasonality radial, relative strength and its momentum trail. The sector select " +
-          "defaults to Technology (latest rank #1) and re-points the per-sector panels.",
+          "Rotation Lab grid at page width: rank-transition sankey, monthly movers, underwater drawdown, " +
+          "seasonality radial, relative strength and its momentum trail. The sector select defaults to " +
+          "Technology (latest rank #1) and re-points the per-sector panels.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={1024}>
-        <DemoPanel title="Sector history · rotation lab" testId="story-history-lab-frame">
+      <SectorFrame testId="story-history-lab-frame">
+        <SectorSection title="Sector history · rotation lab" detail={`${HISTORY_MONTHS.length} months · Technology selected`} testId="story-history-lab-section">
           <HistoryLab
             market="india"
             years={3}
@@ -197,9 +198,11 @@ export const LabLoaded: Story = {
             universe={[...HISTORY_UNIVERSE]}
             seasonality={HISTORY_SEASONALITY}
             transitionN={HISTORY_TRANSITION_N}
+            bands={HISTORY_PERSISTENCE.bands}
+            bandTransitions={HISTORY_PERSISTENCE.band_transitions}
           />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -209,29 +212,27 @@ export const ScrollerPinnedToNewest: Story = {
     docs: {
       description: {
         story:
-          "The single horizontal scrollport history panels share, opened at the newest edge " +
-          "with a wide child so the Scroll ← older hint has something to point at.",
+          "The single horizontal scrollport history panels share, opened at the newest edge with a wide " +
+          "child so the Scroll ← older hint has something to point at. Deliberate 420px scrollport.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="History scroller" testId="story-history-scroller-frame">
-          <Specimen label="420px scrollport, 900px content" width="420px">
+      <SectorFrame width={SECTOR_SPECIMEN_WIDTH} testId="story-history-scroller-frame">
+        <SectorSection title="History scroller" detail="420px scrollport · 900px content · pinned to newest" testId="story-history-scroller-section">
+          <Box style={{ width: "420px", "max-width": "100%", "overflow-x": "auto" }}>
             <HistoryScroller
               testId="story-history-scroll"
               label="Monthly ranks. Scroll sideways for older months."
               startAtEnd
               resetKey="india:5"
             >
-              <div style={{ width: "900px", padding: "8px" }}>
-                2025-01 → 2026-06 · newest months sit at the right edge
-              </div>
+              <div style={{ width: "900px", padding: "8px" }}>2025-01 → 2026-06 · newest months sit at the right edge</div>
             </HistoryScroller>
-          </Specimen>
-        </DemoPanel>
-      </DemoStack>
+          </Box>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -244,11 +245,11 @@ export const LoadingState: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector history · loading" testId="story-history-loading-frame">
+      <SectorFrame width={SECTOR_SPECIMEN_WIDTH} testId="story-history-loading-frame">
+        <SectorSection title="Sector history" detail="loading state" testId="story-history-loading-section">
           <HistoryLoadingState />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -256,18 +257,16 @@ export const EmptyState: Story = {
   name: "HistoryStates · empty",
   parameters: {
     docs: {
-      description: {
-        story: "A well-formed but hollow payload names the market and lookback in the empty copy.",
-      },
+      description: { story: "A well-formed but hollow payload names the market and lookback in the empty copy." },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector history · empty" testId="story-history-empty-frame">
+      <SectorFrame width={SECTOR_SPECIMEN_WIDTH} testId="story-history-empty-frame">
+        <SectorSection title="Sector history" detail="empty · india · 5Y" testId="story-history-empty-section">
           <HistoryEmptyState market="india" years={5} onRefresh={() => undefined} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -277,21 +276,18 @@ export const ErrorState: Story = {
     docs: {
       description: {
         story:
-          "Fetch failures collapse to one plain sentence with the raw code kept behind a " +
-          "Details disclosure, so the retry action stays the obvious path.",
+          "Fetch failures collapse to one plain sentence with the raw code kept behind a Details " +
+          "disclosure, so the retry action stays the obvious path.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector history · error" testId="story-history-error-frame">
-          <HistoryErrorState
-            error="sector_history_unavailable: upstream timeout"
-            onRetry={() => undefined}
-          />
-        </DemoPanel>
-      </DemoStack>
+      <SectorFrame width={SECTOR_SPECIMEN_WIDTH} testId="story-history-error-frame">
+        <SectorSection title="Sector history" detail="error · details disclosure" testId="story-history-error-section">
+          <HistoryErrorState error="sector_history_unavailable: upstream timeout" onRetry={() => undefined} />
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -300,21 +296,17 @@ export const PanelEmptyState: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          "The per-section fallback used inside HistoryOverview when a single dataset is missing.",
+        story: "The per-section fallback used inside HistoryOverview when a single dataset is missing.",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector history · panel empty" testId="story-history-panel-empty-frame">
-          <HistoryPanelEmpty
-            testId="story-history-panel-empty"
-            message="No seasonality data for this lookback."
-          />
-        </DemoPanel>
-      </DemoStack>
+      <SectorFrame width={SECTOR_SPECIMEN_WIDTH} testId="story-history-panel-empty-frame">
+        <SectorSection title="Sector history" detail="one empty panel" testId="story-history-panel-empty-section">
+          <HistoryPanelEmpty testId="story-history-panel-empty" message="No seasonality data for this lookback." />
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -324,18 +316,18 @@ export const RiskLoaded: Story = {
     docs: {
       description: {
         story:
-          "Worst drawdown first with bars growing left from the zero edge. Banking keeps its " +
-          "true 0 current drawdown distinct from Pharma's missing metrics (em dashes).",
+          "Worst drawdown first with bars growing left from the zero edge. Banking keeps its true 0 " +
+          "current drawdown distinct from Pharma's missing metrics (em dashes).",
       },
     },
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector history · risk" testId="story-history-risk-frame">
+      <SectorFrame width={SECTOR_PANEL_WIDTH} testId="story-history-risk-frame">
+        <SectorSection title="Sector history · risk" detail={`${HISTORY_RISK.length} sectors · worst drawdown first`} testId="story-history-risk-section">
           <RiskDrawdownPanel risk={HISTORY_RISK} series={HISTORY_SERIES} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };
 
@@ -348,10 +340,10 @@ export const RiskEmpty: Story = {
   },
   render: () =>
     solidStory(() => (
-      <DemoStack width={880}>
-        <DemoPanel title="Sector history · risk empty" testId="story-history-risk-empty-frame">
+      <SectorFrame width={SECTOR_PANEL_WIDTH} testId="story-history-risk-empty-frame">
+        <SectorSection title="Sector history · risk" detail="empty · no risk rows" testId="story-history-risk-empty-section">
           <RiskDrawdownPanel risk={[]} series={[]} />
-        </DemoPanel>
-      </DemoStack>
+        </SectorSection>
+      </SectorFrame>
     )),
 };

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { For } from "solid-js";
 import { Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
+import { Frame, Section } from "./storyFrame";
 
 const meta: Meta = {
   title: "App/OrderFlow/Coverage Notes",
@@ -41,20 +41,31 @@ const NOTES: ReadonlyArray<readonly [string, string]> = [
 
 export const Exclusions: Story = {
   name: "Exclusions and grouped coverage",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Why OrderFlowPage itself is not staged (it owns the fetch/poll/feed lifecycle) and how its presentational children are covered from the frozen tape. Each surface is its own labelled section.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <DemoStack width={980}>
-        <DemoPanel title="Order-flow coverage · exclusions" testId="story-orderflow-coverage-frame">
-          <Stack gap="xs">
-            <For each={NOTES}>
-              {([surface, reason], index) => (
-                <Text size="sm" c="dimmed" data-testid={`story-orderflow-coverage-${index()}`}>
-                  {surface} — {reason}
-                </Text>
-              )}
-            </For>
-          </Stack>
-        </DemoPanel>
-      </DemoStack>
+      <Frame width={980}>
+        <Stack gap="md">
+          <Section label="Order-flow coverage · exclusions" note="Page excluded (owns its data path); presentational children storied from the frozen tape">
+            <Stack gap="md">
+              <For each={NOTES}>
+                {([surface, reason]) => (
+                  <Stack gap="xs">
+                    <Text size="sm" fw={700}>{surface}</Text>
+                    <Text size="sm" c="dimmed" style={{ "line-height": 1.6 }}>{reason}</Text>
+                  </Stack>
+                )}
+              </For>
+            </Stack>
+          </Section>
+        </Stack>
+      </Frame>
     )),
 };

@@ -1,5 +1,6 @@
+import type { JSX } from "solid-js";
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { Box, SimpleGrid, Stack, Text } from "@/ui";
+import { Stack, Text } from "@/ui";
 import {
   Icon,
   IconActivity,
@@ -19,7 +20,57 @@ import {
 } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
+
+function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
+  return (
+    <div
+      class="grid gap-2"
+      style={{ "grid-template-columns": `repeat(auto-fill, minmax(min(100%, ${props.min ?? 220}px), 1fr))` }}
+    >
+      {props.children}
+    </div>
+  );
+}
 
 const SAMPLE_LABEL = "icon set · semantic colours";
 
@@ -75,71 +126,57 @@ const meta: Meta<IconArgs> = {
 export default meta;
 type Story = StoryObj<IconArgs>;
 
-/** One tile per icon: name below the glyph, raised surface behind it. */
-const IconTile = (props: { name: string; children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "12px 8px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px", "text-align": "center" }}>
-    <Stack gap="xs" align="center">
-      {props.children}
-      <Text size="xs" c="secondary">{props.name}</Text>
-    </Stack>
-  </Box>
-);
-
 export const Playground: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Icons · generic Icon component"
-          detail={SAMPLE_LABEL}
-          meta={`${args.size}px · stroke ${args.stroke}`}
-          testId="story-icon-playground-frame"
-        >
-          <IconTile name={labelFor(args.name)}>
+      <Gallery title="Icons — generic Icon component" note={`${SAMPLE_LABEL} · the controls above drive the named specimen.`}>
+        <Section title="Playground" note="Generic Icon by registered name, with size, stroke and colour from the controls.">
+          <Specimen label={`${labelFor(args.name)} · ${args.size}px · stroke ${args.stroke}`}>
             <Icon name={args.name} size={args.size} stroke={args.stroke} color={args.color} data-testid="story-icon-generic" />
-          </IconTile>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+        <Section title="Rendered sizes" note="The same glyph at the sizes used by dense toolbars, rows and headers.">
+          <SpecimenGrid min={160}>
+            <Specimen label="14px · dense toolbar"><IconActivity size={14} color={palette.PRIMARY} /></Specimen>
+            <Specimen label="18px · default row"><IconActivity size={18} color={palette.PRIMARY} /></Specimen>
+            <Specimen label="24px · header"><IconActivity size={24} color={palette.PRIMARY} /></Specimen>
+            <Specimen label="32px · empty state"><IconActivity size={32} color={palette.PRIMARY} /></Specimen>
+          </SpecimenGrid>
+        </Section>
+      </Gallery>
     )),
 };
 
 export const SemanticSet: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Icons · semantic colour set"
-          detail={SAMPLE_LABEL}
-          meta="15 glyphs · 3 groups"
-          testId="story-icon-semantic-frame"
-        >
-          <Specimen label="Trend and status">
-            <SimpleGrid cols={6} spacing="xs">
-              <IconTile name={labelFor("activity")}><IconActivity size={20} color={palette.PRIMARY} /></IconTile>
-              <IconTile name={labelFor("chart-candle")}><IconChartCandle size={20} color={palette.INFO} /></IconTile>
-              <IconTile name={labelFor("chart-line")}><IconChartLine size={20} color={palette.POSITIVE} /></IconTile>
-              <IconTile name={labelFor("arrow-up")}><IconArrowUp size={20} color={palette.POSITIVE} /></IconTile>
-              <IconTile name={labelFor("arrow-down")}><IconArrowDown size={20} color={palette.NEGATIVE} /></IconTile>
-              <IconTile name={labelFor("check")}><IconCheck size={20} color={palette.POSITIVE} /></IconTile>
-            </SimpleGrid>
-          </Specimen>
-          <Specimen label="Alerts and navigation">
-            <SimpleGrid cols={6} spacing="xs">
-              <IconTile name={labelFor("alert-circle")}><IconAlertCircle size={20} color={palette.NEGATIVE} /></IconTile>
-              <IconTile name={labelFor("alert-triangle")}><IconAlertTriangle size={20} color={palette.WARNING} /></IconTile>
-              <IconTile name={labelFor("database-off")}><IconDatabaseOff size={20} color={palette.TEXT_MUTED} /></IconTile>
-              <IconTile name={labelFor("moon")}><IconMoon size={20} color={palette.INFO} /></IconTile>
-              <IconTile name={labelFor("chevron-right")}><IconChevronRight size={20} color={palette.TEXT_MUTED} /></IconTile>
-            </SimpleGrid>
-          </Specimen>
-          <Specimen label="Neutral chrome">
-            <SimpleGrid cols={6} spacing="xs">
-              <IconTile name={labelFor("search")}><IconSearch size={20} /></IconTile>
-              <IconTile name={labelFor("settings")}><IconSettings size={20} /></IconTile>
-              <IconTile name={labelFor("external-link")}><IconExternalLink size={20} /></IconTile>
-            </SimpleGrid>
-          </Specimen>
-        </DemoPanel>
-      </DemoStack>
+      <Gallery title="Icons — semantic colour set" note={`${SAMPLE_LABEL} · 14 glyphs in three groups; colour carries the meaning.`}>
+        <Section title="Trend and status" note="Direction and confirmation glyphs in their semantic tones.">
+          <SpecimenGrid min={160}>
+            <Specimen label={labelFor("activity")}><IconActivity size={20} color={palette.PRIMARY} /></Specimen>
+            <Specimen label={labelFor("chart-candle")}><IconChartCandle size={20} color={palette.INFO} /></Specimen>
+            <Specimen label={labelFor("chart-line")}><IconChartLine size={20} color={palette.POSITIVE} /></Specimen>
+            <Specimen label={labelFor("arrow-up")}><IconArrowUp size={20} color={palette.POSITIVE} /></Specimen>
+            <Specimen label={labelFor("arrow-down")}><IconArrowDown size={20} color={palette.NEGATIVE} /></Specimen>
+            <Specimen label={labelFor("check")}><IconCheck size={20} color={palette.POSITIVE} /></Specimen>
+          </SpecimenGrid>
+        </Section>
+        <Section title="Alerts and navigation" note="Warnings reuse the negative/warning tones; muted glyphs stay in the chrome.">
+          <SpecimenGrid min={160}>
+            <Specimen label={labelFor("alert-circle")}><IconAlertCircle size={20} color={palette.NEGATIVE} /></Specimen>
+            <Specimen label={labelFor("alert-triangle")}><IconAlertTriangle size={20} color={palette.WARNING} /></Specimen>
+            <Specimen label={labelFor("database-off")}><IconDatabaseOff size={20} color={palette.TEXT_MUTED} /></Specimen>
+            <Specimen label={labelFor("moon")}><IconMoon size={20} color={palette.INFO} /></Specimen>
+            <Specimen label={labelFor("chevron-right")}><IconChevronRight size={20} color={palette.TEXT_MUTED} /></Specimen>
+          </SpecimenGrid>
+        </Section>
+        <Section title="Neutral chrome" note="Uncoloured glyphs inherit the surrounding text colour.">
+          <SpecimenGrid min={160}>
+            <Specimen label={labelFor("search")}><IconSearch size={20} /></Specimen>
+            <Specimen label={labelFor("settings")}><IconSettings size={20} /></Specimen>
+            <Specimen label={labelFor("external-link")}><IconExternalLink size={20} /></Specimen>
+          </SpecimenGrid>
+        </Section>
+      </Gallery>
     )),
 };

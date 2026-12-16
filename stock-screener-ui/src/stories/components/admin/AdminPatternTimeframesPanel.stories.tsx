@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { AdminPatternTimeframesPanel } from "@/pages/admin/AdminPatternTimeframesPanel";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
 import {
+  Section,
   StubAuth,
   TIMEFRAMES,
   jsonResponse,
@@ -31,15 +31,15 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-function panelWith(fetchWithAuth: StubFetchWithAuth, title: string, testId: string) {
+function panelWith(fetchWithAuth: StubFetchWithAuth, label: string, note: string, testId: string) {
   return solidStory(() => (
-    <DemoStack width={1024}>
-      <DemoPanel title={title} testId={testId}>
+    <Section label={label} note={note} width={1024}>
+      <div data-testid={testId}>
         <StubAuth fetchWithAuth={fetchWithAuth}>
           <AdminPatternTimeframesPanel />
         </StubAuth>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Section>
   ));
 }
 
@@ -88,20 +88,34 @@ export const Loaded: Story = {
     docs: {
       description: {
         story:
-          "Built-ins plus the custom 45m row (the only one with a delete action): 3m/2h are resampled " +
+          "Built-ins plus the custom 45m row (the only one with a delete action) at the real 1024px width: 3m/2h are resampled " +
           "and off by default, every toggle, move button and the add row are live against the stub.",
       },
     },
   },
-  render: () => panelWith(timeframeFetch, "Pattern timeframes · loaded", "story-admin-tf-loaded-frame"),
+  render: () =>
+    panelWith(
+      timeframeFetch,
+      "Pattern timeframes · loaded",
+      "GET /api/admin/pattern-timeframes · toggle/reorder/add/delete answered from the same rows",
+      "story-admin-tf-loaded-frame",
+    ),
 };
 
 export const Empty: Story = {
   name: "Empty",
+  parameters: {
+    docs: {
+      description: {
+        story: "An empty timeframe list renders the panel's empty state with the add row still available.",
+      },
+    },
+  },
   render: () =>
     panelWith(
       async () => jsonResponse({ timeframes: [] }),
       "Pattern timeframes · empty",
+      "GET returns zero timeframes",
       "story-admin-tf-empty-frame",
     ),
 };
@@ -115,15 +129,29 @@ export const Loading: Story = {
       },
     },
   },
-  render: () => panelWith(neverResolvingFetch, "Pattern timeframes · loading", "story-admin-tf-loading-frame"),
+  render: () =>
+    panelWith(
+      neverResolvingFetch,
+      "Pattern timeframes · loading",
+      "fetchWithAuth never settles — initial loader held",
+      "story-admin-tf-loading-frame",
+    ),
 };
 
 export const LoadError: Story = {
   name: "Error · load fails",
+  parameters: {
+    docs: {
+      description: {
+        story: "A 503 {detail} from the list route surfaces the panel's load-error alert.",
+      },
+    },
+  },
   render: () =>
     panelWith(
       async () => jsonResponse({ detail: "admin unavailable" }, 503),
       "Pattern timeframes · error",
+      "503 {detail: admin unavailable}",
       "story-admin-tf-error-frame",
     ),
 };

@@ -46,17 +46,21 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Box p="md" bg={C.surface} style={{ border: `1px solid ${C.border}`, "border-radius": "6px" }}>
-        <ToolbarRow {...args}>
-          <ToolbarRow gap={8}>
-            {controls()}
-          </ToolbarRow>
-          <ToolbarRow gap={8} justify="flex-end">
-            <Button size="sm" variant="outline">Reset</Button>
-            <Button size="sm">Run screen</Button>
-          </ToolbarRow>
-        </ToolbarRow>
-      </Box>
+      <Page>
+        <Section title="Playground" caption="Gap, justify, wrap and clip come from the controls above; the toolbar sits in a surfaced host.">
+          <Box p="md" bg={C.surface} style={{ border: `1px solid ${C.border}`, "border-radius": "6px" }}>
+            <ToolbarRow {...args}>
+              <ToolbarRow gap={8}>
+                {controls()}
+              </ToolbarRow>
+              <ToolbarRow gap={8} justify="flex-end">
+                <Button size="sm" variant="outline">Reset</Button>
+                <Button size="sm">Run screen</Button>
+              </ToolbarRow>
+            </ToolbarRow>
+          </Box>
+        </Section>
+      </Page>
     )),
 };
 

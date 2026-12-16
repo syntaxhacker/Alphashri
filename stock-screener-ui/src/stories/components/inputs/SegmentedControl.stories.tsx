@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { SegmentedControl, Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
 import { VIEW_MODES } from "./fixtures";
-import { Specimen, SpecimenCanvas } from "./specimen";
+import { Specimen, SpecimenCanvas, SpecimenGrid } from "./specimen";
 
 interface SegmentedControlArgs {
   value: string;
@@ -78,13 +78,13 @@ export const Sizes: Story = {
     solidStory(() => (
       <SpecimenCanvas>
         <Specimen title="Item heights" note="xs 20 · sm 22 · md 24 · lg 28 · xl 32 px items; the track adds a 2px inset.">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="xs" aria-label="Extra small view" /></div>
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="sm" aria-label="Small view" /></div>
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="md" aria-label="Medium view" /></div>
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="lg" aria-label="Large view" /></div>
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="table" size="xl" aria-label="Extra large view" /></div>
-          </div>
+          <SpecimenGrid>
+            <SegmentedControl data={DATA} defaultValue="table" size="xs" aria-label="Extra small view" />
+            <SegmentedControl data={DATA} defaultValue="table" size="sm" aria-label="Small view" />
+            <SegmentedControl data={DATA} defaultValue="table" size="md" aria-label="Medium view" />
+            <SegmentedControl data={DATA} defaultValue="table" size="lg" aria-label="Large view" />
+            <SegmentedControl data={DATA} defaultValue="table" size="xl" aria-label="Extra large view" />
+          </SpecimenGrid>
         </Specimen>
       </SpecimenCanvas>
     )),
@@ -96,10 +96,10 @@ export const FullWidth: Story = {
     solidStory(() => (
       <SpecimenCanvas>
         <Specimen title="Full width" note="The track fills its cell; each item flexes equally.">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="grid" size="md" fullWidth aria-label="Full width result view" /></div>
-            <div className="min-w-0"><SegmentedControl data={DATA} defaultValue="grid" size="sm" fullWidth aria-label="Full width compact result view" /></div>
-          </div>
+          <SpecimenGrid>
+            <SegmentedControl data={DATA} defaultValue="grid" size="md" fullWidth aria-label="Full width result view" />
+            <SegmentedControl data={DATA} defaultValue="grid" size="sm" fullWidth aria-label="Full width compact result view" />
+          </SpecimenGrid>
         </Specimen>
       </SpecimenCanvas>
     )),

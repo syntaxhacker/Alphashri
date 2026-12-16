@@ -1,5 +1,6 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import type { Meta, StoryObj } from "@storybook/html-vite";
 import type { ChartPreviewData, PreviewCandle } from "@/api/chartPreview";
 import { ExpandedPanel } from "@/components/common/preview/ExpandedPanel";
 import { HoverPreview } from "@/components/common/preview/HoverPreview";
@@ -7,7 +8,46 @@ import { RETRY_MESSAGE } from "@/components/common/preview/request";
 import type { ChartInstanceBox } from "@/components/common/preview/types";
 import { Button, Group, Stack, Text } from "@/ui";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const candle = (
   time: string,
@@ -103,7 +143,7 @@ const stateOf = (args: PreviewArgs) => ({
   error: args.state === "error" ? RETRY_MESSAGE : null,
 });
 
-const hoverStory = (args: PreviewArgs, x: number, caption: string) =>
+const hoverStory = (args: PreviewArgs, x: number, caption: string, heading: string) =>
   solidStory(() => {
     // A narrow canvas stacks the caption above the card; the card must start
     // below it instead of covering the sentence it is illustrating.
@@ -116,17 +156,19 @@ const hoverStory = (args: PreviewArgs, x: number, caption: string) =>
     const state = stateOf(args);
     const chartBox: ChartInstanceBox = { current: null };
     return (
-      <DemoStack>
-        <DemoPanel
-          title="Hover preview · NIFTY"
-          detail={caption}
-          meta="15m · 20 Nov 2026 session"
-          testId="story-hover-preview-frame"
-        >
-          <Specimen label="Pointer card" detail="The card follows the pointer and never intercepts clicks.">
-            <HoverStage>{caption}</HoverStage>
-          </Specimen>
-        </DemoPanel>
+      <>
+        <Gallery title={heading} note={`${caption} · 15m · 20 Nov 2026 session`}>
+          <Section title="Pointer card" note="The card follows the pointer and never intercepts clicks; it is non-interactive by design.">
+            <Specimen label="NIFTY hover preview · frozen candles" fill>
+              <Stack gap="xs" style={{ "max-width": "520px" }}>
+                <Text size="sm" fw={600}>{caption}</Text>
+                <Text size="xs" c="dimmed">
+                  Hover cards are shown at the pointer position below; the card is non-interactive by design.
+                </Text>
+              </Stack>
+            </Specimen>
+          </Section>
+        </Gallery>
         <HoverPreview
           symbol="NIFTY"
           x={x}
@@ -136,20 +178,11 @@ const hoverStory = (args: PreviewArgs, x: number, caption: string) =>
           error={state.error}
           chartBox={chartBox}
         />
-      </DemoStack>
+      </>
     );
   });
 
-const HoverStage = (props: { children: string }) => (
-  <Stack gap="xs" style={{ "max-width": "520px" }}>
-    <Text size="sm" fw={600}>{props.children}</Text>
-    <Text size="xs" c="dimmed">
-      Hover cards are shown at the pointer position below; the card is non-interactive by design.
-    </Text>
-  </Stack>
-);
-
-const expandedStory = (args: PreviewArgs) =>
+const expandedStory = (args: PreviewArgs, heading: string, note: string) =>
   solidStory(() => {
     const [visible, setVisible] = createSignal(true);
     const [retried, setRetried] = createSignal(false);
@@ -158,28 +191,25 @@ const expandedStory = (args: PreviewArgs) =>
     const state = () => stateOf(retried() && args.state === "error" ? { ...args, state: "data" as const } : args);
     const chartBox: ChartInstanceBox = { current: null };
     return (
-      <DemoStack>
-        <DemoPanel
-          title="Expanded preview · NIFTY"
-          detail="Timeframe and opening-range selectors, pivots and the 52-week high."
-          meta="20 Nov 2026 session"
-          testId="story-expanded-preview-frame"
-        >
-          <Stack gap="xs">
-            <Group gap="sm">
-              <Button size="sm" onClick={() => setVisible(true)}>Reopen expanded chart</Button>
-              <Text size="xs" c="dimmed">Close the dialog to return to this panel.</Text>
-            </Group>
-            <Text size="xs" fw={600} c="secondary">
-              Reference levels (52W High, R1, PP, S1) are one labelled family, named at the
-              chart&apos;s right edge.
-            </Text>
-            <Text size="xs" c="dimmed">
-              OR High / OR Low stay dashed. OR Low ≈ S1 (23,402.1 vs 23,402.5) share a label; hover
-              shows each exact value. All eight candles remain plotted.
-            </Text>
-          </Stack>
-        </DemoPanel>
+      <>
+        <Gallery title={heading} note={note}>
+          <Section title="Expanded preview" note="Timeframe and opening-range selectors, pivots and the 52-week high. Close the dialog to return to this panel, then reopen it.">
+            <Stack gap="sm">
+              <Group gap="sm">
+                <Button size="sm" onClick={() => setVisible(true)}>Reopen expanded chart</Button>
+                <Text size="xs" c="dimmed">Close the dialog to return to this panel.</Text>
+              </Group>
+              <Text size="xs" fw={600} c="secondary">
+                Reference levels (52W High, R1, PP, S1) are one labelled family, named at the
+                chart&apos;s right edge.
+              </Text>
+              <Text size="xs" c="dimmed">
+                OR High / OR Low stay dashed. OR Low ≈ S1 (23,402.1 vs 23,402.5) share a label; hover
+                shows each exact value. All eight candles remain plotted.
+              </Text>
+            </Stack>
+          </Section>
+        </Gallery>
         <Show when={visible()}>
           <ExpandedPanel
             symbol="NIFTY"
@@ -196,39 +226,40 @@ const expandedStory = (args: PreviewArgs) =>
             onRetry={() => setRetried(true)}
           />
         </Show>
-      </DemoStack>
+      </>
     );
   });
 
 export const HoverWithData: Story = {
-  render: (args) => hoverStory(args, 64, "Frozen NIFTY candles with the opening range drawn."),
+  render: (args) => hoverStory(args, 860, "Frozen NIFTY candles with the opening range drawn.", "Hover preview — NIFTY with data"),
 };
 
 export const HoverLoading: Story = {
-  render: (args) => hoverStory({ ...args, state: "loading" }, 64, "Waiting for the preview endpoint."),
+  render: (args) => hoverStory({ ...args, state: "loading" }, 860, "Waiting for the preview endpoint.", "Hover preview — loading"),
 };
 
+/** A failed request suggests hovering away and back. */
 export const HoverRetryHint: Story = {
-  render: (args) => hoverStory({ ...args, state: "error" }, 64, "A failed request suggests hovering away and back."),
+  render: (args) => hoverStory({ ...args, state: "error" }, 860, "A failed request suggests hovering away and back.", "Hover preview — error"),
 };
 
 /** A huge pointer position proves the card is clamped inside the viewport. */
 export const HoverNearViewportEdge: Story = {
-  render: (args) => hoverStory(args, 4000, "Near the viewport edge the card stays fully on screen."),
+  render: (args) => hoverStory(args, 4000, "Near the viewport edge the card stays fully on screen.", "Hover preview — near viewport edge"),
 };
 
 export const ExpandedWithData: Story = {
-  render: (args) => expandedStory(args),
+  render: (args) => expandedStory(args, "Expanded preview — NIFTY with data", "20 Nov 2026 session · eight frozen 15m candles."),
 };
 
 export const ExpandedLoading: Story = {
-  render: (args) => expandedStory({ ...args, state: "loading" }),
+  render: (args) => expandedStory({ ...args, state: "loading" }, "Expanded preview — loading", "20 Nov 2026 session · waiting for the preview endpoint."),
 };
 
 export const ExpandedRetry: Story = {
-  render: (args) => expandedStory({ ...args, state: "error" }),
+  render: (args) => expandedStory({ ...args, state: "error" }, "Expanded preview — error and retry", "20 Nov 2026 session · Retry swaps the error for the frozen data dialog."),
 };
 
 export const ExpandedNoData: Story = {
-  render: (args) => expandedStory({ ...args, state: "empty" }),
+  render: (args) => expandedStory({ ...args, state: "empty" }, "Expanded preview — no data", "20 Nov 2026 session · a successful empty response, distinct from loading and error."),
 };

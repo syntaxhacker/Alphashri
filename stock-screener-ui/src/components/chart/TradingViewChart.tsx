@@ -845,7 +845,24 @@ export function TradingViewChart(props: TradingViewChartProps) {
   // resize/range and imperative-handle calls never reach a removed chart.
   let disposed = false;
   let lastFitTime: string | undefined;
+  /** Width measured at creation; <100 means the chart was born 1×1 (hidden/tiny host). */
+  let createdWidth = 0;
+  /** Fit deferred because the chart was created tiny; the size observer runs it at real size. */
+  let pendingFit = false;
   const [ready, setReady] = createSignal(false);
+
+  function runFitContent() {
+    if (!chart || disposed) return;
+    chart.timeScale().fitContent();
+    const candles = props.candles;
+    const leftOffset = props.leftOffsetBars ?? 0;
+    if (leftOffset > 0 && candles.length > 0) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: -leftOffset,
+        to: candles.length - 1 + (props.rightOffsetBars ?? 0),
+      });
+    }
+  }
 
   // Chart (re)creation: only on theme/chartType. Declared first so every
   // dependent effect runs after the series refs are populated.
@@ -873,6 +890,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
     // and let the observer below own every subsequent fit. A caller passing
     // `height` still gets that fixed height; otherwise the container wins.
     const initialSize = chartSizeFromRect(el.getBoundingClientRect());
+    createdWidth = initialSize?.width ?? 0;
     const created = createChart(el, {
       layout: { background: { type: ColorType.Solid, color: c.bg }, textColor: c.text },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
@@ -945,6 +963,13 @@ export function TradingViewChart(props: TradingViewChartProps) {
         if (lastFitSize === sig) return;
         lastFitSize = sig;
         currentChart.applyOptions({ width: size.width, height });
+        // A chart created at 1×1 deferred its fit (fitContent there locks in
+        // minimum bar spacing that resize keeps — the right-edge sliver).
+        // Run it now that the engine holds a real size, once per window.
+        if (pendingFit) {
+          pendingFit = false;
+          runFitContent();
+        }
       };
       fitObserver = new ResizeObserver((entries) => applyFit(entries[0]?.contentRect));
       fitObserver.observe(el);
@@ -955,6 +980,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
       setReady(false);
       fitObserver?.disconnect();
       lastFitSize = null;
+      lastFitTime = undefined;
+      createdWidth = 0;
+      pendingFit = false;
       try {
         created.remove();
       } catch {
@@ -1719,21 +1747,24 @@ export function TradingViewChart(props: TradingViewChartProps) {
     });
   });
 
-  // fit once on mount / symbol change
+  // Fit once on mount / symbol change — after `ready`, so the data effect
+  // (declared earlier, also ready-gated) has pushed the series first.
+  // Fitting an empty series silently no-ops in the engine and the
+  // lastFitTime guard then blocks any later fit, leaving the default
+  // 5px bar spacing anchored at the right edge (a sliver of candles).
   createEffect(() => {
+    if (!ready()) return;
     const candles = props.candles;
     const t = candles.length ? candles[0]?.time : undefined;
-    if (t !== undefined && t !== lastFitTime && !disposed) {
-      lastFitTime = t;
-      chart?.timeScale().fitContent();
-      const leftOffset = props.leftOffsetBars ?? 0;
-      if (leftOffset > 0 && chart && candles.length > 0) {
-        chart.timeScale().setVisibleLogicalRange({
-          from: -leftOffset,
-          to: candles.length - 1 + (props.rightOffsetBars ?? 0),
-        });
-      }
+    if (t === undefined || t === lastFitTime || disposed) return;
+    lastFitTime = t;
+    if (createdWidth < 100) {
+      // Born 1×1: fitContent at that width locks in minimum spacing.
+      // The size observer re-runs the fit at the first real size.
+      pendingFit = true;
+      return;
     }
+    runFitContent();
   });
 
   return (

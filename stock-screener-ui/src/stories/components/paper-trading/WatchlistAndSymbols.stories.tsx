@@ -5,7 +5,7 @@ import { ClickableSymbolSolid } from "@/components/paper-trading/ClickableSymbol
 import { EChartSolid } from "@/components/paper-trading/EChartSolid";
 import { WatchlistScan2 } from "@/components/paper-trading/WatchlistScan";
 import { solidStory } from "@/stories/solidStory";
-import { Frame, PAPER_SCAN_ITEMS } from "./fixtures";
+import { Frame, PAPER_SCAN_ITEMS, TABLE_W } from "./fixtures";
 
 const meta: Meta = {
   title: "App/Paper Trading/Watchlist & Symbols",
@@ -25,7 +25,7 @@ export default meta;
 type Story = StoryObj;
 
 const SNAPSHOT = {
-  timestamp: "2026-03-20T09:50:00+05:30",
+  timestamp: "2026-11-20T09:50:00+05:30",
   watchlist: PAPER_SCAN_ITEMS.map((item) => item.symbol),
   strategy_watchlists: { "ORB Strategy": ["NETWEB", "RELIANCE"] },
   open_positions: [],
@@ -34,27 +34,51 @@ const SNAPSHOT = {
 };
 
 export const WatchlistLoaded: Story = {
-  name: "Watchlist scan · loaded snapshot",
-  parameters: { docs: { description: { story: "Signal/watching/rejected rows ranked by status; new-signal sparkle is data-driven from the frozen timestamp differential." } } },
+  name: "Watchlist scan · loaded snapshot (full-width table)",
+  parameters: { docs: { description: { story: "Signal/watching/rejected rows ranked by status at full table width (1280px); new-signal sparkle is data-driven from the frozen 2026-11-20 timestamp differential." } } },
   render: () =>
     solidStory(() => (
-      <Frame width={880} height={360}>
+      <Frame width={TABLE_W} height={360}>
         <WatchlistScan2 snapshot={SNAPSHOT} selectedSymbol="NETWEB" onRefresh={() => undefined} refreshing={false} />
       </Frame>
     )),
 };
 
 export const WatchlistEmpty: Story = {
-  name: "Watchlist scan · empty snapshot",
+  name: "Watchlist scan · empty snapshot (full-width table)",
+  parameters: {
+    docs: {
+      description: {
+        story: "Null-timestamp empty snapshot at full table width: the scan's designed empty state, no fabricated rows.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
-      <Frame width={880} height={240}>
+      <Frame width={TABLE_W} height={240}>
         <WatchlistScan2
           snapshot={{ timestamp: null, watchlist: [], strategy_watchlists: {}, open_positions: [], scan_items: [], signals: [] }}
           selectedSymbol={null}
           onRefresh={() => undefined}
           refreshing={false}
         />
+      </Frame>
+    )),
+};
+
+export const WatchlistRefreshing: Story = {
+  name: "Watchlist scan · refreshing (loading)",
+  parameters: {
+    docs: {
+      description: {
+        story: "Same frozen snapshot with refreshing=true: the scan's in-flight refresh affordance over the retained rows (no request is made).",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <Frame width={TABLE_W} height={360}>
+        <WatchlistScan2 snapshot={SNAPSHOT} selectedSymbol="NETWEB" onRefresh={() => undefined} refreshing />
       </Frame>
     )),
 };
@@ -69,7 +93,7 @@ export const ClickableSymbols: Story = {
         <Frame width={520}>
           <Stack gap="sm">
             <ClickableSymbolSolid symbol="RELIANCE" onClick={setLast} />
-            <ClickableSymbolSolid symbol="NIFTY 2026-10-19 22900CE" onClick={setLast} />
+            <ClickableSymbolSolid symbol="NIFTY 2026-12-24 24350CE" onClick={setLast} />
             <Text size="xs" c="dimmed">Last clicked (raw payload): {last()}</Text>
           </Stack>
         </Frame>
@@ -91,7 +115,7 @@ export const EChartSolidLine: Story = {
               style={{ height: "180px", width: "100%" }}
               option={() => ({
                 grid: { left: 48, right: 12, top: 12, bottom: 24 },
-                xAxis: { type: "category", data: ["17 Mar", "18 Mar", "19 Mar", "20 Mar", "21 Mar"] },
+                xAxis: { type: "category", data: ["16 Nov", "17 Nov", "18 Nov", "19 Nov", "20 Nov"] },
                 yAxis: { type: "value" },
                 series: [{ type: "line", smooth: true, data: points(), showSymbol: false }],
                 tooltip: { trigger: "axis" },

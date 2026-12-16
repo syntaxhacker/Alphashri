@@ -4,7 +4,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoPanel, DemoStack } from "@/stories/components/app/StoryFrame";
 
 const meta: Meta = {
-  title: "Options/Legacy/Coverage Notes",
+  title: "App/Options/Legacy/Coverage Notes",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -20,17 +20,26 @@ export default meta;
 type Story = StoryObj;
 
 const NOTES = [
-  ["OptionChainPanel / LiveSpotChart", "staged with a scoped spot-history fetch stub returning frozen 09:15–09:45 IST points; no API is called"],
-  ["PremiumTrackerPanel", "excluded: fetchPremiumTracker() on mount plus localStorage diary writes"],
+  ["OptionChainPanel / LiveSpotChart", "staged with a scoped spot-history fetch stub returning frozen 09:15–09:45 IST points; every other /api/* path is answered by the stub, nothing reaches the network"],
+  ["PremiumTrackerPanel", "excluded: fetchPremiumTracker() on mount plus localStorage diary writes (its DiaryStrip / SetupCard / StrategyRow sub-surfaces are staged)"],
   ["PositioningPanel", "excluded: getPositioning() on mount; broker OAuth required for live data (its sub-panels are staged)"],
-  ["OptionsAnalyticsPage / OptionsContainer / OptionsPage", "excluded: useParams + dashboard store fetch lifecycle"],
-  ["options/workspace/**", "staged in the App/Options/Workspace stories (workspace lane)"],
+  ["OptionsAnalyticsPage / OptionsContainer", "excluded as pages: useParams + dashboard store fetch lifecycle (the four pillars are staged under App/Options/Dashboard; OptionsPage's prop-driven positions tab is staged under App/Options/Containers)"],
+  ["options/workspace/**", "staged in the App/Options/Workspace stories"],
+  ["options-dock/**", "staged in the App/Options/Dock stories, including ContractChartPanel"],
   ["ChainFooter / OptionChainGuide", "covered inside the composed chain-controls story"],
   ["ChainTableHeader / ChainSubHeader", "staged directly (full + compact) and inside the Option Chain Table story"],
   ["OptionAlerts", "staged directly with threshold-crossing rows; its quiet state also appears inside OI Analysis"],
 ];
 
 export const Exclusions: Story = {
+  name: "CoverageNotes · exclusions audit",
+  parameters: {
+    docs: {
+      description: {
+        story: "Why the unstaged legacy surfaces are absent: each exclusion names the mount fetch, poll or storage write a story would trigger.",
+      },
+    },
+  },
   render: () =>
     solidStory(() => (
       <DemoStack width={980}>

@@ -1,11 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { createSignal, Show } from "solid-js";
-import { Text } from "@/ui";
+import { Box, Text } from "@/ui";
 import { SectionTable, type SectionScanRow } from "@/components/market/SectionTable";
 import type { SectionDefinition } from "@/state/sections/types";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "../app/StoryFrame";
-import { ChartStage } from "../charts/ChartStage";
+import { ChartStoryFrame } from "../charts/chartStoryFrame";
 import { SNAPSHOT_LABEL } from "../charts/market.fixtures";
 
 const SECTION: SectionDefinition = {
@@ -43,10 +42,10 @@ const ROWS: SectionScanRow[] = [
   },
 ];
 
-type SectionTableArgs = { state: "loaded" | "empty" | "loading" | "error" };
+type TableState = "loaded" | "empty" | "loading" | "error";
 
-const meta: Meta<SectionTableArgs> = {
-  title: "App/Components/SectionTable",
+const meta: Meta = {
+  title: "App/Market/SectionTable",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -55,62 +54,55 @@ const meta: Meta<SectionTableArgs> = {
           "The only section-result renderer, from src/components/market/SectionTable.tsx: columns derive from the " +
           "section's render.columns (percent fields tone by sign, nulls dash, and only this section's own signal " +
           "earns the MATCH badge). Loading, empty and error replace the table with a named state and its reason. " +
-          "Symbol cells are clickable here and forward to the story readout.",
+          "Symbol cells are clickable here and forward to the story readout. Framed full-width at screener " +
+          "card width with content height (the earlier fixed 320px stage clipped the table's own scroll region).",
       },
-    },
-  },
-  args: { state: "loaded" },
-  argTypes: {
-    state: {
-      control: "inline-radio",
-      options: ["loaded", "empty", "loading", "error"],
-      description: "Scan rows or one of the named replacement states.",
     },
   },
 };
 export default meta;
-type Story = StoryObj<SectionTableArgs>;
+type Story = StoryObj;
 
-const sectionTableStory = (args: SectionTableArgs) =>
+const sectionTableStory = (state: TableState, title: string) =>
   solidStory(() => {
     const [opened, setOpened] = createSignal<string | null>(null);
     return (
-      <DemoStack width={880}>
-        <DemoPanel
-          title="Signal section · Momentum 5m"
-          detail={SNAPSHOT_LABEL}
-          meta="columns from render.columns · MATCH = this section's signal only"
-          testId="story-section-table-frame"
-        >
-          <Show when={opened()}>
-            <Text size="xs" c="dimmed">Opened symbol: {opened()}</Text>
-          </Show>
-          <ChartStage height={320}>
-            <SectionTable
-              section={SECTION}
-              rows={args.state === "empty" ? [] : ROWS}
-              loading={args.state === "loading"}
-              error={args.state === "error" ? "TradingView scan timed out" : null}
-              onOpenSymbol={setOpened}
-            />
-          </ChartStage>
-        </DemoPanel>
-      </DemoStack>
+      <ChartStoryFrame title={title} detail={`${SNAPSHOT_LABEL} · columns from render.columns · MATCH = this section's signal only`}>
+        <Show when={opened()}>
+          <Text size="xs" c="dimmed">
+            Opened symbol: {opened()}
+          </Text>
+        </Show>
+        <Box style={{ "min-height": "300px", border: "1px solid var(--color-fin-border)", "border-radius": "4px", overflow: "hidden" }}>
+          <SectionTable
+            section={SECTION}
+            rows={state === "empty" ? [] : ROWS}
+            loading={state === "loading"}
+            error={state === "error" ? "TradingView scan timed out" : null}
+            onOpenSymbol={setOpened}
+          />
+        </Box>
+      </ChartStoryFrame>
     );
   });
 
-export const Playground: Story = {
-  render: (args) => sectionTableStory(args),
+/** Three scan rows: MATCH badges on this section's signals, nulls dashed, percent toned by sign. */
+export const Populated: Story = {
+  name: "Populated · scan rows",
+  render: () => sectionTableStory("loaded", "Signal section · Momentum 5m"),
 };
 
 export const Empty: Story = {
-  render: (args) => sectionTableStory({ ...args, state: "empty" }),
+  name: "Empty · no rows",
+  render: () => sectionTableStory("empty", "Signal section · Momentum 5m · empty"),
 };
 
 export const Loading: Story = {
-  render: (args) => sectionTableStory({ ...args, state: "loading" }),
+  name: "Loading · skeleton",
+  render: () => sectionTableStory("loading", "Signal section · Momentum 5m · loading"),
 };
 
 export const Error: Story = {
-  render: (args) => sectionTableStory({ ...args, state: "error" }),
+  name: "Error · scan timed out",
+  render: () => sectionTableStory("error", "Signal section · Momentum 5m · error"),
 };

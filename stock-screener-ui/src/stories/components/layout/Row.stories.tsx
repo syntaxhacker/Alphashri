@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Col, Row, Stack, Text } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, ScrollCue, Section, Tile,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, ResponsiveReadout, ScrollCue, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -38,10 +38,14 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Row {...args}>
-        <Col span={4}><Tile label="span 4" h={56} tone={C.primary} /></Col>
-        <Col span={8}><Tile label="span 8" h={56} tone={C.info} /></Col>
-      </Row>
+      <Page>
+        <Section title="Playground" caption="Track count, gap, align, justify and wrap come from the controls above.">
+          <Row {...args}>
+            <Col span={4}><Tile label="span 4" h={56} tone={C.primary} /></Col>
+            <Col span={8}><Tile label="span 8" h={56} tone={C.info} /></Col>
+          </Row>
+        </Section>
+      </Page>
     )),
 };
 
@@ -75,7 +79,7 @@ export const Justification: Story = {
     solidStory(() => (
       <Page>
         <Section title="Justification" caption="On wrap={false} rows the grid becomes a max-content band, leaving free space so justify-content is visible. On a full-width wrapped grid it has no effect.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "16px" }}>
+          <GalleryGrid>
             {(["start", "center", "end", "between", "around", "evenly"] as const).map((j) => (
               <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                 <Note>{`justify='${j}' · wrap={false}`}</Note>
@@ -84,7 +88,7 @@ export const Justification: Story = {
                 </Row>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -97,7 +101,7 @@ export const Alignment: Story = {
         <Section title="Alignment" caption="All Row align values over deliberately unequal children (28/56/40px), plus per-Col align-self.">
           <Stack gap="md">
             <Demo label="align on the Row: stretch drops the fixed heights; baseline aligns text baselines.">
-              <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "8px" }}>
+              <GalleryGrid>
                 {(["start", "center", "end", "stretch", "baseline"] as const).map((a) => (
                   <Box p="sm" style={{ border: `1px solid ${C.border}` }}>
                     <Note>{`align='${a}'`}</Note>
@@ -108,7 +112,7 @@ export const Alignment: Story = {
                     </Row>
                   </Box>
                 ))}
-              </div>
+              </GalleryGrid>
             </Demo>
             <Demo label="Col align: DOM A/B/C each align independently inside an 88px row.">
               <Row gap="xs" align="start" style={{ "min-height": "88px" }}>

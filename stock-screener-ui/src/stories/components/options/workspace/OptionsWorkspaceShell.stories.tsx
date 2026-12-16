@@ -11,7 +11,7 @@ import { solidStory } from "@/stories/solidStory";
 import {
   ActionReadout,
   chainGridRows,
-  DESKTOP,
+  WS_PAGE_W,
   greeksByLeg,
   LEG_EXPIRIES,
   LEG_STRIKES,
@@ -73,15 +73,15 @@ function ShellFrame() {
 }
 
 export const Desktop1600: Story = {
-  name: "Shell · desktop 1600",
+  name: "Shell · desktop (page width)",
   parameters: {
     docs: {
-      description: { story: "Full four-slot frame at 1600px; flat-vol 15%, DTE 6d, r=0 risk cells." },
+      description: { story: "Full four-slot frame at the shell's 1440px max width; flat-vol 15%, DTE 6d, r=0 risk cells." },
     },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={900}>
+      <Specimen width={WS_PAGE_W} height={900}>
         <ShellFrame />
       </Specimen>
     )),
@@ -113,7 +113,7 @@ export const Placeholders: Story = {
     solidStory(() => {
       const [view, setView] = createSignal<OptionsView>("build");
       return (
-        <Specimen width={DESKTOP} height={420}>
+        <Specimen width={WS_PAGE_W} height={420}>
           <OptionsWorkspaceShell
             view={view()}
             onViewChange={setView}

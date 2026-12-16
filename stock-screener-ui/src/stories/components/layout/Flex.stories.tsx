@@ -3,7 +3,7 @@ import { createMemo } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Flex, Stack, Text, useMediaQuery } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, ScrollCue, Section, Tile,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, ResponsiveReadout, ScrollCue, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -55,9 +55,13 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Flex {...args} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
-        {trio()}
-      </Flex>
+      <Page>
+        <Section title="Playground" caption="Direction, wrap, justify, align and gap come from the controls above.">
+          <Flex {...args} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
+            {trio()}
+          </Flex>
+        </Section>
+      </Page>
     )),
 };
 
@@ -66,7 +70,7 @@ export const Direction: Story = {
     solidStory(() => (
       <Page>
         <Section title="Direction" caption="All four flex-direction values over the same three children.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "16px" }}>
+          <GalleryGrid>
             {(["row", "row-reverse", "column", "column-reverse"] as const).map((d) => (
               <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                 <Note>{`direction='${d}'`}</Note>
@@ -75,7 +79,7 @@ export const Direction: Story = {
                 </Flex>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -106,7 +110,7 @@ export const Alignment: Story = {
     solidStory(() => (
       <Page>
         <Section title="Alignment" caption="align-items over deliberately unequal children (28 / 56 / 40px). stretch drops their fixed heights; baseline aligns text baselines.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "16px" }}>
+          <GalleryGrid>
             {(["flex-start", "center", "flex-end", "stretch", "baseline"] as const).map((a) => (
               <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                 <Note>{`align='${a}'`}</Note>
@@ -117,7 +121,7 @@ export const Alignment: Story = {
                 </Flex>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),

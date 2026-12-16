@@ -13,7 +13,7 @@ import {
 import { IconFilter } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "../app/StoryFrame";
+import { Frame } from "./storyFrame";
 
 /**
  * Lane D2 — MODERN SAAS design proposal (Linear/Height-grade). Static mock
@@ -178,17 +178,19 @@ function VariantPanel(props: {
   specimenWidth: string;
   children: JSX.Element;
 }): JSX.Element {
+  const width = Number.parseInt(props.specimenWidth, 10);
   return (
-    <DemoStack>
-      <DemoPanel title={props.name} detail={props.note} meta={props.meta} testId={props.testId}>
+    <Frame width={Number.isFinite(width) ? width : 640}>
+      <div data-testid={props.testId}>
         <Stack gap="sm">
           <VariantCaption name={props.name} note={props.note} />
-          <Specimen label={props.name} detail={props.note} width={props.specimenWidth}>
+          <Text size="xs" c="secondary">{props.meta}</Text>
+          <Box style={{ width: props.specimenWidth, "max-width": "100%", "overflow-x": "auto" }}>
             {props.children}
-          </Specimen>
+          </Box>
         </Stack>
-      </DemoPanel>
-    </DemoStack>
+      </div>
+    </Frame>
   );
 }
 
@@ -466,6 +468,47 @@ export const SlideOverHeader: Story = {
           <For each={ALL_EVENTS}>
             {(event, i) => <RefinedRow event={event} last={i() === ALL_EVENTS.length - 1} />}
           </For>
+        </Box>
+      </VariantPanel>
+    )),
+};
+
+export const EmptyInbox: Story = {
+  name: "Empty — inbox with no alerts",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The SaaS inbox at zero alerts (440px list width): one calm empty card instead of rows — icon tile slot stays empty, title and one muted line carry the state.",
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => (
+      <VariantPanel
+        name="Empty — no alerts"
+        note="Zero rows in the 440px inbox: a single calm empty card, no skeleton, no spinner."
+        meta="440px · empty card · title + muted line"
+        testId="story-d2-empty-frame"
+        specimenWidth="440px"
+      >
+        <Box
+          className="px-4 py-6"
+          style={{
+            width: "440px",
+            "max-width": "100%",
+            background: palette.SURFACE,
+            border: `1px solid ${palette.BORDER}`,
+            "border-radius": "10px",
+            "text-align": "center",
+          }}
+        >
+          <Stack gap="xs" align="center">
+            <Text size="sm" fw={600}>You're all caught up</Text>
+            <Text size="xs" c="secondary" className="text-pretty">
+              No alerts right now — day moves, sector velocity and pattern breakouts will appear here when they fire.
+            </Text>
+          </Stack>
         </Box>
       </VariantPanel>
     )),

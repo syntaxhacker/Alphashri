@@ -1,9 +1,49 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
-import { Box, Button, Stack, Text } from "@/ui";
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { Button, Stack, Text } from "@/ui";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const SAMPLE_LABEL = "panel error boundary · sample market data";
 
@@ -35,30 +75,18 @@ const meta: Meta<BoundaryArgs> = {
 export default meta;
 type Story = StoryObj<BoundaryArgs>;
 
-/** The guarded surface is staged on a raised strip like a real panel body. */
-const GuardedSurface = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "12px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
-  </Box>
-);
-
 export const HealthyChild: Story = {
   render: (args) =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Error boundary · healthy child"
-          detail={SAMPLE_LABEL}
-          meta={`surface: ${args.label}`}
-          testId="story-boundary-healthy-frame"
-        >
-          <GuardedSurface>
+      <Gallery title="Error boundary — healthy child" note={`${SAMPLE_LABEL} · surface: ${args.label}`}>
+        <Section title="Guarded surface" note="The boundary is transparent on the happy path — the child renders normally.">
+          <Specimen label="Happy path · frozen reset key" fill>
             <ErrorBoundary label={args.label} resetKey="frozen-session">
               <Text size="sm">The child rendered normally — the boundary is transparent on the happy path.</Text>
             </ErrorBoundary>
-          </GuardedSurface>
-        </DemoPanel>
-      </DemoStack>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -67,25 +95,19 @@ export const ResetKeyDriven: Story = {
     solidStory(() => {
       const [generation, setGeneration] = createSignal(0);
       return (
-        <DemoStack>
-          <DemoPanel
-            title="Error boundary · reset key"
-            detail={`${SAMPLE_LABEL} · reset generation ${generation()}`}
-            metaNode={
-              <Text size="xs" c="secondary" aria-live="polite">{`Panel attempt ${generation() + 1}`}</Text>
-            }
-            testId="story-boundary-reset-frame"
-          >
-            <Stack gap="sm">
-              <GuardedSurface>
+        <Gallery title="Error boundary — reset key" note={`${SAMPLE_LABEL} · changing resetKey clears a caught error and remounts the child.`}>
+          <Section title="Guarded surface" note="Reopen panel advances the reset generation; the attempt readout proves the remount.">
+            <Specimen label={`Panel attempt ${generation() + 1}`} fill>
+              <Stack gap="sm">
                 <ErrorBoundary label={args.label} resetKey={generation()}>
                   <Text size="sm">{`Market data panel · attempt ${generation() + 1}`}</Text>
                 </ErrorBoundary>
-              </GuardedSurface>
-              <Button size="xs" onClick={() => setGeneration((n) => n + 1)}>Reopen panel</Button>
-            </Stack>
-          </DemoPanel>
-        </DemoStack>
+                <Text size="xs" c="secondary" aria-live="polite">{`Panel attempt ${generation() + 1}`}</Text>
+              </Stack>
+            </Specimen>
+            <div class="w-fit"><Button size="xs" onClick={() => setGeneration((n) => n + 1)}>Reopen panel</Button></div>
+          </Section>
+        </Gallery>
       );
     }),
 };

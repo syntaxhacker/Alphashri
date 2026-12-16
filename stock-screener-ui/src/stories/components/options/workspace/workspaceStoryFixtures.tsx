@@ -35,6 +35,23 @@ export const WS_IV = 0.15;
 export const WS_DTE = 6;
 export const DESKTOP = 1600;
 export const NARROW = 390;
+/**
+ * Deliberate frame widths, taken from the real layouts (not invented):
+ * - dock rail: `clamp(480px, 36vw, 620px)` in SymbolDockProvider — 576px at a
+ *   1600px viewport, 480px minimum, 620px maximum.
+ * - workspace shell: `max-w-[1440px]` with `lg:grid-cols-[264px_minmax(0,1fr)_440px]`
+ *   (left picker rail, centre pane, right chain/legs/order rail) in
+ *   OptionsWorkspaceShell; the centre column is ~720px at the 1440px cap.
+ * - tables: full page width (1280px specimen inside the 1600px canvas).
+ */
+export const DOCK_W_MIN = 480;
+export const DOCK_W = 576;
+export const DOCK_W_MAX = 620;
+export const WS_PAGE_W = 1440;
+export const WS_LEFT_W = 264;
+export const WS_CENTER_W = 720;
+export const WS_RIGHT_W = 440;
+export const TABLE_W = 1280;
 
 export function bearPutLegs(): OptionLeg[] {
   return [
@@ -210,6 +227,7 @@ function paperLeg(
   strike: number,
   entryPremium: number,
   markPremium: number,
+  exitPremium: number | null = null,
 ): OptionPaperLeg {
   return {
     id,
@@ -224,8 +242,17 @@ function paperLeg(
     entryPremium,
     markPremium,
     markTs: "2026-11-20T09:15:00+05:30",
-    exitPremium: null,
+    exitPremium,
   };
+}
+
+interface PaperPositionFields {
+  name: string;
+  netDebit: number;
+  maxProfit: number;
+  maxLoss: number;
+  breakevens: number[];
+  realizedPnl?: number;
 }
 
 function paperPosition(
@@ -233,6 +260,7 @@ function paperPosition(
   status: "open" | "closed",
   legs: OptionPaperLeg[],
   totalPnl: number,
+  fields: PaperPositionFields,
 ): OptionPaperPosition {
   const isOpen = status === "open";
   return {
@@ -243,16 +271,16 @@ function paperPosition(
     status,
     underlying: WS_SYMBOL,
     expiry: WS_EXPIRY,
-    name: isOpen ? "Bear put spread" : "Iron condor",
+    name: fields.name,
     entryTs: "2026-11-20T09:15:00+05:30",
     entrySpot: WS_SPOT,
     lots: 1,
-    netDebit: isOpen ? 7200 : 4500,
+    netDebit: fields.netDebit,
     costsEst: 60,
-    maxProfit: isOpen ? 4500 : 4500,
-    maxLoss: isOpen ? 7200 : 16800,
-    breakevens: isOpen ? [24096] : [23755, 24455],
-    realizedPnl: isOpen ? 0 : 2100,
+    maxProfit: fields.maxProfit,
+    maxLoss: fields.maxLoss,
+    breakevens: fields.breakevens,
+    realizedPnl: fields.realizedPnl ?? 0,
     closeReason: isOpen ? null : "target",
     closedAt: isOpen ? null : "2026-11-20T12:30:00+05:30",
     notes: "Frozen story fixture",
@@ -268,10 +296,44 @@ function paperPosition(
   };
 }
 
+/**
+ * Premiums/P&L are arithmetic-checked at 75 units/lot (spot 24,150):
+ * - 901 bear put: debit (168−72)×75 = 7,200; max profit (200−96)×75 = 7,800;
+ *   breakeven 24,200−96 = 24,104. Marks 176/64 give +1,200 gross.
+ * - 902 bull put credit: credit (72−48)×75 = 1,800 (netDebit −1,800);
+ *   max profit 1,800, max loss (200−24)×75 = 13,200; breakeven 24,000−24 = 23,976.
+ *   Marks 66/40 give +990 after the 60 costs estimate.
+ * - 903 closed iron condor: credit (48+55−18−20)×75 = 4,875 (netDebit −4,875);
+ *   max profit 4,875, max loss (200−65)×75 = 10,125; breakevens 23,800−65 / 24,400+65.
+ *   Exits 30/12/38/19 (sell PE / buy PE / sell CE / buy CE) realise +2,100 gross.
+ */
 export const PAPER_POSITIONS: OptionPaperPosition[] = [
-  paperPosition(901, "open", [paperLeg(1, 901, "BUY", "PE", 24200, 168, 196), paperLeg(2, 901, "SELL", "PE", 24000, 72, 48)], 1200),
-  paperPosition(902, "open", [paperLeg(3, 902, "BUY", "CE", 24400, 55, 62)], -525),
-  paperPosition(903, "closed", [paperLeg(4, 903, "SELL", "PE", 23800, 48, 20), paperLeg(5, 903, "BUY", "PE", 23600, 18, 6)], 2100),
+  paperPosition(
+    901,
+    "open",
+    [paperLeg(1, 901, "BUY", "PE", 24200, 168, 176), paperLeg(2, 901, "SELL", "PE", 24000, 72, 64)],
+    1200,
+    { name: "Bear put spread", netDebit: 7200, maxProfit: 7800, maxLoss: 7200, breakevens: [24104] },
+  ),
+  paperPosition(
+    902,
+    "open",
+    [paperLeg(3, 902, "SELL", "PE", 24000, 72, 66), paperLeg(4, 902, "BUY", "PE", 23800, 48, 40)],
+    990,
+    { name: "Bull put spread", netDebit: -1800, maxProfit: 1800, maxLoss: 13200, breakevens: [23976] },
+  ),
+  paperPosition(
+    903,
+    "closed",
+    [
+      paperLeg(5, 903, "SELL", "PE", 23800, 48, 30, 30),
+      paperLeg(6, 903, "BUY", "PE", 23600, 18, 12, 12),
+      paperLeg(7, 903, "SELL", "CE", 24400, 55, 38, 38),
+      paperLeg(8, 903, "BUY", "CE", 24600, 20, 19, 19),
+    ],
+    2100,
+    { name: "Iron condor", netDebit: -4875, maxProfit: 4875, maxLoss: 10125, breakevens: [23735, 24465], realizedPnl: 2100 },
+  ),
 ];
 
 export function replayResult(): OptionReplayResult {
@@ -364,16 +426,18 @@ export function replayResult(): OptionReplayResult {
     netDebit: 7200,
     summary: { realized: 0, unrealized: 2940, total: 2940, maxDrawdown: 60, costs: 60, entryCosts: 60, costsVersion },
     coverage: { frames: frames.length, first: frames[0].t, last: frames[frames.length - 1].t, gaps: 0 },
+    // Expiry payoff of the bear put spread (debit 96/unit × 75): capped at
+    // +7,800 at/below 24,000, −3,450 at the 24,150 entry spot, −7,200 at/above 24,200.
     payoff: {
       spots: [23800, 24000, 24150, 24200, 24400],
-      expiry: [-4500, 4500, 4500, 3000, -7200],
-      maxProfit: 4500,
+      expiry: [7800, 7800, -3450, -7200, -7200],
+      maxProfit: 7800,
       maxLoss: 7200,
       maxProfitUnbounded: false,
       maxLossUnbounded: false,
     },
-    breakevens: [24096],
-    maxProfit: 4500,
+    breakevens: [24104],
+    maxProfit: 7800,
     maxLoss: 7200,
     maxProfitUnbounded: false,
     maxLossUnbounded: false,
@@ -484,6 +548,39 @@ export function primeAnalytics(
     __analyticsCache.set(analyticsCacheKey(WS_SYMBOL, legs, expiriesCount), data);
   }
   setOptionsAnalyticsState({ symbol: WS_SYMBOL, status: "ready", error: null, data, refreshing: false });
+}
+
+/** Drop any primed analytics frame so the next mount really loads. */
+export function clearAnalyticsPriming(legs?: readonly AnalyticsLegInput[] | null): void {
+  __analyticsCache.delete(WS_SYMBOL);
+  if (legs) __analyticsCache.delete(analyticsCacheKey(WS_SYMBOL, legs));
+  setOptionsAnalyticsState({ symbol: WS_SYMBOL, status: "idle", error: null, data: null, refreshing: false });
+}
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+/**
+ * Scope a `window.fetch` stub to the analytics GET for the workspace
+ * panel's loading/error stories (the F&O screener precedent): "pending"
+ * never resolves so the panel holds its loading slot, "error" answers 503
+ * so the single-flight load lands in the error slot. No `/api/*` URL ever
+ * reaches the network; the caller restores via `onCleanup`.
+ */
+export function stubAnalyticsFetch(mode: "pending" | "error"): () => void {
+  const original = window.fetch;
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("/api/options/analytics/")) {
+      if (mode === "pending") return new Promise<Response>(() => undefined);
+      return jsonResponse({ detail: "Analytics unavailable in this frozen snapshot" }, 503);
+    }
+    if (url.includes("/api/")) return jsonResponse({ detail: "No API in stories — fetch stubbed" }, 404);
+    return original.call(window, input, init);
+  }) as typeof fetch;
+  return () => {
+    window.fetch = original;
+  };
 }
 
 /** Actions mutate a local leg signal and record the last call for the specimen. */

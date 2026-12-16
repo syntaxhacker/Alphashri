@@ -1,17 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 import { Text } from "@/ui";
 import { AnalyticsPanel, type WorkspaceAnalyticsTab } from "@/components/options/workspace/analytics/AnalyticsPanel";
 import { solidStory } from "@/stories/solidStory";
 import {
-  DESKTOP,
   dockChainRows,
   dockLegs,
   NARROW,
+  clearAnalyticsPriming,
   primeAnalytics,
   Specimen,
+  stubAnalyticsFetch,
   WS_DTE,
   WS_EXPIRY,
+  WS_PAGE_W,
   WS_SPOT,
   WS_SYMBOL,
 } from "./workspaceStoryFixtures";
@@ -26,7 +28,9 @@ const meta: Meta = {
           "One tab set over the existing options-dock analytics surfaces. Fixture: NIFTY spot 24,150 as of " +
           "2026-11-20 09:15 IST, expiry 2026-11-26 (6 d); IV is in vol points, OI in contracts, probability " +
           "is a flat-vol lognormal with r=0. The payload is primed into the single-flight cache, so mounting " +
-          "the panel issues no analytics request.",
+          "the panel issues no analytics request. The analytics view is the workspace centre pane, so " +
+          "specimens are framed at the shell's 1440px page width; loading/error stories clear the " +
+          "priming and stub the analytics GET (pending / 503), so no request ever leaves the page.",
       },
     },
   },
@@ -65,19 +69,67 @@ function renderAnalytics(tab: WorkspaceAnalyticsTab, width: number, height: numb
 }
 
 export const Skew: Story = {
-  name: "Analytics · skew 1600",
+  name: "Analytics · skew (page width)",
   parameters: {
     docs: { description: { story: "IV smile from the current chain; 25Δ RR / wings and max pain in strike points." } },
   },
-  render: () => renderAnalytics("skew", DESKTOP, 520),
+  render: () => renderAnalytics("skew", WS_PAGE_W, 520),
 };
 
 export const TermAndSurface: Story = {
-  name: "Analytics · IV",
+  name: "Analytics · IV term + surface (page width)",
   parameters: {
     docs: { description: { story: "By-expiry term and strike × expiry IV surface; 26-Nov and 24-Dec columns." } },
   },
-  render: () => renderAnalytics("iv", DESKTOP, 520),
+  render: () => renderAnalytics("iv", WS_PAGE_W, 520),
+};
+
+export const LoadingState: Story = {
+  name: "Analytics · loading (stubbed, IV tab)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Priming is cleared and the analytics GET is stubbed to never resolve. On the IV tab (which cannot derive from the chain) the panel holds its loading slot; no network request is made. The skew tab instead derives locally from chain rows while loading, so it is not used here.",
+      },
+    },
+  },
+  render: () => {
+    clearAnalyticsPriming(dockLegs());
+    const restore = stubAnalyticsFetch("pending");
+    return solidStory(() => {
+      onCleanup(restore);
+      return (
+        <Specimen width={WS_PAGE_W} height={520}>
+          <Analytics tab="iv" />
+        </Specimen>
+      );
+    });
+  },
+};
+
+export const ErrorState: Story = {
+  name: "Analytics · error (stubbed 503, stale chain fallback)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Priming is cleared and the analytics GET is stubbed to 503: the error banner with Retry paints, and the skew tab falls back to the chain-derived smile under the STALE — REFRESH FAILED caption.",
+      },
+    },
+  },
+  render: () => {
+    clearAnalyticsPriming(dockLegs());
+    const restore = stubAnalyticsFetch("error");
+    return solidStory(() => {
+      onCleanup(restore);
+      return (
+        <Specimen width={WS_PAGE_W} height={520}>
+          <Analytics tab="skew" />
+        </Specimen>
+      );
+    });
+  },
 };
 
 export const PositioningNarrow: Story = {
@@ -95,7 +147,7 @@ export const NoUnderlying: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={200}>
+      <Specimen width={WS_PAGE_W} height={200}>
         <AnalyticsPanel symbol="" />
       </Specimen>
     )),

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { Button } from "@/ui";
 import { WorkspaceToolbar } from "@/components/options/workspace/shell/WorkspaceToolbar";
 import { solidStory } from "@/stories/solidStory";
-import { DESKTOP, NARROW, Specimen, WS_AS_OF, WS_EXPIRY, WS_SPOT, WS_SYMBOL } from "./workspaceStoryFixtures";
+import { NARROW, Specimen, WS_AS_OF, WS_EXPIRY, WS_PAGE_W, WS_SPOT, WS_SYMBOL } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/WorkspaceToolbar",
@@ -21,13 +21,13 @@ export default meta;
 type Story = StoryObj;
 
 export const SnapshotDesktop: Story = {
-  name: "Toolbar · snapshot 1600",
+  name: "Toolbar · snapshot (page width)",
   parameters: {
     docs: { description: { story: "Snapshot status; spot 24,150 points, as-of 09:15 IST, expiry 2026-11-26." } },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_PAGE_W}>
         <WorkspaceToolbar
           symbol={WS_SYMBOL}
           spot={WS_SPOT}
@@ -60,7 +60,7 @@ export const DelayedWithoutSpot: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP}>
+      <Specimen width={WS_PAGE_W}>
         <WorkspaceToolbar symbol="BANKNIFTY" asOf="—" expiry="2026-11-27" status="delayed">
           <Button size="xs" variant="subtle">Dock</Button>
         </WorkspaceToolbar>

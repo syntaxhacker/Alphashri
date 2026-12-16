@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { Text } from "@/ui";
 import { OptionChainGrid } from "@/components/options/workspace/common/OptionChainGrid";
 import { solidStory } from "@/stories/solidStory";
-import { chainGridRows, DESKTOP, NARROW, Specimen, WS_SPOT } from "./workspaceStoryFixtures";
+import { chainGridRows, NARROW, Specimen, WS_RIGHT_W, WS_SPOT } from "./workspaceStoryFixtures";
 
 const meta: Meta = {
   title: "App/Options/Workspace/OptionChainGrid",
@@ -14,7 +14,8 @@ const meta: Meta = {
         component:
           "CE/PE quote grid over the frozen NIFTY chain (17 strikes, 50-point step, spot 24,150 as of " +
           "2026-11-20 09:15 IST). Bid/ask/last are ₹ per unit, OI is contracts, IV is vol points. " +
-          "Picking a cell only updates a local signal; no chain endpoint is called.",
+          "Picking a cell only updates a local signal; no chain endpoint is called. In the shell " +
+          "this grid is the 440px right rail (OptionsWorkspaceShell grid), so specimens use that width.",
       },
     },
   },
@@ -39,13 +40,13 @@ function Grid() {
 }
 
 export const WideGrid: Story = {
-  name: "Chain · wide 1600",
+  name: "Chain · right rail 440",
   parameters: {
-    docs: { description: { story: "Both CE and PE sides with ATM highlight at 24,150; the All toggle reveals all 17 strikes." } },
+    docs: { description: { story: "Both CE and PE sides with ATM highlight at 24,150 in the 440px right rail; the All toggle reveals all 17 strikes." } },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={440}>
+      <Specimen width={WS_RIGHT_W} height={440}>
         <Grid />
       </Specimen>
     )),
@@ -71,7 +72,7 @@ export const EmptyChain: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={160}>
+      <Specimen width={WS_RIGHT_W} height={160}>
         <OptionChainGrid rows={[]} spot={WS_SPOT} />
       </Specimen>
     )),

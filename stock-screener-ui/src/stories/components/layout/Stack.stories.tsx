@@ -3,7 +3,7 @@ import { createMemo } from "solid-js";
 import { solidStory } from "@/stories/solidStory";
 import { Box, Divider, Stack, Text, useMediaQuery } from "@/ui";
 import {
-  arg, asStoryComponent, C, Demo, MONO, Note, Page, ResponsiveReadout, Section, Tile,
+  arg, asStoryComponent, C, Demo, GalleryGrid, MONO, Note, Page, ResponsiveReadout, Section, Tile,
 } from "./fixtures";
 
 const meta: Meta = {
@@ -44,11 +44,15 @@ export const Playground: Story = {
   },
   render: (args) =>
     solidStory(() => (
-      <Stack {...args} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
-        <Tile label="row 1" h={36} tone={C.primary} />
-        <Tile label="row 2" h={36} tone={C.info} />
-        <Tile label="row 3" h={36} />
-      </Stack>
+      <Page>
+        <Section title="Playground" caption="Direction, gap, align and justify come from the controls above.">
+          <Stack {...args} style={{ border: `1px solid ${C.border}`, background: C.surface }}>
+            <Tile label="row 1" h={36} tone={C.primary} />
+            <Tile label="row 2" h={36} tone={C.info} />
+            <Tile label="row 3" h={36} />
+          </Stack>
+        </Section>
+      </Page>
     )),
 };
 
@@ -57,7 +61,7 @@ export const GapScale: Story = {
     solidStory(() => (
       <Page>
         <Section title="Gap" caption="Stack's default column direction makes gap a vertical rhythm. Named tokens are 4/8/16/24/32px.">
-          <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "16px" }}>
+          <GalleryGrid cols={3}>
             {([...(["xs", "sm", "md", "lg", "xl"] as const), 24] as const).map((g) => (
               <Box p="sm" style={{ border: `1px solid ${C.border}`, background: C.surface }}>
                 <Note>{typeof g === "number" ? `gap={${g}} → 24px` : `gap='${g}'`}</Note>
@@ -68,7 +72,7 @@ export const GapScale: Story = {
                 </Stack>
               </Box>
             ))}
-          </div>
+          </GalleryGrid>
         </Section>
       </Page>
     )),
@@ -81,7 +85,7 @@ export const DirectionAndAlignment: Story = {
         <Section title="Direction & alignment" caption="direction='row' makes a horizontal stack. In a column, justify controls vertical distribution and align controls the cross axis.">
           <Stack gap="md">
             <Demo label="Default column vs direction='row' over the same two children.">
-              <div style={{ display: "grid", "grid-template-columns": "repeat(2, minmax(0,1fr))", gap: "16px" }}>
+              <GalleryGrid>
                 <Box p="sm" style={{ border: `1px solid ${C.border}` }}>
                   <Note>column (default)</Note>
                   <Stack gap="xs" style={{ "margin-top": "8px" }}>
@@ -96,10 +100,10 @@ export const DirectionAndAlignment: Story = {
                     <Tile label="2" h={36} grow="1" />
                   </Stack>
                 </Box>
-              </div>
+              </GalleryGrid>
             </Demo>
             <Demo label="justify in a fixed-height column: flex-start / center / flex-end / space-between.">
-              <div style={{ display: "grid", "grid-template-columns": "repeat(4, minmax(0,1fr))", gap: "8px" }}>
+              <GalleryGrid>
                 {(["flex-start", "center", "flex-end", "space-between"] as const).map((j) => (
                   <Box p="sm" style={{ border: `1px solid ${C.border}` }}>
                     <Note>{`justify='${j}'`}</Note>
@@ -109,10 +113,10 @@ export const DirectionAndAlignment: Story = {
                     </Stack>
                   </Box>
                 ))}
-              </div>
+              </GalleryGrid>
             </Demo>
             <Demo label="align in a column: flex-start leaves children at their natural width; stretch (default) fills the cross axis.">
-              <div style={{ display: "grid", "grid-template-columns": "repeat(3, minmax(0,1fr))", gap: "8px" }}>
+              <GalleryGrid cols={3}>
                 {(["flex-start", "center", "stretch"] as const).map((a) => (
                   <Box p="sm" style={{ border: `1px solid ${C.border}` }}>
                     <Note>{`align='${a}'`}</Note>
@@ -122,7 +126,7 @@ export const DirectionAndAlignment: Story = {
                     </Stack>
                   </Box>
                 ))}
-              </div>
+              </GalleryGrid>
             </Demo>
           </Stack>
         </Section>

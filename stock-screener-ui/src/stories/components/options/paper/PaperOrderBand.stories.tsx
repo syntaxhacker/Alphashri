@@ -4,11 +4,11 @@ import type { OrderLegInput } from "@/components/options-paper/optionOrder.spec"
 import { solidStory } from "@/stories/solidStory";
 // RouterFallback is the workspace lane's no-op navigator; PaperOrderBand calls
 // useNavigate() only after a replay preview, which no story drives.
-import { RouterFallback } from "../workspace/workspaceStoryFixtures";
+import { DOCK_W, RouterFallback } from "../workspace/workspaceStoryFixtures";
 import { PaperSpecimen, STORY_ORDER_LEGS, STORY_SYNTHETIC_ORDER_LEGS } from "./paperStoryFixtures";
 
 const meta: Meta = {
-  title: "Options/Paper/Paper Order Band",
+  title: "App/Options/Paper/Paper Order Band",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -42,7 +42,7 @@ function Band(props: { legs: readonly OrderLegInput[] }) {
 
 function renderBand(legs: readonly OrderLegInput[]) {
   return solidStory(() => (
-    <PaperSpecimen width={880}>
+    <PaperSpecimen width={DOCK_W}>
       <RouterFallback>
         <Band legs={legs} />
       </RouterFallback>
@@ -51,17 +51,51 @@ function renderBand(legs: readonly OrderLegInput[]) {
 }
 
 export const DebitSpreadWithShortLeg: Story = {
+  name: "PaperOrderBand · debit spread with short leg (dock width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Bull call spread at the real 576px dock width: net debit ₹5,572.50 with the defined-risk margin warning from the short leg.",
+      },
+    },
+  },
   render: () => renderBand(STORY_ORDER_LEGS),
 };
 
 export const SyntheticUndefinedRisk: Story = {
+  name: "PaperOrderBand · synthetic future, undefined risk",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Buy 24,350 CE + sell 24,350 PE replicates a future: the undefined-risk warning replaces the defined-risk one.",
+      },
+    },
+  },
   render: () => renderBand(STORY_SYNTHETIC_ORDER_LEGS),
 };
 
 export const BuyOnly: Story = {
+  name: "PaperOrderBand · buy-only leg",
+  parameters: {
+    docs: {
+      description: {
+        story: "A single long CE: no short-leg margin warning, premium-only ticket.",
+      },
+    },
+  },
   render: () => renderBand(STORY_ORDER_LEGS.slice(0, 1)),
 };
 
 export const EmptyLegs: Story = {
+  name: "PaperOrderBand · empty legs (validation)",
+  parameters: {
+    docs: {
+      description: {
+        story: "No legs: the band's inline validation state; placing is never driven to the API from a story.",
+      },
+    },
+  },
   render: () => renderBand([]),
 };

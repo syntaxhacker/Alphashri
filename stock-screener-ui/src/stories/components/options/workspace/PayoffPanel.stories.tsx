@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { PayoffPanel } from "@/components/options/workspace/build/PayoffPanel";
 import { solidStory } from "@/stories/solidStory";
 import {
-  DESKTOP,
+  WS_CENTER_W,
   greeksByLeg,
   ironCondorLegs,
   LEG_EXPIRIES,
@@ -32,13 +32,13 @@ export default meta;
 type Story = StoryObj;
 
 export const PayoffCurve: Story = {
-  name: "Payoff · curve",
+  name: "Payoff · curve (centre 720)",
   parameters: {
     docs: { description: { story: "Expiry payoff curve with spot/strike guides and breakeven dots; ±10% range." } },
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={520}>
+      <Specimen width={WS_CENTER_W} height={520}>
         <PayoffPanel
           store={workspaceStore({ chart: "payoff" })}
           spot={WS_SPOT}
@@ -59,7 +59,7 @@ export const Heatmap: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={520}>
+      <Specimen width={WS_CENTER_W} height={520}>
         <PayoffPanel
           store={workspaceStore({ chart: "heatmap" })}
           spot={WS_SPOT}
@@ -101,7 +101,7 @@ export const NoLegs: Story = {
   },
   render: () =>
     solidStory(() => (
-      <Specimen width={DESKTOP} height={260}>
+      <Specimen width={WS_CENTER_W} height={260}>
         <PayoffPanel
           store={workspaceStore({ legs: [], name: "Custom", selection: {} })}
           spot={WS_SPOT}

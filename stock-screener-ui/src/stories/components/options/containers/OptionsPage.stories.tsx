@@ -6,7 +6,7 @@ import { solidStory } from "@/stories/solidStory";
 import { DemoStack, Specimen } from "../../app/StoryFrame";
 
 const meta: Meta = {
-  title: "Options/Containers/OptionsPage",
+  title: "App/Options/Containers/OptionsPage",
   tags: ["autodocs"],
   parameters: {
     docs: {
@@ -59,38 +59,92 @@ const positions = [
   },
 ];
 
+function renderPage(overrides: {
+  positions?: typeof positions;
+  loading?: boolean;
+  error?: string | null;
+  positionsError?: string | null;
+}) {
+  return solidStory(() => (
+    <UIProvider>
+      <DemoStack width={1280}>
+        <Specimen
+          label="OptionsPage · positions tab"
+          detail="Frozen positions; nav + chain-controls band are OptionsPage's own chrome. Other tabs excluded — see component docs"
+        >
+          <OptionsPage
+            activeTab="positions"
+            setActiveTab={() => undefined}
+            selectedUnderlying="NIFTY"
+            selectedExpiry="2026-05-26"
+            loading={overrides.loading ?? false}
+            error={overrides.error ?? null}
+            filters={filters}
+            spotPrice={25_750}
+            setUnderlying={() => undefined}
+            setExpiry={() => undefined}
+            setFilters={() => undefined}
+            refreshChain={() => undefined}
+            availableUnderlyings={["NIFTY", "BANKNIFTY", "FINNIFTY"]}
+            availableExpiries={["2026-05-26", "2026-06-02"]}
+            strikeMatrix={[]}
+            positions={overrides.positions ?? positions}
+            positionsError={overrides.positionsError ?? null}
+            timestamp="2026-05-21T10:30:00+05:30"
+            summary={{ pcr: 1.05, max_pain: 25_700, expected_move: null, total_ce_oi: 0, total_pe_oi: 0 }}
+          />
+        </Specimen>
+      </DemoStack>
+    </UIProvider>
+  ));
+}
+
 export const PositionsTab: Story = {
-  name: "Positions tab (prop-driven body)",
+  name: "OptionsPage · positions tab (full width)",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The one prop-driven tab body at full page width: nav + chain-controls band chrome over the frozen two-leg book (25,800 CE +₹881.25, 25,700 PE −₹495).",
+      },
+    },
+  },
+  render: () => renderPage({}),
+};
+
+export const PositionsLoading: Story = {
+  name: "OptionsPage · positions loading",
+  parameters: {
+    docs: {
+      description: {
+        story: "loading with no positions yet: the refresh control disables and the positions body shows its loading slot.",
+      },
+    },
+  },
+  render: () => renderPage({ positions: [], loading: true }),
+};
+
+export const PositionsEmpty: Story = {
+  name: "OptionsPage · positions empty",
+  parameters: {
+    docs: {
+      description: {
+        story: "A loaded, empty broker book: the positions empty state inside the page chrome.",
+      },
+    },
+  },
+  render: () => renderPage({ positions: [] }),
+};
+
+export const PositionsError: Story = {
+  name: "OptionsPage · positions error",
+  parameters: {
+    docs: {
+      description: {
+        story: "positionsError set (broker session expired): the error state replaces the positions table, page chrome stays.",
+      },
+    },
+  },
   render: () =>
-    solidStory(() => (
-      <UIProvider>
-        <DemoStack width={1180}>
-          <Specimen
-            label="OptionsPage · positions tab"
-            detail="Frozen positions; nav + chain-controls band are OptionsPage's own chrome. Other tabs excluded — see component docs"
-          >
-            <OptionsPage
-              activeTab="positions"
-              setActiveTab={() => undefined}
-              selectedUnderlying="NIFTY"
-              selectedExpiry="2026-05-26"
-              loading={false}
-              error={null}
-              filters={filters}
-              spotPrice={25_750}
-              setUnderlying={() => undefined}
-              setExpiry={() => undefined}
-              setFilters={() => undefined}
-              refreshChain={() => undefined}
-              availableUnderlyings={["NIFTY", "BANKNIFTY", "FINNIFTY"]}
-              availableExpiries={["2026-05-26", "2026-06-02"]}
-              strikeMatrix={[]}
-              positions={positions}
-              timestamp="2026-05-21T10:30:00+05:30"
-              summary={{ pcr: 1.05, max_pain: 25_700, expected_move: null, total_ce_oi: 0, total_pe_oi: 0 }}
-            />
-          </Specimen>
-        </DemoStack>
-      </UIProvider>
-    )),
+    renderPage({ positions: [], positionsError: "Broker session expired — reconnect in Settings." }),
 };

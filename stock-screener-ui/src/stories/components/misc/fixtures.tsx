@@ -1,125 +1,83 @@
 import type { JSX } from "solid-js";
-import { Box, Group, Paper, Stack, Text } from "@/ui";
+import { Box, Stack, Text, UIProvider } from "@/ui";
+import * as palette from "@/ui/palette";
 
-/** Local specimen chrome — theme variables only, so it follows the active theme. */
-export function Page(props: { children: JSX.Element }) {
+/** Dark provider frame at a deliberate specimen width (replay-fixtures precedent). */
+export function Frame(props: { width?: number; height?: number; children: JSX.Element }): JSX.Element {
   return (
-    <Stack gap="lg" style={{ width: "100%", "max-width": "880px", "box-sizing": "border-box" }}>
-      {props.children}
-    </Stack>
+    <UIProvider forceColorScheme="dark">
+      <Box
+        style={{
+          width: `${props.width ?? 880}px`,
+          "max-width": "100%",
+          "min-width": 0,
+          ...(props.height != null ? { height: `${props.height}px`, "min-height": 0 } : {}),
+          "overflow-x": "auto",
+        }}
+      >
+        {props.children}
+      </Box>
+    </UIProvider>
   );
 }
 
-export function Specimen(props: {
-  title: string;
-  code?: string;
+/**
+ * Visible labelled section painted into the canvas. (StoryFrame's DemoPanel /
+ * Specimen no longer paint their title/label, so a story that only passes
+ * those props renders unlabelled — sections here always paint.)
+ */
+export function Section(props: {
+  label: string;
   note?: string;
+  width?: number;
   children: JSX.Element;
-}) {
+}): JSX.Element {
   return (
-    <Paper
-      p="md"
-      radius="sm"
+    <Box
       style={{
-        border: "1px solid var(--color-fin-border)",
-        background: "var(--color-fin-surface)",
-        width: "100%",
+        width: props.width != null ? `min(${props.width}px, 100%)` : "100%",
+        "max-width": "100%",
         "min-width": 0,
+        border: "1px solid var(--color-fin-border)",
+        "border-radius": "4px",
+        background: "var(--color-fin-surface)",
+        padding: "12px",
         "box-sizing": "border-box",
+        "overflow-x": "auto",
       }}
     >
       <Stack gap="sm">
         <Stack gap="xs">
-          <Text size="xs" fw={700} tt="uppercase" c="primary" className="font-mono">
-            {props.title}
-          </Text>
-          {props.code ? (
-            <Text size="xs" c="primary" className="font-mono">{props.code}</Text>
-          ) : null}
+          <Text size="xs" fw={700} tt="uppercase" c="primary">{props.label}</Text>
           {props.note ? (
             <Text size="xs" c="dimmed" style={{ "line-height": 1.5 }}>{props.note}</Text>
           ) : null}
         </Stack>
-        <Box style={{ width: "24px", height: "2px", background: "var(--color-fin-primary)" }} />
-        <Box style={{ "min-width": 0, width: "100%" }}>{props.children}</Box>
-      </Stack>
-    </Paper>
-  );
-}
-
-/** Single column in a narrow preview, multiple columns on a wide canvas. */
-export function SpecimenGrid(props: { children: JSX.Element; min?: number }) {
-  return (
-    <Box
-      style={{
-        display: "grid",
-        gap: "16px",
-        "grid-template-columns": `repeat(auto-fit, minmax(${props.min ?? 260}px, 1fr))`,
-        "align-items": "start",
-        width: "100%",
-      }}
-    >
-      {props.children}
-    </Box>
-  );
-}
-
-export function Readout(props: { children: JSX.Element }) {
-  return (
-    <Box
-      style={{
-        padding: "8px 12px",
-        border: "1px solid var(--color-fin-border)",
-        "border-radius": "4px",
-        background: "var(--color-fin-surface-alt)",
-        "min-width": 0,
-      }}
-    >
-      <Text size="xs" c="dimmed" className="font-mono" style={{ "line-height": 1.5 }}>
         {props.children}
-      </Text>
+      </Stack>
     </Box>
   );
 }
 
-export function SampleRow(props: { label: string; value: string; tone?: string }) {
-  return (
-    <Group
-      gap="sm"
-      align="center"
-      justify="space-between"
-      style={{
-        padding: "8px 12px",
-        border: "1px solid var(--color-fin-border)",
-        "border-radius": "4px",
-        background: "var(--color-fin-surface-alt)",
-        "min-width": 0,
-      }}
-    >
-      <Text size="xs" fw={600} style={{ color: "var(--color-fin-text)" }}>{props.label}</Text>
-      <Text size="xs" className="font-mono" style={{ color: props.tone ?? "var(--color-fin-text-muted)" }}>
-        {props.value}
-      </Text>
-    </Group>
-  );
+/**
+ * Local image fixture: a data URI keeps the story offline. Palette tokens are
+ * encoded into the SVG so the guard never sees a literal colour outside palette.ts.
+ */
+export const AVATAR_IMAGE = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${palette.SURFACE_ALT}"/><circle cx="20" cy="15" r="7" fill="${palette.PRIMARY}"/><path d="M6 40a14 14 0 0 1 28 0" fill="${palette.PRIMARY}"/></svg>`,
+)}`;
+
+export interface StoryUser {
+  name: string;
+  sub: string;
+  badge: string;
+  badgeColor: "success" | "warning" | "info";
+  photo: boolean;
 }
 
-/** Label stacked under a tiny specimen so single glyphs read at a glance. */
-export function LabelledSample(props: { label: string; children: JSX.Element }) {
-  return (
-    <Stack
-      gap="xs"
-      align="center"
-      style={{
-        padding: "8px",
-        border: "1px solid var(--color-fin-border)",
-        "border-radius": "4px",
-        background: "var(--color-fin-surface-alt)",
-        "min-width": "72px",
-      }}
-    >
-      {props.children}
-      <Text size="xs" c="dimmed" className="font-mono">{props.label}</Text>
-    </Stack>
-  );
-}
+/** Realistic workspace member rows used in the usage sections. */
+export const STORY_USERS: StoryUser[] = [
+  { name: "Ada Lovelace", sub: "Paper trading · session pinned", badge: "online", badgeColor: "success", photo: true },
+  { name: "Grace Hopper", sub: "Initials shown without a photo", badge: "idle", badgeColor: "warning", photo: false },
+  { name: "Margaret Hamilton", sub: "Admin · last seen 09:41 IST", badge: "away", badgeColor: "info", photo: false },
+];

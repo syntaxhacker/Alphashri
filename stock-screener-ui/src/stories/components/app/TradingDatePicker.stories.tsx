@@ -1,9 +1,49 @@
-import type { Meta, StoryObj } from "@storybook/html-vite";
+import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
-import { Box, Text } from "@/ui";
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { Stack, Text } from "@/ui";
 import { TradingDatePicker } from "@/components/common/TradingDatePicker";
 import { solidStory } from "@/stories/solidStory";
-import { DemoPanel, DemoStack, Specimen } from "./StoryFrame";
+
+/** Gallery frame local to this file (StoryFrame's DemoPanel hides its chrome). */
+function Gallery(props: { title: string; note: string; children: JSX.Element }) {
+  return (
+    <Stack gap="md" style={{ width: "100%", "max-width": "1120px", margin: "0 auto" }}>
+      <Stack gap="xs">
+        <Text size="lg" fw={700}>{props.title}</Text>
+        <Text size="xs" c="dimmed">{props.note}</Text>
+      </Stack>
+      {props.children}
+    </Stack>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: JSX.Element }) {
+  return (
+    <div
+      class="flex flex-col gap-2 rounded-md border p-4"
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface-alt)" }}
+    >
+      <Stack gap="xs">
+        <Text size="sm" fw={700} tt="uppercase" style={{ "letter-spacing": "0.08em" }}>{props.title}</Text>
+        {props.note ? <Text size="xs" c="dimmed">{props.note}</Text> : null}
+      </Stack>
+      {props.children}
+    </div>
+  );
+}
+
+function Specimen(props: { label: string; fill?: boolean; children: JSX.Element }) {
+  return (
+    <div
+      class={`flex min-h-20 flex-col justify-center gap-2 p-4 ${props.fill ? "items-stretch" : "items-center"}`}
+      style={{ border: "1px solid var(--color-fin-border)", "background-color": "var(--color-fin-surface)", "border-radius": "4px" }}
+    >
+      <div class={props.fill ? "w-full min-w-0" : ""}>{props.children}</div>
+      <Text size="xs" c="dimmed" ta={props.fill ? "left" : "center"}>{props.label}</Text>
+    </div>
+  );
+}
 
 const SAMPLE_LABEL = "trading-date control · sample session";
 
@@ -53,43 +93,29 @@ const meta: Meta<DatePickerArgs> = {
 export default meta;
 type Story = StoryObj<DatePickerArgs>;
 
-/** The picker sits in a filter strip, the way the replay toolbar stages it. */
-const FilterStrip = (props: { children: import("solid-js").JSX.Element }) => (
-  <Box style={{ padding: "12px 16px", "background-color": "var(--color-fin-surface-alt)", "border-radius": "4px" }}>
-    {props.children}
-  </Box>
-);
-
 /** The story owns the frozen string value; no system clock is read. */
 export const Playground: Story = {
   render: (args) =>
     solidStory(() => {
       const [value, setValue] = createSignal(args.value);
       return (
-        <DemoStack>
-          <DemoPanel
-            title="Trading date picker · playground"
-            detail={SAMPLE_LABEL}
-            meta={`${args.minDate} → ${args.maxDate}`}
-            testId="story-date-playground-frame"
-          >
-            <Specimen label="Session selector" detail="String in, string out; the holiday store supplies disabled days.">
-              <FilterStrip>
-                <Box style={{ width: "420px" }}>
-                  <TradingDatePicker
-                    value={value()}
-                    onChange={setValue}
-                    minDate={args.minDate}
-                    maxDate={args.maxDate}
-                    w={args.w}
-                    aria-label="Frozen trading date"
-                  />
-                </Box>
-              </FilterStrip>
+        <Gallery title="Trading date picker — playground" note={`${SAMPLE_LABEL} · ${args.minDate} → ${args.maxDate}`}>
+          <Section title="Session selector" note="String in, string out; the holiday store supplies the disabled days. Open the calendar to pick a session.">
+            <Specimen label={`Selected session: ${formatSession(value())}`} fill>
+              <div style={{ width: "420px", "max-width": "100%" }}>
+                <TradingDatePicker
+                  value={value()}
+                  onChange={setValue}
+                  minDate={args.minDate}
+                  maxDate={args.maxDate}
+                  w={args.w}
+                  aria-label="Frozen trading date"
+                />
+              </div>
               <Text size="xs" c="secondary" aria-live="polite">{`Selected session: ${formatSession(value())}`}</Text>
             </Specimen>
-          </DemoPanel>
-        </DemoStack>
+          </Section>
+        </Gallery>
       );
     }),
 };
@@ -97,20 +123,15 @@ export const Playground: Story = {
 export const DefaultValueAndNoBounds: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trading date picker · unbounded"
-          detail={`${SAMPLE_LABEL} · uncontrolled defaultValue, no min/max`}
-          meta="default: 2026-11-20 · no bounds"
-          testId="story-date-unbounded-frame"
-        >
-          <FilterStrip>
-            <Box style={{ width: "420px" }}>
+      <Gallery title="Trading date picker — unbounded" note={`${SAMPLE_LABEL} · uncontrolled defaultValue, no min/max.`}>
+        <Section title="No bounds" note="With no min/max the calendar is unbounded; the frozen default is 20 Nov 2026.">
+          <Specimen label="Default: 20 Nov 2026 · no bounds" fill>
+            <div style={{ width: "420px", "max-width": "100%" }}>
               <TradingDatePicker defaultValue="2026-11-20" w={220} aria-label="Frozen date, unbounded" />
-            </Box>
-          </FilterStrip>
-        </DemoPanel>
-      </DemoStack>
+            </div>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };
 
@@ -118,15 +139,10 @@ export const DefaultValueAndNoBounds: Story = {
 export const ExcludedDays: Story = {
   render: () =>
     solidStory(() => (
-      <DemoStack>
-        <DemoPanel
-          title="Trading date picker · excluded days"
-          detail={`${SAMPLE_LABEL} · 2026-11-24 and 2026-11-26 excluded`}
-          meta="2 extra non-trading days"
-          testId="story-date-excluded-frame"
-        >
-          <FilterStrip>
-            <Box style={{ width: "420px" }}>
+      <Gallery title="Trading date picker — excluded days" note={`${SAMPLE_LABEL} · 2026-11-24 and 2026-11-26 excluded on top of the holiday calendar.`}>
+        <Section title="Extra non-trading days" note="Open the calendar: 24 and 26 Nov are disabled alongside exchange holidays.">
+          <Specimen label="20 Nov 2026 · 24 + 26 Nov excluded" fill>
+            <div style={{ width: "420px", "max-width": "100%" }}>
               <TradingDatePicker
                 value="2026-11-20"
                 minDate="2026-11-16"
@@ -135,9 +151,9 @@ export const ExcludedDays: Story = {
                 w={220}
                 aria-label="Frozen date with exclusions"
               />
-            </Box>
-          </FilterStrip>
-        </DemoPanel>
-      </DemoStack>
+            </div>
+          </Specimen>
+        </Section>
+      </Gallery>
     )),
 };

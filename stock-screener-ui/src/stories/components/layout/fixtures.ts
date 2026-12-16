@@ -1,7 +1,7 @@
 import type { Meta } from "@storybook/html-vite";
 import { createComponent, createMemo } from "solid-js";
 import type { JSX } from "solid-js";
-import { Box, Divider, Stack, Text, useMediaQuery } from "@/ui";
+import { Box, Divider, Paper, SimpleGrid, Stack, Text, useMediaQuery } from "@/ui";
 import * as palette from "@/ui/palette";
 
 /**
@@ -33,11 +33,14 @@ export const C = {
 
 export const MONO = palette.MONO;
 
-/** Shared canvas used by every layout story. */
+/**
+ * Gallery canvas shared by every layout story: centred 960px column at the
+ * xl token gap, matching the inputs catalog standard.
+ */
 export const Page = (props: { children: JSX.Element }) =>
   createComponent(Stack, {
     gap: "xl",
-    style: { width: "100%", "max-width": "960px" },
+    style: { width: "100%", "max-width": "960px", margin: "0 auto" },
     get children() {
       return props.children;
     },
@@ -66,48 +69,63 @@ export const ScrollCue = (props: { children: JSX.Element }) =>
     },
   });
 
+/** Labelled Paper section at lg padding — the grouped-gallery unit. */
 export const Section = (props: { title: string; caption?: string; children: JSX.Element }) =>
-  createComponent(Box, {
+  createComponent(Paper, {
     component: "section",
-    style: { width: "100%" },
-    get children() {
-      return [
+    p: "lg",
+    radius: "md",
+    style: { border: `1px solid ${C.border}`, width: "100%", "box-sizing": "border-box" },
+    children: createComponent(Stack, {
+      gap: "lg",
+      children: [
         createComponent(Stack, {
           gap: "xs",
-          style: { "margin-bottom": "8px" },
           children: [
             createComponent(Text, {
               size: "xs",
               fw: 700,
               tt: "uppercase",
-              c: C.primary,
-              fs: MONO,
+              c: "dimmed",
               children: props.title,
             }),
             props.caption
               ? createComponent(Text, {
                   size: "xs",
                   c: "dimmed",
-                  fs: MONO,
                   style: { "line-height": "1.5" },
                   children: props.caption,
                 })
               : null,
+            createComponent(Divider, {}),
           ],
         }),
-        createComponent(Divider, { style: { "margin-bottom": "12px" } }),
         props.children,
-      ];
-    },
+      ],
+    }),
   });
 
 export const Demo = (props: { label: string; children: JSX.Element }) =>
   createComponent(Stack, {
-    gap: "xs",
+    gap: "sm",
     children: [
       createComponent(Note, { children: props.label }),
       props.children,
     ],
+  });
+
+/**
+ * Two-column specimen grid at the lg token gap. Replaces hand-rolled
+ * `display:grid` divs with raw 8/12px gaps that cramped scale stories.
+ */
+export const GalleryGrid = (props: { children: JSX.Element; cols?: number }) =>
+  createComponent(SimpleGrid, {
+    cols: props.cols ?? 2,
+    spacing: "lg",
+    style: { width: "100%" },
+    get children() {
+      return props.children;
+    },
   });
 
 /** A bordered, labelled tile standing in for real content inside a layout. */
@@ -129,7 +147,7 @@ export const Tile = (props: {
       "min-width": "0",
       overflow: "hidden",
       border: `1px solid ${props.tone ?? C.border}`,
-      "border-radius": "4px",
+      "border-radius": "6px",
       background: C.alt,
       ...(props.w != null ? { width: typeof props.w === "number" ? `${props.w}px` : props.w } : {}),
       ...(props.h != null ? { height: typeof props.h === "number" ? `${props.h}px` : props.h } : {}),
@@ -147,7 +165,7 @@ export const Tile = (props: {
 export const Frame = (props: { children: JSX.Element; label?: string }) =>
   createComponent(Box, {
     p: "sm",
-    style: { border: `1px dashed ${C.border}`, "border-radius": "4px", background: C.surface },
+    style: { border: `1px dashed ${C.border}`, "border-radius": "6px", background: C.surface },
     children: [
       props.label ? createComponent(Note, { children: props.label }) : null,
       createComponent(Box, {

@@ -420,6 +420,16 @@ describe("BacktestConfig", () => {
     expect(scroll).toHaveClass("flex-1", "min-h-0", "overflow-auto");
     expect(scroll.contains(screen.getByTestId("param-or_minutes"))).toBe(true);
     expect(scroll.contains(screen.getByTestId("days-input"))).toBe(false);
+    // No half-clipped label row at rest (verifier O1): proximity snap on the
+    // scroller + snap targets on heading/rows settle scrolls on row
+    // boundaries, and the bottom fade marks the partial row at rest. The
+    // fade itself renders only while overflowing (unmeasurable in happy-dom,
+    // so its absence here pins the non-overflow state); geometry is covered
+    // by the DOM measure in P2_CLIP_FIX_REPORT.
+    expect(scroll).toHaveClass("snap-y", "snap-proximity");
+    expect(screen.getByText("Parameters").parentElement).toHaveClass("snap-start");
+    expect(screen.getByTestId("param-sl_pct").closest(".snap-start")).not.toBeNull();
+    expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
 
     const footer = screen.getByTestId("config-pinned-footer");
     expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface");
