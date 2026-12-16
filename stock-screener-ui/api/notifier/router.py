@@ -703,16 +703,20 @@ def read_all_events(
     db: Session = Depends(get_db),
 ):
     effective = _effective_prefs(db, user.id)
+    batch_size = 500
 
-    def pending_ids() -> list[int]:
+    def pending_ids(limit: int) -> list[int]:
         query = _unread_query(db, user, effective)
         if body is not None and body.up_to_id is not None:
             query = query.filter(NotifierEvent.id <= body.up_to_id)
-        return [event.id for event in query.all()]
+        return [
+            event.id
+            for event in query.order_by(NotifierEvent.id.asc()).limit(limit).all()
+        ]
 
     # Naive UTC: SQLite drops tzinfo on storage, and _iso() reads naive as UTC.
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    event_ids = pending_ids()
+    total_acked = 0
     # Same concurrent-ack race read_event already tolerates: a row acked
     # between this SELECT and COMMIT (double "Mark all read", or ack-on-view
     # racing the button) would otherwise fail the whole batch. A failed
@@ -720,27 +724,35 @@ def read_all_events(
     # and would be flushed again by the re-select — so expunge them
     # explicitly, re-select (ids another ack already landed are now read and
     # drop out), then insert what is left once.
-    attempt = 0
     while True:
-        rows = [
-            NotifierRead(user_id=user.id, event_id=event_id, read_at=now)
-            for event_id in event_ids
-        ]
-        try:
-            db.add_all(rows)
-            db.commit()
-            return {"acked": len(rows)}
-        except IntegrityError:
-            db.rollback()
-            for row in rows:
-                if row in db:
-                    db.expunge(row)
-            attempt += 1
-            if attempt > 1:
-                raise
-            event_ids = pending_ids()
-            if not event_ids:
-                return {"acked": 0}
+        event_ids = pending_ids(batch_size)
+        if not event_ids:
+            break
+        attempt = 0
+        while True:
+            rows = [
+                NotifierRead(user_id=user.id, event_id=event_id, read_at=now)
+                for event_id in event_ids
+            ]
+            try:
+                db.add_all(rows)
+                db.commit()
+                total_acked += len(rows)
+                break
+            except IntegrityError:
+                db.rollback()
+                for row in rows:
+                    if row in db:
+                        db.expunge(row)
+                attempt += 1
+                if attempt > 1:
+                    raise
+                event_ids = pending_ids(batch_size)
+                if not event_ids:
+                    break
+        if not event_ids:
+            break
+    return {"acked": total_acked}
 
 
 @router.post("/events/{id}/read", response_model=ReadOut, summary="Mark one notifier event read")
