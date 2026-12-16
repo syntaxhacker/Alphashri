@@ -30,6 +30,15 @@ def _ci_mode() -> bool:
     return os.getenv("CI_MODE", "").lower() in ("1", "true", "yes")
 
 
+_VERBOSE_STARTUP = os.getenv("ALPHASHRI_VERBOSE_STARTUP", "").strip().lower() in ("1", "true", "yes")
+
+
+def _startup_banner(msg: str) -> None:
+    """Print a startup/import banner only when verbose startup is enabled."""
+    if _VERBOSE_STARTUP:
+        print(msg)
+
+
 #: First-party parent loggers BACKEND_LOG_LEVEL applies to. Root is never
 #: levelled (that would flood requests/urllib3/sqlalchemy/... at DEBUG);
 #: uvicorn.* is never touched (uvicorn --log-level owns it). ``news_poller``
@@ -2481,7 +2490,7 @@ def _include_api(module_path: str, router_attr: str, label: str, msg: str | None
 
         module = importlib.import_module(module_path)
         app.include_router(getattr(module, router_attr))
-        print(msg or f"✅ {label} API loaded")
+        _startup_banner(msg or f"✅ {label} API loaded")
         return True
     except Exception as e:
         _server_logger.exception("⚠️ Could not load %s API", label)
@@ -2939,9 +2948,9 @@ try:
 
     from api.paper.live_stream import router as live_stream_router
     app.include_router(live_stream_router)
-    print("✅ Paper trading live stream loaded at /api/paper/live/stream")
+    _startup_banner("✅ Paper trading live stream loaded at /api/paper/live/stream")
 
-    print("✅ Paper trading API loaded at /api/paper")
+    _startup_banner("✅ Paper trading API loaded at /api/paper")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load paper trading API")
 
@@ -2950,7 +2959,7 @@ _include_api("api.auth", "router", "auth", msg="✅ Auth API loaded at /api/auth
 try:
     from api.strategies import router as strategies_router
     app.include_router(strategies_router)
-    print("✅ Strategies API loaded at /api/strategies")
+    _startup_banner("✅ Strategies API loaded at /api/strategies")
 except ImportError as e:
     if "nautilus" in str(e).lower():
         _server_logger.exception("⚠️ Strategies API skipped (Nautilus Trader not installed)")
@@ -3030,14 +3039,14 @@ try:
 
     from api.notifications_api import router as notifications_router
     app.include_router(notifications_router)
-    print("✅ Admin API loaded at /api/admin")
+    _startup_banner("✅ Admin API loaded at /api/admin")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load admin API")
 
 try:
     from api.notifier.router import router as notifier_router
     app.include_router(notifier_router)
-    print("✅ Notifier API loaded at /api/notifications")
+    _startup_banner("✅ Notifier API loaded at /api/notifications")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load notifier API")
 
