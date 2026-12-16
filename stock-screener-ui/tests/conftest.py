@@ -283,9 +283,6 @@ def client_with_db(test_db_engine, test_user):
         bind=test_db_engine
     )
     
-    import_all_models()
-    Base.metadata.create_all(bind=test_db_engine)
-    
     def override_get_db():
         db = TestSessionLocal()
         try:
