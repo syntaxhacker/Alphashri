@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 
 import api.reports_api.options_walls as options_walls
 
+pytestmark = pytest.mark.unit
+
 DATE_STR = "2026-11-17"
 
 

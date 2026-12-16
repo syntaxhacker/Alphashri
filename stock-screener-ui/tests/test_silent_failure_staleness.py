@@ -20,6 +20,8 @@ import market_data.market_data as md
 
 pytest.importorskip("trading.timezone")
 
+pytestmark = pytest.mark.unit
+
 
 def _make_df(n: int = 10) -> pd.DataFrame:
     idx = pd.date_range("2026-09-01", periods=n, freq="D", tz="UTC")
