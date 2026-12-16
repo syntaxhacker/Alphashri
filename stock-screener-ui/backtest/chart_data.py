@@ -5,6 +5,7 @@ Converts backtest results to ECharts-compatible format for visualization.
 """
 
 from bisect import bisect_right
+from collections import OrderedDict
 from datetime import datetime
 from typing import Dict, List, Optional, Union
 from pathlib import Path
@@ -526,6 +527,117 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
     ]
 
 
+# --- Bounded memo for the per-symbol chart payload ---------------------------
+# ``build_chart_data_for_symbol`` is called repeatedly with unchanged inputs
+# (a fresh backtest run and then the cached response path, plus per-symbol
+# chart requests), while candle formatting, ORB zones, trade markers, 52W
+# levels and RSI are pure functions of those inputs. Entries are keyed by a
+# content fingerprint, so an in-place edit of the candles/trades (or a
+# recycled ``id``) misses instead of serving stale data; ``visuals`` is a
+# pass-through and therefore never part of the key. Hits return a one-level
+# copy, so a caller mutating the payload it received cannot poison the memo.
+# Bounded because every entry holds a full per-symbol payload.
+_CHART_MEMO_MAX = 4
+_CHART_MEMO: "OrderedDict[tuple, Dict]" = OrderedDict()
+
+
+def _sequence_fingerprint(values) -> Optional[int]:
+    """Hash of one candle array; falls back to ``repr`` for unhashable rows."""
+    try:
+        return hash(tuple(values))
+    except TypeError:
+        try:
+            return hash(repr(values))
+        except Exception:
+            return None
+
+
+def _candles_fingerprint(candles_df) -> Optional[tuple]:
+    """Content fingerprint of the candle input, or ``None`` to skip the memo.
+
+    A DataFrame is fingerprinted on everything the derivations read: column
+    names, length, index instants + tz-awareness and the float values. A dict
+    is fingerprinted on its six parallel arrays. Equal fingerprints mean equal
+    chart output, so this is safe even when an object id is recycled.
+    """
+    try:
+        if isinstance(candles_df, dict):
+            parts = []
+            for name in ('index', 'open', 'high', 'low', 'close', 'volume'):
+                digest = _sequence_fingerprint(candles_df.get(name, []))
+                if digest is None:
+                    return None
+                parts.append(digest)
+            return ('dict', *parts)
+
+        if not isinstance(candles_df, pd.DataFrame):
+            return None
+        index = candles_df.index
+        if not isinstance(index, pd.DatetimeIndex):
+            return None
+        values = candles_df.to_numpy(dtype='float64', copy=False)
+        return (
+            'frame',
+            tuple(str(c) for c in candles_df.columns),
+            len(candles_df),
+            # tz-aware indexes format by instant; naive ones by wall time.
+            index.tz is not None,
+            hash(index.asi8.tobytes()),
+            hash(values.tobytes()),
+        )
+    except Exception:
+        return None
+
+
+def _trades_fingerprint(trades) -> Optional[int]:
+    """Content fingerprint of the trades list (list identity alone is unsafe)."""
+    try:
+        return hash(repr(trades))
+    except Exception:
+        return None
+
+
+def _chart_memo_get(key: tuple) -> Optional[Dict]:
+    try:
+        value = _CHART_MEMO.get(key)
+        if value is not None:
+            _CHART_MEMO.move_to_end(key)
+        return value
+    except Exception:
+        return None
+
+
+def _chart_memo_put(key: tuple, value: Dict) -> None:
+    try:
+        _CHART_MEMO[key] = value
+        _CHART_MEMO.move_to_end(key)
+        while len(_CHART_MEMO) > _CHART_MEMO_MAX:
+            _CHART_MEMO.popitem(last=False)
+    except Exception:
+        pass
+
+
+def _copy_chart_payload(value: Dict) -> Dict:
+    """One-level copy of a memoized payload: containers and every entry dict.
+
+    Leaf values are immutable (str/int/float/None), so the caller never shares
+    a mutable structure with the memo.
+    """
+    out = dict(value)
+    out['candles'] = [dict(c) for c in value['candles']]
+    out['orb_zones'] = [dict(zone) for zone in value['orb_zones']]
+    out['pivot_levels'] = [dict(level) for level in value['pivot_levels']]
+    out['week52_levels'] = [dict(level) for level in value['week52_levels']]
+    out['trades'] = [
+        {**marker, 'marker': dict(marker['marker']), 'trade': dict(marker['trade'])}
+        for marker in value['trades']
+    ]
+    rsi = value['rsi']
+    out['rsi'] = {'period': rsi['period'], 'data': list(rsi['data'])}
+    out['date_range'] = dict(value['date_range'])
+    return out
+
+
 def build_chart_data_for_symbol(
     symbol: str,
     candles_df: pd.DataFrame,
@@ -535,6 +647,26 @@ def build_chart_data_for_symbol(
     visuals=None,
     timeframe=None
 ) -> Dict:
+    memo_key = None
+    candles_fp = _candles_fingerprint(candles_df)
+    trades_fp = _trades_fingerprint(trades)
+    if candles_fp is not None and trades_fp is not None:
+        memo_key = (
+            symbol,
+            candles_fp,
+            trades_fp,
+            or_minutes,
+            include_52w_line,
+            timeframe,
+            # formatting depends on config.IST; keep a runtime change a miss
+            str(getattr(config, 'IST', None)),
+        )
+        cached = _chart_memo_get(memo_key)
+        if cached is not None:
+            result = _copy_chart_payload(cached)
+            result['visuals'] = visuals
+            return result
+
     candles = format_candle_data(candles_df)
     orb_zones = format_orb_zones(candles, or_minutes)
     trade_markers = format_trade_markers(trades, candles)
@@ -561,7 +693,7 @@ def build_chart_data_for_symbol(
         except Exception:
             timeframe = None
 
-    return {
+    result = {
         'symbol': symbol,
         'timeframe': timeframe,
         'candles': candles,
@@ -578,6 +710,14 @@ def build_chart_data_for_symbol(
         'visuals': visuals,
         'rsi': calculate_rsi_series(candles, period=14),
     }
+
+    if memo_key is not None:
+        # Store a detached copy: the caller owns (and may mutate) ``result``.
+        stored = _copy_chart_payload(result)
+        stored['visuals'] = None
+        _chart_memo_put(memo_key, stored)
+
+    return result
 
 
 def build_echarts_series(chart_data: Dict) -> Dict:
