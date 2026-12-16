@@ -414,7 +414,7 @@ export function UniverseBar(props: UniverseBarProps) {
                 : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text",
             )}
           >
-            <IconBellRinging size={13} />
+            <IconBellRinging size={12} />
           </button>
         </Show>
 
