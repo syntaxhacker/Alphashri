@@ -217,6 +217,7 @@ class TestRunCacheHit:
                 mock.patch("cache.redis_client.is_cache_available", return_value=True), \
                 mock.patch("cache.redis_client.cache_get", return_value=cached), \
                 mock.patch("cache.redis_client.cache_set") as mock_set, \
+                mock.patch("api.backtest_routes.save_backtest_result", return_value=None), \
                 mock.patch("api.backtest_routes.handle_run_backtest", side_effect=spy_handler):
             resp = _client().post("/api/backtest/run", json=_RUN_BODY, params=query)
         return resp, calls, mock_set
@@ -306,7 +307,7 @@ class TestRunSaveToHistory:
         assert captured["body"]["user_id"] == 7
         mock_delete_pattern.assert_called_once_with("backtest:7:history:list")
 
-    def test_g06_handler_save_to_history_sets_saved_uuid_via_fake_save(self):
+    def _handler_save(self, body):
         from backtest.api import handle_run_backtest
 
         fake_instance = mock.MagicMock()
@@ -329,15 +330,51 @@ class TestRunSaveToHistory:
 
         with mock.patch("backtest.strategies.get_strategy", return_value=fake_class), \
                 mock.patch("backtest.api.save_backtest_result", side_effect=fake_save):
-            result = handle_run_backtest({
-                "strategy": "orb", "symbols": ["SYNTH"], "params": {}, "days": 30,
-                "save_to_history": True, "user_id": 7,
-            })
+            result = handle_run_backtest(body)
+        return result, save_calls
+
+    def test_g06_handler_save_to_history_sets_saved_uuid_via_fake_save(self):
+        result, save_calls = self._handler_save({
+            "strategy": "orb", "symbols": ["SYNTH"], "params": {}, "days": 30,
+            "save_to_history": True, "user_id": 7,
+        })
 
         assert "error" not in result
         assert result["saved_uuid"] == "handler-uuid-9"
         assert len(save_calls) == 1
         assert save_calls[0][0] == 7
+
+    def test_g06_handler_persists_even_without_save_flag(self):
+        result, save_calls = self._handler_save({
+            "strategy": "orb", "symbols": ["SYNTH"], "params": {}, "days": 30,
+            "save_to_history": False, "user_id": 7,
+        })
+
+        assert "error" not in result
+        assert result["saved_uuid"] == "handler-uuid-9"
+        assert len(save_calls) == 1
+        assert save_calls[0][0] == 7
+
+    def test_g06_cache_hit_persists_fresh_history_row(self):
+        cached = _run_result(saved_uuid="old-uuid")
+        token1, token2 = _token_patches()
+        with token1, token2, \
+                mock.patch("cache.redis_client.is_cache_available", return_value=True), \
+                mock.patch("cache.redis_client.cache_get", return_value=cached), \
+                mock.patch("cache.redis_client.cache_delete_pattern") as mock_delete_pattern, \
+                mock.patch("api.backtest_routes.save_backtest_result",
+                           return_value="cache-uuid-2") as mock_save, \
+                mock.patch("api.backtest_routes.handle_run_backtest",
+                           side_effect=AssertionError("handler must not run on cache hit")):
+            resp = _client().post("/api/backtest/run", json=_RUN_BODY)
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["from_cache"] is True
+        assert body["saved_uuid"] == "cache-uuid-2"
+        mock_save.assert_called_once()
+        assert mock_save.call_args.args[0] == 7
+        mock_delete_pattern.assert_called_once_with("backtest:7:history:list")
 
 
 # ---------------------------------------------------------------------------

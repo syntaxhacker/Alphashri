@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 from backtest.api import (
     BacktestRequestHandler, handle_get_strategies, handle_get_costs, handle_run_backtest,
     list_backtest_history, get_backtest_history_details, delete_backtest_history,
-    build_backtest_inmem_cache,
+    build_backtest_inmem_cache, save_backtest_result,
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
@@ -233,6 +233,13 @@ async def run_backtest(
         _backtest_handler.set_progress_done()
         response = _base_backtest_response(cached)
         response['from_cache'] = True
+        # A cache hit is still a user-initiated backtest run: persist a fresh
+        # history row for this run and invalidate the history-list cache.
+        saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
+        response['saved_uuid'] = saved_uuid
+        if saved_uuid:
+            from cache.redis_client import cache_delete_pattern
+            await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
         if include_chart_data:
             candles = cached.get('candles', {}) or {}
             chart_data_raw = cached.get('chart_data', {}) or {}
@@ -287,7 +294,7 @@ async def run_backtest(
             # Serialize (JSON+gzip of candles) off the event loop.
             await asyncio.to_thread(cache_set, cache_key, cache_data, ttl=86400)
 
-        if body.get('save_to_history', False):
+        if result.get('saved_uuid'):
             from cache.redis_client import cache_delete_pattern
             await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
 
