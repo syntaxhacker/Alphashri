@@ -1,7 +1,7 @@
 {
   "feature": "connections-source",
   "route": "/screener?view=vis",
-  "head": "5fd268aa91702efb42b224608bf24808e0c11b27",
+  "head": "a072c3f0c00645d73863f0e65d82d42fb27bfc8e",
   "viewports": [1600],
   "capture": "Live app at http://127.0.0.1:5173 (main tree, which carries the fix uncommitted; the two touched files are byte-identical between main tree and this worktree after transplant, verified with diff -q). Playwright headless Chromium, night theme (app default), 1600x1000 viewport, qa@test.com login, Market Vis Connections. Sankey frame: Source picker (NIFTY 500) and min-flow control present (connections-source count=1, connections-min-flow count=1). Matrix frame (same session, mode switched): Source picker and min-flow absent (count=0 each), kind legend Index (6) / Sector (8) / Theme (2) visible. No route mocking except the market.filters user-config isolation envelope from the capture script.",
   "sha256": {
