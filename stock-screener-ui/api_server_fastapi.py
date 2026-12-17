@@ -1293,6 +1293,54 @@ def _pattern_live_poll_symbols(tiers, seeded_done) -> list[str]:
     return [sym for sym in (tiers or {}) if sym in seeded_done]
 
 
+# Percent of the api consumer's minute and 30-min caps reserved for pattern
+# scans and interactive chart reads. Live seeding is background work and only
+# spends the leftover slice; without this reserve the ~3.6k-symbol seed walk
+# saturates the shared api budget and starves bootstrap scans/chart reads.
+_PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT = 70
+_PATTERN_LIVE_SEED_BUDGET_RESERVE_ENV = "PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT"
+
+
+def _pattern_live_seed_budget_reserve_pct() -> int:
+    raw = os.getenv(_PATTERN_LIVE_SEED_BUDGET_RESERVE_ENV, "").strip()
+    if not raw:
+        return _PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT
+    return max(0, min(95, value))
+
+
+def _pattern_live_seed_budget_ok() -> bool:
+    """True while the api slice still holds the reserved budget headroom.
+
+    Under CI/pytest there is no Redis budget fixture, so allow seeding; any
+    import or probe failure also fails open.
+    """
+    if (os.getenv("CI") or "").strip() or (os.getenv("PYTEST_CURRENT_TEST") or "").strip():
+        return True
+    try:
+        from upstox_trader.rate_limiter import (
+            UpstoxRateLimiter,
+            resolve_consumer_30min_cap,
+            resolve_consumer_cap,
+        )
+
+        reserve_pct = _pattern_live_seed_budget_reserve_pct()
+        minute_cap = resolve_consumer_cap("api")
+        thirty_cap = resolve_consumer_30min_cap("api")
+        limiter = UpstoxRateLimiter(consumer="api")
+        minute_remaining = limiter.remaining_minute_budget()
+        thirty_remaining = limiter.remaining_30min_budget()
+        return (
+            minute_remaining >= minute_cap * reserve_pct / 100
+            and thirty_remaining >= thirty_cap * reserve_pct / 100
+        )
+    except Exception:
+        return True
+
+
 async def _pattern_live_seed_pass(
     live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done
 ) -> tuple[int, int]:
@@ -1307,8 +1355,10 @@ async def _pattern_live_seed_pass(
     still missing still marks -- rescan passes keep attempting the missing
     TFs regardless of the done-set (which only gates polling). Paces
     fetches with a 0.1s sleep (the fetch path's limiter throttles too).
-    ``CancelledError`` always propagates. Always seeds with ``bars=None``
-    so ``live.SEED_BARS_BY_TF`` per-TF lookbacks apply.
+    Pauses the pass (leaving the symbol unmarked for the next rescan) once
+    the api budget reserve guard trips. ``CancelledError`` always propagates.
+    Always seeds with ``bars=None`` so ``live.SEED_BARS_BY_TF`` per-TF
+    lookbacks apply.
     """
     ordered = sorted((tiers or {}).items(), key=lambda kv: (str(kv[1]), str(kv[0])))
     seeded = skipped = 0
@@ -1331,6 +1381,9 @@ async def _pattern_live_seed_pass(
             if seeded_done is not None:
                 seeded_done.add(sym)
             continue
+        if not _pattern_live_seed_budget_ok():
+            print("[PatternsLive] seed paused: api budget reserve reached")
+            break
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
