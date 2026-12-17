@@ -1,7 +1,7 @@
 {
   "feature": "replay-endbound",
   "route": "/options/replay/12",
-  "head": "a072c3f0c00645d73863f0e65d82d42fb27bfc8e",
+  "head": "d59c40cf519ac4fc14d60ede08fed8c769ebbc12",
   "viewports": [1600, 390],
   "sha256": {
     "replay-endbound-loaded-1600.png": "b15245a4c26af8702b29c0d52b1b30431ac165fddd77627984e3221ea7fdfd6c",
