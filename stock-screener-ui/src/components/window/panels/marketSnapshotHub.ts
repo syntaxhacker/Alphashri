@@ -9,6 +9,12 @@ import {
 } from "@/api/marketScreener";
 import { fetchWithAuth } from "@/state/auth";
 import {
+  getSseLeaderState,
+  startSseLeaderElection,
+  subscribeSseLeader,
+  type SseLeaderState,
+} from "@/state/sseLeader";
+import {
   MARKET_SAFETY_POLL_WHEN_HEALTHY_MS,
   useMarketSnapshotSolid,
   type UseMarketSnapshotResult,
@@ -132,6 +138,10 @@ export function acquireMarketSnapshot(
       const streamState = streamStateFor(universe);
       streamState.setHealthy(false);
       streamState.setVersion(null);
+      const [leaderState, setLeaderState] = createSignal<SseLeaderState>(getSseLeaderState());
+      const stopLeaderElection = startSseLeaderElection();
+      const unsubscribeLeader = subscribeSseLeader((next) => setLeaderState(next));
+      setLeaderState(getSseLeaderState());
       const [dataWanted, setDataWanted] = createSignal(!options.streamOnly);
       const hook = useMarketSnapshotSolid(() => universe, {
         enabled: () => dataWanted() && visible() && !backedOff(),
@@ -180,6 +190,9 @@ export function acquireMarketSnapshot(
       // exponentially (404 gate-off stays terminal poll-only), and a watchdog
       // aborts any connection that goes quiet past the window below.
       let streamStopped = false;
+      let streamAllowed = false;
+      let streamTerminal = false;
+      let streamLoopId = 0;
       let streamController: AbortController | null = null;
       let lastSeenVersion: string | null = null;
       let lastSequence: number | null = null;
@@ -188,6 +201,7 @@ export function acquireMarketSnapshot(
       let streamFallbackLogged = false;
       let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
       let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+      let resolveReconnectWait: (() => void) | null = null;
       const logStreamFallbackOnce = (reason: string) => {
         if (streamFallbackLogged) return;
         streamFallbackLogged = true;
@@ -267,10 +281,10 @@ export function acquireMarketSnapshot(
         rec.facets !== null && typeof rec.facets === "object"
           ? (rec.facets as SnapshotFullFrame["facets"])
           : null;
-      const runStream = async (): Promise<void> => {
+      const runStream = async (loopId: number): Promise<void> => {
         const url = `${API_BASE}/api/market/snapshot/stream?universe=${encodeURIComponent(universe)}`;
         let reconnectAttempt = 0;
-        while (!streamStopped) {
+        while (!streamStopped && streamAllowed && loopId === streamLoopId) {
           const connection = new AbortController();
           streamController = connection;
           let resync = false;
@@ -292,10 +306,11 @@ export function acquireMarketSnapshot(
               headers: { Accept: "text/event-stream" },
               signal: connection.signal,
             });
-            if (streamStopped || connection.signal.aborted) return;
+            if (streamStopped || !streamAllowed || loopId !== streamLoopId || connection.signal.aborted) return;
             if (response.status === 404) {
               // Gate off / old server: poll-only for this entry's lifetime.
               terminal404 = true;
+              streamTerminal = true;
               logStreamFallbackOnce("HTTP 404");
             } else {
               if (!response.ok || !response.body) {
@@ -309,7 +324,7 @@ export function acquireMarketSnapshot(
               await readSseStream(
                 response,
                 (frame: SseFrame) => {
-                  if (streamStopped) return;
+                  if (streamStopped || !streamAllowed || loopId !== streamLoopId) return;
                   streamLastFrameAt = Date.now();
                   streamConnected = true;
                   armWatchdog();
@@ -409,7 +424,7 @@ export function acquireMarketSnapshot(
             failed = true;
           }
           clearWatchdog();
-          if (streamStopped) return;
+          if (streamStopped || !streamAllowed || loopId !== streamLoopId) return;
           streamConnected = false;
           publishStreamHealth();
           if (terminal404) return;
@@ -434,24 +449,63 @@ export function acquireMarketSnapshot(
             MARKET_SNAPSHOT_STREAM_RECONNECT_MAX_MS,
           );
           await new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              resolveReconnectWait = null;
+              resolve();
+            };
+            resolveReconnectWait = finish;
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
-              resolve();
+              finish();
             }, delay);
           });
         }
       };
-      void runStream();
-      onCleanup(() => {
-        streamStopped = true;
+      const stopStreamLoop = () => {
+        streamAllowed = false;
+        streamLoopId += 1;
         streamController?.abort();
+        streamController = null;
         clearWatchdog();
         if (reconnectTimer != null) {
           clearTimeout(reconnectTimer);
           reconnectTimer = null;
         }
+        const finishWait = resolveReconnectWait;
+        resolveReconnectWait = null;
+        finishWait?.();
         streamConnected = false;
         streamState.setHealthy(false);
+      };
+      const reconcileStream = (leader: SseLeaderState) => {
+        const allowed =
+          !streamStopped &&
+          !streamTerminal &&
+          visible() &&
+          leader.isLeader &&
+          leader.visible;
+        if (allowed) {
+          if (!streamAllowed) {
+            streamAllowed = true;
+            const loopId = ++streamLoopId;
+            void runStream(loopId);
+          }
+        } else {
+          stopStreamLoop();
+        }
+      };
+      createEffect(() => {
+        reconcileStream(leaderState());
+      });
+      reconcileStream(leaderState());
+      onCleanup(() => {
+        streamStopped = true;
+        stopStreamLoop();
+        unsubscribeLeader();
+        stopLeaderElection();
       });
 
       created = {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import hashlib
+import inspect
 import logging
 import os
 import threading
@@ -55,6 +56,10 @@ SYMBOL_WORKERS = int(os.environ.get("PATTERN_SCAN_SYMBOL_WORKERS", "4"))
 # with ``PATTERN_SCAN_PROCESS_THRESHOLD``.
 PROCESS_THRESHOLD = int(os.environ.get("PATTERN_SCAN_PROCESS_THRESHOLD", "300"))
 DEFAULT_MIN_BARS = 60
+# Scans larger than this never fan out per-symbol 1-minute tape fallbacks when
+# the bulk partial-bar quote batch failed or returned no frames. Tiny custom
+# scans keep the fallback so they still get today's partial bar.
+PARTIAL_FALLBACK_SMALL_SCAN_MAX = 20
 # Upper bound on the resolved symbol count of an as-of (replay) scan. Replays
 # fetch explicit historical windows per symbol; without a cap one request
 # could enqueue a universe-sized replay by accident.
@@ -430,12 +435,24 @@ def _is_cancelled(job_id: str) -> bool:
         return False
 
 
+def _accepts_kwarg(fn, name: str) -> bool:
+    """True when ``fn`` accepts keyword ``name`` (explicitly or via **kwargs)."""
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    if name in params:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
 def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
                    lookback_bars=None, as_of_date=None, from_date=None,
                    include_partial_today: Optional[bool] = None,
                    prev_hit: Optional[dict] = None,
                    partial_bar: Optional[pd.DataFrame] = None,
-                   signature: Optional[str] = None) -> dict:
+                   signature: Optional[str] = None,
+                   allow_partial_fallback: bool = True) -> dict:
     """Fetch + detect one symbol. Never raises; returns a status dict.
 
     ``signature`` is the job's precomputed detector signature. It is
@@ -463,7 +480,10 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
     live ``1D`` scan it is appended in place of the per-symbol 1-minute tape
     fetch, so a whole universe is topped up with a single batched quote
     request instead of one tape call per symbol. When missing for a symbol
-    that needs it, that symbol falls back to its own tape fetch.
+    that needs it, that symbol falls back to its own tape fetch only while
+    ``allow_partial_fallback`` is true (the default); ``run_job`` turns it off
+    for large scans when the bulk batch failed, preventing a per-symbol tape
+    stampede.
 
     The returned dict always carries ``from_cache`` (True = candles served
     from disk, False = freshly fetched, None = no fetch attempted) so
@@ -494,7 +514,7 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
         want_partial = (timeframe == "1D")
     else:
         want_partial = bool(include_partial_today)
-    if want_partial and to_dt is None:
+    if want_partial and to_dt is None and (partial_bar is not None or allow_partial_fallback):
         fetch_kwargs["include_partial_today"] = True
     prov: dict = {}
     try:
@@ -922,12 +942,14 @@ def run_job(job_id: str) -> None:
         include_partial_today if include_partial_today is not None
         else (timeframe == "1D")
     )
+    partial_batch_attempted = False
     if (
         not is_replay
         and want_partial
         and timeframe == "1D"
         and candles._today_is_session()
     ):
+        partial_batch_attempted = True
         try:
             from market_feed import quotes
 
@@ -939,6 +961,22 @@ def run_job(job_id: str) -> None:
             }
         except Exception:
             partial_bars = {}
+    partial_batch_ok = bool(partial_bars)
+    # A failed/empty bulk batch must not trigger one 1-minute tape fetch per
+    # symbol across a large universe (each can block on the rate limiter for
+    # ~65s). Small scans keep the fallback so they still get today's bar.
+    allow_partial_fallback = True
+    if (
+        partial_batch_attempted
+        and not partial_batch_ok
+        and total > PARTIAL_FALLBACK_SMALL_SCAN_MAX
+    ):
+        allow_partial_fallback = False
+        logger.warning(
+            "scan %s: partial-bar batch unavailable; skipping per-symbol "
+            "tape fallback for %d symbols",
+            job_id, total,
+        )
 
     # Executor selection: spawn processes -> threads -> sequential.
     # All DB/Redis/mirror writes stay in the parent; workers only fetch +
@@ -951,7 +989,11 @@ def run_job(job_id: str) -> None:
         if use_processes:
             try:
                 ctx = parallel.spawn_context()
-                return ProcessPoolExecutor(max_workers=proc_workers, mp_context=ctx), "processes"
+                return ProcessPoolExecutor(
+                    max_workers=proc_workers,
+                    mp_context=ctx,
+                    initializer=parallel.worker_init_pdeathsig,
+                ), "processes"
             except Exception:
                 pass
         try:
@@ -963,12 +1005,19 @@ def run_job(job_id: str) -> None:
     cancelled = False
     done_symbols: set[str] = set()
 
+    _supports_fallback_kwarg = _accepts_kwarg(
+        _process_symbol, "allow_partial_fallback"
+    )
+
     def _submit(symbol: str):
+        call_kwargs: dict = {"signature": _det_sig}
+        if _supports_fallback_kwarg:
+            call_kwargs["allow_partial_fallback"] = allow_partial_fallback
         return functools.partial(
             _process_symbol, symbol, timeframe, job_id, names.get(symbol), lookback_bars,
             as_of_date, from_date, include_partial_today,
             prev_by_symbol.get(symbol), partial_bars.get(symbol),
-            signature=_det_sig,
+            **call_kwargs,
         )
 
     def _consume(symbol: str, result: dict) -> None:
