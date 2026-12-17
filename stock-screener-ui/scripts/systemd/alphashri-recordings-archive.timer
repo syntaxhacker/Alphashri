@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily archive of Alphashri market recordings
+
+[Timer]
+# System timezone is Asia/Kolkata (IST); 16:45 is after the NSE close.
+OnCalendar=*-*-* 16:45:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=alphashri-recordings-archive.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Archive local Alphashri market recordings and upload them to GitHub Release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/mysyntax/Documents/Alphashri/stock-screener-ui
+ExecStart=/home/mysyntax/Documents/Alphashri/stock-screener-ui/.venv/bin/python scripts/archive_recordings.py
+Environment=PATH=/home/mysyntax/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/home/mysyntax/.config/alphashri-recordings.env
+StandardOutput=append:/home/mysyntax/Documents/Alphashri/stock-screener-ui/logs/recordings-archive.log
+StandardError=append:/home/mysyntax/Documents/Alphashri/stock-screener-ui/logs/recordings-archive.log
+Nice=10
+TimeoutStartSec=3600
