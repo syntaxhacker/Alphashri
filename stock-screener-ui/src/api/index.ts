@@ -8,6 +8,7 @@ import { checkPriceSurges } from "../utils/surgeNotifications";
 import { abortPendingRequest, isAbortError } from "../hooks/useFetch";
 import { fetchWithAuth } from "../state/auth";
 import { isMarketOpenNow } from "../state/holidays";
+import { getSseLeaderState, startSseLeaderElection, subscribeSseLeader } from "../state/sseLeader";
 import { readSseStream } from "./sse";
 
 // Render callback - set by notifications module
@@ -191,8 +192,13 @@ export const SCREENER_FRESHNESS_DEBOUNCE_MS = 500;
 
 let screenerStreamController: AbortController | null = null;
 let screenerStreamGeneration = 0;
+let screenerStreamRunId = 0;
+let screenerStreamActive = false;
 let screenerStreamConnected = false;
+let screenerStreamGatedOff = false;
 let freshnessRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let screenerLeaderStop: (() => void) | null = null;
+let screenerLeaderUnsubscribe: (() => void) | null = null;
 
 function normalizeFreshnessScreener(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -202,6 +208,8 @@ function normalizeFreshnessScreener(value: unknown): string | null {
 
 function stopScreenerStream(): number {
   screenerStreamGeneration += 1;
+  screenerStreamRunId += 1;
+  screenerStreamActive = false;
   screenerStreamController?.abort();
   screenerStreamController = null;
   screenerStreamConnected = false;
@@ -209,7 +217,35 @@ function stopScreenerStream(): number {
     clearTimeout(freshnessRefreshTimer);
     freshnessRefreshTimer = null;
   }
+  screenerLeaderUnsubscribe?.();
+  screenerLeaderUnsubscribe = null;
+  screenerLeaderStop?.();
+  screenerLeaderStop = null;
+  screenerStreamGatedOff = false;
   return screenerStreamGeneration;
+}
+
+function abortScreenerFreshnessStream(): void {
+  screenerStreamRunId += 1;
+  screenerStreamActive = false;
+  screenerStreamController?.abort();
+  screenerStreamController = null;
+  screenerStreamConnected = false;
+  if (freshnessRefreshTimer !== null) {
+    clearTimeout(freshnessRefreshTimer);
+    freshnessRefreshTimer = null;
+  }
+}
+
+function isScreenerStreamLeader(): boolean {
+  if (
+    typeof document !== "undefined" &&
+    (document.hidden === true || document.visibilityState === "hidden")
+  ) {
+    return false;
+  }
+  const leader = getSseLeaderState();
+  return leader.isLeader && leader.visible;
 }
 
 function autoRefreshNow(): void {
@@ -258,70 +294,104 @@ function connectedLastUpdated(data: string, wanted: string): string | null {
   return null;
 }
 
-async function runScreenerFreshnessStream(generation: number, activeScreener: string): Promise<void> {
+async function runScreenerFreshnessStream(
+  generation: number,
+  activeScreener: string,
+  runId: number,
+): Promise<void> {
   const wanted = normalizeFreshnessScreener(activeScreener);
   let lastSeen: string | null = null;
-  while (generation === screenerStreamGeneration) {
-    const connection = new AbortController();
-    screenerStreamController = connection;
-    let resync = false;
-    try {
-      const url = `${SCREENERS_URL}/stream?screener=${encodeURIComponent(activeScreener)}`;
-      const response = await fetchWithAuth(url, {
-        headers: { Accept: "text/event-stream" },
-        signal: connection.signal,
-      });
-      if (generation !== screenerStreamGeneration || connection.signal.aborted) return;
-      if (response.status === 404) {
-        // Gate off / old server: poll-only for this setup's lifetime.
+  const stillCurrent = () =>
+    generation === screenerStreamGeneration &&
+    runId === screenerStreamRunId &&
+    isScreenerStreamLeader();
+  try {
+    while (stillCurrent()) {
+      const connection = new AbortController();
+      screenerStreamController = connection;
+      let resync = false;
+      try {
+        const url = `${SCREENERS_URL}/stream?screener=${encodeURIComponent(activeScreener)}`;
+        const response = await fetchWithAuth(url, {
+          headers: { Accept: "text/event-stream" },
+          signal: connection.signal,
+        });
+        if (!stillCurrent() || connection.signal.aborted) return;
+        if (response.status === 404) {
+          // Gate off / old server: poll-only for this setup's lifetime.
+          screenerStreamConnected = false;
+          screenerStreamGatedOff = true;
+          return;
+        }
+        if (!response.ok || !response.body) {
+          throw new Error(`screener SSE failed: HTTP ${response.status}`);
+        }
+        await readSseStream(
+          response,
+          (frame) => {
+            if (!stillCurrent()) return;
+            if (frame.event === "connected") {
+              screenerStreamConnected = true;
+              lastSeen = wanted ? connectedLastUpdated(frame.data, wanted) : null;
+            } else if (frame.event === "snapshot-freshness") {
+              const payload = parseJsonFrame(frame.data);
+              if (!payload) return;
+              const frameScreener = normalizeFreshnessScreener(payload.screener);
+              if (frameScreener && wanted && frameScreener !== wanted) return;
+              const lastUpdated = payload.last_updated;
+              if (typeof lastUpdated !== "string" || !lastUpdated) return;
+              if (lastUpdated === lastSeen) return;
+              lastSeen = lastUpdated;
+              screenerStreamConnected = true;
+              scheduleFreshnessRefresh();
+            } else if (frame.event === "resync") {
+              resync = true;
+              connection.abort();
+            }
+          },
+          { signal: connection.signal },
+        );
+      } catch {
+        if (!stillCurrent() || connection.signal.aborted) return;
         screenerStreamConnected = false;
         return;
       }
-      if (!response.ok || !response.body) {
-        throw new Error(`screener SSE failed: HTTP ${response.status}`);
+      if (!stillCurrent()) return;
+      if (resync) {
+        screenerStreamConnected = false;
+        if (freshnessRefreshTimer !== null) {
+          clearTimeout(freshnessRefreshTimer);
+          freshnessRefreshTimer = null;
+        }
+        autoRefreshNow();
+        continue;
       }
-      await readSseStream(
-        response,
-        (frame) => {
-          if (generation !== screenerStreamGeneration) return;
-          if (frame.event === "connected") {
-            screenerStreamConnected = true;
-            lastSeen = wanted ? connectedLastUpdated(frame.data, wanted) : null;
-          } else if (frame.event === "snapshot-freshness") {
-            const payload = parseJsonFrame(frame.data);
-            if (!payload) return;
-            const frameScreener = normalizeFreshnessScreener(payload.screener);
-            if (frameScreener && wanted && frameScreener !== wanted) return;
-            const lastUpdated = payload.last_updated;
-            if (typeof lastUpdated !== "string" || !lastUpdated) return;
-            if (lastUpdated === lastSeen) return;
-            lastSeen = lastUpdated;
-            screenerStreamConnected = true;
-            scheduleFreshnessRefresh();
-          } else if (frame.event === "resync") {
-            resync = true;
-            connection.abort();
-          }
-        },
-        { signal: connection.signal },
-      );
-    } catch {
-      if (generation !== screenerStreamGeneration || connection.signal.aborted) return;
       screenerStreamConnected = false;
       return;
     }
-    if (generation !== screenerStreamGeneration) return;
-    if (resync) {
-      screenerStreamConnected = false;
-      if (freshnessRefreshTimer !== null) {
-        clearTimeout(freshnessRefreshTimer);
-        freshnessRefreshTimer = null;
-      }
-      autoRefreshNow();
-      continue;
+  } finally {
+    if (runId === screenerStreamRunId) {
+      screenerStreamActive = false;
+      screenerStreamController = null;
     }
-    screenerStreamConnected = false;
-    return;
+  }
+}
+
+function startScreenerFreshnessStream(generation: number, activeScreener: string): void {
+  if (generation !== screenerStreamGeneration) return;
+  if (screenerStreamActive || screenerStreamGatedOff) return;
+  if (!isScreenerStreamLeader()) return;
+  screenerStreamActive = true;
+  const runId = ++screenerStreamRunId;
+  void runScreenerFreshnessStream(generation, activeScreener, runId);
+}
+
+function reconcileScreenerFreshnessStream(generation: number): void {
+  if (generation !== screenerStreamGeneration) return;
+  if (isScreenerStreamLeader()) {
+    startScreenerFreshnessStream(generation, state.activeScreener);
+  } else {
+    abortScreenerFreshnessStream();
   }
 }
 
@@ -345,6 +415,10 @@ export function setupAutoRefresh() {
     autoRefreshNow();
   }, intervalMs);
   state.setAutoRefreshInterval(interval);
-  void runScreenerFreshnessStream(generation, state.activeScreener);
+  screenerLeaderStop = startSseLeaderElection();
+  screenerLeaderUnsubscribe = subscribeSseLeader(() => {
+    reconcileScreenerFreshnessStream(generation);
+  });
+  reconcileScreenerFreshnessStream(generation);
   renderCallback();
 }

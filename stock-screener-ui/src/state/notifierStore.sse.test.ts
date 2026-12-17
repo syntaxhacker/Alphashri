@@ -1,9 +1,42 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockFetchWithAuth, mockShowNotification } = vi.hoisted(() => ({
-  mockFetchWithAuth: vi.fn(),
-  mockShowNotification: vi.fn(),
+const { mockFetchWithAuth, mockShowNotification, sseLeader } = vi.hoisted(() => {
+  const mockFetchWithAuth = vi.fn();
+  const mockShowNotification = vi.fn();
+  type LeaderState = { isLeader: boolean; visible: boolean };
+  let state: LeaderState = { isLeader: true, visible: true };
+  const listeners = new Set<(next: LeaderState) => void>();
+  const sseLeader = {
+    getState: (): LeaderState => ({ ...state }),
+    subscribe: (listener: (next: LeaderState) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    start: vi.fn(() => () => {}),
+    setState: (partial: Partial<LeaderState>) => {
+      const next = { ...state, ...partial };
+      if (next.isLeader === state.isLeader && next.visible === state.visible) return;
+      state = next;
+      for (const listener of Array.from(listeners)) listener({ ...state });
+    },
+    listenerCount: () => listeners.size,
+    reset: () => {
+      state = { isLeader: true, visible: true };
+      listeners.clear();
+    },
+  };
+  return { mockFetchWithAuth, mockShowNotification, sseLeader };
+});
+
+vi.mock("./sseLeader", () => ({
+  getSseLeaderState: () => sseLeader.getState(),
+  subscribeSseLeader: (listener: (next: { isLeader: boolean; visible: boolean }) => void) =>
+    sseLeader.subscribe(listener),
+  startSseLeaderElection: () => sseLeader.start(),
+  __resetSseLeaderForTests: () => sseLeader.reset(),
 }));
 
 vi.mock("./auth", () => ({
@@ -71,7 +104,13 @@ interface FakeServer {
   todayCount: number;
   streamGated: boolean;
   channels: StreamChannel[];
-  calls: { url: string; method: string; body: string | null; headers?: unknown }[];
+  calls: {
+    url: string;
+    method: string;
+    body: string | null;
+    headers?: unknown;
+    signal?: AbortSignal;
+  }[];
 }
 
 function installServer(): FakeServer {
@@ -86,7 +125,13 @@ function installServer(): FakeServer {
   mockFetchWithAuth.mockImplementation(async (url: string, options?: RequestInit) => {
     const method = options?.method ?? "GET";
     const body = typeof options?.body === "string" ? options.body : null;
-    server.calls.push({ url, method, body, headers: options?.headers });
+    server.calls.push({
+      url,
+      method,
+      body,
+      headers: options?.headers,
+      signal: options?.signal ?? undefined,
+    });
 
     if (url.includes("/notifications/stream")) {
       if (server.streamGated) return jsonResponse({ detail: "notifier_sse_disabled" }, 404);
@@ -143,6 +188,7 @@ function setHidden(hidden: boolean): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  sseLeader.reset();
   __resetNotifierStore();
   mockFetchWithAuth.mockReset();
   mockShowNotification.mockReset();
@@ -150,6 +196,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetNotifierStore();
+  sseLeader.reset();
   vi.useRealTimers();
   Reflect.deleteProperty(document, "hidden");
 });
@@ -266,39 +313,101 @@ describe("notifierStore SSE mode", () => {
     expect(callsTo(server, "/notifications/stream")[1].url).toContain("cursor=cur-1");
   });
 
-  it("keeps the SSE socket open while hidden, pausing only the tombstone", async () => {
+  it("starts polling only while non-leader (no stream fetch), then upgrades to SSE when elected leader", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 1 })];
+    server.unread = 1;
+    sseLeader.setState({ isLeader: false, visible: true });
+
+    startNotifierPolling();
+    await flush();
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(0);
+    expect(callsTo(server, "/notifications/events")).toHaveLength(1);
+    expect(notifierStore.events.map((e) => e.id)).toEqual([1]);
+    expect(sseLeader.listenerCount()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(NOTIFIER_POLL_MS);
+    await flush();
+    expect(callsTo(server, "/notifications/events")).toHaveLength(2);
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(0);
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(1);
+    // PollingTransport was stopped: no more event polls while SSE is live.
+    await vi.advanceTimersByTimeAsync(NOTIFIER_POLL_MS);
+    await flush();
+    expect(callsTo(server, "/notifications/events")).toHaveLength(2);
+
+    __resetNotifierStore();
+    expect(sseLeader.listenerCount()).toBe(0);
+  });
+
+  it("losing leadership aborts SSE and resumes the 15s poll while preserving the cursor", async () => {
     const server = installServer();
     server.events = [serverEvent({ id: 1 })];
     server.unread = 1;
 
     startNotifierPolling();
     await flush();
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(1);
+    const firstStream = callsTo(server, "/notifications/stream")[0];
+    server.channels[0].enqueue(
+      `event: connected\nid: cur-1\ndata: {"cursor":"cur-1","heartbeat_sec":15}\n\n`,
+    );
+    await flush();
+    const eventsBefore = callsTo(server, "/notifications/events").length;
+
+    sseLeader.setState({ isLeader: false, visible: true });
+    await flush();
+    expect(firstStream.signal?.aborted).toBe(true);
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(1);
+    expect(callsTo(server, "/notifications/events")).toHaveLength(eventsBefore);
+
+    await vi.advanceTimersByTimeAsync(NOTIFIER_POLL_MS);
+    await flush();
+    expect(callsTo(server, "/notifications/events")).toHaveLength(eventsBefore + 1);
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(1);
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(2);
+    expect(callsTo(server, "/notifications/stream")[1].url).toContain("cursor=cur-1");
+  });
+
+  it("losing visibility switches SSE to polling, aborts the stream, and returns to SSE when visible leader again", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 1 })];
+    server.unread = 1;
+
+    startNotifierPolling();
+    await flush();
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(1);
+    const firstStream = callsTo(server, "/notifications/stream")[0];
     server.channels[0].enqueue(
       `event: connected\nid: cur-1\ndata: {"cursor":"cur-1","heartbeat_sec":15}\n\n`,
     );
     await flush();
 
+    const eventsCallsBefore = callsTo(server, "/notifications/events").length;
     setHidden(true);
+    sseLeader.setState({ isLeader: false, visible: false });
+    await flush();
+
+    expect(firstStream.signal?.aborted).toBe(true);
+    // PollingTransport pauses while hidden: no events poll or tombstone tick.
     const unreadCallsBefore = callsTo(server, "/unread-count").length;
-    // Server heartbeats every 15s keep the hidden socket alive; the
-    // tombstone (60s unread poll) alone is paused while hidden.
-    for (let i = 0; i < (NOTIFIER_TOMBSTONE_MS * 2) / 15_000; i++) {
-      await vi.advanceTimersByTimeAsync(15_000);
-      server.channels[0].enqueue(`event: heartbeat\ndata: {}\n\n`);
-      await flush();
-    }
+    await vi.advanceTimersByTimeAsync(NOTIFIER_TOMBSTONE_MS * 2);
+    await flush();
+    expect(callsTo(server, "/notifications/events")).toHaveLength(eventsCallsBefore);
     expect(callsTo(server, "/unread-count")).toHaveLength(unreadCallsBefore);
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(1);
 
-    // Socket stayed open: frames still merge while hidden.
-    server.events = [serverEvent({ id: 2 }), ...server.events];
-    server.channels[0].enqueue(notifierFrame(2, "cur-2"));
-    await flush();
-    expect(notifierStore.events.map((e) => e.id)).toEqual([2, 1]);
-
-    // Visible again: tombstone catches up immediately.
-    server.unread = 9;
+    // Visible leader again: SSE reopens from the preserved cursor.
     setHidden(false);
+    sseLeader.setState({ isLeader: true, visible: true });
     await flush();
-    expect(notifierStore.unreadCount).toBe(9);
+    expect(callsTo(server, "/notifications/stream")).toHaveLength(2);
+    expect(callsTo(server, "/notifications/stream")[1].url).toContain("cursor=cur-1");
   });
 });

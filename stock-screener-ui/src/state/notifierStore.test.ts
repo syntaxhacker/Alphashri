@@ -2,10 +2,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "solid-js";
 
-const { mockFetchWithAuth, mockGetAccessToken, mockShowNotification } = vi.hoisted(() => ({
-  mockFetchWithAuth: vi.fn(),
-  mockGetAccessToken: vi.fn(),
-  mockShowNotification: vi.fn(),
+const { mockFetchWithAuth, mockGetAccessToken, mockShowNotification, sseLeader } = vi.hoisted(() => {
+  const mockFetchWithAuth = vi.fn();
+  const mockGetAccessToken = vi.fn();
+  const mockShowNotification = vi.fn();
+  type LeaderState = { isLeader: boolean; visible: boolean };
+  let state: LeaderState = { isLeader: true, visible: true };
+  const listeners = new Set<(next: LeaderState) => void>();
+  const sseLeader = {
+    getState: (): LeaderState => ({ ...state }),
+    subscribe: (listener: (next: LeaderState) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    start: vi.fn(() => () => {}),
+    setState: (partial: Partial<LeaderState>) => {
+      const next = { ...state, ...partial };
+      if (next.isLeader === state.isLeader && next.visible === state.visible) return;
+      state = next;
+      for (const listener of Array.from(listeners)) listener({ ...state });
+    },
+    reset: () => {
+      state = { isLeader: true, visible: true };
+      listeners.clear();
+    },
+  };
+  return { mockFetchWithAuth, mockGetAccessToken, mockShowNotification, sseLeader };
+});
+
+vi.mock("./sseLeader", () => ({
+  getSseLeaderState: () => sseLeader.getState(),
+  subscribeSseLeader: (listener: (next: { isLeader: boolean; visible: boolean }) => void) =>
+    sseLeader.subscribe(listener),
+  startSseLeaderElection: () => sseLeader.start(),
+  __resetSseLeaderForTests: () => sseLeader.reset(),
 }));
 
 vi.mock("../state/auth", () => ({
@@ -175,6 +207,7 @@ function setHidden(hidden: boolean): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  sseLeader.reset();
   __resetNotifierStore();
   mockFetchWithAuth.mockReset();
   mockGetAccessToken.mockReset();
@@ -184,6 +217,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetNotifierStore();
+  sseLeader.reset();
   vi.useRealTimers();
   Reflect.deleteProperty(document, "hidden");
 });
