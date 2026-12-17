@@ -300,6 +300,7 @@ After migration:
 | `JWT_SECRET_KEY` | (random) | JWT signing key (change in production!) |
 | `OPENROUTER_API_KEY` | - | API key for LLM features |
 | `CHART_FETCH_TIMEOUT_SEC` | `8` | Hard cap in seconds on one symbol-chart candle fetch; `0` disables the cap |
+| `CHART_RESULTS_ENRICH_TIMEOUT_SEC` | `10` | Overall deadline in seconds for batch /api/chart-patterns/results card candle enrichment; `0` disables the cap |
 | `RESOURCE_LOG_INTERVAL_SEC` | `300` | Seconds between `[resources]` RSS/threads/fds log samples; `0` disables (skipped in CI) |
 | `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
 | `BACKTEST_ENGINE` | `candle` (unset) | Backtest engine; `sim` forces the legacy rollback (restart required) |

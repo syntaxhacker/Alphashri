@@ -16,7 +16,7 @@ import queue as _queue
 import re
 import threading
 import time as _time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -657,6 +657,15 @@ def _clear_all_enrichment() -> None:
 #: request for half a minute before the stale fallback could run. The budget
 #: covers the tape/partial append too, because it wraps ``fetch_for_timeframe``.
 _CHART_FETCH_TIMEOUT_SEC = float(os.environ.get("CHART_FETCH_TIMEOUT_SEC", "8.0"))
+#: Overall deadline on the batch ``/results`` enrichment fan-out (seconds).
+#: Each key's fetch may retry and block on a contended Upstox feed; with no
+#: batch deadline the executor join waited for every worker (observed >2min
+#: on ``/results`` during market hours). Keys finished by the deadline attach
+#: their frames; unfinished keys finalize frame-less (empty candles) and their
+#: late results are discarded. <=0 disables the deadline (env-overridable).
+_RESULTS_ENRICH_TIMEOUT_SEC = float(
+    os.environ.get("CHART_RESULTS_ENRICH_TIMEOUT_SEC", "10.0")
+)
 #: Backoff before the one retry a *fast* failure gets (see
 #: ``_fetch_chart_frame``); a timeout is never retried.
 _CHART_RETRY_BACKOFF_SEC = 0.25
@@ -2294,20 +2303,97 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
             if pkey in prefetched:
                 cache[key] = prefetched[pkey]
     fetch_keys = [k for k in ordered_keys if k not in cache]
-    if len(fetch_keys) == 1:
-        cache[fetch_keys[0]] = _fetch_one(fetch_keys[0])
-    elif fetch_keys:
+    if fetch_keys:
+        budget = _RESULTS_ENRICH_TIMEOUT_SEC
+        deadline = (_time.monotonic() + budget) if budget > 0 else None
         workers = max(1, min(int(_STREAM_POOL_WORKERS), len(fetch_keys)))
+        failed_keys: list = []
+        pool_error: Optional[Exception] = None
         try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                for key, df in zip(fetch_keys, pool.map(_fetch_one, fetch_keys)):
-                    cache[key] = df
-        except Exception:
-            # Pool failure (never expected): fall back to serial fetches so
-            # the endpoint still returns rather than raising.
-            for key in fetch_keys:
+            pool = ThreadPoolExecutor(max_workers=workers)
+        except Exception as exc:
+            pool = None
+            failed_keys = list(fetch_keys)
+            pool_error = exc
+        if pool is not None:
+            try:
+                future_to_key = {
+                    pool.submit(_fetch_one, key): key for key in fetch_keys
+                }
+                pending = set(future_to_key)
+                if deadline is None:
+                    done, pending = wait(pending)
+                else:
+                    remaining = deadline - _time.monotonic()
+                    if remaining > 0:
+                        done, pending = wait(pending, timeout=remaining)
+                    else:
+                        done = set()
+                for future in done:
+                    key = future_to_key[future]
+                    try:
+                        cache[key] = future.result()
+                    except Exception as exc:
+                        failed_keys.append(key)
+                        _chart_logger.warning(
+                            "results enrich: candle fetch for %s %s raised %s; "
+                            "serving frame-less item",
+                            key[0], key[1], exc,
+                        )
+                timed_out_keys = [future_to_key[future] for future in pending]
+                for future in pending:
+                    future.cancel()
+                if timed_out_keys:
+                    _chart_logger.warning(
+                        "results enrich: %d of %d candle fetch(es) exceeded "
+                        "%.1fs budget; serving frame-less items: %s",
+                        len(timed_out_keys), len(fetch_keys), budget,
+                        ", ".join(f"{k[0]} {k[1]}" for k in timed_out_keys),
+                    )
+            except Exception as exc:
+                # Pool failure (never expected): with no deadline, fall back
+                # to serial fetches below so the endpoint still returns.
+                pool_error = exc
+                failed_keys = [key for key in fetch_keys if key not in cache]
+            finally:
+                # Never use the executor as a context manager here: its exit
+                # joins every worker and would block past the deadline on a
+                # fetch still hung upstream. Workers only return frames via
+                # futures, so late results are discarded and never mutate
+                # items; the caller finalizes on this thread.
+                pool.shutdown(wait=False, cancel_futures=True)
+        if pool_error is not None:
+            if deadline is not None:
+                _chart_logger.warning(
+                    "results enrich: executor setup failed (%s) with %.1fs "
+                    "budget active; serial fallback skipped, serving frame-less "
+                    "items: %s",
+                    pool_error, budget,
+                    ", ".join(f"{k[0]} {k[1]}" for k in failed_keys),
+                )
+            else:
+                _chart_logger.warning(
+                    "results enrich: executor setup failed (%s); falling back "
+                    "to serial fetches: %s",
+                    pool_error,
+                    ", ".join(f"{k[0]} {k[1]}" for k in failed_keys),
+                )
+        if failed_keys and deadline is None:
+            # Retrying serially under an active budget could re-enter a hung
+            # fetch past the deadline; frame-less items are the fail-soft
+            # answer there (the retry helper is already fail-soft, so this
+            # defensive path is effectively unreachable).
+            for key in failed_keys:
                 if key not in cache:
-                    cache[key] = _fetch_one(key)
+                    try:
+                        cache[key] = _fetch_one(key)
+                    except Exception as exc:
+                        cache[key] = None
+                        _chart_logger.warning(
+                            "results enrich: serial candle fetch for %s %s "
+                            "raised %s; serving frame-less item",
+                            key[0], key[1], exc,
+                        )
     # Phase 2: per-item enrichment in the original order (clamp, series,
     # last close/day change) — unchanged.
     for item in items:
