@@ -989,7 +989,11 @@ def run_job(job_id: str) -> None:
         if use_processes:
             try:
                 ctx = parallel.spawn_context()
-                return ProcessPoolExecutor(max_workers=proc_workers, mp_context=ctx), "processes"
+                return ProcessPoolExecutor(
+                    max_workers=proc_workers,
+                    mp_context=ctx,
+                    initializer=parallel.worker_init_pdeathsig,
+                ), "processes"
             except Exception:
                 pass
         try:
