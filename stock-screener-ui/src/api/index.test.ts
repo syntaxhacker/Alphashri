@@ -1,8 +1,40 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockStateData } = vi.hoisted(() => ({
-  mockStateData: { data: null as Record<string, any> | null, isLoading: false },
+const { mockStateData, sseLeader } = vi.hoisted(() => {
+  const mockStateData = { data: null as Record<string, any> | null, isLoading: false };
+  type LeaderState = { isLeader: boolean; visible: boolean };
+  let state: LeaderState = { isLeader: true, visible: true };
+  const listeners = new Set<(next: LeaderState) => void>();
+  const sseLeader = {
+    getState: (): LeaderState => ({ ...state }),
+    subscribe: (listener: (next: LeaderState) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    start: vi.fn(() => () => {}),
+    setState: (partial: Partial<LeaderState>) => {
+      const next = { ...state, ...partial };
+      if (next.isLeader === state.isLeader && next.visible === state.visible) return;
+      state = next;
+      for (const listener of Array.from(listeners)) listener({ ...state });
+    },
+    reset: () => {
+      state = { isLeader: true, visible: true };
+      listeners.clear();
+    },
+  };
+  return { mockStateData, sseLeader };
+});
+
+vi.mock("../state/sseLeader", () => ({
+  getSseLeaderState: () => sseLeader.getState(),
+  subscribeSseLeader: (listener: (next: { isLeader: boolean; visible: boolean }) => void) =>
+    sseLeader.subscribe(listener),
+  startSseLeaderElection: () => sseLeader.start(),
+  __resetSseLeaderForTests: () => sseLeader.reset(),
 }));
 
 vi.mock("../state", () => ({
@@ -95,6 +127,7 @@ async function setHoliday(date: string, description: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sseLeader.reset();
   setRenderCallback(() => {});
   setClock("2026-11-16T05:30:00Z"); // Monday 11:00 IST — open
   delete (window as any).__E2E_MOCK_MARKET_OPEN__;
@@ -602,5 +635,120 @@ describe("setupAutoRefresh", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(dataCallList()).toHaveLength(1);
     expect(streamCallList()).toHaveLength(1);
+  });
+
+  it("non-leader opens no stream and polls; becoming leader opens the stream", async () => {
+    vi.useFakeTimers();
+    sseLeader.setState({ isLeader: false, visible: true });
+    installControllableStream();
+    setupAutoRefresh();
+    await flushStream();
+    expect(streamCallList()).toHaveLength(0);
+    expect(sseLeader.start).toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(1);
+    expect(streamCallList()).toHaveLength(0);
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+    expect(String(streamCallList()[0][0])).toContain("/api/screeners/stream?screener=trending");
+  });
+
+  it("hidden tab opens no stream even while leader; visible leader opens it", async () => {
+    vi.useFakeTimers();
+    sseLeader.setState({ isLeader: true, visible: false });
+    installControllableStream();
+    setupAutoRefresh();
+    await flushStream();
+    expect(streamCallList()).toHaveLength(0);
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+  });
+
+  it("losing leadership aborts the stream and resumes polling; regaining reconnects", async () => {
+    vi.useFakeTimers();
+    installControllableStream();
+    setupAutoRefresh();
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+    const firstCall = streamCallList()[0] as [string, { signal?: AbortSignal }];
+    streamChannels[0].enqueue(
+      sseFrame("connected", { screener: "trending", last_updated: "2026-11-16T05:30:00Z" }),
+    );
+    await flushStream();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(0);
+
+    sseLeader.setState({ isLeader: false, visible: true });
+    await flushStream();
+    expect(firstCall[1].signal?.aborted).toBe(true);
+    expect(streamCallList()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(1);
+    expect(streamCallList()).toHaveLength(1);
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flushStream();
+    expect(streamCallList()).toHaveLength(2);
+  });
+
+  it("404 gate-off stays poll-only across leadership changes", async () => {
+    vi.useFakeTimers();
+    setupAutoRefresh();
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+
+    sseLeader.setState({ isLeader: false, visible: true });
+    await flushStream();
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flushStream();
+    expect(streamCallList()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dataCallList()).toHaveLength(1);
+  });
+
+  it("skips polling while hidden and refreshes on visibilitychange only when visible", async () => {
+    vi.useFakeTimers();
+    const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    let visibility: DocumentVisibilityState = "hidden";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      setupAutoRefresh();
+      await flushStream();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(dataCallList()).toHaveLength(0);
+
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await flushStream();
+      expect(dataCallList()).toHaveLength(1);
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await flushStream();
+      expect(dataCallList()).toHaveLength(1);
+    } finally {
+      if (descriptor) Object.defineProperty(document, "visibilityState", descriptor);
+      else delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+
+  it("detaches the previous visibility listener when setupAutoRefresh re-runs", async () => {
+    vi.useFakeTimers();
+    setupAutoRefresh();
+    await flushStream();
+    setupAutoRefresh();
+    await flushStream();
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushStream();
+    expect(dataCallList()).toHaveLength(1);
   });
 });
