@@ -2,6 +2,7 @@
 Heatmap API — P/E Forward heatmap for Indian stocks (NSE/BSE).
 """
 
+import asyncio
 import logging
 from typing import List, Optional
 from datetime import datetime
@@ -161,7 +162,7 @@ async def get_pe_heatmap(
     sector: Optional[str] = Query(None, description="Filter by sector"),
     limit: int = Query(500, ge=1, le=1000, description="Number of stocks to return"),
 ) -> dict:
-    stocks = _get_cached_data()
+    stocks = await asyncio.to_thread(_get_cached_data)
 
     if min_pe is not None:
         stocks = [s for s in stocks if s["pe_ratio"] >= min_pe]
@@ -181,7 +182,7 @@ async def get_pe_heatmap(
 
 @router.get("/api/heatmap/sectors")
 async def get_sectors():
-    stocks = _get_cached_data()
+    stocks = await asyncio.to_thread(_get_cached_data)
 
     sector_data = {}
     for s in stocks:
@@ -211,5 +212,5 @@ async def refresh_cache(user=Depends(get_current_user)):
     global _heatmap_cache
     _heatmap_cache = {"data": None, "timestamp": None}
     invalidate(HEATMAP_FRAME)
-    data = _get_cached_data(force=True)
+    data = await asyncio.to_thread(_get_cached_data, force=True)
     return {"status": "refreshed", "count": len(data)}

@@ -484,3 +484,20 @@ Checked no-finding: event-loop offload of market_data entry points (callers use 
 - **Recurring slow-path finding — results endpoint hits 10 s enrichment budget repeatedly:** second `SLOW_API` for `GET /api/chart-patterns/results` at 18:08:01: **ttfb 10111.5 ms** (total 10112.1 ms), with `[api.chart_patterns] results enrich: 50 of 50 candle fetch(es) exceeded 10.0s budget; serving frame-less items` (50 NSE symbols). Previous 10,038.8 ms stall was 17:54:47 (~13 min earlier), so not only first-cold-request: TTL/refresh path re-runs the synchronous 10 s budget; subsequent 8 warm runs return 9.6 ms p50. Impact: periodic ~10 s request blocks on results endpoint when enrichment cache refreshes/misses.
 - **Memory (RSS, uptime ~20 min):** uvicorn **995,612 KB (~972 MB)** (was 918,268 KB / ~897 MB at 6:52; +77 MB); `[resources]` log progression `rss_mb=408.0` → `919.6` → `928.6` → `948.9` → **`972.3`** with threads 10→34, fds 16→63. Vite node **437,624 KB (~427 MB)** (stable vs 437,616 KB).
 - **Log (new file 1,428 lines / 170,709 B; 660 lines/73,791 B at 17:54):** error/traceback lines unchanged at 26 (known Fyers missing token, Redis unavailable, caldaily SSL, paper journal fallback); `SLOW_API` 6 (new 18:08:01 result). `[PatternsLive] seed paused: api budget reserve reached` / `seeding pass complete seeded=0 skipped=0 done=0` now **21× each** (7× at 17:54) — bounded but noisy every ~30 s; tail 40 lines normal news poller/scrapling INFO, no new exception classes.
+
+## Fix verification — TV client audit (`api/tv/*`, `api/heatmap.py`) — 2026-12-17
+
+Implemented by subagent `ses_d7adbee09ffe0iS3zuViExmXkQ`, re-verified by main agent in `perf/fixes-batch-2` worktree.
+
+- **[H] Heatmap blocking I/O** — `api/heatmap.py` `get_pe_heatmap`, `get_sectors`, `refresh_cache` now call `asyncio.to_thread(_get_cached_data[, force=True])`.
+- **[M] Negative cache** — `api/tv/client.py:_required_cookies` uses `get_tv_cookies()` and skips forced refresh while `tv_cookie_negative_cache_active()`; explicit 401/403 retry still refreshes.
+- **[M] Auth lock across browser I/O** — `api/tv/auth.py:get_tv_cookies` extracts env/browser outside `_lock` and publishes with generation-checked double lock; added `tv_cookie_negative_cache_active()`.
+- **[M] Library query transport** — `tradingview_screener/query.py:get_scanner_data_raw` accepts internal `_post`; `api/tv/client.py:get_scanner_data` routes real `Query` through `_send`/thread-local pooled session, tests/doubles keep `cookies=` contract.
+- **[M] Scan response materialization** — `scan_frame` builds DataFrame directly from row arrays and `coerce_numeric` skips already-numeric columns.
+- **[M] Frame cache memory bounds** — `api/tv/cache.py` `_BoundedCache` now enforces entries=64, bytes=128 MB, rows=250k LRU budgets.
+- **[M] Single auth retry owner** — transport marks exhausted auth errors `_tv_auth_retried`; cache heal skips second refresh/retry.
+- **[M] Delayed-feed heal** — rescans only when refreshed cookie jar changed; otherwise caches delayed frame with 15 s TTL cap.
+- **[M] Failure backoff** — per-descriptor short failure marker (10 s; transport failures immediate, generic after 2 consecutive), cleared on success/invalidate/clear.
+- **[L] Session cookie reuse** — `_send` installs cookies on pooled `requests.Session` jar and omits per-request `cookies=` for real sessions; injected tests keep legacy shape.
+- **Risk/follow-up:** `api/market_screen/snapshot.py` still has its own independent 401 cookie heal + delayed-feed rescan; could double-retry on transport-exhausted 401 in production (small follow-up).
+- **Verification:** `py_compile` OK; `pytest tests/test_tv_core.py tests/test_tv_auth.py tests/test_tv_cache.py tests/test_tv_columns_aliases.py tests/test_tv_consumer_cache.py tests/test_tv_single_source.py tests/test_mutation_heatmap.py tests/test_sector_groups.py tests/test_chart_patterns_tv_prefilter.py` → **118 passed** (subagent broader run 438 passed).

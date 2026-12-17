@@ -23,7 +23,11 @@ from typing import Any, Iterable, Optional, Sequence
 import pandas as pd
 import requests
 
-from .auth import get_tv_cookies, refresh_tv_cookies
+from .auth import (
+    get_tv_cookies,
+    refresh_tv_cookies,
+    tv_cookie_negative_cache_active,
+)
 from .columns import PRICE_COLUMNS, TEXT_COLUMNS
 from .status import note_update_mode
 
@@ -39,7 +43,15 @@ class TvCookiesUnavailable(RuntimeError):
 
 
 def _required_cookies():
-    jar = get_tv_cookies() or refresh_tv_cookies()
+    jar = get_tv_cookies()
+    if jar:
+        return jar
+    # Respect the auth negative cache: once an extraction attempt failed,
+    # repeated scans must not force env/browser extraction again. Only an
+    # explicit 401/403 (handled in _post_with_retries) forces a refresh.
+    # Keep a cold-start/tests fallback when no negative-cache attempt exists.
+    if not tv_cookie_negative_cache_active():
+        jar = refresh_tv_cookies()
     if not jar:
         raise TvCookiesUnavailable(_NO_COOKIES_MSG)
     return jar
@@ -100,6 +112,44 @@ def _get_session() -> requests.Session:
     return session
 
 
+def _sync_session_cookies(session, jar) -> bool:
+    """Install ``jar`` on a real session cookie jar; False if unsupported."""
+    cookies = getattr(session, "cookies", None)
+    if cookies is None or not hasattr(cookies, "clear") or not hasattr(cookies, "update"):
+        return False
+    try:
+        current = cookies.get_dict() if hasattr(cookies, "get_dict") else dict(cookies)
+        desired = dict(jar)
+    except Exception:
+        current = None
+        desired = None
+    if desired is not None and current == desired:
+        return True
+    try:
+        cookies.clear()
+        cookies.update(desired if desired is not None else jar)
+    except Exception:
+        return False
+    return True
+
+
+def _send(url: str, kwargs: dict[str, Any]):
+    """POST via the thread-local pooled session.
+
+    Real sessions own the cookie jar (installed once per jar change), so the
+    per-request ``cookies=`` merge is skipped. Injected ``requests.post`` and
+    cookie-less fake sessions keep the legacy kwargs shape for test seams.
+    """
+    request_kwargs = dict(kwargs)
+    if requests.post is not _REQUESTS_POST:
+        return requests.post(url, **request_kwargs)
+    session = _get_session()
+    jar = request_kwargs.get("cookies")
+    if jar is not None and _sync_session_cookies(session, jar):
+        request_kwargs.pop("cookies", None)
+    return session.post(url, **request_kwargs)
+
+
 def _post(url: str, **kwargs):
     """POST through the pooled session, honouring an injected ``requests.post``.
 
@@ -125,18 +175,37 @@ def _drop_session_cookies() -> None:
         jar.clear()
 
 
+def _raise_auth_exhausted(resp):
+    """Raise the final auth error and mark it as already retried by transport."""
+    try:
+        resp.raise_for_status()
+    except requests.HTTPError as exc:
+        try:
+            setattr(exc, "_tv_auth_retried", True)
+        except Exception:
+            pass
+        raise
+    status = getattr(resp, "status_code", "unknown")
+    exc = requests.HTTPError(f"HTTP {status}", response=resp)
+    try:
+        setattr(exc, "_tv_auth_retried", True)
+    except Exception:
+        pass
+    raise exc
+
+
 def _post_with_retries(url: str, kwargs: dict[str, Any]):
     """POST with bounded auth/transport retries. Never logs request cookies."""
     auth_retried = False
     transport_retries = 0
     while True:
-        resp = _post(url, **kwargs)
+        resp = _send(url, kwargs)
         status = getattr(resp, "status_code", None)
         if not isinstance(status, int) or status < 400:
             return resp
         if status in AUTH_STATUSES:
             if auth_retried:
-                resp.raise_for_status()
+                _raise_auth_exhausted(resp)
             auth_retried = True
             refreshed = refresh_tv_cookies() or get_tv_cookies()
             if not refreshed:
@@ -179,7 +248,7 @@ def scan_raw(
 def coerce_numeric(df: pd.DataFrame) -> pd.DataFrame:
     """Coerce every non-text scanner column to numeric (nulls stay NaN)."""
     for col in df.columns:
-        if col not in TEXT_COLUMNS:
+        if col not in TEXT_COLUMNS and not pd.api.types.is_numeric_dtype(df[col]):
             df[col] = pd.to_numeric(df[col], errors="coerce")
     return df
 
@@ -226,22 +295,50 @@ def scan_frame(
     resp = scan_raw(market, body, timeout=timeout)
     resp.raise_for_status()
     payload = resp.json()
-    rows = [dict(zip(body["columns"], row.get("d") or [])) for row in payload.get("data", [])]
-    df = pd.DataFrame(rows, columns=list(body["columns"]))
+    columns = list(body["columns"])
+    width = len(columns)
+    rows = []
+    for item in payload.get("data", []) or []:
+        values = item.get("d") or []
+        if len(values) == width:
+            rows.append(values)
+        elif len(values) < width:
+            rows.append(list(values) + [float("nan")] * (width - len(values)))
+        else:
+            rows.append(list(values)[:width])
+    df = pd.DataFrame(rows, columns=columns)
     df = coerce_numeric(df)
     note_update_mode(df)
     return df
+
+
+def _is_library_query(query) -> bool:
+    """True only for the vendored ``tradingview_screener.Query`` type."""
+    try:
+        from tradingview_screener.query import Query as LibraryQuery
+    except Exception:
+        return False
+    return isinstance(query, LibraryQuery)
 
 
 def get_scanner_data(query):
     """Run a ``tradingview_screener.Query`` with required auth cookies.
 
     Raises ``RuntimeError`` when no cookies are available; an anonymous
-    request is never made. The library owns its own HTTP transport; raw
-    transport policy (session reuse, bounded retries) applies to
-    :func:`scan_frame` / :func:`scan_raw`.
+    request is never made. Real library queries are routed through the same
+    thread-local pooled session as raw scans; lightweight test/double query
+    objects keep receiving the ``cookies=`` kwarg contract.
     """
-    result = query.get_scanner_data(cookies=_required_cookies())
+    cookies = _required_cookies()
+    if _is_library_query(query):
+        def _transport(url: str, **kwargs):
+            request_kwargs = dict(kwargs)
+            request_kwargs["cookies"] = cookies
+            return _send(url, request_kwargs)
+
+        result = query.get_scanner_data(_post=_transport)
+    else:
+        result = query.get_scanner_data(cookies=cookies)
     frame = result[1] if isinstance(result, tuple) and len(result) > 1 else result
     note_update_mode(frame)
     return result

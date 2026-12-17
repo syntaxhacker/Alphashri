@@ -707,9 +707,13 @@ class Query:
         """
         self.query.setdefault('range', DEFAULT_RANGE.copy())
 
+        transport = kwargs.pop('_post', None)
         kwargs.setdefault('headers', HEADERS)
         kwargs.setdefault('timeout', 20)
-        r = requests.post(self.url, json=self.query, **kwargs)
+        if transport is not None:
+            r = transport(self.url, json=self.query, **kwargs)
+        else:
+            r = requests.post(self.url, json=self.query, **kwargs)
 
         if not r.ok:
             # add the body to the error message for debugging purposes
