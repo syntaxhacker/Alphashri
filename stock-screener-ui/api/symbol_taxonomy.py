@@ -115,6 +115,11 @@ _flights: dict[str, threading.Lock] = {}
 _flights_guard = threading.Lock()
 _clock = time.monotonic  # patchable in tests; a monotonic clock cannot extend a window
 
+# Static seed/snapshot files are local and change only on rebuild/deploy.
+# Cache parsed JSON by mtime so request builds do not re-read/re-parse them.
+_static_json_cache: dict[str, tuple[int, Any]] = {}
+_static_json_lock = threading.Lock()
+
 _get_cache_path, _get_meta_path, _read_cache, _write_cache = make_cache_helpers(
     _DISK_CACHE_DIR, CACHE_TTL_SEC
 )
@@ -124,6 +129,8 @@ def _clear_cache() -> None:
     """Drop the in-process taxonomy cache (test/refresh hook)."""
     with _mem_lock:
         _mem_cache.clear()
+    with _static_json_lock:
+        _static_json_cache.clear()
 
 
 def _flight_lock(key: str) -> threading.Lock:
@@ -260,13 +267,32 @@ def _load_index_registry() -> dict:
     try:
         if not INDEX_REGISTRY_PATH.exists():
             return _empty_registry()
-        return _normalize_registry(json.loads(INDEX_REGISTRY_PATH.read_text(encoding="utf-8")))
+        mtime_ns = INDEX_REGISTRY_PATH.stat().st_mtime_ns
+        key = f"index_registry:{INDEX_REGISTRY_PATH}"
+        with _static_json_lock:
+            entry = _static_json_cache.get(key)
+            if entry is not None and entry[0] == mtime_ns:
+                return entry[1]
+        value = _normalize_registry(json.loads(INDEX_REGISTRY_PATH.read_text(encoding="utf-8")))
+        with _static_json_lock:
+            _static_json_cache[key] = (mtime_ns, value)
+        return value
     except Exception as exc:
         logger.warning("symbol_taxonomy: index registry unavailable: %s", exc)
         return _empty_registry()
 
 
 def _load_theme_seed() -> dict[str, dict]:
+    try:
+        mtime_ns = THEME_SEED_PATH.stat().st_mtime_ns
+    except Exception as exc:
+        logger.warning("symbol_taxonomy: theme seed unavailable: %s", exc)
+        return {}
+    key = f"theme_seed:{THEME_SEED_PATH}"
+    with _static_json_lock:
+        entry = _static_json_cache.get(key)
+        if entry is not None and entry[0] == mtime_ns:
+            return entry[1]
     try:
         raw = json.loads(THEME_SEED_PATH.read_text(encoding="utf-8"))
         out: dict[str, dict] = {}
@@ -284,6 +310,8 @@ def _load_theme_seed() -> dict[str, dict]:
                 "category": entry.get("category"),
                 "symbols": symbols,
             }
+        with _static_json_lock:
+            _static_json_cache[key] = (mtime_ns, out)
         return out
     except Exception as exc:
         logger.warning("symbol_taxonomy: theme seed unavailable: %s", exc)
@@ -330,6 +358,12 @@ def _load_sector_snapshot() -> Optional[dict]:
     try:
         if not TAXONOMY_SNAPSHOT_PATH.exists():
             return None
+        mtime_ns = TAXONOMY_SNAPSHOT_PATH.stat().st_mtime_ns
+        cache_key = f"sector_snapshot:{TAXONOMY_SNAPSHOT_PATH}"
+        with _static_json_lock:
+            entry = _static_json_cache.get(cache_key)
+            if entry is not None and entry[0] == mtime_ns:
+                return entry[1]
         raw = json.loads(TAXONOMY_SNAPSHOT_PATH.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or not isinstance(raw.get("symbols"), dict):
             return None
@@ -342,7 +376,10 @@ def _load_sector_snapshot() -> Optional[dict]:
                 "sector": row.get("sector") or None,
                 "industry": row.get("industry") or None,
             }
-        return {"as_of": raw.get("as_of"), "source": raw.get("source"), "symbols": symbols}
+        value = {"as_of": raw.get("as_of"), "source": raw.get("source"), "symbols": symbols}
+        with _static_json_lock:
+            _static_json_cache[cache_key] = (mtime_ns, value)
+        return value
     except Exception as exc:
         logger.warning("symbol_taxonomy: sector snapshot unavailable: %s", exc)
         return None

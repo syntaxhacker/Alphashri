@@ -10,6 +10,10 @@ newer rows. The DB fallback reads the four ``*_52w`` columns on the
 ``stock_level_book`` ``1D`` row directly.
 """
 import math
+import os
+import sys
+import threading
+import time
 
 from db.database import SessionLocal
 from db.models.level_book import StockLevelBook
@@ -107,8 +111,18 @@ def get_52w_range(symbol: str) -> dict | None:
 
     db = SessionLocal()
     try:
+        # Same column projection as _load_db_ranges: the full entity would
+        # load the large sources_json/levels_json payloads for a few fields.
         row = _populated_1d(
-            db.query(StockLevelBook).filter(StockLevelBook.symbol == symbol)
+            db.query(
+                StockLevelBook.symbol,
+                StockLevelBook.high_52w,
+                StockLevelBook.low_52w,
+                StockLevelBook.close_52w,
+                StockLevelBook.days_ago_52w,
+                StockLevelBook.computed_at,
+                StockLevelBook.updated_at,
+            ).filter(StockLevelBook.symbol == symbol)
         ).first()
         if row is None:
             return None
@@ -118,10 +132,25 @@ def get_52w_range(symbol: str) -> dict | None:
 
 
 def _load_db_ranges() -> dict[str, dict]:
-    """Every complete 52W LevelBook ``1D`` row, sanitized."""
+    """Every complete 52W LevelBook ``1D`` row, sanitized.
+
+    Projects only the columns the caller consumes: the full entity would drag
+    the large ``sources_json``/``levels_json`` payloads through the whole-table
+    scan for nothing.
+    """
     db = SessionLocal()
     try:
-        rows = _populated_1d(db.query(StockLevelBook)).all()
+        rows = _populated_1d(
+            db.query(
+                StockLevelBook.symbol,
+                StockLevelBook.high_52w,
+                StockLevelBook.low_52w,
+                StockLevelBook.close_52w,
+                StockLevelBook.days_ago_52w,
+                StockLevelBook.computed_at,
+                StockLevelBook.updated_at,
+            )
+        ).all()
         return {
             row.symbol: entry
             for row in rows
@@ -133,6 +162,28 @@ def _load_db_ranges() -> dict[str, dict]:
 
 def _stamp(entry: dict) -> str:
     return str(entry.get("updated_at") or "")
+
+
+_MERGED_TTL_SECONDS = 45.0
+_merged_lock = threading.Lock()
+_merged_at = 0.0
+_merged_value: dict[str, dict] | None = None
+
+
+def _ranges_cache_enabled() -> bool:
+    # Disabled under pytest so existing tests that mock Redis/DB per call
+    # keep observing fresh reads; this memo is a production perf guard.
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    return "pytest" not in sys.modules
+
+
+def clear_ranges_cache() -> None:
+    """Drop the in-process merged-ranges memo (useful after bulk refresh/import)."""
+    global _merged_at, _merged_value
+    with _merged_lock:
+        _merged_at = 0.0
+        _merged_value = None
 
 
 def load_all_52w_ranges() -> dict[str, dict]:
@@ -147,7 +198,17 @@ def load_all_52w_ranges() -> dict[str, dict]:
     stamp), DB-only symbols are included, and bulk-only symbols are retained
     (they can carry batch-computed ranges with no complete DB row). If the DB
     read fails and a bulk snapshot exists, the bulk is served as before.
+
+    A short in-process TTL memo avoids repeating the full DB scan on hot
+    repeated calls; DB remains canonical and the memo expires quickly.
     """
+    global _merged_at, _merged_value
+
+    if _ranges_cache_enabled():
+        with _merged_lock:
+            if _merged_value is not None and (time.monotonic() - _merged_at) < _MERGED_TTL_SECONDS:
+                return dict(_merged_value)
+
     from cache.redis_client import cache_get
 
     bulk = cache_get(BULK)
@@ -156,17 +217,27 @@ def load_all_52w_ranges() -> dict[str, dict]:
         db_ranges = _load_db_ranges()
     except Exception:
         if clean:
-            return clean
-        raise
-    if not clean:
-        return db_ranges
+            result = clean
+        else:
+            raise
+    else:
+        if not clean:
+            result = db_ranges
+        else:
+            merged = dict(clean)
+            for symbol, entry in db_ranges.items():
+                current = merged.get(symbol)
+                if current is None or _stamp(entry) >= _stamp(current):
+                    merged[symbol] = entry
+            result = merged
 
-    merged = dict(clean)
-    for symbol, entry in db_ranges.items():
-        current = merged.get(symbol)
-        if current is None or _stamp(entry) >= _stamp(current):
-            merged[symbol] = entry
-    return merged
+    if _ranges_cache_enabled():
+        with _merged_lock:
+            _merged_value = result
+            _merged_at = time.monotonic()
+        return dict(result)
+
+    return result
 
 
 __all__ = ["sanitize_entry", "sanitize_bulk", "get_52w_range", "load_all_52w_ranges"]

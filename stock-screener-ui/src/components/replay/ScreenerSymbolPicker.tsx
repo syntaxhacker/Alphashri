@@ -63,6 +63,9 @@ interface ScreenerSymbolPickerProps {
   onAddSymbols: (newSymbols: string[]) => void;
 }
 
+const ROW_H = 30;
+const OVERSCAN = 6;
+
 export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
   const [opened, setOpened] = createSignal(false);
   const [selectedScreener, setSelectedScreener] = createSignal<string>("52w_high");
@@ -71,12 +74,25 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [hasLoaded, setHasLoaded] = createSignal(false);
   const [selectedSet, setSelectedSet] = createSignal<Set<string>>(new Set());
+  const [scrollTop, setScrollTop] = createSignal(0);
+  const [viewportH, setViewportH] = createSignal(350);
+  let listScrollEl: HTMLDivElement | undefined;
+
+  const windowed = () => {
+    const total = stocks().length;
+    const start = Math.max(0, Math.floor(scrollTop() / ROW_H) - OVERSCAN);
+    const visibleCount = Math.ceil(viewportH() / ROW_H) + OVERSCAN * 2;
+    const end = Math.min(total, start + visibleCount);
+    return { start, end, total };
+  };
 
   const handleLoad = async () => {
     setIsLoading(true);
     setError(null);
     setHasLoaded(false);
     setSelectedSet(new Set<string>());
+    setScrollTop(0);
+    if (listScrollEl) listScrollEl.scrollTop = 0;
     try {
       const res = await fetchWithAuth(
         `${API_BASE}/api/screener?provider=upstox&mode=intraday&screener=${selectedScreener()}`,
@@ -222,9 +238,19 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
 
               <Divider />
 
-              <ScrollArea h={350} data-testid="screener-stock-list">
-                <Stack gap={0}>
-                  <For each={stocks()}>{(stock, idx) => {
+              <ScrollArea
+                h={350}
+                data-testid="screener-stock-list"
+                onScroll={(e) => {
+                  const el = e.currentTarget as HTMLElement;
+                  listScrollEl = el as HTMLDivElement;
+                  setScrollTop(el.scrollTop);
+                  setViewportH(el.clientHeight || 350);
+                }}
+              >
+                <div style={{ height: `${windowed().total * ROW_H}px`, position: "relative" }}>
+                  <For each={stocks().slice(windowed().start, windowed().end)}>{(stock, localIdx) => {
+                    const idx = () => windowed().start + localIdx();
                     const price = stock.upstox_price || stock.tv_price || 0;
                     const pct = stock.to_52w_high || 0;
                     return (
@@ -235,7 +261,16 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
                         px="xs"
                         py={3}
                         className="cursor-pointer hover:bg-fin-surface-alt"
-                        style={{ "border-radius": "1px", "background-color": idx() % 2 === 1 ? palette.BG : undefined }}
+                        style={{
+                          "border-radius": "1px",
+                          "background-color": idx() % 2 === 1 ? palette.BG : undefined,
+                          position: "absolute",
+                          top: `${idx() * ROW_H}px`,
+                          left: "0",
+                          right: "0",
+                          height: `${ROW_H}px`,
+                          "box-sizing": "border-box",
+                        }}
                       >
                         <Checkbox
                           size="xs"
@@ -268,7 +303,7 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
                       </Group>
                     );
                   }}</For>
-                </Stack>
+                </div>
               </ScrollArea>
             </>
           </Show>

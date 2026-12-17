@@ -30,6 +30,15 @@ def _ci_mode() -> bool:
     return os.getenv("CI_MODE", "").lower() in ("1", "true", "yes")
 
 
+_VERBOSE_STARTUP = os.getenv("ALPHASHRI_VERBOSE_STARTUP", "").strip().lower() in ("1", "true", "yes")
+
+
+def _startup_banner(msg: str) -> None:
+    """Print a startup/import banner only when verbose startup is enabled."""
+    if _VERBOSE_STARTUP:
+        print(msg)
+
+
 #: First-party parent loggers BACKEND_LOG_LEVEL applies to. Root is never
 #: levelled (that would flood requests/urllib3/sqlalchemy/... at DEBUG);
 #: uvicorn.* is never touched (uvicorn --log-level owns it). ``news_poller``
@@ -164,7 +173,10 @@ from db.database import SessionLocal
 from db.models import Stock52WeekTouch, Screener
 from db.models.user import User
 from api.auth import get_current_user
-from api.symbols import _load_instruments, _instruments_cache, _instruments_loaded
+# _instruments_cache/_instruments_loaded are re-exported so tests can patch
+# api_server_fastapi._instruments_cache/_instruments_loaded and
+# api.symbols._current_instruments() can observe them via this module.
+from api.symbols import _instruments_cache, _instruments_loaded
 from api.news_routes import (
     news_poller_task, news_startup_prefetch,
     news_ws_manager, sector_ws_manager,
@@ -213,6 +225,9 @@ PREWARM_INTERVAL = int(os.environ.get("PREWARM_INTERVAL_SEC", "60"))
 # in unrelated endpoints. Each screener now gets its own slot, so at most one
 # heavy job is in flight at a time.
 PREWARM_STAGGER_SEC = float(os.environ.get("PREWARM_STAGGER_SEC", "10"))
+# Let boot finish before the first heavy prewarm pass (avoids compute spike at
+# startup during market hours). Env-tunable for constrained environments.
+PREWARM_STARTUP_DELAY_SEC = float(os.environ.get("PREWARM_STARTUP_DELAY_SEC", "30"))
 
 # The 52W sweep makes ~200 sequential Upstox calls (~100s), so the lock must
 # outlive the compute: the 30s default expires mid-flight and lets a second
@@ -225,6 +240,11 @@ SCREENER_WAIT_TIMEOUT = 15.0
 
 
 async def screener_prewarm_task():
+    # Let boot finish before the first heavy prewarm pass.
+    try:
+        await asyncio.sleep(PREWARM_STARTUP_DELAY_SEC)
+    except asyncio.CancelledError:
+        return
     while True:
         try:
             if _is_market_hours():
@@ -550,7 +570,7 @@ def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
 _PATTERN_LIVE_SINK_LOCK = threading.Lock()
 _PATTERN_LIVE_PRUNED_DATES: dict[str, str] = {}  # tf -> IST date ("YYYYMMDD") last pruned
 _PATTERN_LIVE_DAY_SYMBOLS: dict[tuple[str, str], set[str]] = {}  # (date, tf) -> symbols flushed
-_PATTERN_LIVE_SYMBOL_NAMES: dict[str, str] | None = None  # symbol -> company name, built once
+_PATTERN_LIVE_SYMBOL_NAMES: dict[str, str | None] | None = None  # symbol -> name; None = queued, "" = no name
 # Alert dedupe keys: (IST date, symbol, timeframe, pattern_id, direction, start_date).
 _PATTERN_LIVE_ALERT_SEEN: set = set()
 
@@ -566,48 +586,81 @@ def _pattern_live_reset_sink_state() -> None:
 
 
 def _pattern_live_load_symbol_names() -> dict[str, str]:
-    """Load ``{trading_symbol_upper: name}`` for NSE_EQ instruments (one-shot).
+    """Load ``{trading_symbol_upper: name}`` for the symbols pending in the cache.
 
-    Mirrors the ``api/symbols.py`` instruments query. Raises on DB failure;
-    callers fail soft to ``{}``. Seam-patchable in tests.
+    ``_pattern_live_symbol_names`` seeds ``_PATTERN_LIVE_SYMBOL_NAMES`` with
+    the batch's symbols before calling this, so the symbol filter runs in SQL
+    (``func.upper(func.trim(...))``, as in ``market_data._ohlc_instrument_keys``)
+    instead of loading the whole NSE_EQ segment and filtering in Python. With
+    nothing pending it loads the whole NSE_EQ segment (legacy bare call).
+    Raises on DB failure; callers fail soft to the names already cached.
+    Seam-patchable in tests.
     """
     from db.database import SessionLocal
     from db.models.broker import Instrument
+    from sqlalchemy import func
 
+    pending = sorted(
+        sym
+        for sym, name in (_PATTERN_LIVE_SYMBOL_NAMES or {}).items()
+        if sym and name is None
+    )
     session = SessionLocal()
     try:
-        rows = (
-            session.query(Instrument.trading_symbol, Instrument.name)
-            .filter(Instrument.segment == "NSE_EQ")
-            .all()
+        query = session.query(Instrument.trading_symbol, Instrument.name).filter(
+            Instrument.segment == "NSE_EQ"
         )
+        if pending:
+            query = query.filter(
+                func.upper(func.trim(Instrument.trading_symbol)).in_(pending)
+            )
+        rows = query.all()
     finally:
         session.close()
     names: dict[str, str] = {}
     for sym, name in rows or []:
         if sym and name:
-            names[str(sym).upper()] = str(name)
+            names[str(sym).strip().upper()] = str(name)
     return names
 
 
-def _pattern_live_symbol_names() -> dict[str, str]:
-    """Cached symbol->name map, built on first sink use (never import time).
+def _pattern_live_symbol_names(wanted=None) -> dict[str, str | None]:
+    """Cached symbol->name map, filled on first sink use (never import time).
 
-    A loader failure returns ``{}`` without caching, so hits are saved
-    nameless and the next flush retries; a successful load is cached for
-    the process lifetime. Never raises.
+    Only ``wanted`` symbols not yet in the cache are queried -- one SQL
+    filter build, not a whole-segment load. A symbol the loader returns no
+    name for is cached as ``""`` and not retried. A loader failure drops the
+    queued entries and returns the names known so far, so the next flush
+    retries; successful lookups are cached for the process lifetime.
+    Never raises.
     """
     global _PATTERN_LIVE_SYMBOL_NAMES
     with _PATTERN_LIVE_SINK_LOCK:
-        if _PATTERN_LIVE_SYMBOL_NAMES is not None:
-            return _PATTERN_LIVE_SYMBOL_NAMES
+        names = _PATTERN_LIVE_SYMBOL_NAMES
+        if names is None:
+            names = _PATTERN_LIVE_SYMBOL_NAMES = {}
+        pending: list[str] = []
+        for raw in wanted or ():
+            sym = str(raw or "").strip().upper()
+            if sym and sym not in names:
+                names[sym] = None  # queued; the loader filters on these
+                pending.append(sym)
+        if not pending:
+            return names
         try:
             loaded = _pattern_live_load_symbol_names()
         except Exception as e:
+            for sym in pending:
+                names.pop(sym, None)
             print(f"[PatternsLive] symbol-name load failed ({e}); hits saved without names")
             return {}
-        _PATTERN_LIVE_SYMBOL_NAMES = dict(loaded or {})
-        return _PATTERN_LIVE_SYMBOL_NAMES
+        for sym, name in (loaded or {}).items():
+            if name:
+                names[str(sym).strip().upper()] = str(name)
+        for sym in pending:
+            if names.get(sym) is None:
+                names[sym] = ""  # looked up, no name -- do not retry
+        return names
 
 
 def _pattern_live_send_telegram(text: str) -> None:
@@ -755,7 +808,14 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     """
     tf = str(timeframe or "1m")[:8]
     normalized = []
-    names = _pattern_live_symbol_names()
+    # Only hits lacking a name need the instrument lookup; the cache queries
+    # just these symbols (SQL filter) instead of the whole NSE_EQ segment.
+    wanted = [
+        hit.get("symbol")
+        for hit in hits or []
+        if isinstance(hit, dict) and not hit.get("name")
+    ]
+    names = _pattern_live_symbol_names(wanted)
     for hit in hits or []:
         if isinstance(hit, dict):
             row = dict(hit)
@@ -2131,11 +2191,13 @@ async def lifespan(app: FastAPI):
                 print("✅ Redis cache connected")
             else:
                 print("⚠️ Redis unavailable — caching disabled")
-        _load_instruments()
+        # Instruments are lazy-loaded on first symbol-search/use (_current_instruments
+        # / _load_instruments) to avoid startup I/O and steady-state memory pressure.
         try:
-            from api.fyers_refresh import ensure_fyers_access_token
+            from api.fyers_refresh import ensure_fyers_access_token_async
 
-            ensure_fyers_access_token()
+            # Refresh may do bounded HTTP; keep it off the event loop.
+            await ensure_fyers_access_token_async()
             print("✅ Fyers access token ensured")
         except Exception as e:
             _server_logger.exception("⚠️ Fyers token ensure failed")
@@ -2553,7 +2615,7 @@ def _include_api(module_path: str, router_attr: str, label: str, msg: str | None
 
         module = importlib.import_module(module_path)
         app.include_router(getattr(module, router_attr))
-        print(msg or f"✅ {label} API loaded")
+        _startup_banner(msg or f"✅ {label} API loaded")
         return True
     except Exception as e:
         _server_logger.exception("⚠️ Could not load %s API", label)
@@ -3011,9 +3073,9 @@ try:
 
     from api.paper.live_stream import router as live_stream_router
     app.include_router(live_stream_router)
-    print("✅ Paper trading live stream loaded at /api/paper/live/stream")
+    _startup_banner("✅ Paper trading live stream loaded at /api/paper/live/stream")
 
-    print("✅ Paper trading API loaded at /api/paper")
+    _startup_banner("✅ Paper trading API loaded at /api/paper")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load paper trading API")
 
@@ -3022,7 +3084,7 @@ _include_api("api.auth", "router", "auth", msg="✅ Auth API loaded at /api/auth
 try:
     from api.strategies import router as strategies_router
     app.include_router(strategies_router)
-    print("✅ Strategies API loaded at /api/strategies")
+    _startup_banner("✅ Strategies API loaded at /api/strategies")
 except ImportError as e:
     if "nautilus" in str(e).lower():
         _server_logger.exception("⚠️ Strategies API skipped (Nautilus Trader not installed)")
@@ -3102,14 +3164,14 @@ try:
 
     from api.notifications_api import router as notifications_router
     app.include_router(notifications_router)
-    print("✅ Admin API loaded at /api/admin")
+    _startup_banner("✅ Admin API loaded at /api/admin")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load admin API")
 
 try:
     from api.notifier.router import router as notifier_router
     app.include_router(notifier_router)
-    print("✅ Notifier API loaded at /api/notifications")
+    _startup_banner("✅ Notifier API loaded at /api/notifications")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load notifier API")
 

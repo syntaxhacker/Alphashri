@@ -197,8 +197,15 @@ let screenerStreamActive = false;
 let screenerStreamConnected = false;
 let screenerStreamGatedOff = false;
 let freshnessRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let autoRefreshVisibilityHandler: (() => void) | null = null;
 let screenerLeaderStop: (() => void) | null = null;
 let screenerLeaderUnsubscribe: (() => void) | null = null;
+
+function detachAutoRefreshVisibilityHandler(): void {
+  if (!autoRefreshVisibilityHandler) return;
+  document.removeEventListener("visibilitychange", autoRefreshVisibilityHandler);
+  autoRefreshVisibilityHandler = null;
+}
 
 function normalizeFreshnessScreener(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -207,6 +214,7 @@ function normalizeFreshnessScreener(value: unknown): string | null {
 }
 
 function stopScreenerStream(): number {
+  detachAutoRefreshVisibilityHandler();
   screenerStreamGeneration += 1;
   screenerStreamRunId += 1;
   screenerStreamActive = false;
@@ -411,6 +419,7 @@ export function setupAutoRefresh() {
   const intervalMs = isIntradayMover && isOpen ? 10_000 : state.autoRefreshSeconds * 1000;
   const interval = setInterval(() => {
     // Poll runs only while the freshness stream is not connected.
+    if (document.visibilityState === "hidden") return;
     if (screenerStreamConnected) return;
     autoRefreshNow();
   }, intervalMs);
@@ -419,6 +428,12 @@ export function setupAutoRefresh() {
   screenerLeaderUnsubscribe = subscribeSseLeader(() => {
     reconcileScreenerFreshnessStream(generation);
   });
+  autoRefreshVisibilityHandler = () => {
+    if (document.visibilityState === "hidden") return;
+    if (screenerStreamConnected) return;
+    autoRefreshNow();
+  };
+  document.addEventListener("visibilitychange", autoRefreshVisibilityHandler);
   reconcileScreenerFreshnessStream(generation);
   renderCallback();
 }

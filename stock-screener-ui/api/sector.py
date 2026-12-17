@@ -172,10 +172,16 @@ def clear_sector_cache() -> None:
     with rotation and the dashboard, so a sector test hook must not clear it.
     Also resets snapshot-diff state, so the next build is a "first poll".
     """
+    global _instrument_key_map_cache, _instrument_key_map_mtime_ns, _instrument_key_map_loaded_at, _instrument_key_map_path
     _sector_cache.clear()
     _sector_cache_locks.clear()
     with _prev_snapshot_lock:
         _prev_snapshot_values.clear()
+    with _instrument_key_map_lock:
+        _instrument_key_map_cache = None
+        _instrument_key_map_mtime_ns = None
+        _instrument_key_map_loaded_at = 0.0
+        _instrument_key_map_path = None
     for descriptor in tuple(_sector_descriptors):
         invalidate(descriptor)
 
@@ -336,26 +342,73 @@ _get_cache_path, _get_cache_meta_path, _read_cache, _write_cache = make_cache_he
 )
 
 
+# Instrument-key map cache (perf #55): the NSE instruments JSON is large and
+# was read+parsed on every sector market-data build. Cache the constructed map
+# in-process and reload when the file mtime changes or the TTL expires.
+_INSTRUMENT_KEY_MAP_TTL_SECONDS = 300.0
+_instrument_key_map_lock = threading.Lock()
+_instrument_key_map_cache: Optional[Dict[str, str]] = None
+_instrument_key_map_mtime_ns: Optional[int] = None
+_instrument_key_map_loaded_at: float = 0.0
+_instrument_key_map_path: Optional[Path] = None
+
+
 def _get_instrument_key_map() -> Dict[str, str]:
     """Build mapping from index name to instrument key from cached NSE instruments file."""
+    global _instrument_key_map_cache, _instrument_key_map_mtime_ns, _instrument_key_map_loaded_at, _instrument_key_map_path
     # The nse_instruments.json is in the parent project (upstox_trader/)
     instruments_path = Path(__file__).parent.parent.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
-    if not instruments_path.exists():
-        return {}
-    try:
-        with open(instruments_path, "r") as f:
-            instruments = json.load(f)
-        mapping = {}
-        for item in instruments:
-            if item.get("segment") == "NSE_INDEX" and item.get("instrument_type") == "INDEX":
-                name = item.get("name", "").strip()
-                key = item.get("instrument_key", "")
-                if name and key:
-                    mapping[name] = key
-        return mapping
-    except Exception:
-        logger.warning("sector instrument key map unavailable", exc_info=True)
-        return {}
+    now = time.monotonic()
+    with _instrument_key_map_lock:
+        if (
+            _instrument_key_map_cache is not None
+            and _instrument_key_map_path == instruments_path
+            and (now - _instrument_key_map_loaded_at) < _INSTRUMENT_KEY_MAP_TTL_SECONDS
+        ):
+            return _instrument_key_map_cache
+
+        try:
+            stat = instruments_path.stat()
+            mtime_ns = stat.st_mtime_ns
+        except FileNotFoundError:
+            _instrument_key_map_cache = {}
+            _instrument_key_map_mtime_ns = None
+            _instrument_key_map_loaded_at = now
+            _instrument_key_map_path = instruments_path
+            return _instrument_key_map_cache
+        except Exception:
+            logger.warning("sector instrument key map unavailable", exc_info=True)
+            return {}
+
+        if (
+            _instrument_key_map_cache is not None
+            and _instrument_key_map_path == instruments_path
+            and _instrument_key_map_mtime_ns == mtime_ns
+        ):
+            _instrument_key_map_loaded_at = now
+            return _instrument_key_map_cache
+
+        # mtime changed, cache expired, or first load: read+parse (under lock;
+        # rare path, avoids duplicate rebuilds).
+        try:
+            with open(instruments_path, "r") as f:
+                instruments = json.load(f)
+            mapping: Dict[str, str] = {}
+            for item in instruments:
+                if item.get("segment") == "NSE_INDEX" and item.get("instrument_type") == "INDEX":
+                    name = item.get("name", "").strip()
+                    key = item.get("instrument_key", "")
+                    if name and key:
+                        mapping[name] = key
+        except Exception:
+            logger.warning("sector instrument key map unavailable", exc_info=True)
+            return {}
+
+        _instrument_key_map_cache = mapping
+        _instrument_key_map_mtime_ns = mtime_ns
+        _instrument_key_map_loaded_at = now
+        _instrument_key_map_path = instruments_path
+        return _instrument_key_map_cache
 
 
 async def _fetch_upstox_index_data(

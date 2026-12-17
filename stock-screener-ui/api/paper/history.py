@@ -18,6 +18,8 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+_journal_import_failed = False
+
 from .paper_api import router, _get_user_id
 
 
@@ -141,8 +143,18 @@ def _get_trades_from_journals(
     to_date: Optional[str] = None,
 ) -> list:
     """Fallback: load trades from JSON journal files when DB returns empty."""
+    global _journal_import_failed
+    if _journal_import_failed:
+        return []
     try:
         from trading.journal import Journal
+    except ModuleNotFoundError as e:
+        if e.name == "trading.journal":
+            _journal_import_failed = True
+            logger.warning("trading.journal module not available; journal trade fallback disabled")
+            return []
+        raise
+    try:
         journal = Journal(user_id=user_id)
         journal.load_all_journals()
         trades = journal.trades or []

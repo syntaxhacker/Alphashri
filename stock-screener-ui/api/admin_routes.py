@@ -166,8 +166,9 @@ def clear_52w_range_data(*, clear_db: bool) -> dict:
                 StockLevelBook.close_52w.isnot(None),
                 StockLevelBook.days_ago_52w.isnot(None),
             )
-            db_deleted = db.query(StockLevelBook).filter(populated).count()
-            db.query(StockLevelBook).filter(populated).update(
+            # The update's rowcount is the number of rows cleared, so no
+            # separate count() query is needed.
+            db_deleted = db.query(StockLevelBook).filter(populated).update(
                 {
                     StockLevelBook.high_52w: None,
                     StockLevelBook.low_52w: None,
@@ -716,6 +717,10 @@ async def get_news_queue_status(current_user=Depends(get_current_user)):
         }
 
 
+NEWS_QUEUE_ENQUEUE_DEFAULT_LIMIT = 500
+NEWS_QUEUE_ENQUEUE_MAX_LIMIT = 5000
+
+
 class NewsQueueEnqueueRequest(BaseModel):
     limit: int = 0
     force: bool = False
@@ -727,53 +732,56 @@ async def enqueue_news_analysis(body: NewsQueueEnqueueRequest, current_user=Depe
     _ensure_queue_table()
 
     from sqlalchemy import text
-    from db.database import SessionLocal, engine as _eng
-    from db.models.news import NewsArticle
-    import json
+    from db.database import engine as _eng
+
+    requested_limit = body.limit
+    effective_limit = requested_limit if requested_limit > 0 else NEWS_QUEUE_ENQUEUE_DEFAULT_LIMIT
+    effective_limit = max(1, min(effective_limit, NEWS_QUEUE_ENQUEUE_MAX_LIMIT))
+
+    if body.force:
+        where_clause = """
+            a.content IS NOT NULL AND a.content != ''
+            AND (
+                a.analysis_json IS NULL
+                OR a.sentiment IS NULL
+                OR a.impact_score IS NULL
+                OR a.analysis_json LIKE '%Failed to analyze%'
+                OR a.analysis_json LIKE '%Summary unavailable%'
+                OR a.analysis_json LIKE '%summaries%'
+            )
+        """
+    else:
+        where_clause = """
+            a.content IS NOT NULL AND a.content != ''
+            AND (
+                a.analysis_json IS NULL
+                OR a.analysis_json LIKE '%Failed to analyze%'
+                OR a.analysis_json LIKE '%Summary unavailable%'
+                OR a.analysis_json LIKE '%summaries%'
+            )
+        """
+
+    insert_sql = text(
+        f"""
+        INSERT OR IGNORE INTO news_analysis_queue (article_id, status)
+        SELECT a.id, 'pending'
+        FROM news_articles a
+        WHERE {where_clause}
+        ORDER BY a.fetched_at ASC
+        LIMIT :limit
+        """
+    )
 
     with _eng.connect() as conn:
         conn.execute(text("DELETE FROM news_analysis_queue WHERE status = 'pending'"))
+        conn.execute(insert_sql, {"limit": effective_limit})
+        enqueued_row = conn.execute(
+            text("SELECT COUNT(*) FROM news_analysis_queue WHERE status = 'pending'")
+        ).scalar()
         conn.commit()
 
-    db = SessionLocal()
-    try:
-        query = db.query(NewsArticle).filter(
-            NewsArticle.content.isnot(None), NewsArticle.content != ""
-        )
-        if body.force:
-            query = query.filter(
-                (NewsArticle.analysis_json.is_(None))
-                | (NewsArticle.sentiment.is_(None))
-                | (NewsArticle.impact_score.is_(None))
-                | (NewsArticle.analysis_json.like('%Failed to analyze%'))
-                | (NewsArticle.analysis_json.like('%Summary unavailable%'))
-                | (NewsArticle.analysis_json.like('%summaries%'))
-            )
-        else:
-            query = query.filter(
-                NewsArticle.analysis_json.is_(None)
-                | (NewsArticle.analysis_json.like('%Failed to analyze%'))
-                | (NewsArticle.analysis_json.like('%Summary unavailable%'))
-                | (NewsArticle.analysis_json.like('%summaries%'))
-            )
-
-        query = query.order_by(NewsArticle.fetched_at.asc())
-        if body.limit > 0:
-            query = query.limit(body.limit)
-
-        articles = query.all()
-
-        with _eng.connect() as conn:
-            for a in articles:
-                conn.execute(
-                    text("INSERT OR IGNORE INTO news_analysis_queue (article_id, status) VALUES (:aid, 'pending')"),
-                    {"aid": a.id},
-                )
-            conn.commit()
-
-        return {"enqueued": len(articles), "limit": body.limit}
-    finally:
-        db.close()
+    enqueued = int(enqueued_row or 0)
+    return {"enqueued": enqueued, "limit": requested_limit}
 
 
 class NewsQueueProcessRequest(BaseModel):

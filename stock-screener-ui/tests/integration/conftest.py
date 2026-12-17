@@ -11,7 +11,6 @@ Extends the API test fixtures with integration-specific fixtures:
 
 import os
 import sys
-import tempfile
 import json
 import uuid as uuid_module
 from pathlib import Path
@@ -21,10 +20,12 @@ from unittest.mock import Mock, patch, MagicMock
 
 import pytest
 import jwt
+import bcrypt
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.pool import StaticPool
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
@@ -188,25 +189,44 @@ def mock_external_modules():
 
 from db.database import Base, get_db
 
-TEST_DB_DIR = tempfile.mkdtemp()
-TEST_DB_PATH = os.path.join(TEST_DB_DIR, "test_integration.db")
-TEST_SQLALCHEMY_DATABASE_URL = f"sqlite:///{TEST_DB_PATH}"
-test_engine = create_engine(
-    TEST_SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False}
-)
-TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
-
-def override_get_db():
-    """Yield a test database session."""
-    db = TestSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
 from db.models import User, StrategyConfig, BotConfig, bot_strategies, BacktestResult, BrokerConnection, NewsArticle, NewsSymbolMention, LLMRun, Instrument
 from api.auth import hash_password, create_access_token, create_refresh_token, JWT_SECRET_KEY, JWT_ALGORITHM, get_current_user
+
+
+def _fixture_hash(password: str) -> str:
+    """Fixture-only bcrypt hash at cost 4; production hashing is untouched."""
+    return bcrypt.hashpw(
+        password.encode("utf-8"), bcrypt.gensalt(rounds=4)
+    ).decode("utf-8")
+
+
+@pytest.fixture(scope="session")
+def _schema_template():
+    """Schema-only in-memory engine shared as the clone source for every test."""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="function")
+def test_engine(_schema_template):
+    """Fresh in-memory SQLite database per test, cloned from the shared schema."""
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with _schema_template.raw_connection() as src:
+        with engine.raw_connection() as dst:
+            src.driver_connection.backup(dst.driver_connection)
+    yield engine
+    engine.dispose()
+
 
 app = FastAPI()
 
@@ -235,18 +255,16 @@ try:
 except Exception as e:
     print(f"⚠️ Paper trading router not loaded: {e}")
 
-app.dependency_overrides[get_db] = override_get_db
-
 
 @pytest.fixture(scope="function")
-def db() -> Generator[Session, None, None]:
+def db(test_engine) -> Generator[Session, None, None]:
     """Fresh database per test with seeded template strategies."""
-    Base.metadata.create_all(bind=test_engine)
-    session = TestSessionLocal()
+    session = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)()
     _seed_template_strategies(session)
-    yield session
-    session.close()
-    Base.metadata.drop_all(bind=test_engine)
+    try:
+        yield session
+    finally:
+        session.close()
 
 def _seed_template_strategies(session: Session):
     """Create template strategies for tests."""
@@ -340,7 +358,7 @@ def test_password() -> str:
 def test_user(db: Session, test_password: str) -> User:
     user = User(
         email="integration@example.com",
-        hashed_password=hash_password(test_password),
+        hashed_password=_fixture_hash(test_password),
         display_name="Integration Test User",
         is_active=True,
         initial_capital=1000000.0,
@@ -356,10 +374,11 @@ def user(test_user: User) -> User:
     return test_user
 
 @pytest.fixture
-def auth_tokens(client: TestClient, test_user: User, test_password: str) -> Dict[str, str]:
-    resp = client.post("/api/auth/login", json={"email": test_user.email, "password": test_password})
-    data = resp.json()
-    return {"access_token": data["access_token"], "refresh_token": data["refresh_token"]}
+def auth_tokens(db: Session, test_user: User) -> Dict[str, str]:
+    """Mint tokens directly for the fixture user instead of exercising /api/auth/login."""
+    access_token, _ = create_access_token(test_user.id)
+    refresh_token = create_refresh_token(test_user.id, db)
+    return {"access_token": access_token, "refresh_token": refresh_token}
 
 @pytest.fixture
 def auth_headers(auth_tokens: Dict[str, str]) -> Dict[str, str]:

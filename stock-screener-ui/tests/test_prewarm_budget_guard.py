@@ -359,8 +359,14 @@ async def test_screener_prewarm_skips_compute_when_budget_guard_false(monkeypatc
         revalidates.append(key)
         return await fn(), "computed"
 
+    sleeps: list = []
+
     async def fake_sleep(seconds):
-        raise KeyboardInterrupt
+        sleeps.append(seconds)
+        # First sleep is the startup delay; the next one is the post-tick
+        # sleep after the guard broke out of the screener loop.
+        if len(sleeps) >= 2:
+            raise KeyboardInterrupt
 
     monkeypatch.setattr(srv, "_is_market_hours", lambda: True)
     monkeypatch.setattr(
@@ -375,6 +381,7 @@ async def test_screener_prewarm_skips_compute_when_budget_guard_false(monkeypatc
     with pytest.raises(KeyboardInterrupt):
         await srv.screener_prewarm_task()
 
+    assert sleeps == [srv.PREWARM_STARTUP_DELAY_SEC, srv.PREWARM_INTERVAL]
     assert computes == []
     assert revalidates == []
     assert guard_calls == [1]

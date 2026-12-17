@@ -2,7 +2,7 @@ import { createMemo, onMount } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 import { useSymbolDock } from "../components/common/symbolDockContext";
 import * as state from "../state";
-import { subscribe } from "../state";
+import { subscribeToFields } from "../state";
 import { fetchData, setupAutoRefresh, loadScreeners } from "../api";
 import { useStoreSubscription } from "./useStoreSubscription";
 import { approachingStocksOf, touchedStocksOf } from "@/api/screenerQuery";
@@ -65,9 +65,21 @@ export function useScreenerState(initialScreener?: string) {
   const dock = useSymbolDock();
 
   // `state.*` are plain module `let`s reassigned by their setters, so a read
-  // captures nothing reactive on its own. Reading the subscription counter
-  // first makes every memo/getter below re-run when the store notifies.
-  const storeVersion = useStoreSubscription(subscribe);
+  // captures nothing reactive on its own. Each memo/getter below reads the
+  // version of only the fields it depends on, so a loading/error/sort write
+  // does not recompute the stock lists (and vice versa).
+  const dataVersion = useStoreSubscription((cb) => subscribeToFields(["data"], cb));
+  const isLoadingVersion = useStoreSubscription((cb) => subscribeToFields(["isLoading"], cb));
+  const errorVersion = useStoreSubscription((cb) => subscribeToFields(["error"], cb));
+  const autoRefreshVersion = useStoreSubscription((cb) =>
+    subscribeToFields(["autoRefreshSeconds"], cb),
+  );
+  const screenerOptionsVersion = useStoreSubscription((cb) =>
+    subscribeToFields(["screenerOptions"], cb),
+  );
+  const activeScreenerVersion = useStoreSubscription((cb) =>
+    subscribeToFields(["activeScreener"], cb),
+  );
 
   // Load data on mount — only once. `onMount` (not `createEffect`) so the
   // initial fetch is tied to the container actually mounting: a deep-link
@@ -105,11 +117,11 @@ export function useScreenerState(initialScreener?: string) {
   });
 
   const approachingStocks = createMemo(() => {
-    storeVersion();
+    dataVersion();
     return approachingStocksOf(state.data);
   });
   const touchedStocks = createMemo(() => {
-    storeVersion();
+    dataVersion();
     return touchedStocksOf(state.data);
   });
 
@@ -163,19 +175,19 @@ export function useScreenerState(initialScreener?: string) {
       return touchedStocks();
     },
     get screenerOptions() {
-      storeVersion();
+      screenerOptionsVersion();
       return state.screenerOptions;
     },
     get activeScreener() {
-      storeVersion();
+      activeScreenerVersion();
       return state.activeScreener;
     },
     get isLoading() {
-      storeVersion();
+      isLoadingVersion();
       return state.isLoading;
     },
     get error() {
-      storeVersion();
+      errorVersion();
       return state.error;
     },
     get totalStocks() {
@@ -185,26 +197,26 @@ export function useScreenerState(initialScreener?: string) {
       return hasScreenerResults(approachingStocks(), touchedStocks());
     },
     get statusLabel() {
-      storeVersion();
+      isLoadingVersion();
       return screenerStatusLabel(
         screenerTotalStocks(approachingStocks(), touchedStocks()),
         state.isLoading,
       );
     },
     get warning() {
-      storeVersion();
+      dataVersion();
       return state.data?.warning || null;
     },
     get autoRefreshSeconds() {
-      storeVersion();
+      autoRefreshVersion();
       return state.autoRefreshSeconds;
     },
     get provider() {
-      storeVersion();
+      dataVersion();
       return getScreenerDefaults(state.data).provider;
     },
     get mode() {
-      storeVersion();
+      dataVersion();
       return getScreenerDefaults(state.data).mode;
     },
     onRefresh,

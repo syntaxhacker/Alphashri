@@ -3,6 +3,7 @@ Backtest API — routes for running, viewing, and managing backtests.
 """
 
 from typing import Optional, Dict, Any, List
+from collections import OrderedDict
 import asyncio
 import time
 
@@ -82,6 +83,52 @@ def _build_full_chart_data(candles: dict, chart_data_raw: dict, or_minutes: int,
                 timeframe=timeframe,
             )
     return full
+
+
+class _BoundedTTLCache:
+    """Tiny in-process TTL + LRU cache for expensive, reproducible payload builds.
+
+    Entries expire after ``ttl_seconds`` and the cache keeps at most
+    ``max_entries`` (least-recently-used evicted first), so a long-lived
+    process cannot accumulate unbounded chart payloads.
+    """
+
+    def __init__(self, max_entries: int, ttl_seconds: float):
+        self._max_entries = max_entries
+        self._ttl = ttl_seconds
+        self._entries: "OrderedDict[Any, tuple]" = OrderedDict()
+
+    def get(self, key: Any) -> Optional[Any]:
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        expires_at, value = entry
+        if time.monotonic() >= expires_at:
+            self._entries.pop(key, None)
+            return None
+        self._entries.move_to_end(key)
+        return value
+
+    def put(self, key: Any, value: Any) -> None:
+        self._entries[key] = (time.monotonic() + self._ttl, value)
+        self._entries.move_to_end(key)
+        while len(self._entries) > self._max_entries:
+            self._entries.popitem(last=False)
+
+
+# Formatted chart payloads for /run cache hits, keyed by
+# (backtest cache key, chart options). The Redis/in-mem backtest cache only
+# stores raw candles + trades, so without this every cache hit re-runs
+# _build_full_chart_data (per-symbol candle formatting, ORB zones, markers,
+# RSI) for an identical request. A TTL bounds staleness if the raw cache
+# entry is overwritten.
+_formatted_chart_cache = _BoundedTTLCache(max_entries=8, ttl_seconds=300)
+
+# Per-timeframe chart payloads for /chart/{symbol}?tf=..., keyed by
+# (user, symbol, tf, date range, chart options). Toggling the timeframe used
+# to refetch Upstox and rebuild the whole payload every time; a short TTL
+# keeps toggles cheap while still picking up new trades/candles quickly.
+_chart_tf_cache = _BoundedTTLCache(max_entries=32, ttl_seconds=60)
 
 
 class BacktestRunRequest(BaseModel):
@@ -191,12 +238,19 @@ async def run_backtest(
             chart_data_raw = cached.get('chart_data', {}) or {}
             cfg = cached.get('config', {}) or {}
             or_minutes = (cfg.get('params') or {}).get('or_minutes', 45)
+            timeframe = (cfg.get('params') or {}).get('timeframe')
+            include_52w_line = cached.get('strategy') == '52w_chaser'
             response['candles'] = candles
-            response['chart_data'] = await asyncio.to_thread(
-                _build_full_chart_data,
-                candles, chart_data_raw, or_minutes, cached.get('strategy') == '52w_chaser',
-                timeframe=(cfg.get('params') or {}).get('timeframe'),
-            )
+            chart_cache_key = (cache_key, or_minutes, include_52w_line, timeframe)
+            full_chart_data = _formatted_chart_cache.get(chart_cache_key)
+            if full_chart_data is None:
+                full_chart_data = await asyncio.to_thread(
+                    _build_full_chart_data,
+                    candles, chart_data_raw, or_minutes, include_52w_line,
+                    timeframe=timeframe,
+                )
+                _formatted_chart_cache.put(chart_cache_key, full_chart_data)
+            response['chart_data'] = full_chart_data
         return await asyncio.to_thread(_sanitize_for_json, response)
 
     _backtest_handler.reset_progress(len(body.get('symbols', [])))
@@ -367,6 +421,7 @@ async def get_chart_data(
         strategy = bt_config.get('strategy', '')
 
         include_52w_line = strategy == '52w_chaser'
+        chart_cache_key = None
 
         if tf is not None:
             tf_minutes = int(tf)
@@ -392,6 +447,22 @@ async def get_chart_data(
                 from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
                 to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
 
+                sym = symbol.upper()
+                # Intraday vs historical depends on the calendar day, so it is
+                # part of the key (a cached intraday frame must not be served
+                # after midnight for the same date range).
+                use_intraday = (
+                    tf_minutes <= 60
+                    and date_range_end.date() == datetime.now(app_config.IST).date()
+                )
+                chart_cache_key = (
+                    current_user.id, sym, tf_minutes, from_date, to_date,
+                    use_intraday, or_minutes, include_52w_line,
+                )
+                cached_chart = _chart_tf_cache.get(chart_cache_key)
+                if cached_chart is not None:
+                    return _sanitize_for_json(cached_chart)
+
                 from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
                 upstox_api = UpstoxAPI(
                     api_key=app_config.UPSTOX_API_KEY or "",
@@ -403,11 +474,10 @@ async def get_chart_data(
                 except Exception:
                     upstox_api.auth_handler.access_token = None
 
-                sym = symbol.upper()
                 tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 1440: ('days', 1), 10080: ('weeks', 1), 43200: ('months', 1)}
                 unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
 
-                if tf_minutes <= 60 and date_range_end.date() == datetime.now(app_config.IST).date():
+                if use_intraday:
                     df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
                 else:
                     df_tf = upstox_api.fetch_historical_data_v3(
@@ -432,6 +502,8 @@ async def get_chart_data(
             visuals=cached_visuals,
             timeframe=(int(tf) if tf is not None else (bt_config.get('params', {}) or {}).get('timeframe')),
         )
+        if chart_cache_key is not None:
+            _chart_tf_cache.put(chart_cache_key, chart_data)
         return _sanitize_for_json(chart_data)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -451,12 +523,12 @@ async def list_history(current_user=Depends(get_current_user)):
     user_id = current_user.id
     from cache.redis_client import cache_get, cache_set
     _bh_key = f"backtest:{user_id}:history:list"
-    _cached = cache_get(_bh_key)
+    _cached = await asyncio.to_thread(cache_get, _bh_key)
     if _cached is not None:
         return _cached
-    history = list_backtest_history(user_id)
+    history = await asyncio.to_thread(list_backtest_history, user_id)
     result = _sanitize_for_json({'history': history})
-    cache_set(_bh_key, result, ttl=30)
+    await asyncio.to_thread(cache_set, _bh_key, result, 30)
     return result
 
 
@@ -464,24 +536,24 @@ async def list_history(current_user=Depends(get_current_user)):
 async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)):
     from cache.redis_client import cache_get, cache_set
     _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
-    _cached = cache_get(_bd_key)
+    _cached = await asyncio.to_thread(cache_get, _bd_key)
     if _cached is not None:
         return _cached
-    details = get_backtest_history_details(uuid, current_user.id)
+    details = await asyncio.to_thread(get_backtest_history_details, uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
     result = _sanitize_for_json(details)
-    cache_set(_bd_key, result, ttl=300)
+    await asyncio.to_thread(cache_set, _bd_key, result, 300)
     return result
 
 
 @router.delete("/history/{uuid}")
 async def delete_backtest(uuid: str, current_user=Depends(get_current_user)):
-    success = delete_backtest_history(uuid, current_user.id)
+    success = await asyncio.to_thread(delete_backtest_history, uuid, current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="Backtest not found or could not be deleted")
     from cache.redis_client import cache_delete
-    cache_delete(f"backtest:{current_user.id}:history:detail:{uuid}")
-    cache_delete(f"backtest:detail:{uuid}")
-    cache_delete(f"backtest:{current_user.id}:history:list")
+    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:detail:{uuid}")
+    await asyncio.to_thread(cache_delete, f"backtest:detail:{uuid}")
+    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:list")
     return {'status': 'success'}

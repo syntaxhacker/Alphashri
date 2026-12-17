@@ -1,8 +1,13 @@
-import { Show } from "solid-js";
+import { Show, lazy } from "solid-js";
 import { useLocation } from "@solidjs/router";
 import { Box } from "@/ui";
-import { OptionsContainer } from "./OptionsContainer";
-import { OptionsWorkspaceContainer } from "../../components/options/workspace/OptionsWorkspaceContainer";
+
+const OptionsContainer = lazy(() =>
+  import("./OptionsContainer").then((m) => ({ default: m.OptionsContainer })),
+);
+const OptionsWorkspaceContainer = lazy(
+  () => import("../../components/options/workspace/OptionsWorkspaceContainer"),
+);
 
 const LEGACY_PARAM = "legacy";
 

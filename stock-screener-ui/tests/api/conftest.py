@@ -333,29 +333,22 @@ def inactive_user(db: Session, test_password: str) -> User:
 @pytest.fixture
 def auth_headers(client: TestClient, db: Session, test_password: str) -> dict:
     """
-    Login and return authorization headers.
+    Return authorization headers for a test user.
 
-    Returns headers with Bearer token that can be used
-    to access protected endpoints.
+    Mints a token directly (no register/login HTTP round trips) and returns
+    headers with Bearer token that can be used to access protected endpoints.
     """
-    import random
-    from unittest.mock import patch
-    unique_id = random.randint(10000, 99999)
-    user_data = {
-        "email": f"authtest{unique_id}@example.com",
-        "password": test_password,
-        "display_name": f"Auth Test User {unique_id}"
-    }
+    user = User(
+        email="authtest@example.com",
+        hashed_password=_fixture_hash(test_password),
+        display_name="Auth Test User",
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
 
-    with patch("api.auth.hash_password", side_effect=lambda p: _fixture_hash(p)):
-        client.post("/api/auth/register", json=user_data)
-
-        response = client.post("/api/auth/login", json={
-            "email": user_data["email"],
-            "password": user_data["password"]
-        })
-    data = response.json()
-    token = data["access_token"]
+    token, _ = create_access_token(user.id)
     return {"Authorization": f"Bearer {token}"}
 
 

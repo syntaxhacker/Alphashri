@@ -1,4 +1,4 @@
-import { createSignal, createMemo, Show, For, Switch, Match } from "solid-js";
+import { createSignal, createMemo, onCleanup, Show, For, Switch, Match } from "solid-js";
 import { usePolling } from "@/hooks/usePolling";
 import { Alert, Badge, Box, Button, Loader, Progress, Stack, Text } from "@/ui";
 import { ToolbarRow } from "@/ui";
@@ -32,21 +32,30 @@ export function NewsQueuePanel() {
   const [result, setResult] = createSignal<ProcessResult | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let loaded = false;
+  let abortController: AbortController | null = null;
 
   const fetchStatus = async () => {
+    abortController?.abort();
+    const ac = new AbortController();
+    abortController = ac;
     if (!loaded) setLoading(true);
     setError(null);
     try {
-      const res = await fetchWithAuth(`${API_BASE}/api/admin/news-queue/status`);
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/news-queue/status`, { signal: ac.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setData(await res.json());
       loaded = true;
     } catch (err) {
+      if (ac.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Failed to load");
     } finally {
-      setLoading(false);
+      if (!ac.signal.aborted) setLoading(false);
     }
   };
+
+  onCleanup(() => {
+    abortController?.abort();
+  });
 
   const doAction = async (action: string, body: object) => {
     setActionLoading(action);
@@ -72,7 +81,7 @@ export function NewsQueuePanel() {
     }
   };
 
-  usePolling(fetchStatus, 5000, { immediate: true, skipIfRunning: false });
+  usePolling(fetchStatus, 5000, { immediate: true, skipIfRunning: true, pauseWhenHidden: true });
 
   const vm = createMemo(() => {
     const d = data();

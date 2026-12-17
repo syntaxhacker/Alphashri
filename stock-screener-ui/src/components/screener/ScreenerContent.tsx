@@ -7,7 +7,6 @@ import { ScreenerErrorPanel } from "./ScreenerErrorPanel";
 import { ScreenerSection } from "./ScreenerSection";
 import { getColumnsForScreener } from "./columns";
 import {
-  subscribe,
   profileMetaById,
   selectedSymbols,
   subscribeToSelection,
@@ -67,8 +66,7 @@ interface Props {
 }
 
 export function ScreenerContent(props: Props) {
-  const store = useStoreSnapshot(subscribe, () => profileMetaById);
-  const meta = () => store()[props.activeScreener];
+  const meta = () => profileMetaById[props.activeScreener];
   const scoreFormula = () => meta()?.score_formula || "";
 
   const watchlist = useWatchlistStore();

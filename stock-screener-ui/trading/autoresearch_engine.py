@@ -322,13 +322,15 @@ class AutoresearchEngine:
 
                 if data is None:
                     try:
-                        data = self.data_loader(meta["tf"]) or {}
+                        data = await asyncio.to_thread(self.data_loader, meta["tf"]) or {}
                     except Exception as e:
                         print(f"[autoresearch] data load failed for {session}: {e}", file=sys.stderr)
                         data = {}
 
                 desc = self._config_desc(cfg)
-                per_symbol, combined, trades_map = self._evaluate(session, cfg, meta, data)
+                per_symbol, combined, trades_map = await asyncio.to_thread(
+                    self._evaluate, session, cfg, meta, data
+                )
 
                 run_num = es.next_run_number()
                 status = "keep" if combined["profit_factor"] > best_pf else "discard"

@@ -340,8 +340,10 @@ export async function initOptionsState(): Promise<void> {
       const first = underlyings[0].symbol;
       state = { ...state, selectedUnderlying: first };
       notify(["underlyings", "selectedUnderlying"]);
-      await fetchExpiriesForUnderlying(first);
-      await fetchSpotPriceForUnderlying(first);
+      await Promise.all([
+        fetchExpiriesForUnderlying(first),
+        fetchSpotPriceForUnderlying(first),
+      ]);
     }
     // Global-only notify: no single field is known to have changed here.
     notify();

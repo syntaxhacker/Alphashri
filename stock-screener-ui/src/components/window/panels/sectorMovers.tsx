@@ -8,10 +8,10 @@ import { loadSectorData } from "@/state/sector";
 import {
   attachSectorPanel,
   detachSectorPanel,
+  sectorMarketFromContext,
   switchSectorMarket,
   useSectorPanelState,
-} from "./sectorTable";
-import { sectorMarketFromContext } from "./sectorPanelStore";
+} from "./sectorPanelStore";
 
 /** The feed carries change only for some rows; omit those rather than invent a delta. */
 function toIntervalMovers(movers: StockMover[]): InternalStockMover[] {

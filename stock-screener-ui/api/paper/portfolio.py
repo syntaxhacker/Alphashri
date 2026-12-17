@@ -69,35 +69,56 @@ def get_portfolio(user: "User" = Depends(get_current_user)):
     realized_pnl_today = None
     realized_before_today = None
     daily_trades_db = 0
+    max_daily_loss_pct = 0.03
 
     try:
         from db.database import SessionLocal
-        from db.models import Trade as TradeModel
+        from db.models import Trade as TradeModel, BotConfig
         from sqlalchemy import func
+
         today_start = datetime.now(config.IST).replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start.replace(hour=23, minute=59, second=59)
         with SessionLocal() as db:
-            today_trades = db.query(TradeModel).filter(
-                TradeModel.user_id == user_id,
-                TradeModel.is_test == False,
-                TradeModel.exit_time >= today_start,
-                TradeModel.exit_time <= today_end,
-            ).all()
-            realized_pnl_today = 0.0
-            for t in today_trades:
-                realized_pnl_today += float(t.net_pnl or 0)
-                daily_trades_db += 1
-            before_val = db.query(
-                func.coalesce(func.sum(TradeModel.net_pnl), 0.0)
-            ).filter(
-                TradeModel.user_id == user_id,
-                TradeModel.is_test == False,
-                TradeModel.exit_time < today_start,
-            ).scalar()
-            realized_before_today = float(before_val or 0)
+            try:
+                today_row = db.query(
+                    func.count(TradeModel.id),
+                    func.coalesce(func.sum(TradeModel.net_pnl), 0.0),
+                ).filter(
+                    TradeModel.user_id == user_id,
+                    TradeModel.is_test == False,
+                    TradeModel.exit_time >= today_start,
+                    TradeModel.exit_time <= today_end,
+                ).one()
+                daily_trades_db = int(today_row[0] or 0)
+                realized_pnl_today = float(today_row[1] or 0)
+
+                before_val = db.query(
+                    func.coalesce(func.sum(TradeModel.net_pnl), 0.0)
+                ).filter(
+                    TradeModel.user_id == user_id,
+                    TradeModel.is_test == False,
+                    TradeModel.exit_time < today_start,
+                ).scalar()
+                realized_before_today = float(before_val or 0)
+            except Exception:
+                db.rollback()
+                realized_pnl_today = None
+                realized_before_today = None
+
+            try:
+                bot_cfg = db.query(BotConfig).filter(BotConfig.user_id == user_id).first()
+                max_daily_loss_pct = (
+                    bot_cfg.max_daily_loss_pct
+                    if bot_cfg and bot_cfg.max_daily_loss_pct is not None
+                    else 0.03
+                )
+            except Exception:
+                db.rollback()
+                max_daily_loss_pct = 0.03
     except Exception:
         realized_pnl_today = None
         realized_before_today = None
+        max_daily_loss_pct = 0.03
 
     initial_capital = status.get("initial_capital") or 0
     unrealized_pnl_net = _unrealized_pnl_net_from_trader(trader, status)
@@ -130,15 +151,6 @@ def get_portfolio(user: "User" = Depends(get_current_user)):
             base = status.get("day_start_total_value") or 0
             daily_pnl_val = status.get("daily_pnl", 0) or 0
             status["daily_pnl_pct"] = (daily_pnl_val / base * 100) if base else 0.0
-
-    try:
-        from db.database import SessionLocal
-        from db.models import BotConfig
-        with SessionLocal() as db_session:
-            bot_cfg = db_session.query(BotConfig).filter(BotConfig.user_id == user_id).first()
-            max_daily_loss_pct = bot_cfg.max_daily_loss_pct if bot_cfg and bot_cfg.max_daily_loss_pct is not None else 0.03
-    except Exception:
-        max_daily_loss_pct = 0.03
 
     status["max_daily_loss_pct"] = max_daily_loss_pct
     status["daily_loss_limit_exceeded"] = (

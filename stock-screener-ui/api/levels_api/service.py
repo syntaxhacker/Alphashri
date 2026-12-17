@@ -16,6 +16,9 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
+import time
+from copy import deepcopy
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
@@ -167,6 +170,15 @@ BAND_LABELS_ARTIFACT_PATH = (
 MAX_BAND_CACHE_LAG_SESSIONS = 5
 BAND_LABELS_SCHEMA_VERSION = 1
 
+_BAND_LABELS_CACHE_LOCK = threading.Lock()
+_BAND_LABELS_CACHE_MISS = object()
+_BAND_LABELS_CACHE: dict[str, Any] = {
+    "path": None,
+    "mtime_ns": None,
+    "size": None,
+    "payload": _BAND_LABELS_CACHE_MISS,
+}
+
 
 def _last_completed_session_iso() -> Optional[str]:
     try:
@@ -224,6 +236,73 @@ def _unavailable_bands_payload(
     }
 
 
+def _clear_band_labels_cache() -> None:
+    _BAND_LABELS_CACHE.update(
+        {
+            "path": None,
+            "mtime_ns": None,
+            "size": None,
+            "payload": _BAND_LABELS_CACHE_MISS,
+        }
+    )
+
+
+def _load_band_labels_artifact(path: Path) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Return (parsed_artifact, unavailable_reason) using an mtime/size cache.
+
+    The parsed JSON is cached by (path, mtime_ns, size) so repeated requests do
+    not re-read/re-parse the artifact; validation and staleness checks still run
+    on every call. Cache state is cleared on missing/unreadable/corrupt input so
+    a repaired artifact is picked up immediately.
+    """
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_missing"
+    except OSError as exc:
+        logger.warning("band-labels artifact unreadable: %s", exc)
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_unreadable"
+
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _BAND_LABELS_CACHE_LOCK:
+        if (
+            _BAND_LABELS_CACHE["path"] == key[0]
+            and _BAND_LABELS_CACHE["mtime_ns"] == key[1]
+            and _BAND_LABELS_CACHE["size"] == key[2]
+            and _BAND_LABELS_CACHE["payload"] is not _BAND_LABELS_CACHE_MISS
+        ):
+            return _BAND_LABELS_CACHE["payload"], None
+
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_missing"
+    except OSError as exc:
+        logger.warning("band-labels artifact unreadable: %s", exc)
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_unreadable"
+    try:
+        artifact = json.loads(raw)
+    except ValueError as exc:
+        logger.warning("band-labels artifact corrupt: %s", exc)
+        with _BAND_LABELS_CACHE_LOCK:
+            _clear_band_labels_cache()
+        return None, "artifact_unreadable"
+
+    with _BAND_LABELS_CACHE_LOCK:
+        _BAND_LABELS_CACHE.update(
+            {"path": key[0], "mtime_ns": key[1], "size": key[2], "payload": artifact}
+        )
+    return artifact, None
+
+
 def load_week52_bands(
     artifact_path: Optional[Path] = None,
 ) -> dict[str, Any]:
@@ -237,18 +316,9 @@ def load_week52_bands(
     cache date by construction; both ship in the payload.
     """
     path = Path(artifact_path) if artifact_path is not None else BAND_LABELS_ARTIFACT_PATH
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return _unavailable_bands_payload("artifact_missing")
-    except OSError as exc:
-        logger.warning("band-labels artifact unreadable: %s", exc)
-        return _unavailable_bands_payload("artifact_unreadable")
-    try:
-        artifact = json.loads(raw)
-    except ValueError as exc:
-        logger.warning("band-labels artifact corrupt: %s", exc)
-        return _unavailable_bands_payload("artifact_unreadable")
+    artifact, unavailable_reason = _load_band_labels_artifact(path)
+    if unavailable_reason is not None:
+        return _unavailable_bands_payload(unavailable_reason)
     if (
         not isinstance(artifact, dict)
         or artifact.get("schemaVersion") != BAND_LABELS_SCHEMA_VERSION
@@ -381,8 +451,92 @@ def _week52_bulk_from_rows(rows: Any) -> dict[str, Any]:
     }
 
 
+#: Upper bound on how long a cached bulk payload is reused even when its cheap
+#: version aggregate still matches. The 52W columns change only on the daily
+#: sync, so this bounds staleness for writes that bypass ``updated_at``; the
+#: version check is the primary invalidation signal.
+_WEEK52_BULK_CACHE_MAX_AGE_SECONDS = 300.0
+
+_WEEK52_BULK_CACHE_LOCK = threading.Lock()
+_WEEK52_BULK_CACHE: dict[str, Any] = {
+    "bind": None,
+    "version": None,
+    "stored_at": 0.0,
+    "payload": None,
+}
+
+
+def _week52_bulk_version(db: Any) -> tuple[Any, ...]:
+    """Cheap content version of the populated 52W rows.
+
+    ``count`` catches inserts/deletes, ``updated_at`` advances on every row
+    write (the sync sets it explicitly) and ``computed_at`` catches rewrites
+    that keep both. A failed read raises ``Week52ReadError``: a cache probe
+    must never be mistaken for an empty table.
+    """
+    from db.models.level_book import StockLevelBook
+
+    try:
+        count, max_computed, max_updated = (
+            db.query(
+                func.count(StockLevelBook.symbol),
+                func.max(StockLevelBook.computed_at),
+                func.max(StockLevelBook.updated_at),
+            )
+            .filter(
+                StockLevelBook.timeframe == "1D",
+                StockLevelBook.high_52w.isnot(None),
+                StockLevelBook.low_52w.isnot(None),
+                StockLevelBook.close_52w.isnot(None),
+            )
+            .one()
+        )
+    except Exception as exc:
+        logger.warning("52W LevelBook bulk version read failed: %s", exc)
+        raise Week52ReadError("52W LevelBook store unavailable") from exc
+    return (count, max_computed, max_updated)
+
+
+def _cached_week52_bulk(bind: Any, version: tuple[Any, ...]) -> Optional[dict[str, Any]]:
+    """Return the cached payload for this store/version, if still fresh.
+
+    The cache is scoped to the session's bind so a different database (tests,
+    a second store) can never be served another store's rows.
+    """
+    with _WEEK52_BULK_CACHE_LOCK:
+        if (
+            _WEEK52_BULK_CACHE["bind"] is bind
+            and _WEEK52_BULK_CACHE["version"] == version
+            and _WEEK52_BULK_CACHE["payload"] is not None
+            and time.monotonic() - _WEEK52_BULK_CACHE["stored_at"]
+            < _WEEK52_BULK_CACHE_MAX_AGE_SECONDS
+        ):
+            return _WEEK52_BULK_CACHE["payload"]
+    return None
+
+
+def _store_week52_bulk(
+    bind: Any, version: tuple[Any, ...], payload: dict[str, Any]
+) -> None:
+    with _WEEK52_BULK_CACHE_LOCK:
+        _WEEK52_BULK_CACHE.update(
+            {
+                "bind": bind,
+                "version": version,
+                "stored_at": time.monotonic(),
+                "payload": payload,
+            }
+        )
+
+
 def load_week52_bulk() -> dict[str, Any]:
     """Read every populated 52W LevelBook 1D row plus its snapshot metadata.
+
+    The projected payload is cached in-process and reused while a cheap
+    aggregate (row count + newest ``computed_at``/``updated_at``) is unchanged,
+    so repeated requests no longer reload and re-project every row; the daily
+    sync is the only writer. Callers receive a deep copy, so they cannot
+    mutate the cached payload.
 
     An empty table is the documented empty payload, never an error; a failed
     read raises ``Week52ReadError`` instead of pretending there are no rows.
@@ -391,6 +545,11 @@ def load_week52_bulk() -> dict[str, Any]:
 
     db = _week52_session()
     try:
+        bind = db.get_bind()
+        version = _week52_bulk_version(db)
+        cached = _cached_week52_bulk(bind, version)
+        if cached is not None:
+            return deepcopy(cached)
         try:
             rows = (
                 db.query(StockLevelBook)
@@ -405,7 +564,9 @@ def load_week52_bulk() -> dict[str, Any]:
         except Exception as exc:
             logger.warning("52W LevelBook bulk read failed: %s", exc)
             raise Week52ReadError("52W LevelBook store unavailable") from exc
-        return _week52_bulk_from_rows(rows)
+        payload = _week52_bulk_from_rows(rows)
+        _store_week52_bulk(bind, version, payload)
+        return deepcopy(payload)
     finally:
         db.close()
 

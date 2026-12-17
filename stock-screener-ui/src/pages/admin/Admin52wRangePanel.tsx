@@ -1,4 +1,4 @@
-import { createSignal, createMemo, Show } from "solid-js";
+import { createSignal, createMemo, onCleanup, Show } from "solid-js";
 import { usePolling } from "@/hooks/usePolling";
 import { Alert, Badge, Box, Button, Checkbox, Loader, Progress, Stack, Text } from "@/ui";
 import { ToolbarRow } from "@/ui";
@@ -73,12 +73,19 @@ export function Admin52wRangePanel() {
   const [fullRefresh, setFullRefresh] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   let loaded = false;
+  let statusController: AbortController | null = null;
 
   const fetchStatus = async () => {
+    statusController?.abort();
+    const controller = new AbortController();
+    statusController = controller;
     if (!loaded) setLoading(true);
     setError(null);
     try {
-      const res = await fetchWithAuth(`${API_BASE}/api/admin/levels/status`);
+      const res = await fetchWithAuth(`${API_BASE}/api/admin/levels/status`, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail || `HTTP ${res.status}`);
@@ -86,11 +93,15 @@ export function Admin52wRangePanel() {
       setData(await res.json());
       loaded = true;
     } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Failed to load");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
+
+  onCleanup(() => statusController?.abort());
 
   const startBatch = async () => {
     setStarting(true);
@@ -179,7 +190,11 @@ export function Admin52wRangePanel() {
     }
   };
 
-  usePolling(fetchStatus, 5000, { immediate: true, skipIfRunning: false });
+  usePolling(fetchStatus, 5000, {
+    immediate: true,
+    skipIfRunning: true,
+    pauseWhenHidden: true,
+  });
 
   const vm = createMemo(() => {
     const d = data();

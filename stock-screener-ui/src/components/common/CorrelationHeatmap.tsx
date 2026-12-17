@@ -91,11 +91,15 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
     props.valueFormatter ?? ((v: number | null) => (isMissingCell(v) ? "N/A" : (v as number).toFixed(2)));
 
   let chartDiv: HTMLDivElement | undefined;
+  const computeLabelRoom = () => {
+    const width = chartDiv?.clientWidth ?? 0;
+    return Math.min(100, Math.max(56, Math.round(width * 0.24)));
+  };
   /** Room a cell actually gets; drives label size and whether labels fit. */
   const cellPx = () => {
     const width = chartDiv?.clientWidth ?? 0;
     const n = Math.max(1, props.symbols.length);
-    const labelRoom = Math.min(100, Math.max(56, Math.round(width * 0.24)));
+    const labelRoom = computeLabelRoom();
     return (width - labelRoom * 2) / n;
   };
   /** Below ~34px a cell cannot hold "-0.87" without it overlapping the border. */
@@ -212,6 +216,7 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
       // margins and label sizes; `resize()` alone would keep the geometry
       // the container had when this effect ran.
       lastOption = option;
+      lastLabelRoom = computeLabelRoom();
     });
 
     onCleanup(() => {
@@ -220,8 +225,14 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
   });
 
   let lastOption: Record<string, unknown> | null = null;
+  let lastLabelRoom: number | null = null;
+  let resizeRaf = 0;
 
   onCleanup(() => {
+    if (resizeRaf) {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
     if (chartInstance) {
       chartInstance.dispose();
       chartInstance = null;
@@ -230,38 +241,53 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
 
   /*
    * ECharts sizes itself from the div at `init` time and thereafter only on an
-   * explicit `resize()`. Listening to `window.resize` alone left the canvas at
-   * whatever size the div happened to have when it first mounted — inside a
-   * dock window that is a 100x520 sliver which never grows, so the matrix
-   * columns were clipped and the sector labels truncated. Observe the element.
+   * explicit `resize()`. A single coalesced ResizeObserver path keeps the
+   * canvas in sync with the container (including dock-window slivers) without
+   * duplicate window/observer work or redundant setOption calls.
    */
   let resizeObserver: ResizeObserver | null = null;
+
+  const applyResize = () => {
+    resizeRaf = 0;
+    if (!chartInstance || !chartDiv) return;
+    chartInstance.resize();
+    if (!lastOption) return;
+    const labelRoom = computeLabelRoom();
+    if (labelRoom === lastLabelRoom) return;
+    lastLabelRoom = labelRoom;
+    chartInstance.setOption(
+      { grid: { left: labelRoom, right: labelRoom, top: 10, bottom: labelRoom } },
+      false,
+    );
+  };
+
+  const scheduleResize = () => {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(applyResize);
+  };
+
   const observeChartDiv = (el: HTMLDivElement) => {
     chartDiv = el;
     resizeObserver?.disconnect();
-    if (typeof ResizeObserver === "undefined") return;
+    resizeObserver = null;
+    if (typeof ResizeObserver === "undefined") {
+      // Fallback: no RO support; use a single coalesced window resize path.
+      window.removeEventListener("resize", scheduleResize);
+      window.addEventListener("resize", scheduleResize);
+      return;
+    }
+    window.removeEventListener("resize", scheduleResize);
     resizeObserver = new ResizeObserver(() => {
-      if (!chartInstance) return;
-      chartInstance.resize();
-      if (lastOption) {
-        const width = chartDiv?.clientWidth ?? 0;
-        const labelRoom = Math.min(100, Math.max(56, Math.round(width * 0.24)));
-        chartInstance.setOption(
-          { grid: { left: labelRoom, right: labelRoom, top: 10, bottom: labelRoom } },
-          false,
-        );
-      }
+      scheduleResize();
     });
     resizeObserver.observe(el);
   };
+
   onCleanup(() => {
     resizeObserver?.disconnect();
     resizeObserver = null;
+    window.removeEventListener("resize", scheduleResize);
   });
-
-  const handleResize = () => chartInstance?.resize();
-  window.addEventListener("resize", handleResize);
-  onCleanup(() => window.removeEventListener("resize", handleResize));
 
   /*
    * The floor keeps a *stacked* layout from collapsing, but it must not force

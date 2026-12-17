@@ -71,6 +71,9 @@ function bundleBudgetReporter() {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const sentryEnabled = Boolean(
+    process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT,
+  );
 
   return {
     // Solid ships browser + server builds behind export conditions. Keep the
@@ -92,52 +95,80 @@ export default defineConfig(({ mode }) => {
     plugins: [
       solid(),
       tailwindcss(),
-      sentryVitePlugin({
-        org: process.env.SENTRY_ORG,
-        project: process.env.SENTRY_PROJECT,
-        authToken: process.env.SENTRY_AUTH_TOKEN,
-        sourcemaps: {
-          filesToDeleteAfterUpload: ['dist/**/*.map'],
-        },
-      }),
+      ...(sentryEnabled
+        ? [
+            sentryVitePlugin({
+              org: process.env.SENTRY_ORG,
+              project: process.env.SENTRY_PROJECT,
+              authToken: process.env.SENTRY_AUTH_TOKEN,
+              sourcemaps: {
+                filesToDeleteAfterUpload: ['dist/**/*.map'],
+              },
+            }),
+          ]
+        : []),
       bundleBudgetReporter(),
     ],
     build: {
-      sourcemap: true,
+      sourcemap: sentryEnabled,
       rollupOptions: {
         output: {
-          manualChunks(id: string) {
-            if (id.includes("node_modules/solid-js") || id.includes("node_modules/@solidjs")) return "vendor";
-            // Keep the chart engine out of the shared chunk so the entry shell
-            // does not statically pull it in (chart pages import it lazily).
-            // Scope to the package itself: a bare `echarts` match also caught
-            // src/pages/report/echartsSolid.ts, which dragged loadEcharts.ts
-            // into this chunk and turned the dynamic import into a static one.
-            // Split by subpackage so no emitted chart chunk trips the 500 kB
-            // warning. zrender and the chart/component trees do not import each
-            // other, so none of these groups can form a circular chunk. All of
-            // them still load only through the loadEcharts() dynamic import.
-            if (id.includes("node_modules/zrender")) return "echarts-zrender";
-            const echartsId = id.includes("node_modules/echarts") ? id.split("\\").join("/") : null;
-            if (echartsId) {
-              // Minimal registry (echartsRegistrationMini): its chart/component
-              // trees plus the shared helper/axis trees they import. Grouping
-              // mini charts+components in one chunk keeps their cross-imports
-              // intra-chunk; full-only modules only ever import from it
-              // (one-way), so no circular chunk forms. Without this split the
-              // broad chunks below would bundle full-only charts/components
-              // into the files a mini-only load downloads.
-              const miniChart = /node_modules\/echarts\/lib\/chart\/(line|scatter|candlestick|helper)(\/|\.js$)/.test(echartsId);
-              const miniComponent = /node_modules\/echarts\/lib\/component\/(grid|tooltip|axisPointer|axis|marker|dataZoom|toolbox|legend|title|helper)(\/|\.js$)/.test(echartsId)
-                || /node_modules\/echarts\/lib\/component\/(grid|gridSimple|tooltip|axisPointer|markLine|dataZoom|dataZoomInside|dataZoomSlider|toolbox|legend|legendPlain|legendScroll|title)\.js$/.test(echartsId);
-              if (miniChart || miniComponent) return "echarts-minis";
-            }
-            if (id.includes("node_modules/echarts/lib/chart/")) {
-              const advanced = /lib[\\/]chart[\\/](graph|tree|treemap|sankey|sunburst|radar|parallel|lines|custom|map|themeRiver|chord|heatmap|gauge|funnel|boxplot|effectScatter|helper|pie|candlestick)[\\/]/.test(id);
-              return advanced ? "echarts-charts-advanced" : "echarts-charts";
-            }
-            if (id.includes("node_modules/echarts/lib/component/")) return "echarts-components";
-            if (id.includes("node_modules/echarts")) return "echarts-core";
+          // Vite 8 bundles with Rolldown, which migrates `manualChunks` into a
+          // single dynamic-name code-splitting group. Groups capture their
+          // dependencies recursively by default, and module order reaches
+          // echarts before zrender, so the echarts groups were created first
+          // and absorbed zrender as a dependency: the `echarts-zrender` name
+          // never produced a chunk. An explicit high-priority zrender group
+          // converts first, so the echarts groups below cannot capture it.
+          codeSplitting: {
+            groups: [
+              {
+                name: 'echarts-zrender',
+                test: /node_modules[\\/]zrender[\\/]/,
+                priority: 10,
+                // Keep the chunk purely zrender. Recursive capture would pull
+                // its tslib dependency in here and make every tslib consumer
+                // depend on this lazily-loaded chunk.
+                includeDependenciesRecursively: false,
+              },
+              {
+                name(id: string) {
+                  if (id.includes("node_modules/solid-js") || id.includes("node_modules/@solidjs")) return "vendor";
+                  // Keep the chart engine out of the shared chunk so the entry shell
+                  // does not statically pull it in (chart pages import it lazily).
+                  // Scope to the package itself: a bare `echarts` match also caught
+                  // src/pages/report/echartsSolid.ts, which dragged loadEcharts.ts
+                  // into this chunk and turned the dynamic import into a static one.
+                  // Split by subpackage so no emitted chart chunk trips the 500 kB
+                  // warning. zrender and the chart/component trees do not import each
+                  // other, so none of these groups can form a circular chunk. All of
+                  // them still load only through the loadEcharts() dynamic import.
+                  const echartsId = id.includes("node_modules/echarts") ? id.split("\\").join("/") : null;
+                  if (echartsId) {
+                    // Minimal registry (echartsRegistrationMini): its chart/component
+                    // trees plus the shared helper/axis trees they import. Grouping
+                    // mini charts+components in one chunk keeps their cross-imports
+                    // intra-chunk; full-only modules only ever import from it
+                    // (one-way), so no circular chunk forms. Without this split the
+                    // broad chunks below would bundle full-only charts/components
+                    // into the files a mini-only load downloads.
+                    const miniChart = /node_modules\/echarts\/lib\/chart\/(line|scatter|candlestick|helper)(\/|\.js$)/.test(echartsId);
+                    const miniComponent = /node_modules\/echarts\/lib\/component\/(grid|tooltip|axisPointer|axis|marker|dataZoom|toolbox|legend|title|helper)(\/|\.js$)/.test(echartsId)
+                      || /node_modules\/echarts\/lib\/component\/(grid|gridSimple|tooltip|axisPointer|markLine|dataZoom|dataZoomInside|dataZoomSlider|toolbox|legend|legendPlain|legendScroll|title)\.js$/.test(echartsId);
+                    if (miniChart || miniComponent) return "echarts-minis";
+                  }
+                  if (id.includes("node_modules/echarts/lib/chart/")) {
+                    // candlestick and helper are already captured by miniChart
+                    // above, so they must not be repeated here.
+                    const advanced = /lib[\\/]chart[\\/](graph|tree|treemap|sankey|sunburst|radar|parallel|lines|custom|map|themeRiver|chord|heatmap|gauge|funnel|boxplot|effectScatter|pie)[\\/]/.test(id);
+                    return advanced ? "echarts-charts-advanced" : "echarts-charts";
+                  }
+                  if (id.includes("node_modules/echarts/lib/component/")) return "echarts-components";
+                  if (id.includes("node_modules/echarts")) return "echarts-core";
+                  return null;
+                },
+              },
+            ],
           },
         },
       },

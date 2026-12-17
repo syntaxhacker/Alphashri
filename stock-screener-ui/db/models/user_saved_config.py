@@ -32,4 +32,6 @@ class UserSavedConfig(UserOwnedConfigMixin, Base):
         # are distinct) cannot admit two default rows per scope.
         UniqueConstraint("user_id", "scope", "name", name="uq_user_saved_config"),
         Index("ix_user_saved_configs_user_scope", "user_id", "scope"),
+        # Global scans by scope + name.
+        Index("ix_user_saved_configs_scope_name", "scope", "name"),
     )

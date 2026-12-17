@@ -711,4 +711,44 @@ describe("setupAutoRefresh", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(dataCallList()).toHaveLength(1);
   });
+
+  it("skips polling while hidden and refreshes on visibilitychange only when visible", async () => {
+    vi.useFakeTimers();
+    const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    let visibility: DocumentVisibilityState = "hidden";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      setupAutoRefresh();
+      await flushStream();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(dataCallList()).toHaveLength(0);
+
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await flushStream();
+      expect(dataCallList()).toHaveLength(1);
+
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await flushStream();
+      expect(dataCallList()).toHaveLength(1);
+    } finally {
+      if (descriptor) Object.defineProperty(document, "visibilityState", descriptor);
+      else delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+
+  it("detaches the previous visibility listener when setupAutoRefresh re-runs", async () => {
+    vi.useFakeTimers();
+    setupAutoRefresh();
+    await flushStream();
+    setupAutoRefresh();
+    await flushStream();
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushStream();
+    expect(dataCallList()).toHaveLength(1);
+  });
 });

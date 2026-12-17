@@ -35,6 +35,8 @@ class NotifierEvent(IdMixin, UUIDMixin, TimestampMixin, Base):
         Index("ix_notifier_events_entity_created", "entity_kind", "entity_id", "created_at"),
         Index("ix_notifier_events_symbol", "symbol"),
         Index("ix_notifier_events_sector", "sector"),
+        # Rate-limit / recency counts filter by occurred_at.
+        Index("ix_notifier_events_occurred_at", "occurred_at"),
     )
 
     def to_dict(self) -> dict:

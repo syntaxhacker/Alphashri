@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 FYERS_REFRESH_URL = "https://api-t1.fyers.in/api/v3/validate-refresh-token"
 FYERS_REFRESH_INTERVAL_SEC = 300
 REFRESH_TOKEN_TTL_DAYS = 15
+# Bounded timeout: fail fast on connect issues, but allow enough time for the
+# refresh endpoint. Used by the sync refresh path (which may run in a worker
+# thread via ensure_fyers_access_token_async / fyers_refresh_task).
+FYERS_REFRESH_HTTP_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 
 _lock = threading.Lock()
 
@@ -171,7 +175,7 @@ def refresh_fyers_access_token() -> str:
     }
 
     try:
-        response = _http_post(FYERS_REFRESH_URL, json=payload, timeout=30.0)
+        response = _http_post(FYERS_REFRESH_URL, json=payload, timeout=FYERS_REFRESH_HTTP_TIMEOUT)
     except Exception as exc:  # noqa: BLE001
         raise FyersUpstreamError(f"Fyers refresh request failed: {exc}") from exc
 
@@ -247,13 +251,24 @@ def ensure_fyers_access_token() -> str:
         return refresh_fyers_access_token()
 
 
+async def ensure_fyers_access_token_async() -> str:
+    """Async wrapper: run the blocking ensure/refresh path in a worker thread.
+
+    Keeps the event loop free when callers are in async context. The underlying
+    refresh uses a bounded HTTP timeout.
+    """
+    import asyncio
+
+    return await asyncio.to_thread(ensure_fyers_access_token)
+
+
 async def fyers_refresh_task():
     """Background loop: keep the Fyers access token valid (skip in CI_MODE)."""
     import asyncio
 
     while True:
         try:
-            await asyncio.to_thread(ensure_fyers_access_token)
+            await ensure_fyers_access_token_async()
         except FyersRefreshError as exc:
             logger.warning("Fyers refresh skipped: %s", exc)
         except Exception as exc:  # noqa: BLE001

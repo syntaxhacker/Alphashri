@@ -17,10 +17,10 @@ import { loadSectorData } from "@/state/sector";
 import {
   attachSectorPanel,
   detachSectorPanel,
+  sectorMarketFromContext,
   switchSectorMarket,
   useSectorPanelState,
-} from "./sectorTable";
-import { sectorMarketFromContext } from "./sectorPanelStore";
+} from "./sectorPanelStore";
 
 export interface SectorConstituent {
   symbol: string;

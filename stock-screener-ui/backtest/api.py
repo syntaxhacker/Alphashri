@@ -102,15 +102,19 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
         results = result.get('results', [])
         chart_data = result.get('chart_data', {})
         
-        # Extract name from strategy list if possible
-        from .strategies import list_strategies
-        strategies = list_strategies()
-        strategy_name = next((s['name'] for s in strategies if s['id'] == strategy_id), strategy_id)
+        # Extract name from strategy registry if possible (targeted lookup; avoids listing all).
+        from .strategies import get_strategy as _get_strategy
+        strategy_name = strategy_id
+        _strategy_class = _get_strategy(strategy_id)
+        if _strategy_class is not None:
+            try:
+                strategy_name = _strategy_class.get_name()
+            except Exception:
+                strategy_name = strategy_id
 
         # Real persistence values: prefer totals computed by canonical stats;
-        # fall back to recomputing pooled trade-level stats from chart_data.
+        # fall back to recomputing pooled trade-level stats from chart_data only when needed.
         import math as _math
-        from .stats import compute_stats
 
         def _finite(value):
             if value is None:
@@ -124,26 +128,37 @@ def save_backtest_result(user_id: int, result: Dict) -> Optional[str]:
         totals_eff = dict(totals) if isinstance(totals, dict) else {}
         _params = config.get('params', {}) if isinstance(config, dict) else {}
         _include_costs = bool((_params or {}).get('include_costs', result.get('include_costs', True)))
-        _pooled: List[Dict] = []
-        if isinstance(chart_data, dict):
+
+        _net_pnl_pct = _finite(totals_eff.get('net_pnl_pct', totals_eff.get('total_pnl_pct')))
+        _sharpe = _finite(totals_eff.get('sharpe_ratio'))
+        _maxdd_pct = _finite(totals_eff.get('max_drawdown_pct'))
+        if _maxdd_pct is None and isinstance(totals_eff.get('max_drawdown'), dict):
+            _maxdd_pct = _finite(totals_eff['max_drawdown'].get('pct'))
+
+        _stats = None
+        _needs_stats = (
+            _net_pnl_pct is None
+            or _sharpe is None
+            or _maxdd_pct is None
+            or 'max_drawdown' not in totals_eff
+        )
+        if _needs_stats and isinstance(chart_data, dict):
+            _pooled: List[Dict] = []
             for _data in chart_data.values():
                 if isinstance(_data, dict):
                     _pooled.extend(_data.get('trades') or [])
-        _stats = compute_stats(_pooled, include_costs=_include_costs) if _pooled else None
+            if _pooled:
+                from .stats import compute_stats
+                _stats = compute_stats(_pooled, include_costs=_include_costs)
 
-        _net_pnl_pct = _finite(totals_eff.get('net_pnl_pct', totals_eff.get('total_pnl_pct')))
         if _net_pnl_pct is None and _stats is not None:
             _net_pnl_pct = _finite(_stats.get('net_pnl_pct'))
         if _net_pnl_pct is None:
             _net_pnl_pct = 0.0
 
-        _sharpe = _finite(totals_eff.get('sharpe_ratio'))
         if _sharpe is None and _stats is not None:
             _sharpe = _finite(_stats.get('sharpe_ratio'))
 
-        _maxdd_pct = _finite(totals_eff.get('max_drawdown_pct'))
-        if _maxdd_pct is None and isinstance(totals_eff.get('max_drawdown'), dict):
-            _maxdd_pct = _finite(totals_eff['max_drawdown'].get('pct'))
         if _maxdd_pct is None and _stats is not None:
             _maxdd_pct = _finite(_stats['max_drawdown'].get('pct'))
 

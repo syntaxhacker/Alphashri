@@ -661,14 +661,21 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   // Poll the live quote every 15s while the fullscreen panel is open. One
   // interval at most per hook instance, superseded on load/timeframe/as-of
   // changes, close, and cleanup via an AbortController + monotonic token.
+  // Paused while the tab is hidden; resumes with an immediate catch-up fetch
+  // when it becomes visible again.
   const POLL_INTERVAL_MS = 15_000;
   let liveTimer: ReturnType<typeof setInterval> | null = null;
   let liveController: AbortController | null = null;
+  let liveVisibilityHandler: (() => void) | null = null;
 
   const stopLivePoll = () => {
     if (liveTimer !== null) {
       clearInterval(liveTimer);
       liveTimer = null;
+    }
+    if (liveVisibilityHandler) {
+      document.removeEventListener("visibilitychange", liveVisibilityHandler);
+      liveVisibilityHandler = null;
     }
     liveController?.abort();
     liveController = null;
@@ -682,10 +689,21 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     if (!isMarketOpenNow()) return;
     liveController = new AbortController();
     const signal = liveController.signal;
-    liveTimer = setInterval(() => {
+    const tick = () => {
+      if (document.visibilityState === "hidden") return;
       fetchLiveQuote(symbol, token, signal);
-    }, POLL_INTERVAL_MS);
-    fetchLiveQuote(symbol, token, signal);
+    };
+    liveTimer = setInterval(tick, POLL_INTERVAL_MS);
+    liveVisibilityHandler = () => {
+      if (document.visibilityState === "visible") {
+        fetchLiveQuote(symbol, token, signal);
+      }
+    };
+    document.addEventListener("visibilitychange", liveVisibilityHandler);
+    // Immediate catch-up only when visible; a hidden tab resumes on visibility.
+    if (document.visibilityState !== "hidden") {
+      fetchLiveQuote(symbol, token, signal);
+    }
   };
 
   const mergeHits = (

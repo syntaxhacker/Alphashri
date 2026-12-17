@@ -4,6 +4,8 @@ Signal handling and execution logic for MultiStrategyRunner.
 Contains scanning, signal generation, and trade execution methods.
 """
 
+import json
+import math
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
@@ -51,6 +53,53 @@ class RunnerSignalsMixin:
                 self._cycle_data_cache[cache_key] = df
         if df is not None and not df.empty:
             return float(df.iloc[-1]['close'])
+        return None
+
+    def _fetch_monitor_quote(self, symbol: str, fetcher) -> dict | None:
+        """Latest ``{high, low, close}`` for a monitored symbol.
+
+        Live mode reuses the per-cycle cache and the WebSocket LTP before
+        spending a REST call, then stores REST results in the cycle cache so
+        the same symbol is fetched at most once per cycle. Replay keeps the
+        original always-fetch path: its cache is not cleared per simulated
+        minute, so reusing it would replay stale prices.
+        """
+        live = not getattr(self, 'replay_mode', False)
+        cache_key = f"intraday:{symbol}:1"
+        if live:
+            cache = getattr(self, '_cycle_data_cache', None)
+            if cache is None:
+                cache = {}
+                self._cycle_data_cache = cache
+            df = cache.get(cache_key)
+            if df is not None and not df.empty:
+                last = df.iloc[-1]
+                return {'high': last['high'], 'low': last['low'], 'close': last['close']}
+
+        api = getattr(fetcher, 'upstox_api', None) if fetcher else None
+        if api is None:
+            return None
+
+        if live:
+            getter = getattr(api, 'get_realtime_price', None)
+            if callable(getter):
+                try:
+                    ws_price = getter(symbol)
+                except Exception:
+                    ws_price = None
+                if isinstance(ws_price, (int, float)) and not isinstance(ws_price, bool):
+                    ws_price = float(ws_price)
+                    if math.isfinite(ws_price) and ws_price > 0:
+                        # The stream carries LTP only (no candle high/low), so
+                        # the LTP is the best available value for all three.
+                        return {'high': ws_price, 'low': ws_price, 'close': ws_price}
+
+        df = api.fetch_intraday_data_v3(symbol=symbol, interval='1')
+        if df is not None and not df.empty:
+            if live:
+                self._cycle_data_cache[cache_key] = df
+            last = df.iloc[-1]
+            return {'high': last['high'], 'low': last['low'], 'close': last['close']}
         return None
 
     def _make_scan_item(self, symbol: str, runner, extra: dict | None = None) -> dict:
@@ -841,6 +890,35 @@ class RunnerSignalsMixin:
 
         return runner, validation, position
 
+    # Fields _persist_position_to_db actually writes (upsert/insert paths).
+    _PERSIST_POSITION_FIELDS = (
+        'strategy_id', 'strategy_name', 'symbol', 'side', 'quantity',
+        'entry_price', 'entry_time', 'stop_loss', 'take_profit',
+        'current_price', 'unrealized_pnl', 'unrealized_pnl_pct',
+        'peak_price', 'low_price', 'strategy_type', 'metadata',
+    )
+
+    @classmethod
+    def _position_persist_snapshot(cls, pos: dict) -> tuple:
+        """Hashable snapshot of the position fields persisted to the DB."""
+        meta = pos.get('metadata')
+        if meta:
+            try:
+                meta_key = json.dumps(meta, sort_keys=True, default=str)
+            except (TypeError, ValueError):
+                meta_key = repr(meta)
+        else:
+            meta_key = ''
+        values = []
+        for field in cls._PERSIST_POSITION_FIELDS:
+            value = meta_key if field == 'metadata' else pos.get(field)
+            if isinstance(value, float) and math.isnan(value):
+                value = None
+            elif isinstance(value, (dict, list, set)):
+                value = repr(value)
+            values.append(value)
+        return tuple(values)
+
     def monitor_positions(self):
         """Monitor all positions across all strategies for exits."""
         from trading.telegram_notifier import send_trade_exit, send_risk_alert
@@ -851,18 +929,16 @@ class RunnerSignalsMixin:
         symbols = set(pos.symbol for pos in self.portfolio.positions.values())
         prices = {}
 
+        fetcher = None
+        try:
+            fetcher = self._get_data_fetcher()
+        except Exception as e:
+            console.print(f"[dim red]Error getting data fetcher: {e}[/dim red]")
         for symbol in symbols:
             try:
-                fetcher = self._get_data_fetcher()
-                if fetcher:
-                    df = fetcher.upstox_api.fetch_intraday_data_v3(symbol=symbol, interval='1')
-                    if df is not None and not df.empty:
-                        last = df.iloc[-1]
-                        prices[symbol] = {
-                            'high': last['high'],
-                            'low': last['low'],
-                            'close': last['close'],
-                        }
+                quote = self._fetch_monitor_quote(symbol, fetcher)
+                if quote is not None:
+                    prices[symbol] = quote
             except Exception as e:
                 console.print(f"[dim red]Error fetching price for {symbol}: {e}[/dim red]")
 
@@ -874,10 +950,26 @@ class RunnerSignalsMixin:
             (p.strategy_id, p.symbol): p.low_price if p.low_price != float('inf') else 0.0
             for p in self.portfolio.positions.values()
         }
-        for pos in all_positions:
-            if not self.replay_mode:
-                pos['low_price'] = low_prices.get((pos['strategy_id'], pos['symbol']), 0.0)
+        if not self.replay_mode:
+            # Only upsert rows whose persisted fields changed since the last
+            # write; otherwise every monitor tick rewrites every position.
+            snapshots = getattr(self, '_persisted_position_snapshots', None)
+            if snapshots is None:
+                snapshots = {}
+                self._persisted_position_snapshots = snapshots
+            live_keys = set()
+            for pos in all_positions:
+                key = (pos.get('strategy_id'), pos.get('symbol'))
+                live_keys.add(key)
+                pos['low_price'] = low_prices.get(key, 0.0)
+                snapshot = self._position_persist_snapshot(pos)
+                if snapshots.get(key) == snapshot:
+                    continue
                 self._persist_position_to_db(pos, action="upsert")
+                snapshots[key] = snapshot
+            # Drop snapshots for closed positions so a re-entry persists at once.
+            for key in [k for k in snapshots if k not in live_keys]:
+                snapshots.pop(key, None)
 
         positions_to_close = []
 
@@ -983,6 +1075,7 @@ class RunnerSignalsMixin:
                         'strategy_name': runner.strategy_name if runner else '',
                         'symbol': symbol,
                     }, action="delete")
+                    getattr(self, '_persisted_position_snapshots', {}).pop((strategy_id, symbol), None)
 
                     self._persist_trade_to_db({
                         'strategy_id': strategy_id,

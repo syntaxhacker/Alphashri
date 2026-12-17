@@ -519,6 +519,9 @@ def get_paper_chart(
 
             # Index symbols have no equity candle series on Upstox -> use our logs.
             if sym in ("NIFTY", "NIFTY50", "NIFTY 50", "BANKNIFTY", "FINNIFTY"):
+                cached_df, cached = get_cached_candles(sym, date)
+                if cached_df is not None and not cached_df.empty:
+                    return cached_df, True
                 df_idx = _candles_from_recorded(sym, date)
                 if df_idx is not None and not df_idx.empty:
                     save_cached_candles(sym, date, df_idx)
@@ -618,15 +621,19 @@ def get_paper_chart(
                     console.print(f"[dim]No data for {date}, using last trading day: {actual_date}[/dim]")
                     # Re-fetch for the actual trading date (need inline, can't reuse _fetch_chart_data closure)
                     sym = symbol.upper()
-                    if actual_date == today:
-                        df_1m = upstox_api.fetch_intraday_data_v3(sym, interval='1')
-                        if df_1m is not None and not df_1m.empty:
-                            save_cached_candles(sym, actual_date, df_1m)
+                    cached_df, cached = get_cached_candles(sym, actual_date)
+                    if cached_df is not None and not cached_df.empty:
+                        df_1m = cached_df
                     else:
-                        df_1m = upstox_api.fetch_historical_data_v3(sym, unit='minutes', interval=1, to_date=actual_date)
-                        df_1m = _filter_to_date_or_recent(df_1m, actual_date)
-                        if df_1m is not None and not df_1m.empty:
-                            save_cached_candles(sym, actual_date, df_1m)
+                        if actual_date == today:
+                            df_1m = upstox_api.fetch_intraday_data_v3(sym, interval='1')
+                            if df_1m is not None and not df_1m.empty:
+                                save_cached_candles(sym, actual_date, df_1m)
+                        else:
+                            df_1m = upstox_api.fetch_historical_data_v3(sym, unit='minutes', interval=1, to_date=actual_date)
+                            df_1m = _filter_to_date_or_recent(df_1m, actual_date)
+                            if df_1m is not None and not df_1m.empty:
+                                save_cached_candles(sym, actual_date, df_1m)
                     # Re-fetch at the correct timeframe (always resample since direct fetch failed)
                     if timeframe in direct_tf_timeframes:
                         df = _resample_to_timeframe(df_1m, timeframe)

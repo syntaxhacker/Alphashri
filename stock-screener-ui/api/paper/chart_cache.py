@@ -1,15 +1,18 @@
+import json
 import pickle
+import shutil
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
 
 CACHE_DIR = Path(__file__).parent.parent.parent / "experiments" / "data" / "chart_cache"
 TODAY_TTL_SECONDS = 60
+CACHE_RETENTION_DAYS = 7
 
 
 def _is_today(date: str) -> bool:
-    from datetime import datetime
     import config
     return date == datetime.now(config.IST).strftime('%Y-%m-%d')
 
@@ -21,7 +24,6 @@ def _get_meta_path(path: Path) -> Path:
 def _read_meta(path: Path) -> dict:
     try:
         with open(_get_meta_path(path), "r") as f:
-            import json
             return json.load(f)
     except Exception:
         return {}
@@ -29,11 +31,47 @@ def _read_meta(path: Path) -> dict:
 
 def _write_meta(path: Path) -> None:
     try:
-        import json
         with open(_get_meta_path(path), "w") as f:
             json.dump({"ts": time.time()}, f)
     except Exception:
         pass
+
+
+def _prune_old_cache_dirs(keep_date: str | None = None) -> None:
+    """Best-effort eviction of chart cache date dirs older than CACHE_RETENTION_DAYS.
+
+    Never deletes today's dir. Only removes directories whose names parse as
+    YYYY-MM-DD and are strictly older than the retention window.
+    """
+    try:
+        import config
+        today = datetime.now(config.IST).date()
+        cutoff = today - timedelta(days=CACHE_RETENTION_DAYS)
+    except Exception:
+        return
+
+    try:
+        entries = list(CACHE_DIR.iterdir())
+    except Exception:
+        return
+
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        if keep_date and entry.name == keep_date:
+            continue
+        try:
+            entry_date = datetime.strptime(entry.name, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if entry_date >= today:
+            # Never delete today's dir (or future-dated dirs).
+            continue
+        if entry_date < cutoff:
+            try:
+                shutil.rmtree(entry)
+            except Exception:
+                pass
 
 
 def get_cached_candles(symbol: str, date: str, timeframe: str = None, from_date: str = None) -> tuple[pd.DataFrame | None, bool]:
@@ -77,3 +115,4 @@ def save_cached_candles(symbol: str, date: str, df: pd.DataFrame, timeframe: str
         pickle.dump(df, f)
     if _is_today(date):
         _write_meta(path)
+    _prune_old_cache_dirs(keep_date=date)

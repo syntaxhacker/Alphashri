@@ -1267,6 +1267,8 @@ async def _recorder_loop(interval_sec: float) -> None:
     loop = _loop
     _status["interval_sec"] = float(interval_sec)
     next_tick = loop.time()  # initial tick immediately
+    loop_err_sig: Optional[tuple[str, str]] = None
+    loop_err_streak = 0
     while True:
         try:
             if _market_open():
@@ -1301,15 +1303,38 @@ async def _recorder_loop(interval_sec: float) -> None:
                 # Never burst-catch-up on the first open tick.
                 next_tick = loop.time() + interval_sec
                 await asyncio.sleep(MARKET_CLOSED_SLEEP_SEC)
+            if loop_err_streak:
+                logger.warning(
+                    "options recorder: loop recovered after %d repeated errors (%s)",
+                    loop_err_streak, (loop_err_sig or ("?", "?"))[0])
+            loop_err_streak = 0
+            loop_err_sig = None
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # pragma: no cover - defensive
-            logger.exception("options recorder: loop error (%s) — retrying",
-                             type(exc).__name__)
-            if not _status.get("last_error"):
-                _status["last_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
-            next_tick = loop.time() + interval_sec
-            await asyncio.sleep(interval_sec)
+            sig = (type(exc).__name__, str(exc)[:200])
+            if sig == loop_err_sig:
+                loop_err_streak += 1
+            else:
+                loop_err_sig = sig
+                loop_err_streak = 1
+            _status["last_error"] = f"{sig[0]}: {sig[1]}"
+            if loop_err_streak == 1:
+                logger.exception("options recorder: loop error (%s) — retrying",
+                                 type(exc).__name__)
+            elif loop_err_streak % 30 == 0:
+                logger.warning(
+                    "options recorder: repeated loop error (%s, x%d) — %s; retrying",
+                    sig[0], loop_err_streak, sig[1])
+            # Back off on repeated identical loop errors to avoid log/noise storms.
+            backoff = interval_sec
+            if loop_err_streak > 1:
+                backoff = min(
+                    interval_sec * (2 ** min(loop_err_streak - 1, 4)),
+                    max(interval_sec, 120.0),
+                )
+            next_tick = loop.time() + backoff
+            await asyncio.sleep(backoff)
 
 
 async def start_options_recorder_task(interval_sec: Optional[float] = None) -> None:

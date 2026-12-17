@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import math
@@ -78,6 +79,7 @@ def _clear_cache(universe: object = None) -> None:
             entry["payload"] = None
             entry["building"] = False
         _cache_lock.notify_all()
+    _load_aliases.cache_clear()
 
 
 def _cache_ttl_seconds() -> float:
@@ -235,6 +237,7 @@ def _usd_b_of(row: dict) -> float | None:
     return None
 
 
+@functools.lru_cache(maxsize=1)
 def _load_aliases() -> dict[str, str]:
     aliases = {"M_M": "M&M"}
     try:
