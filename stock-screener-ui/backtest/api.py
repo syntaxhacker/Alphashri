@@ -376,6 +376,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
                 f"{s.get('symbol')}: {s.get('error')}" for s in _skipped if isinstance(s, dict))
             return {'error': f'Backtest failed for all symbols: {_detail}',
                     'skipped_stocks': _skipped}
+        result['strategy'] = strategy_id
         result['variation_id'] = variation_id
         # Promote canonical stats (incl. edge) to top-level for legacy-path
         # callers; FastAPI routes' _base_backtest_response does the same and
