@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -63,6 +64,14 @@ SPARK_MAX_SYMBOLS = 60
 # (60 symbols x 20 ms) ran 208/106/86 ms at 6/12/16 workers against 200/100/80
 # ms ideal. The wait is pool-bound, so 16 buys ~2.4x without a larger pool.
 SPARK_WORKERS = 16
+# A spark fan-out that has already spent this long stops issuing new 1m reads
+# (the measured healthy run is 8-13s); rows past the deadline keep empty sparks.
+SPARK_FETCH_MAX_SECONDS = 30.0
+# Percent of the api Upstox minute/30-min caps reserved before _fetch_sparks
+# fans out ~60 cached 1m reads per universe. Sparklines are cosmetic: below the
+# reserve they are skipped so charts/scans keep the shared budget.
+SPARK_BUDGET_RESERVE_PCT = 50
+SPARK_BUDGET_RESERVE_ENV = "DASHBOARD_SPARK_BUDGET_RESERVE_PCT"
 # 4000, not 3000. This is an input cap, not what bounds the panels: measured,
 # TV returns 4,000 rows for `india` either way and only ~2,450 of those are in
 # the `all_equity` universe list, which is the real binding limit
@@ -139,13 +148,68 @@ def _row_symbol(row: dict) -> str:
     return ticker
 
 
+def _spark_budget_reserve_pct() -> int:
+    raw = os.getenv(SPARK_BUDGET_RESERVE_ENV, "").strip()
+    if not raw:
+        return SPARK_BUDGET_RESERVE_PCT
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return SPARK_BUDGET_RESERVE_PCT
+    return max(0, min(95, value))
+
+
+def _spark_budget_ok() -> bool:
+    """True while the api slice still holds the spark budget reserve.
+
+    Under CI/pytest there is no Redis budget fixture, so allow fetching; any
+    import or probe failure also fails open. Safe to monkeypatch in tests.
+    """
+    if (os.getenv("CI") or "").strip() or (os.getenv("PYTEST_CURRENT_TEST") or "").strip():
+        return True
+    try:
+        from upstox_trader.rate_limiter import (
+            UpstoxRateLimiter,
+            resolve_consumer_30min_cap,
+            resolve_consumer_cap,
+        )
+
+        reserve_pct = _spark_budget_reserve_pct()
+        minute_cap = resolve_consumer_cap("api")
+        thirty_cap = resolve_consumer_30min_cap("api")
+        limiter = UpstoxRateLimiter(consumer="api")
+        minute_remaining = limiter.remaining_minute_budget()
+        thirty_remaining = limiter.remaining_30min_budget()
+        return (
+            minute_remaining >= minute_cap * reserve_pct / 100
+            and thirty_remaining >= thirty_cap * reserve_pct / 100
+        )
+    except Exception:
+        return True
+
+
 def _fetch_sparks(symbols: list[str]) -> dict[str, list[float]]:
-    """Last-30-close 1m sparks, normalized; ``[]`` per symbol on failure."""
+    """Last-30-close 1m sparks, normalized; ``[]`` per symbol on failure.
+
+    Returns ``{}`` when the api Upstox budget is below the reserve and stops
+    issuing new reads past ``SPARK_FETCH_MAX_SECONDS``; the dashboard still
+    renders rows with empty sparks.
+    """
+    out: dict[str, list[float]] = {}
+    capped = list(dict.fromkeys(symbols))[:SPARK_MAX_SYMBOLS]
+    if not capped:
+        return out
+    if not _spark_budget_ok():
+        print("[Dashboard] Spark fetch skipped: api budget reserve reached")
+        return out
+
     from chart_patterns.candles import fetch_for_timeframe
 
-    out: dict[str, list[float]] = {}
+    started = time.monotonic()
 
     def _one(sym: str) -> tuple[str, list[float]]:
+        if time.monotonic() - started > SPARK_FETCH_MAX_SECONDS:
+            return sym, []
         try:
             df = fetch_for_timeframe(sym, "1m")
             if df is None or getattr(df, "empty", True) or "close" not in df.columns:
@@ -154,9 +218,6 @@ def _fetch_sparks(symbols: list[str]) -> dict[str, list[float]]:
         except Exception:
             return sym, []
 
-    capped = list(dict.fromkeys(symbols))[:SPARK_MAX_SYMBOLS]
-    if not capped:
-        return out
     with ThreadPoolExecutor(max_workers=SPARK_WORKERS) as ex:
         for sym, spark in ex.map(_one, capped):
             out[sym] = spark

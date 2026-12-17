@@ -238,6 +238,9 @@ async def screener_prewarm_task():
                     cache_key = make_cache_key("screener", "upstox", "intraday", screener_id)
                     ttl = cache_ttl(cache_key)
                     if ttl is None or ttl < PREWARM_INTERVAL:
+                        if not _upstox_api_budget_ok():
+                            print("[Prewarm] Screener prewarm deferred: api budget reserve reached")
+                            break
                         try:
                             _prewarmed, _ = await stale_while_revalidate(
                                 cache_key,
@@ -305,6 +308,9 @@ async def chart_patterns_bootstrap_task():
             from chart_patterns import jobs as _cp_jobs
 
             if _cp_jobs.list_active():
+                continue
+            if not _upstox_api_budget_ok():
+                print("[Patterns] Bootstrap scan deferred: api budget reserve reached")
                 continue
             try:
                 dto = _cp_jobs.submit(
@@ -1293,6 +1299,55 @@ def _pattern_live_poll_symbols(tiers, seeded_done) -> list[str]:
     return [sym for sym in (tiers or {}) if sym in seeded_done]
 
 
+# Percent of the api consumer's minute and 30-min caps reserved for interactive
+# chart reads and manual scans. Background jobs (screener prewarm, bootstrap
+# pattern scans) only run while the leftover slice still covers this reserve.
+_UPSTOX_API_BUDGET_RESERVE_PCT = 50
+_UPSTOX_API_BUDGET_RESERVE_ENV = "UPSTOX_API_BUDGET_RESERVE_PCT"
+
+
+def _upstox_api_budget_reserve_pct() -> int:
+    raw = os.getenv(_UPSTOX_API_BUDGET_RESERVE_ENV, "").strip()
+    if not raw:
+        return _UPSTOX_API_BUDGET_RESERVE_PCT
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _UPSTOX_API_BUDGET_RESERVE_PCT
+    return max(0, min(95, value))
+
+
+def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
+    """True while the api slice still holds the reserved budget headroom.
+
+    Under CI/pytest there is no Redis budget fixture, so allow background work;
+    any import or probe failure also fails open.
+    """
+    if (os.getenv("CI") or "").strip() or (os.getenv("PYTEST_CURRENT_TEST") or "").strip():
+        return True
+    try:
+        from upstox_trader.rate_limiter import (
+            UpstoxRateLimiter,
+            resolve_consumer_30min_cap,
+            resolve_consumer_cap,
+        )
+
+        if reserve_pct is None:
+            reserve_pct = _upstox_api_budget_reserve_pct()
+        pct = max(0, min(95, int(reserve_pct)))
+        minute_cap = resolve_consumer_cap("api")
+        thirty_cap = resolve_consumer_30min_cap("api")
+        limiter = UpstoxRateLimiter(consumer="api")
+        minute_remaining = limiter.remaining_minute_budget()
+        thirty_remaining = limiter.remaining_30min_budget()
+        return (
+            minute_remaining >= minute_cap * pct / 100
+            and thirty_remaining >= thirty_cap * pct / 100
+        )
+    except Exception:
+        return True
+
+
 # Percent of the api consumer's minute and 30-min caps reserved for pattern
 # scans and interactive chart reads. Live seeding is background work and only
 # spends the leftover slice; without this reserve the ~3.6k-symbol seed walk
@@ -1313,32 +1368,8 @@ def _pattern_live_seed_budget_reserve_pct() -> int:
 
 
 def _pattern_live_seed_budget_ok() -> bool:
-    """True while the api slice still holds the reserved budget headroom.
-
-    Under CI/pytest there is no Redis budget fixture, so allow seeding; any
-    import or probe failure also fails open.
-    """
-    if (os.getenv("CI") or "").strip() or (os.getenv("PYTEST_CURRENT_TEST") or "").strip():
-        return True
-    try:
-        from upstox_trader.rate_limiter import (
-            UpstoxRateLimiter,
-            resolve_consumer_30min_cap,
-            resolve_consumer_cap,
-        )
-
-        reserve_pct = _pattern_live_seed_budget_reserve_pct()
-        minute_cap = resolve_consumer_cap("api")
-        thirty_cap = resolve_consumer_30min_cap("api")
-        limiter = UpstoxRateLimiter(consumer="api")
-        minute_remaining = limiter.remaining_minute_budget()
-        thirty_remaining = limiter.remaining_30min_budget()
-        return (
-            minute_remaining >= minute_cap * reserve_pct / 100
-            and thirty_remaining >= thirty_cap * reserve_pct / 100
-        )
-    except Exception:
-        return True
+    """True while the api slice still holds the reserved budget headroom."""
+    return _upstox_api_budget_ok(_pattern_live_seed_budget_reserve_pct())
 
 
 async def _pattern_live_seed_pass(

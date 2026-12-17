@@ -14,6 +14,7 @@ import httpx
 import os
 import json
 import math
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -328,6 +329,78 @@ def _log_spot_source(source: str) -> None:
         logger.warning("nifty spot source: v2 (/v2/market-quote/ohlc is deprecated)")
     else:
         logger.info("nifty spot source: %s", source)
+
+
+#: Negative-cache TTL for a v3 SPOT 404/not-found response. The 1 Hz report
+#: poller retried ``/v3/market-quote/ohlc`` on every tick, logging an identical
+#: 404 warning and burning a second REST call on the deprecated v2 fallback.
+#: After one such failure, v3 is skipped until the TTL expires so the tick
+#: costs a single v2 read instead of two calls; the cache is shared by the
+#: poller and the direct ``GET /api/options/spot/{underlying}`` route.
+SPOT_V3_UNAVAILABLE_TTL_ENV = "NIFTY_SPOT_V3_UNAVAILABLE_TTL_SEC"
+SPOT_V3_UNAVAILABLE_TTL_DEFAULT = 300.0
+_spot_v3_unavailable_until: float = 0.0
+_spot_v3_lock = threading.Lock()
+
+
+def spot_v3_unavailable_ttl() -> float:
+    """Negative-cache TTL in seconds; ``0`` disables the cache."""
+    raw = str(os.getenv(SPOT_V3_UNAVAILABLE_TTL_ENV) or "").strip()
+    if not raw:
+        return SPOT_V3_UNAVAILABLE_TTL_DEFAULT
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return SPOT_V3_UNAVAILABLE_TTL_DEFAULT
+
+
+def spot_v3_unavailable() -> bool:
+    """True while the process-wide v3 SPOT negative cache is active."""
+    global _spot_v3_unavailable_until
+    now = time.monotonic()
+    with _spot_v3_lock:
+        until = _spot_v3_unavailable_until
+        if until <= 0.0:
+            return False
+        if now < until:
+            return True
+        _spot_v3_unavailable_until = 0.0
+        return False
+
+
+def mark_spot_v3_unavailable(reason: str = "HTTP 404") -> bool:
+    """Record a v3 SPOT failure; return True when this call logged the warning.
+
+    The warning is emitted at most once per active TTL window, not per poll.
+    """
+    global _spot_v3_unavailable_until
+    ttl = spot_v3_unavailable_ttl()
+    now = time.monotonic()
+    with _spot_v3_lock:
+        already_active = now < _spot_v3_unavailable_until
+        _spot_v3_unavailable_until = (now + ttl) if ttl > 0.0 else 0.0
+    if not already_active:
+        logger.warning(
+            "nifty spot: v3 unavailable (%s); skipping v3 for %.0fs "
+            "(falling back to v2; override with %s)",
+            reason, ttl, SPOT_V3_UNAVAILABLE_TTL_ENV,
+        )
+    return not already_active
+
+
+def clear_spot_v3_negative_cache() -> bool:
+    """Clear the v3 SPOT negative cache; return True if it was active."""
+    global _spot_v3_unavailable_until
+    now = time.monotonic()
+    with _spot_v3_lock:
+        was_active = now < _spot_v3_unavailable_until
+        _spot_v3_unavailable_until = 0.0
+    return was_active
+
+
+def reset_spot_v3_negative_cache() -> None:
+    """Reset the v3 SPOT negative cache (tests and explicit recovery)."""
+    clear_spot_v3_negative_cache()
 
 
 #: Fixed human text for structured Upstox failures. Upstream bodies are
@@ -1144,7 +1217,12 @@ async def get_spot_price(underlying: str):
     # :mod:`api.reports_api.nifty_ws` — a direct caller here gets the REST path.
     instrument_key = get_instrument_key(underlying)
     source = spot_source()
-    rest_sources = ["v2"] if source == "v2" else ["v3", "v2"]
+    if source == "v2":
+        rest_sources = ["v2"]
+    elif spot_v3_unavailable():
+        rest_sources = ["v2"]
+    else:
+        rest_sources = ["v3", "v2"]
     last_error: Optional[Exception] = None
     for index, src in enumerate(rest_sources):
         base, endpoint = spot_request(src)
@@ -1159,11 +1237,17 @@ async def get_spot_price(underlying: str):
                 # The token is process-wide; retrying the other version cannot
                 # help and would mask an expired connection as a 500.
                 raise
+            if src == "v3" and e.status_code == 404:
+                # Remember the missing v3 route across polls instead of
+                # retrying (and re-logging the 404) at 1 Hz.
+                mark_spot_v3_unavailable(f"HTTP {e.status_code}")
             last_error = e
         except Exception as e:  # network / schema
             last_error = e
         else:
             spot = _spot_from_payload(data)
+            if src == "v3":
+                clear_spot_v3_negative_cache()
             _log_spot_source(src)
             return {
                 "status": "ok",

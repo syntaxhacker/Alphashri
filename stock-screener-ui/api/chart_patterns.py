@@ -16,7 +16,12 @@ import queue as _queue
 import re
 import threading
 import time as _time
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    TimeoutError as FuturesTimeoutError,
+    as_completed,
+    wait,
+)
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -3100,7 +3105,7 @@ def _sse_event(name: str, payload) -> str:
     return f"event: {name}\ndata: {json.dumps(payload)}\n\n"
 
 
-def _iter_completed_results(futs, stop, out):
+def _iter_completed_results(futs, stop, out, *, deadline=None, label="stream", budget=None):
     """Yield finished futures' results in completion order; abort on stop/failure.
 
     Shared by the results and watch stream workers: both bridge a
@@ -3108,23 +3113,69 @@ def _iter_completed_results(futs, stop, out):
     failure the error is enqueued once (``("error", message)``) and pending
     futures are cancelled; both exits end iteration so the caller's
     ``finally`` still terminates the queue with ``("end", None)``.
+
+    ``deadline`` (a ``time.monotonic()`` timestamp) bounds the whole fan-out:
+    once it passes, already-finished futures are drained and unfinished ones
+    are cancelled, so a hung upstream call cannot pin the stream worker or
+    let its pool join block past the budget. A warning records the counts.
     """
-    for fut in as_completed(futs):
+    futs = list(futs)
+    timeout = None
+    if deadline is not None:
+        timeout = max(0.0, deadline - _time.monotonic())
+    yielded: set = set()
+    try:
+        for fut in as_completed(futs, timeout=timeout):
+            yielded.add(fut)
+            if stop.is_set():
+                for pending in futs:
+                    pending.cancel()
+                return
+            try:
+                yield fut.result()
+            except Exception as exc:
+                _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
+                try:
+                    out.put(("error", _STREAM_ERROR_MESSAGE))
+                except Exception:
+                    pass
+                for pending in futs:
+                    pending.cancel()
+                return
+    except FuturesTimeoutError:
         if stop.is_set():
             for pending in futs:
                 pending.cancel()
             return
-        try:
-            yield fut.result()
-        except Exception as exc:
-            _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
+        # A future may land just as the deadline expires; emit it before
+        # counting what actually stayed unfinished.
+        for fut in futs:
+            if fut in yielded or not fut.done() or fut.cancelled():
+                continue
+            if stop.is_set():
+                for pending in futs:
+                    pending.cancel()
+                return
             try:
-                out.put(("error", _STREAM_ERROR_MESSAGE))
-            except Exception:
-                pass
-            for pending in futs:
-                pending.cancel()
-            return
+                yield fut.result()
+            except Exception as exc:
+                _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
+                try:
+                    out.put(("error", _STREAM_ERROR_MESSAGE))
+                except Exception:
+                    pass
+                for pending in futs:
+                    pending.cancel()
+                return
+        unfinished = [f for f in futs if not f.done() and not f.cancelled()]
+        for pending in unfinished:
+            pending.cancel()
+        if unfinished:
+            _chart_logger.warning(
+                "%s: %d of %d task(s) unfinished at %.1fs budget deadline; "
+                "cancelling pending futures and emitting completed items only",
+                label, len(unfinished), len(futs), float(budget or 0.0),
+            )
 
 
 def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
@@ -3139,6 +3190,7 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
     """
     df_cache: dict = {}
     lock = threading.Lock()
+    aborted = threading.Event()
 
     def _cached_fetch(key):
         with lock:
@@ -3150,25 +3202,42 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
         return df_cache.get(key)
 
     def _task(item):
-        if stop.is_set():
+        if stop.is_set() or aborted.is_set():
             return None
         key = _item_fetch_key(item, default_timeframe)
         df = _cached_fetch(key) if key is not None else None
+        # Late workers past the deadline must not mutate the caller's item or
+        # shared enrichment caches; finalize a copy only while still live.
+        if stop.is_set() or aborted.is_set():
+            return None
+        target = dict(item) if isinstance(item, dict) else item
         return _finalize_item(
-            item, df, key=key, lookback_bars=lookback_bars, max_bars=max_bars,
+            target, df, key=key, lookback_bars=lookback_bars, max_bars=max_bars,
         )
 
     try:
         workers = max(1, min(_STREAM_POOL_WORKERS, len(items) or 1))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        budget = _RESULTS_ENRICH_TIMEOUT_SEC
+        deadline = (_time.monotonic() + budget) if budget > 0 else None
+        pool = ThreadPoolExecutor(max_workers=workers)
+        try:
             futs = [pool.submit(_task, item) for item in items]
-            for enriched in _iter_completed_results(futs, stop, out):
+            for enriched in _iter_completed_results(
+                futs, stop, out, deadline=deadline,
+                label="results stream", budget=budget,
+            ):
                 if enriched is None:
                     continue
                 try:
                     out.put(("item", _sanitize_for_json(enriched)))
                 except Exception:
                     pass
+        finally:
+            # Never use the executor as a context manager here: its exit
+            # joins every worker and would block past the deadline on a fetch
+            # still hung upstream.
+            aborted.set()
+            pool.shutdown(wait=False, cancel_futures=True)
     except Exception as exc:  # pragma: no cover - defensive; worker never raises
         _chart_logger.warning("results stream worker failed: %s", str(exc)[:300])
         try:
@@ -5139,17 +5208,31 @@ def _stream_watch_live_worker(rows, *, min_rel_volume, out, stop):
     try:
         chunks = [rows[i:i + _STREAM_LIVE_CHUNK] for i in range(0, len(rows), _STREAM_LIVE_CHUNK)]
         workers = max(1, min(_STREAM_POOL_WORKERS, len(chunks) or 1))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        budget = _RESULTS_ENRICH_TIMEOUT_SEC
+        deadline = (_time.monotonic() + budget) if budget > 0 else None
+        pool = ThreadPoolExecutor(max_workers=workers)
+        try:
             futs = [
-                pool.submit(watch_mod.live, list(chunk), min_rel_volume=min_rel_volume)
+                pool.submit(
+                    watch_mod.live,
+                    [dict(r) if isinstance(r, dict) else r for r in chunk],
+                    min_rel_volume=min_rel_volume,
+                )
                 for chunk in chunks
             ]
-            for computed in _iter_completed_results(futs, stop, out):
+            for computed in _iter_completed_results(
+                futs, stop, out, deadline=deadline,
+                label="watch stream", budget=budget,
+            ):
                 for live_row in computed or []:
                     try:
                         out.put(("item", _sanitize_for_json(live_row)))
                     except Exception:
                         pass
+        finally:
+            # Same deadline semantics as the results stream: a blocked
+            # watch.live chunk must not hold the pool join open.
+            pool.shutdown(wait=False, cancel_futures=True)
     except Exception as exc:  # pragma: no cover - defensive; worker never raises
         _chart_logger.warning("watch stream worker failed: %s", str(exc)[:300])
         try:
