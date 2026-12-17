@@ -1082,3 +1082,47 @@ def test_network_path_intraday_current_without_expected_date(monkeypatch, tmp_pa
     assert "expected_as_of" not in body
     assert body["as_of"] == "2026-11-16"
     assert body["stale"] is False
+
+
+def test_timeout_stale_fallback_appends_today_tape_bar(monkeypatch, tmp_path):
+    """A timed-out 1D fetch serving the last-good disk frame must still append
+    today's tape bar (the same display edge as a successful fetch), so a slow
+    upstream does not make the chart appear stuck on the previous session."""
+    base = _daily_frame([3300.0, 3382.0, 3430.0], "2026-12-16")
+    _now_frozen(monkeypatch, "2026-12-17", 16, 0)
+    lc = _date.fromisoformat("2026-12-17")
+    monkeypatch.setattr(
+        cp_api.candles, "_last_completed_session", lambda now=None: lc
+    )
+    _seed_cache(monkeypatch, tmp_path, base, symbol="KAYNES")
+    cp_api.candles._PARTIAL_CACHE.clear()
+    monkeypatch.setattr(
+        "market_data.market_data.get_api_client",
+        lambda: _tape_client(day="2026-12-17"),
+    )
+    monkeypatch.setattr(cp_api, "_stored_overlays", lambda *a, **k: [])
+
+    def _timeout(*a, **k):
+        raise TimeoutError("simulated chart fetch timeout")
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _timeout)
+
+    app, client = _chart_client()
+    try:
+        resp = client.get(
+            "/api/chart-patterns/symbol/KAYNES/chart",
+            params={"timeframe": "1D"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["cached"] is True
+    assert body["stale"] is False
+    assert body["as_of"] == "2026-12-17"
+    assert body["detection_as_of"] == "2026-12-16"
+    assert body["appended"] == 1
+    assert body["candles"][-1]["t"] == "2026-12-16T18:30:00+00:00"
+    assert "served last cached frame" in body["note"]
+    assert "timed out" in body["note"]
