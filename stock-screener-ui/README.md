@@ -309,6 +309,16 @@ After migration:
 | `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
 | `BACKTEST_ENGINE` | `candle` (unset) | Backtest engine; `sim` forces the legacy rollback (restart required) |
 
+### Recordings Archive
+
+Recorded market-session JSON/JSONL files under `experiments/data/` are archived
+daily to GitHub Releases by `scripts/archive_recordings.py` (local, authenticated
+`gh` CLI; monthly release tag `recordings-YYYY-MM`). Run manually or via the
+user systemd timer in `scripts/systemd/`. If the keyring is unavailable (e.g.
+under systemd), provide `GH_TOKEN` or `GITHUB_TOKEN` in a private env file such
+as `~/.config/alphashri-recordings.env` (chmod 600, not committed). See
+`docs/RECORDINGS_ARCHIVE.md`.
+
 ## API Endpoints
 
 ### Authentication
