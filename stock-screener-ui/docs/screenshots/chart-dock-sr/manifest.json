@@ -1,7 +1,7 @@
 {
   "feature": "chart-dock-sr",
   "route": "/screener/market (1600 dock via POWERGRID SymbolLink, app-wide SymbolDock chart mode) and /chart/POWERGRID (390)",
-  "head": "1a0ccbfc00b97fce88e94289fd5a1abe8a7ad191",
+  "head": "5fd268aa91702efb42b224608bf24808e0c11b27",
   "viewports": [
     1600,
     390

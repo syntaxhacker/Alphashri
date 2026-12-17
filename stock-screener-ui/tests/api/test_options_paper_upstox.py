@@ -369,6 +369,7 @@ def test_replay_order_uses_upstox_when_local_leg_history_is_absent(
     response = auth_client.post("/api/options-paper/orders", json={
         "underlying": UNDERLYING, "expiry": EXPIRY, "source": "replay",
         "entryTs": ENTRY.isoformat(),
+        "endTs": END.isoformat(),
         "legs": [{"action": "BUY", "opt": "CE", "strike": STRIKE, "lots": 1}],
         "dryRun": True,
     })
