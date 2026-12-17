@@ -24,14 +24,24 @@ from typing import Any
 
 import requests
 
-from .auth import refresh_tv_cookies
+from .auth import get_tv_cookies, refresh_tv_cookies
 from .client import scan_frame
 from .status import tv_feed_status  # noqa: F401 -- kept as a patch point; the heal no longer reads shared status
 
-#: Hard safety bound on cached frames. Real usage is well below this -- a
-#: descriptor is one concrete query, not one per UI filter -- so the cap only
-#: guards against unbounded memory growth from caller-controlled descriptors.
+#: Hard safety bounds on cached frames. Entry count alone is not enough: each
+#: frame can be thousands of rows by dozens of columns, so also cap total
+#: retained memory and rows (LRU eviction applies to all three budgets).
 MAX_CACHE_ENTRIES = 64
+MAX_CACHE_BYTES = 128 * 1024 * 1024
+MAX_CACHE_ROWS = 250_000
+#: A delayed feed frame is cached only briefly so recovery does not require a
+#: second upstream scan when refreshing cookies did not change the jar.
+DELAYED_FRAME_TTL_SECONDS = 15.0
+#: Short failure backoff per descriptor to prevent retry storms during an
+#: upstream outage. Generic failures need consecutive failures; transport
+#: failures arm the backoff immediately.
+FAILURE_BACKOFF_SECONDS = 10.0
+FAILURE_BACKOFF_THRESHOLD = 2
 #: How long a waiter blocks for the singleflight winner's result.
 _SINGLEFLIGHT_WAIT_SEC = 60.0
 #: Monotonic clock, kept as a module attribute so tests can advance it without
@@ -122,18 +132,73 @@ class FrameDescriptor:
 
 
 class _BoundedCache(dict):
-    """LRU dict: insertion order is recency, oldest entry evicted at the cap."""
+    """LRU dict bounded by entry count, retained bytes and retained rows."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.nbytes = 0
+        self.nrows = 0
+
+    @staticmethod
+    def _size(entry: Any) -> tuple[int, int]:
+        return (
+            int(getattr(entry, "nbytes", 0) or 0),
+            int(getattr(entry, "nrows", 0) or 0),
+        )
 
     def _touch(self, key) -> None:
         value = super().pop(key)
         super().__setitem__(key, value)
 
     def __setitem__(self, key, value) -> None:
+        nbytes, nrows = self._size(value)
         if key in self:
-            self._touch(key)
-        elif len(self) >= MAX_CACHE_ENTRIES:
-            super().__delitem__(next(iter(self)))
+            old = super().pop(key)
+            old_bytes, old_rows = self._size(old)
+            self.nbytes -= old_bytes
+            self.nrows -= old_rows
+        # Never retain an entry that alone exceeds a configured budget.
+        if (
+            MAX_CACHE_ENTRIES <= 0
+            or nbytes > MAX_CACHE_BYTES
+            or nrows > MAX_CACHE_ROWS
+        ):
+            return
+        while self and (
+            len(self) >= MAX_CACHE_ENTRIES
+            or self.nbytes + nbytes > MAX_CACHE_BYTES
+            or self.nrows + nrows > MAX_CACHE_ROWS
+        ):
+            old_key = next(iter(self))
+            old = super().pop(old_key)
+            old_bytes, old_rows = self._size(old)
+            self.nbytes -= old_bytes
+            self.nrows -= old_rows
         super().__setitem__(key, value)
+        self.nbytes += nbytes
+        self.nrows += nrows
+
+    def __delitem__(self, key) -> None:
+        value = super().pop(key)
+        nbytes, nrows = self._size(value)
+        self.nbytes -= nbytes
+        self.nrows -= nrows
+
+    def pop(self, key, *default) -> Any:
+        if key not in self:
+            if default:
+                return default[0]
+            raise KeyError(key)
+        value = super().pop(key)
+        nbytes, nrows = self._size(value)
+        self.nbytes -= nbytes
+        self.nrows -= nrows
+        return value
+
+    def clear(self) -> None:
+        super().clear()
+        self.nbytes = 0
+        self.nrows = 0
 
     def __getitem__(self, key):
         value = super().__getitem__(key)
@@ -152,6 +217,15 @@ class _BoundedCache(dict):
 class _Entry:
     stored_at: float
     frame: Any
+    ttl_cap: float | None = None
+    nbytes: int = 0
+    nrows: int = 0
+
+
+@dataclass
+class _FailureMarker:
+    error: BaseException
+    until: float
 
 
 @dataclass
@@ -167,10 +241,69 @@ _cache_lock = threading.RLock()
 #: ``descriptor.cache_key -> _Inflight``
 _inflight: dict[tuple, _Inflight] = {}
 _inflight_lock = threading.Lock()
+#: Bounded per-descriptor failure backoff state (never caches a frame).
+_failure_lock = threading.Lock()
+_failures: dict[tuple, _FailureMarker] = {}
+_failure_streak: dict[tuple, int] = {}
 
 
 def _fresh(entry: _Entry, ttl_seconds: float, now: float) -> bool:
-    return now < entry.stored_at + ttl_seconds
+    ttl = ttl_seconds
+    if entry.ttl_cap is not None:
+        ttl = min(ttl, entry.ttl_cap)
+    return now < entry.stored_at + ttl
+
+
+def _frame_stats(frame: Any) -> tuple[int, int]:
+    """Best-effort (bytes, rows) estimate for a cached frame."""
+    try:
+        nrows = max(0, int(len(frame)))
+    except Exception:
+        nrows = 0
+    nbytes = 0
+    memory_usage = getattr(frame, "memory_usage", None)
+    if callable(memory_usage):
+        try:
+            nbytes = max(0, int(memory_usage(deep=True).sum()))
+        except Exception:
+            try:
+                nbytes = max(0, int(memory_usage(deep=False).sum()))
+            except Exception:
+                nbytes = 0
+    return nbytes, nrows
+
+
+def _clear_failure(key: tuple) -> None:
+    with _failure_lock:
+        _failures.pop(key, None)
+        _failure_streak.pop(key, None)
+
+
+def _active_failure(key: tuple, now: float) -> _FailureMarker | None:
+    with _failure_lock:
+        marker = _failures.get(key)
+        if marker is None:
+            return None
+        if now < marker.until:
+            return marker
+        _failures.pop(key, None)
+        return None
+
+
+def _record_failure(key: tuple, exc: BaseException, now: float) -> None:
+    with _failure_lock:
+        streak = _failure_streak.get(key, 0) + 1
+        _failure_streak[key] = streak
+        transport_error = isinstance(exc, requests.RequestException)
+        if streak >= FAILURE_BACKOFF_THRESHOLD or transport_error:
+            _failures[key] = _FailureMarker(
+                exc, now + max(0.0, float(FAILURE_BACKOFF_SECONDS))
+            )
+        limit = max(1, int(MAX_CACHE_ENTRIES))
+        while len(_failures) > limit:
+            _failures.pop(next(iter(_failures)))
+        while len(_failure_streak) > limit:
+            _failure_streak.pop(next(iter(_failure_streak)))
 
 
 def _dead(inf: _Inflight) -> bool:
@@ -219,16 +352,38 @@ def _first_update_mode(frame: Any) -> str | None:
     return None
 
 
+def _is_delayed_mode(mode: Any) -> bool:
+    return isinstance(mode, str) and mode.startswith("delayed")
+
+
+def _cookies_changed(before: Any, after: Any) -> bool:
+    """True when a refresh yielded a different usable cookie jar."""
+    if after is None:
+        # A refresh that returned no jar cannot have improved the feed. Keep
+        # the historical single retry when no baseline was observable at all
+        # (e.g. a caller/test seam that stubs only refresh_tv_cookies).
+        return before is None
+    if before is None:
+        return True
+    try:
+        return after != before
+    except Exception:
+        return after is not before
+
+
 def _scan_with_heal(scan_kwargs: dict[str, Any]):
     """One scan plus at most one auth refresh and one delayed-feed retry.
 
     Runs entirely inside the singleflight winner's try block, so waiters see
     either the healed frame or the final exception -- never a failed frame.
+    Auth retry belongs to the transport layer (`scan_raw`); an HTTPError
+    already marked as transport-retried is surfaced rather than refreshed and
+    retried a second time here.
     """
     try:
         frame = scan_frame(**scan_kwargs)
     except requests.HTTPError as exc:
-        if not _auth_failure(exc):
+        if not _auth_failure(exc) or getattr(exc, "_tv_auth_retried", False):
             raise
         refresh_tv_cookies()
         frame = scan_frame(**scan_kwargs)
@@ -238,9 +393,11 @@ def _scan_with_heal(scan_kwargs: dict[str, Any]):
     # descriptor never requested ``update_mode`` carry no mode at all --
     # neither may spend a second upstream scan inside this call.
     mode = _first_update_mode(frame)
-    if isinstance(mode, str) and mode.startswith("delayed"):
-        refresh_tv_cookies()
-        frame = scan_frame(**scan_kwargs)
+    if _is_delayed_mode(mode):
+        before = get_tv_cookies()
+        after = refresh_tv_cookies()
+        if _cookies_changed(before, after):
+            frame = scan_frame(**scan_kwargs)
     return frame
 
 
@@ -253,8 +410,9 @@ def scan_frame_cached(
 
     ``force`` bypasses the freshness check (not the singleflight, so concurrent
     forces still share one scan). Exceptions are propagated to every waiter
-    but never stored in the cache. The returned DataFrame is cache-owned and
-    must be treated as read-only.
+    but never stored in the cache; repeated failures arm a short per-descriptor
+    backoff marker to prevent retry storms. The returned DataFrame is
+    cache-owned and must be treated as read-only.
     """
     key = descriptor.cache_key
     now = _monotonic()
@@ -263,6 +421,9 @@ def scan_frame_cached(
             entry = _cache.get(key)
         if entry is not None and _fresh(entry, ttl_seconds, now):
             return entry.frame
+        marker = _active_failure(key, now)
+        if marker is not None:
+            raise marker.error
 
     inf, am_winner = _claim(key)
     if not am_winner:
@@ -275,10 +436,20 @@ def scan_frame_cached(
     try:
         frame = _scan_with_heal(descriptor.to_scan_kwargs())
         with _cache_lock:
-            _cache[key] = _Entry(_monotonic(), frame)
+            delayed = _is_delayed_mode(_first_update_mode(frame))
+            nbytes, nrows = _frame_stats(frame)
+            _cache[key] = _Entry(
+                _monotonic(),
+                frame,
+                ttl_cap=DELAYED_FRAME_TTL_SECONDS if delayed else None,
+                nbytes=nbytes,
+                nrows=nrows,
+            )
+        _clear_failure(key)
         inf.frame = frame
-    except BaseException as exc:  # surface the failure, never cache it
+    except BaseException as exc:  # surface the failure, never cache a frame
         inf.exc = exc
+        _record_failure(key, exc, _monotonic())
         raise
     finally:
         _complete(key, inf)
@@ -287,11 +458,16 @@ def scan_frame_cached(
 
 def invalidate(descriptor: FrameDescriptor) -> None:
     """Drop the cached frame for one descriptor (in-flight scans are untouched)."""
+    key = descriptor.cache_key
     with _cache_lock:
-        _cache.pop(descriptor.cache_key, None)
+        _cache.pop(key, None)
+    _clear_failure(key)
 
 
 def clear() -> None:
-    """Drop every cached frame."""
+    """Drop every cached frame and failure-backoff marker."""
     with _cache_lock:
         _cache.clear()
+    with _failure_lock:
+        _failures.clear()
+        _failure_streak.clear()

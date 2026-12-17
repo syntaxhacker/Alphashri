@@ -1,9 +1,26 @@
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import { fetchCorrelation } from "../api/correlation";
 import type { CorrelationDataPoint, CorrelationMeta } from "../api/correlation";
 
-const { subscribe, notify } = createSubscriber();
-export { subscribe, notify };
+type CorrelationField =
+  | "symbols"
+  | "requestedSymbols"
+  | "droppedSymbols"
+  | "pairCounts"
+  | "warning"
+  | "method"
+  | "cached"
+  | "timeframe"
+  | "period"
+  | "periodUnit"
+  | "matrix"
+  | "normalized"
+  | "meta"
+  | "isLoading"
+  | "error";
+
+const { subscribe, subscribeToFields, notify } = createFieldSubscriber<CorrelationField>();
+export { subscribe, subscribeToFields, notify };
 
 /** Axis symbols from the last response (`response.symbols`); indexes matrix rows/cols and chart series. */
 export let symbols: string[] = [];
@@ -26,49 +43,49 @@ export let error: string | null = null;
 export function setSymbols(s: string[]) {
   requestedSymbols = s;
   symbols = s;
-  notify();
+  notify(["symbols", "requestedSymbols"]);
 }
 
 export function addSymbol(symbol: string) {
   if (!requestedSymbols.includes(symbol)) {
     requestedSymbols = [...requestedSymbols, symbol];
     symbols = requestedSymbols;
-    notify();
+    notify(["symbols", "requestedSymbols"]);
   }
 }
 
 export function removeSymbol(symbol: string) {
   requestedSymbols = requestedSymbols.filter((s) => s !== symbol);
   symbols = requestedSymbols;
-  notify();
+  notify(["symbols", "requestedSymbols"]);
 }
 
 export function setTimeframe(tf: "daily" | "intraday") {
   timeframe = tf;
-  notify();
+  notify(["timeframe"]);
 }
 
 export function setPeriod(p: number) {
   period = p;
-  notify();
+  notify(["period"]);
 }
 
 export function setPeriodUnit(u: "days" | "minutes") {
   periodUnit = u;
-  notify();
+  notify(["periodUnit"]);
 }
 
 export function setIsLoading(loading: boolean) {
   isLoading = loading;
-  notify();
+  notify(["isLoading"]);
 }
 
 export function setError(err: string | null) {
   error = err;
-  notify();
+  notify(["error"]);
 }
 
-export function setCorrelationData(data: {
+interface CorrelationPayload {
   matrix: (number | null)[][];
   symbols?: string[];
   dropped_symbols?: string[];
@@ -78,7 +95,21 @@ export function setCorrelationData(data: {
   warning?: string | null;
   normalized: Record<string, CorrelationDataPoint[]>;
   meta: CorrelationMeta;
-}) {
+}
+
+const CORRELATION_DATA_FIELDS: readonly CorrelationField[] = [
+  "matrix",
+  "symbols",
+  "droppedSymbols",
+  "pairCounts",
+  "method",
+  "cached",
+  "warning",
+  "normalized",
+  "meta",
+];
+
+function writeCorrelationData(data: CorrelationPayload): void {
   matrix = data.matrix;
   // The response axis wins over the requested list: a dropped symbol must not
   // shift matrix labels. Requested symbols stay in `requestedSymbols`.
@@ -90,7 +121,11 @@ export function setCorrelationData(data: {
   warning = data.warning ?? null;
   normalized = data.normalized;
   meta = data.meta;
-  notify();
+}
+
+export function setCorrelationData(data: CorrelationPayload) {
+  writeCorrelationData(data);
+  notify(CORRELATION_DATA_FIELDS);
 }
 
 // The deep-linked tab, the Calculate button and a Compare landing can all fire
@@ -101,8 +136,10 @@ let requestGeneration = 0;
 export async function fetchCorrelationData() {
   const generation = ++requestGeneration;
   const requested = requestedSymbols.length ? [...requestedSymbols] : [...symbols];
-  setIsLoading(true);
-  setError(null);
+  // Start and settle each publish one field-scoped notification.
+  isLoading = true;
+  error = null;
+  notify(["isLoading", "error"]);
   try {
     const response = await fetchCorrelation({
       symbols: requested,
@@ -111,7 +148,7 @@ export async function fetchCorrelationData() {
       period_unit: periodUnit,
     });
     if (generation !== requestGeneration) return;
-    setCorrelationData({
+    writeCorrelationData({
       matrix: response.matrix,
       symbols: response.symbols ?? requested,
       dropped_symbols: response.dropped_symbols ?? [],
@@ -122,13 +159,13 @@ export async function fetchCorrelationData() {
       normalized: response.normalized,
       meta: response.meta,
     });
-    setError(null);
+    error = null;
+    isLoading = false;
+    notify([...CORRELATION_DATA_FIELDS, "error", "isLoading"]);
   } catch (err) {
     if (generation !== requestGeneration) return;
-    setError(err instanceof Error ? err.message : "Failed to fetch correlation data");
-  } finally {
-    if (generation === requestGeneration) {
-      setIsLoading(false);
-    }
+    error = err instanceof Error ? err.message : "Failed to fetch correlation data";
+    isLoading = false;
+    notify(["error", "isLoading"]);
   }
 }

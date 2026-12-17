@@ -24,6 +24,8 @@ vi.mock("../state/paperTrading", () => ({
   setActivityEvents: vi.fn(),
   setAggregatedLoading: vi.fn(),
   setAggregatedData: vi.fn(),
+  beginPaperTradingBatch: vi.fn(),
+  endPaperTradingBatch: vi.fn(),
 }));
 
 vi.mock("../state/auth", () => ({

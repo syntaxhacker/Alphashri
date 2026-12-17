@@ -28,6 +28,7 @@ export function useStoreSubscription(subscribe: (callback: () => void) => () => 
 export function useStoreSnapshot<T>(
   subscribe: (callback: () => void) => () => void,
   getState: () => T,
+  equals?: (prev: T, next: T) => boolean,
 ): () => T {
   const [version, setVersion] = createSignal(0);
 
@@ -36,10 +37,14 @@ export function useStoreSnapshot<T>(
     onCleanup(() => unsubscribe());
   });
 
-  return createMemo(() => {
-    // The memo must read the getter: Solid tracks dependencies on reads, so
-    // reading the setter never invalidates this memo when the store notifies.
-    version();
-    return getState();
-  });
+  return createMemo(
+    () => {
+      // The memo must read the getter: Solid tracks dependencies on reads, so
+      // reading the setter never invalidates this memo when the store notifies.
+      version();
+      return getState();
+    },
+    undefined,
+    equals ? { equals } : undefined,
+  );
 }

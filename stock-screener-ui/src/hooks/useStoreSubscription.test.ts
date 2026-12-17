@@ -98,4 +98,29 @@ describe("useStoreSnapshot", () => {
     expect(getState).toHaveBeenCalledTimes(3);
     expect(result.current()).toBe(2);
   });
+
+  it("honours an equality comparator so equivalent snapshots keep the previous reference", () => {
+    let notify: (() => void) | null = null;
+    const subscribe = vi.fn((cb: () => void) => {
+      notify = cb;
+      return vi.fn();
+    });
+    const first = { items: ["a"], loading: false };
+    const getState = vi.fn(() => ({ items: ["a"], loading: false }));
+
+    const { result } = renderSolidHook(() =>
+      useStoreSnapshot(subscribe, getState, (prev, next) =>
+        prev.items.length === next.items.length &&
+        prev.items.every((item, index) => item === next.items[index]) &&
+        prev.loading === next.loading,
+      ),
+    );
+
+    const initial = result.current();
+    expect(initial).toEqual(first);
+    notify!();
+    expect(getState).toHaveBeenCalledTimes(2);
+    // Equal by comparator: the memo retains the previous snapshot reference.
+    expect(result.current()).toBe(initial);
+  });
 });

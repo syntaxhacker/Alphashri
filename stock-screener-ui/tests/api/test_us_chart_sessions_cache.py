@@ -17,6 +17,8 @@ import pytest
 from chart_patterns import us_cache
 from market_data.providers import sessions
 
+pytestmark = pytest.mark.unit
+
 
 def _et(year, month, day, hour=0, minute=0) -> datetime:
     return datetime(year, month, day, hour, minute, tzinfo=sessions.ET)
@@ -96,6 +98,50 @@ def test_previous_us_session_walks_weekends_and_holidays():
     assert sessions.previous_us_session("2026-11-27") == date(2026, 11, 25)  # skip Thanksgiving
     with pytest.raises(ValueError):
         sessions.previous_us_session("bad-date")
+
+
+def test_is_session_caches_per_date(monkeypatch):
+    calls = []
+
+    def fake_calendar_session(d):
+        calls.append(d)
+        return d.weekday() < 5
+
+    monkeypatch.setattr(sessions, "_calendar_session", fake_calendar_session)
+    sessions._clear_session_cache()
+    try:
+        assert sessions.is_us_session_date("2026-11-17") is True
+        assert sessions.is_us_session_date("2026-11-17") is True
+        assert sessions.is_us_session_date(date(2026, 11, 17)) is True
+        assert calls == [date(2026, 11, 17)]
+    finally:
+        sessions._clear_session_cache()
+
+
+def test_calendar_object_resolved_once_for_walk(monkeypatch):
+    import sys
+    import types
+
+    resolved = []
+
+    class FakeCalendar:
+        def is_session(self, day: str) -> bool:
+            return day != "2026-11-26"
+
+    def get_calendar(name: str):
+        resolved.append(name)
+        return FakeCalendar()
+
+    module = types.ModuleType("exchange_calendars")
+    module.get_calendar = get_calendar
+    monkeypatch.setitem(sys.modules, "exchange_calendars", module)
+    sessions._clear_session_cache()
+    try:
+        assert sessions.previous_us_session("2026-11-27") == date(2026, 11, 25)
+        assert sessions.previous_us_session("2026-11-27") == date(2026, 11, 25)
+        assert resolved == ["XNYS"]
+    finally:
+        sessions._clear_session_cache()
 
 
 

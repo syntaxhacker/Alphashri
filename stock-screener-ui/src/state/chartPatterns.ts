@@ -5,7 +5,7 @@
  * for store data). All async loaders live here; the hook just subscribes.
  */
 
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import { API_BASE } from "../api/config";
 import { fetchWithAuth } from "./auth";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
@@ -472,8 +472,12 @@ export function mergeStreamedHits(
  */
 const autoScanRequested = new Set<string>();
 
-const { subscribe, notify } = createSubscriber();
-export { subscribe };
+type ChartPatternsField = keyof ChartPatternsState;
+
+const { subscribe, subscribeToFields, notify } = createFieldSubscriber<ChartPatternsField>();
+export { subscribe, subscribeToFields };
+
+const ALL_FIELDS = Object.keys(createInitialState()) as ChartPatternsField[];
 
 export function getChartPatternsState(): ChartPatternsState {
   return state;
@@ -484,7 +488,10 @@ function patch(partial: Partial<ChartPatternsState>): void {
   // can never survive a later successful load. Failure patches carry both.
   const next = "error" in partial ? { apiError: null, ...partial } : partial;
   state = { ...state, ...next };
-  notify();
+  // Notify only the fields in this patch: the 50ms stream flush only touches
+  // `results`, so unrelated panel fields (timeframes/universe/scanning/error)
+  // stay quiet until they actually change.
+  notify(Object.keys(next) as ChartPatternsField[]);
 }
 
 function toMessage(error: unknown, fallback: string): string {
@@ -1889,5 +1896,5 @@ export function resetChartPatternsState(): void {
   autoScanRequested.clear();
   catalogBootstrap = null;
   state = createInitialState();
-  notify();
+  notify(ALL_FIELDS);
 }

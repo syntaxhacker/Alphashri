@@ -12,18 +12,18 @@ import {
 } from "@/ui";
 import { IconAlertCircle, IconChartLine } from "./icons";
 import {
-  subscribe,
-  symbols,
-  requestedSymbols,
-  droppedSymbols,
-  warning,
-  timeframe,
-  period,
-  matrix,
-  normalized,
-  meta,
-  isLoading,
-  error,
+  subscribeToFields,
+  symbols as storeSymbols,
+  requestedSymbols as storeRequestedSymbols,
+  droppedSymbols as storeDroppedSymbols,
+  warning as storeWarning,
+  timeframe as storeTimeframe,
+  period as storePeriod,
+  matrix as storeMatrix,
+  normalized as storeNormalized,
+  meta as storeMeta,
+  isLoading as storeIsLoading,
+  error as storeError,
   setSymbols,
   setTimeframe,
   setPeriod,
@@ -50,7 +50,19 @@ function firstParam(value: string | string[] | undefined): string | null {
 }
 
 export function CorrelationTab() {
-  const store = useStoreSnapshot(subscribe, () => ({ symbols, requestedSymbols, droppedSymbols, warning, timeframe, period, matrix, normalized, meta, isLoading, error }));
+  // One field-scoped subscription per slice: a loading toggle no longer wakes
+  // matrix/chart memos, and each selector returns a primitive/reference rather
+  // than building a fresh combined object on every store notify.
+  const symbols = useStoreSnapshot((cb) => subscribeToFields(["symbols"], cb), () => storeSymbols);
+  const droppedSymbols = useStoreSnapshot((cb) => subscribeToFields(["droppedSymbols"], cb), () => storeDroppedSymbols);
+  const warning = useStoreSnapshot((cb) => subscribeToFields(["warning"], cb), () => storeWarning);
+  const timeframe = useStoreSnapshot((cb) => subscribeToFields(["timeframe"], cb), () => storeTimeframe);
+  const period = useStoreSnapshot((cb) => subscribeToFields(["period"], cb), () => storePeriod);
+  const matrix = useStoreSnapshot((cb) => subscribeToFields(["matrix"], cb), () => storeMatrix);
+  const normalized = useStoreSnapshot((cb) => subscribeToFields(["normalized"], cb), () => storeNormalized);
+  const meta = useStoreSnapshot((cb) => subscribeToFields(["meta"], cb), () => storeMeta);
+  const isLoading = useStoreSnapshot((cb) => subscribeToFields(["isLoading"], cb), () => storeIsLoading);
+  const error = useStoreSnapshot((cb) => subscribeToFields(["error"], cb), () => storeError);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [searchData, setSearchData] = createSignal<SymbolResult[]>([]);
@@ -60,7 +72,7 @@ export function CorrelationTab() {
   // backend dropped stays visible and retryable after a partial response.
   const [localSymbols, setLocalSymbols] = createSignal<string[]>(
     firstParam(searchParams.symbols)?.split(",").filter(Boolean) ??
-      (requestedSymbols?.length ? requestedSymbols : symbols),
+      (storeRequestedSymbols.length ? storeRequestedSymbols : storeSymbols),
   );
 
   const applyPeriodOption = (option: PeriodOption) => {
@@ -115,7 +127,7 @@ export function CorrelationTab() {
 
   const handlePeriodChange = (value: string | null) => {
     if (!value) return;
-    applyPeriodOption(resolvePeriodOption(store().timeframe, value));
+    applyPeriodOption(resolvePeriodOption(timeframe(), value));
   };
 
   const handleCalculate = () => {
@@ -124,17 +136,17 @@ export function CorrelationTab() {
     setSearchParams(
       {
         symbols: localSymbols().join(","),
-        timeframe: store().timeframe,
-        period: store().period.toString(),
+        timeframe: timeframe(),
+        period: period().toString(),
       },
       { replace: true },
     );
   };
 
-  const periods = () => periodsFor(store().timeframe);
-  const currentPeriod = () => store().period.toString();
-  const currentPeriodOption = () => resolvePeriodOption(store().timeframe, currentPeriod());
-  const isIntraday = () => store().timeframe === "intraday";
+  const periods = () => periodsFor(timeframe());
+  const currentPeriod = () => period().toString();
+  const currentPeriodOption = () => resolvePeriodOption(timeframe(), currentPeriod());
+  const isIntraday = () => timeframe() === "intraday";
 
   return (
     <Stack spacing={2} className="h-full w-full min-h-0" data-testid="correlation-tab">
@@ -153,7 +165,7 @@ export function CorrelationTab() {
             aria-label="Symbols"
           />
           <SegmentedControl
-            value={store().timeframe}
+            value={timeframe()}
             onChange={handleTimeframeChange}
             data={[
               { label: "Daily", value: "daily" },
@@ -175,7 +187,7 @@ export function CorrelationTab() {
           </div>
           <Button
             onClick={handleCalculate}
-            loading={store().isLoading}
+            loading={isLoading()}
             disabled={localSymbols().length < 2}
             size="sm"
             leftSection={<IconChartLine size={16} />}
@@ -184,25 +196,25 @@ export function CorrelationTab() {
           </Button>
         </ToolbarRow>
 
-        <Show when={store().error}>
+        <Show when={error()}>
           <Alert icon={<IconAlertCircle size={16} />} color="error">
-            {store().error}
+            {error()}
           </Alert>
         </Show>
 
-        <Show when={store().droppedSymbols?.length}>
+        <Show when={droppedSymbols().length}>
           <Alert color="warning" data-testid="correlation-dropped-symbols">
-            Dropped symbols: {store().droppedSymbols.join(", ")}
+            Dropped symbols: {droppedSymbols().join(", ")}
           </Alert>
         </Show>
 
-        <Show when={store().warning}>
+        <Show when={warning()}>
           <Alert color="warning" data-testid="correlation-warning">
-            {store().warning}
+            {warning()}
           </Alert>
         </Show>
 
-        <Show when={store().meta}>
+        <Show when={meta()}>
           {(m) => (
             <CompactStatGrid>
               <CompactStat
@@ -210,7 +222,7 @@ export function CorrelationTab() {
                 value={`${formatDateRange(m().start_date)} → ${formatDateRange(m().end_date)}`}
               />
               <CompactStat label="Data Points" value={m().data_points} />
-              <CompactStat label="Symbols" value={store().symbols.length} />
+              <CompactStat label="Symbols" value={symbols().length} />
               <CompactStat label="Timeframe" value={isIntraday() ? "Intraday" : "Daily"} />
             </CompactStatGrid>
           )}
@@ -221,11 +233,11 @@ export function CorrelationTab() {
           it overflows upward and covers the controls in the panel above. */}
       <Stack spacing={2} className="min-h-0 flex-1 overflow-hidden">
         <CompactPanel title="Correlation Matrix">
-          <CorrelationMatrix matrix={store().matrix || []} symbols={store().symbols} isLoading={store().isLoading} />
+          <CorrelationMatrix matrix={matrix() || []} symbols={symbols()} isLoading={isLoading()} />
         </CompactPanel>
 
         <CompactPanel title="Normalized Price Chart">
-          <CorrelationChart normalized={store().normalized || {}} symbols={store().symbols} isLoading={store().isLoading} />
+          <CorrelationChart normalized={normalized() || {}} symbols={symbols()} isLoading={isLoading()} />
         </CompactPanel>
       </Stack>
     </Stack>

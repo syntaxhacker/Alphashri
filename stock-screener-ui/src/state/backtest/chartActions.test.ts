@@ -95,6 +95,31 @@ describe("chartActions", () => {
     expect(stored.visuals).toEqual({ overlays: [] });
   });
 
+  it("setChartDataBatch updates tradeHistory like sequential setChartData", () => {
+    state.tradeHistory = [{ id: 0 }];
+    state.tradeHistorySymbol = "OLD";
+    const withTrades = {
+      symbol: "INFY",
+      candles: [],
+      trades: [{ trade_id: 1, type: "entry", trade: { net_pnl: 100 } }],
+    } as any;
+    const noTrades = { symbol: "TCS", candles: [], trades: [] } as any;
+    actions.setChartDataBatch({ INFY: withTrades, TCS: noTrades });
+    expect(patches).toHaveLength(1);
+    expect(patches[0].tradeHistory).toEqual([{ id: 1, net_pnl: 100 }]);
+    expect(patches[0].tradeHistorySymbol).toBe("INFY");
+    expect(patches[0].chartData.get("INFY")).toBe(withTrades);
+    expect(patches[0].chartData.get("TCS")).toBe(noTrades);
+  });
+
+  it("setChartDataBatch clears stale tradeHistory when current symbol is refetched empty", () => {
+    state.tradeHistory = [{ id: 7 }];
+    state.tradeHistorySymbol = "INFY";
+    actions.setChartDataBatch({ INFY: { symbol: "INFY", candles: [], trades: [] } as any });
+    expect(patches[0].tradeHistory).toEqual([]);
+    expect(patches[0].tradeHistorySymbol).toBe("INFY");
+  });
+
   it("setChartData sets tradeHistory via chartTradesToTrades when trades exist", () => {
     const data = { symbol: "INFY", trades: [{ trade_id: 1, trade: { net_pnl: 100 } }] } as any;
     actions.setChartData("INFY", data);

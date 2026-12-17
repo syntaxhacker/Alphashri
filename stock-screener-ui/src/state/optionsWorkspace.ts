@@ -30,6 +30,9 @@ export interface CreateOptionsWorkspaceOptions {
   persist?: boolean;
 }
 
+/** Trailing localStorage persistence delay; in-memory state updates immediately. */
+export const WORKSPACE_PERSIST_DEBOUNCE_MS = 300;
+
 let idSeq = 0;
 
 function nextLegId(used: Set<string>): string {
@@ -45,9 +48,27 @@ export function createOptionsWorkspace(options: CreateOptionsWorkspaceOptions = 
   const initial = normalizeOptionsWorkspaceState(options.initialState ?? loadInitialOptionsWorkspace());
   const [state, setState] = createStore<OptionsWorkspaceState>(initial);
 
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function schedulePersist(): void {
+    if (options.persist === false) return;
+    if (persistTimer !== null) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      saveOptionsWorkspace(unwrap(state));
+    }, WORKSPACE_PERSIST_DEBOUNCE_MS);
+  }
+
+  function cancelPersist(): void {
+    if (persistTimer !== null) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+  }
+
   function commit(next: OptionsWorkspaceState): void {
     setState(reconcile(normalizeOptionsWorkspaceState(next)));
-    if (options.persist !== false) saveOptionsWorkspace(unwrap(state));
+    schedulePersist();
   }
 
   function mutate(update: (current: OptionsWorkspaceState) => OptionsWorkspaceState): void {
@@ -59,7 +80,7 @@ export function createOptionsWorkspace(options: CreateOptionsWorkspaceOptions = 
     if (!decoded) return false;
     setState(reconcile(decoded));
     markOptionsWorkspaceMigrated();
-    if (options.persist !== false) saveOptionsWorkspace(unwrap(state));
+    schedulePersist();
     return true;
   }
 
@@ -160,6 +181,7 @@ export function createOptionsWorkspace(options: CreateOptionsWorkspaceOptions = 
   }
 
   function clear(): void {
+    cancelPersist();
     setState(reconcile(createDefaultOptionsWorkspaceState()));
     clearSavedOptionsWorkspace();
   }

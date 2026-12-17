@@ -26,6 +26,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
+import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -578,10 +579,15 @@ def _fetch_backfill_tape(api, symbol: str, today_str: str) -> Optional[pd.DataFr
     if tape is None or tape.empty:
         return None
     try:
-        tape = _normalize_tz(tape).sort_index()
+        tape = _prepare_tape(tape)
     except Exception:
         return None
     return None if tape.empty else tape
+
+
+def _prepare_tape(tape: pd.DataFrame) -> pd.DataFrame:
+    """Normalize a raw tape to UTC and sort it once at the fetch boundary."""
+    return _normalize_tz(tape).sort_index()
 
 
 def _tape_session_rows(tape: pd.DataFrame, session_date) -> Optional[pd.DataFrame]:
@@ -594,7 +600,25 @@ def _tape_session_rows(tape: pd.DataFrame, session_date) -> Optional[pd.DataFram
         return None
 
 
-def _synthesize_bar_from_tape(tape: pd.DataFrame) -> Optional[pd.DataFrame]:
+def _ensure_tape_normalized_sorted(tape: pd.DataFrame) -> pd.DataFrame:
+    """Normalize/sort a tape only when it is not already UTC-sorted.
+
+    The 1-minute tape is prepared once at the fetch boundary
+    (:func:`_fetch_backfill_tape`); session-group aggregation passes already
+    prepared slices through with ``_prepared=True``, so this is a cheap no-op
+    for them while still accepting raw external callers.
+    """
+    idx = tape.index
+    if getattr(idx, "tz", None) is None or str(idx.tz) != "UTC":
+        return _prepare_tape(tape)
+    if not idx.is_monotonic_increasing:
+        return tape.sort_index()
+    return tape
+
+
+def _synthesize_bar_from_tape(
+    tape: pd.DataFrame, *, _prepared: bool = False
+) -> Optional[pd.DataFrame]:
     """Aggregate one session's 1-minute tape into a single daily bar.
 
     O = first open, H = max high, L = min low, C = last close, V = summed
@@ -606,7 +630,8 @@ def _synthesize_bar_from_tape(tape: pd.DataFrame) -> Optional[pd.DataFrame]:
     """
     if tape is None or tape.empty:
         return None
-    tape = _normalize_tz(tape).sort_index()
+    if not _prepared:
+        tape = _ensure_tape_normalized_sorted(tape)
     if tape.empty:
         return None
     row = {
@@ -673,7 +698,7 @@ def _backfill_completed_daily_sessions(
     if tape is None or tape.empty:
         return df
     try:
-        tape = _normalize_tz(tape).sort_index()
+        tape = _ensure_tape_normalized_sorted(tape)
     except Exception:
         return df
     if tape.empty:
@@ -682,6 +707,12 @@ def _backfill_completed_daily_sessions(
         session_days = tape.index.tz_convert(_IST).normalize()
     except Exception:
         return df
+    # Precompute the frame's IST session dates once; rebuilding this index per
+    # tape session made the loop O(sessions x daily bars).
+    try:
+        existing_session_days = set(df.index.tz_convert(_IST).normalize())
+    except Exception:
+        existing_session_days = set()
     parts: list[pd.DataFrame] = [df]
     for day, group in tape.groupby(session_days):
         try:
@@ -693,9 +724,9 @@ def _backfill_completed_daily_sessions(
             continue  # in-progress/future session stays opt-in (include_partial_today)
         if (today_date - session_date).days > _DAILY_BACKFILL_LOOKBACK_DAYS:
             continue  # official history, not a recent gap
-        if _has_session_bar(df, group.index[0]):
+        if day in existing_session_days:
             continue  # official bar already covers this session
-        bar = _synthesize_bar_from_tape(group)
+        bar = _synthesize_bar_from_tape(group, _prepared=True)
         if bar is not None and not bar.empty:
             parts.append(bar)
     if len(parts) == 1:
@@ -762,6 +793,11 @@ def _daily_live_edge(
     else:
         tape = _fetch_backfill_tape(api, symbol, today_str)
         if tape is not None and not tape.empty:
+            try:
+                tape = _ensure_tape_normalized_sorted(tape)
+            except Exception:
+                tape = None
+        if tape is not None and not tape.empty:
             df = _backfill_completed_daily_sessions(
                 api, symbol, df, today_str, tape=tape
             )
@@ -773,7 +809,7 @@ def _daily_live_edge(
         if tape is not None and not tape.empty:
             try:
                 today_rows = _tape_session_rows(tape, today_date)
-                synth = _synthesize_bar_from_tape(today_rows)
+                synth = _synthesize_bar_from_tape(today_rows, _prepared=True)
             except Exception:
                 synth = None
         if (synth is None or synth.empty):
@@ -810,43 +846,169 @@ def _synthetic_today_bar(api, symbol: str) -> Optional[pd.DataFrame]:
 #: Max instrument keys per /v3/market-quote/ohlc request (SDK documents ~500).
 _OHLC_BATCH_CHUNK = 500
 
+#: Max concurrent OHLC chunk fetches (chunks are ~0.4s each sequential;
+#: a full 8-chunk cycle drops from ~3.2s to ~0.8s wall). Shared by I1 and 1d.
+_I1_MAX_WORKERS = 8
+
+_OHLC_EXECUTOR: Optional[ThreadPoolExecutor] = None
+_OHLC_EXECUTOR_LOCK = threading.Lock()
+
+
+def _get_ohlc_executor() -> ThreadPoolExecutor:
+    """Process-wide bounded executor reused across OHLC chunk fetches/ticks."""
+    global _OHLC_EXECUTOR
+    if _OHLC_EXECUTOR is None:
+        with _OHLC_EXECUTOR_LOCK:
+            if _OHLC_EXECUTOR is None:
+                _OHLC_EXECUTOR = ThreadPoolExecutor(
+                    max_workers=_I1_MAX_WORKERS,
+                    thread_name_prefix="ohlc-chunk",
+                )
+    return _OHLC_EXECUTOR
+
+
+def _map_ohlc_chunks(chunks: list, fn) -> list:
+    """Run ``fn`` over ``chunks`` on the reusable bounded executor.
+
+    A single chunk runs inline (no executor hop). Chunk callables catch their
+    own failures, so one bad chunk cannot poison the others; each result dict
+    is merged by the caller in the parent thread.
+    """
+    if not chunks:
+        return []
+    if len(chunks) == 1:
+        return [fn(chunks[0])]
+    try:
+        pool = _get_ohlc_executor()
+    except Exception:
+        return [fn(chunk) for chunk in chunks]
+    futures = [pool.submit(fn, chunk) for chunk in chunks]
+    results: list = []
+    for future in futures:
+        try:
+            results.append(future.result())
+        except Exception:
+            results.append({})
+    return results
+
+
+#: Normalized symbol -> instrument key cache, scoped to the active DB session
+#: factory so a test/process DB swap cannot reuse stale mappings.
+_OHLC_KEY_CACHE_LOCK = threading.Lock()
+_OHLC_KEY_CACHE_FACTORY = None
+_OHLC_KEY_CACHE: dict[str, str] = {}
+_OHLC_KEY_CACHE_FULLY_LOADED = False
+
+
+def _reset_ohlc_instrument_key_cache() -> None:
+    """Clear the normalized symbol->key cache (test/DB-reset helper)."""
+    global _OHLC_KEY_CACHE_FACTORY, _OHLC_KEY_CACHE_FULLY_LOADED
+    with _OHLC_KEY_CACHE_LOCK:
+        _OHLC_KEY_CACHE_FACTORY = None
+        _OHLC_KEY_CACHE.clear()
+        _OHLC_KEY_CACHE_FULLY_LOADED = False
+
 
 def _ohlc_instrument_keys(symbols: list[str]) -> dict[str, str]:
     """Map trading symbols to Upstox instrument keys (DB ``Instrument`` table).
 
     Single source for OHLC and watch live-price lookups; returns ``{}`` when
     the instruments table is unavailable. Never raises.
-    """
-    from chart_patterns._symbols import norm_symbol
-    from db.database import SessionLocal
-    from db.models import Instrument
-    from sqlalchemy import func
 
-    want = {norm_symbol(s) for s in symbols}
-    want.discard("")
+    The normalized symbol->key map is cached; cache misses query the plain
+    indexable ``trading_symbol IN (...)`` column predicate so
+    ``ix_instruments_segment_symbol_key`` is used instead of scanning every
+    row with ``upper(trim(trading_symbol))``. If an exact-index query misses
+    (legacy rows whose stored symbol differs only by case/whitespace), the
+    NSE_EQ segment is read once through the same covering index and its rows
+    normalized into the cache, preserving the previous Python-side matching.
+    """
+    global _OHLC_KEY_CACHE_FACTORY, _OHLC_KEY_CACHE_FULLY_LOADED
+    from chart_patterns._symbols import norm_symbol
+
+    want: set[str] = set()
+    raw_by_norm: dict[str, set[str]] = {}
+    for raw in symbols or []:
+        sym = norm_symbol(raw)
+        if not sym:
+            continue
+        want.add(sym)
+        if isinstance(raw, str):
+            text = raw.strip()
+            if text:
+                raw_by_norm.setdefault(sym, set()).add(text)
     if not want:
         return {}
-    # Push symbol filter into SQL (small wanted set) instead of loading the
-    # whole NSE_EQ segment. Candidates are normalized; DB side is normalized
-    # too so behavior stays identical to the previous Python-side comparison.
-    candidates = list(want)
-    db = SessionLocal()
+
     try:
-        rows = (
-            db.query(Instrument.trading_symbol, Instrument.instrument_key)
-            .filter(
-                Instrument.segment == "NSE_EQ",
-                func.upper(func.trim(Instrument.trading_symbol)).in_(candidates),
+        from db.database import SessionLocal
+        from db.models import Instrument
+    except Exception:
+        return {}
+
+    with _OHLC_KEY_CACHE_LOCK:
+        if _OHLC_KEY_CACHE_FACTORY is not SessionLocal:
+            _OHLC_KEY_CACHE_FACTORY = SessionLocal
+            _OHLC_KEY_CACHE.clear()
+            _OHLC_KEY_CACHE_FULLY_LOADED = False
+        out = {s: _OHLC_KEY_CACHE[s] for s in want if s in _OHLC_KEY_CACHE}
+        missing = sorted(want - out.keys())
+        fully_loaded = _OHLC_KEY_CACHE_FULLY_LOADED
+
+    if missing and not fully_loaded:
+        candidates = set(missing)
+        for sym in missing:
+            candidates.update(raw_by_norm.get(sym, ()))
+        db = None
+        try:
+            db = SessionLocal()
+            rows = (
+                db.query(Instrument.trading_symbol, Instrument.instrument_key)
+                .filter(
+                    Instrument.segment == "NSE_EQ",
+                    Instrument.trading_symbol.in_(sorted(candidates)),
+                )
+                .all()
             )
-            .all()
-        )
-    finally:
-        db.close()
-    out: dict[str, str] = {}
-    for trading_symbol, instrument_key in rows:
-        sym = norm_symbol(trading_symbol)
-        if sym in want and instrument_key:
-            out[sym] = str(instrument_key)
+            updates: dict[str, str] = {}
+            for trading_symbol, instrument_key in rows:
+                sym = norm_symbol(trading_symbol)
+                if sym and instrument_key:
+                    updates[sym] = str(instrument_key)
+            still_missing = set(missing) - set(updates)
+            if still_missing:
+                # Legacy rows may differ by stored case/whitespace; read the
+                # NSE_EQ segment once via the covering index and normalize.
+                all_rows = (
+                    db.query(
+                        Instrument.trading_symbol, Instrument.instrument_key
+                    )
+                    .filter(Instrument.segment == "NSE_EQ")
+                    .all()
+                )
+                for trading_symbol, instrument_key in all_rows:
+                    sym = norm_symbol(trading_symbol)
+                    if sym and instrument_key:
+                        updates[sym] = str(instrument_key)
+                fully_loaded = True
+            with _OHLC_KEY_CACHE_LOCK:
+                if _OHLC_KEY_CACHE_FACTORY is SessionLocal:
+                    _OHLC_KEY_CACHE.update(updates)
+                    if fully_loaded:
+                        _OHLC_KEY_CACHE_FULLY_LOADED = True
+                    out = {
+                        s: _OHLC_KEY_CACHE[s]
+                        for s in want
+                        if s in _OHLC_KEY_CACHE
+                    }
+        except Exception:
+            logger.debug("instrument key lookup failed", exc_info=True)
+        finally:
+            if db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    pass
     return out
 
 
@@ -1143,22 +1305,98 @@ def _quote_ohlcv(quote) -> Optional[tuple]:
     return o, h, l, c, volume
 
 
+#: Reusable (thread-local) Upstox V3 SDK client per thread, keyed by SDK class
+#: identity + token so connection pools survive chunks/ticks while tests and
+#: token rotations rebuild safely.
+_OHLC_SDK_LOCAL = threading.local()
+
+
+def _get_market_quote_v3_api(
+    token: str,
+    *,
+    api_client_cls=None,
+    configuration_cls=None,
+    market_quote_api_cls=None,
+):
+    """Return this thread's cached ``MarketQuoteV3Api`` for ``token``.
+
+    Connection pools survive repeated chunks/ticks on the same worker thread.
+    The cache key includes the active SDK class identities and token so tests
+    that monkeypatch the SDK, and token rotations, rebuild safely.
+    """
+    if (
+        api_client_cls is None
+        or configuration_cls is None
+        or market_quote_api_cls is None
+    ):
+        from upstox_client import (
+            ApiClient as _DefaultApiClient,
+            Configuration as _DefaultConfiguration,
+        )
+        from upstox_client.api.market_quote_v3_api import (
+            MarketQuoteV3Api as _DefaultMarketQuoteV3Api,
+        )
+
+        if api_client_cls is None:
+            api_client_cls = _DefaultApiClient
+        if configuration_cls is None:
+            configuration_cls = _DefaultConfiguration
+        if market_quote_api_cls is None:
+            market_quote_api_cls = _DefaultMarketQuoteV3Api
+
+    key = (
+        configuration_cls,
+        api_client_cls,
+        market_quote_api_cls,
+        token,
+    )
+    entry = getattr(_OHLC_SDK_LOCAL, "market_quote_v3", None)
+    if entry is not None and entry[0] == key:
+        return entry[1]
+    configuration = configuration_cls()
+    configuration.access_token = token
+    api = market_quote_api_cls(api_client_cls(configuration))
+    _OHLC_SDK_LOCAL.market_quote_v3 = (key, api)
+    return api
+
+
+_OHLC_RATE_LIMITER = None
+_OHLC_RATE_LIMITER_CLS = None
+_OHLC_RATE_LIMITER_LOCK = threading.Lock()
+
+
+def _get_ohlc_rate_limiter():
+    """Reuse one api-consumer limiter instead of re-registering per chunk."""
+    global _OHLC_RATE_LIMITER, _OHLC_RATE_LIMITER_CLS
+    from upstox_trader.rate_limiter import UpstoxRateLimiter
+
+    with _OHLC_RATE_LIMITER_LOCK:
+        if (
+            _OHLC_RATE_LIMITER is None
+            or _OHLC_RATE_LIMITER_CLS is not UpstoxRateLimiter
+        ):
+            _OHLC_RATE_LIMITER = UpstoxRateLimiter(consumer="api")
+            _OHLC_RATE_LIMITER_CLS = UpstoxRateLimiter
+        return _OHLC_RATE_LIMITER
+
+
 def _ohlc_chunk_allowed() -> bool:
     """Count one bulk OHLC chunk against the shared Upstox limiter.
 
     Lazily imports ``upstox_trader.rate_limiter.UpstoxRateLimiter`` (this
-    module already puts its parent on ``sys.path``) and acquires with
-    ``consumer="api"``. Fail-open: an import/construction/acquire failure
-    proceeds uncounted (the limiter itself already fail-opens when Redis
-    is down); only an explicit ``acquire(...) is False`` blocks the chunk
-    (and logs a warning so the skip is observable). Never raises.
+    module already puts its parent on ``sys.path``), reuses a module-level
+    instance, and acquires with ``consumer="api"``. Fail-open: an
+    import/construction/acquire failure proceeds uncounted (the limiter itself
+    already fail-opens when Redis is down); only an explicit
+    ``acquire(...) is False`` blocks the chunk (and logs a warning so the skip
+    is observable). Never raises.
     """
     try:
-        from upstox_trader.rate_limiter import UpstoxRateLimiter
+        limiter = _get_ohlc_rate_limiter()
     except Exception:
         return True
     try:
-        allowed = bool(UpstoxRateLimiter(consumer="api").acquire(timeout=2))
+        allowed = bool(limiter.acquire(timeout=2))
     except Exception:
         return True
     if not allowed:
@@ -1277,6 +1515,53 @@ def _quote_i1(quote) -> Optional[dict]:
         return None
 
 
+def _fetch_1d_chunk(
+    chunk,
+    *,
+    token,
+    interval,
+    syms_by_key: dict,
+) -> dict[str, pd.DataFrame]:
+    """Fetch and parse one 1d OHLC chunk in the calling thread. Never raises.
+
+    Each worker reuses its thread-local SDK client (connection pool) and
+    counts the call against the shared limiter via :func:`_ohlc_chunk_allowed`.
+    ``syms_by_key`` is read-only; results go into a chunk-local dict that the
+    parent merges after all chunks complete.
+    """
+    try:
+        if not _ohlc_chunk_allowed():
+            return {}
+        mq = _get_market_quote_v3_api(token)
+        resp = mq.get_market_quote_ohlc(
+            interval=interval, instrument_key=",".join(chunk),
+        )
+    except Exception:
+        return {}
+    if isinstance(resp, dict):
+        data = resp.get("data")
+    else:
+        data = getattr(resp, "data", None)
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, pd.DataFrame] = {}
+    for wire_key, quote in data.items():
+        try:
+            syms_for_key = _ohlc_syms_for_key(syms_by_key, wire_key, quote)
+            if not syms_for_key:
+                continue
+            vals = _quote_ohlcv(quote)
+            if vals is None:
+                continue
+            if not _quote_is_fresh(quote):
+                continue
+            for sym in syms_for_key:
+                out[sym] = _ohlc_bar_frame(*vals)
+        except Exception:
+            continue
+    return out
+
+
 def fetch_ohlc_batch(
     symbols: list[str], interval: str = "1d",
 ) -> dict[str, pd.DataFrame]:
@@ -1284,12 +1569,14 @@ def fetch_ohlc_batch(
     ``GET /v3/market-quote/ohlc``.
 
     Resolves instrument keys (DB ``Instrument`` table), chunks at most
-    ``_OHLC_BATCH_CHUNK`` keys per request, and builds one synthetic daily bar
-    per symbol keyed by trading symbol (upper). Each bar is indexed at the
-    session's IST midnight in UTC — the same index convention as
-    :func:`_synthetic_today_bar` (OHLCV only approximately equivalent: quote
-    OHLC/volume vs 1-minute tape aggregation) — so it can be appended to a
-    daily frame in place of a per-symbol 1-minute tape fetch.
+    ``_OHLC_BATCH_CHUNK`` keys per request, fetches chunks concurrently on the
+    reusable bounded executor (each worker reusing its thread-local SDK client
+    for that chunk), and builds one synthetic daily bar per symbol keyed by
+    trading symbol (upper). Each bar is indexed at the session's IST midnight
+    in UTC — the same index convention as :func:`_synthetic_today_bar` (OHLCV
+    only approximately equivalent: quote OHLC/volume vs 1-minute tape
+    aggregation) — so it can be appended to a daily frame in place of a
+    per-symbol 1-minute tape fetch.
 
     Freshness: a quote is accepted only when it belongs to today's IST
     session. When the quote carries a trustworthy timestamp (OHLC block
@@ -1307,8 +1594,8 @@ def fetch_ohlc_batch(
     if not syms:
         return {}
     try:
-        from upstox_client import ApiClient, Configuration
-        from upstox_client.api.market_quote_v3_api import MarketQuoteV3Api
+        import upstox_client  # noqa: F401
+        import upstox_client.api.market_quote_v3_api  # noqa: F401
     except Exception:
         return {}
     keys = _ohlc_instrument_keys(syms)
@@ -1318,56 +1605,31 @@ def fetch_ohlc_batch(
         token = get_upstox_token()
     except Exception:
         return {}
-    try:
-        configuration = Configuration()
-        configuration.access_token = token
-        mq = MarketQuoteV3Api(ApiClient(configuration))
-    except Exception:
-        return {}
     # Symbols may share an instrument key (alias rows); keep every symbol
     # per key so both emit the bar, and dedupe keys for the wire.
     syms_by_key: dict[str, list[str]] = {}
     for sym, key in keys.items():
         syms_by_key.setdefault(key, []).append(sym)
     key_list = list(dict.fromkeys(keys[s] for s in syms if s in keys))
+    chunks = [
+        key_list[i : i + _OHLC_BATCH_CHUNK]
+        for i in range(0, len(key_list), _OHLC_BATCH_CHUNK)
+    ]
+    if not chunks:
+        return {}
+
+    def _run(chunk):
+        return _fetch_1d_chunk(
+            chunk, token=token, interval=interval, syms_by_key=syms_by_key,
+        )
+
     out: dict[str, pd.DataFrame] = {}
     try:
-        for i in range(0, len(key_list), _OHLC_BATCH_CHUNK):
-            chunk = key_list[i : i + _OHLC_BATCH_CHUNK]
-            if not _ohlc_chunk_allowed():
-                continue
-            try:
-                resp = mq.get_market_quote_ohlc(
-                    interval=interval, instrument_key=",".join(chunk),
-                )
-            except Exception:
-                continue
-            data = None
-            if isinstance(resp, dict):
-                data = resp.get("data")
-            else:
-                data = getattr(resp, "data", None)
-            if not isinstance(data, dict):
-                continue
-            for wire_key, quote in data.items():
-                syms_for_key = _ohlc_syms_for_key(syms_by_key, wire_key, quote)
-                if not syms_for_key:
-                    continue
-                vals = _quote_ohlcv(quote)
-                if vals is None:
-                    continue
-                if not _quote_is_fresh(quote):
-                    continue
-                for sym in syms_for_key:
-                    out[sym] = _ohlc_bar_frame(*vals)
+        for part in _map_ohlc_chunks(chunks, _run):
+            out.update(part)
     except Exception:
         pass
     return out
-
-
-#: Max concurrent I1 chunk fetches (chunks are ~0.4s each sequential;
-#: a full 8-chunk cycle drops from ~3.2s to ~0.8s wall).
-_I1_MAX_WORKERS = 8
 
 
 def _fetch_i1_chunk(
@@ -1381,21 +1643,25 @@ def _fetch_i1_chunk(
 ) -> dict:
     """Fetch and parse one I1 chunk in the calling thread. Never raises.
 
-    Thread-safety by construction: the worker builds its OWN
-    ``Configuration``/``ApiClient``/``MarketQuoteV3Api`` (only the token
-    string is passed in, never logged) and a fresh rate limiter via
-    :func:`_ohlc_chunk_allowed`, so no SDK client or limiter instance is
-    shared across threads. ``syms_by_key`` is read-only here; results go
-    into a chunk-local dict the parent merges. A refused limiter chunk,
-    an SDK failure, or a bad payload yields ``{}`` for this chunk only.
+    Thread-safety by construction: each worker thread reuses its own
+    thread-local ``Configuration``/``ApiClient``/``MarketQuoteV3Api`` (only
+    the token string is passed in, never logged) and the shared module-level
+    rate limiter via :func:`_ohlc_chunk_allowed`, so connection pools survive
+    chunks/ticks while clients are never shared across threads.
+    ``syms_by_key`` is read-only here; results go into a chunk-local dict the
+    parent merges. A refused limiter chunk, an SDK failure, or a bad payload
+    yields ``{}`` for this chunk only.
     """
     try:
         if not _ohlc_chunk_allowed():
             return {}
         try:
-            configuration = configuration_cls()
-            configuration.access_token = token
-            mq = market_quote_api_cls(api_client_cls(configuration))
+            mq = _get_market_quote_v3_api(
+                token,
+                api_client_cls=api_client_cls,
+                configuration_cls=configuration_cls,
+                market_quote_api_cls=market_quote_api_cls,
+            )
             resp = mq.get_market_quote_ohlc(
                 interval="I1", instrument_key=",".join(chunk),
             )
@@ -1445,10 +1711,10 @@ def fetch_ohlc_batch_i1(symbols: list[str]) -> dict[str, dict]:
     symbols sharing a key both emit), each chunk counted against the
     shared Upstox limiter before the request (see
     :func:`_ohlc_chunk_allowed`); a chunk the limiter refuses is skipped.
-    Chunks fetch concurrently (``ThreadPoolExecutor``, at most
-    ``_I1_MAX_WORKERS`` workers; a single chunk runs inline) with a
-    per-chunk SDK client built inside the worker (:func:`_fetch_i1_chunk`)
-    — the ``1d`` batch path stays sequential.
+    Chunks fetch concurrently on the process-wide bounded
+    ``ThreadPoolExecutor`` (at most ``_I1_MAX_WORKERS`` workers; a single
+    chunk runs inline) with a thread-local SDK client inside each worker
+    (:func:`_fetch_i1_chunk`); the ``1d`` batch path uses the same runner.
 
     Returns ``{symbol_upper: entry}`` where entry is::
 
@@ -1527,16 +1793,10 @@ def fetch_ohlc_batch_i1(symbols: list[str]) -> dict[str, dict]:
 
         out: dict[str, dict] = {}
         try:
-            if len(chunks) == 1:
-                out.update(_run(chunks[0]))
-            else:
-                # Chunk-local dicts merged only here, in the parent
-                # thread; one chunk failing cannot poison the others.
-                with ThreadPoolExecutor(
-                    max_workers=min(_I1_MAX_WORKERS, len(chunks))
-                ) as pool:
-                    for part in pool.map(_run, chunks):
-                        out.update(part)
+            # Chunk-local dicts merged only here, in the parent thread;
+            # one chunk failing cannot poison the others.
+            for part in _map_ohlc_chunks(chunks, _run):
+                out.update(part)
         except Exception:
             pass
         return out
@@ -1632,6 +1892,31 @@ def _attach_session_extras(
     return out[order] if order else out
 
 
+def _vectorized_session_agg(
+    group: pd.DataFrame, labels: np.ndarray, columns: list
+) -> pd.DataFrame:
+    """Aggregate one sorted session in O(bars) via a single grouped pass.
+
+    Open/first and close/other columns use ``nth`` (no NA skipping, matching
+    the prior ``iloc[0]``/``iloc[-1]``); high/low/volume use max/min/sum.
+    """
+    grouped = group.groupby(labels, sort=True)
+    data: dict = {}
+    for name in columns:
+        if name == "open":
+            values = grouped[name].nth(0)
+        elif name == "high":
+            values = grouped[name].max()
+        elif name == "low":
+            values = grouped[name].min()
+        elif name == "volume":
+            values = grouped[name].sum()
+        else:
+            values = grouped[name].nth(-1)
+        data[name] = values.to_numpy()
+    return pd.DataFrame(data, columns=columns)
+
+
 def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     # Mirrors chart_patterns.candles._resample_session_binned: IST bins anchored
     # at each session's first bar, trailing <25% stub merged into the prior bin.
@@ -1649,19 +1934,18 @@ def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     work = df.copy()
     work.index = ist_index
     width = pd.Timedelta(minutes=int(tf_minutes))
-    timestamps: list = []
-    rows: list = []
+    frames: list[pd.DataFrame] = []
     for _session_date, group in work.groupby(ist_index.date):
         group = group.sort_index()
         if group.empty:
             continue
         first = group.index[0]
         last = group.index[-1]
-        bins = [int(delta // width) for delta in (group.index - first)]
-        bin_ids = sorted(set(bins))
+        bins = np.asarray((group.index - first) // width, dtype=np.int64)
+        bin_ids = np.unique(bins)
         merge_last = False
         if len(bin_ids) > 1:
-            final_start = first + width * bin_ids[-1]
+            final_start = first + width * int(bin_ids[-1])
             end = last + (step or width)
             session_close = None
             if 9 * 60 <= first.hour * 60 + first.minute <= 9 * 60 + 30:
@@ -1679,19 +1963,21 @@ def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
             if session_close is not None and end >= session_close:
                 end = session_close
             merge_last = (end - final_start) < width * 0.25
-        for position, bin_id in enumerate(bin_ids):
-            if merge_last and position >= len(bin_ids) - 2:
-                continue
-            chunk = group[[b == bin_id for b in bins]]
-            timestamps.append(first + width * bin_id)
-            rows.append(_aggregate_session_bin(chunk, columns))
         if merge_last:
-            chunk = group[[b >= bin_ids[-2] for b in bins]]
-            timestamps.append(first + width * bin_ids[-2])
-            rows.append(_aggregate_session_bin(chunk, columns))
-    if not rows:
+            prev_bin = int(bin_ids[-2])
+            labels = np.where(bins >= prev_bin, prev_bin, bins)
+            out_bins = bin_ids[:-1]
+        else:
+            labels = bins
+            out_bins = bin_ids
+        session_frame = _vectorized_session_agg(group, labels, columns)
+        session_frame.index = pd.DatetimeIndex(
+            [first + width * int(b) for b in out_bins]
+        )
+        frames.append(session_frame)
+    if not frames:
         return df
-    out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=columns)
+    out = frames[0] if len(frames) == 1 else pd.concat(frames)
     out = out.dropna(subset=["close"])
     try:
         if orig_tz is None:

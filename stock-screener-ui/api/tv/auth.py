@@ -39,6 +39,7 @@ _cache: dict[str, Any] = {
     "source": "none",
     "ts": 0.0,
     "attempt_ts": 0.0,
+    "gen": 0,
 }
 
 
@@ -99,7 +100,13 @@ def _from_browser() -> Optional[Any]:
 
 
 def get_tv_cookies(*, force: bool = False):
-    """Best available TradingView cookie jar/dict, or ``None``. Never raises."""
+    """Best available TradingView cookie jar/dict, or ``None``. Never raises.
+
+    Cache hits/negative-cache hits are answered under the lock, but cookie
+    extraction (including browser I/O) runs outside it. Publication is
+    double-checked against a generation counter so a concurrent refresh/clear
+    cannot be silently overwritten by an older extraction.
+    """
     now = time.monotonic()
     with _lock:
         fresh = now - float(_cache["ts"]) < _TTL_SEC
@@ -111,19 +118,34 @@ def get_tv_cookies(*, force: bool = False):
             and now - float(_cache["attempt_ts"]) < _NEG_TTL_SEC
         ):
             return None
+        generation = int(_cache.get("gen", 0))
 
-        jar = _from_env()
-        source = "env" if jar is not None else "none"
-        # Tests/CI must not touch the developer's browser profile.
-        if jar is None and not (os.getenv("CI") or os.getenv("PYTEST_CURRENT_TEST")):
-            jar = _from_browser()
-            source = "browser" if jar is not None else "none"
+    # Extraction may touch the browser cookie DB; never hold _lock here.
+    jar = _from_env()
+    source = "env" if jar is not None else "none"
+    # Tests/CI must not touch the developer's browser profile.
+    if jar is None and not (os.getenv("CI") or os.getenv("PYTEST_CURRENT_TEST")):
+        jar = _from_browser()
+        source = "browser" if jar is not None else "none"
 
+    finished = time.monotonic()
+    with _lock:
+        if int(_cache.get("gen", 0)) != generation:
+            # Another refresh/clear published while we were extracting.
+            # Prefer an already-published non-None jar rather than replacing
+            # it with a possibly older/failed extraction; a fresh success can
+            # still fill in a previously failed cache slot.
+            cached = _cache["jar"]
+            if cached is not None:
+                return cached
+            if jar is None:
+                return None
         _cache.update(
             jar=jar,
             source=source,
-            ts=now if jar is not None else 0.0,
-            attempt_ts=now,
+            ts=finished if jar is not None else 0.0,
+            attempt_ts=finished,
+            gen=int(_cache.get("gen", 0)) + 1,
         )
         log.info(
             "TradingView cookies: source=%s count=%s",
@@ -131,6 +153,18 @@ def get_tv_cookies(*, force: bool = False):
             len(jar) if jar is not None else 0,
         )
         return jar
+
+
+def tv_cookie_negative_cache_active(now: Optional[float] = None) -> bool:
+    """True while a failed extraction is being remembered (no forced retry)."""
+    if now is None:
+        now = time.monotonic()
+    with _lock:
+        return (
+            _cache["jar"] is None
+            and float(_cache["attempt_ts"]) > 0.0
+            and now - float(_cache["attempt_ts"]) < _NEG_TTL_SEC
+        )
 
 
 def refresh_tv_cookies():
@@ -141,7 +175,13 @@ def refresh_tv_cookies():
 def clear_tv_cookie_cache() -> None:
     """Drop the cached jar (tests / manual refresh)."""
     with _lock:
-        _cache.update(jar=None, source="none", ts=0.0, attempt_ts=0.0)
+        _cache.update(
+            jar=None,
+            source="none",
+            ts=0.0,
+            attempt_ts=0.0,
+            gen=int(_cache.get("gen", 0)) + 1,
+        )
 
 
 def tv_auth_status() -> dict[str, Any]:

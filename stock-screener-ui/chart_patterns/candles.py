@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterable, Optional, Union
 
+import numpy as np
 import pandas as pd
 
 import config as _app_config
@@ -756,6 +757,31 @@ def _aggregate_bin(chunk: pd.DataFrame, columns: list) -> dict:
     return row
 
 
+def _vectorized_session_agg(
+    group: pd.DataFrame, labels: np.ndarray, columns: list
+) -> pd.DataFrame:
+    """Aggregate one sorted session in O(bars) via a single grouped pass.
+
+    Open/first and close use ``nth`` (no NA skipping, matching the prior
+    ``iloc[0]``/``iloc[-1]``); high/low/volume use max/min/sum.
+    """
+    grouped = group.groupby(labels, sort=True)
+    data: dict = {}
+    for name in columns:
+        if name == "open":
+            values = grouped[name].nth(0)
+        elif name == "high":
+            values = grouped[name].max()
+        elif name == "low":
+            values = grouped[name].min()
+        elif name == "volume":
+            values = grouped[name].sum()
+        else:
+            values = grouped[name].nth(-1)
+        data[name] = values.to_numpy()
+    return pd.DataFrame(data, columns=columns)
+
+
 def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     """Aggregate intraday OHLCV into bins anchored to each session's first bar.
 
@@ -783,8 +809,7 @@ def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
     work.index = ist_index
     width = pd.Timedelta(minutes=int(tf_minutes))
     step = _infer_bar_step(ist_index)
-    timestamps: list = []
-    rows: list = []
+    frames: list[pd.DataFrame] = []
     try:
         for _session_date, group in work.groupby(ist_index.date):
             group = group.sort_index()
@@ -792,31 +817,38 @@ def _resample_session_binned(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:
                 continue
             first = group.index[0]
             last = group.index[-1]
-            bins = [int(delta // width) for delta in (group.index - first)]
-            bin_ids = sorted(set(bins))
+            # Assign every row to its bin once (O(bars)); then fold a
+            # trailing stub bin onto the prior bin so one groupby emits all
+            # output bins without per-bin boolean masks.
+            bins = np.asarray((group.index - first) // width, dtype=np.int64)
+            bin_ids = np.unique(bins)
             merge_last = False
             if len(bin_ids) > 1:
-                final_start = first + width * bin_ids[-1]
+                final_start = first + width * int(bin_ids[-1])
                 end = last + (step or width)
                 session_close = _nse_session_close(first, last, step)
                 if session_close is not None and end >= session_close:
                     end = session_close
                 merge_last = (end - final_start) < width * 0.25
-            for position, bin_id in enumerate(bin_ids):
-                if merge_last and position >= len(bin_ids) - 2:
-                    continue
-                chunk = group[[b == bin_id for b in bins]]
-                timestamps.append(first + width * bin_id)
-                rows.append(_aggregate_bin(chunk, available))
             if merge_last:
-                chunk = group[[b >= bin_ids[-2] for b in bins]]
-                timestamps.append(first + width * bin_ids[-2])
-                rows.append(_aggregate_bin(chunk, available))
+                prev_bin = int(bin_ids[-2])
+                labels = np.where(bins >= prev_bin, prev_bin, bins)
+                out_bins = bin_ids[:-1]
+            else:
+                labels = bins
+                out_bins = bin_ids
+            session_frame = _vectorized_session_agg(
+                group, labels, available
+            )
+            session_frame.index = pd.DatetimeIndex(
+                [first + width * int(b) for b in out_bins]
+            )
+            frames.append(session_frame)
     except Exception:
         return df
-    if not rows:
+    if not frames:
         return df
-    out = pd.DataFrame(rows, index=pd.DatetimeIndex(timestamps), columns=available)
+    out = frames[0] if len(frames) == 1 else pd.concat(frames)
     out = out.dropna(subset=["close"])
     try:
         if orig_tz is None:

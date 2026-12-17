@@ -19,6 +19,7 @@ import {
   setProgress,
   setError,
   setChartData,
+  setChartDataBatch,
   setChartLoading,
   getBacktestState,
 } from "../state/backtest";
@@ -241,6 +242,7 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
       setResults(data.results, totals);
 
       if (data.chart_data) {
+        const batch: Record<string, SymbolChartData> = {};
         for (const symbol of Object.keys(data.chart_data)) {
           const symbolChartData = data.chart_data[symbol];
 
@@ -249,19 +251,19 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
             symbolChartData.orb_zones ||
             symbolChartData.week52_levels
           ) {
-            setChartData(symbol, symbolChartData);
+            batch[symbol] = symbolChartData;
           } else if (data.candles && symbolChartData.trades) {
             // Legacy: API returned raw trades, build chart data on frontend.
             // ORB zones come from the backend payload only — never recomputed here.
-            const chartData = buildChartData(
+            batch[symbol] = buildChartData(
               symbol,
               data.candles[symbol],
               symbolChartData.trades,
               symbolChartData.orb_zones ?? undefined,
             );
-            setChartData(symbol, chartData);
           }
         }
+        if (Object.keys(batch).length > 0) setChartDataBatch(batch);
       }
 
       const normalized: BacktestResponse = {

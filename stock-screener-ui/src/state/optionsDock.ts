@@ -13,6 +13,7 @@
  * `options` slice.
  */
 
+import { batch } from "solid-js";
 import { createStore, produce, unwrap } from "solid-js/store";
 import {
   OptionDockError,
@@ -307,38 +308,43 @@ function levelsEqual(a: OptionChainLevels | null | undefined, b: OptionChainLeve
  * frame whenever the shape changed (expiry roll, strike set edit).
  */
 function applyChain(next: OptionDockChain): void {
-  const prev = optionsDockState.chain;
-  const sameShape =
-    prev != null &&
-    prev.expiry === next.expiry &&
-    prev.rows.length === next.rows.length &&
-    prev.rows.every((row, i) => row.strike === next.rows[i].strike);
+  // A 10s tick can touch hundreds of leg fields. Solid's `batch` applies every
+  // store write synchronously but flushes effects/memos once at the end, so the
+  // chain still patches only changed cells without repainting per field.
+  batch(() => {
+    const prev = optionsDockState.chain;
+    const sameShape =
+      prev != null &&
+      prev.expiry === next.expiry &&
+      prev.rows.length === next.rows.length &&
+      prev.rows.every((row, i) => row.strike === next.rows[i].strike);
 
-  if (!sameShape) {
-    setOptionsDockState("chain", next);
-    setOptionsDockState("asOf", next.asOf);
-    rebuildPresetForNewFrame();
-    return;
-  }
+    if (!sameShape) {
+      setOptionsDockState("chain", next);
+      setOptionsDockState("asOf", next.asOf);
+      rebuildPresetForNewFrame();
+      return;
+    }
 
-  for (let i = 0; i < next.rows.length; i += 1) {
-    patchLeg(i, "ce", prev!.rows[i].ce, next.rows[i].ce);
-    patchLeg(i, "pe", prev!.rows[i].pe, next.rows[i].pe);
-  }
-  if (prev!.spot !== next.spot) setOptionsDockState("chain", "spot", next.spot);
-  if (prev!.pcr !== next.pcr) setOptionsDockState("chain", "pcr", next.pcr);
-  if (prev!.atmIv !== next.atmIv) setOptionsDockState("chain", "atmIv", next.atmIv);
-  if (prev!.spotChangePct !== next.spotChangePct) {
-    setOptionsDockState("chain", "spotChangePct", next.spotChangePct);
-  }
-  if (prev!.asOf !== next.asOf) {
-    setOptionsDockState("chain", "asOf", next.asOf);
-    setOptionsDockState("asOf", next.asOf);
-  }
-  if (!levelsEqual(prev!.levels, next.levels)) {
-    setOptionsDockState("chain", "levels", next.levels ?? null);
-  }
-  repricePresetLegs();
+    for (let i = 0; i < next.rows.length; i += 1) {
+      patchLeg(i, "ce", prev!.rows[i].ce, next.rows[i].ce);
+      patchLeg(i, "pe", prev!.rows[i].pe, next.rows[i].pe);
+    }
+    if (prev!.spot !== next.spot) setOptionsDockState("chain", "spot", next.spot);
+    if (prev!.pcr !== next.pcr) setOptionsDockState("chain", "pcr", next.pcr);
+    if (prev!.atmIv !== next.atmIv) setOptionsDockState("chain", "atmIv", next.atmIv);
+    if (prev!.spotChangePct !== next.spotChangePct) {
+      setOptionsDockState("chain", "spotChangePct", next.spotChangePct);
+    }
+    if (prev!.asOf !== next.asOf) {
+      setOptionsDockState("chain", "asOf", next.asOf);
+      setOptionsDockState("asOf", next.asOf);
+    }
+    if (!levelsEqual(prev!.levels, next.levels)) {
+      setOptionsDockState("chain", "levels", next.levels ?? null);
+    }
+    repricePresetLegs();
+  });
 }
 
 type LegSide = ChainRow["ce"];
@@ -488,12 +494,14 @@ async function loadChain(
 
   const cached = frameCache.get(frameKey(symbol, expiry));
   if (cached) {
-    applyChain(cached);
-    setOptionsDockState(produce((state) => {
-      state.status = "ready";
-      state.error = null;
-      state.paused = null;
-    }));
+    batch(() => {
+      applyChain(cached);
+      setOptionsDockState(produce((state) => {
+        state.status = "ready";
+        state.error = null;
+        state.paused = null;
+      }));
+    });
   } else if (reason !== "refresh") {
     setOptionsDockState(produce((state) => {
       state.chain = null;
@@ -575,13 +583,15 @@ async function loadChain(
   }
 
   rememberFrame(symbol, expiry, chain);
-  applyChain(chain);
-  setOptionsDockState(produce((state) => {
-    state.status = "ready";
-    state.error = null;
-    state.paused = null;
-    state.refreshing = false;
-  }));
+  batch(() => {
+    applyChain(chain);
+    setOptionsDockState(produce((state) => {
+      state.status = "ready";
+      state.error = null;
+      state.paused = null;
+      state.refreshing = false;
+    }));
+  });
   schedulePoll();
 }
 

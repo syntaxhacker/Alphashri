@@ -100,6 +100,8 @@ let pollController: AbortController | null = null;
 let prefsInFlight: Promise<NotifierPrefs | null> | null = null;
 let loadMoreInFlight: Promise<boolean> | null = null;
 let hasSeededEvents = false;
+/** Mirrors `notifierStore.events` ids so SSE dedupe is O(1) instead of `.some()`. */
+const eventIds = new Set<number>();
 const toastedEventIds = new Set<number>();
 /** Prefs are bootstrapped once per store lifetime (see `pollNotifierOnce`). */
 let prefsBootstrapped = false;
@@ -183,11 +185,13 @@ function toastForNewEvent(event: NotifierEvent): void {
 }
 
 function mergePollPage(page: NotifierEvent[]): void {
-  const knownIds = new Set(notifierStore.events.map((event) => event.id));
-  const newEvents = page.filter((event) => !knownIds.has(event.id));
+  const newEvents = page.filter((event) => !eventIds.has(event.id));
   const pageIds = new Set(page.map((event) => event.id));
   const retained = notifierStore.events.filter((event) => !pageIds.has(event.id));
-  setNotifierStore("events", [...page, ...retained].slice(0, MAX_RETAINED_EVENTS));
+  const nextEvents = [...page, ...retained].slice(0, MAX_RETAINED_EVENTS);
+  setNotifierStore("events", nextEvents);
+  eventIds.clear();
+  for (const event of nextEvents) eventIds.add(event.id);
   if (hasSeededEvents) {
     // Page order is newest-first; toast oldest arrival first.
     for (const event of [...newEvents].reverse()) {
@@ -384,12 +388,11 @@ export function loadMoreNotifierEvents(): Promise<boolean> {
         cursor,
         limit: NOTIFIER_EVENTS_PAGE_SIZE,
       });
-      const knownIds = new Set(notifierStore.events.map((event) => event.id));
-      const older = page.events.filter((event) => !knownIds.has(event.id));
-      setNotifierStore(
-        "events",
-        [...notifierStore.events, ...older].slice(0, MAX_RETAINED_EVENTS),
-      );
+      const older = page.events.filter((event) => !eventIds.has(event.id));
+      const nextEvents = [...notifierStore.events, ...older].slice(0, MAX_RETAINED_EVENTS);
+      setNotifierStore("events", nextEvents);
+      eventIds.clear();
+      for (const event of nextEvents) eventIds.add(event.id);
       setNotifierStore("cursor", page.next_cursor);
       setNotifierStore("unreadCount", boundedUnread(page.unread_count));
       setNotifierStore("error", null);
@@ -465,10 +468,41 @@ export async function saveNotifierPrefs(
   }
 }
 
-/** Merge one SSE frame through the same dedupe/toast path as a poll page. */
+/**
+ * Merge one SSE frame without rebuilding the feed. New events are prepended and
+ * the oldest tail row trimmed in place; a replay of a known id updates/reorders
+ * only that one row. `eventIds` keeps dedupe O(1) per frame.
+ */
 function mergeStreamEvent(event: NotifierEvent, frameCursor?: string | null): void {
-  const known = notifierStore.events.some((candidate) => candidate.id === event.id);
-  mergePollPage([event]);
+  const known = eventIds.has(event.id);
+  if (!known) {
+    setNotifierStore(
+      produce((state) => {
+        state.events.unshift(event);
+        if (state.events.length > MAX_RETAINED_EVENTS) {
+          const evicted = state.events.splice(MAX_RETAINED_EVENTS);
+          for (const old of evicted) eventIds.delete(old.id);
+        }
+      }),
+    );
+    eventIds.add(event.id);
+    if (hasSeededEvents) toastForNewEvent(event);
+  } else if (notifierStore.events[0]?.id === event.id) {
+    setNotifierStore(produce((state) => {
+      state.events[0] = event;
+    }));
+  } else {
+    setNotifierStore(
+      produce((state) => {
+        const index = state.events.findIndex((candidate) => candidate.id === event.id);
+        if (index > 0) {
+          state.events.splice(index, 1);
+          state.events.unshift(event);
+        }
+      }),
+    );
+  }
+  hasSeededEvents = true;
   // Optimistic badge only; the tombstone unread-count stays authoritative.
   if (!known && !event.read) {
     setNotifierStore("unreadCount", boundedUnread(notifierStore.unreadCount + 1));
@@ -704,6 +738,7 @@ export function __resetNotifierStore(): void {
   hasSeededEvents = false;
   prefsBootstrapped = false;
   toastedEventIds.clear();
+  eventIds.clear();
   resetNotifierApiCache();
   setNotifierStore(createInitialState());
 }

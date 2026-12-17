@@ -50,6 +50,12 @@ vi.mock("../../state/bots", () => ({
       storeSubscribers.delete(cb);
     };
   }),
+  subscribeToFields: vi.fn((_fields: readonly string[], cb: () => void) => {
+    storeSubscribers.add(cb);
+    return () => {
+      storeSubscribers.delete(cb);
+    };
+  }),
   loadBotStatus: (...args: any[]) => mockLoadBotStatus(...args),
   loadBotTrades: (...args: any[]) => mockLoadBotTrades(...args),
 }));

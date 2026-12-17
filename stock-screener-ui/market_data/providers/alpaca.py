@@ -41,6 +41,17 @@ _DEFAULT_RANGES = {
     "1Min": "5d", "5Min": "5d", "15Min": "1mo", "1Hour": "3mo", "1Day": "1y",
 }
 
+#: Per-timeframe max lookback (calendar days) for explicit wide/``max``
+#: requests. Keeps a single symbol within roughly one 10k-bar page instead of
+#: paging up to ``MAX_PAGES`` (1M raw bars) for an unbounded history request.
+_MAX_RANGE_DAYS = {
+    "1Min": 30,
+    "5Min": 180,
+    "15Min": 365,
+    "1Hour": 1825,
+    "1Day": 3650,
+}
+
 _RANGE = re.compile(r"^(\d+)\s*(d|w|mo|m|y)$", re.IGNORECASE)
 _RANGE_MULTIPLIER = {"d": 1, "w": 7, "m": 30, "mo": 30, "y": 365}
 
@@ -160,6 +171,28 @@ def range_bounds(
                     start_value = now - timedelta(days=5)
     end_value = end if end is not None else now
     return _iso(start_value), _iso(end_value)
+
+
+def _cap_range(start_iso: str, end_iso: str, timeframe: str) -> tuple[str, str]:
+    """Clamp an explicit/wide start to the timeframe's max lookback window."""
+    max_days = _MAX_RANGE_DAYS.get(timeframe)
+    if not max_days:
+        return start_iso, end_iso
+    try:
+        start = datetime.fromisoformat(str(start_iso).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(end_iso).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return start_iso, end_iso
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    if end <= start:
+        return start_iso, end_iso
+    earliest = end - timedelta(days=max_days)
+    if start < earliest:
+        return _iso(earliest), end_iso
+    return start_iso, end_iso
 
 
 def _extract_bars(payload: Mapping[str, Any], symbol: str) -> list[Mapping[str, Any]]:
@@ -312,6 +345,7 @@ class AlpacaProvider:
             start,
             end,
         )
+        start_iso, end_iso = _cap_range(start_iso, end_iso, alpaca_tf)
         params: dict[str, Any] = {
             "symbols": vendor_symbol,
             "timeframe": alpaca_tf,
@@ -321,7 +355,7 @@ class AlpacaProvider:
             "limit": int(limit),
         }
 
-        bars: list[Mapping[str, Any]] = []
+        frames: list[pd.DataFrame] = []
         page_token: str | None = None
         pages = 0
         while True:
@@ -332,13 +366,22 @@ class AlpacaProvider:
             if page_token:
                 page_params["page_token"] = page_token
             payload = self._get(page_params)
-            bars.extend(_extract_bars(payload, vendor_symbol))
+            # Convert each page immediately and drop the raw bar dicts before
+            # requesting the next page (bounded per-page memory, not 100x).
+            page_frame = _bars_to_frame(
+                _extract_bars(payload, vendor_symbol)
+            )
+            if not page_frame.empty:
+                frames.append(page_frame)
             token = payload.get("next_page_token")
             page_token = str(token) if token else None
             if not page_token:
                 break
 
-        return normalize_ohlcv(_bars_to_frame(bars), session_tz=US_SESSION_TZ)
+        if not frames:
+            return normalize_ohlcv(_bars_to_frame([]), session_tz=US_SESSION_TZ)
+        frame = frames[0] if len(frames) == 1 else pd.concat(frames)
+        return normalize_ohlcv(frame, session_tz=US_SESSION_TZ)
 
     def quote(self, symbol: str) -> dict | None:
         # v1 charts only consume candles; no quote endpoint is needed yet.

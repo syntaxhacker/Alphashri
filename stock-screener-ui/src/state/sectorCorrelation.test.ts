@@ -15,6 +15,11 @@ vi.mock("./createSubscriber", () => ({
     subscribe: vi.fn(),
     notify: mockNotify,
   }),
+  createFieldSubscriber: () => ({
+    subscribe: vi.fn(),
+    subscribeToFields: vi.fn(),
+    notify: mockNotify,
+  }),
 }));
 
 beforeEach(async () => {
@@ -109,10 +114,13 @@ describe("sectorCorrelation state", () => {
       const originalFetch = apiModule.fetchSectorCorrelation;
       apiModule.fetchSectorCorrelation = mockFetch as any;
 
+      mockNotify.mockClear();
       await fetchCorrelationData();
 
       expect(mockFetch).toHaveBeenCalledWith({ market: "india", lookback_days: 90 });
       expect(mockFetch).toHaveBeenCalledTimes(1);
+      // One field-scoped notify for the loading start, one for the settle.
+      expect(mockNotify).toHaveBeenCalledTimes(2);
 
       apiModule.fetchSectorCorrelation = originalFetch;
     });

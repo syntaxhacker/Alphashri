@@ -8,6 +8,8 @@ import {
   stopAutoRefresh,
   setPortfolio,
   setPositions,
+  beginPaperTradingBatch,
+  endPaperTradingBatch,
 } from "../state/paperTrading";
 import { apiFetch } from "../state/auth";
 import { refreshLiveData } from "./paperTrading";
@@ -254,6 +256,7 @@ export async function refreshBotLiveData(botId: string): Promise<void> {
   const signal = _abortController.signal;
   const reqId = ++_botDataReqId;
   setLoading(true);
+  beginPaperTradingBatch();
   try {
     const [botInfo, portfolioData, positions, scanRes] = await Promise.all([
       getBot(botId, signal),
@@ -355,5 +358,6 @@ export async function refreshBotLiveData(botId: string): Promise<void> {
     if (reqId === _botDataReqId) {
       setLoading(false);
     }
+    endPaperTradingBatch();
   }
 }

@@ -174,7 +174,9 @@ export function useSectionsConfig(
   const current = entry;
   current.refs += 1;
 
-  const version = useStoreSubscription(current.store.subscribe);
+  const version = useStoreSubscription((cb) =>
+    current.store.subscribeToFields(["value", "status", "hydrated"], cb),
+  );
   const read = (): SectionsConfig => {
     version();
     return current.store.getState().value ?? defaultSectionsConfig();

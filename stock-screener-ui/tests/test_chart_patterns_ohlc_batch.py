@@ -239,8 +239,7 @@ def test_fetch_ohlc_batch_chunks_at_500(monkeypatch, sdk_configs):
     assert md.fetch_ohlc_batch(list(keys), interval="1d") == {}
     _assert_sdk_token(sdk_configs)
     assert len(batches) == 2
-    assert len(batches[0]) == 500
-    assert len(batches[1]) == 100
+    assert sorted(len(b) for b in batches) == [100, 500]
 
 
 def test_fetch_ohlc_batch_returns_empty_on_failure(monkeypatch, sdk_configs):

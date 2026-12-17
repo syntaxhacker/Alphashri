@@ -526,4 +526,54 @@ describe("replay state module", () => {
       expect(typeof unsubscribe).toBe("function");
     });
   });
+
+  describe("subscribeToReplayFields", () => {
+    it("only notifies listeners whose fields changed", () => {
+      const onConfig = vi.fn();
+      const onProgress = vi.fn();
+      const offConfig = replayModule.subscribeToReplayFields(["config"], onConfig);
+      const offProgress = replayModule.subscribeToReplayFields(["progress"], onProgress);
+
+      replayModule.setProgress({ candle: 1, total: 10, time: "09:15", symbol: "TCS" });
+      expect(onProgress).toHaveBeenCalledTimes(1);
+      expect(onConfig).not.toHaveBeenCalled();
+
+      replayModule.setConfig({ date: "2025-01-01" });
+      expect(onConfig).toHaveBeenCalledTimes(1);
+      expect(onProgress).toHaveBeenCalledTimes(1);
+
+      offConfig();
+      offProgress();
+      replayModule.setProgress(null);
+      expect(onProgress).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("batchReplayUpdates", () => {
+    it("applies every update synchronously and notifies once with all changed fields", () => {
+      const global = vi.fn();
+      const onConfig = vi.fn();
+      const onProgress = vi.fn();
+      const unsubGlobal = replayModule.subscribeToReplay(global);
+      const unsubConfig = replayModule.subscribeToReplayFields(["config"], onConfig);
+      const unsubProgress = replayModule.subscribeToReplayFields(["progress"], onProgress);
+
+      replayModule.batchReplayUpdates(() => {
+        replayModule.setConfig({ date: "2025-01-02" });
+        replayModule.setProgress({ candle: 2, total: 10, time: "09:16", symbol: "TCS" });
+        replayModule.setTotals(3, 30);
+      });
+
+      expect(replayModule.getReplayState().config.date).toBe("2025-01-02");
+      expect(replayModule.getReplayState().progress?.candle).toBe(2);
+      expect(replayModule.getReplayState().totalCandles).toBe(30);
+      expect(global).toHaveBeenCalledTimes(1);
+      expect(onConfig).toHaveBeenCalledTimes(1);
+      expect(onProgress).toHaveBeenCalledTimes(1);
+
+      unsubGlobal();
+      unsubConfig();
+      unsubProgress();
+    });
+  });
 });

@@ -1011,6 +1011,98 @@ def _chart_empty_payload(symbol: str, timeframe: str, *, reason: str, note: str)
     }
 
 
+def _read_stale_chart_frame(
+    symbol: str,
+    timeframe: str,
+    *,
+    fetch_lookback: Optional[int],
+):
+    """Read the on-disk live-edge fallback frame for ``symbol/timeframe``."""
+    try:
+        lb = None if fetch_lookback is None else int(fetch_lookback)
+        variant = f"lb{lb}" if lb is not None else None
+        path = candles._cache_path(timeframe, symbol, None, variant=variant)
+        candidates = [path]
+        if variant is not None:
+            alt = candles._cache_path(timeframe, symbol, None)
+            if alt != path:
+                candidates.append(alt)
+        df, _chosen, _read_ms = _read_cached_frame(candidates)
+        if df is None or getattr(df, "empty", True):
+            return None
+        return df
+    except Exception:
+        return None
+
+
+def _stale_chart_fallback_payload(
+    display_df,
+    symbol: str,
+    timeframe: str,
+    *,
+    base_df=None,
+    is_partial: bool = False,
+    clamp_lookback: Optional[int],
+    limit: int,
+    reason: str,
+    from_date: Optional[str] = None,
+) -> Optional[dict]:
+    """Build the stale/last-good payload from an already-read frame."""
+    try:
+        base = base_df if base_df is not None else display_df
+        as_of = candles.frame_last_date(display_df)
+        base_as_of = candles.frame_last_date(base)
+        if not as_of or not base_as_of:
+            return None
+        series = _clamped_candle_series(
+            _filter_frame_from(display_df, from_date), clamp_lookback, limit
+        )
+        if not series:
+            return None
+    except Exception:
+        return None
+    if is_partial:
+        _mark_partial_last(series, True)
+    last_bar = _last_bar_timestamp(display_df)
+    cache_bar = _last_bar_timestamp(base)
+    market_open = _india_market_open(_chart_now_ist())
+    expected = None
+    if timeframe == "1D":
+        try:
+            expected = candles._last_completed_session().isoformat()
+        except Exception:
+            expected = None
+        stale = bool(expected and as_of < expected)
+    else:
+        stale = True
+    payload = {
+        "symbol": str(symbol).upper(),
+        "timeframe": timeframe,
+        "candles": series,
+        "overlays": [],
+        "cached": True,
+        "stale": stale,
+        "as_of": as_of,
+        # Detection stays on the completed-session base frame; display may
+        # carry today's tape bar when the live-edge frame is one session behind.
+        "detection_as_of": base_as_of,
+        "close_bar_date": _close_bar_date(display_df),
+        "data_source": "cache",
+        "market_open": market_open,
+        "cache_through": _iso_value(cache_bar),
+        "latest_bar": _iso_value(last_bar),
+        "appended": 1 if display_df is not base and timeframe == "1D" else 0,
+        "updated": 0,
+        "cache_age_sec": _cache_age_sec(last_bar, datetime.now(root_config.IST)),
+        "refreshing": False,
+        "warning": f"served last cached frame: {reason}",
+        "note": f"served last cached frame (through {as_of}); {reason}",
+    }
+    if stale and expected:
+        payload["expected_as_of"] = expected
+    return payload
+
+
 def _stale_chart_fallback(
     symbol: str,
     timeframe: str,
@@ -1032,52 +1124,54 @@ def _stale_chart_fallback(
     to the requested start (detection is not part of this fallback). Never
     raises.
     """
-    try:
-        lb = None if fetch_lookback is None else int(fetch_lookback)
-        variant = f"lb{lb}" if lb is not None else None
-        path = candles._cache_path(timeframe, symbol, None, variant=variant)
-        candidates = [path]
-        if variant is not None:
-            alt = candles._cache_path(timeframe, symbol, None)
-            if alt != path:
-                candidates.append(alt)
-        df, _chosen, _read_ms = _read_cached_frame(candidates)
-        if df is None:
-            return None
-        as_of = candles.frame_last_date(df)
-        if not as_of:
-            return None
-        series = _clamped_candle_series(
-            _filter_frame_from(df, from_date), clamp_lookback, limit
-        )
-        if not series:
-            return None
-    except Exception:
+    df = _read_stale_chart_frame(
+        symbol, timeframe, fetch_lookback=fetch_lookback,
+    )
+    if df is None:
         return None
-    last_bar = _last_bar_timestamp(df)
-    return {
-        "symbol": str(symbol).upper(),
-        "timeframe": timeframe,
-        "candles": series,
-        "overlays": [],
-        "cached": True,
-        "stale": True,
-        "as_of": as_of,
-        # This fallback serves the frame as-is (no tape append), so detection and
-        # display share a date; the field is kept for a uniform payload shape.
-        "detection_as_of": as_of,
-        "close_bar_date": _close_bar_date(df),
-        "data_source": "cache",
-        "market_open": _india_market_open(),
-        "cache_through": _iso_value(last_bar),
-        "latest_bar": _iso_value(last_bar),
-        "appended": 0,
-        "updated": 0,
-        "cache_age_sec": _cache_age_sec(last_bar, datetime.now(root_config.IST)),
-        "refreshing": False,
-        "warning": f"served last cached frame: {reason}",
-        "note": f"served last cached frame (through {as_of}); {reason}",
-    }
+    return _stale_chart_fallback_payload(
+        df, symbol, timeframe,
+        clamp_lookback=clamp_lookback, limit=limit,
+        reason=reason, from_date=from_date,
+    )
+
+
+async def _stale_chart_fallback_display(
+    symbol: str,
+    timeframe: str,
+    *,
+    fetch_lookback: Optional[int],
+    clamp_lookback: Optional[int],
+    limit: int,
+    reason: str,
+    from_date: Optional[str] = None,
+) -> Optional[dict]:
+    """Stale fallback with the same bounded live display bar as a normal fetch.
+
+    The disk cache holds completed-session bars only. On 1D an upstream lag
+    leaves the last completed session out of that frame; the normal display
+    path appends it from today's 1-minute tape, and the timeout/error fallback
+    must do the same or a transient upstream slowdown makes the chart appear
+    stuck on the previous session's candle. The tape append is bounded by
+    ``_PARTIAL_APPEND_TIMEOUT_SEC`` and falls back to the raw cached frame.
+    """
+    frame = _read_stale_chart_frame(
+        symbol, timeframe, fetch_lookback=fetch_lookback,
+    )
+    if frame is None:
+        return None
+    display_df = frame
+    is_partial = False
+    if timeframe == "1D":
+        display_df, is_partial = await _chart_display_frame_bounded(
+            frame, symbol, timeframe,
+        )
+    return _stale_chart_fallback_payload(
+        display_df, symbol, timeframe,
+        base_df=frame, is_partial=is_partial,
+        clamp_lookback=clamp_lookback, limit=limit,
+        reason=reason, from_date=from_date,
+    )
 
 
 def _log_chart_fetch(
@@ -4843,7 +4937,7 @@ async def get_symbol_chart(
             f"candle fetch for {symbol_u} {timeframe} exceeded "
             f"{_CHART_FETCH_TIMEOUT_SEC:.0f}s and was aborted"
         )
-        stale = _stale_chart_fallback(
+        stale = await _stale_chart_fallback_display(
             symbol_u, timeframe,
             fetch_lookback=lb, clamp_lookback=lookback_bars, limit=limit,
             reason=f"upstream timed out after {_CHART_FETCH_TIMEOUT_SEC:.0f}s",
@@ -4884,7 +4978,7 @@ async def get_symbol_chart(
         reason = "fetch_error"
         note = "fetch_error"
         _log_error = str(exc)[:200]
-        stale = _stale_chart_fallback(
+        stale = await _stale_chart_fallback_display(
             symbol_u, timeframe,
             fetch_lookback=lb, clamp_lookback=lookback_bars, limit=limit,
             reason="upstream fetch error",
@@ -4910,7 +5004,7 @@ async def get_symbol_chart(
     if df is None or getattr(df, "empty", True):
         reason = "no_data"
         note = f"no candles for {symbol_u} {timeframe} in session {session}"
-        stale = _stale_chart_fallback(
+        stale = await _stale_chart_fallback_display(
             symbol_u, timeframe,
             fetch_lookback=lb, clamp_lookback=lookback_bars, limit=limit,
             reason=f"upstream returned no candles in session {session}",

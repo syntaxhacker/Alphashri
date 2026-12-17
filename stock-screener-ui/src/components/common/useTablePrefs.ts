@@ -128,7 +128,9 @@ export function useTablePrefs(
   const { store } = entry;
   entry.refs += 1;
 
-  const version = useStoreSubscription(store.subscribe);
+  const version = useStoreSubscription((cb) =>
+    store.subscribeToFields(["value", "status", "error", "hydrated"], cb),
+  );
   const read = () => {
     version();
     return store.getState();

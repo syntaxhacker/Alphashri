@@ -21,6 +21,8 @@ from market_data.providers.alpaca import (
 )
 from market_data.providers.base import MarketDataProvider, OHLCV
 
+pytestmark = pytest.mark.unit
+
 KEY = "test-key-id"
 SECRET = "test-secret-key"
 
@@ -322,3 +324,74 @@ def test_default_range_depends_on_timeframe(http) -> None:
     start = pd.Timestamp(params["start"])
     end = pd.Timestamp(params["end"])
     assert (end - start).days == 365  # 1Day defaults to a 1y window
+
+
+@pytest.mark.parametrize("timeframe", ["1m", "5m", "15m", "1h", "1D"])
+def test_wide_max_range_is_capped_per_timeframe(http, timeframe: str) -> None:
+    client, _ = http
+    client.get.return_value = response(page(bar(30, 101.0)))
+    AlpacaProvider().candles("AAPL", timeframe, range="max")
+    params = client.get.call_args.kwargs["params"]
+    start = pd.Timestamp(params["start"])
+    end = pd.Timestamp(params["end"])
+    cap_days = alpaca_mod._MAX_RANGE_DAYS[
+        alpaca_mod.normalize_timeframe(timeframe)
+    ]
+    assert end - start == pd.Timedelta(days=cap_days)
+    assert params["start"] > alpaca_mod.ALPACA_EPOCH_1M
+
+
+def test_explicit_old_start_is_capped_but_recent_window_kept(http) -> None:
+    client, _ = http
+    client.get.return_value = response(page(bar(30, 101.0)))
+    provider = AlpacaProvider()
+    provider.candles(
+        "AAPL", "1D",
+        start="2016-01-01T00:00:00Z", end="2026-11-17T00:00:00Z",
+    )
+    params = client.get.call_args.kwargs["params"]
+    start = pd.Timestamp(params["start"])
+    end = pd.Timestamp(params["end"])
+    assert end - start == pd.Timedelta(
+        days=alpaca_mod._MAX_RANGE_DAYS["1Day"]
+    )
+
+    client.get.reset_mock()
+    provider.candles(
+        "AAPL", "1m",
+        start="2026-11-10T00:00:00Z", end="2026-11-17T00:00:00Z",
+    )
+    params = client.get.call_args.kwargs["params"]
+    assert params["start"] == "2026-11-10T00:00:00Z"
+    assert params["end"] == "2026-11-17T00:00:00Z"
+
+
+def test_pagination_converts_each_page_before_next_request(
+    http, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _ = http
+    converted: list[int] = []
+    real_bars_to_frame = alpaca_mod._bars_to_frame
+
+    def tracking_bars_to_frame(bars):
+        converted.append(len(bars))
+        return real_bars_to_frame(bars)
+
+    monkeypatch.setattr(alpaca_mod, "_bars_to_frame", tracking_bars_to_frame)
+
+    def get_side_effect(*args, **kwargs):
+        if client.get.call_count == 1:
+            assert converted == []
+            return response(
+                page(bar(31, 102.0), bar(30, 101.0), token="page-2")
+            )
+        # First page must already be converted/dropped before page 2 fetches.
+        assert converted == [2]
+        return response(page(bar(30, 101.5), bar(29, 100.0)))
+
+    client.get.side_effect = get_side_effect
+    frame = AlpacaProvider().candles("AAPL", "1m")
+
+    assert converted == [2, 2]
+    assert list(frame.index.strftime("%H:%M")) == ["14:29", "14:30", "14:31"]
+    assert frame.iloc[1]["close"] == 101.5

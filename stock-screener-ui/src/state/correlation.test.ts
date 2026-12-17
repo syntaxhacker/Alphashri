@@ -12,6 +12,11 @@ vi.mock("./createSubscriber", () => ({
     subscribe: vi.fn(),
     notify: vi.fn(),
   }),
+  createFieldSubscriber: () => ({
+    subscribe: vi.fn(),
+    subscribeToFields: vi.fn(),
+    notify: vi.fn(),
+  }),
 }));
 
 beforeEach(async () => {
@@ -216,7 +221,7 @@ describe("correlation state", () => {
         setTimeframe,
         setPeriod,
         setPeriodUnit,
-        notify: _notify1,
+        notify,
       } = await import("./correlation");
 
       setSymbols(["RELIANCE", "TCS"]);
@@ -233,6 +238,7 @@ describe("correlation state", () => {
         period: 30,
         period_unit: "days",
       });
+      expect(notify).toHaveBeenCalledTimes(2);
     });
 
     // FAIL-LOUD: a dropped middle symbol must not shift the remaining labels.
