@@ -9,6 +9,8 @@ vi.mock("../state/paperTrading", () => ({
   stopAutoRefresh: vi.fn(),
   setBotStatus: vi.fn(),
   setBotSnapshot: vi.fn(),
+  beginPaperTradingBatch: vi.fn(),
+  endPaperTradingBatch: vi.fn(),
 }));
 
 vi.mock("../state/auth", () => ({

@@ -1,4 +1,4 @@
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import type {
   ReplayConfig,
   ReplayProgress,
@@ -11,9 +11,12 @@ import type {
   ReplaySummary,
   ReplayCandle,
   ReplayChartOptions,
+  ReplayState,
 } from "../types/replay";
 
-const { subscribe, notify } = createSubscriber();
+type ReplayField = keyof ReplayState;
+
+const { subscribe, subscribeToFields, notify } = createFieldSubscriber<ReplayField>();
 
 const defaultChartOptions: ReplayChartOptions = {
   show_orb_zones: false,
@@ -52,19 +55,50 @@ const initialState = {
   highlightedTradeId: null as number | null,
 };
 
-let state = { ...initialState };
+const ALL_FIELDS = Object.keys(initialState) as ReplayField[];
+
+let state: ReplayState = { ...initialState };
 
 export function getReplayState() {
   return state;
 }
 
+/** Global subscription — fires on every notify (kept for existing callers). */
 export function subscribeToReplay(callback: () => void) {
   return subscribe(callback);
 }
 
-function update(partial: Partial<typeof state>) {
+/** Field-scoped subscription — only fires when one of `fields` changes. */
+export function subscribeToReplayFields(fields: readonly ReplayField[], callback: () => void) {
+  return subscribeToFields(fields, callback);
+}
+
+let batchDepth = 0;
+const pendingFields = new Set<ReplayField>();
+
+/** Coalesce several store writes into one notification (still applies state synchronously). */
+export function batchReplayUpdates(fn: () => void) {
+  batchDepth++;
+  try {
+    fn();
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0 && pendingFields.size > 0) {
+      const fields = [...pendingFields];
+      pendingFields.clear();
+      notify(fields);
+    }
+  }
+}
+
+function update(partial: Partial<ReplayState>) {
+  const fields = Object.keys(partial) as ReplayField[];
   state = { ...state, ...partial };
-  notify();
+  if (batchDepth > 0) {
+    for (const field of fields) pendingFields.add(field);
+    return;
+  }
+  notify(fields);
 }
 
 export function setConfig(config: Partial<ReplayConfig>) {
@@ -160,8 +194,12 @@ export function setHighlightedTrade(tradeId: number | null) {
   if (tradeId !== null) {
     const trade = state.trades.find((t) => t.id === tradeId);
     if (trade) {
-      update({ highlightedTradeId: tradeId });
-      autoToggleOverlays(trade.strategy);
+      // One notification for both slices while still routing through
+      // autoToggleOverlays (preserves its contract and callers' spies).
+      batchReplayUpdates(() => {
+        update({ highlightedTradeId: tradeId });
+        autoToggleOverlays(trade.strategy);
+      });
       return;
     }
   }
@@ -187,5 +225,10 @@ export function setTotals(symbols: number, candles: number) {
 
 export function reset() {
   state = { ...initialState };
-  notify();
+  if (batchDepth > 0) {
+    for (const field of ALL_FIELDS) pendingFields.add(field);
+    return;
+  }
+  pendingFields.clear();
+  notify(ALL_FIELDS);
 }

@@ -7,7 +7,7 @@ import {
   data as storeData,
   isLoading as storeIsLoading,
   error as storeError,
-  subscribe,
+  subscribeToFields,
   setMarket,
   setLookbackDays,
   fetchCorrelationData,
@@ -45,11 +45,11 @@ function SectorCorrelationPanel(props: { ctx: Accessor<DockPanelContext> }) {
   // Subscribe per field so an unrelated store update (e.g. isLoading toggling)
   // doesn't rebuild a combined snapshot object and force every downstream memo
   // to recompute. Each selector is a primitive/ref compared by ===.
-  const market = useStoreSnapshot(subscribe, () => storeMarket);
-  const lookbackDays = useStoreSnapshot(subscribe, () => storeLookbackDays);
-  const data = useStoreSnapshot(subscribe, () => storeData);
-  const isLoading = useStoreSnapshot(subscribe, () => storeIsLoading);
-  const error = useStoreSnapshot(subscribe, () => storeError);
+  const market = useStoreSnapshot((cb) => subscribeToFields(["market"], cb), () => storeMarket);
+  const lookbackDays = useStoreSnapshot((cb) => subscribeToFields(["lookbackDays"], cb), () => storeLookbackDays);
+  const data = useStoreSnapshot((cb) => subscribeToFields(["data"], cb), () => storeData);
+  const isLoading = useStoreSnapshot((cb) => subscribeToFields(["isLoading"], cb), () => storeIsLoading);
+  const error = useStoreSnapshot((cb) => subscribeToFields(["error"], cb), () => storeError);
   const { colorScheme } = useColorScheme();
   const isDark = () => colorScheme() === "dark";
 

@@ -56,10 +56,26 @@ export function createChartActions(getState: BacktestStateGetter, setState: Back
   function setChartDataBatch(dataMap: Record<string, SymbolChartData>) {
     const s = getState();
     const newChartData = new Map(s.chartData);
+    let tradeHistory = s.tradeHistory;
+    let tradeHistorySymbol = s.tradeHistorySymbol;
     for (const [symbol, data] of Object.entries(dataMap)) {
-      newChartData.set(symbol, toSymbolChartData(symbol, data));
+      const converted = toSymbolChartData(symbol, data);
+      newChartData.set(symbol, converted);
+      // Mirror sequential setChartData: non-empty trades win (last symbol with
+      // trades), and an empty refetch of the current symbol clears stale rows.
+      if (converted.trades && converted.trades.length > 0) {
+        tradeHistory = chartTradesToTrades(converted.trades);
+        tradeHistorySymbol = symbol;
+      } else if (symbol === tradeHistorySymbol) {
+        tradeHistory = [];
+      }
     }
-    setState({ chartData: newChartData, chartLoading: false });
+    setState({
+      chartData: newChartData,
+      chartLoading: false,
+      tradeHistory,
+      tradeHistorySymbol,
+    });
   }
 
   function setChartData(symbol: string, data: SymbolChartData) {

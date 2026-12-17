@@ -1,4 +1,4 @@
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import type {
   StrategyConfig,
   StrategiesState,
@@ -31,11 +31,24 @@ export { state };
 
 let currentViewValue: StrategiesView = "tree";
 
-const { subscribe, notify } = createSubscriber();
-export { subscribe, notify };
+type StrategiesField = keyof StrategiesState | "currentView";
+
+const { subscribe, subscribeToFields, notify: notifyFields } =
+  createFieldSubscriber<StrategiesField>();
+const ALL_FIELDS: readonly StrategiesField[] = [
+  ...(Object.keys(initialState) as (keyof StrategiesState)[]),
+  "currentView",
+];
+
+/** Global notify without field info notifies every field listener. */
+export function notify(fields: readonly StrategiesField[] = ALL_FIELDS) {
+  notifyFields(fields);
+}
+
+export { subscribe, subscribeToFields };
 
 export function triggerRerender() {
-  notify();
+  notify(ALL_FIELDS);
 }
 
 export function getStrategiesState(): StrategiesState {
@@ -46,58 +59,57 @@ export function getCurrentView(): StrategiesView {
   return currentViewValue;
 }
 
+function commit(partial: Partial<StrategiesState>): void {
+  state = { ...state, ...partial };
+  notify(Object.keys(partial) as StrategiesField[]);
+}
+
+/** Loading transition for a fresh request: one notify clears the old error too. */
+function beginRequest(): void {
+  commit({ isLoading: true, error: null });
+}
+
 export function setCurrentView(view: StrategiesView) {
   currentViewValue = view;
-  notify();
+  notify(["currentView"]);
 }
 
 export function setLoading(loading: boolean) {
-  state = { ...state, isLoading: loading };
-  notify();
+  commit({ isLoading: loading });
 }
 
 export function setError(error: string | null) {
-  state = { ...state, error };
-  notify();
+  commit({ error });
 }
 
 export async function loadStrategies(includeTemplates = false): Promise<void> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     const result = await api.listStrategies(includeTemplates);
-    state = { ...state, strategies: result.strategies, isLoading: false };
-    notify();
+    commit({ strategies: result.strategies, isLoading: false });
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to load strategies",
       isLoading: false,
-    };
-    notify();
+    });
   }
 }
 
 export async function loadTemplates(): Promise<void> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     const result = await api.listTemplates();
-    state = { ...state, templates: result.templates, isLoading: false };
-    notify();
+    commit({ templates: result.templates, isLoading: false });
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to load templates",
       isLoading: false,
-    };
-    notify();
+    });
   }
 }
 
 export async function loadInitialData(): Promise<void> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
 
   try {
     const [templatesResult, strategiesResult] = await Promise.all([
@@ -105,45 +117,36 @@ export async function loadInitialData(): Promise<void> {
       api.listStrategies(true),
     ]);
 
-    let strategies = strategiesResult.strategies;
+    const strategies = strategiesResult.strategies;
 
-    state = {
-      ...state,
+    commit({
       templates: templatesResult.templates,
-      strategies: strategies,
+      strategies,
       isLoading: false,
-    };
-    notify();
+    });
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to load strategies",
       isLoading: false,
-    };
-    notify();
+    });
   }
 }
 
 export async function createStrategy(data: StrategyCreate): Promise<StrategyConfig | null> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     const result = await api.createStrategy(data);
     await loadStrategies(true);
-    state = {
-      ...state,
+    commit({
       showCreateModal: false,
       parentTemplate: null,
-    };
-    notify();
+    });
     return result.strategy;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to create strategy",
       isLoading: false,
-    };
-    notify();
+    });
     return null;
   }
 }
@@ -152,45 +155,36 @@ export async function updateStrategy(
   strategyId: number,
   data: StrategyUpdate,
 ): Promise<StrategyConfig | null> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     const result = await api.updateStrategy(strategyId, data);
     await loadStrategies(true);
-    state = {
-      ...state,
+    commit({
       showEditModal: false,
       editingStrategy: null,
-    };
-    notify();
+    });
     return result.strategy;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to update strategy",
       isLoading: false,
-    };
-    notify();
+    });
     return null;
   }
 }
 
 export async function deleteStrategyAction(strategyId: number): Promise<boolean> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     await api.deleteStrategy(strategyId);
     await loadStrategies(true);
-    state = { ...state, selectedStrategy: null };
-    notify();
+    commit({ selectedStrategy: null });
     return true;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to delete strategy",
       isLoading: false,
-    };
-    notify();
+    });
     return false;
   }
 }
@@ -206,21 +200,18 @@ export async function syncVariations(templateId: number): Promise<void> {
 }
 
 export async function loadAllPerformance(): Promise<void> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     // Backend dashboard analytics owns the per-strategy aggregation; never
     // page thousands of trades to re-aggregate them client-side.
     const data = await fetchDashboardAnalytics({ preset: "ALL" });
     if (!data) {
       // No trades-aggregation fallback: a failed analytics fetch is empty.
-      state = {
-        ...state,
+      commit({
         allPerformance: [],
         error: "Failed to load performance",
         isLoading: false,
-      };
-      notify();
+      });
       return;
     }
 
@@ -248,37 +239,29 @@ export async function loadAllPerformance(): Promise<void> {
       };
     });
 
-    state = {
-      ...state,
+    commit({
       allPerformance,
       isLoading: false,
-    };
-    notify();
+    });
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       allPerformance: [],
       error: error instanceof Error ? error.message : "Failed to load performance",
       isLoading: false,
-    };
-    notify();
+    });
   }
 }
 
 export async function loadBots(): Promise<void> {
-  setLoading(true);
-  setError(null);
+  beginRequest();
   try {
     const result = await api.listBots();
-    state = { ...state, bots: result.bots, isLoading: false };
-    notify();
+    commit({ bots: result.bots, isLoading: false });
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to load bots",
       isLoading: false,
-    };
-    notify();
+    });
   }
 }
 
@@ -287,8 +270,7 @@ export function clearError(): void {
 }
 
 export function selectStrategy(strategy: StrategyConfig | null): void {
-  state = { ...state, selectedStrategy: strategy, performance: null };
-  notify();
+  commit({ selectedStrategy: strategy, performance: null });
 }
 
 let initialized = false;
@@ -299,33 +281,27 @@ export function initStrategiesState(): void {
 }
 
 export function openCreateModal(template: StrategyConfig | null = null): void {
-  state = {
-    ...state,
+  commit({
     showCreateModal: true,
     parentTemplate: template,
     showEditModal: false,
     editingStrategy: null,
-  };
-  notify();
+  });
 }
 
 export function closeCreateModal(): void {
-  state = { ...state, showCreateModal: false, parentTemplate: null };
-  notify();
+  commit({ showCreateModal: false, parentTemplate: null });
 }
 
 export function openEditModal(strategy: StrategyConfig): void {
-  state = {
-    ...state,
+  commit({
     showEditModal: true,
     editingStrategy: strategy,
     showCreateModal: false,
     parentTemplate: null,
-  };
-  notify();
+  });
 }
 
 export function closeEditModal(): void {
-  state = { ...state, showEditModal: false, editingStrategy: null };
-  notify();
+  commit({ showEditModal: false, editingStrategy: null });
 }

@@ -33,6 +33,8 @@ import {
   setAggregatedLoading,
   setDashboardAnalyticsData,
   setDashboardAnalyticsLoading,
+  beginPaperTradingBatch,
+  endPaperTradingBatch,
 } from "../state/paperTrading";
 import { apiFetch } from "../state/auth";
 import { isMarketOpenNow } from "../state/holidays";
@@ -262,6 +264,7 @@ export async function fetchPaperChart(
 export async function refreshLiveData(): Promise<void> {
   if (!isMarketOpenNow()) return;
   setLoading(true);
+  beginPaperTradingBatch();
 
   try {
     await Promise.all([
@@ -273,6 +276,7 @@ export async function refreshLiveData(): Promise<void> {
     setError(error instanceof Error ? error.message : "Unknown error");
   } finally {
     setLoading(false);
+    endPaperTradingBatch();
   }
 }
 
@@ -294,6 +298,7 @@ export async function refreshHistoryData(
   daysBack: number = 60,
 ): Promise<void> {
   setLoading(true);
+  beginPaperTradingBatch();
 
   try {
     const limit = getLimitFromDateRange(fromDate, toDate);
@@ -303,6 +308,7 @@ export async function refreshHistoryData(
     setError(error instanceof Error ? error.message : "Unknown error");
   } finally {
     setLoading(false);
+    endPaperTradingBatch();
   }
 }
 

@@ -9,6 +9,7 @@ vi.mock("../state/backtest", () => ({
   setProgress: vi.fn(),
   setError: vi.fn(),
   setChartData: vi.fn(),
+  setChartDataBatch: vi.fn(),
   setChartLoading: vi.fn(),
   getBacktestState: vi.fn(() => ({
     selectedStrategy: "orb_breakout",
@@ -197,6 +198,31 @@ describe("runBacktest normaliser preservation (skipped / pooled / provenance)", 
     mockedFetch.mockRejectedValue(new Error("Network error"));
     await runBacktest();
     expect(getLastBacktestRunCapture()).toBeNull();
+  });
+
+  it("seeds all selected chart_data entries in one setChartDataBatch call", async () => {
+    const { setChartData, setChartDataBatch } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "AAA" }, { symbol: "BBB" }],
+        totals: { trades: 1, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0, pf: 0 },
+        chart_data: {
+          AAA: { trades: [], pivot_levels: [{ price: 100 }] },
+          BBB: { trades: [], orb_zones: [{ high: 110 }] },
+          CCC: { trades: [] },
+        },
+      }),
+    } as Response);
+
+    await runBacktest();
+
+    expect(setChartData).not.toHaveBeenCalled();
+    expect(setChartDataBatch).toHaveBeenCalledTimes(1);
+    expect(setChartDataBatch).toHaveBeenCalledWith({
+      AAA: { trades: [], pivot_levels: [{ price: 100 }] },
+      BBB: { trades: [], orb_zones: [{ high: 110 }] },
+    });
   });
 
   it("extractPooledTrades tolerates missing/non-array payloads", () => {

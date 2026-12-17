@@ -7,7 +7,7 @@ import {
   getChartPatternsState,
   selectTimeframe,
   selectUniverse,
-  subscribe,
+  subscribeToFields,
   triggerScan,
 } from "@/state/chartPatterns";
 import { useSymbolDock } from "../../common/symbolDockContext";
@@ -31,18 +31,18 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
   // results/summary/loading toggles) does not rebuild timeframe/universe
   // options or other derived state. Each selector returns a primitive/ref that
   // only changes when that field is patched.
-  const timeframes = useStoreSnapshot(subscribe, () => getChartPatternsState().timeframes);
-  const universes = useStoreSnapshot(subscribe, () => getChartPatternsState().universes);
-  const defaultUniverse = useStoreSnapshot(subscribe, () => getChartPatternsState().defaultUniverse);
-  const universe = useStoreSnapshot(subscribe, () => getChartPatternsState().universe);
-  const timeframe = useStoreSnapshot(subscribe, () => getChartPatternsState().timeframe);
-  const sort = useStoreSnapshot(subscribe, () => getChartPatternsState().filters.sort);
-  const total = useStoreSnapshot(subscribe, () => getChartPatternsState().total);
-  const dataThrough = useStoreSnapshot(subscribe, () => getChartPatternsState().dataThrough);
-  const lastScanAsOf = useStoreSnapshot(subscribe, () => getChartPatternsState().lastScanAsOf);
-  const error = useStoreSnapshot(subscribe, () => getChartPatternsState().error);
-  const scanning = useStoreSnapshot(subscribe, () => getChartPatternsState().scanning);
-  const results = useStoreSnapshot(subscribe, () => getChartPatternsState().results);
+  const timeframes = useStoreSnapshot((cb) => subscribeToFields(["timeframes"], cb), () => getChartPatternsState().timeframes);
+  const universes = useStoreSnapshot((cb) => subscribeToFields(["universes"], cb), () => getChartPatternsState().universes);
+  const defaultUniverse = useStoreSnapshot((cb) => subscribeToFields(["defaultUniverse"], cb), () => getChartPatternsState().defaultUniverse);
+  const universe = useStoreSnapshot((cb) => subscribeToFields(["universe"], cb), () => getChartPatternsState().universe);
+  const timeframe = useStoreSnapshot((cb) => subscribeToFields(["timeframe"], cb), () => getChartPatternsState().timeframe);
+  const sort = useStoreSnapshot((cb) => subscribeToFields(["filters"], cb), () => getChartPatternsState().filters.sort);
+  const total = useStoreSnapshot((cb) => subscribeToFields(["total"], cb), () => getChartPatternsState().total);
+  const dataThrough = useStoreSnapshot((cb) => subscribeToFields(["dataThrough"], cb), () => getChartPatternsState().dataThrough);
+  const lastScanAsOf = useStoreSnapshot((cb) => subscribeToFields(["lastScanAsOf"], cb), () => getChartPatternsState().lastScanAsOf);
+  const error = useStoreSnapshot((cb) => subscribeToFields(["error"], cb), () => getChartPatternsState().error);
+  const scanning = useStoreSnapshot((cb) => subscribeToFields(["scanning"], cb), () => getChartPatternsState().scanning);
+  const results = useStoreSnapshot((cb) => subscribeToFields(["results"], cb), () => getChartPatternsState().results);
   // Lifted header sort: this panel swaps its list for an empty state when a
   // timeframe settles with no rows, which would otherwise silently reset it.
   const { sorting: listSorting, onSortingChange: setListSorting } = usePatternListSorting(sort, () => "list");

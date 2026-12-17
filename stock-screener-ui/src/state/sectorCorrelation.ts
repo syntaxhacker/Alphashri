@@ -1,10 +1,19 @@
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import { asApiError, isAbortError, type ApiError } from "../api/apiError";
 import { fetchSectorCorrelation } from "../api/sectorCorrelation";
 import type { SectorCorrelationResponse } from "../types/sector";
 
-const { subscribe, notify } = createSubscriber();
-export { subscribe, notify };
+type SectorCorrelationField =
+  | "market"
+  | "lookbackDays"
+  | "data"
+  | "isLoading"
+  | "error"
+  | "apiError";
+
+const { subscribe, subscribeToFields, notify } =
+  createFieldSubscriber<SectorCorrelationField>();
+export { subscribe, subscribeToFields, notify };
 
 export let market: "india" | "america" = "india";
 export let lookbackDays: number = 90;
@@ -16,36 +25,41 @@ export let apiError: ApiError | null = null;
 
 export function setMarket(m: "india" | "america") {
   market = m;
-  notify();
+  notify(["market"]);
 }
 
 export function setLookbackDays(days: number) {
   lookbackDays = days;
-  notify();
+  notify(["lookbackDays"]);
 }
 
 export function setIsLoading(loading: boolean) {
   isLoading = loading;
-  notify();
+  notify(["isLoading"]);
 }
 
 export function setError(err: string | null, typed: ApiError | null = null) {
   error = err;
   apiError = typed;
-  notify();
+  notify(["error", "apiError"]);
 }
 
 export function setCorrelationData(d: SectorCorrelationResponse) {
   data = d;
-  notify();
+  notify(["data"]);
 }
 
 /** A hung upstream must lose the race too, or this section stays loading. */
 export const CORRELATION_FETCH_TIMEOUT_MS = 15_000;
 
 export async function fetchCorrelationData() {
-  setIsLoading(true);
-  setError(null);
+  // Start and settle each publish one field-scoped notification instead of the
+  // five global passes (loading true, error clear, data, error clear, loading
+  // false) the old sequential setters produced.
+  isLoading = true;
+  error = null;
+  apiError = null;
+  notify(["isLoading", "error", "apiError"]);
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
     timeoutId = setTimeout(
@@ -61,16 +75,22 @@ export async function fetchCorrelationData() {
       }),
       timeout,
     ]);
-    setCorrelationData(response);
-    setError(null);
+    data = response;
+    error = null;
+    apiError = null;
+    isLoading = false;
+    notify(["data", "error", "apiError", "isLoading"]);
   } catch (err) {
-    if (isAbortError(err)) return;
-    setError(
-      err instanceof Error ? err.message : "Failed to fetch correlation data",
-      asApiError(err, "Failed to fetch correlation data"),
-    );
+    if (isAbortError(err)) {
+      isLoading = false;
+      notify(["isLoading"]);
+      return;
+    }
+    error = err instanceof Error ? err.message : "Failed to fetch correlation data";
+    apiError = asApiError(err, "Failed to fetch correlation data");
+    isLoading = false;
+    notify(["error", "apiError", "isLoading"]);
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
-    setIsLoading(false);
   }
 }

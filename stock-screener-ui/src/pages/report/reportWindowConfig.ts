@@ -178,7 +178,9 @@ export function useReportWindowConfig(
   const { store } = entry;
   entry.refs += 1;
 
-  const version = useStoreSubscription(store.subscribe);
+  const version = useStoreSubscription((cb) =>
+    store.subscribeToFields(["value", "status", "hydrated"], cb),
+  );
   const [context, setContext] = createSignal<ReportWindowContext>(
     deps.context ?? DEFAULT_REPORT_CONTEXT,
   );

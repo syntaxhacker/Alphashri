@@ -1,4 +1,4 @@
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import type {
   BotConfig,
   BotsState,
@@ -52,11 +52,23 @@ let state: BotsState = { ...initialState };
 
 let currentViewValue: BotsView = "list";
 
-const { subscribe, notify } = createSubscriber();
-export { subscribe };
+type BotsField = keyof BotsState | "currentView";
+
+const { subscribe, subscribeToFields, notify: notifyFields } =
+  createFieldSubscriber<BotsField>();
+const ALL_FIELDS: readonly BotsField[] = [
+  ...(Object.keys(initialState) as (keyof BotsState)[]),
+  "currentView",
+];
+export { subscribe, subscribeToFields };
+
+/** Global notify without field info notifies every field listener. */
+export function notify(fields: readonly BotsField[] = ALL_FIELDS) {
+  notifyFields(fields);
+}
 
 export function triggerRerender() {
-  notify();
+  notify(ALL_FIELDS);
 }
 
 export function getBotsState(): BotsState {
@@ -67,290 +79,240 @@ export function getCurrentView(): BotsView {
   return currentViewValue;
 }
 
-export function setCurrentView(view: BotsView) {
-  currentViewValue = view;
-  notify();
-}
-
-function setLoading(key: BotLoadingKey, loading: boolean) {
-  state = { ...state, loading: setLoadingState<BotLoadingKey>(state.loading, key, loading) };
-  notify();
+function commit(partial: Partial<BotsState>): void {
+  state = { ...state, ...partial };
+  notify(Object.keys(partial) as BotsField[]);
 }
 
 function setError(error: string | null) {
-  state = { ...state, error };
-  notify();
+  commit({ error });
+}
+
+/** Loading transition for a fresh request: one notify clears the old error too. */
+function beginRequest(key: BotLoadingKey): void {
+  commit({
+    loading: setLoadingState<BotLoadingKey>(state.loading, key, true),
+    error: null,
+  });
+}
+
+export function setCurrentView(view: BotsView) {
+  currentViewValue = view;
+  notify(["currentView"]);
 }
 
 export async function loadBots(): Promise<void> {
-  setLoading("list", true);
-  setError(null);
+  beginRequest("list");
   try {
     const bots = await listBots();
-    state = {
-      ...state,
+    commit({
       bots,
       loading: setLoadingState<BotLoadingKey>(state.loading, "list", false),
-    };
-    notify();
+    });
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to load bots",
       loading: setLoadingState<BotLoadingKey>(state.loading, "list", false),
-    };
-    notify();
+    });
   }
 }
 
 export async function loadBotStatus(botId: string): Promise<void> {
-  setLoading("status", true);
+  beginRequest("status");
   try {
     const status = await getBotStatus(botId);
-    state = {
-      ...state,
+    commit({
       botStatus: status,
       loading: setLoadingState<BotLoadingKey>(state.loading, "status", false),
-    };
-    notify();
+    });
   } catch (error) {
     console.error("Failed to load bot status:", error);
-    state = { ...state, loading: setLoadingState<BotLoadingKey>(state.loading, "status", false) };
-    notify();
+    commit({ loading: setLoadingState<BotLoadingKey>(state.loading, "status", false) });
   }
 }
 
 export async function loadBotTrades(botId: string, strategyId?: string): Promise<void> {
-  setLoading("trades", true);
+  beginRequest("trades");
   try {
     const result = await getBotTrades(botId, strategyId, 50);
-    state = {
-      ...state,
+    commit({
       botTrades: result.trades,
       loading: setLoadingState<BotLoadingKey>(state.loading, "trades", false),
-    };
-    notify();
+    });
   } catch (error) {
     console.error("Failed to load bot trades:", error);
-    state = {
-      ...state,
+    commit({
       botTrades: [],
       loading: setLoadingState<BotLoadingKey>(state.loading, "trades", false),
-    };
-    notify();
+    });
   }
 }
 
 async function loadAvailableStrategies(): Promise<void> {
-  setLoading("strategies", true);
+  beginRequest("strategies");
   try {
     const strategies = await listAvailableStrategies();
-    state = {
-      ...state,
+    commit({
       availableStrategies: strategies,
       loading: setLoadingState<BotLoadingKey>(state.loading, "strategies", false),
-    };
-    notify();
+    });
   } catch (error) {
     console.error("Failed to load available strategies:", error);
-    state = {
-      ...state,
-      loading: setLoadingState<BotLoadingKey>(state.loading, "strategies", false),
-    };
-    notify();
+    commit({ loading: setLoadingState<BotLoadingKey>(state.loading, "strategies", false) });
   }
 }
 
 export async function createBotAction(data: BotCreate): Promise<BotConfig | null> {
-  setLoading("create", true);
-  setError(null);
+  beginRequest("create");
   try {
     const bot = await createBot(data);
     await loadBots();
-    state = {
-      ...state,
+    commit({
       showCreateModal: false,
       loading: setLoadingState<BotLoadingKey>(state.loading, "create", false),
-    };
-    notify();
+    });
     return bot;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to create bot",
       loading: setLoadingState<BotLoadingKey>(state.loading, "create", false),
-    };
-    notify();
+    });
     return null;
   }
 }
 
 export async function updateBotAction(botId: string, data: BotUpdate): Promise<BotConfig | null> {
-  setLoading("update", true);
-  setError(null);
+  beginRequest("update");
   try {
     const bot = await updateBot(botId, data);
     await loadBots();
-    state = {
-      ...state,
+    commit({
       showEditModal: false,
       editingBot: null,
       loading: setLoadingState<BotLoadingKey>(state.loading, "update", false),
-    };
-    notify();
+    });
     return bot;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to update bot",
       loading: setLoadingState<BotLoadingKey>(state.loading, "update", false),
-    };
-    notify();
+    });
     return null;
   }
 }
 
 export async function deleteBotAction(botId: string): Promise<boolean> {
-  setLoading("delete", true);
-  setError(null);
+  beginRequest("delete");
   try {
     const tradeCount = await getBotTradeCount(botId);
     if (tradeCount.count > 0) {
-      state = {
-        ...state,
+      commit({
         error: `Cannot delete bot: ${tradeCount.count} trade(s) exist for this bot. Delete trades first.`,
         loading: setLoadingState<BotLoadingKey>(state.loading, "delete", false),
-      };
-      notify();
+      });
       return false;
     }
 
     await deleteBot(botId);
     await loadBots();
-    state = {
-      ...state,
+    commit({
       selectedBot: null,
       loading: setLoadingState<BotLoadingKey>(state.loading, "delete", false),
-    };
-    notify();
+    });
     return true;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to delete bot",
       loading: setLoadingState<BotLoadingKey>(state.loading, "delete", false),
-    };
-    notify();
+    });
     return false;
   }
 }
 
 export async function startBotAction(botId: string, testMode: boolean = false): Promise<boolean> {
-  setLoading("start", true);
-  setError(null);
+  beginRequest("start");
   try {
     await startBot(botId, testMode);
     await loadBots();
-    state = { ...state, loading: setLoadingState<BotLoadingKey>(state.loading, "start", false) };
-    notify();
+    commit({ loading: setLoadingState<BotLoadingKey>(state.loading, "start", false) });
     return true;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to start bot",
       loading: setLoadingState<BotLoadingKey>(state.loading, "start", false),
-    };
-    notify();
+    });
     return false;
   }
 }
 
 export async function stopBotAction(botId: string): Promise<boolean> {
-  setLoading("stop", true);
-  setError(null);
+  beginRequest("stop");
   try {
     await stopBot(botId);
     await loadBots();
-    state = { ...state, loading: setLoadingState<BotLoadingKey>(state.loading, "stop", false) };
-    notify();
+    commit({ loading: setLoadingState<BotLoadingKey>(state.loading, "stop", false) });
     return true;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to stop bot",
       loading: setLoadingState<BotLoadingKey>(state.loading, "stop", false),
-    };
-    notify();
+    });
     return false;
   }
 }
 
 export async function startAllBotsAction(): Promise<boolean> {
-  setLoading("start-all", true);
-  setError(null);
+  beginRequest("start-all");
   try {
     await startAllBots();
     await loadBots();
-    state = {
-      ...state,
+    commit({
       loading: setLoadingState<BotLoadingKey>(state.loading, "start-all", false),
-    };
-    notify();
+    });
     return true;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to start bots",
       loading: setLoadingState<BotLoadingKey>(state.loading, "start-all", false),
-    };
-    notify();
+    });
     return false;
   }
 }
 
 export async function stopAllBotsAction(): Promise<boolean> {
-  setLoading("stop-all", true);
-  setError(null);
+  beginRequest("stop-all");
   try {
     await stopAllBots();
     await loadBots();
-    state = {
-      ...state,
+    commit({
       loading: setLoadingState<BotLoadingKey>(state.loading, "stop-all", false),
-    };
-    notify();
+    });
     return true;
   } catch (error) {
-    state = {
-      ...state,
+    commit({
       error: error instanceof Error ? error.message : "Failed to stop bots",
       loading: setLoadingState<BotLoadingKey>(state.loading, "stop-all", false),
-    };
-    notify();
+    });
     return false;
   }
 }
 
 export function openCreateModal(): void {
   loadAvailableStrategies();
-  state = { ...state, showCreateModal: true, showEditModal: false, editingBot: null };
-  notify();
+  commit({ showCreateModal: true, showEditModal: false, editingBot: null });
 }
 
 export function closeCreateModal(): void {
-  state = { ...state, showCreateModal: false };
-  notify();
+  commit({ showCreateModal: false });
 }
 
 export function openEditModal(bot: BotConfig): void {
   loadAvailableStrategies();
-  state = { ...state, showEditModal: true, editingBot: bot, showCreateModal: false };
-  notify();
+  commit({ showEditModal: true, editingBot: bot, showCreateModal: false });
 }
 
 export function closeEditModal(): void {
-  state = { ...state, showEditModal: false, editingBot: null };
-  notify();
+  commit({ showEditModal: false, editingBot: null });
 }
 
 export function clearError(): void {
@@ -358,8 +320,7 @@ export function clearError(): void {
 }
 
 export function selectBot(bot: BotConfig | null): void {
-  state = { ...state, selectedBot: bot, botStatus: null, botTrades: [] };
-  notify();
+  commit({ selectedBot: bot, botStatus: null, botTrades: [] });
   if (bot && bot.running) {
     loadBotStatus(bot.id);
   }

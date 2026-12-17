@@ -20,7 +20,7 @@
  *   only the persisted baseline stops advancing.
  */
 
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import {
   getUserConfig,
   putUserConfig,
@@ -90,10 +90,13 @@ interface HydrateOptions<T> {
   apply?: (value: T) => void;
 }
 
+export type SavedConfigField = "value" | "status" | "error" | "warning" | "hydrated";
+
 export interface SavedConfigStore<T> {
   readonly scope: string;
   readonly version: number;
   subscribe(callback: () => void): () => void;
+  subscribeToFields(fields: readonly SavedConfigField[], callback: () => void): () => void;
   getState(): SavedConfigState<T>;
   hydrate(options?: HydrateOptions<T>): void;
   /** Record a change. Buffered (no request) until hydration settles. */
@@ -157,7 +160,8 @@ export function createSavedConfigStore<T>(
   deps: StoreDeps = {},
 ): SavedConfigStore<T> {
   const transport = deps.transport ?? defaultTransport;
-  const { subscribe, notify } = createSubscriber();
+  const { subscribe, subscribeToFields, notify } =
+    createFieldSubscriber<SavedConfigField>();
 
   let state: SavedConfigState<T> = {
     value: null,
@@ -202,17 +206,21 @@ export function createSavedConfigStore<T>(
 
   function setState(patch: Partial<SavedConfigState<T>>): void {
     state = { ...state, ...patch };
-    notify();
+    notify(Object.keys(patch) as SavedConfigField[]);
   }
 
-  function apply(value: T, options: { echo?: boolean } = {}): void {
-    state = { ...state, value };
+  function apply(
+    value: T,
+    options: { echo?: boolean; patch?: Partial<SavedConfigState<T>> } = {},
+  ): void {
+    const patch = { ...options.patch, value };
+    state = { ...state, ...patch };
     // Suppressing the panel's immediate save-back is only right when the server
     // already holds this payload. An unreadable row must be repaired by the next
     // write, so that case deliberately allows the echo through.
     appliedEchoKey = options.echo === false ? null : keyFor(value);
     applyFn?.(value);
-    notify();
+    notify(Object.keys(patch) as SavedConfigField[]);
   }
 
   function clearDebounce(): void {
@@ -468,18 +476,25 @@ export function createSavedConfigStore<T>(
         if (latchOpen && pending === null) {
           latest = effective;
           // A warning means the row was unreadable: let the panel's mount echo
-          // write the defaults back and repair it.
-          apply(effective, { echo: warning === null });
+          // write the defaults back and repair it. Applying value + terminal
+          // status in one pass gives subscribers one notification per hydrate.
+          apply(effective, {
+            echo: warning === null,
+            patch: { status: "ready", hydrated: true, warning },
+          });
         } else {
           // A local change is buffered (or an edit already closed the latch):
           // the server's value is stale. Keep the user's value and leave the
           // latch closed so no later response can overwrite it; drainPending()
           // below still sends the buffered PUT.
           if (pending !== null) latchOpen = false;
-          state = { ...state, value: latest ?? effective };
-          notify();
+          setState({
+            value: latest ?? effective,
+            status: "ready",
+            hydrated: true,
+            warning,
+          });
         }
-        setState({ status: "ready", hydrated: true, warning });
         drainPending();
       })
       .catch((error: unknown) => {
@@ -522,7 +537,7 @@ export function createSavedConfigStore<T>(
     retriedOnce = false;
     // A fresh user change earns its own single 409 retry.
     if (key !== conflictRetriedKey) conflictRetriedKey = null;
-    notify();
+    notify(["value", "error"]);
     if (!state.hydrated) return;
     if (state.status === "disabled") {
       dropPending();
@@ -561,8 +576,7 @@ export function createSavedConfigStore<T>(
       baseRevision = null;
       lastPersistedKey = keyFor(spec.defaults());
       latest = merge(spec.defaults(), null, override);
-      apply(latest);
-      setState({ status: "ready", error: null, warning: null });
+      apply(latest, { patch: { status: "ready", error: null, warning: null } });
     } catch (error) {
       if (isDisabledStatus(errorStatus(error))) {
         setState({ status: "disabled", error: null });
@@ -624,6 +638,7 @@ export function createSavedConfigStore<T>(
     scope: spec.scope,
     version: spec.version,
     subscribe,
+    subscribeToFields,
     getState: () => state,
     hydrate,
     scheduleSave,

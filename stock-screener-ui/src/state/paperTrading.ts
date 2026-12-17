@@ -16,10 +16,12 @@ import type {
 } from "../types/paperTrading";
 
 import { deleteTrade, updateTradeNotes, updatePositionNotes } from "../api/paperTrading";
-import { createSubscriber } from "./createSubscriber";
+import { createFieldSubscriber } from "./createSubscriber";
 import { isMarketOpenNow } from "./holidays";
 import { PollTimer } from "../utils/timer";
 import type { TradeSourceFilter } from "../types/paperTrading";
+
+type PaperTradingField = keyof PaperTradingState;
 
 export const initialPaperTradingState: PaperTradingState = {
   currentView: "live",
@@ -89,8 +91,39 @@ export const initialPaperTradingState: PaperTradingState = {
 
 let state: PaperTradingState = { ...initialPaperTradingState };
 
-const { subscribe: _subscribe, notify } = createSubscriber();
+const { subscribe: _subscribe, subscribeToFields: _subscribeToFields, notify } =
+  createFieldSubscriber<PaperTradingField>();
 export const subscribe = _subscribe;
+export const subscribeToFields = _subscribeToFields;
+
+const ALL_FIELDS = Object.keys(initialPaperTradingState) as PaperTradingField[];
+let batchDepth = 0;
+const pendingFields = new Set<PaperTradingField>();
+
+function patch(next: Partial<PaperTradingState>): void {
+  const fields = Object.keys(next) as PaperTradingField[];
+  state = { ...state, ...next };
+  if (batchDepth > 0) {
+    for (const field of fields) pendingFields.add(field);
+    return;
+  }
+  notify(fields);
+}
+
+/** Defer notifications during a multi-setter async refresh; state stays immediate. */
+export function beginPaperTradingBatch(): void {
+  batchDepth++;
+}
+
+export function endPaperTradingBatch(): void {
+  if (batchDepth === 0) return;
+  batchDepth--;
+  if (batchDepth === 0 && pendingFields.size > 0) {
+    const fields = [...pendingFields];
+    pendingFields.clear();
+    notify(fields);
+  }
+}
 
 let refreshTimer: PollTimer | null = null;
 
@@ -99,63 +132,51 @@ export function getPaperTradingState(): Readonly<PaperTradingState> {
 }
 
 export function setPaperTradingView(view: PaperTradingView) {
-  state = { ...state, currentView: view };
-  notify();
+  patch({ currentView: view });
 }
 
 export function setPositions(positions: PaperPosition[]) {
-  state = { ...state, positions };
-  notify();
+  patch({ positions });
 }
 
 export function setPortfolio(portfolio: PortfolioStatus | null) {
-  state = { ...state, portfolio };
-  notify();
+  patch({ portfolio });
 }
 
 export function setTrades(trades: PaperTrade[]) {
-  state = { ...state, trades };
-  notify();
+  patch({ trades });
 }
 
 export function setDailySummary(summary: DailySummary | null) {
-  state = { ...state, dailySummary: summary };
-  notify();
+  patch({ dailySummary: summary });
 }
 
 export function setSymbolPerformance(performance: SymbolPerformance[]) {
-  state = { ...state, symbolPerformance: performance };
-  notify();
+  patch({ symbolPerformance: performance });
 }
 
 export function setFilterDate(date: string | null) {
-  state = { ...state, filterDate: date };
-  notify();
+  patch({ filterDate: date });
 }
 
 export function setFilterFromDate(date: string | null) {
-  state = { ...state, filterFromDate: date };
-  notify();
+  patch({ filterFromDate: date });
 }
 
 export function setFilterToDate(date: string | null) {
-  state = { ...state, filterToDate: date };
-  notify();
+  patch({ filterToDate: date });
 }
 
 export function setFilterSymbol(symbol: string | null) {
-  state = { ...state, filterSymbol: symbol };
-  notify();
+  patch({ filterSymbol: symbol });
 }
 
 export function setFilterStrategy(strategyId: number | null) {
-  state = { ...state, filterStrategy: strategyId };
-  notify();
+  patch({ filterStrategy: strategyId });
 }
 
 export function setSelectedSymbol(symbol: string | null) {
-  state = { ...state, selectedSymbol: symbol, selectedTradeId: null };
-  notify();
+  patch({ selectedSymbol: symbol, selectedTradeId: null });
 }
 
 export function setSelectedTradeId(
@@ -171,115 +192,94 @@ export function setSelectedTradeId(
     if (strategyType === "SR_BREAKOUT") showPivot = true;
     if (strategyType.startsWith("52W")) show52w = true;
   }
-  state = {
-    ...state,
+  patch({
     selectedTradeId: tradeId,
     selectedStrategyId: strategyId ?? null,
     showAllTrades: false,
     showOrbLines: showOrb,
     showPivotLines: showPivot,
     show52wLines: show52w,
-  };
-  notify();
+  });
 }
 
 export function setShowAllTrades(show: boolean) {
-  state = { ...state, showAllTrades: show };
-  notify();
+  patch({ showAllTrades: show });
 }
 
 export function setShowOrbLines(show: boolean) {
-  state = { ...state, showOrbLines: show };
-  notify();
+  patch({ showOrbLines: show });
 }
 
 export function setShowPivotLines(show: boolean) {
-  state = { ...state, showPivotLines: show };
-  notify();
+  patch({ showPivotLines: show });
 }
 
 export function setShow52wLines(show: boolean) {
-  state = { ...state, show52wLines: show };
-  notify();
+  patch({ show52wLines: show });
 }
 
 export function setShowEmaLines(show: boolean) {
-  state = { ...state, showEmaLines: show };
-  notify();
+  patch({ showEmaLines: show });
 }
 
 export function setSelectedStrategyTab(strategy: string | null) {
-  state = { ...state, selectedStrategyTab: strategy };
-  notify();
+  patch({ selectedStrategyTab: strategy });
 }
 
 export function setChartData(data: PaperChartData | null) {
-  state = { ...state, chartData: data, chartLoading: false };
-  notify();
+  patch({ chartData: data, chartLoading: false });
 }
 
 export function setChartLoading(loading: boolean) {
-  state = { ...state, chartLoading: loading };
-  notify();
+  patch({ chartLoading: loading });
 }
 
 export function setChartTimeframe(timeframe: string) {
-  state = { ...state, chartTimeframe: timeframe };
-  notify();
+  patch({ chartTimeframe: timeframe });
 }
 
 export function setChartFromDate(fromDate: string | null) {
-  state = { ...state, chartFromDate: fromDate };
-  notify();
+  patch({ chartFromDate: fromDate });
 }
 
 export function setChartDataLive(data: PaperChartData | null) {
-  state = { ...state, chartDataLive: data };
-  notify();
+  patch({ chartDataLive: data });
 }
 
 export function setChartTimeframeLive(timeframe: string) {
-  state = { ...state, chartTimeframeLive: timeframe };
-  notify();
+  patch({ chartTimeframeLive: timeframe });
 }
 
 export function setChartFromDateLive(fromDate: string | null) {
-  state = { ...state, chartFromDateLive: fromDate };
-  notify();
+  patch({ chartFromDateLive: fromDate });
 }
 
 export function setChartDataHistory(data: PaperChartData | null) {
-  state = { ...state, chartDataHistory: data };
-  notify();
+  patch({ chartDataHistory: data });
 }
 
 export function setChartTimeframeHistory(timeframe: string) {
-  state = { ...state, chartTimeframeHistory: timeframe };
-  notify();
+  patch({ chartTimeframeHistory: timeframe });
 }
 
 export function setChartFromDateHistory(fromDate: string | null) {
-  state = { ...state, chartFromDateHistory: fromDate };
-  notify();
+  patch({ chartFromDateHistory: fromDate });
 }
 
 export function setLoading(isLoading: boolean) {
-  state = { ...state, isLoading };
-  notify();
+  patch({ isLoading });
 }
 
 export function setError(error: string | null) {
-  state = { ...state, error, isLoading: false };
-  notify();
+  patch({ error, isLoading: false });
 }
 
 export function setAutoRefresh(enabled: boolean) {
-  state = { ...state, autoRefreshEnabled: enabled };
   if (!enabled && refreshTimer) {
     refreshTimer.stop();
     refreshTimer = null;
   }
-  notify();
+  patch({ autoRefreshEnabled: enabled });
 }
 
 export function setBotStatus(
@@ -287,13 +287,11 @@ export function setBotStatus(
   botPid: number | null,
   botLogFile: string | null,
 ) {
-  state = { ...state, botRunning, botPid, botLogFile };
-  notify();
+  patch({ botRunning, botPid, botLogFile });
 }
 
 export function setBotSnapshot(snapshot: PaperTradingState["botSnapshot"]) {
-  state = { ...state, botSnapshot: snapshot };
-  notify();
+  patch({ botSnapshot: snapshot });
 }
 
 export function setupAutoRefresh(fetchFn: () => void, intervalMs: number = 20000) {
@@ -322,115 +320,99 @@ export function stopAutoRefresh() {
 }
 
 export function setAnalyticsData(data: AnalyticsData | null) {
-  state = { ...state, analyticsData: data, analyticsLoading: false };
-  notify();
+  patch({ analyticsData: data, analyticsLoading: false });
 }
 
 export function setAnalyticsLoading(loading: boolean) {
-  state = { ...state, analyticsLoading: loading };
-  notify();
+  patch({ analyticsLoading: loading });
 }
 
 export function setActivityEvents(events: ActivityEvent[]) {
-  state = { ...state, activityEvents: events, activityLoading: false };
-  notify();
+  patch({ activityEvents: events, activityLoading: false });
 }
 
 export function setActivityLoading(loading: boolean) {
-  state = { ...state, activityLoading: loading };
-  notify();
+  patch({ activityLoading: loading });
 }
 
 export function setAggregatedData(data: AggregatedDashboardData | null) {
-  state = { ...state, aggregatedData: data, aggregatedLoading: false };
-  notify();
+  patch({ aggregatedData: data, aggregatedLoading: false });
 }
 
 export function setAggregatedLoading(loading: boolean) {
-  state = { ...state, aggregatedLoading: loading };
-  notify();
+  patch({ aggregatedLoading: loading });
 }
 
 export function setDashboardAnalyticsData(data: PaperDashboardAnalyticsData | null) {
-  state = { ...state, dashboardAnalyticsData: data, dashboardAnalyticsLoading: false };
-  notify();
+  patch({ dashboardAnalyticsData: data, dashboardAnalyticsLoading: false });
 }
 
 export function setDashboardAnalyticsLoading(loading: boolean) {
-  state = { ...state, dashboardAnalyticsLoading: loading };
-  notify();
+  patch({ dashboardAnalyticsLoading: loading });
 }
 
 export function resetPaperTradingState() {
   state = { ...initialPaperTradingState };
   stopAutoRefresh();
-  notify();
+  if (batchDepth > 0) {
+    pendingFields.clear();
+    for (const field of ALL_FIELDS) pendingFields.add(field);
+    return;
+  }
+  pendingFields.clear();
+  notify(ALL_FIELDS);
 }
 
 export function triggerPaperTradingRerender() {
-  notify();
+  notify(ALL_FIELDS);
 }
 
 export function setStrategyConfig(config: StrategyConfig | null) {
-  state = {
-    ...state,
+  patch({
     strategyConfig: config,
     configLoading: false,
     configError: null,
     configDirty: false,
-  };
-  notify();
+  });
 }
 
 export function setConfigLoading(loading: boolean) {
-  state = { ...state, configLoading: loading };
-  notify();
+  patch({ configLoading: loading });
 }
 
 export function setConfigError(error: string | null) {
-  state = { ...state, configError: error, configLoading: false };
-  notify();
+  patch({ configError: error, configLoading: false });
 }
 
 export function setConfigDirty(dirty: boolean) {
-  state = { ...state, configDirty: dirty };
-  notify();
+  patch({ configDirty: dirty });
 }
 
 export function updateConfigValue(key: keyof StrategyConfig, value: any) {
   if (state.strategyConfig) {
-    state = {
-      ...state,
+    patch({
       strategyConfig: { ...state.strategyConfig, [key]: value },
       configDirty: true,
-    };
-    notify();
+    });
   }
 }
 
 export function setAvailableBots(bots: BotInfo[]) {
-  state = { ...state, availableBots: bots };
-  notify();
+  patch({ availableBots: bots });
 }
 
 export function setFilterBot(botId: string | null) {
-  state = { ...state, filterBot: botId };
-  notify();
+  patch({ filterBot: botId });
 }
 
 export function setFilterSource(source: TradeSourceFilter) {
-  state = { ...state, filterSource: source };
-  notify();
+  patch({ filterSource: source });
 }
 
 export async function deleteTradeAction(tradeId: string): Promise<boolean> {
   try {
     await deleteTrade(tradeId);
-    state = {
-      ...state,
-      trades: state.trades.filter((t) => t.trade_id !== tradeId),
-    };
-    notify();
+    patch({ trades: state.trades.filter((t) => t.trade_id !== tradeId) });
     return true;
   } catch (error) {
     setError(error instanceof Error ? error.message : "Failed to delete trade");
@@ -445,15 +427,13 @@ export async function updateTradeNotesAction(
 ): Promise<boolean> {
   try {
     const updated = await updateTradeNotes(tradeId, notes, reason);
-    state = {
-      ...state,
+    patch({
       trades: state.trades.map((t) =>
         t.trade_id === tradeId
           ? { ...t, notes: updated.notes ?? notes, reason: updated.reason ?? reason }
           : t,
       ),
-    };
-    notify();
+    });
     return true;
   } catch (error) {
     setError(error instanceof Error ? error.message : "Failed to update trade");
@@ -468,15 +448,13 @@ export async function updatePositionNotesAction(
 ): Promise<boolean> {
   try {
     const updated = await updatePositionNotes(positionId, notes, reason);
-    state = {
-      ...state,
+    patch({
       positions: state.positions.map((p) =>
         p.order_id === positionId
           ? { ...p, notes: updated.notes ?? notes ?? p.notes, entry_reason: updated.entry_reason ?? reason ?? p.entry_reason }
           : p,
       ),
-    };
-    notify();
+    });
     return true;
   } catch (error) {
     setError(error instanceof Error ? error.message : "Failed to update position");

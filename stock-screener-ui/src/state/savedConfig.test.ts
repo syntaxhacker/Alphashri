@@ -118,6 +118,31 @@ describe("hydrate — precedence", () => {
     expect(store.getState().hydrated).toBe(true);
   });
 
+  test("hydration publishes loading and ready/value in one notify each", async () => {
+    const { store, get } = build();
+    get.mockResolvedValue(envelope({ universe: "nifty500", rsiMin: 50, view: "map" }));
+    const seen: Array<{ status: string; hydrated: boolean; value: TestValue | null }> = [];
+    store.subscribe(() =>
+      seen.push({
+        status: store.getState().status,
+        hydrated: store.getState().hydrated,
+        value: store.getState().value,
+      }),
+    );
+
+    store.hydrate();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ status: "loading", hydrated: false });
+
+    await vi.runAllTimersAsync();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual({
+      status: "ready",
+      hydrated: true,
+      value: { universe: "nifty500", rsiMin: 50, view: "map" },
+    });
+  });
+
   test("URL beats saved per field; the other saved fields still apply", async () => {
     const { store, get } = build();
     get.mockResolvedValue(envelope({ universe: "nifty500", rsiMin: 50, view: "table" }));

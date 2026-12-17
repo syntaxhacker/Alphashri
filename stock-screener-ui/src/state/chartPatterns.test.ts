@@ -54,6 +54,7 @@ import {
   STALE_SCAN_MINUTES,
   getChartPatternsState,
   subscribe,
+  subscribeToFields,
   resetChartPatternsState,
   setTimeframe,
   selectTimeframe,
@@ -209,6 +210,18 @@ describe("setters + notification", () => {
     expect(getChartPatternsState().timeframe).toBe("1h");
     expect(cb).toHaveBeenCalledTimes(1);
     unsub();
+  });
+
+  it("field listeners only fire for the fields a patch touched", () => {
+    const onTimeframe = vi.fn();
+    const onResults = vi.fn();
+    const offTimeframe = subscribeToFields(["timeframe"], onTimeframe);
+    const offResults = subscribeToFields(["results"], onResults);
+    setTimeframe("1h");
+    expect(onTimeframe).toHaveBeenCalledTimes(1);
+    expect(onResults).not.toHaveBeenCalled();
+    offTimeframe();
+    offResults();
   });
 
   it("setUniverse updates state", () => {

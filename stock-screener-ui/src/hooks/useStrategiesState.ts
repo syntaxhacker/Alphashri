@@ -85,19 +85,43 @@ function useStrategyActions() {
 }
 
 export function useStrategiesState() {
-  const version = useStoreSubscription(strategiesState.subscribe);
-  const botsVersion = useStoreSubscription(botsState.subscribe);
+  // Field-scoped versions: a loading/error/modal transition no longer wakes
+  // components that only read another slice of either store.
+  const strategiesVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["strategies"], cb),
+  );
+  const templatesVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["templates"], cb),
+  );
+  const performanceVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["allPerformance"], cb),
+  );
+  const botsFieldVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["bots"], cb),
+  );
+  const loadingVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["isLoading"], cb),
+  );
+  const errorVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["error"], cb),
+  );
+  const activeViewVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["currentView"], cb),
+  );
+  const createModalVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["showCreateModal", "parentTemplate"], cb),
+  );
+  const editModalVersion = useStoreSubscription((cb) =>
+    strategiesState.subscribeToFields(["showEditModal", "editingStrategy"], cb),
+  );
+  const botsVersion = useStoreSubscription((cb) =>
+    botsState.subscribeToFields(["bots"], cb),
+  );
 
-  // Module singletons: read the counter first so getters re-run on notify.
-  const readState = () => {
-    version();
-    return strategiesState.getStrategiesState();
-  };
-  const readBots = () => {
+  const isAnyBotRunning = createMemo(() => {
     botsVersion();
-    return botsState.getBotsState();
-  };
-  const isAnyBotRunning = createMemo(() => readBots().bots.some((b) => b.running));
+    return botsState.getBotsState().bots.some((b) => b.running);
+  });
 
   const { onViewChange, onRefresh } = useViewActions();
   const {
@@ -133,38 +157,48 @@ export function useStrategiesState() {
   // never show data that arrives after mount.
   return {
     get strategies() {
-      return readState().strategies;
+      strategiesVersion();
+      return strategiesState.getStrategiesState().strategies;
     },
     get templates() {
-      return readState().templates;
+      templatesVersion();
+      return strategiesState.getStrategiesState().templates;
     },
     get performance() {
-      return readState().allPerformance;
+      performanceVersion();
+      return strategiesState.getStrategiesState().allPerformance;
     },
     get bots() {
-      return readState().bots;
+      botsFieldVersion();
+      return strategiesState.getStrategiesState().bots;
     },
     get isLoading() {
-      return readState().isLoading;
+      loadingVersion();
+      return strategiesState.getStrategiesState().isLoading;
     },
     get error() {
-      return readState().error;
+      errorVersion();
+      return strategiesState.getStrategiesState().error;
     },
     get activeView() {
-      version();
+      activeViewVersion();
       return strategiesState.getCurrentView() as StrategyView;
     },
     get showCreateModal() {
-      return readState().showCreateModal;
+      createModalVersion();
+      return strategiesState.getStrategiesState().showCreateModal;
     },
     get showEditModal() {
-      return readState().showEditModal;
+      editModalVersion();
+      return strategiesState.getStrategiesState().showEditModal;
     },
     get editingStrategy() {
-      return readState().editingStrategy;
+      editModalVersion();
+      return strategiesState.getStrategiesState().editingStrategy;
     },
     get parentTemplate() {
-      return readState().parentTemplate;
+      createModalVersion();
+      return strategiesState.getStrategiesState().parentTemplate;
     },
     onViewChange,
     onRefresh,

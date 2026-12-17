@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultOptionsWorkspaceState, type OptionsWorkspaceState } from "../types/optionsWorkspace";
 import { decodeOptionsWorkspace, encodeOptionsWorkspace } from "../utils/optionsWorkspaceUrl";
 import { saveOptionsWorkspace, WORKSPACE_STORAGE_KEY } from "./optionsWorkspaceMigration";
-import { createOptionsWorkspace, type CreateOptionsWorkspaceOptions } from "./optionsWorkspace";
+import {
+  createOptionsWorkspace,
+  WORKSPACE_PERSIST_DEBOUNCE_MS,
+  type CreateOptionsWorkspaceOptions,
+} from "./optionsWorkspace";
 
 function leg(side: "buy" | "sell" = "buy", strike = 24000) {
   return {
@@ -37,10 +41,14 @@ function urlState(): OptionsWorkspaceState {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   localStorage.clear();
 });
 
 afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -197,7 +205,10 @@ describe("createOptionsWorkspace", () => {
     store.addLeg(leg());
     const id = store.state().strategy.legs[0].id;
     store.setSelection({ legId: id, strike: 24000 });
+    // In-memory/serialized state is immediate, localStorage is trailing.
     expect(decodeOptionsWorkspace(store.serialize())?.selection).toEqual({ legId: id, strike: 24000 });
+    expect(localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBeNull();
+    vi.advanceTimersByTime(WORKSPACE_PERSIST_DEBOUNCE_MS);
     expect(decodeOptionsWorkspace(localStorage.getItem(WORKSPACE_STORAGE_KEY))?.selection).toEqual({
       legId: id,
       strike: 24000,
@@ -205,6 +216,8 @@ describe("createOptionsWorkspace", () => {
     store.removeLeg(id);
     expect(store.state().selection).toEqual({});
     expect(decodeOptionsWorkspace(store.serialize())?.selection).toEqual({});
+    vi.advanceTimersByTime(WORKSPACE_PERSIST_DEBOUNCE_MS);
+    expect(decodeOptionsWorkspace(localStorage.getItem(WORKSPACE_STORAGE_KEY))?.selection).toEqual({});
   });
 
   it("serializes and hydrates a workspace round-trip", () => {
@@ -280,12 +293,35 @@ describe("createOptionsWorkspace", () => {
   it("persists mutations when persistence is enabled and clears on demand", () => {
     const store = createOptionsWorkspace({ urlEncoded: null });
     store.addLeg(leg());
+    expect(localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBeNull();
+    vi.advanceTimersByTime(WORKSPACE_PERSIST_DEBOUNCE_MS);
     const raw = localStorage.getItem(WORKSPACE_STORAGE_KEY);
     expect(raw).not.toBeNull();
     expect(decodeOptionsWorkspace(raw)?.strategy.legs).toHaveLength(1);
     store.clear();
     expect(localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBeNull();
+    // Cancelling clear's pending write must not let a queued save resurrect it.
+    vi.advanceTimersByTime(WORKSPACE_PERSIST_DEBOUNCE_MS * 2);
+    expect(localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBeNull();
     expect(store.state()).toEqual(createDefaultOptionsWorkspaceState());
+  });
+
+  it("trailing-debounces rapid mutations into one localStorage write", () => {
+    const store = createOptionsWorkspace({ urlEncoded: null });
+    const setItem = vi.spyOn(localStorage, "setItem");
+    const workspaceWrites = () =>
+      setItem.mock.calls.filter(([key]) => key === WORKSPACE_STORAGE_KEY);
+    store.setWhatIf({ ivPct: 20 });
+    vi.advanceTimersByTime(100);
+    store.setWhatIf({ ivPct: 21 });
+    vi.advanceTimersByTime(100);
+    store.setWhatIf({ ivPct: 22 });
+    expect(workspaceWrites()).toHaveLength(0);
+    vi.advanceTimersByTime(WORKSPACE_PERSIST_DEBOUNCE_MS - 1);
+    expect(workspaceWrites()).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(workspaceWrites()).toHaveLength(1);
+    expect(decodeOptionsWorkspace(localStorage.getItem(WORKSPACE_STORAGE_KEY))?.whatIf.ivPct).toBe(22);
   });
 
   it("does not require window or localStorage", () => {

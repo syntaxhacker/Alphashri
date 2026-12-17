@@ -20,6 +20,7 @@ const ctl = vi.hoisted(() => ({
 vi.mock("@/state/chartPatterns", () => ({
   getChartPatternsState: () => ctl.state,
   subscribe: () => () => {},
+  subscribeToFields: () => () => {},
   ensureCatalogLoaded: vi.fn(() => Promise.resolve()),
   selectTimeframe: vi.fn(),
   selectUniverse: ctl.selectUniverse,

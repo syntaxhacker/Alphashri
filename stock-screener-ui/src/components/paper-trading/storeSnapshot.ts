@@ -11,6 +11,7 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 export function useStoreSnapshot<T>(
   subscribe: (callback: () => void) => () => void,
   getState: () => T,
+  equals?: (prev: T, next: T) => boolean,
 ): () => T {
   const [tick, bump] = createSignal(0);
 
@@ -19,8 +20,12 @@ export function useStoreSnapshot<T>(
     onCleanup(() => unsubscribe());
   });
 
-  return createMemo(() => {
-    tick();
-    return getState();
-  });
+  return createMemo(
+    () => {
+      tick();
+      return getState();
+    },
+    undefined,
+    equals ? { equals } : undefined,
+  );
 }

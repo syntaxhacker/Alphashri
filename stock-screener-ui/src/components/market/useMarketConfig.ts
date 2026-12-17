@@ -352,7 +352,10 @@ export function useMarketConfig(options: UseMarketConfigOptions): UseMarketConfi
   const [version, setVersion] = createSignal(0);
 
   createEffect(() => {
-    const unsubscribe = store.subscribe(() => setVersion((n) => n + 1));
+    const unsubscribe = store.subscribeToFields(
+      ["status", "error", "warning", "hydrated"],
+      () => setVersion((n) => n + 1),
+    );
     onCleanup(unsubscribe);
   });
 

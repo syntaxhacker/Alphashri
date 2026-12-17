@@ -129,7 +129,9 @@ export function useHomeWindowConfig(
   const { store } = entry;
   entry.refs += 1;
 
-  const version = useStoreSubscription(store.subscribe);
+  const version = useStoreSubscription((cb) =>
+    store.subscribeToFields(["value", "status", "hydrated"], cb),
+  );
   const read = () => {
     version();
     return store.getState();

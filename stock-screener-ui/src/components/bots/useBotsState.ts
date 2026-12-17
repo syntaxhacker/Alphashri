@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup } from "solid-js";
-import { getBotsState, getCurrentView, subscribe } from "../../state/bots";
+import { getBotsState, getCurrentView, subscribeToFields } from "../../state/bots";
 import type { BotsState, BotsView } from "../../types/bots";
 
 /**
@@ -9,7 +9,21 @@ import type { BotsState, BotsView } from "../../types/bots";
 export function useBotsState(): () => BotsState {
   const [tick, setTick] = createSignal(0);
   createEffect(() => {
-    const unsubscribe = subscribe(() => setTick((t) => t + 1));
+    const unsubscribe = subscribeToFields(
+      [
+        "bots",
+        "selectedBot",
+        "botStatus",
+        "botTrades",
+        "availableStrategies",
+        "loading",
+        "error",
+        "showCreateModal",
+        "showEditModal",
+        "editingBot",
+      ],
+      () => setTick((t) => t + 1),
+    );
     onCleanup(unsubscribe);
   });
   return () => {
@@ -21,7 +35,7 @@ export function useBotsState(): () => BotsState {
 export function useCurrentView(): () => BotsView {
   const [tick, setTick] = createSignal(0);
   createEffect(() => {
-    const unsubscribe = subscribe(() => setTick((t) => t + 1));
+    const unsubscribe = subscribeToFields(["currentView"], () => setTick((t) => t + 1));
     onCleanup(unsubscribe);
   });
   return () => {

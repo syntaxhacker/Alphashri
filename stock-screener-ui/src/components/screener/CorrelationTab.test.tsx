@@ -36,6 +36,7 @@ let mockError: string | null = null;
 
 vi.mock("../../state/correlation", () => ({
   subscribe: vi.fn(() => vi.fn()),
+  subscribeToFields: vi.fn(() => vi.fn()),
   get symbols() { return mockSymbols; },
   get requestedSymbols() { return mockRequestedSymbols; },
   get droppedSymbols() { return mockDroppedSymbols; },

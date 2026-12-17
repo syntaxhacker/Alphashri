@@ -32,6 +32,9 @@ import {
   setAvailableBots,
   resetPaperTradingState,
   triggerPaperTradingRerender,
+  subscribeToFields,
+  beginPaperTradingBatch,
+  endPaperTradingBatch,
   setPaperTradingView,
   deleteTradeAction,
   updateTradeNotesAction,
@@ -202,6 +205,43 @@ describe("subscribe", () => {
     unsub();
     setPositions([]);
     expect(cb).not.toHaveBeenCalled();
+  });
+});
+
+describe("field subscriptions and batching", () => {
+  it("only wakes listeners whose fields changed", () => {
+    const onPositions = vi.fn();
+    const onLoading = vi.fn();
+    const offPositions = subscribeToFields(["positions"], onPositions);
+    const offLoading = subscribeToFields(["isLoading"], onLoading);
+    setPositions([createMockPosition()]);
+    expect(onPositions).toHaveBeenCalledTimes(1);
+    setLoading(true);
+    expect(onPositions).toHaveBeenCalledTimes(1);
+    offPositions();
+    offLoading();
+  });
+
+  it("coalesces multi-setter updates into one notify while state stays immediate", () => {
+    const global = vi.fn();
+    const onFields = vi.fn();
+    const offGlobal = subscribe(global);
+    const offFields = subscribeToFields(["positions", "portfolio", "isLoading"], onFields);
+
+    beginPaperTradingBatch();
+    setPositions([createMockPosition()]);
+    setPortfolio(null);
+    setLoading(true);
+    expect(getPaperTradingState().isLoading).toBe(true);
+    expect(global).not.toHaveBeenCalled();
+    expect(onFields).not.toHaveBeenCalled();
+
+    endPaperTradingBatch();
+    expect(global).toHaveBeenCalledTimes(1);
+    expect(onFields).toHaveBeenCalledTimes(1);
+
+    offGlobal();
+    offFields();
   });
 });
 
