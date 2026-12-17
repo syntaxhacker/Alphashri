@@ -271,7 +271,9 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     days = body.get('days', 90)
     include_costs = body.get('include_costs', True)
     log_to_journal = body.get('log_to_journal', False)
-    save_to_history = body.get('save_to_history', False)
+    # Every successful backtest is persisted to history. ``save_to_history`` is
+    # still accepted in request bodies for backwards compatibility but no longer
+    # gates persistence.
     user_id = body.get('user_id', 1)  # Default to admin user for now
     variation_id = body.get('variation_id')
 
@@ -399,11 +401,10 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
             except Exception as e:
                 result['journal_error'] = str(e)
 
-        # Optionally save to history
-        if save_to_history:
-            saved_uuid = save_backtest_result(user_id, result)
-            if saved_uuid:
-                result['saved_uuid'] = saved_uuid
+        # Persist every successful backtest to history.
+        saved_uuid = save_backtest_result(user_id, result)
+        if saved_uuid:
+            result['saved_uuid'] = saved_uuid
 
         return _sanitize_for_json(result)
     except Exception:
