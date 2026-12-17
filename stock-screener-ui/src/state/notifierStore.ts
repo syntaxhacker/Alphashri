@@ -17,6 +17,7 @@ import { createStore, produce } from "solid-js/store";
 import { showNotification } from "@/ui/notifications";
 import { isAbortError } from "../api/apiError";
 import { getAccessToken } from "./auth";
+import { getSseLeaderState, startSseLeaderElection, subscribeSseLeader } from "./sseLeader";
 import {
   PollingTransport,
   SseTransport,
@@ -109,7 +110,6 @@ let unownedStarted = false;
 
 // Transport manager state (SSE first, polling fallback; see notifierTransport).
 let activeTransport: NotifierTransport | null = null;
-let sseTransport: SseTransport | null = null;
 let transportMode: "none" | "sse" | "polling" = "none";
 let streamCursor: string | null = null;
 let sseLive = false;
@@ -117,6 +117,10 @@ let tombstoneTimer: ReturnType<typeof setInterval> | null = null;
 let tombstoneInFlight: Promise<void> | null = null;
 let tombstoneController: AbortController | null = null;
 let lastPollStartedAt = 0;
+let leaderStop: (() => void) | null = null;
+let leaderUnsubscribe: (() => void) | null = null;
+/** Once SSE falls back (404/exhausted retries) only polling runs until restart. */
+let sseFallbackLocked = false;
 
 function isHidden(): boolean {
   // Same predicate as useMarketSnapshotSolid.ts:58-63.
@@ -124,6 +128,12 @@ function isHidden(): boolean {
     typeof document !== "undefined" &&
     (document.hidden === true || document.visibilityState === "hidden")
   );
+}
+
+function isVisibleLeader(): boolean {
+  if (isHidden()) return false;
+  const leader = getSseLeaderState();
+  return leader.isLeader && leader.visible;
 }
 
 function errorMessage(error: unknown): string {
@@ -510,7 +520,8 @@ function handleTransportStatus(
 ): void {
   if (activeTransport !== transport) return;
   if (status === "fallback" && transportMode === "sse") {
-    switchToPollingTransport(transport);
+    sseFallbackLocked = true;
+    startPollingTransport();
   }
 }
 
@@ -539,7 +550,6 @@ function startSseTransport(): void {
   sseLive = false;
   transportMode = "sse";
   const transport = new SseTransport({ pollOnce: () => pollNotifierOnce() });
-  sseTransport = transport;
   activeTransport = transport;
   transport.start(transportOptsFor(transport));
 }
@@ -548,7 +558,6 @@ function stopActiveTransport(): void {
   const transport = activeTransport;
   // Clear first so the outgoing transport's "stopped" status is ignored.
   activeTransport = null;
-  sseTransport = null;
   transportMode = "none";
   sseLive = false;
   transport?.stop();
@@ -559,7 +568,9 @@ function restartSseTransport(): void {
   startSseTransport();
 }
 
-function switchToPollingTransport(from: NotifierTransport): void {
+function startPollingTransport(): void {
+  const outgoing = activeTransport;
+  activeTransport = null;
   transportMode = "polling";
   sseLive = false;
   stopTombstone();
@@ -569,8 +580,7 @@ function switchToPollingTransport(from: NotifierTransport): void {
     isHidden,
   });
   activeTransport = transport;
-  if (sseTransport === from) sseTransport = null;
-  from.stop();
+  outgoing?.stop();
   transport.start(transportOptsFor(transport));
   // Catch up unless a poll seeded moments ago (the immediate-404 path).
   if (Date.now() - lastPollStartedAt >= 5_000) {
@@ -578,10 +588,23 @@ function switchToPollingTransport(from: NotifierTransport): void {
   }
 }
 
+function reconcileNotifierTransport(): void {
+  if (!pollingStarted) return;
+  const shouldUseSse = !sseFallbackLocked && isVisibleLeader();
+  if (shouldUseSse) {
+    if (transportMode === "sse") return;
+    stopActiveTransport();
+    startSseTransport();
+    return;
+  }
+  if (transportMode === "polling") return;
+  startPollingTransport();
+}
+
 function onVisibilityChange(): void {
-  // Pause-on-hidden with catch-up on visible (catalystStore.ts:137-144).
-  // Hidden pauses polling/tombstone only; an SSE socket stays open on
-  // server heartbeats. Visible polls (polling) or tombstones (SSE) at once.
+  // Visibility changes also drive sseLeader (hidden releases leadership,
+  // visible re-elects), so reconcile before deciding the catch-up action.
+  reconcileNotifierTransport();
   if (isHidden()) {
     stopTombstone();
     return;
@@ -597,24 +620,35 @@ function onVisibilityChange(): void {
 }
 
 /**
- * Start the notifier transport (idempotent): seed poll first, then SSE;
- * polling takes over if SSE is gated off or exhausts its reconnects.
+ * Start the notifier transport (idempotent): seed poll first, then SSE when
+ * this tab is the visible leader, otherwise polling; polling also takes over
+ * if SSE is gated off or exhausts its reconnects.
  * Returns the stop function; `useNotifierStore` refcounts this per owner.
  */
 export function startNotifierPolling(): () => void {
   if (!pollingStarted) {
     pollingStarted = true;
+    sseFallbackLocked = false;
+    leaderStop = startSseLeaderElection();
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", onVisibilityChange);
     }
+    leaderUnsubscribe = subscribeSseLeader(() => {
+      reconcileNotifierTransport();
+    });
     void pollNotifierOnce();
-    startSseTransport();
+    reconcileNotifierTransport();
   }
   return stopNotifierPolling;
 }
 
 export function stopNotifierPolling(): void {
   pollingStarted = false;
+  sseFallbackLocked = false;
+  leaderUnsubscribe?.();
+  leaderUnsubscribe = null;
+  leaderStop?.();
+  leaderStop = null;
   stopTombstone();
   if (typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", onVisibilityChange);

@@ -1,7 +1,7 @@
 {
   "feature": "storybook-visual-remediation",
   "route": "/?path=/story/design-system-overview--overview",
-  "head": "5964221198edc5d68f488a35c5874e0d38f74f1f",
+  "head": "5fd268aa91702efb42b224608bf24808e0c11b27",
   "viewports": [
     1600,
     390

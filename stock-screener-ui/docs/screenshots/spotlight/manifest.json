@@ -2,7 +2,7 @@
   "feature": "spotlight",
   "lane": "spotlight-palette-stories",
   "route": "/iframe.html?id=app-search-spotlightpalette--palette-open&viewMode=story + /iframe.html?id=app-search-spotlightpalette--palette-usa&viewMode=story + /iframe.html?id=app-search-spotlightpalette--palette-no-index&viewMode=story (Storybook App/Search/SpotlightPalette, spotlight-palette-stories)",
-  "head": "5964221198edc5d68f488a35c5874e0d38f74f1f",
+  "head": "5fd268aa91702efb42b224608bf24808e0c11b27",
   "viewports": [
     1600
   ],

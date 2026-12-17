@@ -95,7 +95,12 @@ def _breadth_keepwarm_enabled() -> bool:
 
 
 def _spot_source() -> str:
-    """Configured SPOT source (``ws`` | ``v3`` | ``v2``; default ``v3``)."""
+    """Configured SPOT source (``ws`` | ``v3`` | ``v2``; default ``v3``).
+
+    REST reads go through ``api.options.get_spot_price``, so this poller and
+    the direct REST route share one v3 404 negative cache — there is no
+    second v3 attempt path here.
+    """
     try:
         from api.options import spot_source
 

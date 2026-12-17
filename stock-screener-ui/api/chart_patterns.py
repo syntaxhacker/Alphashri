@@ -16,7 +16,12 @@ import queue as _queue
 import re
 import threading
 import time as _time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import (
+    ThreadPoolExecutor,
+    TimeoutError as FuturesTimeoutError,
+    as_completed,
+    wait,
+)
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -657,6 +662,15 @@ def _clear_all_enrichment() -> None:
 #: request for half a minute before the stale fallback could run. The budget
 #: covers the tape/partial append too, because it wraps ``fetch_for_timeframe``.
 _CHART_FETCH_TIMEOUT_SEC = float(os.environ.get("CHART_FETCH_TIMEOUT_SEC", "8.0"))
+#: Overall deadline on the batch ``/results`` enrichment fan-out (seconds).
+#: Each key's fetch may retry and block on a contended Upstox feed; with no
+#: batch deadline the executor join waited for every worker (observed >2min
+#: on ``/results`` during market hours). Keys finished by the deadline attach
+#: their frames; unfinished keys finalize frame-less (empty candles) and their
+#: late results are discarded. <=0 disables the deadline (env-overridable).
+_RESULTS_ENRICH_TIMEOUT_SEC = float(
+    os.environ.get("CHART_RESULTS_ENRICH_TIMEOUT_SEC", "10.0")
+)
 #: Backoff before the one retry a *fast* failure gets (see
 #: ``_fetch_chart_frame``); a timeout is never retried.
 _CHART_RETRY_BACKOFF_SEC = 0.25
@@ -2294,20 +2308,97 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
             if pkey in prefetched:
                 cache[key] = prefetched[pkey]
     fetch_keys = [k for k in ordered_keys if k not in cache]
-    if len(fetch_keys) == 1:
-        cache[fetch_keys[0]] = _fetch_one(fetch_keys[0])
-    elif fetch_keys:
+    if fetch_keys:
+        budget = _RESULTS_ENRICH_TIMEOUT_SEC
+        deadline = (_time.monotonic() + budget) if budget > 0 else None
         workers = max(1, min(int(_STREAM_POOL_WORKERS), len(fetch_keys)))
+        failed_keys: list = []
+        pool_error: Optional[Exception] = None
         try:
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                for key, df in zip(fetch_keys, pool.map(_fetch_one, fetch_keys)):
-                    cache[key] = df
-        except Exception:
-            # Pool failure (never expected): fall back to serial fetches so
-            # the endpoint still returns rather than raising.
-            for key in fetch_keys:
+            pool = ThreadPoolExecutor(max_workers=workers)
+        except Exception as exc:
+            pool = None
+            failed_keys = list(fetch_keys)
+            pool_error = exc
+        if pool is not None:
+            try:
+                future_to_key = {
+                    pool.submit(_fetch_one, key): key for key in fetch_keys
+                }
+                pending = set(future_to_key)
+                if deadline is None:
+                    done, pending = wait(pending)
+                else:
+                    remaining = deadline - _time.monotonic()
+                    if remaining > 0:
+                        done, pending = wait(pending, timeout=remaining)
+                    else:
+                        done = set()
+                for future in done:
+                    key = future_to_key[future]
+                    try:
+                        cache[key] = future.result()
+                    except Exception as exc:
+                        failed_keys.append(key)
+                        _chart_logger.warning(
+                            "results enrich: candle fetch for %s %s raised %s; "
+                            "serving frame-less item",
+                            key[0], key[1], exc,
+                        )
+                timed_out_keys = [future_to_key[future] for future in pending]
+                for future in pending:
+                    future.cancel()
+                if timed_out_keys:
+                    _chart_logger.warning(
+                        "results enrich: %d of %d candle fetch(es) exceeded "
+                        "%.1fs budget; serving frame-less items: %s",
+                        len(timed_out_keys), len(fetch_keys), budget,
+                        ", ".join(f"{k[0]} {k[1]}" for k in timed_out_keys),
+                    )
+            except Exception as exc:
+                # Pool failure (never expected): with no deadline, fall back
+                # to serial fetches below so the endpoint still returns.
+                pool_error = exc
+                failed_keys = [key for key in fetch_keys if key not in cache]
+            finally:
+                # Never use the executor as a context manager here: its exit
+                # joins every worker and would block past the deadline on a
+                # fetch still hung upstream. Workers only return frames via
+                # futures, so late results are discarded and never mutate
+                # items; the caller finalizes on this thread.
+                pool.shutdown(wait=False, cancel_futures=True)
+        if pool_error is not None:
+            if deadline is not None:
+                _chart_logger.warning(
+                    "results enrich: executor setup failed (%s) with %.1fs "
+                    "budget active; serial fallback skipped, serving frame-less "
+                    "items: %s",
+                    pool_error, budget,
+                    ", ".join(f"{k[0]} {k[1]}" for k in failed_keys),
+                )
+            else:
+                _chart_logger.warning(
+                    "results enrich: executor setup failed (%s); falling back "
+                    "to serial fetches: %s",
+                    pool_error,
+                    ", ".join(f"{k[0]} {k[1]}" for k in failed_keys),
+                )
+        if failed_keys and deadline is None:
+            # Retrying serially under an active budget could re-enter a hung
+            # fetch past the deadline; frame-less items are the fail-soft
+            # answer there (the retry helper is already fail-soft, so this
+            # defensive path is effectively unreachable).
+            for key in failed_keys:
                 if key not in cache:
-                    cache[key] = _fetch_one(key)
+                    try:
+                        cache[key] = _fetch_one(key)
+                    except Exception as exc:
+                        cache[key] = None
+                        _chart_logger.warning(
+                            "results enrich: serial candle fetch for %s %s "
+                            "raised %s; serving frame-less item",
+                            key[0], key[1], exc,
+                        )
     # Phase 2: per-item enrichment in the original order (clamp, series,
     # last close/day change) — unchanged.
     for item in items:
@@ -3014,7 +3105,7 @@ def _sse_event(name: str, payload) -> str:
     return f"event: {name}\ndata: {json.dumps(payload)}\n\n"
 
 
-def _iter_completed_results(futs, stop, out):
+def _iter_completed_results(futs, stop, out, *, deadline=None, label="stream", budget=None):
     """Yield finished futures' results in completion order; abort on stop/failure.
 
     Shared by the results and watch stream workers: both bridge a
@@ -3022,23 +3113,69 @@ def _iter_completed_results(futs, stop, out):
     failure the error is enqueued once (``("error", message)``) and pending
     futures are cancelled; both exits end iteration so the caller's
     ``finally`` still terminates the queue with ``("end", None)``.
+
+    ``deadline`` (a ``time.monotonic()`` timestamp) bounds the whole fan-out:
+    once it passes, already-finished futures are drained and unfinished ones
+    are cancelled, so a hung upstream call cannot pin the stream worker or
+    let its pool join block past the budget. A warning records the counts.
     """
-    for fut in as_completed(futs):
+    futs = list(futs)
+    timeout = None
+    if deadline is not None:
+        timeout = max(0.0, deadline - _time.monotonic())
+    yielded: set = set()
+    try:
+        for fut in as_completed(futs, timeout=timeout):
+            yielded.add(fut)
+            if stop.is_set():
+                for pending in futs:
+                    pending.cancel()
+                return
+            try:
+                yield fut.result()
+            except Exception as exc:
+                _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
+                try:
+                    out.put(("error", _STREAM_ERROR_MESSAGE))
+                except Exception:
+                    pass
+                for pending in futs:
+                    pending.cancel()
+                return
+    except FuturesTimeoutError:
         if stop.is_set():
             for pending in futs:
                 pending.cancel()
             return
-        try:
-            yield fut.result()
-        except Exception as exc:
-            _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
+        # A future may land just as the deadline expires; emit it before
+        # counting what actually stayed unfinished.
+        for fut in futs:
+            if fut in yielded or not fut.done() or fut.cancelled():
+                continue
+            if stop.is_set():
+                for pending in futs:
+                    pending.cancel()
+                return
             try:
-                out.put(("error", _STREAM_ERROR_MESSAGE))
-            except Exception:
-                pass
-            for pending in futs:
-                pending.cancel()
-            return
+                yield fut.result()
+            except Exception as exc:
+                _chart_logger.warning("stream worker task failed: %s", str(exc)[:300])
+                try:
+                    out.put(("error", _STREAM_ERROR_MESSAGE))
+                except Exception:
+                    pass
+                for pending in futs:
+                    pending.cancel()
+                return
+        unfinished = [f for f in futs if not f.done() and not f.cancelled()]
+        for pending in unfinished:
+            pending.cancel()
+        if unfinished:
+            _chart_logger.warning(
+                "%s: %d of %d task(s) unfinished at %.1fs budget deadline; "
+                "cancelling pending futures and emitting completed items only",
+                label, len(unfinished), len(futs), float(budget or 0.0),
+            )
 
 
 def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
@@ -3053,6 +3190,7 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
     """
     df_cache: dict = {}
     lock = threading.Lock()
+    aborted = threading.Event()
 
     def _cached_fetch(key):
         with lock:
@@ -3064,25 +3202,42 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
         return df_cache.get(key)
 
     def _task(item):
-        if stop.is_set():
+        if stop.is_set() or aborted.is_set():
             return None
         key = _item_fetch_key(item, default_timeframe)
         df = _cached_fetch(key) if key is not None else None
+        # Late workers past the deadline must not mutate the caller's item or
+        # shared enrichment caches; finalize a copy only while still live.
+        if stop.is_set() or aborted.is_set():
+            return None
+        target = dict(item) if isinstance(item, dict) else item
         return _finalize_item(
-            item, df, key=key, lookback_bars=lookback_bars, max_bars=max_bars,
+            target, df, key=key, lookback_bars=lookback_bars, max_bars=max_bars,
         )
 
     try:
         workers = max(1, min(_STREAM_POOL_WORKERS, len(items) or 1))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        budget = _RESULTS_ENRICH_TIMEOUT_SEC
+        deadline = (_time.monotonic() + budget) if budget > 0 else None
+        pool = ThreadPoolExecutor(max_workers=workers)
+        try:
             futs = [pool.submit(_task, item) for item in items]
-            for enriched in _iter_completed_results(futs, stop, out):
+            for enriched in _iter_completed_results(
+                futs, stop, out, deadline=deadline,
+                label="results stream", budget=budget,
+            ):
                 if enriched is None:
                     continue
                 try:
                     out.put(("item", _sanitize_for_json(enriched)))
                 except Exception:
                     pass
+        finally:
+            # Never use the executor as a context manager here: its exit
+            # joins every worker and would block past the deadline on a fetch
+            # still hung upstream.
+            aborted.set()
+            pool.shutdown(wait=False, cancel_futures=True)
     except Exception as exc:  # pragma: no cover - defensive; worker never raises
         _chart_logger.warning("results stream worker failed: %s", str(exc)[:300])
         try:
@@ -5053,17 +5208,31 @@ def _stream_watch_live_worker(rows, *, min_rel_volume, out, stop):
     try:
         chunks = [rows[i:i + _STREAM_LIVE_CHUNK] for i in range(0, len(rows), _STREAM_LIVE_CHUNK)]
         workers = max(1, min(_STREAM_POOL_WORKERS, len(chunks) or 1))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+        budget = _RESULTS_ENRICH_TIMEOUT_SEC
+        deadline = (_time.monotonic() + budget) if budget > 0 else None
+        pool = ThreadPoolExecutor(max_workers=workers)
+        try:
             futs = [
-                pool.submit(watch_mod.live, list(chunk), min_rel_volume=min_rel_volume)
+                pool.submit(
+                    watch_mod.live,
+                    [dict(r) if isinstance(r, dict) else r for r in chunk],
+                    min_rel_volume=min_rel_volume,
+                )
                 for chunk in chunks
             ]
-            for computed in _iter_completed_results(futs, stop, out):
+            for computed in _iter_completed_results(
+                futs, stop, out, deadline=deadline,
+                label="watch stream", budget=budget,
+            ):
                 for live_row in computed or []:
                     try:
                         out.put(("item", _sanitize_for_json(live_row)))
                     except Exception:
                         pass
+        finally:
+            # Same deadline semantics as the results stream: a blocked
+            # watch.live chunk must not hold the pool join open.
+            pool.shutdown(wait=False, cancel_futures=True)
     except Exception as exc:  # pragma: no cover - defensive; worker never raises
         _chart_logger.warning("watch stream worker failed: %s", str(exc)[:300])
         try:

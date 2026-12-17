@@ -19,6 +19,31 @@ const clock = vi.hoisted(() => ({
   isMarketOpenNow: vi.fn(() => true),
   isUsMarketOpen: vi.fn(() => true),
 }));
+const sseLeader = vi.hoisted(() => {
+  type LeaderState = { isLeader: boolean; visible: boolean };
+  let state: LeaderState = { isLeader: true, visible: true };
+  const listeners = new Set<(next: LeaderState) => void>();
+  return {
+    getState: (): LeaderState => ({ ...state }),
+    subscribe: (listener: (next: LeaderState) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    start: vi.fn(() => () => {}),
+    setState: (partial: Partial<LeaderState>) => {
+      const next = { ...state, ...partial };
+      if (next.isLeader === state.isLeader && next.visible === state.visible) return;
+      state = next;
+      for (const listener of Array.from(listeners)) listener({ ...state });
+    },
+    reset: () => {
+      state = { isLeader: true, visible: true };
+      listeners.clear();
+    },
+  };
+});
 
 vi.mock("@/api/marketScreener", async (importOriginal) => {
   // Spread the real module so pure helpers (mergeSnapshotDelta, mapMarketRow)
@@ -36,6 +61,13 @@ vi.mock("@/state/auth", () => ({
 }));
 vi.mock("@/state/holidays", () => ({ isMarketOpenNow: clock.isMarketOpenNow }));
 vi.mock("@/utils/marketClock", () => ({ isUsMarketOpen: clock.isUsMarketOpen }));
+vi.mock("@/state/sseLeader", () => ({
+  getSseLeaderState: () => sseLeader.getState(),
+  subscribeSseLeader: (listener: (next: { isLeader: boolean; visible: boolean }) => void) =>
+    sseLeader.subscribe(listener),
+  startSseLeaderElection: () => sseLeader.start(),
+  __resetSseLeaderForTests: () => sseLeader.reset(),
+}));
 
 const V1 = "2026-11-17T10:00:00Z";
 const V2 = "2026-11-17T10:00:05Z";
@@ -81,6 +113,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   channels = [];
   vi.clearAllMocks();
+  sseLeader.reset();
   api.readCachedMarketSnapshot.mockReturnValue(null);
   api.fetchMarketSnapshot.mockResolvedValue({
     asOf: V1,
@@ -100,6 +133,8 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetMarketSnapshotHub();
+  sseLeader.reset();
+  Reflect.deleteProperty(document, "hidden");
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -422,6 +457,114 @@ describe("marketSnapshotHub — reconnect, watchdog, health, delta", () => {
     channels[0].close();
     await flush();
     expect(streamState!("all_equity").healthy()).toBe(false);
+    releaseMarketSnapshot(entry);
+  });
+});
+
+describe("marketSnapshotHub — SSE leader gating", () => {
+  const streamState = (
+    hubModule as unknown as {
+      marketSnapshotStreamState?: (
+        universe: string,
+      ) => { healthy: () => boolean; version: () => string | null };
+    }
+  ).marketSnapshotStreamState;
+
+  test("non-leader opens no stream and polls; becoming leader opens the stream", async () => {
+    sseLeader.setState({ isLeader: false, visible: true });
+    const entry = acquireMarketSnapshot("all_equity");
+    await flush();
+    expect(streamApi.fetchWithAuth).not.toHaveBeenCalled();
+    expect(api.fetchMarketSnapshot).toHaveBeenCalledTimes(1);
+    expect(sseLeader.start).toHaveBeenCalled();
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+    channels[0].enqueue(connected(V1));
+    await flush();
+    expect(streamState?.("all_equity").healthy()).toBe(true);
+    releaseMarketSnapshot(entry);
+  });
+
+  test("hidden tab opens no stream even with leader flag set", async () => {
+    sseLeader.setState({ isLeader: true, visible: false });
+    const entry = acquireMarketSnapshot("all_equity");
+    await flush();
+    expect(streamApi.fetchWithAuth).not.toHaveBeenCalled();
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+    releaseMarketSnapshot(entry);
+  });
+
+  test("losing leadership aborts the stream, marks unhealthy, and regaining reconnects fresh", async () => {
+    const entry = acquireMarketSnapshot("all_equity");
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+    const firstInit = streamApi.fetchWithAuth.mock.calls[0][1] as { signal: AbortSignal };
+    channels[0].enqueue(connected(V1));
+    await flush();
+    expect(streamState?.("all_equity").healthy()).toBe(true);
+
+    sseLeader.setState({ isLeader: false, visible: true });
+    await flush();
+    expect(firstInit.signal.aborted).toBe(true);
+    expect(streamState?.("all_equity").healthy()).toBe(false);
+
+    // Non-leader stays poll-only even past the reconnect backoff window.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(api.fetchMarketSnapshot.mock.calls.length).toBeGreaterThan(1);
+
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(2);
+    channels[1].enqueue(connected(V2));
+    await flush();
+    expect(streamState?.("all_equity").healthy()).toBe(true);
+    expect(streamState?.("all_equity").version()).toBe(V2);
+    releaseMarketSnapshot(entry);
+  });
+
+  test("hidden document aborts the stream through the hub visibility gate", async () => {
+    const entry = acquireMarketSnapshot("all_equity");
+    await flush();
+    const firstInit = streamApi.fetchWithAuth.mock.calls[0][1] as { signal: AbortSignal };
+    channels[0].enqueue(connected(V1));
+    await flush();
+    expect(streamState?.("all_equity").healthy()).toBe(true);
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(firstInit.signal.aborted).toBe(true);
+    expect(streamState?.("all_equity").healthy()).toBe(false);
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+
+    Reflect.deleteProperty(document, "hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(2);
+    releaseMarketSnapshot(entry);
+  });
+
+  test("rapid leader toggles keep a single active stream loop", async () => {
+    const entry = acquireMarketSnapshot("all_equity");
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(1);
+    sseLeader.setState({ isLeader: false, visible: true });
+    await flush();
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    sseLeader.setState({ isLeader: false, visible: true });
+    await flush();
+    sseLeader.setState({ isLeader: true, visible: true });
+    await flush();
+    await flush();
+    expect(streamApi.fetchWithAuth).toHaveBeenCalledTimes(3);
     releaseMarketSnapshot(entry);
   });
 });
