@@ -17,6 +17,8 @@ import pytest
 from chart_patterns import us_cache
 from market_data.providers import sessions
 
+pytestmark = pytest.mark.unit
+
 
 def _et(year, month, day, hour=0, minute=0) -> datetime:
     return datetime(year, month, day, hour, minute, tzinfo=sessions.ET)

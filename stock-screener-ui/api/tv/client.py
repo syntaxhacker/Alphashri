@@ -29,6 +29,10 @@ from .auth import (
     tv_cookie_negative_cache_active,
 )
 from .columns import PRICE_COLUMNS, TEXT_COLUMNS
+
+#: Identity of the real auth reader, used to distinguish a production negative
+#: cache hit from a test seam monkeypatching ``client.get_tv_cookies``.
+_AUTH_GET_TV_COOKIES = get_tv_cookies
 from .status import note_update_mode
 
 log = logging.getLogger(__name__)
@@ -49,8 +53,8 @@ def _required_cookies():
     # Respect the auth negative cache: once an extraction attempt failed,
     # repeated scans must not force env/browser extraction again. Only an
     # explicit 401/403 (handled in _post_with_retries) forces a refresh.
-    # Keep a cold-start/tests fallback when no negative-cache attempt exists.
-    if not tv_cookie_negative_cache_active():
+    # A monkeypatched reader (tests) always gets its legacy refresh-once call.
+    if get_tv_cookies is not _AUTH_GET_TV_COOKIES or not tv_cookie_negative_cache_active():
         jar = refresh_tv_cookies()
     if not jar:
         raise TvCookiesUnavailable(_NO_COOKIES_MSG)

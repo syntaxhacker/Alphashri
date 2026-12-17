@@ -30,6 +30,8 @@ from market_data import market_data as market_data_mod
 from market_data.market_data import fetch_candles_for_timeframe
 from trading.timezone import TZ_IST
 
+pytestmark = pytest.mark.unit
+
 IST = config.IST
 
 # Fixtures describe a one-session-lagging daily feed around this weekday; on a

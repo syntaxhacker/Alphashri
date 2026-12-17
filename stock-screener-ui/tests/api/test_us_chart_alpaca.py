@@ -21,6 +21,8 @@ from market_data.providers.alpaca import (
 )
 from market_data.providers.base import MarketDataProvider, OHLCV
 
+pytestmark = pytest.mark.unit
+
 KEY = "test-key-id"
 SECRET = "test-secret-key"
 
