@@ -83,6 +83,33 @@ def spawn_context():
         return None
 
 
+def worker_init_pdeathsig() -> None:
+    """ProcessPoolExecutor initializer: worker dies with its parent (Linux).
+
+    Sets ``PR_SET_PDEATHSIG=SIGTERM`` via ``prctl(2)``; if the parent has
+    already died (``getppid() == 1``) exits immediately, closing the race
+    between worker start and the signal being armed. Every failure is
+    swallowed - non-Linux or restricted environments simply run without the
+    guard. Passed as ``ProcessPoolExecutor(initializer=worker_init_pdeathsig)``
+    so a dead API process never leaves orphaned scan workers behind.
+    """
+    try:
+        import ctypes
+        import signal
+
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        PR_SET_PDEATHSIG = 1
+        libc.prctl(PR_SET_PDEATHSIG, int(signal.SIGTERM), 0, 0, 0)
+        if os.getppid() == 1:
+            os._exit(1)
+    except Exception:
+        pass
+
+
+# Backwards-compatible private alias matching ``chart_patterns.live``.
+_worker_init_pdeathsig = worker_init_pdeathsig
+
+
 def _resolve_workers(n: int, workers) -> int:
     try:
         w = int(workers) if workers is not None else max_workers()
@@ -142,7 +169,11 @@ def _run_processes(fn, symbols: list, workers: int) -> tuple[list, int]:
     tasks = [(fn, s) for s in symbols]
     chunksize = max(1, len(tasks) // (max(1, workers) * 4))
     ctx = spawn_context()
-    with ProcessPoolExecutor(max_workers=workers, mp_context=ctx) as pool:
+    with ProcessPoolExecutor(
+        max_workers=workers,
+        mp_context=ctx,
+        initializer=worker_init_pdeathsig,
+    ) as pool:
         outcomes = list(pool.map(_apply_one, tasks, chunksize=chunksize))
     return _unwrap(outcomes)
 

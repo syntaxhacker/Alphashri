@@ -300,6 +300,11 @@ After migration:
 | `JWT_SECRET_KEY` | (random) | JWT signing key (change in production!) |
 | `OPENROUTER_API_KEY` | - | API key for LLM features |
 | `CHART_FETCH_TIMEOUT_SEC` | `8` | Hard cap in seconds on one symbol-chart candle fetch; `0` disables the cap |
+| `CHART_RESULTS_ENRICH_TIMEOUT_SEC` | `10` | Overall deadline in seconds for batch /api/chart-patterns/results card candle enrichment; `0` disables the cap |
+| `PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT` | `70` | Percent of the Upstox api minute/30-min budget reserved for scans and interactive reads; live-pattern seeding pauses below it (clamped 0..95) |
+| `UPSTOX_API_BUDGET_RESERVE_PCT` | `50` | Percent of the Upstox api minute/30-min budget reserved for interactive reads; screener prewarm and bootstrap auto-scan pause below it |
+| `DASHBOARD_SPARK_BUDGET_RESERVE_PCT` | `50` | Percent of the Upstox api budget reserved for interactive reads; dashboard spark fetches are skipped below it |
+| `NIFTY_SPOT_V3_UNAVAILABLE_TTL_SEC` | `300` | After a NIFTY spot v3 404, skip v3 for this many seconds and fall back to v2/ws; `0` disables the cache |
 | `RESOURCE_LOG_INTERVAL_SEC` | `300` | Seconds between `[resources]` RSS/threads/fds log samples; `0` disables (skipped in CI) |
 | `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
 | `BACKTEST_ENGINE` | `candle` (unset) | Backtest engine; `sim` forces the legacy rollback (restart required) |
