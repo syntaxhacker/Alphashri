@@ -12,6 +12,9 @@ fallback, not a full calendar — install one of the libraries for broad coverag
 """
 from __future__ import annotations
 
+import importlib
+import sys
+import threading
 from datetime import date, datetime, time, timedelta
 from typing import Optional, Union
 from zoneinfo import ZoneInfo
@@ -41,29 +44,118 @@ NYSE_HOLIDAYS = frozenset({
 })
 
 
+_CALENDAR_CACHE_LOCK = threading.Lock()
+#: ``module_name -> (module_obj | None, factory_obj | None, calendar | None)``.
+#: Keyed by module/factory identity so tests that inject or swap a calendar
+#: module still invalidate the cache; absence is cached too (no repeated
+#: import search when neither library is installed).
+_CALENDAR_CACHE: dict[str, tuple[object, object, object]] = {}
+_SESSION_CACHE_LOCK = threading.Lock()
+#: ``(date, calendar_session_func) -> bool``; function identity keeps
+#: monkeypatched resolvers from observing cached values from another function.
+_SESSION_CACHE: dict[tuple, bool] = {}
+_SESSION_CACHE_MAX = 8192
+
+
+def _clear_session_cache() -> None:
+    """Clear cached calendars/session checks (test helper)."""
+    with _CALENDAR_CACHE_LOCK:
+        _CALENDAR_CACHE.clear()
+    with _SESSION_CACHE_LOCK:
+        _SESSION_CACHE.clear()
+
+
+def _calendar_for(
+    module_name: str, factory_name: str, calendar_name: str
+):
+    """Resolve and cache one calendar library object. Never raises."""
+    module = sys.modules.get(module_name)
+    if module is None:
+        with _CALENDAR_CACHE_LOCK:
+            cached = _CALENDAR_CACHE.get(module_name)
+            if cached is not None and cached[0] is None:
+                return None
+        try:
+            module = importlib.import_module(module_name)
+        except Exception:
+            with _CALENDAR_CACHE_LOCK:
+                _CALENDAR_CACHE[module_name] = (None, None, None)
+            return None
+    factory = getattr(module, factory_name, None)
+    if factory is None:
+        return None
+    with _CALENDAR_CACHE_LOCK:
+        cached = _CALENDAR_CACHE.get(module_name)
+        if (
+            cached is not None
+            and cached[0] is module
+            and cached[1] is factory
+        ):
+            return cached[2]
+        try:
+            calendar = factory(calendar_name)
+        except Exception:
+            calendar = None
+        _CALENDAR_CACHE[module_name] = (module, factory, calendar)
+        return calendar
+
+
 def _calendar_session(d: date) -> Optional[bool]:
     """``True/False`` from an installed calendar library, else ``None``."""
-    try:
-        import exchange_calendars  # type: ignore
+    calendar = _calendar_for(
+        "exchange_calendars", "get_calendar", "XNYS"
+    )
+    if calendar is not None:
+        try:
+            return bool(calendar.is_session(d.isoformat()))
+        except Exception:
+            pass
+    calendar = _calendar_for(
+        "pandas_market_calendars", "get_calendar", "NYSE"
+    )
+    if calendar is not None:
+        try:
+            return len(calendar.valid_days(start_date=d, end_date=d)) > 0
+        except Exception:
+            pass
+    return None
 
-        calendar = exchange_calendars.get_calendar("XNYS")
-        return bool(calendar.is_session(d.isoformat()))
-    except Exception:
-        pass
-    try:
-        import pandas_market_calendars  # type: ignore
 
-        calendar = pandas_market_calendars.get_calendar("NYSE")
-        return len(calendar.valid_days(start_date=d, end_date=d)) > 0
-    except Exception:
-        return None
+def _calendar_source_token() -> tuple:
+    """Cheap identity stamp of the active calendar hooks for cache keys.
+
+    Changes when a library module/factory or internal hook is swapped (tests,
+    lazy install), so a cached date result from one source is never served
+    under another source.
+    """
+    ex = sys.modules.get("exchange_calendars")
+    pm = sys.modules.get("pandas_market_calendars")
+    return (
+        id(_calendar_for),
+        id(_calendar_session),
+        id(ex) if ex is not None else None,
+        id(getattr(ex, "get_calendar", None)) if ex is not None else None,
+        id(pm) if pm is not None else None,
+        id(getattr(pm, "get_calendar", None)) if pm is not None else None,
+    )
 
 
 def _is_session(d: date) -> bool:
+    key = (d, _calendar_source_token())
+    with _SESSION_CACHE_LOCK:
+        cached = _SESSION_CACHE.get(key)
+    if cached is not None:
+        return cached
     from_library = _calendar_session(d)
     if from_library is not None:
-        return from_library
-    return d.weekday() < 5 and d.isoformat() not in NYSE_HOLIDAYS
+        result = from_library
+    else:
+        result = d.weekday() < 5 and d.isoformat() not in NYSE_HOLIDAYS
+    with _SESSION_CACHE_LOCK:
+        if len(_SESSION_CACHE) >= _SESSION_CACHE_MAX:
+            _SESSION_CACHE.clear()
+        _SESSION_CACHE[key] = result
+    return result
 
 
 def _coerce_date(value: DateLike) -> Optional[date]:

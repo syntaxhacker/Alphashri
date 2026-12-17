@@ -296,3 +296,34 @@ class TestScanPathEndToEnd:
         )
         assert reread is not None
         assert _ist_dates(reread)[-len(missing):] == missing
+
+def test_backfill_prepares_tape_once_and_precomputes_existing_sessions(
+    monkeypatch,
+):
+    """Tape normalization and daily-index session set are not rebuilt per group."""
+    missing = _recent_business_days(2)
+    history = _daily_history(missing[0])
+    # Raw IST tape requires one normalize+sort at the backfill boundary.
+    tape = pd.concat([_session_tape_1m(d) for d in missing])
+
+    prepare_calls = []
+    real_prepare = market_data_mod._prepare_tape
+
+    def spy_prepare(frame):
+        prepare_calls.append(1)
+        return real_prepare(frame)
+
+    def fail_has_session_bar(*args, **kwargs):
+        raise AssertionError("_has_session_bar called inside backfill loop")
+
+    monkeypatch.setattr(market_data_mod, "_prepare_tape", spy_prepare)
+    monkeypatch.setattr(
+        market_data_mod, "_has_session_bar", fail_has_session_bar
+    )
+
+    out = market_data_mod._backfill_completed_daily_sessions(
+        None, "RELIANCE", history, FROZEN_TODAY, tape=tape
+    )
+
+    assert prepare_calls == [1]
+    assert _ist_dates(out)[-len(missing):] == missing

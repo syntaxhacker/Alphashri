@@ -327,7 +327,8 @@ def test_i1_chunks_over_500_and_limiter_called_per_chunk(monkeypatch, sdk):
 
     # Chunks now fetch concurrently, so completion order is not assumed.
     assert sorted(len(b) for b in batches) == [100, 500]
-    assert sorted(sdk["limiter_instances"]) == ["api", "api"]
+    # One module-level limiter instance is reused for every chunk.
+    assert sdk["limiter_instances"] == ["api"]
     assert sdk["limiter_acquires"] == [
         {"consumer": "api", "timeout": 2},
         {"consumer": "api", "timeout": 2},
@@ -344,7 +345,8 @@ def test_limiter_refusal_skips_chunks_in_both_batch_paths(monkeypatch, sdk):
     assert md.fetch_ohlc_batch(["RELIANCE"]) == {}
     assert seen == []
     assert sdk["calls"] == []
-    # One acquire attempt per chunk (one chunk each here).
+    # One acquire attempt per chunk (one chunk each here), one limiter.
+    assert sdk["limiter_instances"] == ["api"]
     assert sdk["limiter_acquires"] == [
         {"consumer": "api", "timeout": 2},
         {"consumer": "api", "timeout": 2},
@@ -620,13 +622,47 @@ def test_i1_multi_chunk_fetches_concurrently(monkeypatch, sdk):
     # 50ms artificial delay per chunk the workers must overlap.
     assert sdk["max_active"] >= 2
     assert len(set(sdk["thread_idents"])) >= 2
-    # Per-chunk client construction inside the workers (3 chunks here).
+    # Per-worker client construction inside the workers (3 chunks here).
     assert len(sdk["clients"]) == 3
-    assert sorted(sdk["limiter_instances"]) == ["api"] * 3
+    assert sdk["limiter_instances"] == ["api"]
     assert all(c["interval"] == "I1" for c in sdk["calls"])
     assert sorted(
         len(c["instrument_key"].split(",")) for c in sdk["calls"]
     ) == [200, 500, 500]
+
+
+def test_ohlc_chunks_reuse_sdk_client_and_limiter_across_calls(monkeypatch, sdk):
+    """Inline (single-chunk) calls reuse the thread-local SDK client/limiter."""
+    _keys(monkeypatch, {"RELIANCE": "NSE_EQ|123"})
+    sdk["handler"] = lambda **kwargs: {"data": {}}
+
+    assert md.fetch_ohlc_batch_i1(["RELIANCE"]) == {}
+    assert md.fetch_ohlc_batch_i1(["RELIANCE"]) == {}
+    assert md.fetch_ohlc_batch(["RELIANCE"], interval="1d") == {}
+    assert md.fetch_ohlc_batch(["RELIANCE"], interval="1d") == {}
+
+    assert len(sdk["clients"]) == 1
+    assert sdk["limiter_instances"] == ["api"]
+    assert len(sdk["limiter_acquires"]) == 4
+
+
+def test_ohlc_batch_1d_chunks_fetch_concurrently(monkeypatch, sdk):
+    key_map = _multi_chunk_keys(monkeypatch)
+    monkeypatch.setattr(md, "_quote_is_fresh", lambda quote: True)
+    sdk["delay"] = 0.05
+    sdk["handler"] = _multi_chunk_handler()
+
+    out = md.fetch_ohlc_batch(list(key_map), interval="1d")
+
+    assert set(out) == set(key_map)
+    assert sdk["max_active"] >= 2
+    assert len(set(sdk["thread_idents"])) >= 2
+    assert all(c["interval"] == "1d" for c in sdk["calls"])
+    assert sorted(
+        len(c["instrument_key"].split(",")) for c in sdk["calls"]
+    ) == [200, 500, 500]
+    assert sdk["limiter_instances"] == ["api"]
+    assert len(sdk["limiter_acquires"]) == 3
 
 
 def test_i1_one_chunk_failure_keeps_other_chunks(monkeypatch, sdk):
