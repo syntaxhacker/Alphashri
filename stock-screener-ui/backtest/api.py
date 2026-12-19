@@ -331,6 +331,25 @@ def list_backtest_history(user_id: int) -> List[Dict]:
         db.close()
 
 
+HISTORY_MAX_PAGE_SIZE = 500
+
+
+def paginate_backtest_history(history: List[Dict], limit: Optional[int] = None,
+                              offset: int = 0) -> List[Dict]:
+    """Window an already newest-first history list.
+
+    ``limit=None`` keeps the historical unbounded response; ``offset`` always
+    applies. The HTTP layer enforces limit 1..HISTORY_MAX_PAGE_SIZE and
+    offset >= 0; direct callers get a clamped slice (never Python's negative
+    indexing) instead of an exception.
+    """
+    rows = list(history) if isinstance(history, (list, tuple)) else []
+    start = max(int(offset or 0), 0)
+    if limit is None:
+        return rows[start:]
+    return rows[start:start + max(int(limit), 0)]
+
+
 def get_backtest_history_details(uuid: str, user_id: int) -> Optional[Dict]:
     """Get full details of a saved backtest owned by ``user_id``."""
     from db.database import SessionLocal

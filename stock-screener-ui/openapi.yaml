@@ -6420,12 +6420,41 @@ paths:
   /api/backtest/history:
     get:
       operationId: list_history_api_backtest_history_get
+      parameters:
+      - description: Optional page size (1-500); omit to keep the full history
+        in: query
+        name: limit
+        required: false
+        schema:
+          anyOf:
+          - maximum: 500
+            minimum: 1
+            type: integer
+          - type: 'null'
+          description: Optional page size (1-500); omit to keep the full history
+          title: Limit
+      - description: Newest-first rows to skip before the page
+        in: query
+        name: offset
+        required: false
+        schema:
+          default: 0
+          description: Newest-first rows to skip before the page
+          minimum: 0
+          title: Offset
+          type: integer
       responses:
         '200':
           content:
             application/json:
               schema: {}
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       security:
       - bearerAuth: []
       summary: List History

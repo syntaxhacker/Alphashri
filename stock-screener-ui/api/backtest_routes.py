@@ -20,6 +20,7 @@ from backtest.api import (
     BacktestRequestHandler, MAX_BACKTEST_DAYS, handle_get_strategies, handle_get_costs,
     handle_run_backtest, list_backtest_history, get_backtest_history_details,
     delete_backtest_history, build_backtest_inmem_cache, save_backtest_result,
+    paginate_backtest_history, HISTORY_MAX_PAGE_SIZE,
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
@@ -722,17 +723,32 @@ async def get_results(current_user=Depends(get_current_user)):
 
 
 @router.get("/history")
-async def list_history(current_user=Depends(get_current_user)):
+async def list_history(
+    limit: Optional[int] = Query(
+        None, ge=1, le=HISTORY_MAX_PAGE_SIZE,
+        description="Optional page size (1-500); omit to keep the full history",
+    ),
+    offset: int = Query(
+        0, ge=0, description="Newest-first rows to skip before the page"),
+    current_user=Depends(get_current_user),
+):
     user_id = current_user.id
     from cache.redis_client import cache_get, cache_set
     _bh_key = f"backtest:{user_id}:history:list"
     _cached = await asyncio.to_thread(cache_get, _bh_key)
     if _cached is not None:
-        return _cached
-    history = await asyncio.to_thread(list_backtest_history, user_id)
-    result = _sanitize_for_json({'history': history})
-    await asyncio.to_thread(cache_set, _bh_key, result, 30)
-    return result
+        result = _cached
+    else:
+        history = await asyncio.to_thread(list_backtest_history, user_id)
+        result = _sanitize_for_json({'history': history})
+        await asyncio.to_thread(cache_set, _bh_key, result, 30)
+    if limit is None and offset == 0:
+        return result
+    # Slice the full cached/DB list rather than caching a page, so a later
+    # unbounded request can never be served a truncated history.
+    rows = result.get('history') if isinstance(result, dict) else result
+    page = paginate_backtest_history(rows, limit=limit, offset=offset)
+    return {'history': page} if isinstance(result, dict) else page
 
 
 @router.get("/history/{uuid}")
