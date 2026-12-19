@@ -132,18 +132,18 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
   a stock or a strategy can be found without hunting folders. Only files that actually exist are linked;
   incomplete data windows are labelled rather than smoothed over.</p>
   <div class="stamp">
-    <span>Last generated <b>19 Dec 2026 · 16:17 IST</b></span>
-    <span><b>74</b> cards</span>
-    <span><b>154</b> HTML pages</span>
-    <span><b>154</b> links verified</span>
+    <span>Last generated <b>19 Dec 2026 · 22:20 IST</b></span>
+    <span><b>78</b> cards</span>
+    <span><b>158</b> HTML pages</span>
+    <span><b>158</b> links verified</span>
   </div>
   <div class="stats">
-    <div class="stat"><span>Artifacts</span><strong>74</strong></div>
-    <div class="stat"><span>Pages</span><strong>154</strong></div>
+    <div class="stat"><span>Artifacts</span><strong>78</strong></div>
+    <div class="stat"><span>Pages</span><strong>158</strong></div>
     <div class="stat"><span>Groups</span><strong>5</strong></div>
     <div class="stat"><span>Dead links</span><strong>0</strong></div>
   </div>
-  <nav class="jump" aria-label="Report groups"><a href="#g-index">Index / expiry research <span>11</span></a><a href="#g-stock">Single-stock research <span>5</span></a><a href="#g-eda">Earnings / EDA / event studies <span>16</span></a><a href="#g-options">Options / flow / scans <span>12</span></a><a href="#g-other">Raw / other <span>30</span></a></nav>
+  <nav class="jump" aria-label="Report groups"><a href="#g-index">Index / expiry research <span>11</span></a><a href="#g-stock">Single-stock research <span>5</span></a><a href="#g-eda">Earnings / EDA / event studies <span>16</span></a><a href="#g-options">Options / flow / scans <span>12</span></a><a href="#g-other">Raw / other <span>34</span></a></nav>
 </header>
 
 <section class="legend" aria-labelledby="legend-h">
@@ -775,18 +775,18 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
       <h2 id="h-other">Raw / other</h2>
       <p>Futures backtests, visual audits and artifacts outside the four buckets.</p>
     </div>
-    <span class="count">30 cards · 62 pages</span>
+    <span class="count">34 cards · 66 pages</span>
   </div>
   <div class="grid">
 <article class="card" id="card-mnq-w-pattern-dec-2026">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
-    <span class="session" title="Session">2026-12-01 → 2026-12-19 IST · MNQ=F · 17 IST day sections · 15 charted dates (Dec 12 no chart: sole event crossbacks next bar; Dec 19 none)</span>
+    <span class="session" title="Session">2026-12-01 → 2026-12-19 IST · MNQ=F · 17 IST day sections · 16 charted dates (Dec 19 no data) · Daily RR calendar section</span>
   </div>
   <h3><a href="MNQ_W_PATTERN/MNQ_W_PATTERN_report.html">MNQ W / Inverse W — December 2026 day-by-day</a></h3>
-  <p class="purpose">Every deduplicated confirmed W and Inverse W on MNQ=F across 5m, 15m, 30m and 1h under a stricter geometry contract, grouped by IST day with individual five-point pattern charts (L→B1/T1→P→B2/T2→R), tables, target outcomes and signed move after breakout; only compact local structures are charted, and uncharted raw events stay in CSV/JSON; charts use adaptive height (fixed 11.5in width, taller for longer plotted spans so they are not vertically squeezed) and the report adds a Daily RR calendar section (planned RR per pattern, Month avg RR 0.85) with rr_calendar.csv/rr_by_event.csv exports.</p>
+  <p class="purpose">Every deduplicated confirmed W and Inverse W on MNQ=F across 5m, 15m, 30m and 1h under the stricter geometry contract, grouped by IST day with individual five-point pattern charts (L→B1/T1→P→B2/T2→R), tables and 1:2 bracket-plan outcomes; only compact local structures are charted, uncharted raw events stay in CSV/JSON, charts use adaptive height (fixed 11.5in width, taller for longer spans), and a Daily RR calendar section summarises per-day net R with rr_calendar.csv/rr_by_event.csv exports.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">Yahoo MNQ=F intraday 5m/15m/30m/1h · all ordered pivot pairs · central-pivot neckline · paired-pivot side ≥0.55 of depth · second-pivot hold (0.05% price / 0.1 ATR) · L = local neckline crossing bar with single last-bar fallback (not a distant pivot) · confirmation within max(25, 3×span) bars · causal · inner-leg minimum 2 bars for W and IW (1-bar rejected; +30 raw detections) · 196 raw confirmed/deduped signals (97 W + 99 IW) · compact gate for both directions: outer leg ≤24 bars, pivot-to-pivot span ≤20 bars, confirmation ≤max(12, span), total ≤48 bars, max_gap_hours ≤4.0 (no weekend/holiday session gap) · post-confirmation hold gate: next bar close must hold beyond the neckline within tolerance (12 immediate crossbacks dropped, e.g. Dec 1 #1 5m W 02:10 close 27179 → next close 27127.5 vs neck 27164) · compact passers 114 (57 W + 57 IW) · 91 charted = 53 W + 38 IW (IW also passes the outer M-symmetry gate: outer price diff ≤0.20%, depth fractions 0.02–1.00, finer 1-bar outer-left pivot fallback) · 105 raw-only in CSV/JSON · observed max span 47 bars / max gap 2h · charted quality A+ 28 / A 28 / B 14 / C 2 / D 19 (recalibrated formula; grades A+ ≥93, A ≥85, B ≥70, C ≥55, D; pivot-wick metrics avg_wick/max_wick/wick_dominated, wick-dominated forced D with displayed score capped at 49) · Dec 7 weekend-bridging W removed; long multi-day Dec 3 30m W removed; compact Dec 4 5m W kept (#8, span 12); Dec 12 uncharted (sole event crossbacks next bar); Dec 19 none · clear Dec 1 / Dec 2 / Dec 9 / Dec 16 finds retained · Dec 3 5m W #5 textbook 17:35–18:30 now charted A+ · 96/100 (L 27,139.00 → B1 27,028.00 → P 27,088.00 → B2 27,012.25 → R 27,143.50, target hit 18:35); Dec 3 5m W #6 21:35 wick-dominated D · 49/100 · L fixes: Dec 1 #2 L05:45 (27147.50) and #5 clear W L11:25 (27143.75) retained; Dec 4 compact L14:35, Dec 16 early L05:10, Dec 2/3 IW L22:45 · adaptive chart height: fixed width 11.5in, height = min(10.5, 4.7 + 0.05×max(0, plotted_bars−50)) inches (517–1155px at 110dpi), so longer plotted windows/spans are taller and not vertically squeezed · Daily RR calendar &lt;section id=&#x27;rr-calendar&#x27;&gt;: Dec 2026 Mon–Sun grid (31 day cells/5 week rows + weekly summary column, 5 summary cards, legend); per-event planned RR = breakout-close-to-target ÷ distance to B2/T2 structural stop, reward floored 0 if target already passed; day cells equal-weighted mean RR; Month avg RR 0.85, 15 charted days, 91 patterns (53W/38IW), best day 15 Dec 1.06 RR, weakest 05 Dec 0.41 RR; Week1 0.83/30, Week2 0.83/28, Week3 0.88/33, W4–5 no data; Dec 12 no charted + 1 raw only; geometry only, not P&amp;L/hit-rate/recommendation; exports rr_calendar.csv (31 rows) and rr_by_event.csv (91 rows)</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">Yahoo MNQ=F intraday 5m/15m/30m/1h · all ordered pivot pairs · neckline from central pivot P with wick tolerance max(0.05% of price, 0.1 ATR) · paired-pivot side ≥0.55 of depth · second-pivot hold · L = local neckline crossing bar with single last-bar fallback (not a distant pivot) · confirmation within max(25, 3×span) bars · causal · min paired span 4 bars (two 2-bar inner legs) · 197 raw confirmed/deduped signals (100 W + 97 IW) · compact gate for both directions: outer leg ≤24 bars, pivot-to-pivot span ≤20 bars, confirmation ≤max(12, span) + 2-bar grace, total ≤48 bars, max_gap_hours ≤4.0 (no weekend/holiday session gap) · post-confirmation hold gate: next bar close must hold beyond the neckline within max(0.05% of neck, 0.1×ATR) · 159 compact passers · 128 charted = 73 W + 55 IW (IW also passes the outer M-symmetry gate: outer price diff ≤0.35%, depth fractions 0.02–1.00) · 69 raw-only in CSV/JSON · observed max span 45 bars / max gap 2h; independent audit of the 128 charted PASSED (max span 45, max gap 2h, 0 bracket mismatches, browser 128/128) · charted quality A+ 6 / A 62 / B 36 / C 1 / D 23 (formula 100×(0.35·side + 0.30·tight + 0.10·compact + 0.10·outer + 0.15·wick), wick_score = 1−min(1, avg_wick/0.50); grades A+ ≥90 / A ≥80 / B ≥65 / C ≥50 / D; wick-dominated forced D with displayed score capped at 49; hold3_pass exported — charted True 100 / False 28, True 35 TP / 49 SL / 16 open, False 3 TP / 23 SL / 2 open; table adds Wick avg/max and Hold 3) · 1:2 bracket plan: entry = breakout close, stop = B2/T2 structural, target = ±2R, same-day stop-first ordering → TP +2R / SL −1R / open 0R = 38 TP / 72 SL / 18 open, net +4.00R · Daily RR calendar &lt;section id=&#x27;rr-calendar&#x27;&gt;: Dec 2026 Mon–Sun grid (31 day cells / 5 week rows + weekly summary column, summary cards, legend), best day +7.00R (Dec 3), weakest −5.00R (Dec 14) · adaptive chart height: fixed width 11.5in, height = min(10.5, 4.7 + 0.05×max(0, plotted_bars−50)) inches (517–1155px at 110dpi), no vertical squeeze on long spans · Dec 12 charted (5m IW D · 49); Dec 19 no data · Dec 7 weekend-bridging W and long multi-day Dec 3 30m W remain raw-only · clear Dec 1 5m W #6 L11:25 (27143.75), Dec 2 15m W #10 + 15m IW #4 L22:45 (27404.25), Dec 9 14:35–18:05 5m W #9, Dec 16 05:10–08:05 5m W #3 retained · Dec 3 5m W #10 textbook 17:35–18:30 charted A+ · 96/100 (L 27,139.00 → B1 27,028.00 → P 27,088.00 → B2 27,012.25 → R 27,143.50, bracket target hit 20:05); Dec 3 5m W #11 21:35 wick-dominated D · 49/100 · Dec 4 compact 5m W L14:35 #10 (span 12)</span></div>
   </div>
   <nav class="links" aria-label="Pages in MNQ W / Inverse W — December 2026 day-by-day"><a href="MNQ_W_PATTERN/MNQ_W_PATTERN_report.html">Open day-by-day report</a></nav>
   
@@ -803,6 +803,19 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
   </div>
   <nav class="links" aria-label="Pages in MNQ chart-pattern research — what works (and doesn&#x27;t)"><a href="MNQ_PATTERN_RESEARCH/MNQ_PATTERN_RESEARCH_report.html">Open unified evidence report</a></nav>
   <p class="note">No reliable standalone edge survives the full gate stack. W / Inverse W: 795 confirmed events / 517 clusters, +20-bar edge +0.001%, CI −0.093..+0.092, p=.51. Best leads are watch-list only (5m bullish harami, 15m evening star, daily bullish ABCD, 30m inverse H&amp;S). Detector QA: 8/49 never fire, 7 fire &lt;5 times, 7 repaint by scan-edge anchoring, 29.0% of targets are &gt;5 ATR away, 25.7% of episodes are status failed. Companion LEARNINGS.md and pattern_verdicts.csv sit in the same folder.</p>
+</article>
+<article class="card" id="card-trendline-fvg">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">NIFTY 250 signals · GOLD (GC=F) 106 · MNQ=F 120 · 180 charts verified loading (cap 60 per instrument)</span>
+  </div>
+  <h3><a href="TRENDLINE_FVG/index.html">Trendline + FVG Break — NIFTY / Gold / MNQ</a></h3>
+  <p class="purpose">Trendline break with fair-value-gap confluence, charted per signal with the extended trendline, shaded FVG, entry/SL/TP lines and exit marker; strategy `trendline_fvg` is registered in Backtest.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Intraday paths · min_touches 2 · side both · max_trendline_age 180 · max_hold_bars 200 · 1:2 bracket · generated from reports/TRENDLINE_FVG/generate_trendline_fvg_report.py</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Trendline + FVG Break — NIFTY / Gold / MNQ"><a href="TRENDLINE_FVG/index.html">Open trendline + FVG reports</a></nav>
+  
 </article>
 <article class="card" id="card-mnq-ict">
   <div class="card-top">
@@ -1036,6 +1049,45 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
     <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-18 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in NIFTY hourly-candle minutes EDA - first/last minutes of every IST hour (Upstox index, 731 days)"><a href="NIFTY_OPEN_CLOSE_EDA/NIFTY_open_close_EDA.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-trendline-fvg-gold-gc-f-trendline-fvg-report-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-12-19</span>
+  </div>
+  <h3><a href="TRENDLINE_FVG/GOLD/GC=F_trendline_fvg_report.html">Gold futures · GC=F · Trendline + FVG report</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-19 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Gold futures · GC=F · Trendline + FVG report"><a href="TRENDLINE_FVG/GOLD/GC=F_trendline_fvg_report.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-trendline-fvg-mnq-mnq-f-trendline-fvg-report-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-12-19</span>
+  </div>
+  <h3><a href="TRENDLINE_FVG/MNQ/MNQ=F_trendline_fvg_report.html">Nasdaq-100 futures · MNQ=F · Trendline + FVG report</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-19 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in Nasdaq-100 futures · MNQ=F · Trendline + FVG report"><a href="TRENDLINE_FVG/MNQ/MNQ=F_trendline_fvg_report.html">Open artifact</a></nav>
+  
+</article>
+<article class="card" id="card-auto-trendline-fvg-nifty-nifty-trendline-fvg-report-html">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">File written 2026-12-19</span>
+  </div>
+  <h3><a href="TRENDLINE_FVG/NIFTY/NIFTY_trendline_fvg_report.html">NIFTY · Trendline + FVG report</a></h3>
+  <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-19 · no declared data window in the index registry</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY · Trendline + FVG report"><a href="TRENDLINE_FVG/NIFTY/NIFTY_trendline_fvg_report.html">Open artifact</a></nav>
   
 </article>
 <article class="card" id="card-auto-vwap-mss-fvg-trades-gallery-index-html">
