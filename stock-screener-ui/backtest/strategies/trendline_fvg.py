@@ -26,6 +26,7 @@ TRENDLINE_FVG_STRATEGY_ID = "trendline_fvg"
 
 TIMEFRAME_OPTIONS: tuple = ("1D", "60m", "30m", "15m", "5m")
 SIDE_OPTIONS: tuple = ("both", "long", "short")
+HTF_FILTER_OPTIONS: tuple = ("on", "off")
 
 # Daily frames need the detector's full warm-up; intraday sessions are
 # legitimately shorter, so keep a low floor instead of rejecting them.
@@ -36,11 +37,12 @@ DEFAULT_PARAMS: Dict[str, Any] = {
     "timeframe": "1D",
     "left": 2,
     "right": 2,
-    "min_touches": 2,
+    "min_touches": 3,
     "fvg_lookback": 3,
-    "sl_buffer_pct": 0.05,
+    "sl_buffer_pct": 0.0,
     "max_hold_bars": 60,
     "side": "both",
+    "htf_filter": "on",
     "break_tol_atr": 0.05,
     "trade_size": 1,
 }
@@ -50,13 +52,13 @@ DEFAULT_PARAMS: Dict[str, Any] = {
 _INT_SPECS = (
     ("left", "Left bars", 1, 10, 2),
     ("right", "Right bars", 1, 10, 2),
-    ("min_touches", "Min touches", 2, 6, 2),
+    ("min_touches", "Min touches", 2, 6, 3),
     ("fvg_lookback", "FVG lookback", 1, 10, 3),
     ("max_hold_bars", "Max hold bars", 1, 500, 60),
     ("trade_size", "Trade size", 1, 5000, 1),
 )
 _FLOAT_SPECS = (
-    ("sl_buffer_pct", "SL buffer %", 0.0, 5.0, 0.05),
+    ("sl_buffer_pct", "SL buffer %", 0.0, 5.0, 0.0),
     ("break_tol_atr", "Break tolerance (ATR)", 0.0, 2.0, 0.05),
 )
 
@@ -90,6 +92,17 @@ def _side(params: Dict[str, Any]) -> str:
     raw = params.get("side", DEFAULT_PARAMS["side"]) if isinstance(params, dict) else None
     if raw in (None, ""):
         return DEFAULT_PARAMS["side"]
+    return str(raw).strip().lower()
+
+
+def _htf_filter(params: Dict[str, Any]) -> str:
+    raw = (
+        params.get("htf_filter", DEFAULT_PARAMS["htf_filter"])
+        if isinstance(params, dict)
+        else None
+    )
+    if raw in (None, ""):
+        return DEFAULT_PARAMS["htf_filter"]
     return str(raw).strip().lower()
 
 
@@ -143,6 +156,8 @@ def _param_errors(params: Any) -> List[str]:
 
     if _side(params) not in SIDE_OPTIONS:
         errors.append("Side must be both, long or short")
+    if _htf_filter(params) not in HTF_FILTER_OPTIONS:
+        errors.append("HTF trend alignment must be on or off")
     return errors
 
 
@@ -155,6 +170,7 @@ def _resolve_params(params: Dict[str, Any]) -> Dict[str, Any]:
     resolved = dict(raw)
     resolved["timeframe"] = _timeframe_id(raw)
     resolved["side"] = _side(raw)
+    resolved["htf_filter"] = _htf_filter(raw)
     for key, _label, _low, _high, default in _INT_SPECS:
         resolved[key] = _parse_int_param(raw, key, default)[0]
     for key, _label, _low, _high, default in _FLOAT_SPECS:
@@ -315,7 +331,9 @@ def run_single_stock_backtest(args):
 
         from ..candle_engine import CandleData
 
-        trades = adapter.run_on_candles(CandleData.from_frame(df), resolved, symbol)
+        trades = adapter.run_on_candles(
+            CandleData.from_frame(df), {**resolved, "days": days_int}, symbol
+        )
         if trades is None:
             # The port contract is list[dict]; the legacy None sentinel only
             # means "no bars" and we already guarded the frame above.
@@ -355,7 +373,8 @@ class TrendlineFvgStrategy(BaseStrategy):
     def get_description(cls) -> str:
         return (
             "Trendline break confirmed by a fair-value gap, with a structural stop "
-            "and a fixed max-hold exit."
+            "and a fixed max-hold exit; lines are drawn with the higher-timeframe "
+            "trend (up→support, down→resistance, range→both)."
         )
 
     @classmethod
@@ -395,6 +414,10 @@ class TrendlineFvgStrategy(BaseStrategy):
             StrategyParam(
                 key="side", label="Side", type="select",
                 default=DEFAULT_PARAMS["side"], options=list(SIDE_OPTIONS),
+            ),
+            StrategyParam(
+                key="htf_filter", label="HTF trend alignment", type="select",
+                default=DEFAULT_PARAMS["htf_filter"], options=list(HTF_FILTER_OPTIONS),
             ),
             StrategyParam(
                 key="break_tol_atr", label="Break tolerance (ATR)", type="number",

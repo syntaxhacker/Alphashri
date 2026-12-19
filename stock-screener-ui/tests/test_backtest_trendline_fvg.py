@@ -9,8 +9,10 @@ runs the real core when it is available and skips honestly when it is not.
 
 from __future__ import annotations
 
+import inspect
 import sys
 import types
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -19,7 +21,10 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from backtest.adapters import get_adapter, validate_trades
-from backtest.adapters.trendline_fvg import TrendlineFvgCandleAdapter
+from backtest.adapters.trendline_fvg import (
+    TrendlineFvgCandleAdapter,
+    simulate_trendline_fvg_trades,
+)
 from backtest.candle_engine import CandleData
 
 
@@ -93,6 +98,21 @@ def _long_frame():
             (101.5, 106.0, 101.0, 105.5),  # 3 target 105 hit
             (105.5, 107.0, 105.0, 106.0),  # 4
         ]
+    )
+
+
+def _daily_frame(periods: int = 10, end: str = "2026-01-10") -> pd.DataFrame:
+    """Flat daily OHLCV frame ending at ``end`` (IST), easy to bracket."""
+    index = pd.date_range(end=end, periods=periods, freq="D", tz="Asia/Kolkata")
+    return pd.DataFrame(
+        {
+            "open": 100.0,
+            "high": 101.0,
+            "low": 99.0,
+            "close": 100.0,
+            "volume": 1000.0,
+        },
+        index=index,
     )
 
 
@@ -264,7 +284,101 @@ def test_only_one_position_at_a_time_drops_overlapping_signal(core):
     assert trades[0]["exit_reason"] == "EOD"
 
 
+# -- days window ----------------------------------------------------------
+
+
+def test_entry_before_the_days_window_is_excluded(core):
+    frame = _daily_frame(10, end="2026-01-10")  # 2026-01-01 .. 2026-01-10
+    core.signals = [_signal(entry_idx=3)]  # entry bar 2026-01-05
+
+    trades = simulate_trendline_fvg_trades(
+        frame, {"days": 2}, "TEST", today=date(2026, 1, 10)
+    )
+
+    assert trades == []
+
+
+def test_entry_on_the_window_boundary_is_included(core):
+    frame = _daily_frame(10, end="2026-01-10")
+    core.signals = [_signal(entry_idx=6)]  # entry bar 2026-01-08 == today - 2
+
+    trades = simulate_trendline_fvg_trades(
+        frame, {"days": 2}, "TEST", today=date(2026, 1, 10)
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["date"] == "2026-01-08"
+
+
+def test_entry_after_today_is_excluded(core):
+    frame = _daily_frame(11, end="2026-01-11")
+    core.signals = [_signal(entry_idx=9)]  # entry bar 2026-01-11 > today
+
+    trades = simulate_trendline_fvg_trades(
+        frame, {"days": 5}, "TEST", today=date(2026, 1, 10)
+    )
+
+    assert trades == []
+
+
+def test_detector_warmup_still_sees_bars_before_the_window(core):
+    frame = _daily_frame(60, end="2026-01-31")
+    core.signals = [_signal(entry_idx=5)]
+
+    trades = simulate_trendline_fvg_trades(
+        frame, {"days": 2}, "TEST", today=date(2026, 1, 31)
+    )
+
+    assert trades == []
+    # Detection ran on the full fetched frame, never a window-truncated one.
+    assert core.calls[0]["df"] is frame
+    assert len(core.calls[0]["df"]) == len(frame)
+
+
+def test_no_days_window_trades_the_whole_frame(core):
+    frame = _daily_frame(10, end="2026-01-10")
+    core.signals = [_signal(entry_idx=3)]
+
+    trades = simulate_trendline_fvg_trades(
+        frame, {}, "TEST", today=date(2026, 1, 10)
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["date"] == "2026-01-05"
+
+
+def test_run_on_candles_applies_the_days_window(monkeypatch, core):
+    import backtest.adapters.trendline_fvg as adapter_module
+
+    monkeypatch.setattr(adapter_module, "_now_ist_date", lambda: date(2026, 1, 10))
+    frame = _daily_frame(10, end="2026-01-10")
+    core.signals = [_signal(entry_idx=3)]  # entry 2026-01-05, outside 2 days
+
+    assert TrendlineFvgCandleAdapter().run_on_candles(
+        frame, {"days": 2}, "TEST"
+    ) == []
+
+
 # -- params / inputs ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (True, True),
+        (False, False),
+        ("on", True),
+        ("off", False),
+        ("true", True),
+        ("false", False),
+        (" OFF ", False),
+        ("On", True),
+    ],
+)
+def test_htf_filter_parses_and_forwards(value, expected, core):
+    _run(_long_frame(), core, signals=[], params={"htf_filter": value})
+
+    assert core.calls[0]["htf_filter"] is expected
 
 
 @pytest.mark.parametrize(
@@ -276,11 +390,26 @@ def test_only_one_position_at_a_time_drops_overlapping_signal(core):
         ({"max_hold_bars": 0}, "max_hold_bars"),
         ({"trade_size": 0}, "trade_size"),
         ({"trade_size": -2}, "trade_size"),
+        ({"htf_filter": "yes"}, "htf_filter"),
+        ({"htf_filter": 1}, "htf_filter"),
+        ({"days": 0}, "days"),
+        ({"days": "x"}, "days"),
     ],
 )
 def test_params_validation_rejects(params, fragment, core):
     with pytest.raises(ValueError, match=fragment):
         TrendlineFvgCandleAdapter().run_on_candles(_long_frame(), params, "TEST")
+
+
+def test_defaults_are_forwarded_to_core(core):
+    _run(_long_frame(), core, signals=[])
+
+    call = core.calls[0]
+    assert call["sl_buffer_pct"] == 0.0  # stop sits exactly at the FVG edge
+    assert call["min_touches"] == 3  # p1, intermediate pivot, p2
+    assert call["max_hold_bars"] == 60
+    assert call["side"] == "both"
+    assert call["htf_filter"] is True
 
 
 def test_core_params_are_forwarded_and_adapter_only_params_are_not(core):
@@ -296,6 +425,7 @@ def test_core_params_are_forwarded_and_adapter_only_params_are_not(core):
         "max_trendline_age": 50,
         "trade_size": 2,
         "entry_mode": "next_open",
+        "htf_filter": "off",
     }
     frame = _long_frame()
     _run(frame, core, signals=[], params=params)
@@ -312,6 +442,7 @@ def test_core_params_are_forwarded_and_adapter_only_params_are_not(core):
         "side": "long",
         "break_tol_atr": 0.2,
         "max_trendline_age": 50,
+        "htf_filter": False,
     }
 
 
@@ -361,6 +492,8 @@ def test_trade_record_fields_and_contract(core):
     assert trade["signal_rr"] == pytest.approx(5.0 / 3.0)
     assert trade["signal_idx"] == 1
     assert trade["entry_mode"] == "next_open"
+    assert "htf_trend" not in trade
+    assert "htf_tf" not in trade
     assert validate_trades(trades) is trades
 
 
@@ -414,6 +547,15 @@ def test_fvg_size_is_plain_arithmetic_and_size_atr_is_never_required(core):
     assert "fvg_size_atr" not in trades[0]
 
 
+def test_htf_signal_fields_are_recorded(core):
+    trades = _run(
+        _long_frame(), core, signals=[_signal(htf_trend="up", htf_tf="1D")]
+    )
+
+    assert trades[0]["htf_trend"] == "up"
+    assert trades[0]["htf_tf"] == "1D"
+
+
 def test_adapter_is_registered_on_import():
     assert isinstance(get_adapter("trendline_fvg"), TrendlineFvgCandleAdapter)
 
@@ -422,17 +564,20 @@ def test_adapter_is_registered_on_import():
 
 
 def test_real_core_smoke_when_available():
-    pytest.importorskip("backtest.trendline_fvg")
+    core = pytest.importorskip("backtest.trendline_fvg")
+    if "htf_filter" not in inspect.signature(core.detect_signals).parameters:
+        pytest.skip("backtest.trendline_fvg has not landed htf_filter yet")
 
-    # Descending resistance through two swing highs (110 @ bar 2, 108 @ bar 8),
-    # then a break with a bullish FVG at bar 12 and a gap-up next open.
+    # Descending resistance with three touches (110 @ bar 2, 109 @ bar 5,
+    # 108 @ bar 8), then a break with a bullish FVG at bar 12 and a gap-up
+    # next open.
     rows = [
         (100, 101, 99, 100),
         (100, 102, 99.5, 101),
         (101, 110, 100.5, 109),
         (109, 105, 103, 104),
         (104, 104.5, 101, 102),
-        (102, 106, 101.5, 105),
+        (102, 109, 101.5, 105),  # intermediate touch: line price at bar 5 is 109
         (105, 107, 104, 106),
         (106, 107.5, 105, 107),
         (107, 108, 104, 105),

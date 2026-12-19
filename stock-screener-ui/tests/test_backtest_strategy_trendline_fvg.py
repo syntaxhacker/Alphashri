@@ -22,6 +22,7 @@ import backtest.strategies.trendline_fvg as wrapper
 from backtest.strategies.base import PROCESS_POOL_ENABLED
 from backtest.strategies.trendline_fvg import (
     DEFAULT_PARAMS,
+    HTF_FILTER_OPTIONS,
     INTRADAY_MIN_HISTORY_BARS,
     MIN_HISTORY_BARS,
     SIDE_OPTIONS,
@@ -174,7 +175,8 @@ def test_get_params_matches_the_documented_contract():
 
     assert [p.key for p in params] == [
         "timeframe", "left", "right", "min_touches", "fvg_lookback",
-        "sl_buffer_pct", "max_hold_bars", "side", "break_tol_atr", "trade_size",
+        "sl_buffer_pct", "max_hold_bars", "side", "htf_filter",
+        "break_tol_atr", "trade_size",
     ]
     assert by_key["timeframe"].type == "select"
     assert by_key["timeframe"].default == "1D"
@@ -182,13 +184,17 @@ def test_get_params_matches_the_documented_contract():
     assert by_key["side"].type == "select"
     assert by_key["side"].default == "both"
     assert by_key["side"].options == ["both", "long", "short"]
+    assert by_key["htf_filter"].type == "select"
+    assert by_key["htf_filter"].label == "HTF trend alignment"
+    assert by_key["htf_filter"].default == "on"
+    assert by_key["htf_filter"].options == ["on", "off"]
 
     expected_numbers = {
         "left": (2, 1, 10),
         "right": (2, 1, 10),
-        "min_touches": (2, 2, 6),
+        "min_touches": (3, 2, 6),
         "fvg_lookback": (3, 1, 10),
-        "sl_buffer_pct": (0.05, 0, 5),
+        "sl_buffer_pct": (0.0, 0, 5),
         "max_hold_bars": (60, 1, 500),
         "break_tol_atr": (0.05, 0, 2),
         "trade_size": (1, 1, 5000),
@@ -217,9 +223,12 @@ def test_validate_params_accepts_defaults():
 
 @pytest.mark.parametrize("timeframe", TIMEFRAME_OPTIONS)
 @pytest.mark.parametrize("side", SIDE_OPTIONS)
-def test_validate_params_accepts_every_enum_option(timeframe, side):
+@pytest.mark.parametrize("htf_filter", HTF_FILTER_OPTIONS)
+def test_validate_params_accepts_every_enum_option(timeframe, side, htf_filter):
     assert (
-        TrendlineFvgStrategy().validate_params({"timeframe": timeframe, "side": side})
+        TrendlineFvgStrategy().validate_params(
+            {"timeframe": timeframe, "side": side, "htf_filter": htf_filter}
+        )
         == []
     )
 
@@ -262,6 +271,7 @@ def test_validate_params_accepts_inclusive_bounds():
         ({"max_hold_bars": 0}, "Max hold bars must be between 1 and 500"),
         ({"max_hold_bars": 501}, "Max hold bars must be between 1 and 500"),
         ({"side": "auto"}, "Side must be both, long or short"),
+        ({"htf_filter": "auto"}, "HTF trend alignment must be on or off"),
         ({"break_tol_atr": -0.1}, "Break tolerance (ATR) must be between 0 and 2"),
         ({"break_tol_atr": 2.1}, "Break tolerance (ATR) must be between 0 and 2"),
         ({"break_tol_atr": "x"}, "Break tolerance (ATR) must be a number"),
@@ -296,11 +306,12 @@ def test_resolve_params_fills_defaults():
         "timeframe": "1D",
         "left": 2,
         "right": 2,
-        "min_touches": 2,
+        "min_touches": 3,
         "fvg_lookback": 3,
-        "sl_buffer_pct": 0.05,
+        "sl_buffer_pct": 0.0,
         "max_hold_bars": 60,
         "side": "both",
+        "htf_filter": "on",
         "break_tol_atr": 0.05,
         "trade_size": 1,
     }
@@ -317,6 +328,7 @@ def test_resolve_params_normalises_timeframe_and_side():
     assert _resolve_params({"timeframe": "1d"})["timeframe"] == "1D"
     assert _resolve_params({"timeframe": "60M"})["timeframe"] == "60m"
     assert _resolve_params({"side": " LONG "})["side"] == "long"
+    assert _resolve_params({"htf_filter": " OFF "})["htf_filter"] == "off"
 
 
 def test_resolve_params_raises_on_invalid_value():
@@ -338,7 +350,12 @@ def test_registry_contains_trendline_fvg_strategy():
     strategy = lazy()
     assert isinstance(strategy, TrendlineFvgStrategy)
     assert strategy.get_name() == "Trendline + FVG Break"
-    assert strategy.get_description().endswith(".")
+    description = strategy.get_description()
+    assert description.endswith(".")
+    assert "higher-timeframe" in description
+    assert "up→support" in description
+    assert "down→resistance" in description
+    assert "range→both" in description
 
 
 def test_resolve_adapter_prefers_an_already_registered_adapter(monkeypatch):
@@ -488,6 +505,30 @@ def test_timeframe_is_threaded_to_fetch_and_adapter(
     assert out["success"] is True, out
     assert chart_stub.calls[0]["timeframe"] == timeframe
     assert adapter_stub.calls[0]["params"]["timeframe"] == timeframe
+
+
+@pytest.mark.parametrize("days", [10, 30, 365])
+def test_days_are_threaded_to_the_adapter(days, futures_stub, chart_stub, adapter_stub):
+    out = run_single_stock_backtest((EQUITY_SYMBOL, _params(), days))
+
+    assert out["success"] is True, out
+    assert adapter_stub.calls[0]["params"]["days"] == days
+
+
+def test_candle_payload_and_adapter_share_the_requested_window(
+    futures_stub, chart_stub, adapter_stub
+):
+    chart_stub.frame = _frame(400, "D")
+    out = run_single_stock_backtest((EQUITY_SYMBOL, _params(timeframe="1D"), 30))
+
+    today = pd.Timestamp.now(tz="Asia/Kolkata").normalize().date()
+    cutoff = today - timedelta(days=30)
+    payload_dates = [pd.Timestamp(ts).date() for ts in out["candles"]["index"]]
+
+    assert payload_dates[-1] == today
+    assert payload_dates[0] <= cutoff  # warm-up lead-in for the chart
+    assert any(day >= cutoff for day in payload_dates)
+    assert adapter_stub.calls[0]["params"]["days"] == 30
 
 
 # ---------------------------------------------------------------------------
@@ -657,6 +698,7 @@ def test_adapter_receives_candle_data_and_resolved_params(
         "sl_buffer_pct": 1.25,
         "max_hold_bars": 20,
         "side": "long",
+        "htf_filter": "off",
         "break_tol_atr": 0.5,
         "trade_size": 10,
     }
@@ -668,7 +710,7 @@ def test_adapter_receives_candle_data_and_resolved_params(
     assert isinstance(call["candles"], CandleData)
     assert len(call["candles"]) == len(frame)
     np.testing.assert_allclose(call["candles"].close, frame["close"].to_numpy())
-    assert call["params"] == params
+    assert call["params"] == {**params, "days": 30}
     assert call["symbol"] == EQUITY_SYMBOL
 
 
