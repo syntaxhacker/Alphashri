@@ -6,6 +6,7 @@ HTTP handlers for backtest endpoints.
 
 import hashlib
 import json
+import math
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Dict, Any, Optional, List
@@ -18,6 +19,75 @@ from api.utils import _sanitize_for_json
 # Matches the 10-year daily-candle provider window; kept in one place for
 # handler validation and the Pydantic request schema.
 MAX_BACKTEST_DAYS = 3650
+
+
+def _nonfinite_number_errors(value: Any, path: str) -> List[str]:
+    """Field-path messages for non-finite numbers nested in a request value.
+
+    JSON's ``Infinity``/``-Infinity``/``NaN`` extensions (and overflow
+    literals like ``1e999``) parse to non-finite floats, which no strategy can
+    consume: ``int()`` raises ``OverflowError`` and arithmetic silently
+    poisons every indicator downstream. Walks dicts/lists iteratively (no
+    recursion limit), follows JSON-encoded string params (``pattern_rules``)
+    so embedded non-finite numbers are caught too, and flags strings that
+    parse as a non-finite number so a later ``float()`` cannot resurrect one.
+    Ordinary strings (symbols, pattern ids) are left untouched.
+    """
+    errors: List[str] = []
+    stack: List[Any] = [(path, value)]
+    # id -> object keeps visited containers alive, so an id cannot be reused
+    # by a later parsed container and mistaken for a cycle.
+    seen: Dict[int, Any] = {}
+    while stack:
+        current_path, current = stack.pop()
+        if isinstance(current, dict):
+            if id(current) in seen:
+                continue
+            seen[id(current)] = current
+            stack.extend((f"{current_path}.{k}", v) for k, v in current.items())
+        elif isinstance(current, (list, tuple, set, frozenset)):
+            if id(current) in seen:
+                continue
+            seen[id(current)] = current
+            stack.extend(
+                (f"{current_path}[{i}]", v) for i, v in enumerate(current)
+            )
+        elif isinstance(current, bool) or current is None:
+            continue
+        elif isinstance(current, float):
+            if not math.isfinite(current):
+                errors.append(
+                    f"{current_path} must be a finite number, got {current!r}")
+        elif isinstance(current, int):
+            continue
+        elif isinstance(current, str):
+            text = current.strip()
+            try:
+                number = float(text)
+            except (TypeError, ValueError):
+                number = None
+            if number is not None:
+                if not math.isfinite(number):
+                    errors.append(
+                        f"{current_path} must be a finite number, got {current!r}")
+                continue
+            if text.startswith(('[', '{')):
+                try:
+                    parsed = json.loads(text)
+                except (TypeError, ValueError):
+                    parsed = None
+                if isinstance(parsed, (dict, list)):
+                    stack.append((current_path, parsed))
+        else:
+            # numpy scalars / Decimal and other numeric wrappers.
+            try:
+                number = float(current)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if not math.isfinite(number):
+                errors.append(
+                    f"{current_path} must be a finite number, got {current!r}")
+    return errors
 
 
 def _get_journal():
@@ -300,6 +370,89 @@ def delete_backtest_history(uuid: str, user_id: int) -> bool:
         db.close()
 
 
+def _zero_trade_result(symbol: str, include_costs: bool = True) -> Dict:
+    """One ``results`` row for a symbol that ran but produced no trades.
+
+    Uses the canonical empty-trade stats so table/detail consumers read the
+    same keys as a traded row. ``success``/``result``/``trade_list`` keep the
+    per-symbol run envelope fields: ran successfully, no result payload, no
+    trades.
+    """
+    from .stats import compute_stats
+
+    stats = compute_stats([], include_costs=include_costs)
+    return {
+        'symbol': symbol,
+        'trades': 0,
+        'success': True,
+        'result': None,
+        'trade_list': [],
+        'wins': stats['wins'],
+        'losses': stats['losses'],
+        'breakeven': stats['breakeven'],
+        'win_rate': stats['win_rate'],
+        'gross_pnl': stats['gross_pnl'],
+        'total_costs': stats['total_costs'],
+        'net_pnl': stats['net_pnl'],
+        'pf': stats['profit_factor'],
+        'profit_factor': stats['profit_factor'],
+        'expectancy': stats['expectancy'],
+        'avg_win': stats['avg_win'],
+        'avg_loss': stats['avg_loss'],
+        'net_pnl_pct': stats['net_pnl_pct'],
+        'max_drawdown': stats['max_drawdown'],
+        'maxdd': stats['max_drawdown']['abs_inr'],
+        'max_drawdown_pct': stats['max_drawdown']['pct'],
+        'sharpe_ratio': stats['sharpe_ratio'],
+        'tp_exits': 0,
+        'sl_exits': 0,
+        'eod_exits': 0,
+        'stats': stats,
+    }
+
+
+def _fill_zero_trade_results(result: Dict, requested_symbols: List[str]) -> None:
+    """Keep one ``results`` row per attempted symbol, including zero-trade runs.
+
+    Strategy loops only append a row when the simulation produced trades, so a
+    successful zero-trade symbol vanished from ``results`` while
+    ``totals.stocks_tested`` still counted it; clients could not tell
+    "ran, 0 trades" from "not run". Skipped symbols stay out (their error is in
+    ``skipped_stocks``) and symbols with chart data keep their real row.
+    Aggregate totals are deliberately untouched.
+    """
+    results = result.get('results')
+    if not isinstance(results, list) or not isinstance(result.get('totals'), dict):
+        return
+    skipped_symbols = {
+        str(item.get('symbol') or '').strip().upper()
+        for item in (result.get('skipped_stocks') or [])
+        if isinstance(item, dict)
+    }
+    charted_symbols = {
+        str(symbol).strip().upper() for symbol in (result.get('chart_data') or {})
+    }
+    present_symbols = {
+        str(row.get('symbol') or '').strip().upper()
+        for row in results
+        if isinstance(row, dict)
+    }
+    config = result.get('config')
+    attempted = config.get('symbols') if isinstance(config, dict) else None
+    if not isinstance(attempted, list) or not attempted:
+        attempted = requested_symbols
+    params = config.get('params') if isinstance(config, dict) else None
+    include_costs = (
+        bool(params.get('include_costs', True)) if isinstance(params, dict) else True
+    )
+    for symbol in attempted:
+        key = str(symbol or '').strip().upper()
+        if not key or key in skipped_symbols or key in charted_symbols or key in present_symbols:
+            continue
+        results.append(_zero_trade_result(key, include_costs=include_costs))
+        present_symbols.add(key)
+
+
 def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     """
     Handle POST /api/backtest/run
@@ -317,22 +470,34 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     days = body.get('days', 90)
     include_costs = body.get('include_costs', True)
     log_to_journal = body.get('log_to_journal', False)
-    # Every successful backtest is persisted to history. ``save_to_history`` is
-    # still accepted in request bodies for backwards compatibility but no longer
-    # gates persistence.
+    save_to_history = bool(body.get('save_to_history', False))
     user_id = body.get('user_id', 1)  # Default to admin user for now
     variation_id = body.get('variation_id')
+
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return {'error': 'Invalid parameters',
+                'details': ['params must be an object of parameter overrides']}
+    _param_errors = _nonfinite_number_errors(params, 'params')
+    if _param_errors:
+        return {'error': 'Invalid parameters', 'details': _param_errors}
 
     params['include_costs'] = include_costs
 
     # Validate days at handler level (route model enforces 1..MAX_BACKTEST_DAYS
     # for HTTP, but the legacy handler/direct callers bypass it; mirrors
-    # walkforward_api._parse_body). Integral floats are accepted as ints.
-    if isinstance(days, bool) or not isinstance(days, int):
-        if isinstance(days, float) and float(days).is_integer():
-            days = int(days)
-        else:
+    # walkforward_api._parse_body). Integral floats are accepted as ints;
+    # non-finite floats are rejected before any int() coercion.
+    if isinstance(days, bool) or not isinstance(days, (int, float)):
+        return {'error': f'days must be between 1 and {MAX_BACKTEST_DAYS}'}
+    if isinstance(days, float):
+        if not math.isfinite(days):
+            return {'error': 'Invalid parameters',
+                    'details': [f'days must be a finite integer, got {days!r}']}
+        if not days.is_integer():
             return {'error': f'days must be between 1 and {MAX_BACKTEST_DAYS}'}
+        days = int(days)
     if days < 1 or days > MAX_BACKTEST_DAYS:
         return {'error': f'days must be between 1 and {MAX_BACKTEST_DAYS}'}
 
@@ -377,8 +542,22 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         _daily_strategy_ids = {'52w_chaser', '52w_target', 'accum_breakout', 'accum_adx_gated', 'gap_and_go', 'high52w_vol', 'failed_breakdown', 'ema_stack', 'ema_stack_nogate', 'adx_breakout', 'adx_breakout_nogate', 'rsi_thrust', 'base_20d', 'base_52w', 'pattern_trade'}
         if strategy_id in _daily_strategy_ids:
             _valid_tf_tokens = {'1m', '3m', '5m', '6m', '10m', '15m', '30m', '60m', '1h', '2h', '3h', '4h', '1d', '1w', '1y', '1min', '5min', '10min', '15min', '30min', '60min', '1minute', '5minute', '10minute', '15minute', '30minute', '60minute', '1440m', '1440min', '1440minute', '1day', 'daily', 'd'}
+            # float(huge_int) raises OverflowError; non-finite floats are not
+            # valid candle minutes -- both must read as "invalid", not crash.
+            _tf_numeric_valid = False
+            if isinstance(_tf, (int, float)) and not isinstance(_tf, bool):
+                try:
+                    _tf_float = float(_tf)
+                except (OverflowError, ValueError):
+                    _tf_float = None
+                _tf_numeric_valid = (
+                    _tf_float is not None
+                    and math.isfinite(_tf_float)
+                    and _tf_float.is_integer()
+                    and _tf_float > 0
+                )
             _tf_valid = (
-                (isinstance(_tf, (int, float)) and not isinstance(_tf, bool) and float(_tf).is_integer() and _tf > 0)
+                _tf_numeric_valid
                 or (isinstance(_tf, str) and (_tf_token in _valid_tf_tokens or (_tf_token.isdigit() and int(_tf_token) > 0)))
             )
             if not _tf_valid:
@@ -390,7 +569,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
     strategy = strategy_class()
     try:
         errors = strategy.validate_params(params)
-    except (TypeError, ValueError) as e:
+    except (TypeError, ValueError, OverflowError) as e:
         return {'error': 'Invalid parameters', 'details': [str(e)]}
     if errors:
         return {'error': 'Invalid parameters', 'details': errors}
@@ -430,6 +609,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         # strips the embedded totals copy there. Totals keep their stats too.
         if 'stats' not in result and isinstance(result.get('totals'), dict) and isinstance(result['totals'].get('stats'), dict):
             result['stats'] = result['totals']['stats']
+        _fill_zero_trade_results(result, symbols)
 
         # Optionally log trades to journal
         if log_to_journal and result.get('chart_data'):
@@ -449,10 +629,12 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
             except Exception as e:
                 result['journal_error'] = str(e)
 
-        # Persist every successful backtest to history.
-        saved_uuid = save_backtest_result(user_id, result)
-        if saved_uuid:
-            result['saved_uuid'] = saved_uuid
+        # Persist only when requested; the default is off so a run does not
+        # silently grow the history table (and saved_uuid stays None).
+        if save_to_history:
+            saved_uuid = save_backtest_result(user_id, result)
+            if saved_uuid:
+                result['saved_uuid'] = saved_uuid
 
         return _sanitize_for_json(result)
     except Exception:

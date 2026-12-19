@@ -81,6 +81,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .api import _nonfinite_number_errors
+
 __all__ = [
     "handle_run_walkforward",
     "build_walkforward_cache_key",
@@ -1026,8 +1028,12 @@ def _as_int(value: Any, name: str) -> int:
         raise ValueError(f"{name} must be an integer, got {value!r}")
     if isinstance(value, int):
         return value
-    if isinstance(value, float) and float(value).is_integer():
-        return int(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(
+                f"Invalid parameters: {name} must be a finite integer, got {value!r}")
+        if value.is_integer():
+            return int(value)
     raise ValueError(f"{name} must be an integer, got {value!r}")
 
 
@@ -1076,6 +1082,9 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
     if not isinstance(params, dict):
         raise ValueError("params must be an object of parameter overrides")
     base_params = {str(k): v for k, v in dict(params).items()}
+    _param_errors = _nonfinite_number_errors(base_params, "params")
+    if _param_errors:
+        raise ValueError("Invalid parameters: " + "; ".join(_param_errors))
 
     include_costs = body.get("include_costs", True)
     if not isinstance(include_costs, bool):
@@ -1138,7 +1147,11 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
     for i, entry in enumerate(grid_raw):
         if not isinstance(entry, dict):
             raise ValueError(f"param_grid[{i}] must be a parameter object, got {entry!r}")
-        merged = {**base_params, **{str(k): v for k, v in entry.items()}}
+        entry_params = {str(k): v for k, v in entry.items()}
+        _grid_errors = _nonfinite_number_errors(entry_params, f"param_grid[{i}]")
+        if _grid_errors:
+            raise ValueError("Invalid parameters: " + "; ".join(_grid_errors))
+        merged = {**base_params, **entry_params}
         merged["include_costs"] = include_costs
         merged_grid.append(merged)
 
@@ -1162,7 +1175,7 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
         else:
             try:
                 timeframe_minutes = int(tf_raw)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise ValueError(
                     f"timeframe must be candle minutes (e.g. 5, 15), got {tf_raw!r}"
                 ) from None
@@ -1246,6 +1259,95 @@ def _parse_body(body: Dict) -> Dict[str, Any]:
         "user_id": user_id_raw,
         "access_token": access_token,
     }
+
+
+# Params the WFO wrapper injects or resolves outside a strategy's declared
+# schema. ``timeframe`` is fetch-side: _parse_body caps it at
+# MAX_TIMEFRAME_MINUTES, while a strategy's own max can legitimately be lower.
+_WFO_INTERNAL_PARAM_KEYS = frozenset({"include_costs", "timeframe"})
+# Legacy aliases the strategy wrappers still resolve to canonical keys.
+_WFO_LEGACY_PARAM_ALIASES = frozenset({
+    "tp_pct", "sl_pct", "cooldown_minutes", "pattern_rules", "min_confidence",
+})
+
+
+def _is_registered_adapter(canonical_strategy_id: str, adapter) -> bool:
+    """True when ``adapter`` is the registry-owned adapter for the strategy.
+
+    Unknown-key rejection only applies to the strategy's own adapter:
+    ad-hoc/custom adapter objects (tests, third-party extensions passed
+    directly) may legitimately consume params outside the strategy schema.
+    """
+    try:
+        from backtest.adapters import get_adapter
+
+        return get_adapter(_adapter_id_for(canonical_strategy_id)) is adapter
+    except Exception:
+        return False
+
+
+def _schema_param_errors(strategy, params: Dict[str, Any], *,
+                         strict_unknown: bool) -> List[str]:
+    """Errors for params outside the strategy's declared get_params() schema.
+
+    Enforces the metadata the UI schema declares (numeric min/max, select
+    options, boolean-ish types) and, for the registry-owned adapter, rejects
+    unknown keys so a typo cannot silently run folds with defaults. Strategies
+    with no declared schema (week42) keep the validate_params-only contract.
+    """
+    declared = {p.key: p for p in strategy.get_params()}
+    errors: List[str] = []
+    if strict_unknown and declared:
+        allowed = set(declared) | _WFO_INTERNAL_PARAM_KEYS | _WFO_LEGACY_PARAM_ALIASES
+        errors.extend(
+            f"unknown parameter {key!r}={value!r}"
+            for key, value in params.items() if key not in allowed
+        )
+    for key, meta in declared.items():
+        if key not in params or key in _WFO_INTERNAL_PARAM_KEYS:
+            continue
+        value = params[key]
+        if value is None:
+            continue
+        if meta.type == 'number':
+            if isinstance(value, bool):
+                errors.append(f"{key} must be a number, got {value!r}")
+                continue
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError):
+                errors.append(f"{key} must be a number, got {value!r}")
+                continue
+            if not math.isfinite(number):
+                errors.append(f"{key} must be a finite number, got {value!r}")
+                continue
+            if meta.min is not None and number < meta.min:
+                errors.append(f"{key}={value!r} is below minimum {meta.min}")
+            if meta.max is not None and number > meta.max:
+                errors.append(f"{key}={value!r} is above maximum {meta.max}")
+        elif meta.type == 'select':
+            options = {str(option) for option in (meta.options or [])}
+            if not options:
+                continue
+            if isinstance(value, (list, tuple)):
+                values = list(value)
+            elif isinstance(value, str):
+                values = [part.strip() for part in value.split(',')]
+            else:
+                values = [value]
+            if not all(str(v) in options for v in values):
+                errors.append(
+                    f"{key}={value!r} is not one of {sorted(options)}")
+        elif meta.type == 'boolean':
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, int) and value in (0, 1):
+                continue
+            if isinstance(value, str) and value.strip().lower() in {
+                    'true', 'false', '0', '1'}:
+                continue
+            errors.append(f"{key} must be a boolean, got {value!r}")
+    return errors
 
 
 # --------------------------------------------------------------------------
@@ -1460,7 +1562,8 @@ def handle_run_walkforward(body: Dict, progress_state: Optional[dict] = None) ->
     Mirrors handle_run_backtest conventions: reads strategy/symbols/params/
     days/include_costs/user_id/variation_id, stamps include_costs into
     params as the authoritative top-level flag, validates every merged
-    grid entry via the strategy's validate_params, and reports progress
+    grid entry against the strategy's declared get_params() schema and
+    its validate_params, and reports progress
     through progress_state {current, total, message, updated} (units here
     are planned windows across all symbols; /run counts symbols).
     Validation failures raise ValueError; per-symbol runtime failures land
@@ -1476,15 +1579,6 @@ def handle_run_walkforward(body: Dict, progress_state: Optional[dict] = None) ->
     if not strategy_class:
         raise ValueError(f"Unknown strategy: {spec['raw_strategy']}")
     strategy = strategy_class()
-    for i, merged in enumerate(spec["merged_grid"]):
-        try:
-            errors = strategy.validate_params(dict(merged))
-        except (TypeError, ValueError) as e:
-            raise ValueError(f"Invalid parameters for param_grid[{i}]: {e}") from e
-        if errors:
-            raise ValueError(
-                f"Invalid parameters for param_grid[{i}]: {'; '.join(str(e) for e in errors)}"
-            )
 
     adapter = _resolve_adapter(canonical)
     if adapter is None or not callable(getattr(adapter, "run_on_candles", None)):
@@ -1492,6 +1586,24 @@ def handle_run_walkforward(body: Dict, progress_state: Optional[dict] = None) ->
             f"No candle adapter registered for strategy: {canonical} "
             f"(adapter id: {_adapter_id_for(canonical)})"
         )
+    strict_schema = _is_registered_adapter(canonical, adapter)
+
+    # Validate every candidate before fetching or planning a single fold:
+    # the schema metadata catches out-of-range/unknown params that a
+    # strategy's validate_params may forget, and validate_params keeps its
+    # cross-field checks (e.g. fast < slow).
+    for i, merged in enumerate(spec["merged_grid"]):
+        errors = _schema_param_errors(
+            strategy, merged, strict_unknown=strict_schema)
+        try:
+            errors.extend(strategy.validate_params(dict(merged)) or [])
+        except (TypeError, ValueError, OverflowError) as e:
+            errors.append(str(e))
+        if errors:
+            raise ValueError(
+                f"Invalid parameters for param_grid[{i}] "
+                f"(strategy {canonical!r}): {'; '.join(str(e) for e in errors)}"
+            )
 
     def progress_callback(current, total, message):
         if progress_state is not None:

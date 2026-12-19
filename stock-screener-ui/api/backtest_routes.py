@@ -64,6 +64,69 @@ def _base_backtest_response(data: dict) -> dict:
     }
 
 
+# Per-symbol worker errors mix parameter validation (e.g. "cooldown_bars must
+# be >= 0, got -3") with runtime/data failures (e.g. "No data") because the
+# strategies raise both through the same per-symbol try/except. Runtime markers
+# win, so an unavailable provider/client never reads as a bad parameter.
+_RUNTIME_ERROR_MARKERS = (
+    'no data', 'short history', 'no bars', 'not available', 'unavailable',
+    'failed to', 'timeout', 'timed out', 'connection', 'upstream',
+    'api client', 'rate limit', 'too many requests', 'http ',
+)
+_PARAM_ERROR_MARKERS = (
+    'must be', 'invalid', 'unsupported', 'not supported', 'out of range',
+    'at least', 'at most', 'cannot be', 'greater than', 'less than',
+    'between ', 'unknown strategy',
+)
+
+
+def _is_param_error(message) -> bool:
+    """True when a per-symbol error message is a parameter/validation failure."""
+    text = str(message or '').strip().lower()
+    if not text:
+        return False
+    if any(marker in text for marker in _RUNTIME_ERROR_MARKERS):
+        return False
+    return any(marker in text for marker in _PARAM_ERROR_MARKERS)
+
+
+def _error_detail(result: dict) -> str:
+    """One 400 envelope for handler errors.
+
+    Validation failures (from ``validate_params`` or per-symbol strategy
+    errors such as an out-of-range ``cooldown_bars``) use
+    ``Invalid parameters: <message>``. The aggregated
+    ``Backtest failed for all symbols`` message is reserved for runtime/data
+    failures; a mixed failure keeps it because a genuine runtime failure is
+    present.
+    """
+    error = str(result.get('error') or 'Backtest failed')
+    details = result.get('details')
+    if details:
+        message = (
+            '; '.join(str(d) for d in details)
+            if isinstance(details, (list, tuple))
+            else str(details)
+        )
+        return f"Invalid parameters: {message}"
+    if error.startswith('Invalid parameters'):
+        return error
+    if error.startswith('Backtest failed for all symbols'):
+        skipped = [
+            item for item in (result.get('skipped_stocks') or [])
+            if isinstance(item, dict)
+        ]
+        if skipped and all(_is_param_error(item.get('error')) for item in skipped):
+            message = '; '.join(
+                f"{item.get('symbol')}: {item.get('error')}" for item in skipped
+            )
+            return f"Invalid parameters: {message}"
+        return error
+    if _is_param_error(error):
+        return f"Invalid parameters: {error}"
+    return error
+
+
 def _build_full_chart_data(candles: dict, chart_data_raw: dict, or_minutes: int, include_52w_line: bool, timeframe=None) -> dict:
     """Enrich per-symbol raw trades into the full chart payload the UI expects.
 
@@ -326,6 +389,7 @@ async def run_backtest(
 
     body = request.model_dump()
     user_id = body['user_id'] = current_user.id
+    save_to_history = bool(body.get('save_to_history', False))
 
     cache_key = build_backtest_cache_key(
         user_id=user_id,
@@ -345,13 +409,17 @@ async def run_backtest(
         _backtest_handler.set_progress_done()
         response = _base_backtest_response(cached)
         response['from_cache'] = True
-        # A cache hit is still a user-initiated backtest run: persist a fresh
-        # history row for this run and invalidate the history-list cache.
-        saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
-        response['saved_uuid'] = saved_uuid
-        if saved_uuid:
-            from cache.redis_client import cache_delete_pattern
-            await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+        # A cache hit is still a user-initiated run, but history is written
+        # only when asked (same gate as handle_run_backtest); never leak the
+        # cached payload's saved_uuid into an unsaved response.
+        if save_to_history:
+            saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
+            response['saved_uuid'] = saved_uuid
+            if saved_uuid:
+                from cache.redis_client import cache_delete_pattern
+                await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+        else:
+            response['saved_uuid'] = None
         if include_chart_data:
             candles = cached.get('candles', {}) or {}
             chart_data_raw = cached.get('chart_data', {}) or {}
@@ -379,19 +447,8 @@ async def run_backtest(
     # Surface run failures instead of returning a 200 with an all-null payload
     # (which left the UI stuck in the running state).
     if isinstance(result, dict) and result.get('error'):
-        detail = result['error']
-        details = result.get('details')
-        if details:
-            # Handler `details` is a list of messages; join cleanly (mirrors
-            # walkforward_api's invalid-params join) instead of rendering
-            # the Python list repr into the wire string. A single string
-            # keeps the previous pass-through rendering.
-            if isinstance(details, (list, tuple)):
-                detail = f"{detail}: {'; '.join(str(d) for d in details)}"
-            else:
-                detail = f"{detail}: {details}"
         _backtest_handler.set_progress_done()
-        raise HTTPException(status_code=400, detail=detail)
+        raise HTTPException(status_code=400, detail=_error_detail(result))
 
     _backtest_handler.apply_result_to_cache(result, user_id)
 
