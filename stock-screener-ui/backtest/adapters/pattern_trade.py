@@ -630,6 +630,8 @@ def detect_local_wm_signal(
     if expected is None or _variant_token(record.get("variant")) != expected:
         return None
     is_w = pattern_id == "w_pattern"
+    b1_price = _finite_number(record.get("b1_price"))
+    p_price = _finite_number(record.get("p_price"))
     b2_price = _finite_number(record.get("b2_price"))
     conf_close = _finite_number(record.get("conf_close"))
     quality = _finite_number(record.get("quality_score"))
@@ -647,11 +649,15 @@ def detect_local_wm_signal(
     if conf_close is not None and b2_price is not None:
         direction = 1.0 if is_w else -1.0
         hit["target"] = conf_close + direction * 2 * (conf_close - b2_price)
+    # L/B1/P/B2/R pivots -- both extremes so the chart can draw the full
+    # structure instead of only the three inner points.
     pivots: List[Dict[str, Any]] = []
     for time_key, price_key, kind in (
+        ("L_time", "L_price", "high" if is_w else "low"),
         ("b1_time", "b1_price", "low" if is_w else "high"),
         ("p_time", "p_price", "high" if is_w else "low"),
         ("b2_time", "b2_price", "low" if is_w else "high"),
+        ("R_time", "R_price", "high" if is_w else "low"),
     ):
         stamp = record.get(time_key)
         price = _finite_number(record.get(price_key))
@@ -659,6 +665,26 @@ def detect_local_wm_signal(
             continue
         pivots.append({"t": str(stamp), "price": price, "kind": kind})
     hit["pivots"] = pivots
+    # Neckline through P (flat) plus the bottom/top boundary through the
+    # paired pivots (B1/B2 for W, T1/T2 for Inverse W).
+    trendlines: List[List[Dict[str, Any]]] = []
+    b1_time, b2_time = record.get("b1_time"), record.get("b2_time")
+    if b1_time is not None and b2_time is not None:
+        if p_price is not None:
+            trendlines.append(
+                [
+                    {"t": str(b1_time), "price": p_price},
+                    {"t": str(b2_time), "price": p_price},
+                ]
+            )
+        if b1_price is not None and b2_price is not None:
+            trendlines.append(
+                [
+                    {"t": str(b1_time), "price": b1_price},
+                    {"t": str(b2_time), "price": b2_price},
+                ]
+            )
+    hit["trendlines"] = trendlines
     hit["notes"] = (
         f"local {record.get('variant') or ('W' if is_w else 'Inverse W')}; "
         f"span {record.get('span_bars')} bars; "

@@ -1102,9 +1102,12 @@ def _local_wm_record(variant="W", *, conf_idx=60):
         "b1_time": "2026-02-10 09:15:00+05:30",
         "p_time": "2026-02-20 09:15:00+05:30",
         "b2_time": "2026-03-01 09:15:00+05:30",
+        "R_time": "2026-03-02 09:15:00+05:30",
+        "L_price": 124.0 if is_w else 76.0,
         "b1_price": 116.0 if is_w else 84.0,
         "p_price": 120.0 if is_w else 80.0,
         "b2_price": 118.0 if is_w else 82.0,
+        "R_price": 124.0 if is_w else 76.0,
         "neck": 119.0 if is_w else 81.5,
         "conf_close": 119.5 if is_w else 81.0,
         "quality_score": 82,
@@ -1126,16 +1129,65 @@ def test_detect_local_wm_signal_normalizes_records():
     assert hit["stop"] == 118.0
     assert hit["start_date"] == w["L_time"]
     assert hit["end_date"] == w["conf_time"]
-    assert [p["kind"] for p in hit["pivots"]] == ["low", "high", "low"]
-    assert [p["price"] for p in hit["pivots"]] == [116.0, 120.0, 118.0]
+    assert [p["kind"] for p in hit["pivots"]] == [
+        "high", "low", "high", "low", "high"
+    ]
+    assert [p["price"] for p in hit["pivots"]] == [
+        124.0, 116.0, 120.0, 118.0, 124.0
+    ]
+    assert hit["trendlines"] == [
+        [{"t": w["b1_time"], "price": 120.0}, {"t": w["b2_time"], "price": 120.0}],
+        [{"t": w["b1_time"], "price": 116.0}, {"t": w["b2_time"], "price": 118.0}],
+    ]
     assert "span 24" in hit["notes"] and "quality 82" in hit["notes"]
 
     iw = pt.detect_local_wm_signal(_local_wm_record("Inverse W"), "inverse_w")
     assert iw["direction"] == "bearish"
-    assert [p["kind"] for p in iw["pivots"]] == ["high", "low", "high"]
+    assert [p["kind"] for p in iw["pivots"]] == [
+        "low", "high", "low", "high", "low"
+    ]
+    assert iw["trendlines"] == [
+        [
+            {"t": "2026-02-10 09:15:00+05:30", "price": 80.0},
+            {"t": "2026-03-01 09:15:00+05:30", "price": 80.0},
+        ],
+        [
+            {"t": "2026-02-10 09:15:00+05:30", "price": 84.0},
+            {"t": "2026-03-01 09:15:00+05:30", "price": 82.0},
+        ],
+    ]
 
     assert pt.detect_local_wm_signal(w, "inverse_w") is None
     assert pt.detect_local_wm_signal(None, "w_pattern") is None
+
+
+@pytest.mark.parametrize(
+    "frame_fn,pattern_id",
+    [(_w_pattern_frame, "w_pattern"), (_m_pattern_frame, "inverse_w")],
+    ids=["W", "Inverse W"],
+)
+def test_local_wm_trade_geometry_is_drawable(monkeypatch, frame_fn, pattern_id):
+    import chart_patterns.local_wm as local_wm
+
+    variant = "W" if pattern_id == "w_pattern" else "Inverse W"
+    monkeypatch.setattr(
+        local_wm,
+        "scan_local_wm",
+        lambda *a, **k: [_local_wm_record(variant, conf_idx=60)],
+    )
+    monkeypatch.setattr(pt, "detect_pattern_signal", lambda *a, **k: None)
+
+    trades = simulate_pattern_trades(
+        frame_fn(), _bracket_params(pattern_id=pattern_id), "TEST", days=None
+    )
+
+    assert len(trades) == 1
+    geometry = trades[0]["pattern_geometry"][0]
+    assert geometry["pattern_id"] == pattern_id
+    assert len(geometry["pivots"]) == 5
+    assert len(geometry["trendlines"]) == 2
+    assert all(len(line) >= 2 for line in geometry["trendlines"])
+    assert all(point.get("kind") in ("high", "low") for point in geometry["pivots"])
 
 
 def test_local_wm_scan_runs_once_per_simulation(monkeypatch):
