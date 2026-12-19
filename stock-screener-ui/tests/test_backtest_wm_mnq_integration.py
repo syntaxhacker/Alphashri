@@ -35,6 +35,8 @@ VARIANTS = {
 }
 BRACKET_EXIT_REASONS = {"SL", "TP", "MAX_HOLDING", "EOD"}
 HOLD_EXIT_REASONS = {"MAX_HOLDING", "EOD"}
+# Every run's combo holds both rules, so either variant may arm the entry.
+COMBO_PATTERN_IDS = tuple(pattern_id for pattern_id, _side in VARIANTS.values())
 
 # Exactly the policy the adapter applies to the shared scanner.
 _SCAN_KWARGS = dict(
@@ -118,7 +120,7 @@ def _bar_position(frame: pd.DataFrame, stamp: str) -> int:
 
 
 def _confirmation_indices(records: list, pattern_id: str) -> set:
-    """Confirmation bars the adapter can arm from, mirroring its own filters."""
+    """Confirmation bars at which ``pattern_id`` can arm an entry."""
     indices = set()
     for record in records:
         gate = record.get("chart_gate_pass")
@@ -130,16 +132,29 @@ def _confirmation_indices(records: list, pattern_id: str) -> set:
     return indices
 
 
-def _assert_entry_after_confirmation(frame: pd.DataFrame, trade: dict, conf_indices) -> None:
-    """The trade fills on the bar after a confirmation bar, never earlier."""
+def _confirmation_map(records: list) -> dict:
+    """Per-pattern confirmation bars; the combo holds every rule."""
+    return {
+        pattern_id: _confirmation_indices(records, pattern_id)
+        for pattern_id in COMBO_PATTERN_IDS
+    }
+
+
+def _assert_entry_after_confirmation(frame: pd.DataFrame, trade: dict, conf_by_pattern) -> None:
+    """The trade fills on the bar after a confirmation bar of its own pattern."""
     entry_idx = _bar_position(frame, trade["entry_time"])
     signal_idx = entry_idx - 1
-    assert signal_idx in conf_indices
+    source_ids = trade.get("matched_patterns") or [trade.get("pattern_id")]
+    assert source_ids
+    allowed = set()
+    for pattern_id in source_ids:
+        allowed |= conf_by_pattern[pattern_id]
+    assert signal_idx in allowed
     assert entry_idx > signal_idx
     assert frame.index[entry_idx] > frame.index[signal_idx]
 
 
-def _assert_bracket_contract(frame: pd.DataFrame, trades: list, side: str, conf_indices) -> None:
+def _assert_bracket_contract(frame: pd.DataFrame, trades: list, side: str, conf_by_pattern) -> None:
     assert validate_trades(trades, context="pattern_trade") is trades
     assert trades
     for trade in trades:
@@ -159,18 +174,19 @@ def _assert_bracket_contract(frame: pd.DataFrame, trades: list, side: str, conf_
         else:
             assert target < entry < stop
             assert abs((entry - target) - 2 * (stop - entry)) <= 1e-6
-        _assert_entry_after_confirmation(frame, trade, conf_indices)
+        _assert_entry_after_confirmation(frame, trade, conf_by_pattern)
 
 
 def test_adapter_bracket_on_real_mnq_scan(mnq_frame, local_scan):
     trades_by_variant = {}
+    conf_by_pattern = _confirmation_map(local_scan)
     for variant, (pattern_id, side) in VARIANTS.items():
         params = _bracket_params(side)
-        conf_indices = _confirmation_indices(local_scan, pattern_id)
 
         trades = pt.simulate_pattern_trades(mnq_frame, params, SYMBOL, days=None)
 
-        _assert_bracket_contract(mnq_frame, trades, side, conf_indices)
+        _assert_bracket_contract(mnq_frame, trades, side, conf_by_pattern)
+        assert any(pattern_id in trade["matched_patterns"] for trade in trades), variant
         trades_by_variant[variant] = trades
 
         repeated = pt.simulate_pattern_trades(mnq_frame, params, SYMBOL, days=None)
@@ -181,20 +197,16 @@ def test_adapter_bracket_on_real_mnq_scan(mnq_frame, local_scan):
 
 
 def test_no_lookahead_entries_only_after_confirmation(mnq_frame, local_scan):
-    for variant, (pattern_id, side) in VARIANTS.items():
-        conf_indices = _confirmation_indices(local_scan, pattern_id)
+    conf_by_pattern = _confirmation_map(local_scan)
+    for variant, (_pattern_id, side) in VARIANTS.items():
         trades = pt.simulate_pattern_trades(
             mnq_frame, _bracket_params(side), SYMBOL, days=None
         )
 
         assert trades, variant
         for trade in trades:
-            entry_idx = _bar_position(mnq_frame, trade["entry_time"])
-            conf_idx = entry_idx - 1
-            # The signal bar is a real confirmation bar, and the fill is the
-            # next bar: nothing may enter on or before confirmation.
-            assert conf_idx in conf_indices
-            assert entry_idx > conf_idx
+            # Nothing may enter on or before its pattern's confirmation bar.
+            _assert_entry_after_confirmation(mnq_frame, trade, conf_by_pattern)
 
 
 def test_wrapper_full_path_with_committed_mnq_frame(monkeypatch, mnq_frame, _reuse_local_scan):
@@ -277,16 +289,19 @@ def test_injected_local_seam_records_from_charted_events(monkeypatch, mnq_frame,
     monkeypatch.setattr(local_wm, "scan_local_wm", lambda *args, **kwargs: records)
 
     trades_by_variant = {}
-    for variant, (pattern_id, side) in VARIANTS.items():
-        conf_indices = {
+    conf_by_pattern = {
+        pattern_id: {
             int(event["conf_idx"])
             for _, event in charted_events[charted_events["variant"] == variant].iterrows()
         }
+        for variant, (pattern_id, _side) in VARIANTS.items()
+    }
+    for variant, (_pattern_id, side) in VARIANTS.items():
         trades = pt.simulate_pattern_trades(
             mnq_frame, _bracket_params(side), SYMBOL, days=None
         )
 
-        _assert_bracket_contract(mnq_frame, trades, side, conf_indices)
+        _assert_bracket_contract(mnq_frame, trades, side, conf_by_pattern)
         trades_by_variant[variant] = trades
 
     assert trades_by_variant["W"]
