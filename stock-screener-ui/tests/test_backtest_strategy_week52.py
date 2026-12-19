@@ -429,7 +429,7 @@ class TestWeek52ChaserStrategyValidation:
             "entry_threshold_pct": -1.0,
         })
         assert len(errors) == 1
-        assert "positive" in errors[0].lower()
+        assert "entry_threshold_pct" in errors[0]
 
     def test_zero_entry_threshold_returns_error(self):
         """Test: Zero entry threshold returns error."""
@@ -458,14 +458,15 @@ class TestWeek52ChaserStrategyValidation:
         })
         assert len(errors) == 1
 
-    def test_trailing_stop_disabled_no_validation_error(self):
-        """Test: Trailing stop disabled skips validation of value."""
+    def test_trailing_stop_bounds_apply_even_when_disabled(self):
+        """Test: declared bounds are enforced regardless of the enable flag."""
         strategy = Week52ChaserStrategy()
         errors = strategy.validate_params({
             "enable_trailing_stop": False,
             "trailing_stop_pct": -1.0,
         })
-        assert all("Trailing Stop" not in e for e in errors)
+        assert len(errors) == 1
+        assert "trailing_stop_pct" in errors[0]
 
     def test_multiple_errors_returned(self):
         """Test: Multiple validation errors are all returned."""

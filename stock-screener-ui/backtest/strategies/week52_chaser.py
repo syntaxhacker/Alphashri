@@ -11,6 +11,7 @@ Backtest behavior:
 """
 
 import logging
+import math
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -538,6 +539,64 @@ def run_single_stock_backtest(args):
         return {'symbol': symbol, 'success': False, 'error': str(e), 'traceback': traceback.format_exc()}
 
 
+def _coerce_param_number(value):
+    """Return (number, None) for a numeric value, else (None, reason).
+
+    Booleans are rejected explicitly: bool is an int subclass, so True would
+    otherwise pass a range check as 1.
+    """
+    if isinstance(value, bool):
+        return None, "must be a number, not a boolean"
+    if isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None, f"must be a number, got {value!r}"
+    else:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None, f"must be a number, got {value!r}"
+    if not math.isfinite(number):
+        return None, "must be a finite number"
+    return number, None
+
+
+def _bounds_text(low, high) -> str:
+    if low is not None and high is not None:
+        return f"between {low:g} and {high:g}"
+    if low is not None:
+        return f"at least {low:g}"
+    return f"at most {high:g}"
+
+
+def _validate_declared_params(specs, values):
+    """Coerce and range-check numeric params against their get_params() bounds.
+
+    Returns (coerced, errors). ``coerced`` keeps a numeric value even when it
+    is out of range so cross-field checks still see it; ``errors`` carries one
+    user-facing message per violation.
+    """
+    coerced = {}
+    errors = []
+    for spec in specs:
+        if spec.type != 'number':
+            continue
+        raw = values.get(spec.key, spec.default)
+        number, reason = _coerce_param_number(raw)
+        if reason is not None:
+            errors.append(f"{spec.label} ({spec.key}) {reason}")
+            continue
+        coerced[spec.key] = number
+        if (spec.min is not None and number < spec.min) or (
+            spec.max is not None and number > spec.max
+        ):
+            errors.append(
+                f"{spec.label} ({spec.key}) must be {_bounds_text(spec.min, spec.max)}"
+            )
+    return coerced, errors
+
+
 class Week52ChaserStrategy(BaseStrategy):
     """52-Week High Chaser Strategy - API wrapper."""
 
@@ -643,17 +702,25 @@ class Week52ChaserStrategy(BaseStrategy):
         ]
 
     def validate_params(self, params: Dict) -> List[str]:
-        errors = []
+        """Type- and range-check params against get_params(); SL must stay below TP."""
+        params = params if isinstance(params, dict) else {}
 
-        if float(params.get('stop_loss_pct', ChaserDefaults.sl_pct)) >= float(params.get('take_profit_pct', ChaserDefaults.tp_pct)):
+        # Canonical fallbacks stay literal here: the defaults-parity guard
+        # reads them from this function's source.
+        canonical = {
+            'entry_threshold_pct': params.get('entry_threshold_pct', ChaserDefaults.entry_threshold_pct),
+            'stop_loss_pct': params.get('stop_loss_pct', ChaserDefaults.sl_pct),
+            'take_profit_pct': params.get('take_profit_pct', ChaserDefaults.tp_pct),
+            'enable_trailing_stop': params.get('enable_trailing_stop', ChaserDefaults.enable_trailing_stop),
+            'trailing_stop_pct': params.get('trailing_stop_pct', ChaserDefaults.trailing_stop_pct),
+        }
+
+        coerced, errors = _validate_declared_params(self.get_params(), {**canonical, **params})
+
+        stop_loss_pct = coerced.get('stop_loss_pct')
+        take_profit_pct = coerced.get('take_profit_pct')
+        if stop_loss_pct is not None and take_profit_pct is not None and stop_loss_pct >= take_profit_pct:
             errors.append("Stop Loss should be less than Take Profit")
-
-        if float(params.get('entry_threshold_pct', ChaserDefaults.entry_threshold_pct)) <= 0:
-            errors.append("Entry Threshold must be positive")
-
-        if bool(params.get('enable_trailing_stop', ChaserDefaults.enable_trailing_stop)):
-            if float(params.get('trailing_stop_pct', ChaserDefaults.trailing_stop_pct)) <= 0:
-                errors.append("Trailing Stop must be positive when enabled")
 
         return errors
 
