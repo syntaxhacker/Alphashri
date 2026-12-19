@@ -15,11 +15,12 @@ detector stack.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from .base import BaseStrategy, StrategyParam
 from ..adapters import get_adapter, register_adapter, validate_trades
+from ..chart_data import format_chart_index_times
 from ..stats import compute_stats
 
 TRENDLINE_FVG_STRATEGY_ID = "trendline_fvg"
@@ -223,8 +224,13 @@ def _chart_session_dates(index) -> List[Any]:
     return [ts.date() for ts in idx.tz_convert(config.IST)]
 
 
-def _build_candle_payload(df, days: int) -> Dict[str, Any]:
-    """Chart candles for the requested window plus a small warm-up lead-in."""
+def _build_candle_payload(df, days: int, trades=None) -> Dict[str, Any]:
+    """Chart candles for the requested window plus a small warm-up lead-in.
+
+    When ``trades`` are supplied the window is widened to the earliest trade
+    date the frame contains, so the returned trade_list can never fall outside
+    its own candles.
+    """
     if df is None or getattr(df, "empty", True):
         return {"index": [], "open": [], "high": [], "low": [], "close": [], "volume": []}
     dates = _chart_session_dates(df.index)
@@ -237,12 +243,31 @@ def _build_candle_payload(df, days: int) -> Dict[str, Any]:
             break
     else:
         first = max(0, len(df) - 1)
+    trade_days = []
+    for trade in trades or []:
+        if not isinstance(trade, dict):
+            continue
+        raw = trade.get("entry_time") or trade.get("entry_date") or trade.get("date")
+        if raw in (None, ""):
+            continue
+        try:
+            trade_days.append(date.fromisoformat(str(raw)[:10]))
+        except ValueError:
+            continue
+    if trade_days:
+        earliest = min(trade_days)
+        for i, day in enumerate(dates):
+            if day >= earliest:
+                first = min(first, i)
+                break
     start = max(0, first - 5)
     view = df.iloc[start:]
-    view_dates = dates[start:]
+    # Intraday bars keep their real IST clock time; daily bars stay at the
+    # session-date midnight the trade markers are resolved against.
+    times = format_chart_index_times(df.index)[start:]
     volumes = view["volume"].tolist() if "volume" in view.columns else [0.0] * len(view)
     return {
-        "index": [f"{day.isoformat()}T00:00:00" for day in view_dates],
+        "index": times,
         "open": [float(v) for v in view["open"].tolist()],
         "high": [float(v) for v in view["high"].tolist()],
         "low": [float(v) for v in view["low"].tolist()],
@@ -340,7 +365,7 @@ def run_single_stock_backtest(args):
             trades = []
         trades = validate_trades(trades, context="core")
 
-        candle_data = _build_candle_payload(df, days_int)
+        candle_data = _build_candle_payload(df, days_int, trades)
         include_costs = bool(params.get("include_costs", True))
         result = _build_result(symbol, trades, include_costs)
         if not trades:

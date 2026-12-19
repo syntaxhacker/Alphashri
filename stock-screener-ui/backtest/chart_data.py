@@ -48,6 +48,80 @@ def _format_index_times(index) -> tuple[list[str], list[str], list[str]]:
     return times, dates, time_strs
 
 
+def _index_is_intraday(index) -> bool:
+    """True when the bars are spaced closer than a day (5m/1h, not 1D/1W).
+
+    Uses the smallest positive gap so a short frame spanning an overnight or
+    weekend break is still recognised as intraday.
+    """
+    idx = pd.DatetimeIndex(index)
+    if len(idx) < 2:
+        return False
+    deltas = pd.Series(idx).diff().dropna()
+    positive = deltas[deltas > pd.Timedelta(0)]
+    if positive.empty:
+        return False
+    return bool(positive.min() < pd.Timedelta(days=1))
+
+
+def format_chart_index_times(index) -> List[str]:
+    """IST ISO timestamps for a chart payload index, in bar order.
+
+    Intraday frames keep every bar's real clock time (a 5m series must not
+    collapse to one midnight stamp per session); daily and coarser frames keep
+    the session-date midnight form the trade markers align on.
+    """
+    idx = pd.DatetimeIndex(index)
+    if len(idx) == 0:
+        return []
+    if idx.tz is None:
+        idx_ist = idx.tz_localize("UTC").tz_convert(config.IST)
+    else:
+        idx_ist = idx.tz_convert(config.IST)
+    if _index_is_intraday(idx):
+        return [ts.strftime('%Y-%m-%dT%H:%M:%S') for ts in idx_ist]
+    return [f"{ts.date().isoformat()}T00:00:00" for ts in idx_ist]
+
+
+def _trade_window_date(trade: Dict, keys) -> Optional[str]:
+    for key in keys:
+        value = trade.get(key)
+        if value in (None, ''):
+            continue
+        text = str(value)
+        if len(text) >= 10:
+            return text[:10]
+    return None
+
+
+def clip_trades_to_window(trades: List[Dict], candle_index) -> List[Dict]:
+    """Keep only trades whose entry and exit dates sit inside the candle window.
+
+    A trimmed chart payload has no bar to draw a marker on for a trade outside
+    it, so the trade is dropped instead of emitting a marker at a timestamp the
+    axis does not contain. Trades without any usable timestamp are kept
+    unchanged (nothing to judge them by).
+    """
+    if not trades:
+        return []
+    stamps = [str(stamp) for stamp in (candle_index or []) if stamp]
+    if not stamps:
+        return list(trades)
+    start, end = stamps[0][:10], stamps[-1][:10]
+    kept: List[Dict] = []
+    for trade in trades:
+        if not isinstance(trade, dict):
+            kept.append(trade)
+            continue
+        entry = _trade_window_date(
+            trade, ('entry_time', 'entry_date', 'date', 'signal_date')
+        )
+        exit_ = _trade_window_date(trade, ('exit_time', 'exit_date')) or entry
+        if entry is None or (start <= entry <= end and start <= exit_ <= end):
+            kept.append(trade)
+    return kept
+
+
 def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
     """
     Convert DataFrame or dict to ECharts candlestick format.
@@ -295,16 +369,20 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             return None
         if candles is None:
             return None
-        key = time_val[:19]
+        key = str(time_val)
+        # Trade timestamps are minute-precision; candle stamps carry seconds.
+        if len(key) == 16:
+            key = f"{key}:00"
+        key = key[:19]
         if key in candle_time_map:
             return candle_time_map[key]
         if not use_bisect:
-            return _linear_find_idx(time_val)
-        trade_date = time_val[:10]
+            return _linear_find_idx(key)
+        trade_date = key[:10]
         times = times_by_date.get(trade_date)
         if not times:
             return None
-        position = bisect_right(times, time_val) - 1
+        position = bisect_right(times, key) - 1
         if position < 0:
             return None
         return indices_by_date[trade_date][position]
@@ -314,7 +392,9 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             return None
         raw = str(value)
         if len(raw) == 10:
-            return candle_time_by_date.get(raw, f"{raw}T00:00:00")
+            # Date-only trades land on the session's first real candle; never
+            # fabricate a midnight stamp the axis may not contain.
+            return candle_time_by_date.get(raw) or raw
         return raw
 
     def _resolve_net_pnl_pct(trade: Dict):
@@ -866,6 +946,9 @@ def build_chart_data_for_symbol(
             return result
 
     candles = format_candle_data(candles_df)
+    # The candle window is the chart's x-axis; a trade outside it cannot be
+    # drawn, so markers/overlays/levels all come from the same clipped list.
+    trades = clip_trades_to_window(trades, [c['time'] for c in candles])
     orb_zones = format_orb_zones(candles, or_minutes)
     trade_markers = format_trade_markers(trades, candles)
     pattern_overlays = extract_pattern_overlays(trades)
