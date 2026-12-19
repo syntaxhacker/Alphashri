@@ -46,7 +46,7 @@ LEGACY_COUNTS = {
     "30m": {"W": 12, "Inverse W": 11},
     "60m": {"W": 4, "Inverse W": 6},
 }
-LEGACY_CHARTED_GRADES = {"A+": 28, "A": 28, "B": 14, "C": 2, "D": 19}
+LEGACY_CHARTED_GRADES = {"A+": 2, "A": 41, "B": 27, "C": 2, "D": 19}
 # min_span=4 with the legacy neckline/grace: totals and 4/5-bar paired spans.
 MIN4_LEGACY_TOTALS = {"5m": 141, "15m": 48, "30m": 26, "60m": 11}
 MIN4_SPAN45_COUNTS = {"5m": 30, "15m": 7, "30m": 5, "60m": 1}
@@ -59,7 +59,7 @@ IMPROVED_COUNTS = {
     "30m": {"W": 11, "Inverse W": 9},
     "60m": {"W": 5, "Inverse W": 5},
 }
-IMPROVED_CHARTED_GRADES = {"A+": 45, "A": 39, "B": 20, "C": 1, "D": 23}
+IMPROVED_CHARTED_GRADES = {"A+": 6, "A": 62, "B": 36, "C": 1, "D": 23}
 
 
 @functools.lru_cache(maxsize=None)
@@ -180,8 +180,9 @@ def test_improved_policy_charted_quality_distribution():
 
 
 def test_legacy_settings_pinned_counts_and_quality():
-    # events.csv now holds the improved policy, so legacy is pinned from the
-    # pre-regeneration oracle this module reproduced exactly.
+    # events.csv now holds the improved policy, so the legacy event set is
+    # pinned from the pre-regeneration oracle this module reproduced exactly;
+    # grades use the current quality formula.
     for tf in TFS:
         recs = _after_start(_scan(tf, min_span=6))
         assert Counter(r["variant"] for r in recs) == Counter(LEGACY_COUNTS[tf])

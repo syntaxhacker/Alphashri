@@ -512,9 +512,6 @@ def _enrich_one(
     _tight_sc = max(0.0, 1.0 - min(float(r.get("sim_pct", 999.0)), 1.0))
     _compact_sc = max(0.0, 1.0 - _span_bars / 60.0)
     _outer_sc = 1.0 if direction == 1 else max(0.0, 1.0 - min(1.0, _outer_pct / 0.5))
-    _q_raw = 100 * (0.40 * _side_sc + 0.35 * _tight_sc
-                    + 0.10 * _compact_sc + 0.15 * _outer_sc)
-    _q_raw_score = int(round(max(0.0, min(100.0, _q_raw))))
     # Wick quality of the 5 pivot bars: extreme wick beyond the body as a
     # fraction of range (high-type: upper wick; low-type: lower wick).
     _piv_types = (["high", "low", "high", "low", "high"] if direction == 1
@@ -530,14 +527,19 @@ def _enrich_one(
             _wicks.append(max(0.0, (min(float(o[_pidx]), float(c[_pidx])) - float(l[_pidx])) / _rng))
     _avg_wick = float(sum(_wicks) / len(_wicks)) if _wicks else 0.0
     _max_wick = float(max(_wicks)) if _wicks else 0.0
+    _wick_sc = max(0.0, 1.0 - min(1.0, _avg_wick / 0.50))
+    _q_raw = 100 * (0.35 * _side_sc + 0.30 * _tight_sc
+                    + 0.10 * _compact_sc + 0.10 * _outer_sc
+                    + 0.15 * _wick_sc)
+    _q_raw_score = int(round(max(0.0, min(100.0, _q_raw))))
     _wick_dom = bool(_avg_wick >= 0.40 and _max_wick >= 0.65)
     if _wick_dom:
         _q_score = min(_q_raw_score, 49)
         _q_grade = "D"
     else:
         _q_score = _q_raw_score
-        _q_grade = ("A+" if _q_score >= 93 else "A" if _q_score >= 85
-                    else "B" if _q_score >= 70 else "C" if _q_score >= 55 else "D")
+        _q_grade = ("A+" if _q_score >= 90 else "A" if _q_score >= 80
+                    else "B" if _q_score >= 65 else "C" if _q_score >= 50 else "D")
 
     idx = df.index
     return {
