@@ -114,28 +114,34 @@ function extractDateTimeParts(isoStr: string) {
   return { datePart, timePart };
 }
 
-function parseDateParts(isoStr: string): { d: number; m: number; timePart: string } | null {
+function parseDateParts(isoStr: string): { y: number; d: number; m: number; timePart: string } | null {
   const { datePart, timePart } = extractDateTimeParts(isoStr);
   if (!datePart) return null;
-  const [_year, month, day] = datePart.split("-");
-  return { d: parseInt(day), m: parseInt(month) - 1, timePart };
+  const [year, month, day] = datePart.split("-");
+  const y = parseInt(year);
+  const m = parseInt(month) - 1;
+  const d = parseInt(day);
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return null;
+  return { y, d, m, timePart };
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
- * Format date to human readable: "12th Thu Jan 2025 10:30"
+ * Format date to human readable: "12th Thu Jan 2025 10:30".
+ * The year is omitted for the current year so recent trades stay compact.
  */
 export function formatDateTimeHuman(isoStr: string): string {
   if (!isoStr) return "-";
   try {
     const parsed = parseDateParts(isoStr);
     if (!parsed) return "-";
-    const { d, m, timePart } = parsed;
-    const date = new Date(new Date().getFullYear(), m, d);
+    const { y, d, m, timePart } = parsed;
+    const date = new Date(y, m, d);
     const dayName = DAYS[date.getDay()];
     const monthName = shortMonthName(m + 1);
-    return `${d}${getOrdinalSuffix(d)} ${dayName} ${monthName} ${timePart || ""}`;
+    const yearPart = y === new Date().getFullYear() ? "" : ` ${y}`;
+    return `${d}${getOrdinalSuffix(d)} ${dayName} ${monthName}${yearPart} ${timePart || ""}`;
   } catch {
     return "-";
   }

@@ -227,6 +227,39 @@ describe("formatDateTimeHuman", () => {
   });
 });
 
+describe("formatDateTimeHuman year disambiguation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function pinNow(year: number, month: number, day: number) {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(year, month, day, 12, 0, 0));
+  }
+
+  test("omits the year for a timestamp in the current year", () => {
+    pinNow(2026, 5, 15);
+    expect(formatDateTimeHuman("2026-06-14T09:30:00Z")).toBe("14th Sun Jun 09:30");
+  });
+
+  test("includes the year for a timestamp from another year", () => {
+    pinNow(2026, 5, 15);
+    expect(formatDateTimeHuman("2025-06-15T09:30:00Z")).toBe("15th Sun Jun 2025 09:30");
+  });
+
+  test("disambiguates timestamps on either side of a year boundary", () => {
+    pinNow(2026, 0, 1);
+    expect(formatDateTimeHuman("2025-12-31T23:59:00Z")).toBe("31st Wed Dec 2025 23:59");
+    expect(formatDateTimeHuman("2026-01-01T00:10:00Z")).toBe("1st Thu Jan 00:10");
+  });
+
+  test("names the weekday from the timestamp's own year", () => {
+    pinNow(2026, 5, 15);
+    // 31 Dec 2025 is a Wednesday; the same month/day in 2026 is a Thursday.
+    expect(formatDateTimeHuman("2025-12-31T23:59:00Z")).toContain("Wed");
+  });
+});
+
 describe("formatDateTimeCompact", () => {
   test("formats ISO string compactly", () => {
     const result = formatDateTimeCompact("2025-06-20T14:45:00Z");

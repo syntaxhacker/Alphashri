@@ -509,6 +509,15 @@ describe("TradeHistoryTable rendering", () => {
     expect(exit).toHaveStyle({ textOverflow: "ellipsis", whiteSpace: "nowrap" });
   });
 
+  test("time cells show the year for trades from another year", () => {
+    const lastYear = new Date().getFullYear() - 1;
+    const entryTime = `${lastYear}-06-15T09:30:00Z`;
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade({ entry_time: entryTime })]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTitle(formatDateTimeHuman(entryTime))).toHaveTextContent(String(lastYear));
+  });
+
   test("filter row wraps instead of overflowing the rail", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
       wrapper: Wrapper,
