@@ -92,6 +92,31 @@ def _candle_engine_selected() -> bool:
     return get_engine_name() == "candle"
 
 
+def _max_eligible_bars_per_session(df: pd.DataFrame) -> int:
+    """Largest count of EMA-eligible bars (09:15 <= IST time < 14:45) in one session.
+
+    EMA history resets on every IST date, so a crossover can only be
+    evaluated once a single session supplies at least ``ema_slow_period + 1``
+    eligible bars. 60m NSE candles, for example, give 6 eligible bars per
+    session (7 bars, the 15:15 one is past the EOD cutoff), which makes the
+    slow period's minimum of 10 impossible to reach.
+    """
+    if df is None or len(df) == 0:
+        return 0
+    index = df.index
+    if not isinstance(index, pd.DatetimeIndex):
+        index = pd.to_datetime(index)
+    if index.tz is None:
+        index = index.tz_localize('UTC')
+    ist = index.tz_convert(IST)
+    minutes = ist.hour * 60 + ist.minute
+    eligible = (minutes >= 9 * 60 + 15) & (minutes < 14 * 60 + 45)
+    if not eligible.any():
+        return 0
+    per_session = pd.Series(1, index=ist.date[eligible]).groupby(level=0).sum()
+    return int(per_session.max())
+
+
 def _legacy_trades_on_frame(df_copy, symbol, ema_fast_period, ema_slow_period, sl_pct, tp_pct, trade_size, timeframe, enable_shorts, cooldown_bars):
     """Legacy nautilus/sim engine path, extracted verbatim from run_single_stock_backtest.
 
@@ -204,6 +229,21 @@ def run_single_stock_backtest(args):
             df_copy.index = df_copy.index.tz_localize('UTC')
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
+
+        # A session that cannot hold slow+1 eligible bars can never produce a
+        # crossover; without this the run ended as success=True/trades=0 and
+        # the client saw only an empty result with no skip reason.
+        max_session_bars = _max_eligible_bars_per_session(df_copy)
+        if max_session_bars <= ema_slow_period:
+            return {
+                'symbol': symbol,
+                'success': False,
+                'error': (
+                    f"Insufficient bars for EMA crossover: {timeframe}m candles give at most "
+                    f"{max_session_bars} eligible bars per session (09:15-14:45 IST) but the "
+                    f"slow EMA period is {ema_slow_period}; use a smaller timeframe or shorter EMA periods"
+                ),
+            }
 
         if _candle_engine_selected():
             from ..candle_engine import CandleData
