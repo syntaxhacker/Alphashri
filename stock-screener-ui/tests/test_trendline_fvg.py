@@ -38,6 +38,8 @@ MIRROR_CLOSES = [200 - close for close in LONG_CLOSES]
 DISTINCT_CLOSES = [
     100, 102, 105, 110, 107, 103, 102.5, 103, 103.5, 102, 100, 98, 99.5, 100, 98, 97, 96, 99,
 ]
+# Same shape with a lower bar 16 so the shorter line also crosses on bar 17.
+CAP_CLOSES = DISTINCT_CLOSES[:16] + [92, 99]
 
 # A rally far above the resistance origin puts the long target behind entry.
 LONG_BEHIND_TARGET_CLOSES = LONG_CLOSES[:-1] + [115]
@@ -145,6 +147,52 @@ def test_build_trendlines_tolerance_controls_touch():
 
     tight = build_trendlines(frame, min_touches=3, tol_atr=0.0)
     assert tight == []
+
+
+def test_resistance_envelope_rejects_intermediate_high():
+    closes = list(LONG_CLOSES)
+    closes[8] = 106.5  # high 107 cuts the 3->13 line (105.5)
+    lines = build_trendlines(_frame(closes), min_touches=2)
+
+    assert not any((line.p1_idx, line.p2_idx) == (3, 13) for line in lines)
+    assert any((line.p1_idx, line.p2_idx) == (3, 8) for line in lines)
+
+
+def test_support_envelope_rejects_intermediate_low():
+    closes = [200 - close for close in LONG_CLOSES]
+    closes[8] = 200 - 106.5  # low 93 cuts the 3->13 support line (94.5)
+    lines = build_trendlines(_frame(closes), min_touches=2)
+
+    assert not any((line.p1_idx, line.p2_idx) == (3, 13) for line in lines)
+    assert any((line.p1_idx, line.p2_idx) == (3, 8) for line in lines)
+
+
+def test_envelope_true_line_is_kept():
+    frame = _frame(LONG_CLOSES)
+    lines = build_trendlines(frame, min_touches=2)
+    line = next(line for line in lines if (line.p1_idx, line.p2_idx) == (3, 13))
+    atr = atr_series(frame, 14)
+
+    assert line.kind == "resistance"
+    assert all(
+        frame["high"].iloc[i] <= line.price_at(i) + 0.35 * atr.iloc[i]
+        for i in range(line.p2_idx + 1)
+    )
+
+
+def test_post_p2_wick_above_line_rejects_signal():
+    closes = list(LONG_CLOSES)
+    closes[15] = 98.0
+    closes[BREAK_IDX] = 102.0
+    frame = _frame(closes)
+    frame.loc[15, "high"] = 100.0  # wick pierces the line, close stays below it
+
+    line = build_trendlines(frame, min_touches=3)[0]
+    atr15 = atr_series(frame, 14).iloc[15]
+    assert frame["high"].iloc[15] > line.price_at(15) + 0.35 * atr15
+    assert frame["close"].iloc[15] <= line.price_at(15)
+    assert detect_fvg(frame, BREAK_IDX, 1) is not None
+    assert detect_signals(frame, min_touches=3, side="long") == []
 
 
 # --------------------------------------------------------------------------
@@ -313,14 +361,20 @@ def test_dedupe_representative_suppresses_inferior_earlier_line():
     assert detect_signals(frame, min_touches=2, side="long") == []
 
 
-def test_one_signal_per_bar_direction_keeps_best_line():
-    signals = detect_signals(_frame(DISTINCT_CLOSES), min_touches=2, side="long")
+def test_one_signal_per_bar_direction_keeps_best_line(monkeypatch):
+    # Isolate the per-bar cap: with the envelope off, the shorter line stays
+    # alive past p2 and both lines break on bar 17.
+    monkeypatch.setattr(
+        "backtest.trendline_fvg._bar_breaks_envelope",
+        lambda *args, **kwargs: False,
+    )
+
+    signals = detect_signals(_frame(CAP_CLOSES), min_touches=2, side="long")
 
     assert len(signals) == 1
     signal = signals[0]
     assert signal["entry_idx"] == BREAK_IDX
-    assert signal["trendline"]["p1_idx"] == 8
-    assert signal["trendline"]["p2_idx"] == 13
+    assert (signal["trendline"]["p1_idx"], signal["trendline"]["p2_idx"]) == (3, 13)
 
 
 # --------------------------------------------------------------------------

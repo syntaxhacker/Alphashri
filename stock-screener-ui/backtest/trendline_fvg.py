@@ -99,6 +99,13 @@ def _build_trendlines(
 ) -> list[Trendline]:
     highs, lows = get_swings(frame, None, left, right)
     atr = _atr_array(frame)
+    high = frame["high"].to_numpy(dtype=float, copy=False)
+    low = frame["low"].to_numpy(dtype=float, copy=False)
+    idx = np.arange(len(frame))
+    # A resistance line must stay above every high (support below every low)
+    # from the left context through p2; margin arrays make that a vector check.
+    res_clear = high - tol_atr * atr
+    sup_clear = low + tol_atr * atr
     lines: list[Trendline] = []
 
     for kind, pivots, descending in (
@@ -127,6 +134,14 @@ def _build_trendlines(
                     tol_atr=tol_atr,
                 )
                 if len(touches) < min_touches:
+                    continue
+                end = p2_idx + 1
+                bars = idx[:end]
+                line_prices = p1_price + slope * (bars - p1_idx)
+                if descending:
+                    if not np.all(res_clear[:end] <= line_prices):
+                        continue
+                elif not np.all(sup_clear[:end] >= line_prices):
                     continue
                 lines.append(
                     Trendline(
@@ -208,6 +223,22 @@ def _dedupe_trendlines(
         for bucket in range(first, last + 1):
             buckets.setdefault((line.kind, bucket), []).append(line_id)
     return kept
+
+
+def _bar_breaks_envelope(
+    line: Trendline,
+    j: int,
+    high: np.ndarray,
+    low: np.ndarray,
+    atr: np.ndarray,
+    tol_atr: float,
+) -> bool:
+    """Whether bar ``j`` pierces the line's envelope by more than tolerance."""
+    a = float(atr[j]) if 0 <= j < len(atr) else 0.0
+    price = line.price_at(j)
+    if line.kind == "resistance":
+        return bool(high[j] > price + tol_atr * a)
+    return bool(low[j] < price - tol_atr * a)
 
 
 def build_trendlines(
@@ -415,13 +446,31 @@ def detect_signals(
             last_bear = i
 
         # A pivot is only usable after ``right`` bars: activate at p2 + right.
-        for line in starts.get(i, ()):
-            active[next_id] = line
-            heapq.heappush(expiry, (line.p2_idx + max_trendline_age, next_id))
-            next_id += 1
         while expiry and expiry[0][0] < i:
             _, line_id = heapq.heappop(expiry)
             active.pop(line_id, None)
+
+        # From p2 until the break bar the line must stay outside the candles.
+        if i >= 1:
+            j = i - 1
+            for line_id in list(active):
+                line = active[line_id]
+                if j >= line.p2_idx and _bar_breaks_envelope(
+                    line, j, high, low, atr, _DEFAULT_TOL_ATR
+                ):
+                    del active[line_id]
+
+        for line in starts.get(i, ()):
+            if i > line.p2_idx + max_trendline_age:
+                continue
+            if any(
+                _bar_breaks_envelope(line, j, high, low, atr, _DEFAULT_TOL_ATR)
+                for j in range(line.p2_idx, i)
+            ):
+                continue
+            active[next_id] = line
+            heapq.heappush(expiry, (line.p2_idx + max_trendline_age, next_id))
+            next_id += 1
 
         if i < 1 or not active:
             continue
