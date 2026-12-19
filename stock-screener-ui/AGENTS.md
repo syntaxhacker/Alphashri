@@ -861,21 +861,24 @@ Container/sandbox rebuilds erase `/tmp` — a server restart has already destroy
 
 ### Codespaces git authentication
 
-In Codespaces, do not trust the default `origin` credential or VS Code `askpass.sh` — it can resolve to another account or hang on an invisible username prompt. Before any push, verify with `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status`, and run `gh pr create/view/checks/merge` the same way so the CLI uses that account. Push feature branches with prompts disabled and explicit token auth; never print, commit or log the token:
+**Mandatory:** from Codespaces, code is pushed **only as the `syntaxhacker` GitHub account, using a token obtained through `gh`** — never with the Codespaces `GITHUB_TOKEN`/`GH_TOKEN` environment token and never as any other account. Do not trust the default `origin` credential or VS Code `askpass.sh`; it can resolve to another account or hang on an invisible username prompt.
 
-```bash
-TOKEN=$(env -u GITHUB_TOKEN -u GH_TOKEN gh auth token)
-GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git push "https://x-access-token:${TOKEN}@github.com/<owner>/<repo>.git" HEAD:refs/heads/<feature-branch>
-```
+1. **Before any push/PR:** `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` must show `Logged in to github.com account syntaxhacker`.
+2. **If it does not,** run the device-flow login as `syntaxhacker` and wait for success:
+   ```bash
+   env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --hostname github.com --git-protocol https --web
+   ```
+   It prints a one-time code + https://github.com/login/device (clipboard warning is harmless). Relay **only** the code + URL to the user; the user signs in as `syntaxhacker` and authorizes. The code expires in ~15 min — restart the flow for a fresh one if expired. Verify step 1 again before pushing.
+3. **Get the token only via `gh`:** `TOKEN=$(env -u GITHUB_TOKEN -u GH_TOKEN gh auth token)`. Never print, log, commit or paste it.
+4. **Push feature branches** with prompts disabled and explicit token auth; run `gh pr ...` with the same `env -u GITHUB_TOKEN -u GH_TOKEN` prefix:
+   ```bash
+   GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git push \
+     "https://x-access-token:${TOKEN}@github.com/syntaxhacker/Alphashri.git" \
+     HEAD:refs/heads/<branch>
+   ```
+5. **Never use the Codespaces-injected `GITHUB_TOKEN`** for git/gh in this repo (it can belong to another account), and **never push to `develop`/`main`**.
 
-If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; do not wait.
-
-**Device-flow sign-in** — use this when `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows not logged in (or logged in as the wrong account):
-
-1. Agent starts the device flow in the background: `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --hostname github.com --git-protocol https --web` (background shell; it prints a one-time code + https://github.com/login/device; the clipboard warning is harmless in Codespaces).
-2. Agent relays **only** the one-time code + device URL to the user (never any token). The user signs in as `syntaxhacker` and authorizes; the code expires in ~15 min — if expired, restart the flow for a fresh code.
-3. Wait for the background `gh` process to report "Logged in as syntaxhacker", then verify `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows account `syntaxhacker` with repo scope (`repo`) before any push/PR.
-4. Never ask the user to paste a token; never print, commit, or log tokens. Push still uses `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false` with the token from `gh auth token` (the prescribed pattern above remains).
+If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; do not wait. Never ask the user to paste a token.
 
 ## Performance budgets and checks
 
