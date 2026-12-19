@@ -348,9 +348,13 @@ def _post_raw(client, path, payload):
 
 class TestRoutesNonFinite:
     @pytest.fixture(autouse=True)
-    def _no_network_no_cache(self):
-        with mock.patch("api.backtest_routes.get_upstox_token", return_value="test-token"), \
-                mock.patch("cache.redis_client.is_cache_available", return_value=False):
+    def _no_network_no_cache(self, monkeypatch):
+        # The /run endpoint re-imports get_upstox_token from api.upstox_token
+        # inside the function, so patching api.backtest_routes alone misses it
+        # (CI has no token and no .env). Satisfy the real resolver instead;
+        # this is only the pre-handler credential check, not the assertion.
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "test-token")
+        with mock.patch("cache.redis_client.is_cache_available", return_value=False):
             yield
 
     @pytest.mark.parametrize("token,value", NONFINITE)
