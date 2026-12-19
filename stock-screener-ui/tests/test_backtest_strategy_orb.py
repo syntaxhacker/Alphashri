@@ -13,9 +13,11 @@ Tests cover:
 """
 
 import pytest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock, MagicMock, patch
 from dataclasses import asdict
+
+import pandas as pd
 
 from backtest.strategies.orb import (
     ORBStrategy,
@@ -24,6 +26,8 @@ from backtest.strategies.orb import (
     get_ist_time,
     run_single_stock_backtest,
 )
+from backtest.adapters.orb import OrbCandleAdapter
+from backtest.candle_engine import CandleData
 from backtest.strategies.base import StrategyParam
 
 pytestmark = pytest.mark.unit
@@ -1167,3 +1171,163 @@ class TestTakeProfitKeyResolution:
         strategy = ORBStrategy()
         errors = strategy.validate_params({'sl_pct': 1.3})
         assert any("Stop Loss" in e and "Take Profit" in e for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# days entry window: entries are gated, the full frame still warms up
+# ---------------------------------------------------------------------------
+
+_ORB_PARAMS = {
+    "or_minutes": 15,
+    "sl_pct": 1.0,
+    "take_profit_pct": 1.2,
+    "trade_size": 100,
+    "enable_shorts": False,
+    "cooldown_bars": 3,
+    "breakout_buffer_pct": 0.3,
+}
+
+
+def _orb_day(day, base=100.0):
+    """One 5-min ORB session: 15-min opening range, breakout, TP exit."""
+    stamp = pd.Timestamp(day, tz="Asia/Kolkata")
+    rows = []
+    for minute in (0, 5, 10):
+        ts = stamp + pd.Timedelta(hours=9, minutes=15 + minute)
+        rows.append((ts, base - 0.5, base, base - 1.0, base - 0.5, 1000))
+    ts = stamp + pd.Timedelta(hours=9, minutes=30)
+    rows.append((ts, base - 0.5, base + 1.2, base - 0.6, base + 1.0, 1000))
+    ts = stamp + pd.Timedelta(hours=9, minutes=35)
+    rows.append((ts, base + 1.0, base + 2.8, base + 0.9, base + 2.5, 1000))
+    return rows
+
+
+def _orb_frame(days):
+    rows = []
+    for day in days:
+        rows.extend(_orb_day(day))
+    return (
+        pd.DataFrame(
+            rows, columns=["ts", "open", "high", "low", "close", "volume"]
+        )
+        .set_index("ts")
+        .sort_index()
+    )
+
+
+def _run_window(frame, days=None, today=None, params=None):
+    kwargs = {"today": today} if today is not None else {}
+    return OrbCandleAdapter().run_on_candles(
+        CandleData.from_frame(frame),
+        dict(params or _ORB_PARAMS),
+        "TEST",
+        days=days,
+        **kwargs,
+    )
+
+
+class TestORBDaysWindow:
+    """The `days` window gates entries only; history still runs."""
+
+    TODAY = date(2026, 1, 10)
+    DAYS = [
+        date(2026, 1, 5),
+        date(2026, 1, 8),
+        date(2026, 1, 10),
+        date(2026, 1, 12),
+    ]
+
+    def _frame(self):
+        return _orb_frame(self.DAYS)
+
+    def test_entry_before_window_excluded(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert "2026-01-05" not in {t["date"] for t in trades}
+
+    def test_boundary_day_included(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert "2026-01-08" in {t["date"] for t in trades}
+
+    def test_entry_after_today_excluded(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert "2026-01-12" not in {t["date"] for t in trades}
+
+    def test_window_is_inclusive_of_both_edges(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert [t["date"] for t in trades] == ["2026-01-08", "2026-01-10"]
+
+    def test_warmup_frame_is_still_fully_simulated(self):
+        frame = self._frame()
+        windowed = _run_window(frame, days=2, today=self.TODAY)
+        full = _run_window(frame)
+        # Without a window every session trades -- the frame really was run.
+        assert [t["date"] for t in full] == [d.isoformat() for d in self.DAYS]
+        # The in-window trades are exactly the full run's window slice, so
+        # pre-window history does not change them (warm-up, not truncation).
+        assert windowed == [
+            t for t in full if "2026-01-08" <= t["date"] <= "2026-01-10"
+        ]
+
+    def test_days_none_trades_all(self):
+        assert len(_run_window(self._frame())) == len(self.DAYS)
+
+    def test_days_from_params_matches_kwarg(self):
+        from_params = _run_window(
+            self._frame(), params={**_ORB_PARAMS, "days": 2}, today=self.TODAY
+        )
+        assert from_params == _run_window(self._frame(), days=2, today=self.TODAY)
+
+    def test_invalid_days_rejected(self):
+        with pytest.raises(ValueError):
+            _run_window(self._frame(), days=0)
+
+    def test_historical_frame_uses_its_own_trailing_days(self):
+        # A replay frame with no overlap with today's window is evaluated
+        # over its own trailing `days` instead of silently trading nothing.
+        frame = _orb_frame([date(2024, 1, 15), date(2024, 1, 16), date(2024, 1, 17)])
+        trades = _run_window(frame, days=10, today=date(2026, 12, 19))
+        assert [t["date"] for t in trades] == [
+            "2024-01-15",
+            "2024-01-16",
+            "2024-01-17",
+        ]
+
+
+class TestORBRunDaysWindow:
+    """run_single_stock_backtest threads `days` into trades and candles."""
+
+    def test_run_gates_trades_and_chart_to_days(self, monkeypatch):
+        from backtest.strategies.orb import IST
+
+        today = datetime.now(IST).date()
+        frame = _orb_frame(
+            [today - timedelta(days=5), today - timedelta(days=2), today]
+        )
+
+        class _FakeClient:
+            def fetch_historical_data_v3(self, **kwargs):
+                return frame.copy()
+
+            def fetch_intraday_data_v3(self, **kwargs):
+                return None
+
+        client = _FakeClient()
+        monkeypatch.setattr(
+            "backtest.utils.get_upstox_client_from_db", lambda quiet=True: (client, None)
+        )
+        monkeypatch.setattr(
+            "backtest.utils.get_upstox_client_with_token",
+            lambda token, quiet=True: (client, None),
+        )
+        monkeypatch.setenv("BACKTEST_ENGINE", "candle")
+
+        out = run_single_stock_backtest(("TEST", dict(_ORB_PARAMS), 2, None))
+
+        assert out["success"] is True
+        trade_dates = {t["date"] for t in out["trade_list"]}
+        assert trade_dates == {
+            (today - timedelta(days=2)).isoformat(),
+            today.isoformat(),
+        }
+        candle_dates = {str(stamp)[:10] for stamp in out["candles"]["index"]}
+        assert trade_dates <= candle_dates
