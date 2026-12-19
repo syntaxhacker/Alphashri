@@ -80,6 +80,24 @@ def _resolve_timeframe(tf_id: str):
     return get_timeframe(tf_id)
 
 
+def _canonical_timeframe(tf_id: str) -> str:
+    """Canonical registered id for ``tf_id`` (alias-aware: ``60m`` -> ``1h``).
+
+    Cache namespaces, fetch keys and the feed's timeframe argument are all
+    keyed by this id, so two aliases of one timeframe share one cache entry
+    and one upstream fetch instead of diverging into separate namespaces.
+    Unknown ids pass through unchanged; spec resolution still raises.
+    """
+    try:
+        from chart_patterns.timeframes import resolve_timeframe_id
+    except Exception:  # pragma: no cover - integration env always has it
+        return tf_id
+    try:
+        return resolve_timeframe_id(tf_id)
+    except Exception:
+        return tf_id
+
+
 def _is_today(date_str: str) -> bool:
     import config
     return date_str == datetime.now(config.IST).strftime("%Y-%m-%d")
@@ -433,6 +451,7 @@ def _cache_path(tf_id: str, symbol: str, as_of_date: Optional[str] = None,
     unchanged. An optional ``variant`` (e.g. ``"lb250"``) namespaces scans that
     fetch a different history window so they cannot poison the default cache.
     """
+    tf_id = _canonical_timeframe(tf_id)
     safe_symbol = "".join(
         c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
         for c in str(symbol).upper()
@@ -1172,6 +1191,10 @@ def fetch_for_timeframe(
     ``fetch_candles_for_timeframe`` core only (never the legacy wrapper), so
     one tape fetch serves both the bar and the marker.
     """
+    # Alias ids (60m -> 1h) must resolve once, up front: the spec below is
+    # already alias-aware, but the cache namespace, fetch key and feed call
+    # all use this id and would otherwise fork per spelling.
+    tf_id = _canonical_timeframe(tf_id)
     spec = _resolve_timeframe(tf_id)
     minutes = int(_attr(spec, "minutes", 0) or 0)
     source_tf = _attr(spec, "source_tf", None)
