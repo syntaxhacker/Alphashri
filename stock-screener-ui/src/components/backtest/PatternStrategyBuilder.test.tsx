@@ -5,6 +5,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { UIProvider } from "@/ui";
 import { PatternStrategyBuilder } from "./PatternStrategyBuilder";
 import {
+  CURRENT_PATTERN_COMBO_ID,
+  MAX_PATTERN_RULES,
+  PATTERN_META,
+  paramsToPatternStrategy,
+  patternStrategyToParams,
+} from "../../config/patternStrategy";
+import {
   __resetPatternStrategiesStoreForTests,
   getPatternStrategies,
 } from "../../state/patternStrategies";
@@ -254,6 +261,169 @@ describe("PatternStrategyBuilder", () => {
     window.confirm = originalConfirm;
   });
 
+  test("current combo is not mistaken for a saved combo that shares the fallback id", async () => {
+    const saved = savedCombo({ id: CURRENT_PATTERN_COMBO_ID, name: "Bear Flag OR H&S" });
+    mockPersistence([saved]);
+    const seed = paramsToPatternStrategy({ pattern_id: "w_pattern", side: "auto" });
+    expect(seed.id).toBe(CURRENT_PATTERN_COMBO_ID);
+
+    render(
+      () => (
+        <PatternStrategyBuilder
+          opened
+          seedStrategy={seed}
+          onApply={vi.fn()}
+          onClose={vi.fn()}
+          onRun={vi.fn()}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+
+    const item = await screen.findByTestId(`pattern-strategy-item-${CURRENT_PATTERN_COMBO_ID}`);
+    expect(item).toHaveTextContent("Bear Flag OR H&S");
+    expect(item).toHaveAttribute("data-selected", "false");
+    expect(screen.queryByTestId("pattern-builder-delete")).not.toBeInTheDocument();
+    expect(screen.getByText("New strategy — save it to reuse later")).toBeInTheDocument();
+  });
+
+  test("a saved combo with the fallback id still counts as saved when its content matches", async () => {
+    const saved = savedCombo({ id: CURRENT_PATTERN_COMBO_ID, name: "Bear Flag OR H&S" });
+    mockPersistence([saved]);
+    const seed = paramsToPatternStrategy(patternStrategyToParams(saved));
+
+    render(
+      () => (
+        <PatternStrategyBuilder
+          opened
+          seedStrategy={seed}
+          onApply={vi.fn()}
+          onClose={vi.fn()}
+          onRun={vi.fn()}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+
+    await screen.findByTestId(`pattern-strategy-item-${CURRENT_PATTERN_COMBO_ID}`);
+    await waitFor(() =>
+      expect(screen.getByTestId("pattern-builder-delete")).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Editing a saved strategy")).toBeInTheDocument();
+  });
+
+  test("saving the current combo does not overwrite a saved combo sharing the fallback id", async () => {
+    const saved = savedCombo({ id: CURRENT_PATTERN_COMBO_ID, name: "Bear Flag OR H&S" });
+    mockPersistence([saved]);
+    const seed = paramsToPatternStrategy({ pattern_id: "w_pattern", side: "long" });
+
+    render(
+      () => (
+        <PatternStrategyBuilder
+          opened
+          seedStrategy={seed}
+          onApply={vi.fn()}
+          onClose={vi.fn()}
+          onRun={vi.fn()}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    await screen.findByTestId(`pattern-strategy-item-${CURRENT_PATTERN_COMBO_ID}`);
+    await fireEvent.input(screen.getByTestId("pattern-strategy-name-input"), {
+      target: { value: "Fresh W Combo" },
+    });
+    await fireEvent.click(screen.getByTestId("pattern-builder-save"));
+    await waitFor(() => expect(mPut).toHaveBeenCalledTimes(1));
+
+    const payload = mPut.mock.calls[0]![1] as { strategies: SavedPatternStrategy[] };
+    expect(payload.strategies).toHaveLength(2);
+    expect(payload.strategies[0]!.id).toBe(CURRENT_PATTERN_COMBO_ID);
+    expect(payload.strategies[1]).toMatchObject({ name: "Fresh W Combo" });
+    expect(payload.strategies[1]!.id).not.toBe(CURRENT_PATTERN_COMBO_ID);
+  });
+
+  test("library load failure shows readable copy, hides the empty state and offers no retry for validation errors", async () => {
+    mGet.mockRejectedValue(new Error("invalid_config"));
+    render(
+      () => <PatternStrategyBuilder opened onApply={vi.fn()} onClose={vi.fn()} onRun={vi.fn()} />,
+      { wrapper: Wrapper },
+    );
+
+    const alert = await screen.findByTestId("pattern-strategy-load-error");
+    expect(alert).toHaveTextContent("Saved strategies can't be loaded");
+    expect(alert).toHaveTextContent(/invalid configuration/i);
+    expect(alert).not.toHaveTextContent("invalid_config");
+    expect(screen.queryByTestId("pattern-strategy-empty-library")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  test("network load failure offers Retry, which reloads the library", async () => {
+    mGet.mockRejectedValue(new Error("Network error"));
+    render(
+      () => <PatternStrategyBuilder opened onApply={vi.fn()} onClose={vi.fn()} onRun={vi.fn()} />,
+      { wrapper: Wrapper },
+    );
+
+    const alert = await screen.findByTestId("pattern-strategy-load-error");
+    expect(alert).toHaveTextContent("Couldn't load saved strategies");
+    expect(alert).not.toHaveTextContent("Network error");
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(mGet).toHaveBeenCalledTimes(2));
+  });
+
+  test("shows every validation error instead of only the first", async () => {
+    render(
+      () => <PatternStrategyBuilder opened onApply={vi.fn()} onClose={vi.fn()} onRun={vi.fn()} />,
+      { wrapper: Wrapper },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("pattern-builder-validation")).toBeInTheDocument(),
+    );
+    const alert = screen.getByTestId("pattern-builder-validation");
+    expect(alert).toHaveTextContent("Give this strategy a name.");
+    expect(alert).toHaveTextContent("Add at least one pattern.");
+  });
+
+  test("the pattern picker disables at the 20-rule cap instead of ignoring more", async () => {
+    const allIds = Object.keys(PATTERN_META);
+    const seed = savedCombo({
+      patterns: allIds.slice(0, MAX_PATTERN_RULES - 1).map((pattern_id) => ({
+        pattern_id,
+        status: "any" as const,
+        min_confidence: 0,
+      })),
+    });
+    render(
+      () => (
+        <PatternStrategyBuilder
+          opened
+          seedStrategy={seed}
+          onApply={vi.fn()}
+          onClose={vi.fn()}
+          onRun={vi.fn()}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("pattern-strategy-name-input")).toHaveValue(
+        "Bear Flag Day Short",
+      ),
+    );
+
+    const addSelect = () =>
+      screen.getByTestId("pattern-builder-add-pattern").querySelector("select") as HTMLSelectElement;
+    expect(addSelect()).not.toBeDisabled();
+    const lastId = allIds[MAX_PATTERN_RULES - 1]!;
+    await fireEvent.input(addSelect(), { target: { value: lastId } });
+    expect(screen.getByTestId(`pattern-rule-${lastId}`)).toBeInTheDocument();
+    expect(addSelect()).toBeDisabled();
+    expect(screen.getByTestId("pattern-builder-rule-limit")).toHaveTextContent(
+      `${MAX_PATTERN_RULES}-rule limit reached`,
+    );
+  });
+
   test("mixed-direction combo with Auto side shows validation and disables save", async () => {
     const mixed = savedCombo({
       name: "Mixed Combo",
@@ -275,9 +445,11 @@ describe("PatternStrategyBuilder", () => {
       { wrapper: Wrapper },
     );
     await waitFor(() => expect(screen.getByTestId("pattern-strategy-name-input")).toHaveValue("Mixed Combo"));
-    expect(screen.getByTestId("pattern-builder-validation")).toHaveTextContent(
-      "These patterns don't share one direction",
-    );
+    const alert = screen.getByTestId("pattern-builder-validation");
+    expect(alert).toHaveTextContent("These patterns don't share one direction");
+    // The warning sits above the rules so it is visible without scrolling the editor.
+    const rules = screen.getByTestId("pattern-builder-rules");
+    expect(alert.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId("pattern-builder-save-apply")).toBeDisabled();
 
     const sideSelect = screen

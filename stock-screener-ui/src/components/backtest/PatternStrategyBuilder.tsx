@@ -14,6 +14,7 @@ import {
 import * as palette from "@/ui/palette";
 import { PATTERN_FAMILIES } from "@/config/patternCatalog";
 import {
+  CURRENT_PATTERN_COMBO_ID,
   MAX_PATTERN_RULES,
   PATTERN_EXIT_MODE_OPTIONS,
   PATTERN_MATCH_MODE_OPTIONS,
@@ -22,7 +23,9 @@ import {
   PATTERN_SIDE_OPTIONS,
   PATTERN_TIMEFRAME_OPTIONS,
   clonePatternStrategy,
+  createPatternStrategyId,
   defaultPatternRule,
+  describePatternLibraryError,
   describePatternStrategy,
   formatPatternRr,
   newPatternStrategyDraft,
@@ -33,8 +36,8 @@ import {
   patternName,
   patternRrTargetOf,
   patternSideLabel,
+  patternStrategiesMatchContent,
   patternStrategyErrors,
-  patternSideAutoAmbiguous,
   patternTimeframeOf,
 } from "@/config/patternStrategy";
 import type { PatternQuickPreset } from "@/config/patternStrategy";
@@ -93,9 +96,27 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
     setLocalError(null);
   });
 
-  const isSavedDraft = createMemo(() =>
-    getPatternStrategies().some((strategy) => strategy.id === draft().id),
+  /**
+   * The saved strategy this draft represents, if any. An explicit id is
+   * enough for a UUID-identified strategy, but the parser's fallback id
+   * (`CURRENT_PATTERN_COMBO_ID`) is shared with the unsaved running combo, so
+   * that one only matches when the content is actually the same.
+   */
+  const savedDraft = createMemo(() => {
+    const current = draft();
+    return getPatternStrategies().find(
+      (strategy) =>
+        strategy.id === current.id &&
+        (current.id !== CURRENT_PATTERN_COMBO_ID ||
+          patternStrategiesMatchContent(strategy, current)),
+    );
+  });
+  const isSavedDraft = () => Boolean(savedDraft());
+  const selectedSavedId = () => savedDraft()?.id ?? null;
+  const libraryError = createMemo(() =>
+    describePatternLibraryError(getPatternStrategiesError()),
   );
+  const atRuleLimit = () => draft().patterns.length >= MAX_PATTERN_RULES;
 
   const validationErrors = createMemo(() => {
     const current = draft();
@@ -197,15 +218,17 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
 
   const persistDraft = async (): Promise<SavedPatternStrategy | null> => {
     const errors = validationErrors();
-    if (errors.length > 0) {
-      setLocalError(errors[0]);
-      return null;
-    }
+    if (errors.length > 0) return null;
     const clean: SavedPatternStrategy = {
       ...clonePatternStrategy(draft()),
       name: draft().name.trim(),
       description: draft().description.trim(),
     };
+    // The fallback id is not an identity: saving the current combo must not
+    // overwrite an unrelated saved strategy that happens to carry it.
+    if (clean.id === CURRENT_PATTERN_COMBO_ID && !savedDraft()) {
+      clean.id = createPatternStrategyId();
+    }
     try {
       await savePatternStrategy(clean);
       setDraft(clonePatternStrategy(clean));
@@ -237,7 +260,6 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
   };
 
   const sideText = () => patternSideLabel(draft());
-  const autoAmbiguous = () => patternSideAutoAmbiguous(draft());
   const timeframe = () => patternTimeframeOf(draft().trade_plan);
   const exitMode = () => patternExitModeOf(draft().trade_plan);
   const rrTarget = () => patternRrTargetOf(draft().trade_plan);
@@ -280,26 +302,35 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                 Loading saved strategies…
               </Text>
             </Show>
-            <Show when={getPatternStrategiesError()}>
-              {(message) => (
+            <Show when={libraryError()}>
+              {(error) => (
                 <Alert color="warning" variant="light" data-testid="pattern-strategy-load-error">
-                  <Text size="xs">{message()}</Text>
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={() => void loadPatternStrategies(true)}
-                  >
-                    Retry
-                  </Button>
+                  <Box className="flex flex-col gap-1">
+                    <Text size="xs" fw={600}>
+                      {error().title}
+                    </Text>
+                    <Text size="xs">{error().detail}</Text>
+                    <Show when={error().retryable}>
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() => void loadPatternStrategies(true)}
+                      >
+                        Retry
+                      </Button>
+                    </Show>
+                  </Box>
                 </Alert>
               )}
             </Show>
             <Show
               when={getPatternStrategies().length > 0}
               fallback={
-                <Text size="xs" c="dimmed" data-testid="pattern-strategy-empty-library">
-                  No saved combos yet. Build one on the right and click Save &amp; Apply.
-                </Text>
+                <Show when={!libraryError()}>
+                  <Text size="xs" c="dimmed" data-testid="pattern-strategy-empty-library">
+                    No saved combos yet. Build one on the right and click Save &amp; Apply.
+                  </Text>
+                </Show>
               }
             >
               <Box className="flex flex-col gap-1">
@@ -309,13 +340,13 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                       type="button"
                       onClick={() => selectSaved(saved)}
                       data-testid={`pattern-strategy-item-${saved.id}`}
-                      data-selected={saved.id === draft().id ? "true" : "false"}
+                      data-selected={saved.id === selectedSavedId() ? "true" : "false"}
                       className="flex w-full flex-col items-start gap-0.5 rounded-fin border px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
                       style={{
                         "border-color":
-                          saved.id === draft().id ? palette.PRIMARY : palette.BORDER,
+                          saved.id === selectedSavedId() ? palette.PRIMARY : palette.BORDER,
                         "background-color":
-                          saved.id === draft().id ? palette.SURFACE_ALT : palette.SURFACE,
+                          saved.id === selectedSavedId() ? palette.SURFACE_ALT : palette.SURFACE,
                       }}
                     >
                       <Text size="xs" fw={600} className="max-w-full truncate">
@@ -363,6 +394,16 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                 />
               </Box>
             </Box>
+
+            <Show when={validationErrors().length > 0}>
+              <Alert color="warning" variant="light" data-testid="pattern-builder-validation">
+                <Box className="flex flex-col gap-0.5">
+                  <For each={validationErrors()}>
+                    {(message) => <Text size="xs">{message}</Text>}
+                  </For>
+                </Box>
+              </Alert>
+            </Show>
 
             <Box
               className="flex min-w-0 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface p-2.5"
@@ -542,13 +583,20 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   onChange={(value) => addPattern(value)}
                   data={availablePatternOptions()}
                   placeholder={
-                    availablePatternOptions().length > 0
-                      ? "Search or pick a pattern to add…"
-                      : "All patterns selected"
+                    atRuleLimit()
+                      ? `Rule limit reached (${MAX_PATTERN_RULES})`
+                      : availablePatternOptions().length > 0
+                        ? "Search or pick a pattern to add…"
+                        : "All patterns selected"
                   }
-                  disabled={availablePatternOptions().length === 0}
+                  disabled={availablePatternOptions().length === 0 || atRuleLimit()}
                   data-testid="pattern-builder-add-pattern"
                 />
+                <Show when={atRuleLimit()}>
+                  <Text size="xs" c="dimmed" data-testid="pattern-builder-rule-limit">
+                    {MAX_PATTERN_RULES}-rule limit reached. Remove a pattern to add another.
+                  </Text>
+                </Show>
               </Box>
             </Box>
 
@@ -718,16 +766,12 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                 </Box>
               </Box>
             </Box>
-            <Show when={localError() || validationErrors().length > 0 || autoAmbiguous()}>
-              <Alert
-                color={localError() ? "error" : "warning"}
-                variant="light"
-                data-testid="pattern-builder-validation"
-              >
-                <Text size="xs">
-                  {localError() || validationErrors()[0] || "Choose Long or Short for this combo."}
-                </Text>
-              </Alert>
+            <Show when={localError()}>
+              {(message) => (
+                <Alert color="error" variant="light" data-testid="pattern-builder-local-error">
+                  <Text size="xs">{message()}</Text>
+                </Alert>
+              )}
             </Show>
           </Box>
 

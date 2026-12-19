@@ -18,6 +18,13 @@ export const PATTERN_STRATEGIES_SCOPE = "backtest.pattern_strategies";
 export const PATTERN_STRATEGIES_VERSION = 1;
 export const MAX_PATTERN_RULES = 20;
 
+/**
+ * Synthetic id for the running Backtest combo when its params carry no
+ * explicit `pattern_strategy_id`. It is not a saved-strategy identity: a saved
+ * combo may legitimately share the string, so callers must match content too.
+ */
+export const CURRENT_PATTERN_COMBO_ID = "current-pattern-combo";
+
 export const DEFAULT_PATTERN_TIMEFRAME: PatternTimeframe = "1D";
 export const DEFAULT_PATTERN_EXIT_MODE: PatternExitMode = "hold";
 export const DEFAULT_PATTERN_RR_TARGET = 2;
@@ -281,6 +288,98 @@ export function describePatternStrategy(
   return `${sideWord} when ${matchWord} ${expression} ${trigger} on a completed ${timeframe} bar. Enter next session open; exit at ${holdText}${riskText}${execText}. Costs included.`;
 }
 
+/**
+ * True when two strategies describe the same combo, ignoring the id.
+ *
+ * Ids alone cannot identify the running combo: `paramsToPatternStrategy`
+ * falls back to `CURRENT_PATTERN_COMBO_ID`, which a legacy saved combo may
+ * also carry. Comparing name, rules and the (normalized) trade plan keeps an
+ * edited current combo from being mistaken for that saved one.
+ */
+export function patternStrategiesMatchContent(
+  a: SavedPatternStrategy,
+  b: SavedPatternStrategy,
+): boolean {
+  if (a.name.trim() !== b.name.trim()) return false;
+  if (a.match_mode !== b.match_mode) return false;
+  if (a.patterns.length !== b.patterns.length) return false;
+  for (let i = 0; i < a.patterns.length; i += 1) {
+    const left = a.patterns[i]!;
+    const right = b.patterns[i]!;
+    if (
+      left.pattern_id !== right.pattern_id ||
+      left.status !== right.status ||
+      left.min_confidence !== right.min_confidence
+    ) {
+      return false;
+    }
+  }
+  const leftPlan = a.trade_plan;
+  const rightPlan = b.trade_plan;
+  return (
+    leftPlan.side === rightPlan.side &&
+    leftPlan.holding_bars === rightPlan.holding_bars &&
+    leftPlan.stop_loss_pct === rightPlan.stop_loss_pct &&
+    leftPlan.take_profit_pct === rightPlan.take_profit_pct &&
+    leftPlan.trade_size === rightPlan.trade_size &&
+    patternTimeframeOf(leftPlan) === patternTimeframeOf(rightPlan) &&
+    patternExitModeOf(leftPlan) === patternExitModeOf(rightPlan) &&
+    patternRrTargetOf(leftPlan) === patternRrTargetOf(rightPlan)
+  );
+}
+
+export interface PatternLibraryErrorInfo {
+  title: string;
+  detail: string;
+  /** Only transient/network failures are worth retrying. */
+  retryable: boolean;
+}
+
+/**
+ * Turn a raw library-load error string into copy a user can act on.
+ *
+ * The store only keeps `Error.message` (for API failures that is the server's
+ * `detail`, e.g. `invalid_config`), so classify on the message text.
+ */
+export function describePatternLibraryError(
+  raw: string | null | undefined,
+): PatternLibraryErrorInfo | null {
+  if (!raw || !raw.trim()) return null;
+  const message = raw.trim();
+  const lower = message.toLowerCase();
+  if (/invalid[_\s-]*(saved[_\s-]*)?config|validation|schema|422|version mismatch/.test(lower)) {
+    return {
+      title: "Saved strategies can't be loaded",
+      detail:
+        "The saved strategy library contains an invalid configuration. Repair or clear it, then reload.",
+      retryable: false,
+    };
+  }
+  if (/unauthor|forbidden|session|token|401|403/.test(lower)) {
+    return {
+      title: "Saved strategies can't be loaded",
+      detail: "Your session may have expired. Sign in again to load your saved strategies.",
+      retryable: false,
+    };
+  }
+  if (
+    /network|fetch|timeout|timed out|offline|connection|socket|econn|rate limit|429|500|502|503|504|server|internal|unavailable/.test(
+      lower,
+    )
+  ) {
+    return {
+      title: "Couldn't load saved strategies",
+      detail: "The library service couldn't be reached. Check your connection and try again.",
+      retryable: true,
+    };
+  }
+  return {
+    title: "Couldn't load saved strategies",
+    detail: message,
+    retryable: false,
+  };
+}
+
 export function patternStrategyErrors(strategy: SavedPatternStrategy): string[] {
   const errors: string[] = [];
   const name = strategy.name.trim();
@@ -493,7 +592,7 @@ export function paramsToPatternStrategy(
   };
   const id = typeof params.pattern_strategy_id === "string" && params.pattern_strategy_id.trim()
     ? params.pattern_strategy_id.trim()
-    : "current-pattern-combo";
+    : CURRENT_PATTERN_COMBO_ID;
   const name = typeof params.pattern_strategy_name === "string" && params.pattern_strategy_name.trim()
     ? params.pattern_strategy_name.trim()
     : "";

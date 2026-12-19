@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  CURRENT_PATTERN_COMBO_ID,
   DEFAULT_PATTERN_EXIT_MODE,
   DEFAULT_PATTERN_RR_TARGET,
   DEFAULT_PATTERN_TIMEFRAME,
@@ -13,6 +14,7 @@ import {
   PATTERN_TIMEFRAME_OPTIONS,
   clonePatternStrategy,
   defaultPatternRule,
+  describePatternLibraryError,
   describePatternStrategy,
   formatPatternRr,
   newPatternStrategyDraft,
@@ -28,6 +30,7 @@ import {
   patternRrTargetOf,
   patternSideAutoAmbiguous,
   patternSideLabel,
+  patternStrategiesMatchContent,
   patternStrategyErrors,
   patternStrategyToParams,
   patternTimeframeOf,
@@ -272,8 +275,67 @@ describe("pattern strategy catalog helpers", () => {
     expect(parsed.patterns).toEqual([
       { pattern_id: "bear_flag", status: "confirmed", min_confidence: 0 },
     ]);
-    expect(parsed.id).toBe("current-pattern-combo");
+    expect(parsed.id).toBe(CURRENT_PATTERN_COMBO_ID);
     expect(parsed.trade_plan.side).toBe("auto");
+    expect(
+      paramsToPatternStrategy({ pattern_id: "bear_flag", pattern_strategy_id: "saved-9" }).id,
+    ).toBe("saved-9");
+  });
+
+  test("content matching separates the running combo from a saved combo sharing its id", () => {
+    const saved = combo();
+    const sameContent = combo({
+      // A legacy payload omits the newer trade-plan fields; normalization fills them.
+      trade_plan: {
+        side: "auto",
+        holding_bars: 1,
+        stop_loss_pct: 0,
+        take_profit_pct: 0,
+        trade_size: 100,
+      },
+    });
+    expect(patternStrategiesMatchContent(saved, sameContent)).toBe(true);
+    expect(patternStrategiesMatchContent(saved, combo({ name: "Another combo" }))).toBe(false);
+    expect(patternStrategiesMatchContent(saved, combo({ match_mode: "all" }))).toBe(false);
+    expect(
+      patternStrategiesMatchContent(saved, combo({ patterns: [...saved.patterns].reverse() })),
+    ).toBe(false);
+    expect(
+      patternStrategiesMatchContent(
+        saved,
+        combo({ trade_plan: { ...DEFAULT_PATTERN_TRADE_PLAN, side: "long" } }),
+      ),
+    ).toBe(false);
+    expect(
+      patternStrategiesMatchContent(
+        saved,
+        combo({ trade_plan: { ...DEFAULT_PATTERN_TRADE_PLAN, rr_target: 3 } }),
+      ),
+    ).toBe(false);
+  });
+
+  test("library errors get plain-English copy and retry only for transient failures", () => {
+    const invalid = describePatternLibraryError("invalid_config");
+    expect(invalid).not.toBeNull();
+    expect(invalid!.title).toMatch(/can't be loaded/i);
+    expect(invalid!.detail).toMatch(/invalid configuration/i);
+    expect(invalid!.detail).not.toContain("invalid_config");
+    expect(invalid!.retryable).toBe(false);
+
+    const network = describePatternLibraryError("Network error");
+    expect(network!.retryable).toBe(true);
+    expect(network!.detail).toMatch(/connection/i);
+    expect(describePatternLibraryError("503 Service Unavailable")!.retryable).toBe(true);
+
+    expect(describePatternLibraryError("401 Unauthorized")!.retryable).toBe(false);
+    expect(describePatternLibraryError("401 Unauthorized")!.detail).toMatch(/session/i);
+
+    expect(describePatternLibraryError(null)).toBeNull();
+    expect(describePatternLibraryError("   ")).toBeNull();
+    expect(describePatternLibraryError("mystery failure")).toMatchObject({
+      detail: "mystery failure",
+      retryable: false,
+    });
   });
 
   test("trade plan defaults carry 1D, hold and a 1:2 target into drafts and clones", () => {
