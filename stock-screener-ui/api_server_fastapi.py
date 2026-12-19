@@ -8,6 +8,7 @@ Run with: uvicorn api_server_fastapi:app --reload --port 8765
 from __future__ import annotations
 import sys
 import os
+import math
 import logging
 from pathlib import Path as PathlibPath
 from contextlib import asynccontextmanager
@@ -149,6 +150,7 @@ def _configure_app_logging() -> int | None:
 
 
 from fastapi import FastAPI, Query, Depends, HTTPException
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
@@ -2696,6 +2698,49 @@ app = FastAPI(
 )
 
 _server_logger = logging.getLogger(__name__)
+
+
+def _json_safe_validation_value(value):
+    """Recursively convert validation-error payloads into JSON-safe data.
+
+    ``RequestValidationError.errors()`` echoes the offending input and may
+    carry arbitrary ``ctx`` objects. Non-finite floats (raw ``Infinity`` /
+    ``NaN`` / ``1e999`` in a numeric field) are not JSON-compliant, so
+    ``JSONResponse``'s strict encoder raises on them; render them as their
+    JSON names instead. Tuples (``loc``) become lists and unknown objects
+    fall back to ``str`` so the handler can never fail to serialize.
+    """
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "NaN"
+        if math.isinf(value):
+            return "Infinity" if value > 0 else "-Infinity"
+        return value
+    if isinstance(value, dict):
+        return {str(key): _json_safe_validation_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_json_safe_validation_value(item) for item in value]
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
+@app.exception_handler(RequestValidationError)
+async def _request_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+):
+    """422 with FastAPI's standard error shape, made JSON-safe.
+
+    The default handler echoes the offending input verbatim; when that is a
+    non-finite float the strict JSON encoder raises and the catch-all below
+    turns a validation error into a 500. Sanitize instead of echoing.
+    """
+    return JSONResponse(
+        status_code=422,
+        content={"detail": _json_safe_validation_value(exc.errors())},
+    )
 
 
 @app.exception_handler(HTTPException)
