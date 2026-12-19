@@ -1,21 +1,36 @@
 import { describe, expect, test } from "vitest";
 import {
+  DEFAULT_PATTERN_EXIT_MODE,
+  DEFAULT_PATTERN_RR_TARGET,
+  DEFAULT_PATTERN_TIMEFRAME,
   DEFAULT_PATTERN_TRADE_PLAN,
+  MAX_PATTERN_RR_TARGET,
+  MIN_PATTERN_RR_TARGET,
+  PATTERN_EXIT_MODE_OPTIONS,
   PATTERN_META,
+  PATTERN_QUICK_PRESETS,
   PATTERN_RULE_STATUS_OPTIONS,
+  PATTERN_TIMEFRAME_OPTIONS,
   clonePatternStrategy,
   defaultPatternRule,
   describePatternStrategy,
+  formatPatternRr,
   newPatternStrategyDraft,
+  normalizePatternExitMode,
+  normalizePatternRrTarget,
   normalizePatternStrategiesPayload,
   normalizePatternStrategy,
+  normalizePatternTimeframe,
   paramsToPatternStrategy,
   patternComboExpression,
   patternDirection,
+  patternExitModeOf,
+  patternRrTargetOf,
   patternSideAutoAmbiguous,
   patternSideLabel,
   patternStrategyErrors,
   patternStrategyToParams,
+  patternTimeframeOf,
 } from "./patternStrategy";
 import type { SavedPatternStrategy } from "../types/patternStrategy";
 
@@ -155,6 +170,9 @@ describe("pattern strategy catalog helpers", () => {
         stop_loss_pct: 1.5,
         take_profit_pct: 3,
         trade_size: 250,
+        timeframe: "5m",
+        exit_mode: "bracket",
+        rr_target: 3,
       },
     });
     const params = patternStrategyToParams(original);
@@ -166,6 +184,9 @@ describe("pattern strategy catalog helpers", () => {
       stop_loss_pct: 1.5,
       take_profit_pct: 3,
       trade_size: 250,
+      timeframe: "5m",
+      exit_mode: "bracket",
+      rr_target: 3,
       pattern_strategy_id: "preset-1",
       pattern_strategy_name: "My Combo",
     });
@@ -253,5 +274,141 @@ describe("pattern strategy catalog helpers", () => {
     ]);
     expect(parsed.id).toBe("current-pattern-combo");
     expect(parsed.trade_plan.side).toBe("auto");
+  });
+
+  test("trade plan defaults carry 1D, hold and a 1:2 target into drafts and clones", () => {
+    expect(DEFAULT_PATTERN_TRADE_PLAN).toMatchObject({
+      timeframe: DEFAULT_PATTERN_TIMEFRAME,
+      exit_mode: DEFAULT_PATTERN_EXIT_MODE,
+      rr_target: DEFAULT_PATTERN_RR_TARGET,
+    });
+    expect(newPatternStrategyDraft().trade_plan).toEqual(DEFAULT_PATTERN_TRADE_PLAN);
+    expect(PATTERN_TIMEFRAME_OPTIONS.map((option) => option.value)).toEqual([
+      "1D",
+      "60m",
+      "30m",
+      "15m",
+      "5m",
+    ]);
+    expect(PATTERN_EXIT_MODE_OPTIONS.map((option) => option.value)).toEqual(["hold", "bracket"]);
+
+    const legacy = combo({
+      trade_plan: {
+        side: "long",
+        holding_bars: 2,
+        stop_loss_pct: 1,
+        take_profit_pct: 2,
+        trade_size: 50,
+      },
+    });
+    expect(clonePatternStrategy(legacy).trade_plan).toMatchObject({
+      side: "long",
+      timeframe: "1D",
+      exit_mode: "hold",
+      rr_target: 2,
+    });
+  });
+
+  test("W/M quick presets map to the catalog ids and keep auto side ambiguous for the combo", () => {
+    const byId = Object.fromEntries(PATTERN_QUICK_PRESETS.map((preset) => [preset.id, preset]));
+    expect(byId.w?.patternIds).toEqual(["w_pattern"]);
+    expect(byId.m?.patternIds).toEqual(["inverse_w"]);
+    expect(byId.wm?.patternIds).toEqual(["w_pattern", "inverse_w"]);
+    for (const preset of PATTERN_QUICK_PRESETS) {
+      for (const patternId of preset.patternIds) {
+        expect(PATTERN_META[patternId]).toBeDefined();
+      }
+    }
+    const w = combo({ patterns: [defaultPatternRule("w_pattern")] });
+    expect(patternSideLabel(w)).toBe("Long");
+    const m = combo({ patterns: [defaultPatternRule("inverse_w")] });
+    expect(patternSideLabel(m)).toBe("Short");
+    const wm = combo({
+      patterns: [defaultPatternRule("w_pattern"), defaultPatternRule("inverse_w")],
+    });
+    expect(patternSideAutoAmbiguous(wm)).toBe(true);
+    expect(patternStrategyErrors(wm)).toContain(
+      "These patterns don't share one direction. Choose Long or Short.",
+    );
+  });
+
+  test("legacy saved strategies and params fill the new trade-plan defaults", () => {
+    const legacy = normalizePatternStrategy({
+      id: "legacy",
+      name: "Legacy",
+      patterns: [{ pattern_id: "bear_flag" }],
+      trade_plan: { side: "short", holding_bars: 2 },
+    });
+    expect(legacy?.trade_plan).toMatchObject({
+      timeframe: "1D",
+      exit_mode: "hold",
+      rr_target: 2,
+    });
+    expect(patternTimeframeOf(legacy!.trade_plan)).toBe("1D");
+    expect(patternExitModeOf(legacy!.trade_plan)).toBe("hold");
+    expect(patternRrTargetOf(legacy!.trade_plan)).toBe(2);
+    expect(patternStrategyToParams(legacy!)).toMatchObject({
+      timeframe: "1D",
+      exit_mode: "hold",
+      rr_target: 2,
+    });
+
+    const parsed = paramsToPatternStrategy({ pattern_id: "bear_flag" });
+    expect(parsed.trade_plan).toMatchObject({
+      timeframe: "1D",
+      exit_mode: "hold",
+      rr_target: 2,
+    });
+  });
+
+  test("timeframe/exit values normalize and rr_target clamps to 0.5–5", () => {
+    expect(normalizePatternTimeframe("1d")).toBe("1D");
+    expect(normalizePatternTimeframe("1D")).toBe("1D");
+    expect(normalizePatternTimeframe(60)).toBe("60m");
+    expect(normalizePatternTimeframe("15m")).toBe("15m");
+    expect(normalizePatternTimeframe("weekly")).toBe("1D");
+    expect(normalizePatternExitMode("bracket")).toBe("bracket");
+    expect(normalizePatternExitMode("nope")).toBe("hold");
+    expect(normalizePatternRrTarget(0.1)).toBe(MIN_PATTERN_RR_TARGET);
+    expect(normalizePatternRrTarget(99)).toBe(MAX_PATTERN_RR_TARGET);
+    expect(normalizePatternRrTarget("bad")).toBe(DEFAULT_PATTERN_RR_TARGET);
+    expect(normalizePatternRrTarget("")).toBe(DEFAULT_PATTERN_RR_TARGET);
+
+    const parsed = paramsToPatternStrategy({
+      pattern_id: "bear_flag",
+      timeframe: "30m",
+      exit_mode: "bracket",
+      rr_target: 9,
+    });
+    expect(parsed.trade_plan).toMatchObject({
+      timeframe: "30m",
+      exit_mode: "bracket",
+      rr_target: MAX_PATTERN_RR_TARGET,
+    });
+    const low = paramsToPatternStrategy({ pattern_id: "bear_flag", rr_target: -3 });
+    expect(low.trade_plan.rr_target).toBe(MIN_PATTERN_RR_TARGET);
+    const emitted = patternStrategyToParams(
+      combo({ trade_plan: { ...DEFAULT_PATTERN_TRADE_PLAN, rr_target: 0.1 } }),
+    );
+    expect(emitted.rr_target).toBe(MIN_PATTERN_RR_TARGET);
+  });
+
+  test("plain-English description names timeframe and bracket target when non-default", () => {
+    const bracketed = describePatternStrategy(
+      combo({
+        trade_plan: {
+          ...DEFAULT_PATTERN_TRADE_PLAN,
+          timeframe: "5m",
+          exit_mode: "bracket",
+          rr_target: 2,
+        },
+      }),
+    );
+    expect(bracketed).toContain("on a completed 5m bar");
+    expect(bracketed).toContain("· 5m · bracket 1:2");
+    expect(formatPatternRr(1.5)).toBe("1:1.5");
+    const plain = describePatternStrategy(combo());
+    expect(plain).toContain("on a completed 1D bar");
+    expect(plain).not.toContain("bracket");
   });
 });

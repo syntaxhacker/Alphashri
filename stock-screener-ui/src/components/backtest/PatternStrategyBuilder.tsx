@@ -15,20 +15,29 @@ import * as palette from "@/ui/palette";
 import { PATTERN_FAMILIES } from "@/config/patternCatalog";
 import {
   MAX_PATTERN_RULES,
+  PATTERN_EXIT_MODE_OPTIONS,
   PATTERN_MATCH_MODE_OPTIONS,
+  PATTERN_QUICK_PRESETS,
   PATTERN_RULE_STATUS_OPTIONS,
   PATTERN_SIDE_OPTIONS,
+  PATTERN_TIMEFRAME_OPTIONS,
   clonePatternStrategy,
   defaultPatternRule,
   describePatternStrategy,
+  formatPatternRr,
   newPatternStrategyDraft,
+  normalizePatternRrTarget,
   patternDirection,
   patternDirectionLabel,
+  patternExitModeOf,
   patternName,
+  patternRrTargetOf,
   patternSideLabel,
   patternStrategyErrors,
   patternSideAutoAmbiguous,
+  patternTimeframeOf,
 } from "@/config/patternStrategy";
+import type { PatternQuickPreset } from "@/config/patternStrategy";
 import {
   arePatternStrategiesLoading,
   deletePatternStrategy,
@@ -40,7 +49,9 @@ import {
 } from "@/state/patternStrategies";
 import type {
   PatternComboMode,
+  PatternExitMode,
   PatternRuleStatus,
+  PatternTimeframe,
   PatternTradeSide,
   SavedPatternStrategy,
 } from "../../types/patternStrategy";
@@ -136,6 +147,15 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
     });
   };
 
+  const applyQuickPreset = (preset: PatternQuickPreset) => {
+    setLocalError(null);
+    setDraft((prev) => ({
+      ...prev,
+      match_mode: "any",
+      patterns: preset.patternIds.map((patternId) => defaultPatternRule(patternId)),
+    }));
+  };
+
   const updateRule = (index: number, patch: Partial<SavedPatternStrategy["patterns"][number]>) => {
     setLocalError(null);
     setDraft((prev) => ({
@@ -218,6 +238,9 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
 
   const sideText = () => patternSideLabel(draft());
   const autoAmbiguous = () => patternSideAutoAmbiguous(draft());
+  const timeframe = () => patternTimeframeOf(draft().trade_plan);
+  const exitMode = () => patternExitModeOf(draft().trade_plan);
+  const rrTarget = () => patternRrTargetOf(draft().trade_plan);
 
   return (
     <Modal
@@ -351,7 +374,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                     Entry rules
                   </Text>
                   <Text size="xs" c="dimmed">
-                    Evaluate every pattern on the completed 1D bar close.
+                    Evaluate every pattern on the completed {timeframe()} bar close.
                   </Text>
                 </Box>
                 <SegmentedControl
@@ -363,6 +386,26 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   data={PATTERN_MATCH_MODE_OPTIONS}
                   data-testid="pattern-match-mode"
                 />
+              </Box>
+              <Box
+                className="flex flex-wrap items-center gap-1.5"
+                data-testid="pattern-wm-presets"
+              >
+                <Text size="xs" c="dimmed">
+                  W/M presets:
+                </Text>
+                <For each={PATTERN_QUICK_PRESETS}>
+                  {(preset) => (
+                    <Button
+                      size="xs"
+                      variant="light"
+                      onClick={() => applyQuickPreset(preset)}
+                      data-testid={`pattern-preset-${preset.id}`}
+                    >
+                      {preset.label}
+                    </Button>
+                  )}
+                </For>
               </Box>
               <Text size="xs" c="dimmed">
                 {draft().match_mode === "all"
@@ -522,7 +565,10 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                     Entry · Next session open
                   </Badge>
                   <Badge size="xs" variant="light" color="gray">
-                    Timeframe · 1D
+                    Timeframe · {timeframe()}
+                  </Badge>
+                  <Badge size="xs" variant="light" color="gray">
+                    Exit · {exitMode() === "bracket" ? `Bracket ${formatPatternRr(rrTarget())}` : "Hold"}
                   </Badge>
                 </Box>
               </Box>
@@ -539,9 +585,65 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                       updateTradePlan({ side: value as PatternTradeSide })
                     }
                     data={PATTERN_SIDE_OPTIONS}
+                    aria-label="Trade side"
                     data-testid="pattern-side-select"
                   />
                 </Box>
+                <Box className="flex min-w-0 flex-col gap-1">
+                  <Text size="xs" className={FIELD_LABEL}>
+                    Timeframe
+                  </Text>
+                  <Select
+                    size="sm"
+                    value={timeframe()}
+                    onChange={(value) =>
+                      value &&
+                      updateTradePlan({ timeframe: value as PatternTimeframe })
+                    }
+                    data={PATTERN_TIMEFRAME_OPTIONS}
+                    aria-label="Pattern timeframe"
+                    data-testid="pattern-timeframe-select"
+                  />
+                </Box>
+                <Box className="flex min-w-0 flex-col gap-1">
+                  <Text size="xs" className={FIELD_LABEL}>
+                    Exit mode
+                  </Text>
+                  <SegmentedControl
+                    size="sm"
+                    value={exitMode()}
+                    onChange={(value) =>
+                      updateTradePlan({ exit_mode: value as PatternExitMode })
+                    }
+                    data={PATTERN_EXIT_MODE_OPTIONS}
+                    aria-label="Exit mode"
+                    data-testid="pattern-exit-mode"
+                  />
+                </Box>
+                <Show when={exitMode() === "bracket"}>
+                  <Box
+                    className="flex min-w-0 flex-col gap-1"
+                    data-testid="pattern-rr-field"
+                  >
+                    <Text size="xs" className={FIELD_LABEL}>
+                      Reward : risk (1:x)
+                    </Text>
+                    <NumberInput
+                      size="sm"
+                      value={rrTarget()}
+                      min={0.5}
+                      max={5}
+                      step={0.5}
+                      decimalScale={1}
+                      onChange={(value) => {
+                        if (value === "") return;
+                        updateTradePlan({ rr_target: normalizePatternRrTarget(value) });
+                      }}
+                      aria-label="Bracket reward to risk"
+                      data-testid="pattern-rr-input"
+                    />
+                  </Box>
+                </Show>
                 <Box className="flex min-w-0 flex-col gap-1">
                   <Text size="xs" className={FIELD_LABEL}>
                     Hold sessions
@@ -702,7 +804,15 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   Entry · Next open
                 </Badge>
                 <Badge size="xs" variant="light" color="gray">
-                  Exit · {draft().trade_plan.holding_bars === 1 ? "Same close" : `${draft().trade_plan.holding_bars} sessions`}
+                  Timeframe · {timeframe()}
+                </Badge>
+                <Badge size="xs" variant="light" color="gray">
+                  Exit ·{" "}
+                  {exitMode() === "bracket"
+                    ? `Bracket ${formatPatternRr(rrTarget())}`
+                    : draft().trade_plan.holding_bars === 1
+                      ? "Same close"
+                      : `${draft().trade_plan.holding_bars} sessions`}
                 </Badge>
               </Box>
             </Box>
@@ -734,10 +844,15 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                     ? "T+1 close"
                     : `T+${draft().trade_plan.holding_bars} close`
                 }
-                text="Exit at session close"
+                text={
+                  exitMode() === "bracket"
+                    ? `Exit at ${formatPatternRr(rrTarget())} target, stop, or session close`
+                    : "Exit at session close"
+                }
               />
               <Show
                 when={
+                  exitMode() === "bracket" ||
                   draft().trade_plan.stop_loss_pct > 0 ||
                   draft().trade_plan.take_profit_pct > 0
                 }

@@ -8,6 +8,7 @@ Available strategies:
 - 52W Target: Hold until 52W High reached
 - EMA Cross: Exponential Moving Average Crossover
 - Pattern Backtest: Daily chart-pattern breakout backtest
+- Trendline + FVG Break: Trendline break confirmed by a fair-value gap
 """
 
 import importlib.util
@@ -74,6 +75,7 @@ STRATEGIES = {
     'ema_cross': _LazyStrategy('ema_cross', 'EMACrossStrategy'),
     'smc': _LazyStrategy('smc', 'SMCStrategy'),
     'pattern_trade': _LazyStrategy('pattern_trade', 'PatternTradeStrategy'),
+    'trendline_fvg': _LazyStrategy('trendline_fvg', 'TrendlineFvgStrategy'),
     # Week-42 new-pattern research variants (pure-pandas daily, no nautilus).
     'accum_breakout': _LazyStrategy('new_patterns_week42', 'AccumBreakoutStrategy'),
     'accum_adx_gated': _LazyStrategy('new_patterns_week42', 'AccumAdxGatedStrategy'),

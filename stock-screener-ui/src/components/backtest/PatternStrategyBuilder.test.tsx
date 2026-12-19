@@ -286,4 +286,85 @@ describe("PatternStrategyBuilder", () => {
     await fireEvent.input(sideSelect, { target: { value: "long" } });
     expect(screen.getByTestId("pattern-builder-save-apply")).not.toBeDisabled();
   });
+
+  test("W/M presets build W, M and mixed combos with ANY match mode", async () => {
+    render(
+      () => <PatternStrategyBuilder opened onApply={vi.fn()} onClose={vi.fn()} onRun={vi.fn()} />,
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(screen.getByTestId("pattern-wm-presets")).toBeInTheDocument());
+    await fireEvent.input(screen.getByTestId("pattern-strategy-name-input"), {
+      target: { value: "W/M Combo" },
+    });
+
+    await fireEvent.click(screen.getByTestId("pattern-preset-w"));
+    expect(screen.getByTestId("pattern-rule-w_pattern")).toBeInTheDocument();
+    expect(screen.getByTestId("pattern-rule-w_pattern")).toHaveTextContent("Bullish");
+    expect(screen.getByTestId("pattern-strategy-summary")).toHaveTextContent("Long");
+
+    await fireEvent.click(screen.getByTestId("pattern-preset-m"));
+    expect(screen.getByTestId("pattern-rule-inverse_w")).toBeInTheDocument();
+    expect(screen.queryByTestId("pattern-rule-w_pattern")).not.toBeInTheDocument();
+    expect(screen.getByTestId("pattern-strategy-summary")).toHaveTextContent("Short");
+
+    await fireEvent.click(screen.getByTestId("pattern-preset-wm"));
+    expect(screen.getByTestId("pattern-rule-w_pattern")).toBeInTheDocument();
+    expect(screen.getByTestId("pattern-rule-inverse_w")).toBeInTheDocument();
+    expect(screen.getByTestId("pattern-rule-joiner-0")).toHaveTextContent("OR");
+    // Auto side cannot resolve a mixed W + inverse-W combo, so the warning asks for a side.
+    expect(screen.getByTestId("pattern-builder-validation")).toHaveTextContent(
+      "These patterns don't share one direction",
+    );
+  });
+
+  test("timeframe, exit mode and bracket RR controls update and persist the trade plan", async () => {
+    const onApply = vi.fn();
+    render(
+      () => (
+        <PatternStrategyBuilder
+          opened
+          seedStrategy={savedCombo()}
+          onApply={onApply}
+          onClose={vi.fn()}
+          onRun={vi.fn()}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("pattern-strategy-name-input")).toHaveValue(
+        "Bear Flag Day Short",
+      ),
+    );
+
+    // The legacy seed has no timeframe/exit fields: defaults are filled in.
+    const timeframeSelect = screen
+      .getByTestId("pattern-timeframe-select")
+      .querySelector("select") as HTMLSelectElement;
+    expect(timeframeSelect.value).toBe("1D");
+    await fireEvent.input(timeframeSelect, { target: { value: "15m" } });
+    expect(screen.getByTestId("pattern-strategy-summary")).toHaveTextContent(
+      "Timeframe · 15m",
+    );
+
+    expect(screen.queryByTestId("pattern-rr-input")).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Bracket" }));
+    const rrInput = screen.getByTestId("pattern-rr-input-input") as HTMLInputElement;
+    expect(rrInput.value).toBe("2");
+    await fireEvent.input(rrInput, { target: { value: "9" } });
+    expect((screen.getByTestId("pattern-rr-input-input") as HTMLInputElement).value).toBe(
+      "5",
+    );
+
+    await fireEvent.click(screen.getByTestId("pattern-builder-save-apply"));
+    await waitFor(() => expect(onApply).toHaveBeenCalledTimes(1));
+    expect(onApply.mock.calls[0]![0].trade_plan).toMatchObject({
+      timeframe: "15m",
+      exit_mode: "bracket",
+      rr_target: 5,
+    });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Hold to close" }));
+    expect(screen.queryByTestId("pattern-rr-input")).not.toBeInTheDocument();
+  });
 });

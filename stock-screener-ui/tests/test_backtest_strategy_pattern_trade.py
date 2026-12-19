@@ -250,7 +250,9 @@ def test_candle_adapter_matches_dataframe_simulation(monkeypatch):
     assert adapted == direct
 
 
-def test_w_pattern_trades_end_to_end_through_adapter():
+def test_w_pattern_trades_end_to_end_through_adapter(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
     from backtest.strategies.pattern_trade import PatternTradeStrategy
     from chart_patterns.detectors.common import PATTERN_CATALOG
 
@@ -259,6 +261,13 @@ def test_w_pattern_trades_end_to_end_through_adapter():
     params = _params(pattern_id="w_pattern", signal_status="confirmed")
     assert PatternTradeStrategy().validate_params(params) == []
 
+    # W/M now come from the shared local scanner; the strict W detector is
+    # only the fallback when that scan fails.
+    monkeypatch.setattr(
+        local_wm,
+        "scan_local_wm",
+        lambda *a, **k: [{**_local_wm_record("W", conf_idx=60), "neck": 118.0}],
+    )
     df = _w_pattern_frame()
     trades = simulate_pattern_trades(df, params, "TEST", days=None)
     assert len(trades) == 1
@@ -677,10 +686,22 @@ def test_single_pattern_or_self_combos_validate_for_all_catalog_patterns():
 
 
 def test_every_catalog_pattern_runs_end_to_end_with_confirmed_breakout(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
     from backtest.strategies.pattern_trade import PatternTradeStrategy
     from chart_patterns.detectors.common import PATTERN_CATALOG
 
     df = _frame()
+    # W/M rules read the local scanner by confirmation bar; bar 70 closes at
+    # 171, so the W neck sits below and the Inverse-W neck above it.
+    monkeypatch.setattr(
+        local_wm,
+        "scan_local_wm",
+        lambda *a, **k: [
+            {**_local_wm_record("W", conf_idx=70), "neck": 170.0},
+            {**_local_wm_record("Inverse W", conf_idx=70), "neck": 172.0},
+        ],
+    )
     strategy = PatternTradeStrategy()
     for pattern_id in sorted(PATTERN_CATALOG):
         params = {"pattern_id": pattern_id, "side": "short", "holding_bars": 1, "trade_size": 100}
@@ -788,3 +809,453 @@ def test_strategy_validation_and_params():
     assert strategy.validate_params({"pattern_id": "bear_flag", "holding_bars": 0})
     assert strategy.validate_params({"pattern_id": "bear_flag", "stop_loss_pct": -1})
     assert strategy.validate_params({"pattern_id": "bear_flag", "trade_size": 0})
+
+
+# ---------------------------------------------------------------------------
+# bracket exits, intraday timeframes and W/M structural stops
+# ---------------------------------------------------------------------------
+
+_W_PIVOTS = [
+    {"t": "2026-01-03", "price": 96.0, "kind": "low"},
+    {"t": "2026-01-06", "price": 110.0, "kind": "high"},
+    {"t": "2026-01-09", "price": 118.0, "kind": "low"},
+]
+
+_M_PIVOTS = [
+    {"t": "2026-01-03", "price": 104.0, "kind": "high"},
+    {"t": "2026-01-06", "price": 90.0, "kind": "low"},
+    {"t": "2026-01-09", "price": 82.0, "kind": "high"},
+]
+
+
+def _hit(pattern_id="w_pattern", *, direction="bullish", stop=None, pivots=None):
+    return {
+        "pattern_id": pattern_id,
+        "pattern_name": pattern_id.replace("_", " ").title(),
+        "direction": direction,
+        "status": "confirmed",
+        "confidence": 80.0,
+        "start_date": "2026-01-02",
+        "end_date": "2026-01-11",
+        "breakout_level": 100.0,
+        "stop": stop,
+        "pivots": list(pivots or []),
+    }
+
+
+def _fake_hit_at(monkeypatch, hit, *, at=60, seen=None):
+    def fake(norm_df, pattern_id, *, status_filter="confirmed", symbol="", ctx=None):
+        if seen is not None:
+            seen.append(dict(ctx or {}))
+        return dict(hit) if len(norm_df) - 1 == at else None
+
+    monkeypatch.setattr(pt, "detect_pattern_signal", fake)
+
+
+def _bracket_params(**over):
+    return _params(exit_mode="bracket", holding_bars=20, **over)
+
+
+def _m_pattern_frame(n: int = 72) -> pd.DataFrame:
+    """Inverse-W mirror of ``_w_pattern_frame`` (M shape, falling prices)."""
+    w = _w_pattern_frame(n=n)
+    ceiling = 200.0
+    return pd.DataFrame(
+        {
+            "open": ceiling - w["open"],
+            "high": ceiling - w["low"],
+            "low": ceiling - w["high"],
+            "close": ceiling - w["close"],
+            "volume": w["volume"],
+        },
+        index=w.index,
+    )
+
+
+def test_bracket_w_long_enters_next_open_stops_at_b2_and_takes_2r(monkeypatch):
+    df = _w_pattern_frame()
+    _fake_hit_at(monkeypatch, _hit(stop=None, pivots=_W_PIVOTS))
+
+    trades = simulate_pattern_trades(df, _bracket_params(pattern_id="bear_flag", side="long"), "TEST", days=None)
+
+    assert len(trades) == 1
+    t = trades[0]
+    entry = float(df["open"].iloc[61])
+    stop = 118.0
+    target = entry + 2 * (entry - stop)
+    assert t["side"] == "LONG"
+    assert t["entry_price"] == pytest.approx(entry, abs=0.01)
+    assert t["stop_price"] == stop
+    assert t["sl_price"] == stop
+    assert t["rr_target"] == 2.0
+    assert t["risk_points"] == pytest.approx(entry - stop)
+    assert t["target_price"] == pytest.approx(target)
+    assert t["tp_price"] == pytest.approx(target, abs=0.01)
+    assert t["exit_reason"] == "TP"
+    assert t["exit_price"] == pytest.approx(target, abs=0.01)
+    assert (t["target_price"] - entry) / t["risk_points"] == pytest.approx(2.0)
+    validate_trades(trades, context="pattern_trade")
+
+
+def test_bracket_inverse_w_short_mirrors_the_long_bracket(monkeypatch):
+    df = _m_pattern_frame()
+    _fake_hit_at(
+        monkeypatch,
+        _hit("inverse_w", direction="bearish", stop=None, pivots=_M_PIVOTS),
+    )
+
+    trades = simulate_pattern_trades(
+        df, _bracket_params(pattern_id="bear_flag", side="short"), "TEST", days=None
+    )
+
+    assert len(trades) == 1
+    t = trades[0]
+    entry = float(df["open"].iloc[61])
+    stop = 82.0
+    target = entry - 2 * (stop - entry)
+    assert t["side"] == "SHORT"
+    assert t["entry_price"] == pytest.approx(entry, abs=0.01)
+    assert t["stop_price"] == stop
+    assert t["risk_points"] == pytest.approx(stop - entry)
+    assert t["target_price"] == pytest.approx(target)
+    assert t["exit_reason"] == "TP"
+    assert t["exit_price"] == pytest.approx(target, abs=0.01)
+    assert (entry - t["target_price"]) / t["risk_points"] == pytest.approx(2.0)
+    validate_trades(trades, context="pattern_trade")
+
+
+def test_bracket_same_bar_stop_wins_over_target(monkeypatch):
+    df = _w_pattern_frame()
+    _fake_hit_at(monkeypatch, _hit(stop=None, pivots=_W_PIVOTS))
+    df.iloc[61, df.columns.get_loc("low")] = 117.0
+    df.iloc[61, df.columns.get_loc("high")] = 121.0
+
+    trades = simulate_pattern_trades(df, _bracket_params(pattern_id="bear_flag", side="long"), "TEST", days=None)
+
+    assert len(trades) == 1
+    assert trades[0]["exit_reason"] == "SL"
+    assert trades[0]["exit_price"] == 118.0
+
+
+def test_bracket_stop_wrong_side_skips_entry(monkeypatch):
+    df = _w_pattern_frame()
+    _fake_hit_at(
+        monkeypatch,
+        _hit(
+            stop=119.0,
+            pivots=[
+                {"t": "2026-01-06", "price": 110.0, "kind": "high"},
+                {"t": "2026-01-09", "price": 119.5, "kind": "low"},
+            ],
+        ),
+    )
+
+    assert simulate_pattern_trades(df, _bracket_params(pattern_id="bear_flag", side="long"), "TEST", days=None) == []
+
+
+def test_bracket_uses_pivot_when_hit_stop_is_wrong_side(monkeypatch):
+    df = _w_pattern_frame()
+    _fake_hit_at(monkeypatch, _hit(stop=119.0, pivots=_W_PIVOTS))
+
+    trades = simulate_pattern_trades(df, _bracket_params(pattern_id="bear_flag", side="long"), "TEST", days=None)
+
+    assert len(trades) == 1
+    assert trades[0]["stop_price"] == 118.0
+
+
+def test_bracket_prefers_a_valid_detector_stop_over_the_pivot(monkeypatch):
+    df = _w_pattern_frame()
+    _fake_hit_at(monkeypatch, _hit(stop=117.0, pivots=_W_PIVOTS))
+
+    trades = simulate_pattern_trades(df, _bracket_params(pattern_id="bear_flag", side="long"), "TEST", days=None)
+
+    assert len(trades) == 1
+    assert trades[0]["stop_price"] == 117.0
+
+
+@pytest.mark.parametrize(
+    "value", [0.4, 5.1, 0.0, -1.0, "abc", float("nan"), float("inf"), True]
+)
+def test_rr_target_validation(value):
+    with pytest.raises(ValueError, match="rr_target"):
+        pt._resolve_params({"pattern_id": "bear_flag", "rr_target": value})
+
+
+def test_rr_target_bounds_are_inclusive():
+    assert pt._resolve_params({"pattern_id": "bear_flag", "rr_target": 0.5})["rr_target"] == 0.5
+    assert pt._resolve_params({"pattern_id": "bear_flag", "rr_target": 5})["rr_target"] == 5.0
+
+
+@pytest.mark.parametrize("timeframe", ["1D", "60m", "30m", "15m", "5m"])
+def test_resolve_params_accepts_supported_timeframes(timeframe):
+    cfg = pt._resolve_params({"pattern_id": "bear_flag", "timeframe": timeframe})
+    assert cfg["timeframe"] == timeframe
+
+
+def test_resolve_params_rejects_unknown_timeframe():
+    with pytest.raises(ValueError, match="timeframe"):
+        pt._resolve_params({"pattern_id": "bear_flag", "timeframe": "1h"})
+
+
+def test_resolve_params_rejects_unknown_exit_mode():
+    with pytest.raises(ValueError, match="exit_mode"):
+        pt._resolve_params({"pattern_id": "bear_flag", "exit_mode": "trail"})
+
+
+def test_timeframe_is_forwarded_to_detector_ctx(monkeypatch):
+    df = _frame()
+    seen = []
+    _fake_hit_at(monkeypatch, _hit(), at=-1, seen=seen)
+
+    simulate_pattern_trades(df, _params(timeframe="15m"), "TEST", days=None)
+
+    assert seen
+    assert {ctx.get("timeframe") for ctx in seen} == {"15m"}
+
+
+def test_hold_mode_defaults_stay_unchanged(monkeypatch):
+    cfg = pt._resolve_params({"pattern_id": "bear_flag"})
+    assert cfg["timeframe"] == "1D"
+    assert cfg["exit_mode"] == "hold"
+    assert cfg["rr_target"] == 2.0
+
+    df = _frame()
+    _fake_signal(monkeypatch, {70})
+    default = simulate_pattern_trades(df, _params(), "TEST", days=None)
+    explicit = simulate_pattern_trades(
+        df, _params(timeframe="1D", exit_mode="hold", rr_target=2.0), "TEST", days=None
+    )
+    assert default == explicit
+    assert default[0]["exit_reason"] == "EOD"
+    assert "stop_price" not in default[0]
+    assert "target_price" not in default[0]
+
+
+def _intraday_frame(n: int = 500, freq: str = "5min") -> pd.DataFrame:
+    idx = pd.date_range("2026-01-05 09:15", periods=n, freq=freq, tz="Asia/Kolkata")
+    base = pd.Series(np.linspace(100.0, 200.0, n), index=idx)
+    return pd.DataFrame(
+        {
+            "open": base,
+            "high": base + 0.5,
+            "low": base - 0.5,
+            "close": base + 0.25,
+            "volume": 10_000.0,
+        },
+        index=idx,
+    )
+
+
+def test_intraday_frame_of_500_bars_runs_with_its_timeframe(monkeypatch):
+    df = _intraday_frame(500)
+    seen = []
+    _fake_hit_at(
+        monkeypatch,
+        _hit(
+            stop=None,
+            pivots=[
+                {"t": "t1", "price": 100.0, "kind": "low"},
+                {"t": "t2", "price": 150.0, "kind": "high"},
+                {"t": "t3", "price": 101.0, "kind": "low"},
+            ],
+        ),
+        at=300,
+        seen=seen,
+    )
+
+    trades = simulate_pattern_trades(
+        df,
+        _params(
+            pattern_id="bear_flag",
+            side="long",
+            timeframe="5m",
+            exit_mode="bracket",
+            holding_bars=3,
+        ),
+        "TEST",
+        days=None,
+    )
+
+    assert len(trades) == 1
+    assert {ctx.get("timeframe") for ctx in seen} == {"5m"}
+    t = trades[0]
+    assert t["exit_reason"] == "MAX_HOLDING"
+    assert t["entry_time"] == df.index[301].tz_convert("Asia/Kolkata").strftime("%Y-%m-%dT%H:%M")
+    assert t["exit_time"] == df.index[303].tz_convert("Asia/Kolkata").strftime("%Y-%m-%dT%H:%M")
+
+
+# ---------------------------------------------------------------------------
+# shared local W/M scanner (strict catalog detector is too conservative)
+# ---------------------------------------------------------------------------
+
+
+def _local_wm_record(variant="W", *, conf_idx=60):
+    is_w = variant == "W"
+    return {
+        "variant": variant,
+        "direction": 1 if is_w else -1,
+        "tf": "1D",
+        "conf_idx": conf_idx,
+        "conf": conf_idx,
+        "conf_time": "2026-03-02 09:15:00+05:30",
+        "L_time": "2026-01-20 09:15:00+05:30",
+        "b1_time": "2026-02-10 09:15:00+05:30",
+        "p_time": "2026-02-20 09:15:00+05:30",
+        "b2_time": "2026-03-01 09:15:00+05:30",
+        "b1_price": 116.0 if is_w else 84.0,
+        "p_price": 120.0 if is_w else 80.0,
+        "b2_price": 118.0 if is_w else 82.0,
+        "neck": 119.0 if is_w else 81.5,
+        "conf_close": 119.5 if is_w else 81.0,
+        "quality_score": 82,
+        "quality_grade": "B",
+        "span_bars": 24,
+        "chart_gate_pass": True,
+    }
+
+
+def test_detect_local_wm_signal_normalizes_records():
+    w = _local_wm_record("W")
+    hit = pt.detect_local_wm_signal(w, "w_pattern")
+    assert hit["pattern_id"] == "w_pattern"
+    assert hit["pattern_name"] == "W Pattern"
+    assert hit["direction"] == "bullish"
+    assert hit["status"] == "confirmed"
+    assert hit["confidence"] == 82.0
+    assert hit["breakout_level"] == 119.0
+    assert hit["stop"] == 118.0
+    assert hit["start_date"] == w["L_time"]
+    assert hit["end_date"] == w["conf_time"]
+    assert [p["kind"] for p in hit["pivots"]] == ["low", "high", "low"]
+    assert [p["price"] for p in hit["pivots"]] == [116.0, 120.0, 118.0]
+    assert "span 24" in hit["notes"] and "quality 82" in hit["notes"]
+
+    iw = pt.detect_local_wm_signal(_local_wm_record("Inverse W"), "inverse_w")
+    assert iw["direction"] == "bearish"
+    assert [p["kind"] for p in iw["pivots"]] == ["high", "low", "high"]
+
+    assert pt.detect_local_wm_signal(w, "inverse_w") is None
+    assert pt.detect_local_wm_signal(None, "w_pattern") is None
+
+
+def test_local_wm_scan_runs_once_per_simulation(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
+    calls = []
+
+    def fake_scan(df, tf, **kwargs):
+        calls.append({"bars": len(df), "tf": tf, **kwargs})
+        return []
+
+    monkeypatch.setattr(local_wm, "scan_local_wm", fake_scan)
+    monkeypatch.setattr(pt, "detect_pattern_signal", lambda *a, **k: None)
+
+    trades = simulate_pattern_trades(
+        _w_pattern_frame(), _bracket_params(pattern_id="w_pattern"), "TEST", days=None
+    )
+
+    assert trades == []
+    assert len(calls) == 1
+    assert calls[0] == {
+        "bars": 72,
+        "tf": "1D",
+        "min_span": 4,
+        "include_gates": True,
+        "neckline_tol": "auto",
+        "conf_delay_grace": 2,
+        "outer_pct_max": 0.35,
+    }
+
+
+def test_local_w_hit_at_conf_bar_creates_bracket_trade(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
+    monkeypatch.setattr(
+        local_wm, "scan_local_wm", lambda *a, **k: [_local_wm_record("W", conf_idx=60)]
+    )
+    monkeypatch.setattr(pt, "detect_pattern_signal", lambda *a, **k: None)
+
+    trades = simulate_pattern_trades(
+        _w_pattern_frame(), _bracket_params(pattern_id="w_pattern"), "TEST", days=None
+    )
+
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["pattern_id"] == "w_pattern"
+    assert t["side"] == "LONG"
+    assert t["stop_price"] == 118.0
+    assert t["exit_reason"] == "TP"
+    # Conf on bar 60, entry on bar 61's open: no look-ahead.
+    assert t["signal_date"] == "2026-03-02"
+    assert t["date"] == "2026-03-03"
+
+
+def test_local_inverse_w_hit_only_matches_the_inverse_w_rule(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
+    monkeypatch.setattr(
+        local_wm,
+        "scan_local_wm",
+        lambda *a, **k: [_local_wm_record("Inverse W", conf_idx=60)],
+    )
+    monkeypatch.setattr(pt, "detect_pattern_signal", lambda *a, **k: None)
+
+    assert (
+        simulate_pattern_trades(
+            _m_pattern_frame(), _bracket_params(pattern_id="w_pattern"), "TEST", days=None
+        )
+        == []
+    )
+    trades = simulate_pattern_trades(
+        _m_pattern_frame(), _bracket_params(pattern_id="inverse_w"), "TEST", days=None
+    )
+    assert len(trades) == 1
+    assert trades[0]["side"] == "SHORT"
+    assert trades[0]["stop_price"] == 82.0
+
+
+def test_local_wm_scan_not_called_for_non_w_patterns(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
+    calls = []
+    monkeypatch.setattr(
+        local_wm, "scan_local_wm", lambda *a, **k: calls.append(1) or []
+    )
+    _fake_signal(monkeypatch, {70})
+
+    trades = simulate_pattern_trades(_frame(), _params(), "TEST", days=None)
+
+    assert len(trades) == 1
+    assert calls == []
+
+
+def test_local_wm_scan_failure_falls_back_to_strict(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("scanner exploded")
+
+    monkeypatch.setattr(local_wm, "scan_local_wm", boom)
+    _fake_hit_at(monkeypatch, _hit(stop=None, pivots=_W_PIVOTS))
+
+    trades = simulate_pattern_trades(
+        _w_pattern_frame(), _bracket_params(pattern_id="w_pattern"), "TEST", days=None
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["stop_price"] == 118.0
+
+
+def test_local_wm_records_failing_chart_gate_are_dropped(monkeypatch):
+    import chart_patterns.local_wm as local_wm
+
+    record = {**_local_wm_record("W", conf_idx=60), "chart_gate_pass": False}
+    monkeypatch.setattr(local_wm, "scan_local_wm", lambda *a, **k: [record])
+    monkeypatch.setattr(pt, "detect_pattern_signal", lambda *a, **k: None)
+
+    assert (
+        simulate_pattern_trades(
+            _w_pattern_frame(), _bracket_params(pattern_id="w_pattern"), "TEST", days=None
+        )
+        == []
+    )

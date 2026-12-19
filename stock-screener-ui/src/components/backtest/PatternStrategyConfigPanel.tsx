@@ -3,10 +3,14 @@ import { Badge, Box, Button, Select, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import {
   describePatternStrategy,
+  formatPatternRr,
   patternComboExpression,
+  patternExitModeOf,
   patternName,
+  patternRrTargetOf,
   patternSideLabel,
   patternStrategyTriggerLabel,
+  patternTimeframeOf,
   paramsToPatternStrategy,
   patternDirection,
 } from "@/config/patternStrategy";
@@ -173,12 +177,24 @@ export function PatternStrategyConfigPanel(props: PatternStrategyConfigPanelProp
           </For>
         </Box>
         <Text size="xs" c="dimmed" className="text-ui-micro" data-testid="pattern-strategy-current-meta">
-          {current().patterns.length} pattern{current().patterns.length === 1 ? "" : "s"} ·{" "}
-          {current().trade_plan.holding_bars === 1
-            ? "Exit same-day close"
-            : `Hold ${current().trade_plan.holding_bars} sessions`}
-          {current().trade_plan.stop_loss_pct > 0 ? ` · SL ${current().trade_plan.stop_loss_pct}%` : ""}
-          {current().trade_plan.take_profit_pct > 0 ? ` · TP ${current().trade_plan.take_profit_pct}%` : ""}
+          {[
+            `${current().patterns.length} pattern${current().patterns.length === 1 ? "" : "s"}`,
+            patternTimeframeOf(current().trade_plan),
+            current().trade_plan.holding_bars === 1
+              ? "Exit same-day close"
+              : `Hold ${current().trade_plan.holding_bars} sessions`,
+            current().trade_plan.stop_loss_pct > 0
+              ? `SL ${current().trade_plan.stop_loss_pct}%`
+              : null,
+            current().trade_plan.take_profit_pct > 0
+              ? `TP ${current().trade_plan.take_profit_pct}%`
+              : null,
+            patternExitModeOf(current().trade_plan) === "bracket"
+              ? `bracket ${formatPatternRr(patternRrTargetOf(current().trade_plan))}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </Text>
         <Text size="xs" c="dimmed" className="text-ui-micro" title={describePatternStrategy(current())}>
           {current().patterns.length > 0

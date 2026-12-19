@@ -1,26 +1,33 @@
-"""Pattern-based daily breakout backtest adapter.
+"""Pattern-based breakout backtest adapter.
 
-Signals are detected on completed daily bars with the same chart-pattern
-detectors the Patterns page uses.  Detection is strictly walk-forward: for a
-signal bar ``T`` the detector only receives candles up to and including bar
-``T``'s close.  Entries therefore fill at the **next session's open**
-(``T+1``), which is the honest daily implementation of "short the day open
-after the pattern confirmed" -- no look-ahead is possible.
+Signals are detected on completed bars with the same chart-pattern detectors
+the Patterns page uses.  Detection is strictly walk-forward: for a signal bar
+``T`` the detector only receives candles up to and including bar ``T``'s
+close.  Entries therefore fill at the **next bar's open** (``T+1``), which is
+the honest implementation of "enter after the pattern confirmed" -- no
+look-ahead is possible.  ``timeframe`` (default ``1D``) is forwarded to the
+detectors so intraday frames get their intraday depth floors.
 
 Execution model
 ---------------
 * One position per symbol at a time; no pyramiding.
 * Side comes from the pattern's catalog direction when ``side='auto'``, or
   from the explicit ``long`` / ``short`` override.
-* Entry: next session open after a new matching signal.  A persistent
-  pattern does not re-arm every bar; it must stop matching and later match
-  again before another entry can be scheduled.
-* Exit: configurable ``holding_bars`` (1 = exit at the entry session close;
-  N = exit at the close of the Nth session including the entry session).
-  Optional ``stop_loss_pct`` / ``take_profit_pct`` are checked intrabar
-  against each session's high/low.  When both levels are touched on the
+* Entry: next bar open after a new matching signal.  A persistent pattern
+  does not re-arm every bar; it must stop matching and later match again
+  before another entry can be scheduled.
+* Exit (``exit_mode='hold'``): configurable ``holding_bars`` (1 = exit at
+  the entry bar close; N = exit at the close of the Nth bar including the
+  entry bar).  Optional ``stop_loss_pct`` / ``take_profit_pct`` are checked
+  intrabar against each bar's high/low.  When both levels are touched on the
   same bar, the stop wins (conservative).  An open position at the end of
   the frame is closed at the final bar's close.
+* Exit (``exit_mode='bracket'``): structural bracket from the signal's
+  detector geometry -- stop at the hit ``stop`` when it sits on the correct
+  side of the entry, else at the last matching-extreme pivot (W: B2 low,
+  inverse W: T2 high).  The target is ``rr_target`` x risk.  Intrabar checks
+  start on the entry bar and check the stop first when both are touched.
+  A signal with no valid stop on the correct side is skipped.
 * Costs use the shared ``build_trade_record`` builder so every trade has the
   canonical fields expected by the backtest aggregators and chart renderer.
 """
@@ -28,6 +35,7 @@ Execution model
 from __future__ import annotations
 
 import json
+import logging
 import math
 from datetime import date, datetime, time as dtime, timedelta
 from typing import Any, Dict, List, Optional
@@ -35,11 +43,14 @@ from typing import Any, Dict, List, Optional
 from backtest.adapters import register_adapter
 from backtest.candle_engine import CandleData, build_trade_record
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "DEFAULT_PATTERN_PARAMS",
     "MIN_PATTERN_HISTORY_BARS",
     "PatternTradeCandleAdapter",
     "candles_to_frame",
+    "detect_local_wm_signal",
     "detect_pattern_signal",
     "resolve_combo_side",
     "resolve_pattern_rules",
@@ -48,6 +59,11 @@ __all__ = [
 ]
 
 DAILY_TIMEFRAME = "1D"
+VALID_TIMEFRAMES = ("1D", "60m", "30m", "15m", "5m")
+VALID_EXIT_MODES = ("hold", "bracket")
+DEFAULT_RR_TARGET = 2.0
+MIN_RR_TARGET = 0.5
+MAX_RR_TARGET = 5.0
 MIN_PATTERN_HISTORY_BARS = 60
 MAX_PATTERN_RULES = 20
 _ENTRY_TIME = dtime(9, 15)
@@ -58,6 +74,9 @@ DEFAULT_PATTERN_PARAMS: Dict[str, Any] = {
     "match_mode": "any",
     "side": "auto",
     "signal_status": "confirmed",
+    "timeframe": DAILY_TIMEFRAME,
+    "exit_mode": "hold",
+    "rr_target": DEFAULT_RR_TARGET,
     "holding_bars": 1,
     "stop_loss_pct": 0.0,
     "take_profit_pct": 0.0,
@@ -104,6 +123,16 @@ def _session_dates(index) -> List[date]:
 
 def _session_dt(day: date, clock: dtime) -> datetime:
     return datetime.combine(day, clock, tzinfo=_ist_tz())
+
+
+def _bar_datetime(index, i: int) -> datetime:
+    """IST timestamp of bar ``i`` -- intraday bars keep their real clock time."""
+    import pandas as pd
+
+    ts = pd.Timestamp(index[i])
+    if ts.tz is None:
+        ts = ts.tz_localize("UTC")
+    return ts.tz_convert(_ist_tz()).to_pydatetime()
 
 
 def _blank_to_none(value: Any) -> Optional[str]:
@@ -227,6 +256,30 @@ def _resolve_params(params: Dict[str, Any]) -> Dict[str, Any]:
     side = str(raw.get("side", "auto") or "auto").strip().lower()
     if side not in _VALID_SIDES:
         raise ValueError(f"side must be one of {list(_VALID_SIDES)}")
+    timeframe = str(raw.get("timeframe", DAILY_TIMEFRAME) or DAILY_TIMEFRAME).strip()
+    timeframe = (
+        DAILY_TIMEFRAME if timeframe.lower() == DAILY_TIMEFRAME.lower() else timeframe.lower()
+    )
+    if timeframe not in VALID_TIMEFRAMES:
+        raise ValueError(f"timeframe must be one of {list(VALID_TIMEFRAMES)}")
+    exit_mode = str(raw.get("exit_mode", "hold") or "hold").strip().lower()
+    if exit_mode not in VALID_EXIT_MODES:
+        raise ValueError(f"exit_mode must be one of {list(VALID_EXIT_MODES)}")
+    raw_rr = raw.get("rr_target", DEFAULT_RR_TARGET)
+    if isinstance(raw_rr, bool):
+        raise ValueError(
+            f"rr_target must be a number between {MIN_RR_TARGET} and {MAX_RR_TARGET}"
+        )
+    try:
+        rr_target = float(raw_rr)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"rr_target must be a number between {MIN_RR_TARGET} and {MAX_RR_TARGET}"
+        ) from None
+    if not math.isfinite(rr_target) or not (MIN_RR_TARGET <= rr_target <= MAX_RR_TARGET):
+        raise ValueError(
+            f"rr_target must be a number between {MIN_RR_TARGET} and {MAX_RR_TARGET}"
+        )
     try:
         holding_bars = int(float(raw.get("holding_bars", 1)))
     except (TypeError, ValueError):
@@ -250,6 +303,9 @@ def _resolve_params(params: Dict[str, Any]) -> Dict[str, Any]:
         "match_mode": match_mode,
         "pattern_id": rules[0]["pattern_id"],
         "side": side,
+        "timeframe": timeframe,
+        "exit_mode": exit_mode,
+        "rr_target": rr_target,
         "holding_bars": holding_bars,
         "stop_loss_pct": sl_pct,
         "take_profit_pct": tp_pct,
@@ -506,6 +562,131 @@ def detect_pattern_signal(
     return best
 
 
+_LOCAL_WM_PATTERN_IDS = ("w_pattern", "inverse_w")
+_LOCAL_WM_VARIANTS = {"w_pattern": "w", "inverse_w": "inverse w"}
+
+
+def _variant_token(value: Any) -> str:
+    text = str(value or "").strip().lower().replace("_", " ").replace("-", " ")
+    return "inverse w" if text == "iw" else text
+
+
+def _local_wm_hits(norm_df, timeframe: str) -> Optional[Dict[int, List[Dict[str, Any]]]]:
+    """Run the shared local W/M scanner once and group records by conf bar.
+
+    ``None`` means the scan failed: the caller keeps the strict detector path
+    rather than losing W/M detection entirely.  Only chartable records are
+    kept (``chart_gate_pass`` True, or absent for raw scanner records).
+    """
+    from chart_patterns import local_wm
+
+    try:
+        records = local_wm.scan_local_wm(
+            norm_df,
+            timeframe,
+            min_span=4,
+            include_gates=True,
+            neckline_tol="auto",
+            conf_delay_grace=2,
+            outer_pct_max=0.35,
+        )
+    except Exception as exc:  # a scanner failure must never kill the run
+        logger.warning(
+            "local W/M scan failed (%s); falling back to strict detection", exc
+        )
+        return None
+    hits: Dict[int, List[Dict[str, Any]]] = {}
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        gate = record.get("chart_gate_pass")
+        if gate is not None and not gate:
+            continue
+        try:
+            idx = int(record.get("conf_idx", record.get("conf")))
+        except (TypeError, ValueError):
+            continue
+        hits.setdefault(idx, []).append(record)
+    return hits
+
+
+def detect_local_wm_signal(
+    record: Any,
+    pattern_id: str,
+    *,
+    symbol: str = "",
+    ctx: Optional[dict] = None,
+) -> Optional[Dict[str, Any]]:
+    """Normalize one local W/M scan record to the detector hit shape.
+
+    The shared scanner emits enriched records (``variant``, ``conf_idx``,
+    ``neck``, ``b2_price``, ``conf_close``, quality fields); the simulation
+    loop expects detector-style hits.  Returns ``None`` when the record is
+    not a dict or belongs to the other variant.
+    """
+    if not isinstance(record, dict):
+        return None
+    expected = _LOCAL_WM_VARIANTS.get(pattern_id)
+    if expected is None or _variant_token(record.get("variant")) != expected:
+        return None
+    is_w = pattern_id == "w_pattern"
+    b2_price = _finite_number(record.get("b2_price"))
+    conf_close = _finite_number(record.get("conf_close"))
+    quality = _finite_number(record.get("quality_score"))
+    hit: Dict[str, Any] = {
+        "pattern_id": pattern_id,
+        "pattern_name": "W Pattern" if is_w else "Inverse W",
+        "direction": "bullish" if is_w else "bearish",
+        "status": "confirmed",
+        "confidence": 0.0 if quality is None else quality,
+        "breakout_level": _finite_number(record.get("neck")),
+        "stop": b2_price,
+        "start_date": record.get("L_time"),
+        "end_date": record.get("conf_time"),
+    }
+    if conf_close is not None and b2_price is not None:
+        direction = 1.0 if is_w else -1.0
+        hit["target"] = conf_close + direction * 2 * (conf_close - b2_price)
+    pivots: List[Dict[str, Any]] = []
+    for time_key, price_key, kind in (
+        ("b1_time", "b1_price", "low" if is_w else "high"),
+        ("p_time", "p_price", "high" if is_w else "low"),
+        ("b2_time", "b2_price", "low" if is_w else "high"),
+    ):
+        stamp = record.get(time_key)
+        price = _finite_number(record.get(price_key))
+        if stamp is None or price is None:
+            continue
+        pivots.append({"t": str(stamp), "price": price, "kind": kind})
+    hit["pivots"] = pivots
+    hit["notes"] = (
+        f"local {record.get('variant') or ('W' if is_w else 'Inverse W')}; "
+        f"span {record.get('span_bars')} bars; "
+        f"quality {record.get('quality_score')} ({record.get('quality_grade')})"
+    )
+    return hit
+
+
+def _best_local_hit(
+    records: Optional[List[Dict[str, Any]]],
+    pattern_id: str,
+    *,
+    symbol: str,
+    ctx: Optional[dict],
+) -> Optional[Dict[str, Any]]:
+    best = None
+    best_confidence = -math.inf
+    for record in records or []:
+        hit = detect_local_wm_signal(record, pattern_id, symbol=symbol, ctx=ctx)
+        if hit is None:
+            continue
+        confidence = float(hit.get("confidence") or 0.0)
+        if best is None or confidence > best_confidence:
+            best = hit
+            best_confidence = confidence
+    return best
+
+
 def _arm_levels(entry_price: float, side: str, sl_pct: float, tp_pct: float) -> tuple:
     sl_price = None
     tp_price = None
@@ -514,6 +695,77 @@ def _arm_levels(entry_price: float, side: str, sl_pct: float, tp_pct: float) -> 
     if tp_pct > 0:
         tp_price = entry_price * (1 - tp_pct / 100.0) if side == "SHORT" else entry_price * (1 + tp_pct / 100.0)
     return sl_price, tp_price
+
+
+def _structural_stop(entry_price: float, side: str, signal: Dict[str, Any]) -> Optional[float]:
+    """Stop for the structural bracket, or ``None`` when no honest one exists.
+
+    The detector's ``stop`` wins when it is finite and on the correct side of
+    the entry.  Otherwise the last matching-extreme pivot is used (W: B2 low
+    for a long, inverse W: T2 high for a short).  ``None`` means the caller
+    must skip the entry -- never substitute a fabricated level.
+    """
+    hit_stop = _finite_number(signal.get("stop"))
+    if hit_stop is not None and (
+        (side == "LONG" and hit_stop < entry_price)
+        or (side == "SHORT" and hit_stop > entry_price)
+    ):
+        return hit_stop
+    kind = "low" if side == "LONG" else "high"
+    pivot_price = None
+    for point in signal.get("pivots") or []:
+        if isinstance(point, dict) and point.get("kind") == kind:
+            price = _finite_number(point.get("price"))
+            if price is not None:
+                pivot_price = price
+    if pivot_price is None:
+        return None
+    if side == "LONG" and pivot_price < entry_price:
+        return pivot_price
+    if side == "SHORT" and pivot_price > entry_price:
+        return pivot_price
+    return None
+
+
+def _bracket_levels(
+    entry_price: float, side: str, stop_price: float, rr_target: float
+) -> tuple:
+    """``(target_price, risk_points)`` for a structural stop."""
+    risk = abs(entry_price - stop_price)
+    if risk <= 0:
+        return None, None
+    if side == "SHORT":
+        return entry_price - rr_target * risk, risk
+    return entry_price + rr_target * risk, risk
+
+
+def _bracket_exit_reason(
+    *,
+    side: str,
+    sl_price: Optional[float],
+    tp_price: Optional[float],
+    high: float,
+    low: float,
+    bars_held: int,
+    holding_bars: int,
+    is_last_bar: bool,
+) -> tuple:
+    """Bracket ``(reason, exit_price)``; stop first when both levels touch."""
+    if side == "LONG":
+        if sl_price is not None and low <= sl_price:
+            return "SL", sl_price
+        if tp_price is not None and high >= tp_price:
+            return "TP", tp_price
+    else:
+        if sl_price is not None and high >= sl_price:
+            return "SL", sl_price
+        if tp_price is not None and low <= tp_price:
+            return "TP", tp_price
+    if bars_held >= holding_bars:
+        return "MAX_HOLDING", None
+    if is_last_bar:
+        return "EOD", None
+    return None, None
 
 
 def _position_exit_reason(
@@ -557,7 +809,7 @@ def simulate_pattern_trades(
     days: Optional[int] = None,
     today: Optional[date] = None,
 ) -> List[Dict[str, Any]]:
-    """Run the pattern backtest for one symbol over ``df`` (daily OHLCV).
+    """Run the pattern backtest for one symbol over ``df`` (OHLCV, daily by default).
 
     ``days`` optionally limits **entries** to the trailing calendar window
     (``today - days`` .. today) while still using the full frame for detector
@@ -600,6 +852,9 @@ def simulate_pattern_trades(
             return []
 
     side = resolve_combo_side(rules, cfg["side"])
+    timeframe = cfg["timeframe"]
+    exit_mode = cfg["exit_mode"]
+    rr_target = cfg["rr_target"]
     holding_bars = cfg["holding_bars"]
     sl_pct = cfg["stop_loss_pct"]
     tp_pct = cfg["take_profit_pct"]
@@ -624,6 +879,12 @@ def simulate_pattern_trades(
         min_bars = 0
     start_detect = max(start_detect, min_bars - 1, 0)
 
+    # One local W/M scan per run (never per bar).  ``None`` means it failed
+    # and W/M rules keep the strict detector path.
+    local_hits: Optional[Dict[int, List[Dict[str, Any]]]] = None
+    if any(rule["pattern_id"] in _LOCAL_WM_PATTERN_IDS for rule in rules):
+        local_hits = _local_wm_hits(norm, timeframe)
+
     def _confidence_of(hit: Any) -> float:
         try:
             return float(_hit_value(hit, "confidence", 0.0) or 0.0)
@@ -645,7 +906,7 @@ def simulate_pattern_trades(
         sub = norm.iloc[: i + 1]
         ctx = {
             "symbol": symbol_u,
-            "timeframe": DAILY_TIMEFRAME,
+            "timeframe": timeframe,
             "min_bars": MIN_PATTERN_HISTORY_BARS,
         }
         matched_hits: List[tuple] = []
@@ -656,13 +917,23 @@ def simulate_pattern_trades(
             # boundary on first formation and wait for a completed close beyond
             # it instead of entering before the breakout.
             fetch_filter = "any" if confirmed_only else rule_status
-            hit = detect_pattern_signal(
-                sub,
-                rule["pattern_id"],
-                status_filter=fetch_filter,
-                symbol=symbol_u,
-                ctx=ctx,
-            )
+            if rule["pattern_id"] in _LOCAL_WM_PATTERN_IDS and local_hits is not None:
+                # Local W/M records are keyed by confirmation bar: only a hit
+                # whose conf_idx is exactly this bar may arm an entry.
+                hit = _best_local_hit(
+                    local_hits.get(i),
+                    rule["pattern_id"],
+                    symbol=symbol_u,
+                    ctx=ctx,
+                )
+            else:
+                hit = detect_pattern_signal(
+                    sub,
+                    rule["pattern_id"],
+                    status_filter=fetch_filter,
+                    symbol=symbol_u,
+                    ctx=ctx,
+                )
             if hit is not None and _confidence_of(hit) < float(rule.get("min_confidence", 0.0) or 0.0):
                 hit = None
 
@@ -750,6 +1021,8 @@ def simulate_pattern_trades(
                 "end_date": _hit_value(best_hit, "end_date", None),
                 "signal_date": session_dates[i].isoformat(),
                 "breakout_level": _hit_value(best_hit, "breakout_level", None),
+                "stop": _hit_value(best_hit, "stop", None),
+                "pivots": _serialize_pattern_pivots(_hit_value(best_hit, "pivots", [])),
                 "matched_patterns": matched_patterns,
                 "matched_pattern_names": matched_names,
                 "match_mode": match_mode,
@@ -764,6 +1037,16 @@ def simulate_pattern_trades(
 
     position: Optional[Dict[str, Any]] = None
     pending: Optional[tuple] = None
+
+    def _entry_time(idx: int) -> datetime:
+        if timeframe == DAILY_TIMEFRAME:
+            return _session_dt(session_dates[idx], _ENTRY_TIME)
+        return _bar_datetime(norm.index, idx)
+
+    def _exit_time(idx: int) -> datetime:
+        if timeframe == DAILY_TIMEFRAME:
+            return _session_dt(session_dates[idx], _EXIT_TIME)
+        return _bar_datetime(norm.index, idx)
 
     def _close_position(exit_idx: int, exit_price: float, reason: str) -> None:
         nonlocal position
@@ -786,11 +1069,20 @@ def simulate_pattern_trades(
             "pattern_geometry": sig.get("geometry") or [],
             "entry_mode": "next_open",
         }
+        if position.get("exit_mode") == "bracket":
+            extra.update(
+                {
+                    "stop_price": position.get("sl_price"),
+                    "target_price": position.get("tp_price"),
+                    "rr_target": position.get("rr_target"),
+                    "risk_points": position.get("risk_points"),
+                }
+            )
         rec = build_trade_record(
             entry_price=position["entry_price"],
             exit_price=float(exit_price),
             entry_time=position["entry_time"],
-            exit_time=_session_dt(session_dates[exit_idx], _EXIT_TIME),
+            exit_time=_exit_time(exit_idx),
             qty=trade_size,
             side=position["side"],
             exit_reason=reason,
@@ -809,16 +1101,40 @@ def simulate_pattern_trades(
             if position is None and (cutoff_date is None or session_dates[entry_idx] >= cutoff_date):
                 entry_price = float(opens[i])
                 if math.isfinite(entry_price) and entry_price > 0:
-                    sl_price, tp_price = _arm_levels(entry_price, side, sl_pct, tp_pct)
-                    position = {
-                        "entry_idx": entry_idx,
-                        "entry_price": entry_price,
-                        "entry_time": _session_dt(session_dates[entry_idx], _ENTRY_TIME),
-                        "side": side,
-                        "sl_price": sl_price,
-                        "tp_price": tp_price,
-                        "signal": sig,
-                    }
+                    if exit_mode == "bracket":
+                        stop_price = _structural_stop(entry_price, side, sig)
+                        target_price, risk_points = (
+                            _bracket_levels(entry_price, side, stop_price, rr_target)
+                            if stop_price is not None
+                            else (None, None)
+                        )
+                        # No honest stop on the correct side: skip, never
+                        # fabricate one.
+                        if stop_price is not None and target_price is not None:
+                            position = {
+                                "entry_idx": entry_idx,
+                                "entry_price": entry_price,
+                                "entry_time": _entry_time(entry_idx),
+                                "side": side,
+                                "sl_price": stop_price,
+                                "tp_price": target_price,
+                                "exit_mode": "bracket",
+                                "rr_target": rr_target,
+                                "risk_points": risk_points,
+                                "signal": sig,
+                            }
+                    else:
+                        sl_price, tp_price = _arm_levels(entry_price, side, sl_pct, tp_pct)
+                        position = {
+                            "entry_idx": entry_idx,
+                            "entry_price": entry_price,
+                            "entry_time": _entry_time(entry_idx),
+                            "side": side,
+                            "sl_price": sl_price,
+                            "tp_price": tp_price,
+                            "exit_mode": "hold",
+                            "signal": sig,
+                        }
         elif pending is not None and pending[0] < i:
             # Pending entry was skipped while a position was still open.
             pending = None
@@ -827,7 +1143,12 @@ def simulate_pattern_trades(
         #    the entry session itself and the configured time exit).
         if position is not None:
             bars_held = i - position["entry_idx"] + 1
-            reason, level_price = _position_exit_reason(
+            exit_fn = (
+                _bracket_exit_reason
+                if position.get("exit_mode") == "bracket"
+                else _position_exit_reason
+            )
+            reason, level_price = exit_fn(
                 side=position["side"],
                 sl_price=position.get("sl_price"),
                 tp_price=position.get("tp_price"),
@@ -869,7 +1190,7 @@ def candles_to_frame(candles: CandleData):
 
 
 class PatternTradeCandleAdapter:
-    """StrategyPort adapter for the daily pattern breakout strategy."""
+    """StrategyPort adapter for the pattern breakout strategy."""
 
     def run_on_candles(self, candles, params: dict, symbol: str) -> List[Dict[str, Any]]:
         if candles is None or len(candles) == 0:

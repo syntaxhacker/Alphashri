@@ -2,10 +2,12 @@ import { PATTERN_FAMILIES } from "./patternCatalog";
 import type {
   PatternComboMode,
   PatternDirection,
+  PatternExitMode,
   PatternMeta,
   PatternRule,
   PatternRuleStatus,
   PatternStrategiesPayload,
+  PatternTimeframe,
   PatternTradePlan,
   PatternTradeSide,
   SavedPatternStrategy,
@@ -16,13 +18,48 @@ export const PATTERN_STRATEGIES_SCOPE = "backtest.pattern_strategies";
 export const PATTERN_STRATEGIES_VERSION = 1;
 export const MAX_PATTERN_RULES = 20;
 
+export const DEFAULT_PATTERN_TIMEFRAME: PatternTimeframe = "1D";
+export const DEFAULT_PATTERN_EXIT_MODE: PatternExitMode = "hold";
+export const DEFAULT_PATTERN_RR_TARGET = 2;
+export const MIN_PATTERN_RR_TARGET = 0.5;
+export const MAX_PATTERN_RR_TARGET = 5;
+
+export const PATTERN_TIMEFRAME_OPTIONS: Array<{ value: PatternTimeframe; label: string }> = [
+  { value: "1D", label: "1D (daily)" },
+  { value: "60m", label: "60m" },
+  { value: "30m", label: "30m" },
+  { value: "15m", label: "15m" },
+  { value: "5m", label: "5m" },
+];
+
+export const PATTERN_EXIT_MODE_OPTIONS: Array<{ value: PatternExitMode; label: string }> = [
+  { value: "hold", label: "Hold to close" },
+  { value: "bracket", label: "Bracket" },
+];
+
 export const DEFAULT_PATTERN_TRADE_PLAN: PatternTradePlan = {
   side: "auto",
   holding_bars: 1,
   stop_loss_pct: 0,
   take_profit_pct: 0,
   trade_size: 100,
+  timeframe: DEFAULT_PATTERN_TIMEFRAME,
+  exit_mode: DEFAULT_PATTERN_EXIT_MODE,
+  rr_target: DEFAULT_PATTERN_RR_TARGET,
 };
+
+/** One-click W/M entry-rule preset; the side is left untouched (auto flags mixed direction). */
+export interface PatternQuickPreset {
+  id: string;
+  label: string;
+  patternIds: string[];
+}
+
+export const PATTERN_QUICK_PRESETS: PatternQuickPreset[] = [
+  { id: "w", label: "W Pattern (bullish)", patternIds: ["w_pattern"] },
+  { id: "m", label: "Inverse W / M (bearish)", patternIds: ["inverse_w"] },
+  { id: "wm", label: "W or M combo", patternIds: ["w_pattern", "inverse_w"] },
+];
 
 const STATUS_LABELS: Record<PatternRuleStatus, string> = {
   confirmed: "Confirmed breakout",
@@ -151,7 +188,12 @@ export function clonePatternStrategy(strategy: SavedPatternStrategy): SavedPatte
     description: strategy.description,
     match_mode: strategy.match_mode,
     patterns: strategy.patterns.map((rule) => ({ ...rule })),
-    trade_plan: { ...strategy.trade_plan },
+    trade_plan: {
+      ...strategy.trade_plan,
+      timeframe: patternTimeframeOf(strategy.trade_plan),
+      exit_mode: patternExitModeOf(strategy.trade_plan),
+      rr_target: patternRrTargetOf(strategy.trade_plan),
+    },
   };
 }
 
@@ -216,12 +258,19 @@ export function describePatternStrategy(
   const side = patternSideLabel(strategy);
   const sideWord = side === "Long" || side === "Short" ? side : "Trade";
   const matchWord = strategy.match_mode === "all" ? "all of" : "any of";
+  const timeframe = patternTimeframeOf(strategy.trade_plan);
+  const exitMode = patternExitModeOf(strategy.trade_plan);
+  const rrTarget = patternRrTargetOf(strategy.trade_plan);
   const hold = strategy.trade_plan.holding_bars;
   const holdText = hold === 1 ? "same-day close" : `close of session ${hold}`;
   const riskBits: string[] = [];
   if (strategy.trade_plan.stop_loss_pct > 0) riskBits.push(`SL ${strategy.trade_plan.stop_loss_pct}%`);
   if (strategy.trade_plan.take_profit_pct > 0) riskBits.push(`TP ${strategy.trade_plan.take_profit_pct}%`);
   const riskText = riskBits.length ? `; ${riskBits.join(" / ")} when touched` : "";
+  const execBits: string[] = [];
+  if (timeframe !== DEFAULT_PATTERN_TIMEFRAME) execBits.push(timeframe);
+  if (exitMode === "bracket") execBits.push(`bracket ${formatPatternRr(rrTarget)}`);
+  const execText = execBits.length ? ` · ${execBits.join(" · ")}` : "";
   const statuses = new Set(strategy.patterns.map((rule) => rule.status));
   const trigger =
     statuses.size === 1 && statuses.has("confirmed")
@@ -229,7 +278,7 @@ export function describePatternStrategy(
       : statuses.size === 1 && statuses.has("forming")
         ? "is forming (pre-breakout)"
         : "is active (includes pre-breakout forming)";
-  return `${sideWord} when ${matchWord} ${expression} ${trigger} on a completed 1D bar. Enter next session open; exit at ${holdText}${riskText}. Costs included.`;
+  return `${sideWord} when ${matchWord} ${expression} ${trigger} on a completed ${timeframe} bar. Enter next session open; exit at ${holdText}${riskText}${execText}. Costs included.`;
 }
 
 export function patternStrategyErrors(strategy: SavedPatternStrategy): string[] {
@@ -281,6 +330,61 @@ function _normalizeSide(value: unknown): PatternTradeSide {
   return value === "long" || value === "short" || value === "auto" ? value : "auto";
 }
 
+const TIMEFRAME_ALIASES: Record<string, PatternTimeframe> = {
+  "1d": "1D",
+  d: "1D",
+  day: "1D",
+  daily: "1D",
+  "1440": "1D",
+  "60m": "60m",
+  "1h": "60m",
+  "60": "60m",
+  "30m": "30m",
+  "30": "30m",
+  "15m": "15m",
+  "15": "15m",
+  "5m": "5m",
+  "5": "5m",
+};
+
+/** Canonical timeframe, tolerating legacy minute values and case variants. */
+export function normalizePatternTimeframe(value: unknown): PatternTimeframe {
+  if (value == null) return DEFAULT_PATTERN_TIMEFRAME;
+  const text = typeof value === "number" ? String(Math.round(value)) : String(value).trim();
+  if (!text) return DEFAULT_PATTERN_TIMEFRAME;
+  return TIMEFRAME_ALIASES[text.toLowerCase()] ?? DEFAULT_PATTERN_TIMEFRAME;
+}
+
+export function normalizePatternExitMode(value: unknown): PatternExitMode {
+  return value === "bracket" || value === "hold" ? value : DEFAULT_PATTERN_EXIT_MODE;
+}
+
+/** Bracket target clamped to 0.5–5; empty/invalid input falls back to 1:2. */
+export function normalizePatternRrTarget(value: unknown): number {
+  if (value === null || value === undefined || value === "") return DEFAULT_PATTERN_RR_TARGET;
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_PATTERN_RR_TARGET;
+  return Math.min(MAX_PATTERN_RR_TARGET, Math.max(MIN_PATTERN_RR_TARGET, num));
+}
+
+export function patternTimeframeOf(plan: Pick<PatternTradePlan, "timeframe">): PatternTimeframe {
+  return normalizePatternTimeframe(plan.timeframe);
+}
+
+export function patternExitModeOf(plan: Pick<PatternTradePlan, "exit_mode">): PatternExitMode {
+  return normalizePatternExitMode(plan.exit_mode);
+}
+
+export function patternRrTargetOf(plan: Pick<PatternTradePlan, "rr_target">): number {
+  return normalizePatternRrTarget(plan.rr_target);
+}
+
+/** `1:2` / `1:1.5` display for the bracket reward:risk target. */
+export function formatPatternRr(rrTarget: number): string {
+  const value = normalizePatternRrTarget(rrTarget);
+  return `1:${Number(value.toFixed(2))}`;
+}
+
 /** Tolerant parser for untrusted saved config (unknown patterns are dropped). */
 export function normalizePatternStrategy(raw: unknown): SavedPatternStrategy | null {
   if (!raw || typeof raw !== "object") return null;
@@ -313,6 +417,9 @@ export function normalizePatternStrategy(raw: unknown): SavedPatternStrategy | n
     stop_loss_pct: Math.min(50, Math.max(0, _toNumber(planRaw.stop_loss_pct, 0))),
     take_profit_pct: Math.min(100, Math.max(0, _toNumber(planRaw.take_profit_pct, 0))),
     trade_size: Math.min(5000, Math.max(1, _toInt(planRaw.trade_size, 100))),
+    timeframe: normalizePatternTimeframe(planRaw.timeframe),
+    exit_mode: normalizePatternExitMode(planRaw.exit_mode),
+    rr_target: normalizePatternRrTarget(planRaw.rr_target),
   };
   return {
     id,
@@ -380,6 +487,9 @@ export function paramsToPatternStrategy(
     stop_loss_pct: Math.min(50, Math.max(0, _toNumber(params.stop_loss_pct, 0))),
     take_profit_pct: Math.min(100, Math.max(0, _toNumber(params.take_profit_pct, 0))),
     trade_size: Math.min(5000, Math.max(1, _toInt(params.trade_size, 100))),
+    timeframe: normalizePatternTimeframe(params.timeframe),
+    exit_mode: normalizePatternExitMode(params.exit_mode),
+    rr_target: normalizePatternRrTarget(params.rr_target),
   };
   const id = typeof params.pattern_strategy_id === "string" && params.pattern_strategy_id.trim()
     ? params.pattern_strategy_id.trim()
@@ -418,6 +528,9 @@ export function patternStrategyToParams(
     stop_loss_pct: strategy.trade_plan.stop_loss_pct,
     take_profit_pct: strategy.trade_plan.take_profit_pct,
     trade_size: strategy.trade_plan.trade_size,
+    timeframe: patternTimeframeOf(strategy.trade_plan),
+    exit_mode: patternExitModeOf(strategy.trade_plan),
+    rr_target: patternRrTargetOf(strategy.trade_plan),
     pattern_strategy_id: strategy.id,
     pattern_strategy_name: strategy.name,
   };

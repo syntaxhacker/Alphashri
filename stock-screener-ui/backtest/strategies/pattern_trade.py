@@ -1,11 +1,15 @@
-"""Daily chart-pattern breakout backtest strategy.
+"""Chart-pattern breakout backtest strategy.
 
 Lets a user choose any pattern from the chart-pattern catalog (for example
 ``bear_flag``), a side (or automatic pattern direction), and an exit plan
 (hold N sessions, optional stop/target).  Signals are detected on completed
-daily bars with the same detector engine used by the Patterns page, and fill
-at the next session's open -- see ``backtest/adapters/pattern_trade.py`` for
-the exact no-look-ahead execution rules.
+bars with the same detector engine used by the Patterns page, and fill at
+the next session's open -- see ``backtest/adapters/pattern_trade.py`` for the
+exact no-look-ahead execution rules.
+
+NSE symbols use the chart-patterns candle cache; futures symbols (for example
+``MNQ=F``) are routed through ``market_data.futures_data`` so W/M patterns can
+run on intraday futures bars.
 """
 
 from __future__ import annotations
@@ -27,6 +31,13 @@ from ..adapters.pattern_trade import (
 from ..stats import compute_stats
 
 register_adapter("pattern_trade", PatternTradeCandleAdapter())
+
+TIMEFRAME_OPTIONS: tuple = ("1D", "60m", "30m", "15m", "5m")
+EXIT_MODE_OPTIONS: tuple = ("hold", "bracket")
+# Intraday frames are legitimately shorter than the daily detector floor: a
+# 5m session yields far fewer bars than a year of dailies, so keep a low floor
+# instead of rejecting a usable frame.
+INTRADAY_MIN_HISTORY_BARS = 40
 
 
 def _pattern_ids() -> List[str]:
@@ -150,26 +161,60 @@ def _build_result(symbol: str, trades: List[Dict[str, Any]], include_costs: bool
     }
 
 
+def _timeframe_id(params: Dict[str, Any]) -> str:
+    raw = params.get("timeframe", "1D")
+    return str(raw).strip() if raw not in (None, "") else "1D"
+
+
+def _futures_data_module():
+    """Lazy import of the optional futures data layer (patch seam for tests)."""
+    import importlib
+
+    try:
+        return importlib.import_module("market_data.futures_data")
+    except ModuleNotFoundError as exc:
+        if exc.name == "market_data.futures_data":
+            return None
+        raise
+
+
 def run_single_stock_backtest(args):
     """Run the pattern backtest for one symbol (multiprocessing-friendly)."""
     symbol = str(args[0] if len(args) > 0 else "").strip().upper()
-    params = dict(args[1] or {}) if len(args) > 1 else {}
-    days = args[2] if len(args) > 2 else 90
-    days_int = int(days or 90)
     try:
+        params = dict(args[1] or {}) if len(args) > 1 else {}
+        days = args[2] if len(args) > 2 else 90
+        days_int = int(days or 90)
+        tf_id = _timeframe_id(params)
+
         from chart_patterns import candles as chart_candles
 
-        fetch_kwargs: Dict[str, Any] = {}
-        if days_int > 365:
-            # The default 1D cache only covers ~730 calendar days. For longer
-            # user windows request the explicit range plus a 365d detector
-            # warm-up so entries across the whole requested period are tested.
-            warmup_start = datetime.now(_ist_tz()).date() - timedelta(days=days_int + 365)
-            fetch_kwargs["from_date"] = warmup_start.isoformat()
-        df = chart_candles.fetch_for_timeframe(symbol, "1D", **fetch_kwargs)
+        futures_mod = _futures_data_module()
+        is_futures = bool(
+            futures_mod is not None and futures_mod.is_futures_symbol(symbol)
+        )
+        if is_futures:
+            # Futures history comes from Yahoo, whose intraday window is
+            # capped by the provider itself; ask for the user window with a
+            # 60-day floor so a short "days" still yields enough bars.
+            from_date = (
+                datetime.now(_ist_tz()).date() - timedelta(days=max(days_int, 60))
+            ).isoformat()
+            df = futures_mod.fetch_futures_frame(symbol, tf_id, from_date=from_date)
+        else:
+            fetch_kwargs: Dict[str, Any] = {}
+            if tf_id == "1D" and days_int > 365:
+                # The default 1D cache only covers ~730 calendar days. For longer
+                # user windows request the explicit range plus a 365d detector
+                # warm-up so entries across the whole requested period are tested.
+                warmup_start = datetime.now(_ist_tz()).date() - timedelta(days=days_int + 365)
+                fetch_kwargs["from_date"] = warmup_start.isoformat()
+            df = chart_candles.fetch_for_timeframe(symbol, tf_id, **fetch_kwargs)
+
         if df is None or getattr(df, "empty", True):
             return {"symbol": symbol, "success": False, "error": "No data"}
-        if len(df) < MIN_PATTERN_HISTORY_BARS:
+        min_bars = MIN_PATTERN_HISTORY_BARS if tf_id == "1D" else INTRADAY_MIN_HISTORY_BARS
+        if len(df) < min_bars:
             return {"symbol": symbol, "success": False, "error": "No data / short history"}
 
         trades = simulate_pattern_trades(df, params, symbol, days=days_int)
@@ -213,6 +258,13 @@ class PatternTradeStrategy(BaseStrategy):
     @classmethod
     def get_params(cls) -> List[StrategyParam]:
         return [
+            StrategyParam(
+                key="timeframe",
+                label="Timeframe",
+                type="select",
+                default="1D",
+                options=list(TIMEFRAME_OPTIONS),
+            ),
             StrategyParam(
                 key="pattern_id",
                 label="Pattern",
@@ -269,6 +321,22 @@ class PatternTradeStrategy(BaseStrategy):
                 step=0.5,
             ),
             StrategyParam(
+                key="exit_mode",
+                label="Exit mode",
+                type="select",
+                default="hold",
+                options=list(EXIT_MODE_OPTIONS),
+            ),
+            StrategyParam(
+                key="rr_target",
+                label="Risk/reward target",
+                type="number",
+                default=2.0,
+                min=0.5,
+                max=5,
+                step=0.5,
+            ),
+            StrategyParam(
                 key="trade_size",
                 label="Trade size (qty)",
                 type="number",
@@ -283,6 +351,20 @@ class PatternTradeStrategy(BaseStrategy):
         params = params if isinstance(params, dict) else {}
         errors: List[str] = []
         catalog = _pattern_catalog()
+
+        tf_id = _timeframe_id(params)
+        if tf_id not in TIMEFRAME_OPTIONS:
+            errors.append(f"Timeframe must be one of {', '.join(TIMEFRAME_OPTIONS)}")
+
+        exit_mode = str(params.get("exit_mode", "hold") or "hold").strip().lower()
+        if exit_mode not in EXIT_MODE_OPTIONS:
+            errors.append("Exit mode must be hold or bracket")
+
+        rr_target, err = _parse_float_param(params, "rr_target", 2.0)
+        if err:
+            errors.append("Risk/reward target must be a number")
+        elif rr_target is not None and not (0.5 <= rr_target <= 5):
+            errors.append("Risk/reward target must be between 0.5 and 5")
 
         rules: List[Dict[str, Any]] = []
         try:
