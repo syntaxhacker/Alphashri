@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, Suspense, createMemo, lazy } from "solid-js";
 import type { ComponentProps, JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
 import type { DeskOverlayKey } from "./niftyReportStore.types";
@@ -12,18 +12,40 @@ import { NiftyDeskPlan } from "./NiftyDeskPlan";
 import { NiftyGammaStrip } from "./NiftyGammaStrip";
 import { NiftyGexProfile } from "./NiftyGexProfile";
 import { NiftyDeltaPositioning } from "./NiftyDeltaPositioning";
-import { NiftyChartPanel } from "./NiftyChartPanel";
-import { NiftyIvSkew } from "./NiftyIvSkew";
-import { NiftyDoiHeatmap } from "./NiftyDoiHeatmap";
-import { NiftyFlowStrip } from "./NiftyFlowStrip";
-import { NiftyPressureLane } from "./NiftyPressureLane";
 import { IndexMoversModal } from "./IndexMoversModal";
-import { NiftyFlowChart } from "./NiftyFlowChart";
-import { NiftyFuturesPanel } from "./NiftyFuturesPanel";
-import { NiftyItmPeFlowPanel } from "./NiftyItmPeFlow";
 import { buildFlowSeries } from "./niftyFlowSeries";
 import { NiftyOiChain, getNiftyOiColumns } from "./reportCells";
 import type { NiftyStrike } from "@/types/niftyReport";
+
+// Overlay bodies mount only when their drawer opens (PanelModal renders
+// nothing while closed), so their modules load on demand instead of with the
+// always-mounted overlays chunk.
+const NiftyDoiHeatmap = lazy(() =>
+  import("./NiftyDoiHeatmap").then((m) => ({ default: m.NiftyDoiHeatmap })),
+);
+const NiftyIvSkew = lazy(() =>
+  import("./NiftyIvSkew").then((m) => ({ default: m.NiftyIvSkew })),
+);
+const NiftyPressureLane = lazy(() =>
+  import("./NiftyPressureLane").then((m) => ({ default: m.NiftyPressureLane })),
+);
+const NiftyFlowStrip = lazy(() =>
+  import("./NiftyFlowStrip").then((m) => ({ default: m.NiftyFlowStrip })),
+);
+const NiftyFlowChart = lazy(() =>
+  import("./NiftyFlowChart").then((m) => ({ default: m.NiftyFlowChart })),
+);
+const NiftyFuturesPanel = lazy(() =>
+  import("./NiftyFuturesPanel").then((m) => ({ default: m.NiftyFuturesPanel })),
+);
+const NiftyItmPeFlowPanel = lazy(() =>
+  import("./NiftyItmPeFlow").then((m) => ({ default: m.NiftyItmPeFlowPanel })),
+);
+// The fullscreen chart reuses the monitor's chart module; it is already in
+// memory whenever a report has rendered, so the overlay can defer it too.
+const NiftyChartPanel = lazy(() =>
+  import("./NiftyChartPanel").then((m) => ({ default: m.NiftyChartPanel })),
+);
 
 const TF_OPTIONS = ["1m", "5m", "15m"] as const;
 
@@ -181,21 +203,23 @@ export function ReportOverlays() {
           >
             <Show when={store.data.report()}>
               {(current) => (
-                <NiftyChartPanel
-                  report={current()}
-                  bursts={store.data.effectiveBursts()}
-                  tape={store.data.tape()}
-                  spotPoints={store.data.oiPoints()}
-                  flipAt={store.data.flipAt()}
-                  wallsSource={store.walls.data()}
-                  mode={store.selection.mode()}
-                  view={ui.view()}
-                  symbol={store.selection.symbol()}
-                  asOf={store.replay.frameT() ?? undefined}
-                  timeframe={ui.chartTf()}
-                  onTimeframeChange={(tf) => ui.handleChartTf(tf)}
-                  fillContainer
-                />
+                <Suspense fallback={null}>
+                  <NiftyChartPanel
+                    report={current()}
+                    bursts={store.data.effectiveBursts()}
+                    tape={store.data.tape()}
+                    spotPoints={store.data.oiPoints()}
+                    flipAt={store.data.flipAt()}
+                    wallsSource={store.walls.data()}
+                    mode={store.selection.mode()}
+                    view={ui.view()}
+                    symbol={store.selection.symbol()}
+                    asOf={store.replay.frameT() ?? undefined}
+                    timeframe={ui.chartTf()}
+                    onTimeframeChange={(tf) => ui.handleChartTf(tf)}
+                    fillContainer
+                  />
+                </Suspense>
               )}
             </Show>
           </Box>
@@ -213,7 +237,11 @@ export function ReportOverlays() {
       >
         <Box data-testid="nifty-futures-drawer" className="w-full min-w-0">
           <Show when={store.data.report()?.futures}>
-            {(futures) => <NiftyFuturesPanel futures={futures()} />}
+            {(futures) => (
+              <Suspense fallback={null}>
+                <NiftyFuturesPanel futures={futures()} />
+              </Suspense>
+            )}
           </Show>
         </Box>
       </PanelModal>
@@ -227,7 +255,9 @@ export function ReportOverlays() {
         <Box data-testid="nifty-itm-pe-drawer" className="w-full min-w-0">
           <Show when={store.data.report()?.itm_pe_flow}>
             {(itm) => (
-              <NiftyItmPeFlowPanel flow={itm()} spot={store.data.report()?.spot ?? 0} />
+              <Suspense fallback={null}>
+                <NiftyItmPeFlowPanel flow={itm()} spot={store.data.report()?.spot ?? 0} />
+              </Suspense>
             )}
           </Show>
         </Box>
@@ -259,14 +289,16 @@ export function ReportOverlays() {
         onClose={() => ui.setHeatExpand(false)}
       >
         <Box data-testid="nifty-heatmap-expanded-body" className="h-[78vh] flex min-h-0">
-          <NiftyDoiHeatmap
-            rows={heatRows()}
-            mode={ui.heatMode()}
-            onModeChange={ui.setHeatMode}
-            playheadT={store.replay.frameT()}
-            startTime={store.data.intradayStart()}
-            widthPts={(store.data.metrics()?.strikeStep ?? 50) * 20}
-          />
+          <Suspense fallback={null}>
+            <NiftyDoiHeatmap
+              rows={heatRows()}
+              mode={ui.heatMode()}
+              onModeChange={ui.setHeatMode}
+              playheadT={store.replay.frameT()}
+              startTime={store.data.intradayStart()}
+              widthPts={(store.data.metrics()?.strikeStep ?? 50) * 20}
+            />
+          </Suspense>
         </Box>
       </PanelModal>
 
@@ -278,7 +310,9 @@ export function ReportOverlays() {
         autoHeight
       >
         <Box data-testid="nifty-flow-expanded-body" className="w-full min-w-0">
-          <NiftyFlowStrip rows={store.data.tapeRows()} />
+          <Suspense fallback={null}>
+            <NiftyFlowStrip rows={store.data.tapeRows()} />
+          </Suspense>
         </Box>
       </PanelModal>
 
@@ -301,7 +335,9 @@ export function ReportOverlays() {
             <span>last 3-min {pressureRange().last3Ratio.toFixed(1)}×</span>
           </Box>
           <Box className="flex-1 min-h-0 flex items-stretch">
-            <NiftyPressureLane series={pressureRange()} height={420} showAxis />
+            <Suspense fallback={null}>
+              <NiftyPressureLane series={pressureRange()} height={420} showAxis />
+            </Suspense>
           </Box>
         </Box>
       </PanelModal>
@@ -328,7 +364,9 @@ export function ReportOverlays() {
             <span>{Math.round(flowSeries().shortShare * 100)}% short book Γ</span>
             <span>{flowSeries().points.length} buckets</span>
           </Box>
-          <NiftyFlowChart series={flowSeries()} height={420} showAxis />
+          <Suspense fallback={null}>
+            <NiftyFlowChart series={flowSeries()} height={420} showAxis />
+          </Suspense>
         </Box>
       </PanelModal>
 
@@ -340,12 +378,14 @@ export function ReportOverlays() {
         <Box data-testid="nifty-ivskew-modal">
           <Show when={store.data.report()}>
             {(current) => (
-              <NiftyIvSkew
-                strikes={current().strikes}
-                spot={current().spot}
-                ivSurface={current().iv_surface}
-                premiumEdge={current().premium_edge}
-              />
+              <Suspense fallback={null}>
+                <NiftyIvSkew
+                  strikes={current().strikes}
+                  spot={current().spot}
+                  ivSurface={current().iv_surface}
+                  premiumEdge={current().premium_edge}
+                />
+              </Suspense>
             )}
           </Show>
         </Box>

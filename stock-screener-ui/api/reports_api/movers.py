@@ -358,6 +358,13 @@ async def get_index_movers(
     return _slice_movers(full, limit_int)
 
 
+# Close attribution mounts on this router (prefix /api/reports, tag "reports")
+# so it is served at /api/reports/close-attribution with no extra app wiring.
+from api.reports_api.close_attribution import router as _close_attribution_router
+
+router.include_router(_close_attribution_router)
+
+
 __all__ = [
     "router",
     "NIFTY50_SYMBOLS",

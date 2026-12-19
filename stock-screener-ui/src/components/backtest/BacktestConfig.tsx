@@ -2,11 +2,14 @@ import { createMemo, createEffect, createSignal, onMount, For, Show, onCleanup, 
 import { Select, NumberInput, Checkbox, Button, Text, Box, Menu } from "@/ui";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
-import { DEFAULT_DAYS } from "../../state/backtest";
+import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
 import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
+import { patternStrategyToParams } from "../../config/patternStrategy";
+import type { SavedPatternStrategy } from "../../types/patternStrategy";
 import * as palette from "@/ui/palette";
 import { ParamInput } from "./ParamInput";
 import { SymbolChips } from "./SymbolChips";
+import { PatternStrategyConfigPanel } from "./PatternStrategyConfigPanel";
 interface BacktestConfigProps {
   strategies: Strategy[];
   variations: StrategyVariation[];
@@ -28,11 +31,13 @@ interface BacktestConfigProps {
   onReset: () => void;
   onRun: () => void;
   onRunAndSave: () => void;
+  /** Atomic apply of a saved pattern combo (set strategy + combo params). */
+  onApplyPatternStrategy?: (strategy: SavedPatternStrategy) => void;
 }
 
 const FIELD_LABEL_STYLE = { "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 };
 
-function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline?: boolean; className?: string; children?: JSX.Element }) {
+function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline?: boolean; className?: string; title?: string; children?: JSX.Element }) {
   const labelNode = () =>
     props.label ? (
       props.htmlFor ? (
@@ -53,8 +58,12 @@ function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline
   // rather than an if-branch on a prop read once at mount.
   return (
     <Box
-      className={`${props.inline ? "flex min-w-0 items-center gap-2" : "flex flex-col gap-1 min-w-0"}${props.className ? ` ${props.className}` : ""}`}
+      // The grid variant stretches to its row and pins the control to the
+      // bottom, so a wrapped 2-line label cannot push its own input below the
+      // sibling column's input (measured 14px offset at the 320px rail).
+      className={`${props.inline ? "flex min-w-0 items-center gap-2" : "flex h-full min-w-0 flex-col justify-between gap-1"}${props.className ? ` ${props.className}` : ""}`}
       style={{ "grid-column": props.span ? "1 / -1" : undefined }}
+      title={props.title}
     >
       <Box className={props.inline ? "w-[72px] shrink-0" : undefined}>{labelNode()}</Box>
       <Box className={props.inline ? "flex min-w-0 flex-1 flex-col gap-1" : "contents"}>{props.children}</Box>
@@ -64,6 +73,14 @@ function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline
 
 export function BacktestConfig(props: BacktestConfigProps) {
   const selectedVariationData = createMemo(() => props.variations.find((v) => v.id === props.selectedVariation));
+  const selectedDescription = createMemo(() => {
+    const variationDescription = selectedVariationData()?.description;
+    if (variationDescription) return variationDescription;
+    const active = props.strategies.find(
+      (s) => s.id.toLowerCase() === (props.selectedStrategy || "").toLowerCase(),
+    );
+    return active?.description || "";
+  });
 
   createEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -135,6 +152,14 @@ export function BacktestConfig(props: BacktestConfigProps) {
       ?? (props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined),
   );
 
+  // The Select input clips its value at narrow rail widths (no text-overflow
+  // of its own), so the field carries the full label as a hover title.
+  const selectLabel = createMemo(() => {
+    const value = selectValue();
+    if (!value) return "";
+    return selectData().find((option) => option.value === value)?.label ?? value;
+  });
+
   const handleVariationChange = (value: string | null) => {
     if (value && value.startsWith("strategy:")) {
       props.onStrategyChange(value.slice("strategy:".length));
@@ -146,6 +171,22 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const handleRunAndSave = () => {
     props.onSaveToHistoryChange(true);
     props.onRunAndSave();
+  };
+
+  const isPatternTrade = createMemo(
+    () => (props.selectedStrategy || "").toLowerCase() === "pattern_trade",
+  );
+
+  const handleApplyPatternStrategy = (strategy: SavedPatternStrategy) => {
+    if (props.onApplyPatternStrategy) {
+      props.onApplyPatternStrategy(strategy);
+      return;
+    }
+    // Standalone/test callers without the atomic action still work.
+    props.onStrategyChange("pattern_trade");
+    for (const [key, value] of Object.entries(patternStrategyToParams(strategy))) {
+      props.onParamChange(key, value);
+    }
   };
 
   // Param widgets render from the generated backend schema for the selected
@@ -176,6 +217,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
   // keyboard-focusable labelled region only while it actually overflows.
   let paramsEl: HTMLDivElement | undefined;
   let paramsObserver: ResizeObserver | null = null;
+  let paramsMutationObserver: MutationObserver | null = null;
   const [paramsOverflowing, setParamsOverflowing] = createSignal(false);
   const [paramsAtBottom, setParamsAtBottom] = createSignal(true);
   const measureParams = () => {
@@ -192,11 +234,20 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const observeParams = (el: HTMLDivElement | undefined) => {
     paramsObserver?.disconnect();
     paramsObserver = null;
+    paramsMutationObserver?.disconnect();
+    paramsMutationObserver = null;
     paramsEl = el;
     if (el && typeof ResizeObserver !== "undefined") {
       paramsObserver = new ResizeObserver(measureParams);
       paramsObserver.observe(el);
       if (el.firstElementChild) paramsObserver.observe(el.firstElementChild);
+    }
+    // The scrollport's box survives a strategy switch, so a ResizeObserver
+    // alone would leave the fade/region state stale after the params change
+    // (same reason CollapsiblePanel watches its body for mutations).
+    if (el && typeof MutationObserver !== "undefined") {
+      paramsMutationObserver = new MutationObserver(measureParams);
+      paramsMutationObserver.observe(el, { childList: true, subtree: true, characterData: true });
     }
     measureParams();
   };
@@ -206,6 +257,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
     onCleanup(() => {
       window.removeEventListener("resize", onResize);
       paramsObserver?.disconnect();
+      paramsMutationObserver?.disconnect();
     });
   });
 
@@ -258,14 +310,14 @@ export function BacktestConfig(props: BacktestConfigProps) {
     >
       <Box
         data-testid="config-pinned-top"
-        className={`flex shrink-0 flex-col gap-2 border-b border-fin-border bg-fin-surface px-4 ${
+        className={`flex shrink-0 flex-col gap-2 border-b border-fin-border bg-fin-surface px-2 ${
           tight() ? "" : "py-2"
         }`}
       >
-      <Field label="Strategy" inline htmlFor="variation-select">
+      <Field label="Strategy" inline htmlFor="variation-select" title={selectLabel() || undefined}>
         <Select
           id="variation-select"
-          className="config-variation-select"
+          className="config-variation-select [&_input]:text-ellipsis"
           data-testid="variation-select"
           placeholder="Select strategy or template"
           value={selectValue()}
@@ -276,9 +328,14 @@ export function BacktestConfig(props: BacktestConfigProps) {
           searchable
           w="100%"
         />
-        <Show when={!squeezed() && selectedVariationData()?.description}>
-          <Text size="xs" c="dimmed" style={{ "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis" }}>
-            {selectedVariationData()?.description}
+        <Show when={!squeezed() && selectedDescription()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            title={selectedDescription()}
+            style={{ "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis" }}
+          >
+            {selectedDescription()}
           </Text>
         </Show>
       </Field>
@@ -298,7 +355,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       <div
         ref={observeParams}
         data-testid="config-params-scroll"
-        className={`min-h-0 flex-1 snap-y snap-proximity overflow-auto px-4 ${tight() ? "" : "py-2"}`}
+        className={`min-h-0 flex-1 snap-y snap-proximity overflow-auto px-2 ${tight() ? "" : "py-2"}`}
         role={paramsOverflowing() ? "region" : undefined}
         tabIndex={paramsOverflowing() ? 0 : undefined}
         aria-label={paramsOverflowing() ? "Backtest parameters — scroll for more" : undefined}
@@ -312,40 +369,51 @@ export function BacktestConfig(props: BacktestConfigProps) {
           </Box>
         </Show>
       <Show
-        when={hasParams()}
+        when={!isPatternTrade()}
         fallback={
-          <Text size="xs" c="dimmed" className="mt-2 block">
-            {emptyParamsText()}
-          </Text>
+          <PatternStrategyConfigPanel
+            params={props.params}
+            onApplyPatternStrategy={handleApplyPatternStrategy}
+            onRun={props.onRun}
+          />
         }
       >
-        <Box className="mt-2 grid grid-cols-2 items-start gap-2">
-        <For each={visibleParams()}>{(param) => (
-          <Field label={param.label} className="snap-start">
-            {/* Boolean params render a bare 24px checkbox; centre it in the same
-                30px control band as sibling number/select inputs so every param
-                row measures the same height (label+gap+30). */}
-            <Show
-              when={param.type === "boolean"}
-              fallback={
-                <ParamInput
-                  param={param}
-                  value={props.params[param.key]}
-                  onChange={(value) => props.onParamChange(param.key, value)}
-                />
-              }
-            >
-              <Box className="flex min-h-[30px] items-center" data-testid={`param-${param.key}-control`}>
-                <ParamInput
-                  param={param}
-                  value={props.params[param.key]}
-                  onChange={(value) => props.onParamChange(param.key, value)}
-                />
-              </Box>
-            </Show>
-          </Field>
-        )}</For>
-        </Box>
+        <Show
+          when={hasParams()}
+          fallback={
+            <Text size="xs" c="dimmed" className="mt-2 block">
+              {emptyParamsText()}
+            </Text>
+          }
+        >
+          <Box className="mt-2 grid grid-cols-2 items-stretch gap-2">
+          <For each={visibleParams()}>{(param) => (
+            <Field label={param.label} className="snap-start">
+              {/* Boolean params render a bare 24px checkbox; centre it in the same
+                  30px control band as sibling number/select inputs so every param
+                  row measures the same height (label+gap+30). */}
+              <Show
+                when={param.type === "boolean"}
+                fallback={
+                  <ParamInput
+                    param={param}
+                    value={props.params[param.key]}
+                    onChange={(value) => props.onParamChange(param.key, value)}
+                  />
+                }
+              >
+                <Box className="flex min-h-[30px] items-center" data-testid={`param-${param.key}-control`}>
+                  <ParamInput
+                    param={param}
+                    value={props.params[param.key]}
+                    onChange={(value) => props.onParamChange(param.key, value)}
+                  />
+                </Box>
+              </Show>
+            </Field>
+          )}</For>
+          </Box>
+        </Show>
       </Show>
       </div>
       <Show when={paramsOverflowing() && !paramsAtBottom()}>
@@ -360,7 +428,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
 
       <Box
         data-testid="config-pinned-footer"
-        className={`shrink-0 border-t border-fin-border bg-fin-surface px-4 ${
+        className={`shrink-0 border-t border-fin-border bg-fin-surface px-2 ${
           tight() ? "" : "py-2"
         }`}
       >
@@ -378,7 +446,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
                 value={props.days}
                 onChange={(v) => props.onDaysChange(Number(v) || DEFAULT_DAYS)}
                 min={30}
-                max={365}
+                max={MAX_BACKTEST_DAYS}
                 step={30}
                 size="sm"
                 w="100%"
@@ -416,14 +484,15 @@ export function BacktestConfig(props: BacktestConfigProps) {
         <Menu position="top-end">
           <Menu.Target>
             <Button
-              variant="filled"
+              variant="light"
               size="sm"
               disabled={props.isRunning || props.selectedSymbols.length === 0}
               aria-label="Open run options menu"
+              title="Run options"
               data-testid="run-menu-btn"
               className="flex items-center justify-center w-[30px] px-0"
             >
-              <IconChevronDown size={12} />
+              <IconChevronDown size={16} stroke={2.5} />
             </Button>
           </Menu.Target>
           <Menu.Dropdown>

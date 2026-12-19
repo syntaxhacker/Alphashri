@@ -201,4 +201,109 @@ describe("BacktestHistory", () => {
     await waitFor(() => expect(screen.getByText("No backtest history")).toBeInTheDocument());
     vi.unstubAllGlobals();
   });
+
+  it("fills the rail panel: the table owns a bounded scrollport, not a 65vh content height", async () => {
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await screen.findByText("ORB Best");
+    const stack = screen.getByTestId("backtest-history");
+    expect(stack).toHaveClass("h-full");
+    expect(stack).toHaveClass("min-h-0");
+    const container = document.getElementById("paper-tanstack-history-table") as HTMLElement;
+    expect(container).toBeTruthy();
+    expect(container.style.flex).toBe("1 1 0%");
+    expect(container.style.maxHeight).toBe("");
+    expect(container.querySelector(".paper-tanstack-scroll")).toBeTruthy();
+  });
+
+  it("pins the header to one row at 320px: count truncates, actions never wrap", async () => {
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await screen.findByText("ORB Best");
+    const header = screen.getByTestId("history-header");
+    expect(header.className).toContain("flex-nowrap");
+    const count = header.querySelector("p") as HTMLElement;
+    expect(count.className).toContain("min-w-0");
+    expect(count.style.overflow).toBe("hidden");
+    expect(count.style.textOverflow).toBe("ellipsis");
+    expect(count.style.whiteSpace).toBe("nowrap");
+    const actions = screen.getByTestId("history-clear-all-btn").parentElement as HTMLElement;
+    expect(actions.style.flexWrap).toBe("nowrap");
+  });
+
+  it("keeps the header in the empty state so Refresh is not a dead end", async () => {
+    fetchBacktestHistory.mockResolvedValue([]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByText("No backtest history")).toBeInTheDocument();
+    expect(screen.getByText("0 backtests saved")).toBeInTheDocument();
+    expect(screen.getByTestId("history-clear-all-btn")).toBeDisabled();
+    expect(screen.getByTestId("history-refresh-btn")).toBeEnabled();
+  });
+
+  it("shows the error state with a retry that refetches and a persistent header", async () => {
+    fetchBacktestHistory.mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce([item]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByTestId("backtest-history-error")).toBeInTheDocument();
+    expect(screen.getByText("0 backtests saved")).toBeInTheDocument();
+    expect(screen.getByTestId("history-clear-all-btn")).toBeDisabled();
+    await fireEvent.click(screen.getByTestId("history-retry-btn"));
+    expect(await screen.findByText("ORB Best")).toBeInTheDocument();
+    expect(fetchBacktestHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the loaded table visible while a refresh is in flight", async () => {
+    let resolveRefresh!: (value: BacktestHistoryItem[]) => void;
+    fetchBacktestHistory
+      .mockResolvedValueOnce([item])
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveRefresh = resolve)));
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await screen.findByText("ORB Best");
+    await fireEvent.click(screen.getByTestId("history-refresh-btn"));
+    expect(screen.getByTestId("history-table")).toBeInTheDocument();
+    expect(screen.getByText("1 backtest saved")).toBeInTheDocument();
+    resolveRefresh([item]);
+    await waitFor(() => expect(fetchBacktestHistory).toHaveBeenCalledTimes(2));
+  });
+
+  it("compacts P&L so it cannot spill into neighbouring columns, exact value in the title", async () => {
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await screen.findByText("ORB Best");
+    const pnl = screen.getByText("+₹12.5K (8.4%)");
+    expect(pnl).toHaveAttribute("title", "₹12,500 (8.40%)");
+  });
+
+  it("clips a long strategy name inside its column and keeps the full name in the title", async () => {
+    const longName = "52W Target Breakout Super Long Strategy Name";
+    fetchBacktestHistory.mockResolvedValue([{ ...item, strategy_name: longName }]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    const badge = await screen.findByTitle(longName);
+    expect(badge).toHaveClass("max-w-full");
+    expect(badge.parentElement).toHaveClass("overflow-hidden");
+  });
 });

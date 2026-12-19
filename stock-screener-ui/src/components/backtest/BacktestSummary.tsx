@@ -94,7 +94,15 @@ const Metric = (props: {
   valueSize?: "sm" | "md" | "lg";
 }) => (
   <Stack
-    className="min-w-0 overflow-hidden px-1 py-1 gap-1 justify-center"
+    className="min-w-0 overflow-hidden px-1 py-1 gap-1"
+    // The label row absorbs the cell's spare height, so a wrapped label
+    // ("Sharpe (per-trade)" at the 320px rail) cannot push its own value below
+    // the row: every value/subtext pair stays pinned to the shared baseline.
+    style={{
+      display: "grid",
+      "grid-template-rows": "minmax(0, 1fr) auto auto",
+      "align-content": "stretch",
+    }}
     title={props.title ?? props.label}
   >
     <Text
@@ -105,9 +113,11 @@ const Metric = (props: {
         "line-height": 1.1,
         "letter-spacing": "0.6px",
         "text-align": "center",
+        "text-wrap": "balance",
         overflow: "hidden",
         "text-overflow": "ellipsis",
-        "white-space": "nowrap",
+        "white-space": "normal",
+        "overflow-wrap": "anywhere",
       }}
     >
       {props.label}
@@ -121,6 +131,7 @@ const Metric = (props: {
       style={{
         "line-height": 1.15,
         "font-variant-numeric": "tabular-nums",
+        "text-align": "center",
         overflow: "hidden",
         "text-overflow": "ellipsis",
         "white-space": "nowrap",
@@ -188,8 +199,10 @@ export function BacktestSummary(props: BacktestSummaryProps) {
           showAvgWin && showAvgLoss && t.avg_loss != null && t.avg_win != null
             ? (t.avg_win / Math.abs(t.avg_loss)).toFixed(2)
             : "—";
+        // A ratio "of gross" is only meaningful against positive gross P&L:
+        // costs ÷ |≈0 or negative gross| produced absurd reads like 20184%.
         const costDrag =
-          grossPnl !== 0 ? `${((totalCosts / Math.abs(grossPnl)) * 100).toFixed(1)}% of gross` : undefined;
+          grossPnl > 0 ? `${((totalCosts / grossPnl) * 100).toFixed(1)}% of gross` : undefined;
         const skippedText =
           skipped.length > 0
             ? `${skipped.length} skipped — ${skipped.map((s, i) => `${i > 0 ? ", " : ""}${s.symbol}${s.error ? ` (${s.error})` : ""}`).join("")}`
@@ -199,7 +212,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
             ? `Oct 5–9 window · ${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`
             : null;
         return (
-          <div className="relative min-w-0">
+          <div className="relative min-w-0 w-full @container">
           <div
             id="backtest-summary"
             className="backtest-summary border-b border-fin-border min-w-0"
@@ -217,12 +230,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               </div>
             </Show>
             <div
-              className="min-w-0"
-              style={{
-                display: "grid",
-                "grid-template-columns": "repeat(4, minmax(0, 1fr))",
-                width: "100%",
-              }}
+              className="grid min-w-0 w-full grid-cols-2 @sm:grid-cols-4"
               data-testid="summary-primary-grid"
             >
               <Metric
@@ -252,12 +260,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
             </div>
             <div
-              className="min-w-0"
-              style={{
-                display: "grid",
-                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
-                width: "100%",
-              }}
+              className="grid min-w-0 w-full grid-cols-3"
               data-testid="summary-secondary-grid"
             >
               <Metric
@@ -305,11 +308,9 @@ export function BacktestSummary(props: BacktestSummaryProps) {
             </button>
             <div
               id={moreStatsId}
-              className="min-w-0"
+              className="min-w-0 w-full grid-cols-3"
               style={{
                 display: moreStatsOpen() ? "grid" : "none",
-                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
-                width: "100%",
               }}
               data-testid="summary-grid"
             >

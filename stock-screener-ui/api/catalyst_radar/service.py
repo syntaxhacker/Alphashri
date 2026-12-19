@@ -31,7 +31,20 @@ from urllib.parse import quote_plus
 
 import requests
 
-from api.market_screen.snapshot import MAX_LIMIT, build_snapshot
+from api.market_screen.config import MAX_LIMIT
+
+#: Resolved lazily (see _get_build_snapshot): importing snapshot at module
+#: scope costs ~0.5 s at boot. Kept as a module global so tests can patch it.
+build_snapshot = None
+
+
+def _get_build_snapshot():
+    """Return the snapshot builder, importing it on first use."""
+    if build_snapshot is not None:
+        return build_snapshot
+    from api.market_screen.snapshot import build_snapshot as _build_snapshot
+
+    return _build_snapshot
 from api.tv import scan_frame
 from config import IST
 
@@ -1171,7 +1184,7 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     snapshot: Optional[dict[str, Any]] = None
     try:
         snapshot = await asyncio.to_thread(
-            build_snapshot, cfg.snapshot_universe, SNAPSHOT_LIMIT
+            _get_build_snapshot(), cfg.snapshot_universe, SNAPSHOT_LIMIT
         )
     except Exception as exc:
         logger.warning("catalyst snapshot unavailable: %s", exc)

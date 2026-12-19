@@ -270,6 +270,12 @@ describe("chartTradesToTrades", () => {
     const ct = makeChartTrade();
     (ct.trade as unknown as Record<string, unknown>).sl_price = 99;
     (ct.trade as unknown as Record<string, unknown>).tp_price = 105;
+    (ct.trade as unknown as Record<string, unknown>).pattern_id = "bear_flag";
+    (ct.trade as unknown as Record<string, unknown>).pattern_name = "Bear Flag";
+    (ct.trade as unknown as Record<string, unknown>).matched_patterns = ["bear_flag"];
+    (ct.trade as unknown as Record<string, unknown>).matched_pattern_names = ["Bear Flag"];
+    (ct.trade as unknown as Record<string, unknown>).match_mode = "any";
+    (ct.trade as unknown as Record<string, unknown>).signal_date = "2025-10-23";
     const result = chartTradesToTrades([ct]);
 
     expect(result[0].sl_price).toBe(99);
@@ -282,6 +288,10 @@ describe("chartTradesToTrades", () => {
     expect(result[0].exit_reason).toBe("TP");
     expect(result[0].hold_duration_minutes).toBe(30);
     expect(result[0].date).toBe("2025-10-24");
+    expect(result[0].pattern_name).toBe("Bear Flag");
+    expect(result[0].matched_pattern_names).toEqual(["Bear Flag"]);
+    expect(result[0].match_mode).toBe("any");
+    expect(result[0].signal_date).toBe("2025-10-23");
   });
 
   test("defaults gross_pnl_pct to 0 when undefined", () => {

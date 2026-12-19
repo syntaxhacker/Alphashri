@@ -1372,6 +1372,36 @@ def test_delayed_feed_self_heal_retries_once():
     assert out["stale"] is False
 
 
+def test_transport_retried_401_is_not_refreshed_again():
+    """A 401 the transport already retried must not be healed a second time."""
+    err = requests.HTTPError("401 Unauthorized")
+    err.response = Mock(status_code=401)
+    err._tv_auth_retried = True
+    with patch("api.market_screen.snapshot.scan_frame", side_effect=err) as scan, \
+            patch("api.market_screen.snapshot.refresh_tv_cookies") as refresh:
+        with pytest.raises(requests.HTTPError):
+            build_snapshot("all_equity", MAX_LIMIT)
+
+    assert scan.call_count == 1
+    assert refresh.call_count == 0
+
+
+def test_delayed_feed_unchanged_cookie_jar_does_not_rescan():
+    """Refreshing cookies must only spend a second scan when the jar changed."""
+    delayed_row = dict(RELIANCE_ROW, update_mode="delayed_streaming_900")
+    jar = object()
+    with patch("api.market_screen.snapshot.scan_frame",
+               return_value=_frame([delayed_row])) as scan, \
+            patch("api.market_screen.snapshot.get_tv_cookies", return_value=jar), \
+            patch("api.market_screen.snapshot.refresh_tv_cookies",
+                  return_value=jar) as refresh:
+        out = build_snapshot("all_equity", MAX_LIMIT)
+
+    assert scan.call_count == 1
+    assert refresh.call_count == 1
+    assert out["update_mode"] == "delayed_streaming_900"
+
+
 def test_streaming_feed_triggers_no_cookie_heal():
     with patch("api.market_screen.snapshot.scan_frame") as scan, \
             patch("api.market_screen.snapshot.tv_feed_status",

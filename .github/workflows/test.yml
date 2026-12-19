@@ -4,11 +4,12 @@ on:
   # Direct pushes to develop are forbidden (feature branch -> PR). Pushing on
   # develop here would duplicate the develop -> main PR run and, because both
   # resolve to the same concurrency group, cancel it.
+  # `paths` is shared with pull_request through a YAML anchor: a docs-only
+  # push to main used to run the full 6-shard workflow while the same change
+  # in a PR ran nothing.
   push:
     branches: [main]
-  pull_request:
-    branches: [main, develop]
-    paths:
+    paths: &ci_paths
       - '.github/workflows/**'
       - 'stock-screener-ui/src/**'
       - 'stock-screener-ui/tests/**'
@@ -53,6 +54,9 @@ on:
       - 'stock-screener-ui/db/migrations/**'
       - 'stock-screener-ui/alembic.ini'
       - 'stock-screener-ui/scripts/validate_migrations.py'
+  pull_request:
+    branches: [main, develop]
+    paths: *ci_paths
   schedule:
     - cron: '0 2 * * *'
 
@@ -76,8 +80,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The changed-test tier guard diffs against the PR base.
-          fetch-depth: 0
+          # Full history is needed only by the changed-test tier guard, which
+          # diffs against the PR base and runs on shard 1 of pull_request
+          # builds. Every other shard collects and slices from the working
+          # tree, so a shallow checkout is enough there (was fetch-depth: 0
+          # on all 6 shards).
+          fetch-depth: ${{ matrix.shard == 1 && github.event_name == 'pull_request' && 0 || 1 }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -127,6 +135,13 @@ jobs:
       # modules are tagged by the collection hook in tests/conftest.py.
       # 6 shards x -n 4 keeps both tiers inside the 20-minute job timeout;
       # `set -o pipefail` makes pytest collection errors fail the shard.
+      # Collect-once limitation (kept conservative): every shard still runs
+      # its own `--collect-only` over the full selected set before slicing.
+      # Hoisting collection into one job would require an artifact handoff
+      # (upload the node-id list, add a `needs:` dependency, download it in
+      # all 6 shards); the per-shard collection is a few seconds vs the
+      # install/execution time, and a handoff failure would silently shard
+      # an empty list, so it stays per-shard until that can be made safe.
       - name: Collect and shard tests
         run: |
           set -e -o pipefail

@@ -150,13 +150,66 @@ export function configToPayload(state: BacktestConfigInput): BacktestConfigPaylo
 
 export function payloadToUrl(payload: BacktestConfigPayload): string | null {
   if (Object.keys(payload).length === 0) return null;
-  return `${URL_PARAM_KEY}=${encodeConfig(payload)}`;
+  // Percent-encode the lz-string payload so '+' in the encoded alphabet is
+  // never interpreted as a space by URL query parsers (or mangled by chat /
+  // link handlers that truncate around a bare '+'). This protects shared URLs
+  // from silently decoding to a corrupted payload such as a bad strategy id.
+  return `${URL_PARAM_KEY}=${encodeURIComponent(encodeConfig(payload))}`;
+}
+
+/**
+ * Read a hand-writable query string, e.g.
+ * `?strategy=pattern_trade&symbols=WAAREEENER&days=365`.
+ *
+ * Compressed `?p=...` links remain the canonical share format, but plain
+ * parameters are intentionally supported as a robust fallback: they cannot
+ * decompress into a typo'd strategy id and are easy to edit/bookmark.
+ */
+function plainQueryToPayload(searchParams: URLSearchParams): BacktestConfigPayload | null {
+  const payload: BacktestConfigPayload = {};
+
+  const strategy = searchParams.get("strategy")?.trim();
+  if (strategy) payload.strategy = strategy;
+
+  const variation = searchParams.get("variation")?.trim();
+  if (variation) payload.variation = variation;
+
+  const rawSymbols = [
+    ...searchParams.getAll("symbol"),
+    ...searchParams.getAll("symbols"),
+  ]
+    .flatMap((value) => value.split(/[\s,]+/))
+    .map((value) => value.trim().toUpperCase())
+    .filter(Boolean);
+  if (rawSymbols.length > 0) payload.symbols = [...new Set(rawSymbols)];
+
+  const daysRaw = searchParams.get("days");
+  if (daysRaw != null && daysRaw.trim() !== "") {
+    const days = Number(daysRaw);
+    if (Number.isFinite(days) && days > 0) payload.days = Math.trunc(days);
+  }
+
+  const costsRaw = searchParams.get("includeCosts") ?? searchParams.get("costs");
+  if (costsRaw != null) {
+    const token = costsRaw.trim().toLowerCase();
+    if (["false", "0", "no", "off"].includes(token)) payload.includeCosts = false;
+    else if (["true", "1", "yes", "on"].includes(token)) payload.includeCosts = true;
+  }
+
+  // Optional pattern-trade shortcut keys for a readable share URL.
+  const pattern = searchParams.get("pattern")?.trim();
+  if (pattern) payload.params = { ...payload.params, pattern_id: pattern };
+
+  return Object.keys(payload).length > 0 ? payload : null;
 }
 
 export function urlToPayload(searchParams: URLSearchParams): BacktestConfigPayload | null {
   const encoded = searchParams.get(URL_PARAM_KEY);
-  if (!encoded) return null;
-  return decodeConfig(encoded);
+  if (encoded) {
+    const decoded = decodeConfig(encoded);
+    if (decoded) return decoded;
+  }
+  return plainQueryToPayload(searchParams);
 }
 
 export function useBacktestQueryParams() {

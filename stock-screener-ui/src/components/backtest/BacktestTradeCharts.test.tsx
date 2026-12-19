@@ -9,8 +9,25 @@ import "@testing-library/jest-dom/vitest";
 // The real chart is heavy (lightweight-charts); stub it — this test covers the
 // per-trade row/list logic, not chart rendering.
 vi.mock("../chart/TradingViewChart", () => ({
-  TradingViewChart: (props: { markLines?: unknown; rsiData?: { period: number; data: (number | null)[] } }) => (
-    <div data-testid="tv" data-marklines={JSON.stringify(props.markLines ?? [])} data-rsi={JSON.stringify(props.rsiData?.data ?? null)} />
+  TradingViewChart: (props: {
+    markLines?: unknown;
+    rsiData?: { period: number; data: (number | null)[] };
+    entryLabels?: boolean;
+    executionLabels?: boolean;
+    hideLastPriceLine?: boolean;
+    candles?: unknown[];
+    emaData?: unknown[];
+  }) => (
+    <div
+      data-testid="tv"
+      data-marklines={JSON.stringify(props.markLines ?? [])}
+      data-rsi={JSON.stringify(props.rsiData?.data ?? null)}
+      data-ema={JSON.stringify(props.emaData ?? [])}
+      data-entry-labels={String(Boolean(props.entryLabels))}
+      data-execution-labels={String(Boolean(props.executionLabels))}
+      data-hide-last-price-line={String(Boolean(props.hideLastPriceLine))}
+      data-candle-count={props.candles?.length ?? 0}
+    />
   ),
 }));
 
@@ -57,6 +74,161 @@ function makeChartData(): SymbolChartData {
 }
 
 describe("BacktestTradeCharts", () => {
+  test("pattern badge appears in the per-trade row header when trade metadata carries a pattern", () => {
+    const data = makeChartData();
+    (data.trades[0].trade as unknown as Record<string, unknown>).matched_pattern_names = [
+      "Bear Flag",
+      "Head & Shoulders",
+    ];
+    (data.trades[0].trade as unknown as Record<string, unknown>).match_mode = "any";
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-pattern-badge-0")).toHaveTextContent(
+      "Bear Flag OR Head & Shoulders",
+    );
+    cleanup();
+  });
+
+  test("draws entry/exit as markers only — no horizontal Entry/Exit price lines", () => {
+    render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
+    const chart = screen.getByTestId("tv");
+    const lines = chart.getAttribute("data-marklines") ?? "";
+    expect(lines).not.toContain("Entry");
+    expect(lines).not.toContain("Exit");
+    // Per-trade chart opts into detailed ENTRY/EXIT execution labels.
+    expect(chart).toHaveAttribute("data-entry-labels", "true");
+    expect(chart).toHaveAttribute("data-execution-labels", "true");
+    expect(chart).toHaveAttribute("data-hide-last-price-line", "true");
+    // Strategy reference levels still render.
+    expect(lines).toContain("SL 98.0");
+    expect(lines).toContain("TP 104.0");
+    cleanup();
+  });
+
+  test("daily per-trade chart keeps a tight 15-bar context around the trade", () => {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 60 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`,
+        date: day,
+        time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const day30 = candles[29].date;
+    const mk = (type: "entry" | "exit", time: string) => ({
+      trade_id: 1, type, time, date: day30, candle_idx: 29, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: `${day30}T09:15:00`, exit_time: `${day30}T15:30:00`,
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD", hold_duration_minutes: 60,
+        side: "SHORT",
+      },
+    });
+    const data = {
+      ...base,
+      candles,
+      trades: [mk("entry", `${day30}T09:15:00`), mk("exit", `${day30}T15:30:00`)],
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    // 15 bars before + trade bar + 15 bars after = 31 candles (not the full 60).
+    expect(screen.getByTestId("tv")).toHaveAttribute("data-candle-count", "31");
+    cleanup();
+  });
+
+  test("per-trade chart overlays matched pattern trendlines and expands window to cover the pattern", () => {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 60 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const entryDay = candles[29].date;
+    const patternStartDay = candles[5].date;
+    const patternEndDay = candles[28].date;
+    const mk = (type: "entry" | "exit", time: string) => ({
+      trade_id: 1, type, time, date: entryDay, candle_idx: 29, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: `${entryDay}T09:15:00`, exit_time: `${entryDay}T15:30:00`,
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD", hold_duration_minutes: 60,
+        side: "SHORT",
+      },
+    });
+    const data = {
+      ...base,
+      candles,
+      trades: [mk("entry", `${entryDay}T09:15:00`), mk("exit", `${entryDay}T15:30:00`)],
+      pattern_overlays: [{
+        trade_id: 1,
+        patterns: [{
+          pattern_id: "bear_flag",
+          pattern_name: "Bear Flag",
+          start_date: patternStartDay,
+          end_date: patternEndDay,
+          trendlines: [[
+            { t: `${patternStartDay}T09:15:00`, price: 110 },
+            { t: `${patternEndDay}T09:15:00`, price: 130 },
+          ]],
+        }],
+      }],
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const chart = screen.getByTestId("tv");
+    // Window grows from 31 (15+1+15) to cover pattern bars 5..28 with 3-bar pad:
+    // start index 2, end index 44 => 43 candles.
+    expect(chart).toHaveAttribute("data-candle-count", "43");
+    const lines = JSON.parse(chart.getAttribute("data-ema") ?? "[]") as Array<{
+      label: string; color: string; data: (number | null)[]; width: number; dashed: boolean;
+    }>;
+    const patternLine = lines.find((line) => line.label === "pattern:bear_flag:0");
+    expect(patternLine).toBeTruthy();
+    expect(patternLine?.width).toBe(2);
+    expect(patternLine?.dashed).toBe(false);
+    expect(patternLine?.data.filter((v) => v != null).length).toBeGreaterThan(2);
+    cleanup();
+  });
+
+  test("per-trade header spells out Entry and Exit fill prices", () => {
+    const data = makeChartData();
+    (data.trades[0].trade as unknown as Record<string, unknown>).entry_price = 3132.3;
+    (data.trades[1].trade as unknown as Record<string, unknown>).exit_price = 3162.05;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const fills = screen.getByTestId("trade-fills-0");
+    expect(fills.textContent).toContain("Entry");
+    expect(fills.textContent).toContain("3,132.30");
+    expect(fills.textContent).toContain("Exit");
+    expect(fills.textContent).toContain("3,162.05");
+    cleanup();
+  });
+
+  test("per-trade header shows current timeframe and TF changer when wired", async () => {
+    const onTfChange = vi.fn();
+    const data = makeChartData();
+    (data as unknown as { timeframe: number }).timeframe = 1440;
+    render(() => (
+      <BacktestTradeCharts
+        chartData={data}
+        selectedTf={null}
+        onTfChange={onTfChange}
+      />
+    ), { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-symbol-tf-NETWEB")).toHaveTextContent("1D");
+    expect(screen.getByTestId("trade-charts-tf-caption")).toHaveTextContent("TF");
+    const tf = screen.getByRole("combobox", { name: "Chart timeframe" }) as HTMLSelectElement;
+    expect(tf).toBeInTheDocument();
+    expect(tf.querySelector('option[value=""]')?.textContent).toBe("Native (1D)");
+    await fireEvent.input(tf, { target: { value: "15" } });
+    expect(onTfChange).toHaveBeenCalledWith("15");
+    cleanup();
+  });
+
   test("renders one row per trade with its own chart", () => {
     render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
     expect(screen.getByTestId("trade-charts")).toBeInTheDocument();

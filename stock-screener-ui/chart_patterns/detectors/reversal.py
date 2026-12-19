@@ -25,6 +25,7 @@ from __future__ import annotations
 import pandas as pd
 
 from .. import features as F
+from ..indicators import is_intraday_timeframe
 from .common import (
     calendar_day_gap,
     curve_points,
@@ -48,6 +49,57 @@ from .common import (
 LOOKBACK = 150
 MIN_R2 = 0.45
 CONVERGE = 0.80  # end width must be < 80% of start width
+
+#: Minimum depth for W / Inverse W / 1-2-3 reversals as a fraction of mean
+#: price. Daily frames (and direct calls with no timeframe) keep the
+#: conservative default; an intraday bar's range is a fraction of a daily
+#: range, so minute/hour frames use a lower floor.
+MIN_DEPTH_PCT = 0.015
+INTRADAY_MIN_DEPTH_PCT = 0.002
+#: Support/resistance hold tolerance after B2/T2 until the breakout: small
+#: noise only. A fresh lower low below B2 (or higher high above T2) means the
+#: pattern's support/resistance failed -- 1% of price was far too loose.
+SUPPORT_TOL_PCT = 0.0005
+#: Both paired pivots must sit at least this fraction of the pattern depth
+#: inside the neckline. A shallow second top/bottom is a shallow structure,
+#: not a full W/M -- its price alone must not define the measured move.
+PAIRED_MIN_FRAC = 0.55
+#: The outer-left anchor must be a local swing pivot near the first paired
+#: pivot, and a confirmed breakout must arrive promptly after the second.
+#: Both horizons scale with the paired-pivot span so a compact W/M is not
+#: anchored to a peak from many hours earlier or confirmed long afterwards.
+OUTER_LEFT_MIN_BARS = 20
+OUTER_LEFT_SPAN_MULT = 2
+CONFIRM_MIN_BARS = 25
+CONFIRM_SPAN_MULT = 3
+#: ATR multiple in the same floor. It scales with the percentage so an explicit
+#: ``ctx['min_depth_pct']`` override moves the whole floor, not half of it.
+MIN_DEPTH_ATR = 0.5
+
+
+def _min_depth_floor(ctx: dict, atr_val: float, mean_price: float) -> float:
+    """Smallest accepted reversal depth, in price units.
+
+    ``ctx['timeframe']`` selects the intraday floor for minute/hour frames;
+    ``ctx['min_depth_pct']`` overrides the percentage explicitly for callers
+    that know their instrument's noise scale (e.g. a scan or backtest config).
+    """
+    pct = (
+        INTRADAY_MIN_DEPTH_PCT
+        if is_intraday_timeframe(ctx.get("timeframe"))
+        else MIN_DEPTH_PCT
+    )
+    override = ctx.get("min_depth_pct")
+    if override is not None:
+        try:
+            value = float(override)
+        except (TypeError, ValueError):
+            value = None
+        # Ignore NaN/negative overrides instead of silently disabling the floor.
+        if value is not None and value >= 0:
+            pct = value
+    scale = pct / MIN_DEPTH_PCT
+    return max(MIN_DEPTH_ATR * scale * float(atr_val), pct * float(mean_price))
 
 # Wedges are the only reversal pattern that benefits from scanning further back:
 # a falling wedge on a daily chart can span many months, so a short trailing
@@ -622,13 +674,22 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """W Pattern (strict bullish double-bottom reversal).
 
     Two swing lows B1/B2 separated by <=4% of the window mean price bracket an
-    intervening swing-high pivot P with at least 3 bars on each leg. B1/B2 must
+    intervening swing-high pivot P with at least 2 bars on each leg. B1/B2 must
     be the true bottoms of the span (no lower low between them) and support
-    must hold after B2 until breakout. The neckline is the highest high across
-    ``[B1, B2]`` (a true upper envelope and the breakout level); P must sit
-    within tolerance of it. A prior descent of ~45% of the pattern depth is
-    required into B1, the depth must clear ``max(0.5*ATR, 1.5% of mean price)``,
-    and the last close must hold above ``base + 0.35*depth``. The lower support
+    must hold after B2 until breakout. The neckline is P's high, and P must be
+    the highest high across ``[B1, B2]`` (so the neckline is a true upper
+    envelope and the breakout level, never a spike outside the middle pivot).
+    Both outer peaks (the high left of B1 and the high right of B2) must sit
+    above the neckline, so the middle peak is lower than both sides. The
+    left peak is the nearest local swing high near B1 and its leg must not
+    undercut B1. Both bottoms must sit at least 55% of the depth below the
+    neckline, B2's support must hold until the breakout, and that breakout
+    must confirm within the horizon after B2.
+    A prior descent of ~45% of the pattern depth is
+    required into B1, the depth must clear the timeframe-aware floor
+    (``max(0.5*ATR, 1.5% of mean price)`` on daily frames, lower on intraday;
+    ``ctx['min_depth_pct']`` overrides), and the last close must hold above
+    ``base + 0.35*depth``. The lower support
     segment is shifted to a true lower envelope through B1/B2. Breakout is the
     first close above the neckline at/after B2; measured move = neckline - base.
     """
@@ -668,9 +729,41 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
             span_low = float(low_s.iloc[b1[0] : b2[0] + 1].min())
             if span_low < base * (1.0 - 1e-4):
                 continue
-            depth = neck - base
-            if depth <= max(0.5 * atr_val, 0.015 * mean_price):
+            tolerance = max(SUPPORT_TOL_PCT * mean_price, 0.1 * atr_val)
+            # Outer peaks bracket the middle one. The left anchor must be the
+            # nearest local swing high above the neckline, near B1, and the
+            # leg down to B1 must not undercut B1 (B1 is that leg's bottom).
+            outer_span = max(
+                OUTER_LEFT_MIN_BARS,
+                OUTER_LEFT_SPAN_MULT * (b2[0] - b1[0]),
+            )
+            left_peaks = [
+                p
+                for p in H
+                if p[0] < b1[0] and p[1] > neck and b1[0] - p[0] <= outer_span
+            ]
+            if not left_peaks:
                 continue
+            left_peak = max(left_peaks, key=lambda p: p[0])
+            if (
+                float(low_s.iloc[left_peak[0] : b1[0] + 1].min())
+                < float(low_s.iloc[b1[0]]) - tolerance
+            ):
+                continue
+            # A pair with no right side yet is incomplete, not a hit.
+            if b2[0] >= end:
+                continue
+            if float(high_s.iloc[b2[0] + 1 : end + 1].max()) <= neck:
+                continue
+            depth = neck - base
+            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
+                continue
+            # Both bottoms must reach at least 55% of the depth below the
+            # neckline; a shallow second bottom is not a paired W.
+            higher_bottom = max(b1[1], b2[1])
+            if neck - higher_bottom < PAIRED_MIN_FRAC * depth:
+                continue
+            side_frac = (neck - higher_bottom) / depth
             if b1[0] - start > 2:
                 prior_high = float(high_s.iloc[start : b1[0] + 1].max())
                 if prior_high < base + 0.45 * depth:
@@ -680,26 +773,38 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
             r2 = _similarity_r2(b1[1], b2[1], mean_price, 4.0)
             if r2 < 0.5:
                 continue
-            tolerance = max(0.01 * mean_price, 0.1 * atr_val)
             br_try = _breakout_pos(df, 0.0, neck, "bullish", b2[0])
+            # A breakout that arrives long after B2 confirms a different,
+            # later structure -- this candidate is expired, not confirmed.
+            conf_bars = max(
+                CONFIRM_MIN_BARS,
+                CONFIRM_SPAN_MULT * (b2[0] - b1[0]),
+            )
+            if br_try is not None and br_try > b2[0] + conf_bars:
+                continue
             hold_end = br_try if br_try is not None else end
-            # Support must hold after B2 until the neckline breakout (or the
-            # latest bar for a forming setup); a fresh lower low invalidates W.
+            # Support must hold at B2 itself until the neckline breakout (or
+            # the latest bar for a forming setup); any fresh lower low below
+            # the second bottom invalidates this W.
             post_low = float(low_s.iloc[b2[0] : hold_end + 1].min())
-            if post_low < base - tolerance:
+            if post_low < b2[1] - tolerance:
                 continue
             for p in H:
-                if p[0] - b1[0] < 3 or b2[0] - p[0] < 3:
+                if p[0] - b1[0] < 2 or b2[0] - p[0] < 2:
                     continue
-                if p[1] < neck - tolerance:
+                # The neckline is the central peak itself. A higher high
+                # elsewhere in [B1, B2] is a spike, not the W's middle pivot,
+                # and would inflate the drawn neckline.
+                if p[1] < neck:
                     continue
                 leg_l = p[0] - b1[0]
                 leg_r = b2[0] - p[0]
                 symmetry = _w_leg_symmetry(leg_l, leg_r)
                 recency = (b2[0] - start) / max(1, end - start)
-                depth_score = min(1.0, depth / max(mean_price, 1e-9) / 0.05)
-                score = 0.4 * r2 + 0.25 * symmetry + 0.2 * depth_score + 0.15 * recency
-                key = (score, r2, symmetry, depth, b2[0])
+                # Rank by structural balance first (the shallower bottom's
+                # fraction of depth) so a clean paired W beats a marginal
+                # old pair; confidence still comes from make_hit on r2.
+                key = (side_frac, r2, depth, symmetry, recency, b2[0])
                 if best is None or key > best["key"]:
                     best = {
                         "key": key,
@@ -709,6 +814,7 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
                         "neck": neck,
                         "base": base,
                         "depth": depth,
+                        "side_frac": side_frac,
                         "r2": r2,
                         "sim_pct": sim_pct,
                         "leg_l": leg_l,
@@ -760,12 +866,20 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
 
     Mirror of the W pattern using swing highs T1/T2 separated by <=4% of the
     window mean price, bracketing an intervening swing-low pivot P with at
-    least 3 bars on each leg. T1/T2 must be the true tops of the span (no
+    least 2 bars on each leg. T1/T2 must be the true tops of the span (no
     higher high between them) and resistance must hold after T2 until
-    breakdown. The neckline is the lowest low across ``[T1, T2]`` (a true
-    lower envelope and the breakout level); P must sit within tolerance of it.
+    breakdown. The neckline is P's low, and P must be the lowest low across
+    ``[T1, T2]`` (a true lower envelope and the breakout level, never a wick
+    outside the middle pivot). Both outer troughs (the low left of T1 and the
+    low right of T2) must sit below the neckline, so the middle trough is
+    higher than both sides. The left trough is the nearest local swing low
+    near T1 and its leg must not exceed T1. Both tops must sit at least 55%
+    of the depth above the neckline, T2's resistance must hold until the
+    breakdown, and that breakdown must confirm within the horizon after T2.
     A prior rise of ~45% of the pattern depth is required into T1, the
-    depth must clear ``max(0.5*ATR, 1.5% of mean price)``, and the last close
+    depth must clear the timeframe-aware floor (``max(0.5*ATR, 1.5% of mean
+    price)`` on daily frames, lower on intraday; ``ctx['min_depth_pct']``
+    overrides), and the last close
     must stay below ``top - 0.35*depth``. The upper resistance segment through
     T1/T2 is shifted to a true upper envelope. Breakout is the first close
     below the neckline at/after T2; measured move = top - neckline.
@@ -806,9 +920,40 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
             span_high = float(high_s.iloc[t1[0] : t2[0] + 1].max())
             if span_high > top * (1.0 + 1e-4):
                 continue
-            depth = top - neck
-            if depth <= max(0.5 * atr_val, 0.015 * mean_price):
+            tolerance = max(SUPPORT_TOL_PCT * mean_price, 0.1 * atr_val)
+            # Mirror of the W outer-peak rule: the left anchor must be the
+            # nearest local swing low below the neckline, near T1, and the
+            # leg up to T1 must not exceed T1 (T1 is that leg's top).
+            outer_span = max(
+                OUTER_LEFT_MIN_BARS,
+                OUTER_LEFT_SPAN_MULT * (t2[0] - t1[0]),
+            )
+            left_troughs = [
+                p
+                for p in L
+                if p[0] < t1[0] and p[1] < neck and t1[0] - p[0] <= outer_span
+            ]
+            if not left_troughs:
                 continue
+            left_trough = max(left_troughs, key=lambda p: p[0])
+            if (
+                float(high_s.iloc[left_trough[0] : t1[0] + 1].max())
+                > float(high_s.iloc[t1[0]]) + tolerance
+            ):
+                continue
+            if t2[0] >= end:
+                continue
+            if float(low_s.iloc[t2[0] + 1 : end + 1].min()) >= neck:
+                continue
+            depth = top - neck
+            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
+                continue
+            # Both tops must reach at least 55% of the depth above the
+            # neckline; a shallow second top is not a paired M.
+            lower_top = min(t1[1], t2[1])
+            if lower_top - neck < PAIRED_MIN_FRAC * depth:
+                continue
+            side_frac = (lower_top - neck) / depth
             if t1[0] - start > 2:
                 prior_low = float(low_s.iloc[start : t1[0] + 1].min())
                 if prior_low > top - 0.45 * depth:
@@ -818,26 +963,36 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
             r2 = _similarity_r2(t1[1], t2[1], mean_price, 4.0)
             if r2 < 0.5:
                 continue
-            tolerance = max(0.01 * mean_price, 0.1 * atr_val)
             br_try = _breakout_pos(df, 0.0, neck, "bearish", t2[0])
+            # A breakdown that arrives long after T2 confirms a different,
+            # later structure -- this candidate is expired, not confirmed.
+            conf_bars = max(
+                CONFIRM_MIN_BARS,
+                CONFIRM_SPAN_MULT * (t2[0] - t1[0]),
+            )
+            if br_try is not None and br_try > t2[0] + conf_bars:
+                continue
             hold_end = br_try if br_try is not None else end
-            # Resistance must hold after T2 until the neckline breakdown (or
-            # the latest bar for a forming setup); a fresh higher high kills M.
+            # Resistance must hold at T2 itself until the neckline breakdown
+            # (or the latest bar for a forming setup); any fresh higher high
+            # above the second top kills this M.
             post_high = float(high_s.iloc[t2[0] : hold_end + 1].max())
-            if post_high > top + tolerance:
+            if post_high > t2[1] + tolerance:
                 continue
             for p in L:
-                if p[0] - t1[0] < 3 or t2[0] - p[0] < 3:
+                if p[0] - t1[0] < 2 or t2[0] - p[0] < 2:
                     continue
-                if p[1] > neck + tolerance:
+                # Mirror of the W rule: the central trough itself sets the
+                # neckline; a lower wick elsewhere is a spike, not the M.
+                if p[1] > neck:
                     continue
                 leg_l = p[0] - t1[0]
                 leg_r = t2[0] - p[0]
                 symmetry = _w_leg_symmetry(leg_l, leg_r)
                 recency = (t2[0] - start) / max(1, end - start)
-                depth_score = min(1.0, depth / max(mean_price, 1e-9) / 0.05)
-                score = 0.4 * r2 + 0.25 * symmetry + 0.2 * depth_score + 0.15 * recency
-                key = (score, r2, symmetry, depth, t2[0])
+                # Rank by structural balance first (the shallower top's
+                # fraction of depth), as for W.
+                key = (side_frac, r2, depth, symmetry, recency, t2[0])
                 if best is None or key > best["key"]:
                     best = {
                         "key": key,
@@ -847,6 +1002,7 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
                         "neck": neck,
                         "top": top,
                         "depth": depth,
+                        "side_frac": side_frac,
                         "r2": r2,
                         "sim_pct": sim_pct,
                         "leg_l": leg_l,
@@ -1636,7 +1792,7 @@ def _one_two_three_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
                 if p2[1] >= p1[1]:
                     continue
                 depth = p1[1] - p2[1]
-            if depth <= max(0.5 * atr_val, 0.015 * mean_price):
+            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
                 continue
             # Point 2 must be the true reaction extreme between points 1 and 3.
             for p3 in primary:

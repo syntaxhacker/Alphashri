@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { SymbolChips } from "./SymbolChips";
+import { searchSymbols } from "../../api/symbols";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(cleanup);
@@ -113,6 +114,25 @@ describe("SymbolChips", () => {
     expect(screen.getByTestId("symbol-expand-more-btn")).toBeInTheDocument();
   });
 
+  it("keeps the overflow row on one scrollable line instead of stacking at 320px", async () => {
+    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
+    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
+      wrapper: Wrapper,
+    });
+    await fireEvent.click(screen.getByTestId("symbol-expand-more-btn"));
+    const row = await screen.findByTestId("symbol-chips");
+    // nowrap + horizontal scroll is the documented status-row contract: the
+    // pinned top band stays one chip tall however many symbols are selected.
+    expect(row.className).toContain("flex-nowrap");
+    expect(row.className).not.toContain("flex-wrap");
+    expect(row.className).toContain("overflow-x-auto");
+    expect(row.className).toContain("min-w-0");
+    // Chips keep their intrinsic width inside the scroll row.
+    expect(screen.getByTestId("chip-ICICI").className).toContain("shrink-0");
+    expect(screen.getByTestId("chip-ICICI").className).toContain("whitespace-nowrap");
+    expect(screen.getByTestId("symbol-expand-less-btn").className).toContain("shrink-0");
+  });
+
   it("calls onSymbolsChange when clicking chip X button (expanded overflow row)", async () => {
     const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
@@ -169,5 +189,32 @@ describe("SymbolChips", () => {
     const visibleChips = screen.queryAllByTestId(/^chip-/);
     expect(visibleChips.length).toBe(0);
     expect(screen.getByTestId("symbol-expand-more-btn")).toHaveTextContent("+15 more");
+  });
+
+  it("search shows results, closes after pick, clears query and emits the symbol", async () => {
+    vi.mocked(searchSymbols).mockResolvedValue([
+      { symbol: "TATASTEEL", name: "Tata Steel Limited" },
+      { symbol: "TATAPOWER", name: "Tata Power Co Ltd" },
+    ]);
+    render(() => <SymbolChips selectedSymbols={["WAAREEENER"]} onSymbolsChange={mockOnSymbolsChange} />, {
+      wrapper: Wrapper,
+    });
+    const input = within(screen.getByTestId("symbol-multiselect")).getByRole("combobox");
+    await fireEvent.input(input, { target: { value: "TATA" } });
+    expect(screen.getByText("Searching…")).toBeInTheDocument();
+    expect(
+      await screen.findByText("TATASTEEL - Tata Steel Limited", {}, { timeout: 1500 }),
+    ).toBeInTheDocument();
+    expect(searchSymbols).toHaveBeenCalledWith("TATA", 20);
+
+    await fireEvent.click(screen.getByText("TATASTEEL - Tata Steel Limited"));
+    await waitFor(() =>
+      expect(mockOnSymbolsChange).toHaveBeenCalledWith(["WAAREEENER", "TATASTEEL"]),
+    );
+    // Remote-search results close and reset after picking so the next query
+    // starts fresh and tags render as clean symbols.
+    expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 });

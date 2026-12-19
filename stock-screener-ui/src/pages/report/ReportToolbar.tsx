@@ -1,10 +1,9 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, Suspense, createEffect, createMemo, createSignal, lazy, onCleanup } from "solid-js";
 import type { JSX } from "solid-js";
 import { alpha, Badge, Box, Button, Portal, SegmentedControl, Select, Text, TextInput } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconBellRinging, IconChevronRight } from "@/ui/icons";
 import { CompactPanel } from "@/components/common/compact";
-import { ReportAlertPanel } from "./ReportAlertPanel";
 import { NiftyDataFreshness } from "./NiftyDataFreshness";
 import { NiftyDeskGuide } from "./NiftyDeskGuide";
 import { NiftyPositionsDrawer } from "./NiftyPositionsDrawer";
@@ -32,6 +31,12 @@ const MODE_CLOSED_DATA: { value: string; label: string }[] = [
   { value: "live", label: "Close" },
   { value: "eod", label: "EOD" },
 ];
+
+// The alert log is a portal opened from the toolbar; its panel (and the flow
+// chart it embeds) should not be parsed until the button is pressed.
+const ReportAlertPanel = lazy(() =>
+  import("./ReportAlertPanel").then((m) => ({ default: m.ReportAlertPanel })),
+);
 
 /** The value never changes: `live` still serves the official close snapshot. */
 export const MODE_CLOSED_TOOLTIP =
@@ -712,7 +717,9 @@ export function ReportToolbar(props: ReportToolbarProps) {
               </Button>
               <Show when={alertsOpen()}>
                 <Portal target={document.body}>
-                  <ReportAlertPanel onClose={() => store.alerts.setAlertsPanelOpen(false)} />
+                  <Suspense fallback={null}>
+                    <ReportAlertPanel onClose={() => store.alerts.setAlertsPanelOpen(false)} />
+                  </Suspense>
                 </Portal>
               </Show>
             </Box>

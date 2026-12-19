@@ -72,12 +72,15 @@ import { MarketFilterRail } from "./MarketFilterRail";
 import { VisEchartsPreload } from "./VisEchartsPreload";
 import {
   MARKET_VIEW_OPTIONS,
+  QUADRANT_PRESETS,
   VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
   normalizeMarketView,
   normalizeVis,
+  quadrantPresetFromVis,
   type MarketViewMode,
+  type QuadrantPreset,
   type VisMode,
 } from "./MarketMapView";
 import {
@@ -197,11 +200,10 @@ const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 // below it as parent-owned; that parent height is decided here, not there.
 const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set([
   "heatmap",
-  "rsiadx",
+  "quadrant",
   "race",
   "connections",
   "flow",
-  "swing",
 ]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
@@ -1114,6 +1116,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // reload restores the same renderer. It is still never a saved config — the
   // choice must not echo back through save()/scheduleSave().
   const [visMode, setVisMode] = createSignal<VisMode>(normalizeVis(props.initialVis));
+  const [quadrantPreset, setQuadrantPreset] = createSignal<QuadrantPreset>(
+    quadrantPresetFromVis(props.initialVis),
+  );
   // Default to Day Change so the full-snapshot heatmap shows meaningful tile
   // variation. Saved config overrides this below.
   const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_MARKET_SIZE_METRIC);
@@ -1609,7 +1614,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       : viewMode() === "value"
         ? "Deep Value"
         : viewMode() === "vis"
-          ? (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
+          ? visMode() === "quadrant"
+            ? `Quadrant · ${QUADRANT_PRESETS.find((p) => p.value === quadrantPreset())?.label ?? "Momentum"}`
+            : (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
           : "Table";
     if (sectionsActive() || viewMode() === "value") return label;
     const time = asOf() ? ` · as of ${formatTimeOnlyIst(asOf()!)}` : "";
@@ -3145,6 +3152,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
                         }
                         asOf={asOf()}
+                        quadrantPreset={quadrantPreset()}
+                        onQuadrantPresetChange={(preset) => setQuadrantPreset(preset as QuadrantPreset)}
                       />
                     </Box>
                   </Show>

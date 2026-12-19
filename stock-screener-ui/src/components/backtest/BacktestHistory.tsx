@@ -24,7 +24,7 @@ import {
 import { TanStackTable } from "../common/TanStackTable";
 import type { TableColumnDef } from "../common/TanStackTable";
 import { InlineLoader, EmptyState } from "../common/states";
-import { getPnLTextColor } from "../../utils/ui-helpers";
+import { formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
 import * as palette from "@/ui/palette";
 
 interface BacktestHistoryProps {
@@ -37,9 +37,9 @@ export const HISTORY_TABLE_COLUMN_IDS = [
 ] as const;
 
 /**
- * Column budget (fixed layout, px) under the paper preset (16px cell padding/col):
+ * Column budget (fixed layout, px):
  * date 148 (full locale timestamp) + strategy 132 (badge) + symbols 160 (honours the
- * maw=150 truncation) + trades 64 + win_rate 76 + pnl 124 ("₹12,500 (8.40%)") +
+ * maw=150 truncation) + trades 64 + win_rate 68 + pnl 132 ("+₹12.5K (8.4%)") +
  * sharpe 72 + maxdd 84 + actions 124 (Load + delete) = 984. Nine columns cannot fit a
  * rail-width panel, so the shared table's horizontal scroll + hint affords the overflow
  * and stickyHeader keeps the header pinned — declaring the budget replaces the shared
@@ -54,6 +54,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
 
   const loadHistory = async () => {
     setLoading(true);
+    setError(null);
     try {
       const data = await fetchBacktestHistory();
       setHistory(data);
@@ -152,11 +153,21 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       accessorKey: "strategy_name",
       size: 132,
       meta: { align: "center" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-center"><Badge variant="light" color="primary">
-          {row.original.strategy_name}
-        </Badge></div>
-      ),
+      cell: ({ row }) => {
+        const name = row.original.strategy_name;
+        return (
+          <div class="flex min-w-0 max-w-full items-center justify-center overflow-hidden">
+            <Badge
+              variant="light"
+              color="primary"
+              className="min-w-0 max-w-full [&>span]:min-w-0 [&>span]:truncate"
+              title={name}
+            >
+              {name}
+            </Badge>
+          </div>
+        );
+      },
     },
     {
       id: "symbols",
@@ -190,7 +201,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "win_rate",
       header: "Win Rate",
       accessorFn: (row) => row.metrics.win_rate,
-      size: 76,
+      size: 68,
       meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.metrics.win_rate;
@@ -205,15 +216,25 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "pnl",
       header: "Net P&L",
       accessorFn: (row) => row.metrics.total_pnl,
-      size: 124,
+      size: 132,
       meta: { align: "right" },
       cell: ({ row }) => {
         const item = row.original;
+        const exact = `₹${item.metrics.total_pnl.toLocaleString()} (${item.metrics.total_pnl_pct.toFixed(2)}%)`;
         return (
-          <div class="flex items-center justify-end"><Text size="sm" fw={700} c={getPnLTextColor(item.metrics.total_pnl)} ta="right" className="font-mono tabular-nums">
-            ₹{item.metrics.total_pnl.toLocaleString()} (
-            {item.metrics.total_pnl_pct.toFixed(2)}%)
-          </Text></div>
+          <div class="flex items-center justify-end">
+            <Text
+              size="sm"
+              fw={700}
+              c={getPnLTextColor(item.metrics.total_pnl)}
+              ta="right"
+              truncate
+              title={exact}
+              className="font-mono tabular-nums"
+            >
+              {formatSignedPnl(item.metrics.total_pnl)} ({item.metrics.total_pnl_pct.toFixed(1)}%)
+            </Text>
+          </div>
         );
       },
     },
@@ -283,87 +304,113 @@ export function BacktestHistory(props: BacktestHistoryProps) {
     },
   ]);
 
+  const countLabel = () =>
+    `${history().length} backtest${history().length === 1 ? "" : "s"} saved`;
+
   return (
-    <Switch>
-      <Match when={loading()}>
-        <InlineLoader
-          data-testid="backtest-history-loading"
-          className="backtest-history-loading"
-          size="md"
-        />
-      </Match>
-      <Match when={error()}>
-        {(err) => (
-          <Alert
-            icon={<IconAlertCircle size="1rem" />}
-            title="Error"
+    <Stack
+      id="backtest-history"
+      className="backtest-history h-full min-h-0 p-2 gap-2"
+      data-testid="backtest-history"
+    >
+      <div
+        className="flex min-w-0 flex-nowrap items-center justify-between gap-2 shrink-0"
+        data-testid="history-header"
+      >
+        <Text size="sm" c="dimmed" truncate className="min-w-0 flex-1" title={countLabel()}>
+          {loading() && history().length === 0 ? "Loading history…" : countLabel()}
+        </Text>
+        <Group
+          gap={8}
+          align="center"
+          wrap="nowrap"
+          className="history-actions flex shrink-0 items-center justify-center"
+        >
+          <Button
+            size="sm"
+            variant="light"
             color="error"
-            className="backtest-history-error"
-            data-testid="backtest-history-error"
+            leftSection={<IconTrash size={14} />}
+            onClick={handleClearAll}
+            disabled={history().length === 0}
+            data-testid="history-clear-all-btn"
           >
-            {err()}
-          </Alert>
-        )}
-      </Match>
-      <Match when={history().length === 0}>
-        <Box className="backtest-history-empty p-4" data-testid="backtest-history-empty">
-          <div class="flex items-center justify-center flex-col gap-2">
+            Clear All
+          </Button>
+          <Button
+            size="sm"
+            variant="light"
+            leftSection={<IconRefresh size={14} />}
+            onClick={loadHistory}
+            loading={loading()}
+            data-testid="history-refresh-btn"
+          >
+            Refresh
+          </Button>
+        </Group>
+      </div>
+      <Switch>
+        <Match when={loading() && history().length === 0}>
+          <div class="flex min-h-0 flex-1 items-center justify-center">
+            <InlineLoader
+              data-testid="backtest-history-loading"
+              className="backtest-history-loading"
+              size="md"
+            />
+          </div>
+        </Match>
+        <Match when={error()}>
+          {(err) => (
+            <Alert
+              icon={<IconAlertCircle size="1rem" />}
+              title="Error"
+              color="error"
+              className="backtest-history-error"
+              data-testid="backtest-history-error"
+              action={
+                <Button
+                  size="xs"
+                  variant="light"
+                  color="error"
+                  onClick={loadHistory}
+                  data-testid="history-retry-btn"
+                >
+                  Retry
+                </Button>
+              }
+            >
+              {err()}
+            </Alert>
+          )}
+        </Match>
+        <Match when={history().length === 0}>
+          <Box
+            className="backtest-history-empty flex min-h-0 flex-1 items-center justify-center overflow-auto p-2"
+            data-testid="backtest-history-empty"
+          >
             <EmptyState
               icon={<IconDatabase size={40} color={palette.TEXT_MUTED} />}
               title="No backtest history"
               description="Run a backtest and save it to see it here."
             />
-          </div>
-        </Box>
-      </Match>
-      <Match when={true}>
-        <Stack
-          id="backtest-history"
-          className="backtest-history p-4 gap-2"
-          data-testid="backtest-history"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <Text size="sm" c="dimmed" className="min-w-[80px]" style={{ display: "flex", "align-items": "center" }}>
-              {history().length} backtest{history().length !== 1 ? "s" : ""} saved
-            </Text>
-            <Group gap={8} align="center" className="history-actions flex items-center justify-center">
-              <Button
-                size="sm"
-                variant="light"
-                color="error"
-                leftSection={<IconTrash size={14} />}
-                onClick={handleClearAll}
-                disabled={history().length === 0}
-                data-testid="history-clear-all-btn"
-              >
-                Clear All
-              </Button>
-              <Button
-                size="sm"
-                variant="light"
-                leftSection={<IconRefresh size={14} />}
-                onClick={loadHistory}
-                loading={loading()}
-                data-testid="history-refresh-btn"
-              >
-                Refresh
-              </Button>
-            </Group>
-          </div>
+          </Box>
+        </Match>
+        <Match when={true}>
           {/* paper is the governing dense preset for backtest tables; change requires budget re-measure (approver R34). */}
           <TanStackTable<BacktestHistoryItem>
             metricsPreset="paper"
             dense
             stickyHeader
             remountChangedRows
+            fillContainer
             data={history()}
             columns={columns()}
             dataTestId="history-table"
             minTableWidth={HISTORY_TABLE_MIN_WIDTH}
             enableSorting={false}
           />
-        </Stack>
-      </Match>
-    </Switch>
+        </Match>
+      </Switch>
+    </Stack>
   );
 }

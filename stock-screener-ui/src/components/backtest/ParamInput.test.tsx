@@ -117,6 +117,22 @@ describe("ParamInput", () => {
       const select = screen.getByTestId("param-test_param");
       expect(select).toBeInTheDocument();
     });
+
+    it("maps pattern-trade slugs to friendly labels for the pattern selector", () => {
+      const param = mockParam({
+        key: "pattern_id",
+        label: "Pattern",
+        type: "select",
+        options: ["bear_flag", "bull_flag"],
+        default: "bear_flag",
+      });
+      render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      expect(within(screen.getByTestId("param-pattern_id")).getByRole("combobox")).toHaveValue(
+        "Bear Flag",
+      );
+    });
   });
 
   describe("Checkbox for boolean", () => {

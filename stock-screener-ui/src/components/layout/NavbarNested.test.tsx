@@ -261,19 +261,24 @@ describe("NavbarNested nav item accessible names", () => {
       expect(item).toHaveAttribute("title", label as string);
       expect(item).toHaveAccessibleName(label as string);
     }
-    // Spot-check the a11y tree shape the audit reported.
-    expect(screen.getByRole("button", { name: "Screener" })).toBe(
+    // Spot-check the a11y tree shape: every sidebar item is a real link.
+    expect(screen.getByRole("link", { name: "Screener" })).toBe(
       screen.getByTestId("nav-screener"),
     );
-    expect(screen.getByRole("button", { name: "Index Report" })).toBe(
+    expect(screen.getByRole("link", { name: "Index Report" })).toBe(
       screen.getByTestId("nav-index-report"),
     );
-    expect(screen.getByRole("button", { name: "Profitability" })).toBe(
+    expect(screen.getByRole("link", { name: "Profitability" })).toBe(
       screen.getByTestId("nav-profitability"),
     );
-    expect(screen.getByRole("button", { name: "Admin" })).toBe(
+    expect(screen.getByRole("link", { name: "Admin" })).toBe(
       screen.getByTestId("nav-admin"),
     );
+    // Every link carries an href so right-click / open-in-new-tab works.
+    for (const item of items) {
+      expect(item.tagName.toLowerCase()).toBe("a");
+      expect(item.getAttribute("href")).toMatch(/^\//);
+    }
   });
 
   it("keeps aria-label on every nav item when expanded", () => {
@@ -284,7 +289,7 @@ describe("NavbarNested nav item accessible names", () => {
     items.forEach((item) => expect(item).toHaveAttribute("aria-label"));
     // Visible labels still render alongside the accessible name.
     expect(screen.getByText("Screener")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Paper Trading" })).toBe(
+    expect(screen.getByRole("link", { name: "Paper Trading" })).toBe(
       screen.getByTestId("nav-paper"),
     );
   });

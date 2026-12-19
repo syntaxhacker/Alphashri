@@ -5,6 +5,7 @@ Serves screener data and backtest API as JSON.
 
 Run with: uvicorn api_server_fastapi:app --reload --port 8765
 """
+from __future__ import annotations
 import sys
 import os
 import logging
@@ -157,35 +158,92 @@ from starlette.requests import Request
 from starlette.responses import Response
 import uvicorn
 
-import trending_upside
+# _instruments_cache/_instruments_loaded are module-level state (not imported
+# from api.symbols) so tests can patch api_server_fastapi._instruments_cache /
+# _instruments_loaded and api.symbols._current_instruments() can observe them
+# through this module. They are intentionally not imported by value, which
+# would snapshot the api.symbols globals at import time.
+_instruments_cache: list = []
+_instruments_loaded: bool = False
 
-from upstox_trader.config_and_utils.free_indian_apis import TradingAPIFactory
+# Heavy/optional module attributes below are resolved lazily through the PEP 562
+# ``__getattr__`` at the bottom of this module's import section, so importing
+# ``api_server_fastapi`` no longer pulls in the screener/auth/db/tv/news/bots/
+# orderflow/trading chains until a name is actually used."""
 
-from api.screener import (
-    fetch_screener_data, _sanitize_for_json, PROFILE_META,
-    PROFILES_WITH_52W_BUCKETS, _profile_meta, _passes_profile_filters,
-    _build_rationale, _to_float,
-)
-from api.slow_api import SlowAPIMiddleware
-from api.screener_api.screener_scan import _enrich_with_touch_history
-from api.screener_api.disk_cache import load_screener_disk, persist_screener_disk
-from db.database import SessionLocal
-from db.models import Stock52WeekTouch, Screener
-from db.models.user import User
-from api.auth import get_current_user
-# _instruments_cache/_instruments_loaded are re-exported so tests can patch
-# api_server_fastapi._instruments_cache/_instruments_loaded and
-# api.symbols._current_instruments() can observe them via this module.
-from api.symbols import _instruments_cache, _instruments_loaded
-from api.news_routes import (
-    news_poller_task, news_startup_prefetch,
-    news_ws_manager, sector_ws_manager,
-)
-from api.news.news_poller import _init_news_modules
-from api.bots_api.bot_operations import bot_auto_recovery_task
-from api.orderflow.auto_start import orderflow_auto_start_task
-from api.tv import TvCookiesUnavailable
-from trading import release_sync_watcher
+# Lazy attribute table: name -> (module path, attribute name or None for module).
+_LAZY_ATTRS = {
+    # Screener helpers (mapped onto screener_api submodules to avoid pulling
+    # the whole screener chain at once).
+    "fetch_screener_data": ("api.screener_api.screener_scan", "fetch_screener_data"),
+    "_passes_profile_filters": ("api.screener_api.screener_scan", "_passes_profile_filters"),
+    "_enrich_with_touch_history": ("api.screener_api.screener_scan", "_enrich_with_touch_history"),
+    "_profile_meta": ("api.screener_api.screener_results", "_profile_meta"),
+    "_build_rationale": ("api.screener_api.screener_results", "_build_rationale"),
+    "_sanitize_for_json": ("api.screener_api.screener_models", "_sanitize_for_json"),
+    "PROFILE_META": ("api.screener_api.screener_models", "PROFILE_META"),
+    "PROFILES_WITH_52W_BUCKETS": ("api.screener_api.screener_models", "PROFILES_WITH_52W_BUCKETS"),
+    "_to_float": ("api.screener_api.screener_models", "_to_float"),
+    "load_screener_disk": ("api.screener_api.disk_cache", "load_screener_disk"),
+    "persist_screener_disk": ("api.screener_api.disk_cache", "persist_screener_disk"),
+    # Database / models / auth.
+    "SessionLocal": ("db.database", "SessionLocal"),
+    "Screener": ("db.models", "Screener"),
+    "User": ("db.models.user", "User"),
+    "get_current_user": ("api.auth", "get_current_user"),
+    # Middleware / tv / bots / orderflow.
+    "SlowAPIMiddleware": ("api.slow_api", "SlowAPIMiddleware"),
+    "TvCookiesUnavailable": ("api.tv", "TvCookiesUnavailable"),
+    "bot_auto_recovery_task": ("api.bots_api.bot_operations", "bot_auto_recovery_task"),
+    "orderflow_auto_start_task": ("api.orderflow.auto_start", "orderflow_auto_start_task"),
+    # News stack (imported at startup via _init_news_runtime; names resolved lazily).
+    "_init_news_modules": ("api.news.news_poller", "_init_news_modules"),
+    "news_poller_task": ("api.news.news_poller", "news_poller_task"),
+    "news_startup_prefetch": ("api.news.news_poller", "news_startup_prefetch"),
+    "news_ws_manager": ("api.news.news_ws", "news_ws_manager"),
+    "sector_ws_manager": ("api.news.news_ws", "sector_ws_manager"),
+    # Trading release-sync watcher (module object).
+    "release_sync_watcher": ("trading.release_sync_watcher", None),
+}
+def __getattr__(name: str):
+    """Lazily resolve module attributes on first access.
+
+    ``TradingAPIFactory``/``trending_upside`` are legacy lazy attributes; the
+    ``_LAZY_ATTRS`` table defers heavy owned-module imports so that merely
+    importing ``api_server_fastapi`` does not pull them in.
+    """
+    if name == "TradingAPIFactory":
+        from upstox_trader.config_and_utils.free_indian_apis import TradingAPIFactory as _TradingAPIFactory
+
+        globals()[name] = _TradingAPIFactory
+        return _TradingAPIFactory
+    if name == "trending_upside":
+        import trending_upside as _trending_upside
+
+        globals()[name] = _trending_upside
+        return _trending_upside
+    spec = _LAZY_ATTRS.get(name)
+    if spec is not None:
+        module_path, attr_name = spec
+        import importlib
+
+        mod = importlib.import_module(module_path)
+        value = mod if attr_name is None else getattr(mod, attr_name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _lazy(name: str):
+    """Resolve (and cache) a lazily-imported module attribute by name."""
+    if name not in globals():
+        module_path, attr_name = _LAZY_ATTRS[name]
+        import importlib
+
+        mod = importlib.import_module(module_path)
+        globals()[name] = mod if attr_name is None else getattr(mod, attr_name)
+    return globals()[name]
+
 
 _news_available = False
 _llm_available = False
@@ -194,10 +252,26 @@ fetch_article_content = None
 NEWS_SOURCES = []
 article_analyzer = None
 
-if _ci_mode():
-    print("⚙️ CI_MODE enabled — skipping news module init")
-else:
-    _news_available, _llm_available, article_analyzer, fetch_news, fetch_article_content, NEWS_SOURCES = _init_news_modules()
+
+def _init_news_runtime() -> None:
+    """Import the optional news stack once at startup, never at import time.
+
+    ``_init_news_modules`` mutates ``sys.path``, imports the scraper/LLM
+    packages and prints banners. Doing that at module import made every
+    process that merely imports this module (tests, OpenAPI export, scripts)
+    pay the cost before the lifespan could decide it was needed. The module
+    globals stay as the compatibility surface the news routes resolve.
+    """
+    global _news_available, _llm_available, article_analyzer
+    global fetch_news, fetch_article_content, NEWS_SOURCES
+    (
+        _news_available,
+        _llm_available,
+        article_analyzer,
+        fetch_news,
+        fetch_article_content,
+        NEWS_SOURCES,
+    ) = _lazy("_init_news_modules")()
 
 
 def _build_prewarm_screeners(screeners) -> list:
@@ -605,7 +679,7 @@ def _pattern_live_load_symbol_names() -> dict[str, str]:
         for sym, name in (_PATTERN_LIVE_SYMBOL_NAMES or {}).items()
         if sym and name is None
     )
-    session = SessionLocal()
+    session = _lazy("SessionLocal")()
     try:
         query = session.query(Instrument.trading_symbol, Instrument.name).filter(
             Instrument.segment == "NSE_EQ"
@@ -1432,6 +1506,24 @@ def _pattern_live_seed_budget_ok() -> bool:
     return _upstox_api_budget_ok(_pattern_live_seed_budget_reserve_pct())
 
 
+#: Process-wide dedupe for the seed loop's recurring lines. A rescan pass
+#: every minute must not re-print the same "paused"/"finished with nothing"
+#: state: the tick log was dominated by identical lines. Transitions and
+#: changed counts still print.
+_pattern_seed_log_state: dict[str, object] = {
+    "paused": False,
+    "last_summary": None,
+    "failed": set(),
+}
+
+
+def _reset_pattern_seed_log_state() -> None:
+    """Clear the seed-loop log dedupe (tests)."""
+    _pattern_seed_log_state["paused"] = False
+    _pattern_seed_log_state["last_summary"] = None
+    _pattern_seed_log_state["failed"] = set()
+
+
 async def _pattern_live_seed_pass(
     live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done
 ) -> tuple[int, int]:
@@ -1473,8 +1565,13 @@ async def _pattern_live_seed_pass(
                 seeded_done.add(sym)
             continue
         if not _pattern_live_seed_budget_ok():
-            print("[PatternsLive] seed paused: api budget reserve reached")
+            if not _pattern_seed_log_state["paused"]:
+                print("[PatternsLive] seed paused: api budget reserve reached")
+                _pattern_seed_log_state["paused"] = True
             break
+        if _pattern_seed_log_state["paused"]:
+            print("[PatternsLive] seed resumed")
+            _pattern_seed_log_state["paused"] = False
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
@@ -1489,11 +1586,20 @@ async def _pattern_live_seed_pass(
                 seeded += len(pending)
                 if seeded_done is not None:
                     seeded_done.add(sym)
+                _pattern_seed_log_state["failed"].discard((sym, tuple(pending)))
             else:
-                print(
-                    f"[PatternsLive] seed returned False {sym} {pending}; "
-                    "not marking seeded-done, will retry on rescan"
-                )
+                # One line per (symbol, pending set): the rescan retries every
+                # minute and used to re-print the same failure for every symbol.
+                key = (sym, tuple(pending))
+                failed = _pattern_seed_log_state["failed"]
+                if key not in failed:
+                    print(
+                        f"[PatternsLive] seed returned False {sym} {pending}; "
+                        "not marking seeded-done, will retry on rescan"
+                    )
+                    if len(failed) >= 512:
+                        failed.pop(next(iter(failed)))
+                    failed.add(key)
         await asyncio.sleep(0.1)
     return seeded, skipped
 
@@ -1534,10 +1640,13 @@ async def _pattern_live_seed_task(
             live_mod, store, fetch_fn, tier_tfs, current,
             seeded_done=seeded_done,
         )
-        print(
-            f"[PatternsLive] seeding pass complete seeded={seeded} "
-            f"skipped={skipped} done={len(seeded_done) if seeded_done is not None else 0}"
-        )
+        summary = (seeded, skipped, len(seeded_done) if seeded_done is not None else 0)
+        if summary != _pattern_seed_log_state["last_summary"]:
+            print(
+                f"[PatternsLive] seeding pass complete seeded={summary[0]} "
+                f"skipped={summary[1]} done={summary[2]}"
+            )
+            _pattern_seed_log_state["last_summary"] = summary
         if get_tiers is None:
             return
         await asyncio.sleep(rescan_sleep_sec)
@@ -1922,14 +2031,14 @@ async def db_backup_task():
 
 def _compute_screener(provider, mode, screener, profile_filters):
     screener_id = screener.replace('builtin:', '') if screener.startswith('builtin:') else screener
-    data = fetch_screener_data(provider, mode, screener, profile_filters)
+    data = _lazy("fetch_screener_data")(provider, mode, screener, profile_filters)
     data['applied_profile_filters'] = profile_filters
 
     # 52w_high already enriches touch history inside fetch_52w_high_data
     if screener_id != '52w_high':
-        _enrich_with_touch_history(data, screener)
+        _lazy("_enrich_with_touch_history")(data, screener)
 
-    return _sanitize_for_json(data)
+    return _lazy("_sanitize_for_json")(data)
 
 
 _WARMING_SCREENERS: set[str] = set()
@@ -1985,7 +2094,7 @@ def _remember_screener(cache_key: str, data) -> None:
     ``is_cache_available()`` here would need a blocking probe on the event loop.
     """
     _screener_mem_set(cache_key, data)
-    persist_screener_disk(cache_key, data)
+    _lazy("persist_screener_disk")(cache_key, data)
 
 
 def _ensure_screener_warm(cache_key, provider, mode, screener, profile_filters) -> bool:
@@ -2078,16 +2187,49 @@ def _maybe_prebuild_connections() -> bool:
         return False
 
 
+#: Router prefixes whose dependants are worth building at boot: the paths a
+#: user hits immediately after startup. Everything else expands lazily on its
+#: first request (FastAPI's own behaviour), so rare/admin features no longer
+#: delay boot.
+_PREBUILD_HOT_PREFIXES = (
+    "/api/auth",
+    "/api/screener",
+    "/api/market",
+    "/api/chart-patterns",
+    "/api/paper",
+    "/api/bots",
+    "/api/options",
+    "/api/notifier",
+    "/api/user-configs",
+    "/api/symbols",
+    "/api/heatmap",
+    "/api/levels",
+    "/api/value",
+    "/api/agri",
+    "/api/reports",
+)
+
+
+def _prebuild_mode() -> str:
+    """ROUTE_DEPENDANTS_PREBUILD: ``hot`` (default), ``all`` or ``off``."""
+    raw = os.getenv("ROUTE_DEPENDANTS_PREBUILD", "hot").strip().lower()
+    return raw if raw in ("hot", "all", "off") else "hot"
+
+
 def _prebuild_route_dependants(app: FastAPI) -> int:
     """Build included-router dependants at boot rather than on the first request.
 
     FastAPI 0.143 expands each ``include_router`` wrapper lazily through
     ``effective_candidates()`` on the first matching request; that expansion
     builds every route's Dependant and Pydantic models (~330 ms across this
-    app). Calling it here moves that cost off the first request entirely.
-
-    Returns the number of wrappers prebuilt so the lifespan can report it.
+    app). ``ROUTE_DEPENDANTS_PREBUILD`` selects how much of that runs at boot:
+    ``hot`` (default) only the prefixes in :data:`_PREBUILD_HOT_PREFIXES`,
+    ``all`` every wrapper, ``off`` none. Returns the number of wrappers
+    prebuilt so the lifespan can report it.
     """
+    mode = _prebuild_mode()
+    if mode == "off":
+        return 0
     built = 0
     for route in app.router.routes:
         # `effective_candidates` is a private, version-dependent FastAPI hook on
@@ -2096,6 +2238,12 @@ def _prebuild_route_dependants(app: FastAPI) -> int:
         # elsewhere skips the optimisation instead of breaking startup.
         if not hasattr(route, "effective_candidates"):
             continue
+        if mode == "hot":
+            prefix = getattr(getattr(route, "original_router", None), "prefix", "") or ""
+            # A prefixless wrapper cannot be classified cheaply; prebuild it
+            # rather than risk moving a hot route onto the first request.
+            if prefix and not prefix.startswith(_PREBUILD_HOT_PREFIXES):
+                continue
         route.effective_candidates()
         built += 1
     return built
@@ -2162,7 +2310,10 @@ async def lifespan(app: FastAPI):
         print("✅ Database initialized")
 
         _prebuilt = _prebuild_route_dependants(app)
-        print(f"⚡ Prebuilt route dependants for {_prebuilt} included router(s)")
+        print(
+            f"⚡ Prebuilt route dependants for {_prebuilt} included router(s) "
+            f"(ROUTE_DEPENDANTS_PREBUILD={_prebuild_mode()})"
+        )
 
         try:
             from trading.holidays_seed import seed_missing_holidays
@@ -2216,16 +2367,22 @@ async def lifespan(app: FastAPI):
         except Exception:
             pass
         if not ci:
+            # The news stack is imported here, at startup, instead of at
+            # module import (see _init_news_runtime).
             try:
-                news_poller = asyncio.create_task(news_poller_task())
+                _init_news_runtime()
+            except Exception:
+                _server_logger.exception("⚠️ News module init failed")
+            try:
+                news_poller = asyncio.create_task(_lazy("news_poller_task")())
                 print("📰 News poller started")
             except Exception:
                 _server_logger.exception("News poller failed")
-            _prefetch_task = _spawn_task("News prefetch", news_startup_prefetch, started="📰 News prefetch scheduled")
+            _prefetch_task = _spawn_task("News prefetch", _lazy("news_startup_prefetch"), started="📰 News prefetch scheduled")
             prewarm = _spawn_task("Screener pre-warm", screener_prewarm_task, started="🔄 Screener pre-warm started", failed="⚠️ Screener prewarm failed: {e}")
 
             if os.getenv("RELEASE_SYNC_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
-                _release_sync_task = _spawn_task("52W Release Sync", release_sync_watcher.release_sync_task, started="📦 52W release sync task started", failed="⚠️ 52W release sync failed: {e}")
+                _release_sync_task = _spawn_task("52W Release Sync", _lazy("release_sync_watcher").release_sync_task, started="📦 52W release sync task started", failed="⚠️ 52W release sync failed: {e}")
 
             if os.getenv("NOTIFIER_ENABLED", "1").strip().lower() not in ("0", "false", "no"):
                 try:
@@ -2234,7 +2391,7 @@ async def lifespan(app: FastAPI):
                 except Exception as e:
                     _server_logger.exception("⚠️ Global notifier task failed")
 
-            _recovery_task = _spawn_task("Bot auto-recovery", bot_auto_recovery_task, started="🔄 Bot auto-recovery task started", failed="⚠️ Bot auto-recovery task failed: {e}")
+            _recovery_task = _spawn_task("Bot auto-recovery", _lazy("bot_auto_recovery_task"), started="🔄 Bot auto-recovery task started", failed="⚠️ Bot auto-recovery task failed: {e}")
 
             _db_backup_task = _spawn_task("DB backup", db_backup_task, started="💾 DB backup task started", failed="⚠️ DB backup task failed: {e}")
 
@@ -2336,7 +2493,7 @@ async def lifespan(app: FastAPI):
             # --- Order flow auto-start (market hours) ---
             _orderflow_auto_task = _spawn_task(
                 "Order flow auto-start",
-                orderflow_auto_start_task,
+                _lazy("orderflow_auto_start_task"),
                 started="⏰ Order flow auto-start task started",
                 failed="⚠️ Order flow auto-start task failed: {e}",
             )
@@ -2569,8 +2726,8 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
     )
 
 
-@app.exception_handler(TvCookiesUnavailable)
-async def _tv_cookies_unavailable_handler(request: Request, exc: TvCookiesUnavailable):
+@app.exception_handler(_lazy("TvCookiesUnavailable"))
+async def _tv_cookies_unavailable_handler(request: Request, exc: _lazy("TvCookiesUnavailable")):
     """Cold routes that let a missing TradingView config propagate get a clean 503.
 
     Same envelope as the catch-all below; exception text stays server-side only.
@@ -2690,7 +2847,7 @@ app.add_middleware(
 
 # Added last so it wraps CORS/GZip and measures the full request path. It is a
 # pure ASGI middleware, so SSE is observed by TTFB rather than body lifetime.
-app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(_lazy("SlowAPIMiddleware"))
 
 
 @app.get("/health", tags=["health"], summary="Liveness probe")
@@ -2728,22 +2885,26 @@ def _seed_user_screeners(session, user_id: int):
 
 
 @app.get("/api/screeners", tags=["screeners"], summary="List saved screeners")
-async def get_screeners(user: User = Depends(get_current_user)):
-    session = SessionLocal()
+async def get_screeners(user: User = Depends(_lazy("get_current_user"))):
+    session = _lazy("SessionLocal")()
     try:
         _seed_user_screeners(session, user.id)
 
-        user_screeners = session.query(Screener).filter(
-            Screener.user_id == user.id,
-            Screener.is_active == True
+        user_screeners = session.query(_lazy("Screener")).filter(
+            _lazy("Screener").user_id == user.id,
+            _lazy("Screener").is_active == True
         ).all()
+
+        # Imported here, not at module scope: trending_upside pulls the
+        # scanner stack and costs ~0.3 s of eager import time at boot.
+        import trending_upside
 
         builtin_profiles = trending_upside.get_screener_profiles()
         merged_profiles = []
 
         for profile in builtin_profiles:
             profile_id = profile['id']
-            meta = PROFILE_META.get(profile_id, {})
+            meta = _lazy("PROFILE_META").get(profile_id, {})
             filter_list = meta.get('filters', [])
             entry = {
                 **profile,
@@ -2767,7 +2928,7 @@ async def get_screeners(user: User = Depends(get_current_user)):
             s_dict['label'] = s_dict.get('name', '')  # frontend expects 'label'
             filters = s_dict.get('filters')
             if not filters or filters == {} or filters == []:
-                meta = PROFILE_META.get(s_dict['name'], {})
+                meta = _lazy("PROFILE_META").get(s_dict['name'], {})
                 filter_list = meta.get('filters', [])
                 s_dict['filters'] = {f['key']: f.get('default') for f in filter_list}
             merged_profiles.append(s_dict)
@@ -2784,9 +2945,9 @@ async def get_screeners(user: User = Depends(get_current_user)):
 @app.post("/api/screeners", tags=["screeners"], summary="Create a saved screener")
 async def create_screener(
     screener: ScreenerCreate,
-    user: User = Depends(get_current_user)
+    user: User = Depends(_lazy("get_current_user"))
 ):
-    session = SessionLocal()
+    session = _lazy("SessionLocal")()
     try:
         new_screener = Screener(
             user_id=user.id,
@@ -2813,13 +2974,13 @@ async def create_screener(
 async def update_screener(
     screener_id: int,
     screener: ScreenerUpdate,
-    user: User = Depends(get_current_user)
+    user: User = Depends(_lazy("get_current_user"))
 ):
-    session = SessionLocal()
+    session = _lazy("SessionLocal")()
     try:
-        db_screener = session.query(Screener).filter(
-            Screener.id == screener_id,
-            Screener.user_id == user.id
+        db_screener = session.query(_lazy("Screener")).filter(
+            _lazy("Screener").id == screener_id,
+            _lazy("Screener").user_id == user.id
         ).first()
         if not db_screener:
             raise HTTPException(status_code=404, detail="Screener not found")
@@ -2849,13 +3010,13 @@ async def update_screener(
 @app.delete("/api/screeners/{screener_id}", tags=["screeners"], summary="Delete a saved screener")
 async def delete_screener(
     screener_id: int,
-    user: User = Depends(get_current_user)
+    user: User = Depends(_lazy("get_current_user"))
 ):
-    session = SessionLocal()
+    session = _lazy("SessionLocal")()
     try:
-        db_screener = session.query(Screener).filter(
-            Screener.id == screener_id,
-            Screener.user_id == user.id
+        db_screener = session.query(_lazy("Screener")).filter(
+            _lazy("Screener").id == screener_id,
+            _lazy("Screener").user_id == user.id
         ).first()
         if not db_screener:
             raise HTTPException(status_code=404, detail="Screener not found")
@@ -2869,7 +3030,7 @@ async def delete_screener(
 
 @app.get("/api/screener", tags=["screener"], summary="Run the screener scan")
 async def get_screener_data(
-    user: User = Depends(get_current_user),
+    user: User = Depends(_lazy("get_current_user")),
     provider: str = Query(default='upstox'),
     mode: str = Query(default='intraday'),
     screener: str = Query(default='trending'),
@@ -2982,7 +3143,7 @@ async def get_screener_data(
         data, status = cached_payload, "fresh"
 
     if cold:
-        disk_payload = await asyncio.to_thread(load_screener_disk, cache_key)
+        disk_payload = await asyncio.to_thread(_lazy("load_screener_disk"), cache_key)
         if disk_payload is not None:
             _ensure_screener_warm(cache_key, provider, mode, screener, profile_filters)
             disk_payload['stale'] = True
@@ -3007,7 +3168,7 @@ async def get_screener_data(
             skeleton['served_from_cache'] = False
             skeleton['refreshing'] = True
             skeleton['warming'] = True
-            response = JSONResponse(content=_sanitize_for_json(skeleton))
+            response = JSONResponse(content=_lazy("_sanitize_for_json")(skeleton))
             response.headers["X-Cache"] = "warming"
             return response
 

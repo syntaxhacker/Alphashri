@@ -19,6 +19,10 @@ export type ReportWindowKey = (typeof REPORT_WINDOW_KEYS)[number];
 
 export const REPORT_WINDOW_KEY_SET: ReadonlySet<string> = new Set(REPORT_WINDOW_KEYS);
 
+/** String form for the layout parser. Kept here (not in the panel registry) so
+ *  saved-config code never statically pulls the panel component graph in. */
+export const REPORT_WINDOW_TYPES: string[] = [...REPORT_WINDOW_KEYS];
+
 export function isReportWindowKey(value: unknown): value is ReportWindowKey {
   return typeof value === "string" && REPORT_WINDOW_KEY_SET.has(value);
 }

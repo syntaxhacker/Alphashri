@@ -548,24 +548,70 @@ class TestChartTfRoute:
         assert kwargs["from_date"] == "2024-01-13"
         assert kwargs["to_date"] == "2024-01-17"
 
-    def test_g13_tf_empty_fetch_falls_back_to_native_candles(self, monkeypatch):
+    def test_g13_tf_empty_fetch_does_not_silently_serve_native_candles(self, monkeypatch):
         empty = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
         self._install_fake_upstox(monkeypatch, empty)
+        import api.backtest_routes as routes
+
+        monkeypatch.setattr(routes, "_fallback_tf_candles", lambda *a, **k: None)
+        _seed_chart_cache()
+
+        resp = _client().get("/api/backtest/chart/SYNTH", params={"tf": "15"})
+
+        assert resp.status_code == 503, resp.text
+        assert "15m" in resp.json()["detail"]
+
+    def test_g13_tf_fetch_failure_falls_back_to_provider(self, monkeypatch):
+        class _BrokenUpstoxAPI:
+            def __init__(self, **kwargs):
+                raise ValueError("corrupt instruments cache")
+
+        stub = ModuleType("upstox_trader.config_and_utils.upstox_api")
+        stub.UpstoxAPI = _BrokenUpstoxAPI
+        monkeypatch.setitem(
+            sys.modules, "upstox_trader.config_and_utils.upstox_api", stub)
+        monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", "test-token")
+        fallback = pd.DataFrame(
+            {"open": [200.0, 201.0], "high": [202.0, 203.0],
+             "low": [199.0, 200.0], "close": [201.0, 202.0],
+             "volume": [5000, 5100]},
+            index=pd.date_range("2024-01-15 09:15:00", periods=2, freq="15min"),
+        )
+        import api.backtest_routes as routes
+
+        seen = {}
+        def _fake_fallback(symbol, tf_id, tf_minutes=None):
+            seen.update(symbol=symbol, tf_id=tf_id, tf_minutes=tf_minutes)
+            return fallback
+
+        monkeypatch.setattr(routes, "_fallback_tf_candles", _fake_fallback)
         _seed_chart_cache()
 
         resp = _client().get("/api/backtest/chart/SYNTH", params={"tf": "15"})
 
         assert resp.status_code == 200, resp.text
-        assert resp.json()["total_candles"] == 5
+        body = resp.json()
+        assert body["total_candles"] == 2
+        assert body["timeframe"] == 15
+        assert seen == {"symbol": "SYNTH", "tf_id": "15m", "tf_minutes": 15}
 
-    def test_g13_invalid_tf_is_500_current_behaviour(self, monkeypatch):
+    def test_g13_invalid_tf_is_422(self, monkeypatch):
         self._install_fake_upstox(monkeypatch, _candles_df())
         _seed_chart_cache()
 
         resp = _client().get("/api/backtest/chart/SYNTH", params={"tf": "banana"})
 
-        # int(tf) raises inside the route's try block -> generic 500 (pinned).
-        assert resp.status_code == 500, resp.text
+        assert resp.status_code == 422, resp.text
+        assert "Invalid timeframe" in resp.json()["detail"]
+
+    def test_g13_unsupported_numeric_tf_is_422(self, monkeypatch):
+        self._install_fake_upstox(monkeypatch, _candles_df())
+        _seed_chart_cache()
+
+        resp = _client().get("/api/backtest/chart/SYNTH", params={"tf": "999"})
+
+        assert resp.status_code == 422, resp.text
+        assert "Unsupported timeframe" in resp.json()["detail"]
 
 
 # ---------------------------------------------------------------------------

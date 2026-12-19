@@ -6,7 +6,9 @@ Converts backtest results to ECharts-compatible format for visualization.
 
 from bisect import bisect_right
 from collections import OrderedDict
+from copy import deepcopy
 from datetime import datetime
+import math
 from typing import Dict, List, Optional, Union
 from pathlib import Path
 import sys
@@ -150,6 +152,32 @@ def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
     return candles
 
 
+def candles_payload_from_frame(candles_df: pd.DataFrame) -> Optional[Dict]:
+    """Serialize an OHLCV frame to the array-dict shape backtest responses carry.
+
+    Week-42 strategies return only a compact 30-close stub for their result;
+    the API hydrates that stub from the same cached daily frame so chart data
+    has real OHLCV and covers the signal window. Timestamps use IST wall time
+    so daily bars read back at their session date, matching marker dates.
+    """
+    if not isinstance(candles_df, pd.DataFrame) or candles_df.empty:
+        return None
+    required = ('open', 'high', 'low', 'close')
+    if any(col not in candles_df.columns for col in required):
+        return None
+    times, _, _ = _format_index_times(candles_df.index)
+    volume = candles_df['volume'] if 'volume' in candles_df.columns else None
+    count = len(candles_df)
+    return {
+        'index': [str(t)[:19] for t in times],
+        'open': [float(v) for v in candles_df['open'].tolist()],
+        'high': [float(v) for v in candles_df['high'].tolist()],
+        'low': [float(v) for v in candles_df['low'].tolist()],
+        'close': [float(v) for v in candles_df['close'].tolist()],
+        'volume': [float(v) for v in volume.tolist()] if volume is not None else [0.0] * count,
+    }
+
+
 def calculate_rsi_series(candles: List[Dict], period: int = 14) -> Dict:
     """RSI(period) aligned to ``candles`` — delegates to the canonical indicator."""
     from trading.indicators import rsi
@@ -222,6 +250,7 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
     markers = []
 
     candle_time_map: Dict[str, int] = {}
+    candle_time_by_date: Dict[str, str] = {}
     times_by_date: Dict[str, List[str]] = {}
     indices_by_date: Dict[str, List[int]] = {}
     contiguous_dates = True
@@ -233,6 +262,7 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             candle_time_map[c['time'][:19]] = i
             time = c['time']
             date = c['date']
+            candle_time_by_date.setdefault(date, time)
             if previous_time is not None and time < previous_time:
                 sorted_times = False
             previous_time = time
@@ -279,15 +309,70 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             return None
         return indices_by_date[trade_date][position]
 
+    def _resolve_trade_time(value) -> Optional[str]:
+        if value in (None, ''):
+            return None
+        raw = str(value)
+        if len(raw) == 10:
+            return candle_time_by_date.get(raw, f"{raw}T00:00:00")
+        return raw
+
+    def _resolve_net_pnl_pct(trade: Dict):
+        value = trade.get('net_pnl_pct')
+        if value is not None:
+            return value
+        try:
+            entry_price = float(trade.get('entry_price') or 0)
+            quantity = abs(float(trade.get('quantity') or 0))
+            net_pnl = float(trade.get('net_pnl') or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        if entry_price <= 0 or quantity <= 0:
+            return 0.0
+        return round(net_pnl / (entry_price * quantity) * 100, 2)
+
+    def _resolve_hold_minutes(trade: Dict):
+        value = trade.get('hold_duration_minutes')
+        if value is not None:
+            return value
+        hold_days = trade.get('hold_days')
+        if hold_days is not None:
+            try:
+                return int(round(float(hold_days) * 1440))
+            except (TypeError, ValueError):
+                return 0
+        return 0
+
     for idx, trade in enumerate(trades):
-        entry_idx = _find_idx(trade.get('entry_time', ''))
-        exit_idx = _find_idx(trade.get('exit_time', ''))
+        # Week-42 trades are date-only (entry_date/exit_date) with hold_days
+        # instead of intraday timestamps and hold_duration_minutes. Resolve
+        # them against the daily candles so markers land on the right bars.
+        entry_time = _resolve_trade_time(
+            trade.get('entry_time') or trade.get('entry_date')
+        )
+        exit_time = _resolve_trade_time(
+            trade.get('exit_time') or trade.get('exit_date')
+        )
+        entry_idx = _find_idx(entry_time or '')
+        exit_idx = _find_idx(exit_time or '')
+        entry_date = (
+            trade.get('date')
+            or trade.get('entry_date')
+            or (entry_time[:10] if entry_time else None)
+        )
+        exit_date = (
+            trade.get('exit_date')
+            or (exit_time[:10] if exit_time else None)
+            or trade.get('date', '')
+        )
+        net_pnl_pct = _resolve_net_pnl_pct(trade)
+        hold_minutes = _resolve_hold_minutes(trade)
 
         markers.append({
             'trade_id': idx + 1,
             'type': 'entry',
-            'time': trade.get('entry_time'),
-            'date': trade.get('date'),
+            'time': entry_time,
+            'date': entry_date,
             'price': trade['entry_price'],
             'candle_idx': entry_idx,
             'marker': {
@@ -298,15 +383,15 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             'trade': {
                 'entry_price': trade['entry_price'],
                 'exit_price': trade['exit_price'],
-                'entry_time': trade.get('entry_time'),
-                'exit_time': trade.get('exit_time'),
+                'entry_time': entry_time,
+                'exit_time': exit_time,
                 'quantity': trade['quantity'],
                 'gross_pnl': trade['gross_pnl'],
                 'trading_costs': trade['trading_costs'],
                 'net_pnl': trade['net_pnl'],
-                'net_pnl_pct': trade['net_pnl_pct'],
+                'net_pnl_pct': net_pnl_pct,
                 'exit_reason': trade['exit_reason'],
-                'hold_duration_minutes': trade.get('hold_duration_minutes', 0),
+                'hold_duration_minutes': hold_minutes,
                 'or_high': trade.get('or_high'),
                 'or_low': trade.get('or_low'),
                 'pp': trade.get('pp'),
@@ -319,24 +404,31 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'side': trade.get('side'),
                 'sl_price': trade.get('sl_price'),
                 'tp_price': trade.get('tp_price'),
+                'pattern_id': trade.get('pattern_id'),
+                'pattern_name': trade.get('pattern_name'),
+                'matched_patterns': trade.get('matched_patterns'),
+                'matched_pattern_names': trade.get('matched_pattern_names'),
+                'match_mode': trade.get('match_mode'),
+                'signal_date': trade.get('signal_date'),
             }
         })
 
         exit_color = {
             'TP': '#4CAF50',
+            'TARGET': '#4CAF50',
             'SL': '#F44336',
             'EOD': '#FFC107',
+            'WEEK_END': '#FFC107',
             'TRAILING_STOP': '#9C27B0',
             'MAX_HOLDING': '#FF9800',
+            'VOL_FAIL': '#FF9800',
             'NEW_52W_HIGH': '#00BCD4',
         }.get(trade['exit_reason'], '#FFC107')
-
-        exit_date = trade.get('exit_time', '')[:10] if trade.get('exit_time') else trade.get('date', '')
 
         markers.append({
             'trade_id': idx + 1,
             'type': 'exit',
-            'time': trade.get('exit_time'),
+            'time': exit_time,
             'date': exit_date,
             'price': trade['exit_price'],
             'candle_idx': exit_idx,
@@ -348,15 +440,15 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             'trade': {
                 'entry_price': trade['entry_price'],
                 'exit_price': trade['exit_price'],
-                'entry_time': trade.get('entry_time'),
-                'exit_time': trade.get('exit_time'),
+                'entry_time': entry_time,
+                'exit_time': exit_time,
                 'quantity': trade['quantity'],
                 'gross_pnl': trade['gross_pnl'],
                 'trading_costs': trade['trading_costs'],
                 'net_pnl': trade['net_pnl'],
-                'net_pnl_pct': trade['net_pnl_pct'],
+                'net_pnl_pct': net_pnl_pct,
                 'exit_reason': trade['exit_reason'],
-                'hold_duration_minutes': trade.get('hold_duration_minutes', 0),
+                'hold_duration_minutes': hold_minutes,
                 'or_high': trade.get('or_high'),
                 'or_low': trade.get('or_low'),
                 'pp': trade.get('pp'),
@@ -369,10 +461,115 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'side': trade.get('side'),
                 'sl_price': trade.get('sl_price'),
                 'tp_price': trade.get('tp_price'),
+                'pattern_id': trade.get('pattern_id'),
+                'pattern_name': trade.get('pattern_name'),
+                'matched_patterns': trade.get('matched_patterns'),
+                'matched_pattern_names': trade.get('matched_pattern_names'),
+                'match_mode': trade.get('match_mode'),
+                'signal_date': trade.get('signal_date'),
             }
         })
 
     return markers
+
+
+def extract_pattern_overlays(trades: List[Dict]) -> List[Dict]:
+    """Pattern boundary geometry for each trade, keyed by 1-based trade_id.
+
+    The pattern backtest adapter stores the full detector hit geometry
+    (trendlines/pivots/levels) on each trade as ``pattern_geometry``. This
+    flattens it into a chart-friendly list so the frontend can draw the same
+    pattern shapes shown on the Patterns chart dock. Legacy trades without
+    geometry are skipped (no invented lines).
+    """
+    overlays: List[Dict] = []
+    if not isinstance(trades, list):
+        return overlays
+    for idx, trade in enumerate(trades):
+        if not isinstance(trade, dict):
+            continue
+        raw_patterns = trade.get("pattern_geometry")
+        if isinstance(raw_patterns, dict):
+            raw_patterns = [raw_patterns]
+        if not isinstance(raw_patterns, (list, tuple)):
+            continue
+        patterns: List[Dict] = []
+        for raw in raw_patterns:
+            if not isinstance(raw, dict):
+                continue
+            pid = str(raw.get("pattern_id") or "").strip()
+            if not pid:
+                continue
+            trendlines: List[List[Dict]] = []
+            raw_lines = raw.get("trendlines")
+            if isinstance(raw_lines, (list, tuple)):
+                for line in raw_lines:
+                    if not isinstance(line, (list, tuple)):
+                        continue
+                    points = []
+                    for point in line:
+                        if not isinstance(point, dict):
+                            continue
+                        stamp = point.get("t")
+                        try:
+                            price = float(point.get("price"))
+                        except (TypeError, ValueError):
+                            continue
+                        if stamp is None or not math.isfinite(price):
+                            continue
+                        points.append({"t": str(stamp), "price": price})
+                    if len(points) >= 2:
+                        trendlines.append(points)
+            pivots: List[Dict] = []
+            raw_pivots = raw.get("pivots")
+            if isinstance(raw_pivots, (list, tuple)):
+                for point in raw_pivots:
+                    if not isinstance(point, dict):
+                        continue
+                    stamp = point.get("t")
+                    try:
+                        price = float(point.get("price"))
+                    except (TypeError, ValueError):
+                        continue
+                    if stamp is None or not math.isfinite(price):
+                        continue
+                    item = {"t": str(stamp), "price": price}
+                    if point.get("kind") in ("high", "low"):
+                        item["kind"] = point["kind"]
+                    pivots.append(item)
+            pattern: Dict = {
+                "pattern_id": pid,
+                "pattern_name": str(raw.get("pattern_name") or pid),
+                "trendlines": trendlines,
+                "pivots": pivots,
+            }
+            for key in ("direction", "status", "quality", "start_date", "end_date", "notes"):
+                value = raw.get(key)
+                if value not in (None, ""):
+                    pattern[key] = str(value)
+            for key in (
+                "confidence", "start_price", "end_price", "breakout_level",
+                "target", "stop", "rr",
+            ):
+                value = raw.get(key)
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(number):
+                    pattern[key] = number
+            patterns.append(pattern)
+        if not patterns:
+            continue
+        overlays.append({
+            "trade_id": idx + 1,
+            "pattern_id": trade.get("pattern_id"),
+            "pattern_name": trade.get("pattern_name"),
+            "signal_date": trade.get("signal_date"),
+            "match_mode": trade.get("match_mode"),
+            "patterns": patterns,
+        })
+    return overlays
 
 
 def extract_pivot_levels(trades: List[Dict]) -> List[Dict]:
@@ -629,9 +826,10 @@ def _copy_chart_payload(value: Dict) -> Dict:
     out['pivot_levels'] = [dict(level) for level in value['pivot_levels']]
     out['week52_levels'] = [dict(level) for level in value['week52_levels']]
     out['trades'] = [
-        {**marker, 'marker': dict(marker['marker']), 'trade': dict(marker['trade'])}
+        {**marker, 'marker': deepcopy(marker['marker']), 'trade': deepcopy(marker['trade'])}
         for marker in value['trades']
     ]
+    out['pattern_overlays'] = deepcopy(value.get('pattern_overlays') or [])
     rsi = value['rsi']
     out['rsi'] = {'period': rsi['period'], 'data': list(rsi['data'])}
     out['date_range'] = dict(value['date_range'])
@@ -670,6 +868,7 @@ def build_chart_data_for_symbol(
     candles = format_candle_data(candles_df)
     orb_zones = format_orb_zones(candles, or_minutes)
     trade_markers = format_trade_markers(trades, candles)
+    pattern_overlays = extract_pattern_overlays(trades)
     pivot_levels = extract_pivot_levels(trades)
 
     if include_52w_line and len(candles) >= 252:
@@ -701,6 +900,7 @@ def build_chart_data_for_symbol(
         'pivot_levels': pivot_levels,
         'week52_levels': week52_levels,
         'trades': trade_markers,
+        'pattern_overlays': pattern_overlays,
         'date_range': {
             'start': start_date,
             'end': end_date,

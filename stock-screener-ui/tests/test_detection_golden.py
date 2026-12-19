@@ -80,7 +80,7 @@ def test_golden_sine_base():
     assert detect(_sine_base()) == [
         ["rectangle", "failed", None, 102.5, 85.0, "2024-01-16", "2024-05-05"],
         ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-16", "2024-02-25"],
-        ["inverse_w", "forming", None, 97.5, 75.0, "2024-01-26", "2024-05-05"],
+        ["triple_top", "forming", None, 97.5, 75.0, "2024-01-06", "2024-02-15"],
         ["bullish_engulfing", "confirmed", None, 98.5979, 47.5, "2024-05-15", "2024-05-16"],
         ["bearish_engulfing", "confirmed", None, 101.4021, 47.5, "2024-05-05", "2024-05-06"],
     ]
@@ -105,7 +105,7 @@ def test_golden_base_then_breakdown():
     )
     assert detect(closes) == [
         ["consolidation", "failed", 115, 105.5, 75.4, "2024-01-07", "2024-05-01"],
-        ["inverse_w", "confirmed", None, 94.5, 75.0, "2024-01-31", "2024-05-02"],
+        ["triple_top", "confirmed", None, 94.5, 75.0, "2024-01-07", "2024-05-02"],
         ["rectangle", "confirmed", None, 94.5, 73.6, "2024-03-19", "2024-04-12"],
         ["v_bottom", "failed", None, 100.0, 60.4, "2024-03-19", "2024-04-07"],
         ["island_reversal", "confirmed", None, 90.5, 52.8, "2024-05-03", "2024-05-05"],
@@ -197,7 +197,7 @@ def test_golden_daily_bar_dates_use_ist_session():
     assert sigs == [
         ["rectangle", "failed", None, 102.5, 85.0, "2024-01-17", "2024-05-06"],
         ["triple_bottom", "failed", None, 102.5, 75.0, "2024-01-17", "2024-02-26"],
-        ["inverse_w", "forming", None, 97.5, 75.0, "2024-01-27", "2024-05-06"],
+        ["triple_top", "forming", None, 97.5, 75.0, "2024-01-07", "2024-02-16"],
         ["bullish_engulfing", "confirmed", None, 98.5979, 47.5, "2024-05-16", "2024-05-17"],
         ["bearish_engulfing", "confirmed", None, 101.4021, 47.5, "2024-05-06", "2024-05-07"],
     ]

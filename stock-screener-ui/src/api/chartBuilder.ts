@@ -52,6 +52,12 @@ interface RawTrade {
   side?: string;
   sl_price?: number | null;
   tp_price?: number | null;
+  pattern_id?: string | null;
+  pattern_name?: string | null;
+  matched_patterns?: string[];
+  matched_pattern_names?: string[];
+  match_mode?: string | null;
+  signal_date?: string | null;
 }
 export function buildChartData(
   symbol: string,
@@ -224,6 +230,12 @@ function formatTradeMarkers(trades: RawTrade[], candles: CandleData[]): ChartTra
       side: trade.side,
       sl_price: trade.sl_price,
       tp_price: trade.tp_price,
+      pattern_id: trade.pattern_id,
+      pattern_name: trade.pattern_name,
+      matched_patterns: trade.matched_patterns,
+      matched_pattern_names: trade.matched_pattern_names,
+      match_mode: trade.match_mode,
+      signal_date: trade.signal_date,
     };
 
     markers.push({
@@ -322,6 +334,12 @@ export function chartTradesToTrades(chartTrades: ChartTrade[]): Trade[] {
         side: ct.trade.side,
         sl_price: (ct.trade as { sl_price?: number | null }).sl_price,
         tp_price: (ct.trade as { tp_price?: number | null }).tp_price,
+        pattern_id: ct.trade.pattern_id,
+        pattern_name: ct.trade.pattern_name,
+        matched_patterns: ct.trade.matched_patterns,
+        matched_pattern_names: ct.trade.matched_pattern_names,
+        match_mode: ct.trade.match_mode,
+        signal_date: ct.trade.signal_date,
       });
     });
   return trades;

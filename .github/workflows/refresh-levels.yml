@@ -69,35 +69,20 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-          cache-dependency-glob: "**/requirements.txt"
-
-      - name: Install LevelBook dependencies
-        run: |
-          uv pip install --system --python 3.12 \
-            sqlalchemy pandas numpy python-dotenv requests redis rich fastapi bcrypt pyjwt email-validator httpx \
-            'pandas-ta==0.4.71b0'
-
-      - name: Fetch NSE instrument universe
-        run: python stock-screener-ui/scripts/fetch_instruments.py
-
-      - name: Compute daily LevelBooks (compute-only)
-        id: compute
+      # The 16:37, 19:07 and 21:17 IST crons are primary + catch-ups. If an
+      # earlier attempt already published the expected session's LevelBook
+      # asset, do not install deps / fetch the whole NSE universe a second
+      # time. A manual dispatch always runs. The session keys the check, not
+      # the wall-clock date: a run delayed past IST midnight still belongs to
+      # the session its candles describe, and its asset is named for it.
+      # Runs before setup-uv on purpose: it needs only stdlib Python + gh.
+      - name: Check whether this session's LevelBook is already published
+        id: precheck
         env:
           TO_DATE: ${{ inputs.to_date }}
-          LIMIT: ${{ inputs.limit || '0' }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          # The 16:37, 19:07 and 21:17 IST crons are primary + catch-ups. If an
-          # earlier attempt already published the expected session's LevelBook
-          # asset, do not fetch the whole NSE universe a second time. A manual
-          # dispatch always runs. The session keys the check, not the
-          # wall-clock date: a run delayed past IST midnight still belongs to
-          # the session its candles describe, and its asset is named for it.
           SESSION_DATE=$(python - "$TO_DATE" <<'PY'
           import sys
           from scripts.expected_data_session import expected_data_session
@@ -105,15 +90,43 @@ jobs:
           print(expected_data_session(sys.argv[1] or None).isoformat())
           PY
           )
+          echo "session_date=$SESSION_DATE" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
           if [ "$EVENT_NAME" = "schedule" ]; then
             TAG="data-${SESSION_DATE:0:7}"
             ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true)
             if printf '%s\n' "$ASSETS" | grep -Fxq "levels-${SESSION_DATE}.jsonl.gz"; then
               echo "LevelBook asset already published for session $SESSION_DATE; skipping catch-up."
               echo "skip=true" >> "$GITHUB_OUTPUT"
-              exit 0
             fi
           fi
+
+      - name: Set up uv
+        if: steps.precheck.outputs.skip != 'true'
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/requirements.txt"
+
+      - name: Install LevelBook dependencies
+        if: steps.precheck.outputs.skip != 'true'
+        run: |
+          uv pip install --system --python 3.12 \
+            sqlalchemy pandas numpy python-dotenv requests redis rich fastapi bcrypt pyjwt email-validator httpx \
+            'pandas-ta==0.4.71b0'
+
+      - name: Fetch NSE instrument universe
+        if: steps.precheck.outputs.skip != 'true'
+        run: python stock-screener-ui/scripts/fetch_instruments.py
+
+      - name: Compute daily LevelBooks (compute-only)
+        id: compute
+        env:
+          TO_DATE: ${{ inputs.to_date }}
+          LIMIT: ${{ inputs.limit || '0' }}
+          SESSION_DATE: ${{ steps.precheck.outputs.session_date }}
+        run: |
+          set -euo pipefail
           mkdir -p build
           # build/52w.json is the internal 52W intermediate consumed by the
           # LevelBook builder. It is never uploaded as a release asset.
@@ -172,7 +185,7 @@ jobs:
 
       - name: Validate 52W input payload
         id: validate
-        if: ${{ steps.compute.outputs.skip != 'true' }}
+        if: ${{ steps.precheck.outputs.skip != 'true' && steps.compute.outputs.skip != 'true' }}
         env:
           RAW: build/52w.json
           SUMMARY: build/52w.summary.json
@@ -251,7 +264,7 @@ jobs:
 
       - name: Validate LevelBook payload
         id: levels
-        if: ${{ steps.compute.outputs.skip != 'true' }}
+        if: ${{ steps.precheck.outputs.skip != 'true' && steps.compute.outputs.skip != 'true' }}
         env:
           LEVELS: build/levels.jsonl
           RANGES_COUNT: ${{ steps.validate.outputs.count }}
@@ -295,7 +308,7 @@ jobs:
 
       - name: Package LevelBook asset and manifest
         id: package
-        if: ${{ steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
+        if: ${{ steps.precheck.outputs.skip != 'true' && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
         env:
           DATE: ${{ steps.validate.outputs.date }}
           LEVELS_COUNT: ${{ steps.levels.outputs.count }}
@@ -353,7 +366,7 @@ jobs:
           echo "tag=data-${DATE:0:7}" >> "$GITHUB_OUTPUT"
 
       - name: Guard against rolling back newer LevelBook data
-        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.precheck.outputs.skip != 'true' && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
         env:
           DATE: ${{ steps.package.outputs.date }}
           EVENT_NAME: ${{ github.event_name }}
@@ -388,7 +401,7 @@ jobs:
           echo "Rollback guard passed for $TAG (newest existing LevelBook date: ${MAX_DATE:-none})."
 
       - name: Upload to monthly data release
-        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.precheck.outputs.skip != 'true' && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' }}
         env:
           LEVELS_ASSET: ${{ steps.package.outputs.levels_asset }}
           LEVELS_MANIFEST: ${{ steps.package.outputs.levels_manifest }}
@@ -424,7 +437,7 @@ jobs:
           echo "Uploaded LevelBook asset to $TAG (verified)"
 
       - name: Prune earlier LevelBook assets
-        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.limit == '0' || inputs.limit == '') }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) && steps.precheck.outputs.skip != 'true' && steps.compute.outputs.skip != 'true' && steps.validate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.limit == '0' || inputs.limit == '') }}
         env:
           TAG: ${{ steps.package.outputs.tag }}
           LEVELS_ASSET: ${{ steps.package.outputs.levels_asset }}

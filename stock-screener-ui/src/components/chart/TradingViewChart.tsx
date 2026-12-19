@@ -29,6 +29,11 @@ import {
 import { filterVisibleTrades } from "@/utils/chart/normalizeCommon";
 import { tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
 import { toEpochSeconds } from "@/utils/chart/time";
+import {
+  formatTradeEntryLabel,
+  formatTradeExitLabel,
+  isBuyTradeSide,
+} from "@/utils/chart/tradeAnnotations";
 
 export interface TradingViewChartProps {
   candles: ReplayCandle[];
@@ -42,8 +47,16 @@ export interface TradingViewChartProps {
   markLines?: MarkLineData[];
   /** Horizontal price zones rendered as shaded rectangles. */
   priceAreas?: PriceAreaData[];
-  /** EMA overlays, each aligned index-wise to `candles` */
-  emaData?: { label: string; color: string; data: (number | null)[] }[];
+  /** Aligned index-wise line overlays (EMA / pattern boundaries). */
+  emaData?: {
+    label: string;
+    color: string;
+    data: (number | null)[];
+    /** Optional stroke width (default 1). */
+    width?: number;
+    /** Optional dashed stroke (default solid). */
+    dashed?: boolean;
+  }[];
   /** Amber dot markers pinned to a price (e.g. candle closes at max pain).
    *  Rendered as a line-less scatter series so the dot sits on the price. */
   touchMarkers?: {
@@ -63,8 +76,17 @@ export interface TradingViewChartProps {
   theme?: "default" | "nt";
   /** Price series style: "candles" (default) or a single close-price line. */
   chartType?: "candles" | "line";
-  /** Draw larger, higher-contrast BUY/SELL pills over entry markers (opt-in). */
+  /** Draw larger, higher-contrast ENTRY/EXIT pills over trade markers (opt-in). */
   entryLabels?: boolean;
+  /** Per-trade mode: draw detailed execution pills (ENTRY/EXIT + price + side/reason)
+   *  with leader lines to the execution candle. Implies entry-label geometry. */
+  executionLabels?: boolean;
+  /** Overview charts: draw clean arrow/circle trade markers only, no marker text.
+   *  Pair with an external legend so many trades do not turn into a label wall. */
+  compactMarkers?: boolean;
+  /** Hide the engine's last-price horizontal line and axis tag. Per-trade charts
+   *  use this so entry/exit markers are the only horizontal price cues. */
+  hideLastPriceLine?: boolean;
   /** Notified once the chart is created (and again on recreate) so callers can draw overlays. */
   onChartReady?: (chart: IChartApi, candleSeries: ISeriesApi<"Candlestick">) => void;
   /** Extend the price scale to include `markLines` flagged `includeInScale`
@@ -463,12 +485,6 @@ export function pillLaneOffsets(pills: PillPlacementInput[], bounds?: PillBounds
   return pillPlacements(pills, bounds).map((p) => p.lane);
 }
 
-/** Buy unless explicitly a short/sell side. Accepts BUY/SELL and LONG/SHORT. */
-function isBuySide(side?: string): boolean {
-  const v = (side || "BUY").toUpperCase();
-  return v !== "SELL" && v !== "SHORT";
-}
-
 function toLineStyle(type: string): LineStyle {
   switch (type) {
     case "dashed":
@@ -558,7 +574,7 @@ export function lastValueTagTickOverlap(
 const EMPTY_TRADES: ReplayTrade[] = [];
 const EMPTY_MARK_LINES: MarkLineData[] = [];
 const EMPTY_PRICE_AREAS: PriceAreaData[] = [];
-const EMPTY_EMA: { label: string; color: string; data: (number | null)[] }[] = [];
+const EMPTY_EMA: NonNullable<TradingViewChartProps["emaData"]> = [];
 const EMPTY_TOUCH_MARKERS: NonNullable<TradingViewChartProps["touchMarkers"]> = [];
 /** Shared "no entry-label geometry" value (see `entryGeometry`). */
 const EMPTY_ENTRY_GEOMETRY: { barTimes: number[]; byTime: Map<number, ReplayCandle> } = {
@@ -809,6 +825,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
   const chartType = () => props.chartType ?? "candles";
   const fitMarkLines = () => props.fitMarkLines ?? false;
   const entryLabels = () => props.entryLabels ?? false;
+  const executionLabels = () => props.executionLabels ?? false;
+  const compactMarkers = () => props.compactMarkers ?? false;
+  const tradePills = () => entryLabels() || executionLabels();
+  const hideMarkerText = () => tradePills() || compactMarkers();
   const trades = () => props.trades ?? EMPTY_TRADES;
   const markLines = () => props.markLines ?? EMPTY_MARK_LINES;
   const priceAreas = () => props.priceAreas ?? EMPTY_PRICE_AREAS;
@@ -833,8 +853,8 @@ export function TradingViewChart(props: TradingViewChartProps) {
   let dataSig: string | null = null;
   /** Signature of the applied autoscale closure inputs (see `autoscaleSignature`). */
   let autoscaleSig: string | null = null;
-  /** Last compact/tag preference applied to the candle series. */
-  let lastValueSig: boolean | null = null;
+  /** Last compact/tag/last-line preference applied to the candle series. */
+  let lastValueSig: string | null = null;
   let rsiSeries: ISeriesApi<"Line"> | null = null;
   let rsiPriceLines: IPriceLine[] = [];
   /** Pending pan/zoom/resize redraw frame — cancelled on cleanup. */
@@ -881,6 +901,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
     // Height changes go through applyOptions (see below) — never recreate here.
     const fixedHeight = untrack(() => props.height);
     const compact = untrack(() => props.hideLastValueTag ?? false);
+    const hideLastLine = untrack(() => props.hideLastPriceLine ?? false);
     const tagPref = lastValueTagPreference(compact);
     const el = containerRef;
     if (!el) return;
@@ -911,7 +932,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
           color: nt ? palette.TV_SERIES_TEXT : palette.PRIMARY,
           lineWidth: 2 as LineWidth,
           priceLineVisible: false,
-          lastValueVisible: tagPref.lastValueVisible,
+          lastValueVisible: hideLastLine ? false : tagPref.lastValueVisible,
         })
       : created.addSeries(CandlestickSeries, {
           upColor: c.bull,
@@ -923,8 +944,8 @@ export function TradingViewChart(props: TradingViewChartProps) {
           wickDownColor: c.bear,
           borderVisible: !nt,
           wickVisible: true,
-          priceLineVisible: tagPref.priceLineVisible,
-          lastValueVisible: tagPref.lastValueVisible,
+          priceLineVisible: hideLastLine ? false : tagPref.priceLineVisible,
+          lastValueVisible: hideLastLine ? false : tagPref.lastValueVisible,
         });
     candleSeries = createdCandle as unknown as ISeriesApi<"Candlestick">;
 
@@ -1023,9 +1044,15 @@ export function TradingViewChart(props: TradingViewChartProps) {
     const series = candleSeries;
     if (!series) return;
     const compact = props.hideLastValueTag ?? false;
-    if (lastValueSig === compact) return;
-    lastValueSig = compact;
-    series.applyOptions(lastValueTagPreference(compact));
+    const hideLine = props.hideLastPriceLine ?? false;
+    const sig = `${compact ? 1 : 0}:${hideLine ? 1 : 0}`;
+    if (lastValueSig === sig) return;
+    lastValueSig = sig;
+    series.applyOptions(
+      hideLine
+        ? { lastValueVisible: false, priceLineVisible: false }
+        : lastValueTagPreference(compact),
+    );
   });
 
   // RSI pane (pane 1, below the candles) — only when rsiData is supplied.
@@ -1298,7 +1325,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
     if (!currentChart) return;
     const candles = props.candles;
     const wanted = candles.length === 0 ? EMPTY_EMA : emaData();
-    const sig = wanted.map((ema) => `${ema.label}|${ema.color}`).join(",");
+    const sig = wanted
+      .map((ema) => `${ema.label}|${ema.color}|${ema.width ?? 1}|${ema.dashed ? 1 : 0}`)
+      .join(",");
     const reusable = emaSeries.length === wanted.length && emaSig === sig;
     if (!reusable) {
       emaSeries.forEach((s) => {
@@ -1315,7 +1344,8 @@ export function TradingViewChart(props: TradingViewChartProps) {
         emaSeries.push(
           currentChart.addSeries(LineSeries, {
             color: ema.color,
-            lineWidth: 1 as LineWidth,
+            lineWidth: clampWidth(ema.width ?? 1),
+            lineStyle: ema.dashed ? LineStyle.Dashed : LineStyle.Solid,
             priceLineVisible: false,
             lastValueVisible: false,
             crosshairMarkerVisible: false,
@@ -1345,32 +1375,61 @@ export function TradingViewChart(props: TradingViewChartProps) {
   createEffect(() => {
     if (!ready()) return;
     if (!markers) return;
+    // Daily bars are stamped at 00:00 while trade fills carry session times
+    // (09:15 / 15:30). Snap each marker to the candle bar it belongs to so
+    // arrows/circles never drift onto the next bar. Exact intraday times are
+    // unchanged (floor search returns the same timestamp).
+    const barTimes = (props.candles ?? [])
+      .map((c) => toEpochSeconds(c.time))
+      .filter((n) => Number.isFinite(n))
+      .sort((a, b) => a - b);
+    const snapMarkerTime = (sec: number): number => {
+      if (!Number.isFinite(sec) || barTimes.length === 0) return sec;
+      let lo = 0;
+      let hi = barTimes.length - 1;
+      let ans = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (barTimes[mid] <= sec) {
+          ans = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      return ans >= 0 ? barTimes[ans] : barTimes[0];
+    };
     const visibleTrades = filterVisibleTrades(trades(), props.highlightedTradeId ?? null, props.showAllTrades);
-    const markerTrades = visibleTrades
+    // Detailed per-trade execution mode draws its own capsule + anchor dot on
+    // the overlay canvas; hiding the engine shapes avoids them peeking out
+    // from behind the capsules.
+    const hideTradeShapes = executionLabels();
+    const markerTrades = (hideTradeShapes ? [] : visibleTrades)
       .filter((t) => t.entry_time)
       .map((t) => {
-        const isBuy = isBuySide(t.side);
+        const isBuy = isBuyTradeSide(t.side);
         const isHighlighted = props.highlightedTradeId === (t as any).id;
         return {
-          time: toEpochSeconds(t.entry_time),
+          time: snapMarkerTime(toEpochSeconds(t.entry_time)),
           position: isBuy ? ("belowBar" as const) : ("aboveBar" as const),
           color: isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL,
           shape: isBuy ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: entryLabels() ? "" : (isHighlighted ? `★ ${t.side} ${t.entry_price}` : `${t.side}`),
-          size: isHighlighted ? 2 : 1,
+          text: hideMarkerText() ? "" : (isHighlighted ? `★ ${t.side} ${t.entry_price}` : `${t.side}`),
+          size: isHighlighted ? 2 : compactMarkers() ? 1.35 : 1,
         };
       });
-    const exitMarkers = visibleTrades
+    const exitMarkers = (hideTradeShapes ? [] : visibleTrades)
       .filter((t) => t.exit_time)
       .map((t) => {
         const isHighlighted = props.highlightedTradeId === (t as any).id;
-        const isBuy = isBuySide(t.side);
+        const isBuy = isBuyTradeSide(t.side);
         return {
-          time: toEpochSeconds(t.exit_time!),
+          time: snapMarkerTime(toEpochSeconds(t.exit_time!)),
           position: (isBuy ? "aboveBar" : "belowBar") as "aboveBar" | "belowBar",
           color: t.exit_reason === "TP" ? palette.TV_EXIT_TP : t.exit_reason === "SL" ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER,
           shape: "circle" as const,
-          text: entryLabels() ? "" : (isHighlighted ? `✕ ${t.exit_reason} ${t.exit_price}` : `${t.exit_reason}`),
+          text: hideMarkerText() ? "" : (isHighlighted ? `✕ ${t.exit_reason} ${t.exit_price}` : `${t.exit_reason}`),
+          ...(compactMarkers() ? { size: isHighlighted ? 2 : 1.15 } : {}),
         };
       });
     // Max-pain touch dots ride the candle series' marker plugin (v5 series
@@ -1402,7 +1461,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
   // Skipped entirely when `entryLabels` is off (the common case: the report
   // chart), so a new candle array per poll does not rebuild it either.
   const entryGeometry = createMemo(() => {
-    if (!entryLabels()) return EMPTY_ENTRY_GEOMETRY;
+    if (!tradePills()) return EMPTY_ENTRY_GEOMETRY;
     const candles = props.candles;
     const barTimes = candles
       .map((c) => toEpochSeconds(c.time) as number)
@@ -1571,7 +1630,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
       drawEdge(below, false);
     }
 
-    if (!entryLabels()) return;
+    if (!tradePills()) return;
 
     const visible = filterVisibleTrades(trades(), props.highlightedTradeId ?? null, props.showAllTrades);
     ctx.font = `700 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
@@ -1648,31 +1707,113 @@ export function TradingViewChart(props: TradingViewChartProps) {
       return { x, y };
     };
 
+    // Detailed per-trade execution pill: colored action word + bright price/reason
+    // on a dark capsule, with the leading accent bar matching the trade marker.
+    const drawExecutionPill = (
+      bx: number, by: number, w: number, h: number,
+      action: string, detail: string, color: string, padX: number,
+    ) => {
+      const r = 4;
+      ctx.fillStyle = "rgba(7,10,14,0.96)";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(bx + r, by);
+      ctx.arcTo(bx + w, by, bx + w, by + h, r);
+      ctx.arcTo(bx + w, by + h, bx, by + h, r);
+      ctx.arcTo(bx, by + h, bx, by, r);
+      ctx.arcTo(bx, by, bx + w, by, r);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fillRect(bx + 2, by + 3, 2, h - 6);
+      ctx.fillStyle = color;
+      ctx.fillText(action, bx + padX, by + h / 2 + 0.5);
+      const actionW = ctx.measureText(action).width;
+      const spaceW = ctx.measureText(" ").width;
+      ctx.fillStyle = palette.TV_SERIES_TEXT;
+      ctx.fillText(detail, bx + padX + actionW + spaceW, by + h / 2 + 0.5);
+    };
+
     // Collect first, then lane-assign by x (D05): at 1600×1000 neighbouring
-    // trades' BUY pills overlapped and an SL pill sat partly under an EOD
+    // trades' pills overlapped and an SL pill sat partly under an EOD
     // pill. Colliding pills shift away from their anchor instead of drawing
     // on top of each other; every marker stays readable.
-    const pending: { x: number; y: number; label: string; color: string; above: boolean; width: number }[] = [];
-    const queuePill = (c: { x: number; y: number }, label: string, color: string, above: boolean) => {
-      pending.push({ x: c.x, y: c.y, label, color, above, width: ctx.measureText(label).width + 12 });
+    const pending: {
+      x: number;
+      y: number;
+      label: string;
+      color: string;
+      above: boolean;
+      width: number;
+      execution?: { action: string; detail: string };
+    }[] = [];
+    const queuePill = (
+      c: { x: number; y: number },
+      label: string,
+      color: string,
+      above: boolean,
+      execution?: { action: string; detail: string },
+    ) => {
+      pending.push({ x: c.x, y: c.y, label, color, above, width: ctx.measureText(label).width + 12, execution });
     };
+    const detailed = executionLabels();
     for (const t of visible) {
-      const isBuy = isBuySide(t.side);
+      const isBuy = isBuyTradeSide(t.side);
 
       if (t.entry_time) {
         const c = coordFor(t.entry_time, isBuy, t.entry_price, false);
-        if (c) queuePill(c, isBuy ? "BUY" : "SELL", isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL, !isBuy);
+        if (c) {
+          const color = isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL;
+          if (detailed) {
+            const label = formatTradeEntryLabel(t);
+            const detail = label.slice("ENTRY ".length);
+            queuePill(c, label, color, !isBuy, { action: "ENTRY", detail });
+          } else {
+            queuePill(c, formatTradeEntryLabel(t, { withPrice: false }), color, !isBuy);
+          }
+        }
       }
 
       if (t.exit_time) {
-        const reason = (t.exit_reason || "EXIT").toUpperCase();
+        const reason = (t.exit_reason || "").toUpperCase();
         const color = reason.startsWith("TP") ? palette.TV_EXIT_TP : reason.startsWith("SL") ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER;
         const c = coordFor(t.exit_time, isBuy, t.exit_price ?? t.entry_price, true);
-        if (c) queuePill(c, reason, color, isBuy);
+        if (c) {
+          if (detailed) {
+            const label = formatTradeExitLabel(t);
+            const detail = label.slice("EXIT".length).trimStart();
+            queuePill(c, label, color, isBuy, { action: "EXIT", detail });
+          } else {
+            queuePill(c, formatTradeExitLabel(t, { withPrice: false }), color, isBuy);
+          }
+        }
       }
     }
     const placements = pillPlacements(pending, { width: rect.width, height: rect.height, blocked: paneTitleZones });
     const drawnAggregates = new Set<number>();
+    // Leader lines sit behind pills and visually tie each execution label to
+    // its candle high/low anchor (only detailed per-trade labels use them).
+    if (detailed) {
+      pending.forEach((p, i) => {
+        const pl = placements[i];
+        if (!pl || pl.aggregate) return;
+        const cx = (pl.rect.x1 + pl.rect.x2) / 2;
+        const sy = pl.above ? pl.rect.y2 : pl.rect.y1;
+        ctx.strokeStyle = withAlpha(p.color, 0.7);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, sy);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        // Small anchor dot on the execution bar (replaces the engine marker).
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
     pending.forEach((p, i) => {
       const pl = placements[i];
       if (!pl) return;
@@ -1691,6 +1832,14 @@ export function TradingViewChart(props: TradingViewChartProps) {
           pl.rect.x1, pl.rect.y1,
           pl.rect.x2 - pl.rect.x1, pl.rect.y2 - pl.rect.y1,
           pl.aggregate.label, dominant, pl.compact ? 3 : 6,
+        );
+        return;
+      }
+      if (p.execution) {
+        drawExecutionPill(
+          pl.rect.x1, pl.rect.y1,
+          pl.rect.x2 - pl.rect.x1, pl.rect.y2 - pl.rect.y1,
+          p.execution.action, p.execution.detail, p.color, pl.compact ? 3 : 6,
         );
         return;
       }

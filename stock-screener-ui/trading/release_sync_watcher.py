@@ -13,13 +13,28 @@ import asyncio
 import math
 import os
 
-from scripts.import_levels_asset import sync_latest_levels
-from scripts.sync_refresh_assets import (
-    SyncBusy,
-    last_applied_pointers,
-    latest_refresh_pointers,
-    run_sync,
-)
+def __getattr__(name: str):
+    # Preserve module-level access for tests/compatibility while keeping the
+    # heavy scripts imports out of API startup. Only ``sync_once`` uses them.
+    if name in {"sync_latest_levels", "SyncBusy", "last_applied_pointers",
+                "latest_refresh_pointers", "run_sync"}:
+        from scripts.import_levels_asset import sync_latest_levels as _sync_latest_levels
+        from scripts.sync_refresh_assets import (
+            SyncBusy as _SyncBusy,
+            last_applied_pointers as _last_applied_pointers,
+            latest_refresh_pointers as _latest_refresh_pointers,
+            run_sync as _run_sync,
+        )
+
+        globals().update(
+            sync_latest_levels=_sync_latest_levels,
+            SyncBusy=_SyncBusy,
+            last_applied_pointers=_last_applied_pointers,
+            latest_refresh_pointers=_latest_refresh_pointers,
+            run_sync=_run_sync,
+        )
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _enabled() -> bool:

@@ -104,6 +104,7 @@ def get_engine_name() -> str:
 
 CORE_STRATEGY_IDS = frozenset({
     "orb", "sr_breakout", "ema_cross", "smc", "week52_chaser", "week52_target",
+    "pattern_trade",
 })
 
 WEEK42_STRATEGY_IDS = frozenset({

@@ -263,6 +263,38 @@ describe("BacktestSummary", () => {
     expect(grid.style.display).toBe("none");
   });
 
+  it("adapts the primary KPI grid to the rail width and wraps labels instead of clipping", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    // Container-query driven: 2 columns in a 320px rail, 4 from ~384px up, so a
+    // 20px value never overflows its cell at the narrowest rail. The wrapper is
+    // a flex item, so it must opt into full width: inline-size containment
+    // otherwise collapses its intrinsic width to 0 (regression guarded here).
+    const container = screen.getByTestId("results-summary").parentElement;
+    expect(container?.className).toContain("@container");
+    expect(container?.className).toContain("w-full");
+    const primary = screen.getByTestId("summary-primary-grid");
+    expect(primary.className).toContain("grid-cols-2");
+    expect(primary.className).toContain("@sm:grid-cols-4");
+    // Labels wrap (recent change) rather than ellipsising mid-word at 320px.
+    const label = screen.getByText("Net PnL");
+    expect(label.style.whiteSpace).toBe("normal");
+    expect(label.style.overflowWrap).toBe("anywhere");
+  });
+
+  it("pins KPI values to a shared row baseline when a label wraps at 320", () => {
+    render(() => <BacktestSummary totals={richTotals} />, { wrapper: Wrapper });
+    // "Sharpe (per-trade)" wraps to two lines at the 320px rail. The label row
+    // is the flexible track, so all three cells in the row stretch to the same
+    // height and their value/subtext rows stay aligned.
+    const secondary = screen.getByTestId("summary-secondary-grid");
+    expect(secondary.className).toContain("grid-cols-3");
+    for (const id of ["summary-expectancy", "summary-maxdd", "summary-sharpe"]) {
+      const cell = screen.getByTestId(id).parentElement!;
+      expect(cell.style.display).toBe("grid");
+      expect(cell.style.getPropertyValue("grid-template-rows")).toBe("minmax(0, 1fr) auto auto");
+    }
+  });
+
   it("keeps sentinel dash semantics inside the expanded grid after expanding", async () => {
     render(
       () => (
@@ -338,6 +370,20 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-net-pct")).toHaveTextContent("+2.3%");
     expect(screen.getByTestId("summary-payoff")).toHaveTextContent("2.07");
     expect(screen.getByTestId("summary-grid")).toBeInTheDocument();
+  });
+
+  it("shows the cost-drag ratio only against positive gross P&L", () => {
+    const { unmount } = render(
+      () => <BacktestSummary totals={{ ...richTotals, gross_pnl: 10000, total_costs: 2500 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-costs").parentElement?.textContent).toContain("25.0% of gross");
+    unmount();
+    render(
+      () => <BacktestSummary totals={{ ...richTotals, gross_pnl: -40, total_costs: 8073 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-costs").parentElement?.textContent).not.toContain("% of gross");
   });
 
   it("renders 0.0 backend sentinels as em dashes: no-win run", () => {

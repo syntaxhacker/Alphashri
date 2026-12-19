@@ -141,6 +141,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
     "maxValues",
     "hidePickedOptions",
     "hideTags",
+    "closeOnSelect",
     "label",
     "description",
     "error",
@@ -177,6 +178,8 @@ export function MultiSelect(props: UIMultiSelectProps) {
   const byValue = createMemo(() => new Map(options().map((o) => [o.value, o])));
   const isError = field.isError;
   let rootEl: HTMLDivElement | undefined;
+  let inputEl: HTMLInputElement | undefined;
+  let suppressFocusOpen = false;
   const helperText = field.message;
 
   const [internalSelected, setInternalSelected] = createSignal<string[]>(
@@ -230,10 +233,31 @@ export function MultiSelect(props: UIMultiSelectProps) {
 
   const toggle = (v: string) => {
     if (known.disabled) return;
-    const next = selectedSet().has(v) ? selectedValues().filter((x) => x !== v) : [...selectedValues(), v];
+    const wasSelected = selectedSet().has(v);
+    const next = wasSelected ? selectedValues().filter((x) => x !== v) : [...selectedValues(), v];
     const capped = known.maxValues !== undefined && next.length > known.maxValues ? next.slice(0, known.maxValues) : next;
     if (known.value === undefined) setInternalSelected(capped);
     known.onChange?.(capped);
+    if (known.closeOnSelect && !wasSelected) {
+      // Remote-search pickers hold query-specific options; leaving the listbox
+      // open with the old query reads as "search didn't work". Close and clear
+      // so the next open starts from a fresh query.
+      setOpen(false);
+      setQuery("");
+      emittedSearch = "";
+      known.onSearchChange?.("", "select");
+      // Keep keyboard focus on the search input after a mouse pick so the user
+      // can immediately type the next symbol for a multi-symbol selection.
+      queueMicrotask(() => {
+        if (inputEl && !known.disabled && inputEl.isConnected) {
+          if (document.activeElement !== inputEl) {
+            suppressFocusOpen = true;
+            inputEl.focus({ preventScroll: true });
+            queueMicrotask(() => { suppressFocusOpen = false; });
+          }
+        }
+      });
+    }
   };
 
   /* --- tag overflow: measure the row, fold the tail into a `+N` chip --------- */
@@ -463,6 +487,12 @@ export function MultiSelect(props: UIMultiSelectProps) {
             known.onMouseLeave?.(e);
           }}
           style={fieldStyle()}
+          onClick={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest("button,input")) return;
+            inputEl?.focus();
+            if (!known.disabled) setOpen(true);
+          }}
         >
           <Show when={!known.hideTags && hasSelection()}>
             <div
@@ -506,6 +536,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
             </div>
           </Show>
           <input
+            ref={(el) => (inputEl = el)}
             id={inputId}
             role="combobox"
             aria-label={known["aria-label"]}
@@ -521,7 +552,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
             aria-describedby={field.describedBy()}
             value={query()}
             onInput={handleInputChange}
-            onFocus={() => setOpen(true)}
+            onFocus={() => { if (!suppressFocusOpen) setOpen(true); }}
             onBlur={(e) => {
               // Tabbing away closes the picker; a click inside the portalled
               // listbox must not, or the option would unmount before it commits.

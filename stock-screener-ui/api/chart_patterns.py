@@ -708,6 +708,49 @@ _chart_neg_cache: dict[tuple[str, str, str], tuple[float, dict]] = {}
 _chart_neg_cache_lock = threading.Lock()
 _chart_logger = logging.getLogger(__name__)
 
+#: Keys whose batch enrichment fetch just blew the results budget are skipped
+#: for this short window: a repeat page load must not wait the full budget
+#: again for the same hung upstream fetches. Short on purpose -- cancelled
+#: workers may still finish and populate the candle disk cache.
+_RESULTS_ENRICH_TIMEOUT_TTL_SEC = float(
+    os.environ.get("CHART_RESULTS_ENRICH_TIMEOUT_TTL_SEC", "30.0")
+)
+_RESULTS_ENRICH_TIMEOUT_MAX = 512
+_results_enrich_timeout_until: dict[tuple, float] = {}
+_results_enrich_timeout_lock = threading.Lock()
+
+
+def _results_enrich_recently_timed_out(key: tuple) -> bool:
+    now = _time.monotonic()
+    with _results_enrich_timeout_lock:
+        until = _results_enrich_timeout_until.get(key)
+        if until is None:
+            return False
+        if until <= now:
+            _results_enrich_timeout_until.pop(key, None)
+            return False
+        return True
+
+
+def _mark_results_enrich_timed_out(keys) -> None:
+    ttl = _RESULTS_ENRICH_TIMEOUT_TTL_SEC
+    if ttl <= 0:
+        return
+    until = _time.monotonic() + ttl
+    with _results_enrich_timeout_lock:
+        for key in keys:
+            _results_enrich_timeout_until[key] = until
+        while len(_results_enrich_timeout_until) > _RESULTS_ENRICH_TIMEOUT_MAX:
+            _results_enrich_timeout_until.pop(
+                next(iter(_results_enrich_timeout_until)), None
+            )
+
+
+def _reset_results_enrich_timeouts() -> None:
+    """Clear the timeout markers (tests / explicit refresh)."""
+    with _results_enrich_timeout_lock:
+        _results_enrich_timeout_until.clear()
+
 
 # Live tail merge for the open-market stale-first path.
 #
@@ -1502,6 +1545,11 @@ def _kick_stale_first_refresh(symbol: str, timeframe: str, lookback_bars) -> boo
     for the next poll. ``force_refresh`` bypasses the disk read and the
     empty-result negative caches so the refresh actually rewrites the cache.
     Returns ``False`` when a refresh for the pair is already in flight.
+
+    Thread-only contract: the inner ``_run`` does blocking upstream fetches
+    and ``time.sleep`` retry backoff; it runs in the daemon thread started
+    below and must never be awaited from async code. Async callers only use
+    the returned "scheduled" bool.
     """
     key = (str(symbol).upper(), str(timeframe))
     with _refresh_inflight_lock:
@@ -2401,7 +2449,11 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
             pkey = (str(key[0]).upper(), str(key[1]))
             if pkey in prefetched:
                 cache[key] = prefetched[pkey]
-    fetch_keys = [k for k in ordered_keys if k not in cache]
+    fetch_keys = [
+        k
+        for k in ordered_keys
+        if k not in cache and not _results_enrich_recently_timed_out(k)
+    ]
     if fetch_keys:
         budget = _RESULTS_ENRICH_TIMEOUT_SEC
         deadline = (_time.monotonic() + budget) if budget > 0 else None
@@ -2443,6 +2495,7 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
                 for future in pending:
                     future.cancel()
                 if timed_out_keys:
+                    _mark_results_enrich_timed_out(timed_out_keys)
                     _chart_logger.warning(
                         "results enrich: %d of %d candle fetch(es) exceeded "
                         "%.1fs budget; serving frame-less items: %s",
@@ -3199,7 +3252,8 @@ def _sse_event(name: str, payload) -> str:
     return f"event: {name}\ndata: {json.dumps(payload)}\n\n"
 
 
-def _iter_completed_results(futs, stop, out, *, deadline=None, label="stream", budget=None):
+def _iter_completed_results(futs, stop, out, *, deadline=None, label="stream", budget=None,
+                            on_timeout=None):
     """Yield finished futures' results in completion order; abort on stop/failure.
 
     Shared by the results and watch stream workers: both bridge a
@@ -3211,7 +3265,10 @@ def _iter_completed_results(futs, stop, out, *, deadline=None, label="stream", b
     ``deadline`` (a ``time.monotonic()`` timestamp) bounds the whole fan-out:
     once it passes, already-finished futures are drained and unfinished ones
     are cancelled, so a hung upstream call cannot pin the stream worker or
-    let its pool join block past the budget. A warning records the counts.
+    let its pool join block past the budget. ``on_timeout(unfinished)`` runs
+    once with the futures that missed the deadline (before they are
+    cancelled) so a caller can remember them for the next request. A warning
+    records the counts.
     """
     futs = list(futs)
     timeout = None
@@ -3262,6 +3319,11 @@ def _iter_completed_results(futs, stop, out, *, deadline=None, label="stream", b
                     pending.cancel()
                 return
         unfinished = [f for f in futs if not f.done() and not f.cancelled()]
+        if unfinished and on_timeout is not None:
+            try:
+                on_timeout(unfinished)
+            except Exception:
+                pass
         for pending in unfinished:
             pending.cancel()
         if unfinished:
@@ -3299,7 +3361,12 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
         if stop.is_set() or aborted.is_set():
             return None
         key = _item_fetch_key(item, default_timeframe)
-        df = _cached_fetch(key) if key is not None else None
+        if key is not None and _results_enrich_recently_timed_out(key):
+            # Same short-circuit as the batch path: a key that just blew the
+            # budget must not make a repeat stream wait the full budget again.
+            df = None
+        else:
+            df = _cached_fetch(key) if key is not None else None
         # Late workers past the deadline must not mutate the caller's item or
         # shared enrichment caches; finalize a copy only while still live.
         if stop.is_set() or aborted.is_set():
@@ -3315,10 +3382,24 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
         deadline = (_time.monotonic() + budget) if budget > 0 else None
         pool = ThreadPoolExecutor(max_workers=workers)
         try:
-            futs = [pool.submit(_task, item) for item in items]
+            future_to_key = {
+                pool.submit(_task, item): _item_fetch_key(item, default_timeframe)
+                for item in items
+            }
+
+            def _remember_timed_out(unfinished) -> None:
+                keys = [
+                    future_to_key[fut]
+                    for fut in unfinished
+                    if future_to_key.get(fut) is not None
+                ]
+                if keys:
+                    _mark_results_enrich_timed_out(keys)
+
             for enriched in _iter_completed_results(
-                futs, stop, out, deadline=deadline,
+                list(future_to_key), stop, out, deadline=deadline,
                 label="results stream", budget=budget,
+                on_timeout=_remember_timed_out,
             ):
                 if enriched is None:
                     continue

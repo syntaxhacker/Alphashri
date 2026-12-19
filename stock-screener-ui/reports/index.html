@@ -132,18 +132,18 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
   a stock or a strategy can be found without hunting folders. Only files that actually exist are linked;
   incomplete data windows are labelled rather than smoothed over.</p>
   <div class="stamp">
-    <span>Last generated <b>16 Dec 2026 · 16:14 IST</b></span>
-    <span><b>71</b> cards</span>
-    <span><b>151</b> HTML pages</span>
-    <span><b>151</b> links verified</span>
+    <span>Last generated <b>19 Dec 2026 · 16:17 IST</b></span>
+    <span><b>74</b> cards</span>
+    <span><b>154</b> HTML pages</span>
+    <span><b>154</b> links verified</span>
   </div>
   <div class="stats">
-    <div class="stat"><span>Artifacts</span><strong>71</strong></div>
-    <div class="stat"><span>Pages</span><strong>151</strong></div>
+    <div class="stat"><span>Artifacts</span><strong>74</strong></div>
+    <div class="stat"><span>Pages</span><strong>154</strong></div>
     <div class="stat"><span>Groups</span><strong>5</strong></div>
     <div class="stat"><span>Dead links</span><strong>0</strong></div>
   </div>
-  <nav class="jump" aria-label="Report groups"><a href="#g-index">Index / expiry research <span>10</span></a><a href="#g-stock">Single-stock research <span>5</span></a><a href="#g-eda">Earnings / EDA / event studies <span>16</span></a><a href="#g-options">Options / flow / scans <span>12</span></a><a href="#g-other">Raw / other <span>28</span></a></nav>
+  <nav class="jump" aria-label="Report groups"><a href="#g-index">Index / expiry research <span>11</span></a><a href="#g-stock">Single-stock research <span>5</span></a><a href="#g-eda">Earnings / EDA / event studies <span>16</span></a><a href="#g-options">Options / flow / scans <span>12</span></a><a href="#g-other">Raw / other <span>30</span></a></nav>
 </header>
 
 <section class="legend" aria-labelledby="legend-h">
@@ -159,7 +159,7 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
       <h2 id="h-index">Index / expiry research</h2>
       <p>Expiry-day books and index-level studies.</p>
     </div>
-    <span class="count">10 cards · 29 pages</span>
+    <span class="count">11 cards · 30 pages</span>
   </div>
   <div class="grid">
 <article class="card" id="card-nifty-2026-11-17">
@@ -277,6 +277,19 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
     <div class="meta-row"><span class="k">Window</span><span class="v">5-minute breadth across all 50 constituents · 10:30 breadth vs Nifty location</span></div>
   </div>
   <nav class="links" aria-label="Pages in Nifty breadth edge"><a href="NIFTY_BREADTH_EDGE/NIFTY_BREADTH_EDGE_report.html">Open report</a></nav>
+  
+</article>
+<article class="card" id="card-nifty-hourly-moves">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
+    <span class="session" title="Session">731 sessions · 2024-01-01 → 2026-12-17</span>
+  </div>
+  <h3><a href="NIFTY_HOURLY_MOVES/NIFTY_hourly_moves.html">NIFTY hourly moves — when do the big moves happen?</a></h3>
+  <p class="purpose">Session-aligned 15-minute and 1-hour timing study: opening hour dominance, the close-hour second burst, midday lull and opening-range tempo.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">NIFTY index 1-minute Upstox V3 · 09:15–15:30 IST · 09:15-aligned hourly buckets · points-only, no index volume</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in NIFTY hourly moves — when do the big moves happen?"><a href="NIFTY_HOURLY_MOVES/NIFTY_hourly_moves.html">Open report</a></nav>
   
 </article>
 <article class="card" id="card-in-strategies">
@@ -762,9 +775,35 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
       <h2 id="h-other">Raw / other</h2>
       <p>Futures backtests, visual audits and artifacts outside the four buckets.</p>
     </div>
-    <span class="count">28 cards · 60 pages</span>
+    <span class="count">30 cards · 62 pages</span>
   </div>
   <div class="grid">
+<article class="card" id="card-mnq-w-pattern-dec-2026">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">2026-12-01 → 2026-12-19 IST · MNQ=F · 17 IST day sections · 15 charted dates (Dec 12 no chart: sole event crossbacks next bar; Dec 19 none)</span>
+  </div>
+  <h3><a href="MNQ_W_PATTERN/MNQ_W_PATTERN_report.html">MNQ W / Inverse W — December 2026 day-by-day</a></h3>
+  <p class="purpose">Every deduplicated confirmed W and Inverse W on MNQ=F across 5m, 15m, 30m and 1h under a stricter geometry contract, grouped by IST day with individual five-point pattern charts (L→B1/T1→P→B2/T2→R), tables, target outcomes and signed move after breakout; only compact local structures are charted, and uncharted raw events stay in CSV/JSON; charts use adaptive height (fixed 11.5in width, taller for longer plotted spans so they are not vertically squeezed) and the report adds a Daily RR calendar section (planned RR per pattern, Month avg RR 0.85) with rr_calendar.csv/rr_by_event.csv exports.</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Yahoo MNQ=F intraday 5m/15m/30m/1h · all ordered pivot pairs · central-pivot neckline · paired-pivot side ≥0.55 of depth · second-pivot hold (0.05% price / 0.1 ATR) · L = local neckline crossing bar with single last-bar fallback (not a distant pivot) · confirmation within max(25, 3×span) bars · causal · inner-leg minimum 2 bars for W and IW (1-bar rejected; +30 raw detections) · 196 raw confirmed/deduped signals (97 W + 99 IW) · compact gate for both directions: outer leg ≤24 bars, pivot-to-pivot span ≤20 bars, confirmation ≤max(12, span), total ≤48 bars, max_gap_hours ≤4.0 (no weekend/holiday session gap) · post-confirmation hold gate: next bar close must hold beyond the neckline within tolerance (12 immediate crossbacks dropped, e.g. Dec 1 #1 5m W 02:10 close 27179 → next close 27127.5 vs neck 27164) · compact passers 114 (57 W + 57 IW) · 91 charted = 53 W + 38 IW (IW also passes the outer M-symmetry gate: outer price diff ≤0.20%, depth fractions 0.02–1.00, finer 1-bar outer-left pivot fallback) · 105 raw-only in CSV/JSON · observed max span 47 bars / max gap 2h · charted quality A+ 28 / A 28 / B 14 / C 2 / D 19 (recalibrated formula; grades A+ ≥93, A ≥85, B ≥70, C ≥55, D; pivot-wick metrics avg_wick/max_wick/wick_dominated, wick-dominated forced D with displayed score capped at 49) · Dec 7 weekend-bridging W removed; long multi-day Dec 3 30m W removed; compact Dec 4 5m W kept (#8, span 12); Dec 12 uncharted (sole event crossbacks next bar); Dec 19 none · clear Dec 1 / Dec 2 / Dec 9 / Dec 16 finds retained · Dec 3 5m W #5 textbook 17:35–18:30 now charted A+ · 96/100 (L 27,139.00 → B1 27,028.00 → P 27,088.00 → B2 27,012.25 → R 27,143.50, target hit 18:35); Dec 3 5m W #6 21:35 wick-dominated D · 49/100 · L fixes: Dec 1 #2 L05:45 (27147.50) and #5 clear W L11:25 (27143.75) retained; Dec 4 compact L14:35, Dec 16 early L05:10, Dec 2/3 IW L22:45 · adaptive chart height: fixed width 11.5in, height = min(10.5, 4.7 + 0.05×max(0, plotted_bars−50)) inches (517–1155px at 110dpi), so longer plotted windows/spans are taller and not vertically squeezed · Daily RR calendar &lt;section id=&#x27;rr-calendar&#x27;&gt;: Dec 2026 Mon–Sun grid (31 day cells/5 week rows + weekly summary column, 5 summary cards, legend); per-event planned RR = breakout-close-to-target ÷ distance to B2/T2 structural stop, reward floored 0 if target already passed; day cells equal-weighted mean RR; Month avg RR 0.85, 15 charted days, 91 patterns (53W/38IW), best day 15 Dec 1.06 RR, weakest 05 Dec 0.41 RR; Week1 0.83/30, Week2 0.83/28, Week3 0.88/33, W4–5 no data; Dec 12 no charted + 1 raw only; geometry only, not P&amp;L/hit-rate/recommendation; exports rr_calendar.csv (31 rows) and rr_by_event.csv (91 rows)</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQ W / Inverse W — December 2026 day-by-day"><a href="MNQ_W_PATTERN/MNQ_W_PATTERN_report.html">Open day-by-day report</a></nav>
+  
+</article>
+<article class="card" id="card-mnq-pattern-research">
+  <div class="card-top">
+    <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span><span class="badge b-partial" title="The data window is incomplete — read the limits">PARTIAL</span></span>
+    <span class="session" title="Session">MNQ=F · 2026-10-09 → 2026-12-18 UTC · ~70 days / ~61 sessions intraday · extended 2.4y 60m + 2y daily (W/IW) · 5y daily (daily lane) · 10 lanes + 8 follow-up correction reports</span>
+  </div>
+  <h3><a href="MNQ_PATTERN_RESEARCH/MNQ_PATTERN_RESEARCH_report.html">MNQ chart-pattern research — what works (and doesn&#x27;t)</a></h3>
+  <p class="purpose">Ten parallel research lanes testing 49 registered chart-pattern detectors on MNQ=F across 5m/15m/30m/60m and daily, with direction-matched baselines, costs, multiplicity control and episode de-overlap, plus W / Inverse W validation and detector QA. The HTML report embeds a 68-asset visual gallery: 8 overview/QA charts, 10 per-lane analysis charts, 44 real MNQ detector example charts across 7 pattern families and 6 schematic sheets covering all 49 patterns, with manifests/scripts under figures/ and scripts/ (68/68 images verified loaded at 1600px, 0 broken).</p>
+  <div class="meta">
+    <div class="meta-row"><span class="k">Window</span><span class="v">Cached 5m/15m/30m/60m bars · ≈24k deduped events across lanes (overlapping, not independent) · causal scans, next-open entries, cooldowns, freshness caps · base round-turn cost 1.25 pts ($2.50) · Bonferroni/BH across dozens–hundreds of cells</span></div>
+  </div>
+  <nav class="links" aria-label="Pages in MNQ chart-pattern research — what works (and doesn&#x27;t)"><a href="MNQ_PATTERN_RESEARCH/MNQ_PATTERN_RESEARCH_report.html">Open unified evidence report</a></nav>
+  <p class="note">No reliable standalone edge survives the full gate stack. W / Inverse W: 795 confirmed events / 517 clusters, +20-bar edge +0.001%, CI −0.093..+0.092, p=.51. Best leads are watch-list only (5m bullish harami, 15m evening star, daily bullish ABCD, 30m inverse H&amp;S). Detector QA: 8/49 never fire, 7 fire &lt;5 times, 7 repaint by scan-edge anchoring, 29.0% of targets are &gt;5 ATR away, 25.7% of episodes are status failed. Companion LEARNINGS.md and pattern_verdicts.csv sit in the same folder.</p>
+</article>
 <article class="card" id="card-mnq-ict">
   <div class="card-top">
     <span class="badges"><span class="badge b-backtest" title="Historical simulation — no live fills">BACKTEST</span><span class="badge b-fragile" title="The author flags the result as not robust">FRAGILE</span></span>
@@ -911,12 +950,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-defence-2026-11-27-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="DEFENCE_2026-11-27/index.html">Indian defence stocks — 27 Nov 2026 (sector divergence, no fresh news trigger)</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in Indian defence stocks — 27 Nov 2026 (sector divergence, no fresh news trigger)"><a href="DEFENCE_2026-11-27/index.html">Open artifact</a></nav>
   
@@ -924,12 +963,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-double-vwap-november-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="DOUBLE_VWAP/november/index.html">NQ November replay (SNDK style)</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in NQ November replay (SNDK style)"><a href="DOUBLE_VWAP/november/index.html">Open artifact</a></nav>
   
@@ -937,12 +976,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-double-vwap-trades-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="DOUBLE_VWAP/trades/index.html">Double VWAP — Trade Review</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in Double VWAP — Trade Review"><a href="DOUBLE_VWAP/trades/index.html">Open artifact</a></nav>
   
@@ -950,12 +989,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-market-flow-poc-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="MARKET_FLOW_POC/index.html">Market Money Flow — India (POC)</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in Market Money Flow — India (POC)"><a href="MARKET_FLOW_POC/index.html">Open artifact</a></nav>
   
@@ -963,12 +1002,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-market-flow-poc-svg-demo-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="MARKET_FLOW_POC/svg-demo.html">SVG sector flow ring — proof of concept</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in SVG sector flow ring — proof of concept"><a href="MARKET_FLOW_POC/svg-demo.html">Open artifact</a></nav>
   
@@ -989,25 +1028,25 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-nifty-open-close-eda-nifty-open-close-eda-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-16</span>
+    <span class="session" title="Session">File written 2026-12-18</span>
   </div>
-  <h3><a href="NIFTY_OPEN_CLOSE_EDA/NIFTY_open_close_EDA.html">NIFTY hourly-candle minutes EDA - first/last minutes of every IST hour (Upstox index, 258 days)</a></h3>
+  <h3><a href="NIFTY_OPEN_CLOSE_EDA/NIFTY_open_close_EDA.html">NIFTY hourly-candle minutes EDA - first/last minutes of every IST hour (Upstox index, 731 days)</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-18 · no declared data window in the index registry</span></div>
   </div>
-  <nav class="links" aria-label="Pages in NIFTY hourly-candle minutes EDA - first/last minutes of every IST hour (Upstox index, 258 days)"><a href="NIFTY_OPEN_CLOSE_EDA/NIFTY_open_close_EDA.html">Open artifact</a></nav>
+  <nav class="links" aria-label="Pages in NIFTY hourly-candle minutes EDA - first/last minutes of every IST hour (Upstox index, 731 days)"><a href="NIFTY_OPEN_CLOSE_EDA/NIFTY_open_close_EDA.html">Open artifact</a></nav>
   
 </article>
 <article class="card" id="card-auto-vwap-mss-fvg-trades-gallery-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="VWAP_MSS_FVG/TRADES_GALLERY/index.html">VWAP / MSS / FVG — study trades gallery</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in VWAP / MSS / FVG — study trades gallery"><a href="VWAP_MSS_FVG/TRADES_GALLERY/index.html">Open artifact</a></nav>
   
@@ -1015,12 +1054,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-vwap-mss-fvg-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="VWAP_MSS_FVG/index.html">NQ MSS → FVG study</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in NQ MSS → FVG study"><a href="VWAP_MSS_FVG/index.html">Open artifact</a></nav>
   
@@ -1028,12 +1067,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-vwap-mss-fvg-oos-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="VWAP_MSS_FVG/oos.html">VWAP MSS FVG — unseen-date OOS check</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in VWAP MSS FVG — unseen-date OOS check"><a href="VWAP_MSS_FVG/oos.html">Open artifact</a></nav>
   
@@ -1041,12 +1080,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-vwap-mss-fvg-oos-yf-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="VWAP_MSS_FVG/oos_yf.html">VWAP MSS FVG — Yahoo NQ=F OOS check</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in VWAP MSS FVG — Yahoo NQ=F OOS check"><a href="VWAP_MSS_FVG/oos_yf.html">Open artifact</a></nav>
   
@@ -1054,12 +1093,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-vwap-mss-fvg-v2-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="VWAP_MSS_FVG/v2.html">VWAP MSS FVG — strict v2 hypothesis test</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in VWAP MSS FVG — strict v2 hypothesis test"><a href="VWAP_MSS_FVG/v2.html">Open artifact</a></nav>
   
@@ -1080,12 +1119,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-nasdaq-corr-eda-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="nasdaq_corr_eda/index.html">Intraday correlation EDA — Nasdaq, Nifty, Sensex, Bank Nifty</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in Intraday correlation EDA — Nasdaq, Nifty, Sensex, Bank Nifty"><a href="nasdaq_corr_eda/index.html">Open artifact</a></nav>
   
@@ -1093,12 +1132,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-nasdaq-hourly-eda-index-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="nasdaq_hourly_eda/index.html">Nasdaq 1h / 4h Candle EDA — Mar–Sep 2026</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in Nasdaq 1h / 4h Candle EDA — Mar–Sep 2026"><a href="nasdaq_hourly_eda/index.html">Open artifact</a></nav>
   
@@ -1106,12 +1145,12 @@ footer code{color:var(--text);font-family:var(--mono);font-size:11px}
 <article class="card" id="card-auto-sensex-2026-12-09-recorder-replay-html">
   <div class="card-top">
     <span class="badges"><span class="badge b-research" title="Multi-session study, not a single print">RESEARCH</span></span>
-    <span class="session" title="Session">File written 2026-12-15</span>
+    <span class="session" title="Session">File written 2026-12-16</span>
   </div>
   <h3><a href="sensex_2026-12-09/recorder-replay.html">SENSEX options recorder replay — 2026-12-09</a></h3>
   <p class="purpose">Artifact captured by the tree scan; its own page carries the scope and caveats.</p>
   <div class="meta">
-    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-15 · no declared data window in the index registry</span></div>
+    <div class="meta-row"><span class="k">Window</span><span class="v">File written 2026-12-16 · no declared data window in the index registry</span></div>
   </div>
   <nav class="links" aria-label="Pages in SENSEX options recorder replay — 2026-12-09"><a href="sensex_2026-12-09/recorder-replay.html">Open artifact</a></nav>
   

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hashlib
 import logging
 from datetime import datetime, timedelta
@@ -7,7 +9,6 @@ from fastapi.responses import RedirectResponse
 
 from api.auth import get_current_user
 from api.upstox_token import UPSTOX_ANALYTICS_TOKEN_ENV, get_upstox_token
-from db.models import User, get_shared_broker_token, save_broker_token, delete_broker_token
 import config
 
 router = APIRouter(prefix="/api/brokers", tags=["brokers"])
@@ -56,6 +57,8 @@ def _fyers_app_hash(app_id: str, secret: str) -> str:
 
 
 def _get_fyers_status() -> dict:
+    from db.models import get_shared_broker_token
+
     token_data = get_shared_broker_token("fyers")
     if not token_data or not token_data.get("access_token"):
         return {
@@ -215,6 +218,8 @@ async def fyers_callback(
             },
         )
 
+    from db.models import save_broker_token
+
     save_broker_token("fyers", access_token, user_id=None, refresh_token=data.get("refresh_token"))
     return RedirectResponse(url=f"{config.FRONTEND_URL}/settings?fyers=connected")
 
@@ -223,9 +228,11 @@ async def fyers_callback(
 async def fyers_refresh(user: User = Depends(get_current_user)):
     """Refresh the stored Fyers access token using the stored refresh token."""
     try:
-        from api.fyers_refresh import ensure_fyers_access_token
+        from api.fyers_refresh import ensure_fyers_access_token_async
 
-        ensure_fyers_access_token()
+        # The refresh POST is bounded HTTP; await the thread-offloaded variant
+        # so this async route never blocks the event loop.
+        await ensure_fyers_access_token_async()
     except Exception:
         logger.warning("fyers token refresh failed", exc_info=True)
         raise HTTPException(
@@ -250,5 +257,7 @@ async def fyers_refresh(user: User = Depends(get_current_user)):
 @router.post("/fyers/disconnect")
 async def fyers_disconnect(user: User = Depends(get_current_user)):
     """Clear the stored Fyers token."""
+    from db.models import delete_broker_token
+
     delete_broker_token("fyers", user_id=None)
     return {"success": True}

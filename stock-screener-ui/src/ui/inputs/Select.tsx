@@ -162,7 +162,10 @@ function Chevron(props: { rotated?: boolean }) {
 function fieldPadding(size?: UISelectProps["size"]): string {
   const box = fieldBox(size);
   const left = box.padX === 8 ? "pl-2" : box.padX === 12 ? "pl-3" : "pl-2.5";
-  return cn(left, "pr-7", TYPE_CLASS[box.fontRole]);
+  // `truncate` (overflow-hidden + ellipsis + nowrap) is what stops a long
+  // selected label from hard-clipping at the chevron gutter in a narrow rail.
+  // It applies to the native select and the searchable input alike.
+  return cn(left, "pr-7", TYPE_CLASS[box.fontRole], "truncate");
 }
 
 /** The box is deliberately not a TextInput box: 6px radius, fixed height, chevron gutter. */

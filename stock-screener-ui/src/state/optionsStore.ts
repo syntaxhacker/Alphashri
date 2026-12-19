@@ -75,9 +75,27 @@ let chainRequestId = 0;
 let expiryRequestId = 0;
 let spotRequestId = 0;
 
-const { subscribe, subscribeToFields, notify } = createFieldSubscriber<OptionsField>();
+const { subscribe, subscribeToFields, notify, batch } = createFieldSubscriber<OptionsField>();
 
 export { subscribe, subscribeToFields };
+
+/** Every field the store can notify; `readState` subscribers watch all of them. */
+export const OPTIONS_STORE_FIELDS: readonly OptionsField[] = [
+  "selectedUnderlying",
+  "selectedExpiry",
+  "optionChain",
+  "positions",
+  "loading",
+  "error",
+  "positionsError",
+  "filters",
+  "spotPrice",
+  "underlyings",
+  "expiries",
+  "lastUpdated",
+  "summary",
+  "levels",
+];
 
 export function getOptionsState(): OptionsStore {
   return state;
@@ -152,8 +170,11 @@ export async function fetchChain(): Promise<void> {
   const underlying = state.selectedUnderlying;
   const expiry = state.selectedExpiry;
 
-  setLoading(true);
-  setError(null);
+  // Two writes before the await: coalesce them into one fan-out.
+  batch(() => {
+    setLoading(true);
+    setError(null);
+  });
 
   try {
     const result = await getOptionChain(underlying, expiry);
@@ -345,8 +366,6 @@ export async function initOptionsState(): Promise<void> {
         fetchSpotPriceForUnderlying(first),
       ]);
     }
-    // Global-only notify: no single field is known to have changed here.
-    notify();
   } catch (error) {
     console.error("Failed to initialize options state:", error);
     // The legacy page renders `state.error` (chain-error-alert), so a failed
@@ -367,7 +386,9 @@ export function __resetOptionsStore(): void {
   spotRequestId += 1;
   initialized = false;
   state = { ...initialState };
-  notify();
+  // Field-scoped so narrow consumers reset too; the global channel still
+  // wakes because a field notify is a wildcard for it.
+  notify([...OPTIONS_STORE_FIELDS]);
 }
 
 export function getAvailableUnderlyingSymbols(): string[] {

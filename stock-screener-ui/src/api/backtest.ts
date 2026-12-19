@@ -349,14 +349,12 @@ export async function fetchResults(): Promise<BacktestResponse | null> {
 }
 
 export async function fetchBacktestHistory(): Promise<BacktestHistoryItem[]> {
-  try {
-    const response = await fetchWithAuth(`${API_BASE}/api/backtest/history`);
-    const data = await response.json();
-    return data.history || [];
-  } catch (error) {
-    console.error("Failed to fetch backtest history:", error);
-    return [];
+  const response = await fetchWithAuth(`${API_BASE}/api/backtest/history`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch backtest history (${response.status})`);
   }
+  const data = await response.json();
+  return data.history || [];
 }
 
 export async function fetchBacktestDetails(uuid: string): Promise<BacktestHistoryDetails | null> {

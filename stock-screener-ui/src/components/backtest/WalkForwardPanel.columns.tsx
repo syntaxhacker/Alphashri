@@ -1,7 +1,7 @@
 import { Text } from "@/ui";
 import type { TableColumnDef } from "../common/TanStackTable";
 import type { WalkForwardWindowSummary } from "../../types/walkforward";
-import { formatPnl } from "../../utils/ui-helpers";
+import { formatPnl, getPnLTextColor } from "../../utils/ui-helpers";
 
 // Window-table columns extracted verbatim from the walk-forward panel draft:
 // table-structure.test.ts forbids a new inline `const columns` in a consumer
@@ -90,15 +90,23 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
       accessorKey: "train_score",
       size: 104,
       meta: { align: "right" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-end">
-          <Text ta="right" className="font-mono tabular-nums">
-            {row.original.train_score == null
-              ? "—"
-              : row.original.train_score.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-          </Text>
-        </div>
-      ),
+      cell: ({ row }) => {
+        const score = row.original.train_score;
+        return (
+          <div class="flex items-center justify-end">
+            <Text
+              ta="right"
+              c={score == null || score === 0 ? "dimmed" : getPnLTextColor(score)}
+              fw={score != null && score !== 0 ? 600 : undefined}
+              className="font-mono tabular-nums"
+            >
+              {score == null
+                ? "—"
+                : score.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            </Text>
+          </div>
+        );
+      },
     },
     {
       id: "test_trade_count",
@@ -120,13 +128,21 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
       accessorKey: "test_net_pnl",
       size: 96,
       meta: { align: "right" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-end">
-          <Text ta="right" className="font-mono tabular-nums">
-            {row.original.test_net_pnl == null ? "—" : formatPnl(row.original.test_net_pnl)}
-          </Text>
-        </div>
-      ),
+      cell: ({ row }) => {
+        const pnl = row.original.test_net_pnl;
+        return (
+          <div class="flex items-center justify-end">
+            <Text
+              ta="right"
+              c={pnl == null || pnl === 0 ? "dimmed" : getPnLTextColor(pnl)}
+              fw={pnl != null && pnl !== 0 ? 700 : undefined}
+              className="font-mono tabular-nums"
+            >
+              {pnl == null ? "—" : formatPnl(pnl)}
+            </Text>
+          </div>
+        );
+      },
     },
   ];
 }

@@ -2,10 +2,10 @@
 import type { JSX } from "solid-js";
 import { createSignal } from "solid-js";
 import { describe, expect, test, afterEach, vi } from "vitest";
-import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { SymbolChartData } from "../../types/backtest";
-import { BacktestChartTabs } from "./BacktestChartTabs";
+import { BacktestChartTabs, buildTradeLegend } from "./BacktestChartTabs";
 import "@testing-library/jest-dom/vitest";
 
 // The real chart is heavy (lightweight-charts); this test guards the chart-vs-placeholder
@@ -25,6 +25,7 @@ function Wrapper({ children }: { children: JSX.Element }) {
 function chartData(symbol: string): SymbolChartData {
   return {
     symbol,
+    timeframe: 1440,
     rsi: { period: 14, data: [55] },
     candles: [
       {
@@ -97,15 +98,172 @@ describe("BacktestChartTabs chart branch", () => {
   test("timeframe/zoom selects carry flex-none + min-width floors at their declared w (R15)", () => {
     renderTabs("RELIANCE");
     const tf = screen.getByTestId("chart-tf-select");
-    expect(tf).toHaveClass("flex-none", "min-w-[104px]");
-    expect((tf as HTMLElement).style.width).toBe("104px");
+    expect(tf).toHaveClass("flex-none", "min-w-[132px]");
+    expect((tf as HTMLElement).style.width).toBe("132px");
     const zoom = screen.getByTestId("chart-zoom-select");
     expect(zoom).toHaveClass("flex-none", "min-w-[80px]");
     expect((zoom as HTMLElement).style.width).toBe("80px");
     // Live-measured root cause (R15 residual): a clear × inside the select's
-    // adornments row ate 32px, leaving the native select at 72px of the 104px
-    // root. "Native" is the cleared state, so no clear button may render.
+    // adornments row ate 32px, leaving the native select narrower than its root.
+    // "Native" is itself the cleared state, so no clear button may render.
     expect(tf.querySelector('button[aria-label="clear"]')).toBeNull();
+  });
+
+  test("shows the resolved timeframe on the symbol tab and Native option (1D daily)", () => {
+    renderTabs("RELIANCE");
+    expect(screen.getByTestId("chart-tab-tf-RELIANCE")).toHaveTextContent("1D");
+    expect(screen.getByTestId("chart-tf-caption")).toHaveTextContent("TF");
+    const nativeOption = within(screen.getByTestId("chart-tf-select")).getByRole("option", {
+      name: "Native (1D)",
+    });
+    expect(nativeOption).toBeInTheDocument();
+  });
+
+  test("all-trades legend explains only the entry/exit marker types present", () => {
+    expect(
+      buildTradeLegend([
+        { side: "SHORT", exit_reason: "EOD" },
+        { side: "SHORT", exit_reason: "EOD" },
+      ]).map((i) => [i.marker, i.label]),
+    ).toEqual([
+      ["▼", "Short entry"],
+      ["●", "Exit EOD"],
+    ]);
+    expect(
+      buildTradeLegend([
+        { side: "LONG", exit_reason: "TP" },
+        { side: "LONG", exit_reason: "SL" },
+        { side: "SHORT", exit_reason: "TP" },
+      ]).map((i) => i.label),
+    ).toEqual(["Long entry", "Short entry", "Exit TP", "Exit SL"]);
+  });
+
+  test("header renders the trade legend for a symbol with trades", () => {
+    const data = chartData("RELIANCE");
+    data.trades = [
+      {
+        trade_id: 1, type: "entry", time: "2026-05-07T09:15:59", date: "2026-05-07",
+        candle_idx: 0, price: 100,
+        marker: { symbol: "triangle", color: "#00f", size: 10 },
+        trade: {
+          entry_price: 100, exit_price: 98, quantity: 10, gross_pnl: -20,
+          net_pnl: -22, net_pnl_pct: -2.2, exit_reason: "EOD", hold_duration_minutes: 60,
+          side: "SHORT",
+        },
+      },
+      {
+        trade_id: 1, type: "exit", time: "2026-05-07T15:15:00", date: "2026-05-07",
+        candle_idx: 0, price: 98,
+        marker: { symbol: "circle", color: "#0f0", size: 10 },
+        trade: {
+          entry_price: 100, exit_price: 98, quantity: 10, gross_pnl: -20,
+          net_pnl: -22, net_pnl_pct: -2.2, exit_reason: "EOD", hold_duration_minutes: 60,
+          side: "SHORT",
+        },
+      },
+    ] as unknown as SymbolChartData["trades"];
+    render(
+      () => (
+        <BacktestChartTabs
+          symbols={["RELIANCE"]}
+          selectedSymbol="RELIANCE"
+          onSymbolSelect={() => {}}
+          zoomValue="all"
+          onZoomChange={() => {}}
+          chartDataMap={new Map([["RELIANCE", data]])}
+          selectedTf={null}
+          onTfChange={() => {}}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("chart-trade-legend")).toHaveTextContent("Short entry");
+    expect(screen.getByTestId("chart-trade-legend")).toHaveTextContent("Exit EOD");
+    expect(screen.queryByTestId("chart-legend-entry-long")).toBeNull();
+  });
+
+  test("header shows the active pattern overlay trade/pattern and honors patternTradeId", () => {
+    const data = chartData("RELIANCE");
+    (data as unknown as { pattern_overlays?: unknown[] }).pattern_overlays = [
+      {
+        trade_id: 1,
+        patterns: [{
+          pattern_id: "bear_flag",
+          pattern_name: "Bear Flag",
+          trendlines: [[
+            { t: "2026-05-07T00:00:00+05:30", price: 100 },
+            { t: "2026-05-08T00:00:00+05:30", price: 104 },
+          ]],
+        }],
+      },
+      {
+        trade_id: 2,
+        patterns: [{
+          pattern_id: "head_shoulders",
+          pattern_name: "Head & Shoulders",
+          trendlines: [[
+            { t: "2026-05-07T00:00:00+05:30", price: 110 },
+            { t: "2026-05-08T00:00:00+05:30", price: 114 },
+          ]],
+        }],
+      },
+    ];
+    render(
+      () => (
+        <BacktestChartTabs
+          symbols={["RELIANCE"]}
+          selectedSymbol="RELIANCE"
+          onSymbolSelect={() => {}}
+          zoomValue="all"
+          onZoomChange={() => {}}
+          chartDataMap={new Map([["RELIANCE", data]])}
+          selectedTf={null}
+          onTfChange={() => {}}
+          patternTradeId={1}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("chart-pattern-overlay-label")).toHaveTextContent("#1 Bear Flag");
+    cleanup();
+    // No explicit selection falls back to the latest trade carrying geometry.
+    render(
+      () => (
+        <BacktestChartTabs
+          symbols={["RELIANCE"]}
+          selectedSymbol="RELIANCE"
+          onSymbolSelect={() => {}}
+          zoomValue="all"
+          onZoomChange={() => {}}
+          chartDataMap={new Map([["RELIANCE", data]])}
+          selectedTf={null}
+          onTfChange={() => {}}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("chart-pattern-overlay-label")).toHaveTextContent(
+      "#2 Head & Shoulders",
+    );
+  });
+
+  test("selected timeframe label overrides the native badge", () => {
+    render(
+      () => (
+        <BacktestChartTabs
+          symbols={["RELIANCE"]}
+          selectedSymbol="RELIANCE"
+          onSymbolSelect={() => {}}
+          zoomValue="all"
+          onZoomChange={() => {}}
+          chartDataMap={new Map([["RELIANCE", chartData("RELIANCE")]])}
+          selectedTf="15"
+          onTfChange={() => {}}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("chart-tab-tf-RELIANCE")).toHaveTextContent("15m");
   });
 
   // R27/R29: empty states fill the flex panel (h-full), radius comes from the

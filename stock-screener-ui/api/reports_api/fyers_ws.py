@@ -96,15 +96,17 @@ def _resolve_symbol(requested: str) -> Optional[tuple[str, str]]:
     return None
 
 
-def _resolve_token() -> tuple[Optional[str], Optional[str]]:
+async def _resolve_token() -> tuple[Optional[str], Optional[str]]:
     """Return (wire token, None) or (None, reason). Never logs the token."""
     from api.brokers import _get_fyers_status
     from db.models import get_shared_broker_token
 
     try:
-        from api.fyers_refresh import ensure_fyers_access_token
+        from api.fyers_refresh import ensure_fyers_access_token_async
 
-        ensure_fyers_access_token()
+        # May do bounded HTTP; the caller is on the event loop, so await the
+        # thread-offloaded variant instead of blocking it.
+        await ensure_fyers_access_token_async()
     except Exception:
         pass
 
@@ -328,7 +330,7 @@ class _ClientSession:
             except asyncio.TimeoutError:
                 pass
 
-            token, reason = _resolve_token()
+            token, reason = await _resolve_token()
             if not token:
                 await self.send_status("disconnected", reason or "no_token")
                 await self._close_ws()
@@ -434,7 +436,7 @@ async def ws_fyers_ticks(
             await websocket.close(code=1000)
             return
         app_symbol, wire_symbol = target
-        access, reason = _resolve_token()
+        access, reason = await _resolve_token()
         if not access:
             await websocket.send_json(
                 {

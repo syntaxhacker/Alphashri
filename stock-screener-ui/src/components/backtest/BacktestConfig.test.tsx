@@ -1,17 +1,68 @@
 // @vitest-environment happy-dom
 import type { JSX } from "solid-js";
+import { createSignal } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { BacktestConfig } from "./BacktestConfig";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
-import { DEFAULT_DAYS } from "../../state/backtest";
+import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
+import { __resetPatternStrategiesStoreForTests } from "../../state/patternStrategies";
 import "@testing-library/jest-dom/vitest";
+
+vi.mock("../../api/userConfigs", () => ({
+  getUserConfig: vi.fn(async () => ({
+    scope: "backtest.pattern_strategies",
+    version: 1,
+    saved: false,
+    updated_at: null,
+    config: { v: 1, strategies: [] },
+  })),
+  putUserConfig: vi.fn(async (_scope: string, config: unknown) => ({
+    scope: "backtest.pattern_strategies",
+    version: 1,
+    saved: true,
+    updated_at: "2026-12-18T00:00:00+00:00",
+    config,
+  })),
+}));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
+// happy-dom has no layout, so the scrollport metrics are stubbed per element.
+// The component reads them through HTMLElement.prototype getters.
+type ScrollDims = { scrollHeight: number; clientHeight: number; scrollTop: number };
+let scrollDims = new WeakMap<Element, ScrollDims>();
+const originalDims = new Map<string, PropertyDescriptor | undefined>();
+
+function stubScrollMetrics() {
+  scrollDims = new WeakMap();
+  for (const key of ["scrollHeight", "clientHeight", "scrollTop"] as const) {
+    originalDims.set(key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key));
+    Object.defineProperty(HTMLElement.prototype, key, {
+      configurable: true,
+      get() {
+        return scrollDims.get(this)?.[key] ?? 0;
+      },
+      set(value: number) {
+        const dims = scrollDims.get(this);
+        if (dims) dims[key] = value;
+      },
+    });
+  }
+}
+
+function restoreScrollMetrics() {
+  for (const key of ["scrollHeight", "clientHeight", "scrollTop"] as const) {
+    const original = originalDims.get(key);
+    if (original) Object.defineProperty(HTMLElement.prototype, key, original);
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+  }
+  originalDims.clear();
+}
 
 function Wrapper({ children }: { children: JSX.Element }) {
   return <UIProvider>{children}</UIProvider>;
@@ -69,6 +120,7 @@ function defaultProps(overrides: Partial<BacktestConfigProps> = {}): BacktestCon
 describe("BacktestConfig", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    __resetPatternStrategiesStoreForTests();
   });
 
   it("shows description when variation has description", () => {
@@ -79,6 +131,76 @@ describe("BacktestConfig", () => {
       { wrapper: Wrapper },
     );
     expect(screen.getByText("Test description")).toBeInTheDocument();
+  });
+
+  it("falls back to the selected strategy description for strategy-only runs", () => {
+    const strategy = mockStrategy({
+      id: "pattern_trade",
+      name: "Pattern Backtest",
+      description: "Daily chart-pattern breakouts",
+    });
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "pattern_trade",
+          selectedVariation: null,
+          strategies: [strategy],
+          variations: [],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText("Daily chart-pattern breakouts")).toBeInTheDocument();
+  });
+
+  it("renders the saved pattern-combo panel and opens the strategy builder for pattern_trade", async () => {
+    const strategy = mockStrategy({
+      id: "pattern_trade",
+      name: "Pattern Backtest",
+      description: "Daily chart-pattern breakouts",
+    });
+    const params = {
+      pattern_id: "bear_flag",
+      pattern_rules: JSON.stringify([
+        { pattern_id: "bear_flag", status: "any", min_confidence: 0 },
+        { pattern_id: "head_shoulders", status: "any", min_confidence: 0 },
+      ]),
+      match_mode: "any",
+      signal_status: "any",
+      side: "auto",
+      holding_bars: 1,
+      stop_loss_pct: 0,
+      take_profit_pct: 0,
+      trade_size: 100,
+      pattern_strategy_id: "combo-1",
+      pattern_strategy_name: "Bear Flag Day Short",
+    };
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "pattern_trade",
+          selectedVariation: null,
+          strategies: [strategy],
+          variations: [],
+          params,
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("pattern-strategy-panel")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId("pattern-strategy-current-card")).toHaveTextContent(
+        "Bear Flag Day Short",
+      ),
+    );
+    expect(screen.getByTestId("config-pattern-chip-bear_flag")).toHaveTextContent("Bear Flag");
+    expect(screen.getByTestId("config-pattern-chip-head_shoulders")).toHaveTextContent(
+      "Head & Shoulders",
+    );
+    // Generic backend schema widgets (single-pattern select, raw JSON) are replaced.
+    expect(screen.queryByTestId("param-pattern_id")).not.toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("open-pattern-strategy-builder"));
+    expect(await screen.findByTestId("pattern-strategy-builder")).toBeInTheDocument();
+    expect(screen.getByTestId("pattern-strategy-name-input")).toHaveValue("Bear Flag Day Short");
   });
 
   it("renders SymbolChips with selected symbols (single MultiSelect representation at ≤5 — D08)", () => {
@@ -201,15 +323,18 @@ describe("BacktestConfig", () => {
     expect(within(screen.getByTestId("days-input")).getByRole("spinbutton")).toHaveValue(60);
   });
 
-  it("empty days input falls back to DEFAULT_DAYS; bounds stay 30..365", async () => {
+  it("empty days input falls back to DEFAULT_DAYS; bounds allow 30..3650", async () => {
     expect(DEFAULT_DAYS).toBe(90);
+    expect(MAX_BACKTEST_DAYS).toBe(3650);
     const onDaysChange = vi.fn();
     render(() => <BacktestConfig {...defaultProps({ days: DEFAULT_DAYS, onDaysChange })} />, {
       wrapper: Wrapper,
     });
     const input = within(screen.getByTestId("days-input")).getByRole("spinbutton");
     expect(input).toHaveAttribute("min", "30");
-    expect(input).toHaveAttribute("max", "365");
+    expect(input).toHaveAttribute("max", "3650");
+    await fireEvent.input(input, { target: { value: "730" } });
+    expect(onDaysChange).toHaveBeenCalledWith(730);
     await fireEvent.input(input, { target: { value: "" } });
     expect(onDaysChange).toHaveBeenCalledWith(DEFAULT_DAYS);
   });
@@ -412,12 +537,13 @@ describe("BacktestConfig", () => {
     expect(root).toHaveClass("flex", "h-full", "min-h-0", "flex-col");
 
     const top = screen.getByTestId("config-pinned-top");
-    expect(top).toHaveClass("shrink-0", "border-b", "bg-fin-surface");
+    // 8px rail-content padding, matching Results/Edge/Trades/History.
+    expect(top).toHaveClass("shrink-0", "border-b", "bg-fin-surface", "px-2");
     expect(top.contains(screen.getByTestId("variation-select"))).toBe(true);
     expect(top.contains(screen.getByTestId("symbol-multiselect"))).toBe(true);
 
     const scroll = screen.getByTestId("config-params-scroll");
-    expect(scroll).toHaveClass("flex-1", "min-h-0", "overflow-auto");
+    expect(scroll).toHaveClass("flex-1", "min-h-0", "overflow-auto", "px-2");
     expect(scroll.contains(screen.getByTestId("param-or_minutes"))).toBe(true);
     expect(scroll.contains(screen.getByTestId("days-input"))).toBe(false);
     // No half-clipped label row at rest (verifier O1): proximity snap on the
@@ -431,11 +557,89 @@ describe("BacktestConfig", () => {
     expect(screen.getByTestId("param-sl_pct").closest(".snap-start")).not.toBeNull();
     expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
 
+    // 2-column grid rows share a baseline: a wrapped 2-line label must not
+    // push its own control below the sibling column's control.
+    const grid = screen.getByTestId("param-sl_pct").closest(".grid");
+    expect(grid).toHaveClass("grid-cols-2", "items-stretch");
+    expect(screen.getByTestId("param-sl_pct").closest(".snap-start")).toHaveClass("h-full", "justify-between");
+
+    // The select input clips at narrow rail widths, so the value ellipsizes
+    // and the field exposes the full label on hover.
+    expect(screen.getByTestId("variation-select")).toHaveClass("[&_input]:text-ellipsis");
+    expect(screen.getByTestId("variation-select").closest("[title]")).toHaveAttribute("title", "ORB Base (orb)");
+
     const footer = screen.getByTestId("config-pinned-footer");
-    expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface");
+    expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface", "px-2");
     expect(footer.contains(screen.getByTestId("days-input"))).toBe(true);
     expect(footer.contains(screen.getByTestId("include-costs-checkbox"))).toBe(true);
     expect(footer.contains(screen.getByTestId("run-backtest-btn"))).toBe(true);
     expect(footer.contains(screen.getByTestId("run-menu-btn"))).toBe(true);
+  });
+
+  // The params middle is the only scrollport: the fade and the conditional
+  // region role must follow both scrolling and content changes. happy-dom has
+  // no layout, so metrics are stubbed.
+  describe("params scroll lifecycle", () => {
+    beforeEach(() => {
+      stubScrollMetrics();
+    });
+    afterEach(() => {
+      restoreScrollMetrics();
+    });
+
+    it("shows the fade while overflowing and hides it at the bottom", async () => {
+      render(() => <BacktestConfig {...defaultProps({ selectedStrategy: "orb" })} />, {
+        wrapper: Wrapper,
+      });
+      const scroll = screen.getByTestId("config-params-scroll");
+      scrollDims.set(scroll, { scrollHeight: 600, clientHeight: 200, scrollTop: 0 });
+      window.dispatchEvent(new Event("resize"));
+
+      await waitFor(() => expect(screen.getByTestId("config-params-fade")).toBeInTheDocument());
+      expect(scroll).toHaveAttribute("role", "region");
+      expect(scroll).toHaveAttribute("tabindex", "0");
+      expect(scroll).toHaveAttribute("aria-label", "Backtest parameters — scroll for more");
+
+      scrollDims.get(scroll)!.scrollTop = 400;
+      fireEvent.scroll(scroll);
+      await waitFor(() =>
+        expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument(),
+      );
+
+      scrollDims.get(scroll)!.scrollTop = 100;
+      fireEvent.scroll(scroll);
+      await waitFor(() => expect(screen.getByTestId("config-params-fade")).toBeInTheDocument());
+    });
+
+    it("re-measures when a strategy switch changes the params content", async () => {
+      const [selected, setSelected] = createSignal("orb");
+      render(
+        () => (
+          <BacktestConfig
+            {...defaultProps({
+              selectedStrategy: selected(),
+              strategies: [mockStrategy({ id: "orb" }), mockStrategy({ id: "accum_breakout" })],
+            })}
+          />
+        ),
+        { wrapper: Wrapper },
+      );
+      const scroll = screen.getByTestId("config-params-scroll");
+      scrollDims.set(scroll, { scrollHeight: 600, clientHeight: 200, scrollTop: 0 });
+      window.dispatchEvent(new Event("resize"));
+      await waitFor(() => expect(screen.getByTestId("config-params-fade")).toBeInTheDocument());
+
+      // The scrollport keeps its box; only the content shrinks. The mutation
+      // observer is what notices, so the fade/region cannot go stale.
+      scrollDims.set(scroll, { scrollHeight: 200, clientHeight: 200, scrollTop: 0 });
+      setSelected("accum_breakout");
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
+        expect(scroll).not.toHaveAttribute("role");
+        expect(scroll).not.toHaveAttribute("tabindex");
+      });
+      expect(screen.getByText("No parameters for this strategy")).toBeInTheDocument();
+    });
   });
 });

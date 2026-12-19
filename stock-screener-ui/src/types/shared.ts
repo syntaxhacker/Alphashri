@@ -102,7 +102,49 @@ export interface ChartTrade {
     /** Backend per-trade stop-loss / take-profit prices; absent on legacy payloads. */
     sl_price?: number | null;
     tp_price?: number | null;
+    /** Pattern Backtest metadata: pattern(s) that triggered this trade. */
+    pattern_id?: string | null;
+    pattern_name?: string | null;
+    matched_patterns?: string[];
+    matched_pattern_names?: string[];
+    match_mode?: string | null;
+    signal_date?: string | null;
   };
+}
+
+export interface PatternBoundaryPoint {
+  t: string;
+  price: number;
+}
+
+/** Detector geometry captured at signal time for one matched pattern. */
+export interface PatternOverlayGeometry {
+  pattern_id: string;
+  pattern_name?: string | null;
+  direction?: string | null;
+  status?: string | null;
+  quality?: string | null;
+  confidence?: number | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  start_price?: number | null;
+  end_price?: number | null;
+  breakout_level?: number | null;
+  target?: number | null;
+  stop?: number | null;
+  rr?: number | null;
+  trendlines?: PatternBoundaryPoint[][];
+  pivots?: Array<{ t: string; price: number; kind?: string }>;
+}
+
+/** Pattern drawings attached to one backtest trade (1-based trade_id). */
+export interface PatternOverlayTrade {
+  trade_id: number;
+  pattern_id?: string | null;
+  pattern_name?: string | null;
+  signal_date?: string | null;
+  match_mode?: string | null;
+  patterns: PatternOverlayGeometry[];
 }
 
 export interface BaseChartData {
@@ -112,6 +154,8 @@ export interface BaseChartData {
   pivot_levels: PivotLevels[]; // S/R Breakout pivot levels
   week52_levels: Week52Levels[]; // 52W Chaser levels
   trades: ChartTrade[];
+  /** Pattern-backtest boundary drawings keyed by 1-based trade_id. */
+  pattern_overlays?: PatternOverlayTrade[];
   visuals?: {
     overlays: any[];
     ema_series?: Array<{

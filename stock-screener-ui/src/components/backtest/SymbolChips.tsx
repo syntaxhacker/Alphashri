@@ -11,6 +11,7 @@ export function SymbolChips(props: {
 }) {
   const [symbolSearch, setSymbolSearch] = createSignal("");
   const [symbolOptions, setSymbolOptions] = createSignal<{ value: string; label: string }[]>([]);
+  const [searchingSymbols, setSearchingSymbols] = createSignal(false);
   const [symbolsExpanded, setSymbolsExpanded] = createSignal(false);
 
   // Debounced symbol search — local effect (the @/ui useDebouncedValue never fires
@@ -19,11 +20,15 @@ export function SymbolChips(props: {
     const q = symbolSearch().trim();
     if (q.length < 1) {
       setSymbolOptions([]);
+      setSearchingSymbols(false);
       return;
     }
+    let cancelled = false;
+    setSearchingSymbols(true);
     const timer = setTimeout(() => {
       searchSymbols(q, 20)
         .then((results) => {
+          if (cancelled) return;
           setSymbolOptions(
             results.map((r) => ({
               value: r.symbol,
@@ -32,11 +37,29 @@ export function SymbolChips(props: {
           );
         })
         .catch((err) => {
+          if (cancelled) return;
           console.error("Failed to search symbols:", err);
+          setSymbolOptions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingSymbols(false);
         });
     }, 300);
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
   });
+
+  const handleSymbolsChange = (next: string[]) => {
+    props.onSymbolsChange(next);
+    // A remote-search picker holds query-specific labels; clear the result
+    // set after choosing so selected tags render as clean symbols and the next
+    // search starts fresh.
+    setSymbolSearch("");
+    setSymbolOptions([]);
+    setSearchingSymbols(false);
+  };
 
   // R10: the MultiSelect already renders every selected symbol as a tag
   // (folding trailing ones itself), so the badge row must never repeat
@@ -61,15 +84,16 @@ export function SymbolChips(props: {
             className="config-symbol-multiselect"
             data={symbolOptions()}
             value={props.selectedSymbols}
-            onChange={props.onSymbolsChange}
+            onChange={handleSymbolsChange}
             searchable
             searchValue={symbolSearch()}
-            onSearchChange={setSymbolSearch}
+            onSearchChange={(value) => setSymbolSearch(value)}
+            closeOnSelect
             clearable
             hidePickedOptions
             size="sm"
             style={{ width: "100%" }}
-            nothingFoundMessage="No symbols found"
+            nothingFoundMessage={searchingSymbols() ? "Searching…" : "No symbols found"}
             data-testid="symbol-multiselect"
           />
         </Box>
@@ -93,9 +117,13 @@ export function SymbolChips(props: {
           just the "+N more" toggle collapsed / overflow-only chips expanded —
           never a second copy of symbols the MultiSelect already shows. */}
       <Show when={hasOverflow()}>
+        {/* One scrollable line, never a wrapping stack: the pinned top band is
+            height-critical, so extra symbols scroll horizontally instead of
+            adding rows. Scrollbar is hidden (OptionsNav precedent) to keep the
+            band at one chip height. */}
         <Box
           id="symbol-chips"
-          className={`config-symbols-chips flex flex-wrap gap-1 mt-1 ${symbolsExpanded() ? "expanded" : ""}`}
+          className={`config-symbols-chips mt-1 flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${symbolsExpanded() ? "expanded" : ""}`}
           data-testid="symbol-chips"
         >
           <For each={visibleChips()}>
@@ -103,7 +131,7 @@ export function SymbolChips(props: {
               <Badge
                 variant="outline"
                 size="sm"
-                className="symbol-chip"
+                className="symbol-chip shrink-0 whitespace-nowrap"
                 style={{ color: palette.TEXT, "border-color": palette.BORDER }}
                 rightSection={
                   <button
@@ -129,7 +157,7 @@ export function SymbolChips(props: {
               size="xs"
               variant="subtle"
               color="secondary"
-              className="symbol-chip symbol-expand-toggle"
+              className="symbol-chip symbol-expand-toggle shrink-0 whitespace-nowrap"
               aria-expanded={symbolsExpanded()}
               aria-controls="symbol-chips"
               onClick={() => setSymbolsExpanded(true)}
@@ -146,7 +174,7 @@ export function SymbolChips(props: {
               size="xs"
               variant="subtle"
               color="secondary"
-              className="symbol-chip symbol-expand-toggle"
+              className="symbol-chip symbol-expand-toggle shrink-0 whitespace-nowrap"
               aria-expanded={symbolsExpanded()}
               aria-controls="symbol-chips"
               onClick={() => setSymbolsExpanded(false)}

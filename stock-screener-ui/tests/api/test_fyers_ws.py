@@ -76,7 +76,10 @@ def _hub_harness(monkeypatch):
 
 
 def _patch_token(monkeypatch, token="APP:tok"):
-    monkeypatch.setattr(fyers_ws, "_resolve_token", lambda: (token, None))
+    async def _resolve():
+        return token, None
+
+    monkeypatch.setattr(fyers_ws, "_resolve_token", _resolve)
 
 
 async def _wait_for(predicate, timeout=2.0):
@@ -166,7 +169,11 @@ async def test_hub_tick_reaches_websocket_client(monkeypatch):
 
 async def test_no_token_sends_structured_disconnected_status(monkeypatch):
     hub, adapters, calls = _hub_harness(monkeypatch)
-    monkeypatch.setattr(fyers_ws, "_resolve_token", lambda: (None, "no_token"))
+
+    async def _resolve():
+        return None, "no_token"
+
+    monkeypatch.setattr(fyers_ws, "_resolve_token", _resolve)
     ws = FakeWebSocket()
 
     await asyncio.wait_for(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN), timeout=1.0)
@@ -245,7 +252,10 @@ async def test_upstream_error_surfaces_reconnecting_then_reconnects(monkeypatch)
 
 
 def test_router_registered_on_app(monkeypatch):
-    monkeypatch.setattr(fyers_ws, "_resolve_token", lambda: (None, "no_token"))
+    async def _resolve():
+        return None, "no_token"
+
+    monkeypatch.setattr(fyers_ws, "_resolve_token", _resolve)
     from api_server_fastapi import app
 
     client = TestClient(app)

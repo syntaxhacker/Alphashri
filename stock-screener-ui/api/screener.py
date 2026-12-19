@@ -1,15 +1,22 @@
-from api.screener_api import (
-    MAX_WORKERS,
-    PROFILES_WITH_52W_BUCKETS,
-    PROFILE_META,
-    _to_float,
-    _sanitize_for_json,
-    _profile_meta,
-    _build_rationale,
-    _summary_items_for,
-    _passes_profile_filters,
-    estimate_days_to_52w,
-    _process_single_stock,
-    fetch_screener_data,
-    fetch_all_52w_ranges_from_tv,
-)
+"""Compatibility shim: re-export screener helpers from ``api.screener_api``.
+
+Heavy submodule imports are deferred (PEP 562 ``__getattr__``) so that
+``import api.screener`` does not eagerly pull in ``screener_scan`` /
+``screener_models`` / ``screener_results`` until a caller references a name.
+"""
+
+
+def __getattr__(name: str):
+    from api import screener_api as _pkg
+
+    attr = getattr(_pkg, name)
+    globals()[name] = attr
+    return attr
+
+
+def __dir__():
+    try:
+        from api import screener_api as _pkg
+        return sorted(dir(_pkg))
+    except Exception:
+        return []

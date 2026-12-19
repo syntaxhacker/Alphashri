@@ -1,5 +1,7 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { Alert, Box, Button, NumberInput, Select, Text, Textarea } from "@/ui";
+import * as palette from "@/ui/palette";
+import { alpha } from "@/ui/alpha";
 import { IconPlayerPlay } from "@/components/common/Icons";
 import type { Strategy } from "../../types/backtest";
 import type {
@@ -79,6 +81,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
   const [isRunning, setIsRunning] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [result, setResult] = createSignal<WalkForwardResponse | null>(null);
+  const symbolsId = createUniqueId();
 
   const strategyOptions = createMemo(() =>
     props.strategies
@@ -177,8 +180,8 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
   };
 
   return (
-    <Box className="flex flex-col gap-2 p-4" data-testid="walkforward-panel">
-      <Text size="xs" c="dimmed">
+    <Box className="@container flex flex-col gap-2 p-2" data-testid="walkforward-panel">
+      <Text size="xs" c="dimmed" className="leading-snug">
         Rolling walk-forward: parameters are picked on each train window only
         and applied to the following test window. Week-42 strategies are
         excluded in v1 (Option B).
@@ -190,6 +193,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
         </Text>
         <Select
           data-testid="wfo-strategy-select"
+          aria-label="Strategy"
           placeholder="Select strategy"
           value={effectiveStrategyId() || null}
           onChange={(v) => v && setStrategyId(v)}
@@ -201,10 +205,13 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
       </Box>
 
       <Box className="flex flex-col gap-1 min-w-0">
-        <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
-          Symbols (comma list)
-        </Text>
+        <label for={symbolsId}>
+          <Text span size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
+            Symbols (comma list)
+          </Text>
+        </label>
         <Textarea
+          id={symbolsId}
           data-testid="wfo-symbols-input"
           value={symbolsText()}
           onChange={(v) => setSymbolsText(v)}
@@ -215,13 +222,14 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
         />
       </Box>
 
-      <Box className="grid grid-cols-2 gap-2 items-start">
+      <Box className="grid grid-cols-2 gap-2 items-start @2xl:grid-cols-4">
         <Box className="flex flex-col gap-1 min-w-0">
           <Text size="xs" c="dimmed" fw={700} style={{ "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 }}>
             Window mode
           </Text>
           <Select
             data-testid="wfo-window-mode-select"
+            aria-label="Window mode"
             value={windowMode()}
             onChange={(v) => v && setWindowMode(v as WalkForwardWindowMode)}
             data={[
@@ -238,6 +246,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           </Text>
           <NumberInput
             data-testid="wfo-train-input"
+            aria-label={`Train ${unit()}`}
             value={trainValue()}
             onChange={(v) => setTrainValue(Number(v) || 0)}
             min={1}
@@ -252,6 +261,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           </Text>
           <NumberInput
             data-testid="wfo-test-input"
+            aria-label={`Test ${unit()}`}
             value={testValue()}
             onChange={(v) => setTestValue(Number(v) || 0)}
             min={1}
@@ -266,6 +276,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           </Text>
           <NumberInput
             data-testid="wfo-step-input"
+            aria-label={`Step ${unit()}`}
             value={stepValue()}
             onChange={(v) => setStepValue(Number(v) || 0)}
             min={1}
@@ -284,6 +295,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           disabled={isRunning() || parsedSymbols().length === 0 || strategyOptions().length === 0}
           loading={isRunning()}
           data-testid="wfo-run-btn"
+          className="w-full justify-center @sm:w-auto"
           leftSection={isRunning() ? undefined : <IconPlayerPlay size={12} />}
         >
           {isRunning() ? "Running…" : "Run walk-forward"}
@@ -291,9 +303,11 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
       </Box>
 
       <Show when={isRunning()}>
-        <Text size="xs" c="dimmed" data-testid="wfo-loading">
-          Running walk-forward…
-        </Text>
+        <div role="status" aria-live="polite">
+          <Text size="xs" c="dimmed" data-testid="wfo-loading">
+            Running walk-forward…
+          </Text>
+        </div>
       </Show>
 
       <Show when={error()}>
@@ -305,17 +319,109 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
       </Show>
 
       <Show when={result()}>
-        {(data) => (
+        {(data) => {
+          const totals = () => data().totals;
+          const netPnl = () => totals().oos_net_pnl ?? null;
+          const netTone = () => {
+            const value = netPnl();
+            return value == null ? palette.TEXT_MUTED : value > 0 ? palette.POSITIVE : value < 0 ? palette.NEGATIVE : palette.TEXT;
+          };
+          const symbolsTone = () =>
+            totals().symbols_succeeded < totals().symbols_tested ? palette.WARNING : palette.POSITIVE;
+          return (
           <Box className="flex flex-col gap-2" data-testid="wfo-results">
-            <Text size="xs" data-testid="wfo-totals">
-              {data().totals.windows} windows · {data().totals.oos_trades} OOS trades ·{" "}
-              {data().totals.oos_net_pnl != null ? formatPnl(data().totals.oos_net_pnl!) : "—"} net ·{" "}
-              {data().totals.symbols_succeeded}/{data().totals.symbols_tested} symbols
-              {data().from_cache ? " · cached" : ""}
-            </Text>
+            <Box
+              className="flex flex-col gap-2 rounded-fin border border-fin-border p-2"
+              data-testid="wfo-totals"
+              style={{ "background-color": palette.SURFACE }}
+            >
+              <Box className="flex items-center justify-between gap-2">
+                <Box className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    style={{ width: "6px", height: "6px", "border-radius": "50%", "flex-shrink": 0, "background-color": palette.INFO }}
+                  />
+                  <Text size="xs" fw={700} style={{ color: palette.TEXT, "letter-spacing": "0.5px", "text-transform": "uppercase" }}>
+                    Out-of-sample
+                  </Text>
+                </Box>
+                <Show when={data().from_cache}>
+                  <span
+                    data-testid="wfo-cache-badge"
+                    className="rounded-fin px-1.5 py-0.5 text-ui-micro"
+                    style={{
+                      color: palette.INFO,
+                      "background-color": alpha(palette.INFO, 0.14),
+                      border: `1px solid ${alpha(palette.INFO, 0.32)}`,
+                    }}
+                  >
+                    cached
+                  </span>
+                </Show>
+              </Box>
+              <Box className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
+                <Box
+                  className="flex min-w-0 flex-col gap-0.5 rounded-fin border px-2 py-1.5"
+                  style={{
+                    "border-color": netPnl() != null && netPnl() !== 0
+                      ? alpha(netPnl()! > 0 ? palette.POSITIVE : palette.NEGATIVE, 0.35)
+                      : palette.BORDER,
+                    "background-color": netPnl() != null && netPnl() !== 0
+                      ? alpha(netPnl()! > 0 ? palette.POSITIVE : palette.NEGATIVE, 0.09)
+                      : palette.SURFACE_ALT,
+                  }}
+                >
+                  <Text size="xs" c="dimmed" style={{ "letter-spacing": "0.4px", "text-transform": "uppercase" }}>Net P&amp;L</Text>
+                  <Text
+                    size="sm"
+                    fw={700}
+                    data-testid="wfo-net-pnl"
+                    style={{ color: netTone(), "font-variant-numeric": "tabular-nums" }}
+                  >
+                    {netPnl() != null ? formatPnl(netPnl()!) : "—"}
+                    <span class="sr-only"> net</span>
+                  </Text>
+                </Box>
+                <Box
+                  className="flex min-w-0 flex-col gap-0.5 rounded-fin border border-fin-border px-2 py-1.5"
+                  style={{ "background-color": palette.SURFACE_ALT }}
+                >
+                  <Text size="xs" c="dimmed" style={{ "letter-spacing": "0.4px", "text-transform": "uppercase" }}>Windows</Text>
+                  <Text size="sm" fw={700} style={{ color: palette.TEXT, "font-variant-numeric": "tabular-nums" }}>
+                    {totals().windows} <span style={{ color: palette.TEXT_MUTED, "font-weight": 500 }}>windows</span>
+                  </Text>
+                </Box>
+                <Box
+                  className="flex min-w-0 flex-col gap-0.5 rounded-fin border border-fin-border px-2 py-1.5"
+                  style={{ "background-color": palette.SURFACE_ALT }}
+                >
+                  <Text size="xs" c="dimmed" style={{ "letter-spacing": "0.4px", "text-transform": "uppercase" }}>Trades</Text>
+                  <Text size="sm" fw={700} style={{ color: palette.TEXT, "font-variant-numeric": "tabular-nums" }}>
+                    {totals().oos_trades} OOS trades
+                  </Text>
+                </Box>
+                <Box
+                  className="flex min-w-0 flex-col gap-0.5 rounded-fin border border-fin-border px-2 py-1.5"
+                  style={{ "background-color": palette.SURFACE_ALT }}
+                >
+                  <Text size="xs" c="dimmed" style={{ "letter-spacing": "0.4px", "text-transform": "uppercase" }}>Symbols</Text>
+                  <Text size="sm" fw={700} style={{ color: symbolsTone(), "font-variant-numeric": "tabular-nums" }}>
+                    {totals().symbols_succeeded}/{totals().symbols_tested}{" "}
+                    <span style={{ color: palette.TEXT_MUTED, "font-weight": 500 }}>symbols</span>
+                  </Text>
+                </Box>
+              </Box>
+            </Box>
 
             <Show when={data().skipped_symbols.length > 0}>
-              <Box data-testid="wfo-skipped">
+              <Box
+                className="rounded-fin border px-2 py-1.5"
+                data-testid="wfo-skipped"
+                style={{
+                  "border-color": alpha(palette.NEGATIVE, 0.32),
+                  "background-color": alpha(palette.NEGATIVE, 0.07),
+                }}
+              >
                 <Text size="xs" fw={700} c="error">
                   Skipped symbols
                 </Text>
@@ -341,21 +447,34 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
                 </Text>
               }
             >
-              {/* paper = governing dense preset for backtest tables (approver R34); change requires budget re-measure. No fillContainer: this panel sits in a content-height CollapsiblePanel body, so there is no definite-height flex chain for it to fill — the table's own capped scroll region + sticky header govern (mirrors Results/TradeHistory, whose fill decision the stats lane owns). */}
-              <TanStackTable<WalkForwardWindowRow>
-                metricsPreset="paper"
-                data={windowRows()}
-                columns={windowColumns}
-                dataTestId="wfo-windows-table"
-                ariaLabel="Walk-forward windows"
-                minTableWidth={WFO_WINDOWS_TABLE_MIN_WIDTH}
-                stickyHeader
-                getRowKey={(row) => row.rowKey}
-                getRowTestId={(row) => `wfo-window-row-${row.rowKey}`}
-              />
+              {/* bare: the rail panel is content-fit (bodyMaxHeight), so a fixed table viewport would
+                  either reserve 200px of blank space for a two-window result or add a second vertical
+                  scrollport inside the panel's own. With no inner height cap the panel's single scroll
+                  region governs, while the table keeps its horizontal scrollport + sticky header shadow.
+                  The wrapper restores the Paper chrome that `bare` skips. */}
+              <Box className="min-w-0 overflow-hidden rounded-[2px] border border-fin-border" data-testid="wfo-windows-table-frame">
+                <TanStackTable<WalkForwardWindowRow>
+                  bare
+                  metricsPreset="paper"
+                  data={windowRows()}
+                  columns={windowColumns}
+                  dataTestId="wfo-windows-table"
+                  ariaLabel="Walk-forward windows"
+                  minTableWidth={WFO_WINDOWS_TABLE_MIN_WIDTH}
+                  stickyHeader
+                  getRowKey={(row) => row.rowKey}
+                  getRowTestId={(row) => `wfo-window-row-${row.rowKey}`}
+                  getRowStyle={(row) => {
+                    const pnl = row.test_net_pnl;
+                    if (pnl == null || pnl === 0) return undefined;
+                    return { backgroundColor: alpha(pnl > 0 ? palette.POSITIVE : palette.NEGATIVE, pnl > 0 ? 0.04 : 0.07) };
+                  }}
+                />
+              </Box>
             </Show>
           </Box>
-        )}
+          );
+        }}
       </Show>
     </Box>
   );

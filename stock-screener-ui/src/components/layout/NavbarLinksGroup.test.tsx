@@ -54,6 +54,19 @@ describe("NavbarLinksGroup", () => {
     expect(navItem).not.toHaveAttribute("data-active");
   });
 
+  it("renders a real anchor link with href (native open/copy link support)", () => {
+    render(() => (<UIProvider>
+        <NavbarLinksGroup {...defaultProps} link="/patterns" label="Patterns" />
+      </UIProvider>),
+    );
+
+    const link = screen.getByTestId("nav-patterns");
+    expect(link.tagName.toLowerCase()).toBe("a");
+    expect(link).toHaveAttribute("href", "/patterns");
+    expect(link).not.toHaveAttribute("role", "button");
+    expect(screen.getByRole("link", { name: "Patterns" })).toBe(link);
+  });
+
   it("renders icon component", () => {
     render(() => (<UIProvider>
         <NavbarLinksGroup {...defaultProps} />
@@ -146,7 +159,7 @@ describe("NavbarLinksGroup", () => {
         </UIProvider>),
       );
 
-      const navItem = screen.getByRole("button", { name: label });
+      const navItem = screen.getByRole("link", { name: label });
       const labelEl = navItem.querySelector("p") as HTMLElement;
       expect(labelEl).toHaveTextContent(label);
       // The pill and the label both expose the untruncated name on hover.

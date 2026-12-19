@@ -1,8 +1,37 @@
 export function createSubscriber() {
   const subscribers: Set<() => void> = new Set();
+  let batchDepth = 0;
+  let pending = false;
+
+  function deliver() {
+    subscribers.forEach((callback) => callback());
+  }
 
   function notify() {
-    subscribers.forEach((callback) => callback());
+    if (batchDepth > 0) {
+      pending = true;
+      return;
+    }
+    deliver();
+  }
+
+  /**
+   * Coalesce every `notify` made synchronously inside `fn` into one fan-out
+   * when the outermost batch ends. A setter that writes several fields (or a
+   * loader that runs several setters) no longer wakes consumers once per
+   * write. Nested batches flush only at depth 0.
+   */
+  function batch<T>(fn: () => T): T {
+    batchDepth++;
+    try {
+      return fn();
+    } finally {
+      batchDepth--;
+      if (batchDepth === 0 && pending) {
+        pending = false;
+        deliver();
+      }
+    }
   }
 
   function subscribe(callback: () => void): () => void {
@@ -10,7 +39,7 @@ export function createSubscriber() {
     return () => subscribers.delete(callback);
   }
 
-  return { subscribe, notify };
+  return { subscribe, notify, batch };
 }
 
 /**
@@ -24,12 +53,18 @@ export function createSubscriber() {
  *
  * A listener registered for several fields fires at most once per notify even
  * if more than one of those fields changed in the same batch.
+ *
+ * `batch(fn)` coalesces all synchronous notifies inside `fn`: global listeners
+ * are woken once and field listeners once for the union of the changed fields.
  */
 export function createFieldSubscriber<K extends string>() {
   const globalListeners = new Set<() => void>();
   const byField = new Map<K, Set<() => void>>();
+  let batchDepth = 0;
+  let pending = false;
+  let pendingFields = new Set<K>();
 
-  function notify(fields?: readonly K[]): void {
+  function deliver(fields?: readonly K[]): void {
     for (const listener of globalListeners) listener();
     if (!fields || fields.length === 0) return;
 
@@ -40,6 +75,37 @@ export function createFieldSubscriber<K extends string>() {
       for (const listener of listeners) due.add(listener);
     }
     for (const listener of due) listener();
+  }
+
+  function notify(fields?: readonly K[]): void {
+    if (batchDepth > 0) {
+      pending = true;
+      if (fields && fields.length > 0) {
+        for (const field of fields) pendingFields.add(field);
+      }
+      return;
+    }
+    deliver(fields);
+  }
+
+  /**
+   * Coalesce synchronous notifies into one fan-out at the end of the
+   * outermost batch. Field listeners see the union of changed fields once;
+   * global listeners are woken once, exactly as if a single notify ran.
+   */
+  function batch<T>(fn: () => T): T {
+    batchDepth++;
+    try {
+      return fn();
+    } finally {
+      batchDepth--;
+      if (batchDepth === 0 && pending) {
+        const fields = Array.from(pendingFields);
+        pending = false;
+        pendingFields = new Set<K>();
+        deliver(fields);
+      }
+    }
   }
 
   function subscribe(callback: () => void): () => void {
@@ -63,5 +129,5 @@ export function createFieldSubscriber<K extends string>() {
     };
   }
 
-  return { subscribe, subscribeToFields, notify };
+  return { subscribe, subscribeToFields, notify, batch };
 }

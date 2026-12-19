@@ -11,6 +11,8 @@ import type {
 } from "../types/backtest";
 import { createSubscriber } from "./createSubscriber";
 import { getStrategyDefaults, strategyParamKeys } from "../config/backtestDefaults";
+import { patternStrategyToParams } from "../config/patternStrategy";
+import type { SavedPatternStrategy } from "../types/patternStrategy";
 import { createChartActions } from "./backtest/chartActions";
 
 export { getStrategyDefaults, strategyParamKeys };
@@ -18,6 +20,7 @@ export { getStrategyDefaults, strategyParamKeys };
 // Backend/OpenAPI canonical default; the single source for state, URL
 // stripping, history fallback and the config empty-input fallback.
 export const DEFAULT_DAYS = 90;
+export const MAX_BACKTEST_DAYS = 3650;
 
 export interface BacktestState {
   currentView: AppView;
@@ -188,6 +191,21 @@ export function setSelectedStrategy(strategyId: string) {
     selectedStrategy: strategyId,
     selectedVariation: null,
     params: strategyDefaults,
+  };
+  notify();
+}
+
+/**
+ * Load a saved/edited pattern combo into the running backtest in one notify.
+ * `setSelectedStrategy` resets params to defaults, so applying the combo uses
+ * this single patch instead of chaining reset + param writes across renders.
+ */
+export function applyPatternStrategy(strategy: SavedPatternStrategy) {
+  state = {
+    ...state,
+    selectedStrategy: "pattern_trade",
+    selectedVariation: null,
+    params: patternStrategyToParams(strategy),
   };
   notify();
 }

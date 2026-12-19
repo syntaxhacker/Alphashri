@@ -5,6 +5,7 @@ import {
   configToPayload,
   decodeConfig,
   encodeConfig,
+  payloadToUrl,
   urlToPayload,
   type BacktestConfigInput,
 } from "./useBacktestQueryParams";
@@ -63,6 +64,45 @@ describe("backtest URL payload round-trip", () => {
 
   test("a corrupt payload decodes to null instead of throwing", () => {
     expect(urlToPayload(new URLSearchParams("?p=not-valid-lz"))).toBeNull();
+  });
+
+  test("plain query parameters load a readable config without compression", () => {
+    expect(
+      urlToPayload(
+        new URLSearchParams("?strategy=pattern_trade&symbols=WAAREEENER&days=365"),
+      ),
+    ).toEqual({
+      strategy: "pattern_trade",
+      symbols: ["WAAREEENER"],
+      days: 365,
+    });
+  });
+
+  test("plain query accepts repeated/comma symbols, pattern shortcut and costs flag", () => {
+    expect(
+      urlToPayload(
+        new URLSearchParams(
+          "?strategy=pattern_trade&symbol=waareeener&symbol=TCS&pattern=bear_flag&includeCosts=false",
+        ),
+      ),
+    ).toEqual({
+      strategy: "pattern_trade",
+      symbols: ["WAAREEENER", "TCS"],
+      includeCosts: false,
+      params: { pattern_id: "bear_flag" },
+    });
+  });
+
+  test("payloadToUrl percent-encodes '+' so shared links stay intact", () => {
+    // This payload's compressed form contains '+'.
+    const url = payloadToUrl({ strategy: "pattern_trade", symbols: ["WAAREEENER"], days: 365 });
+    expect(url).not.toBeNull();
+    expect(url!.slice(2)).not.toContain("+");
+    expect(urlToPayload(new URLSearchParams(url!))).toEqual({
+      strategy: "pattern_trade",
+      symbols: ["WAAREEENER"],
+      days: 365,
+    });
   });
 
   test("sl_pct and stop_loss_pct round-trip as distinct keys", () => {

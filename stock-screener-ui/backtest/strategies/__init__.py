@@ -7,6 +7,7 @@ Available strategies:
 - 52W Chaser: 52-Week High Breakout (Swing Trading)
 - 52W Target: Hold until 52W High reached
 - EMA Cross: Exponential Moving Average Crossover
+- Pattern Backtest: Daily chart-pattern breakout backtest
 """
 
 import importlib.util
@@ -72,6 +73,7 @@ STRATEGIES = {
     '52w_target': _LazyStrategy('week52_target', 'Week52TargetStrategy'),
     'ema_cross': _LazyStrategy('ema_cross', 'EMACrossStrategy'),
     'smc': _LazyStrategy('smc', 'SMCStrategy'),
+    'pattern_trade': _LazyStrategy('pattern_trade', 'PatternTradeStrategy'),
     # Week-42 new-pattern research variants (pure-pandas daily, no nautilus).
     'accum_breakout': _LazyStrategy('new_patterns_week42', 'AccumBreakoutStrategy'),
     'accum_adx_gated': _LazyStrategy('new_patterns_week42', 'AccumAdxGatedStrategy'),

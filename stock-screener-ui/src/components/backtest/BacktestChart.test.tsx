@@ -16,14 +16,21 @@ const tvMock = vi.hoisted(() => {
     zoomToIndexRange: (...args: unknown[]) => { calls.push({ method: "zoomToIndexRange", args }); },
     zoomToTimeRange: (...args: unknown[]) => { calls.push({ method: "zoomToTimeRange", args }); },
   };
-  return { delayMs: 30, calls, handle, capturedRsiData: [] as unknown[] };
+  return {
+    delayMs: 30,
+    calls,
+    handle,
+    capturedRsiData: [] as unknown[],
+    capturedEmaData: [] as unknown[],
+  };
 });
 
 vi.mock("../chart/TradingViewChart", async () => {
   const { onMount, onCleanup } = await import("solid-js");
   return {
-    TradingViewChart: (props: { ref?: (h: unknown) => void; rsiData?: unknown }) => {
+    TradingViewChart: (props: { ref?: (h: unknown) => void; rsiData?: unknown; emaData?: unknown }) => {
       tvMock.capturedRsiData.push(props.rsiData);
+      tvMock.capturedEmaData.push(props.emaData);
       onMount(() => {
         const t = setTimeout(() => props.ref?.(tvMock.handle), tvMock.delayMs);
         onCleanup(() => clearTimeout(t));
@@ -190,6 +197,96 @@ describe("BacktestChart lazy handle registry (F1)", () => {
 
     await waitFor(() => {
       expect(tvMock.calls.some((c) => c.method === "fitContent")).toBe(true);
+    });
+  });
+});
+
+describe("BacktestChart pattern overlay lines", () => {
+  function patternChartData(): SymbolChartData {
+    const mk = (tradeId: number, day: string, entryPrice: number) => {
+      const trade = {
+        entry_price: entryPrice, exit_price: entryPrice + 2, quantity: 10, gross_pnl: 20,
+        gross_pnl_pct: 1, trading_costs: 0, net_pnl: 20, net_pnl_pct: 1,
+        exit_reason: "EOD", hold_duration_minutes: 60, side: "SHORT",
+        entry_time: `${day}T09:15:00`, exit_time: `${day}T15:30:00`,
+      };
+      return [
+        { trade_id: tradeId, type: "entry", time: `${day}T09:15:00`, date: day, candle_idx: 0,
+          price: entryPrice, marker: { symbol: "triangle", color: "#00f", size: 10 }, trade },
+        { trade_id: tradeId, type: "exit", time: `${day}T15:30:00`, date: day, candle_idx: 0,
+          price: entryPrice + 2, marker: { symbol: "circle", color: "#0f0", size: 10 }, trade },
+      ];
+    };
+    const candle = (time: string, date: string) => ({
+      time, date, time_str: "00:00", open: 100, high: 105, low: 99, close: 102, volume: 1000,
+    });
+    return {
+      symbol: "NETWEB",
+      candles: [
+        candle("2026-05-07T00:00:00", "2026-05-07"),
+        candle("2026-05-08T00:00:00", "2026-05-08"),
+      ],
+      orb_zones: [],
+      pivot_levels: [],
+      week52_levels: [],
+      trades: [...mk(1, "2026-05-07", 100), ...mk(2, "2026-05-08", 110)],
+      pattern_overlays: [
+        {
+          trade_id: 1,
+          patterns: [{
+            pattern_id: "bear_flag",
+            pattern_name: "Bear Flag",
+            start_date: "2026-05-07",
+            end_date: "2026-05-08",
+            trendlines: [[
+              { t: "2026-05-07T00:00:00+05:30", price: 100 },
+              { t: "2026-05-08T00:00:00+05:30", price: 104 },
+            ]],
+          }],
+        },
+        {
+          trade_id: 2,
+          patterns: [{
+            pattern_id: "head_shoulders",
+            pattern_name: "Head & Shoulders",
+            start_date: "2026-05-07",
+            end_date: "2026-05-08",
+            trendlines: [[
+              { t: "2026-05-07T00:00:00+05:30", price: 110 },
+              { t: "2026-05-08T00:00:00+05:30", price: 114 },
+            ]],
+          }],
+        },
+      ],
+      date_range: { start: "2026-05-07", end: "2026-05-08" },
+      total_candles: 2,
+      total_trades: 2,
+    } as unknown as SymbolChartData;
+  }
+
+  test("draws the latest trade's pattern geometry when no trade is selected", async () => {
+    tvMock.capturedEmaData.length = 0;
+    render(() => <BacktestChart symbol="NETWEB" chartData={patternChartData()} />, { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    await waitFor(() => {
+      const lines = (tvMock.capturedEmaData.at(-1) ?? []) as Array<Record<string, unknown>>;
+      expect(lines.some((line) => line.label === "pattern:head_shoulders:0")).toBe(true);
+      const line = lines.find((l) => l.label === "pattern:head_shoulders:0");
+      expect(line).toMatchObject({ data: [110, 114], width: 2, dashed: false });
+    });
+  });
+
+  test("selected patternTradeId switches the overlaid trade geometry", async () => {
+    tvMock.capturedEmaData.length = 0;
+    render(() => (
+      <BacktestChart symbol="NETWEB" chartData={patternChartData()} patternTradeId={1} />
+    ), { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    await waitFor(() => {
+      const lines = (tvMock.capturedEmaData.at(-1) ?? []) as Array<Record<string, unknown>>;
+      const line = lines.find((l) => l.label === "pattern:bear_flag:0");
+      expect(line).toMatchObject({ data: [100, 104], width: 2, dashed: false });
+      expect(lines.some((l) => l.label === "pattern:head_shoulders:0")).toBe(false);
     });
   });
 });

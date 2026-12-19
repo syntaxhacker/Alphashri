@@ -2247,10 +2247,16 @@ describe("TanStackTable — horizontal scroll region", () => {
     ));
     const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
 
-    // A real 100px overflow past a 15px gutter still shows the cue.
+    // A real 100px overflow past a 15px gutter still shows the cue, and the
+    // reachable browser-clamped scrollLeft reaches the end state.
     setHorizontalMetrics(scroll, 515, 400, 415);
+    scroll.scrollLeft = 100;
     fireEvent.scroll(scroll);
-    expect(await screen.findByTestId("gutter-table-scroll-hint")).toHaveTextContent("Scroll →");
+    expect(await screen.findByTestId("gutter-table-scroll-hint")).toHaveTextContent("← Older");
+
+    scroll.scrollLeft = 0;
+    fireEvent.scroll(scroll);
+    await waitFor(() => expect(screen.getByTestId("gutter-table-scroll-hint")).toHaveTextContent("Scroll →"));
 
     // scrollbar-gutter:stable reserves 15px even when nothing overflows; that
     // reserved strip must not read as "scroll sideways".

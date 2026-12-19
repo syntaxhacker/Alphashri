@@ -15,6 +15,10 @@ from .chart_data import build_chart_data_for_symbol
 
 from api.utils import _sanitize_for_json
 
+# Matches the 10-year daily-candle provider window; kept in one place for
+# handler validation and the Pydantic request schema.
+MAX_BACKTEST_DAYS = 3650
+
 
 def _get_journal():
     """Return the legacy trade journal.
@@ -25,6 +29,48 @@ def _get_journal():
     """
     from trading.journal import get_journal
     return get_journal()
+
+
+def _complete_week42_candles(strategy_id: str, result: Dict) -> None:
+    """Replace week-42's compact close-only candle stub with full daily OHLCV.
+
+    Week-42 strategies intentionally returned a 30-close sparkline stub for
+    their research result; chart consumers need full OHLCV across the signal
+    window. The strategy already populated the daily cache, so hydrating from
+    the shared cache is local and keeps the strategy's native trade schema and
+    parity goldens untouched.
+    """
+    try:
+        from .adapters.week42 import WEEK42_STRATEGY_IDS
+    except Exception:
+        return
+    if strategy_id not in WEEK42_STRATEGY_IDS:
+        return
+    candles = result.get('candles') if isinstance(result, dict) else None
+    if not isinstance(candles, dict):
+        return
+    try:
+        from chart_patterns import candles as chart_candles
+        from .chart_data import candles_payload_from_frame
+    except Exception:
+        return
+    required = ('open', 'high', 'low', 'close')
+    for symbol, payload in list(candles.items()):
+        if (
+            isinstance(payload, dict)
+            and all(
+                isinstance(payload.get(key), list) and len(payload.get(key)) > 0
+                for key in required
+            )
+        ):
+            continue
+        try:
+            frame = chart_candles.fetch_for_timeframe(str(symbol).upper(), '1D')
+        except Exception:
+            frame = None
+        full = candles_payload_from_frame(frame)
+        if full is not None:
+            candles[symbol] = full
 
 # Re-export for backward compatibility (tests import from backtest.api directly)
 # The implementation lives in api/utils.py to eliminate cross-file duplication.
@@ -279,16 +325,16 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
 
     params['include_costs'] = include_costs
 
-    # Validate days at handler level (route model enforces 1..365 for HTTP,
-    # but the legacy handler/direct callers bypass it; mirrors
+    # Validate days at handler level (route model enforces 1..MAX_BACKTEST_DAYS
+    # for HTTP, but the legacy handler/direct callers bypass it; mirrors
     # walkforward_api._parse_body). Integral floats are accepted as ints.
     if isinstance(days, bool) or not isinstance(days, int):
         if isinstance(days, float) and float(days).is_integer():
             days = int(days)
         else:
-            return {'error': 'days must be between 1 and 365'}
-    if days < 1 or days > 365:
-        return {'error': 'days must be between 1 and 365'}
+            return {'error': f'days must be between 1 and {MAX_BACKTEST_DAYS}'}
+    if days < 1 or days > MAX_BACKTEST_DAYS:
+        return {'error': f'days must be between 1 and {MAX_BACKTEST_DAYS}'}
 
     # Dedupe symbols preserving order (mirrors walkforward_api._parse_body):
     # results/chart_data are symbol-keyed, so duplicates otherwise produce
@@ -328,7 +374,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
             _detail_tf = "; ".join(f"{s.get('symbol')}: {s.get('error')}" for s in _skipped_tf)
             return {'error': f'Backtest failed for all symbols: {_detail_tf}',
                     'skipped_stocks': _skipped_tf}
-        _daily_strategy_ids = {'52w_chaser', '52w_target', 'accum_breakout', 'accum_adx_gated', 'gap_and_go', 'high52w_vol', 'failed_breakdown', 'ema_stack', 'ema_stack_nogate', 'adx_breakout', 'adx_breakout_nogate', 'rsi_thrust', 'base_20d', 'base_52w'}
+        _daily_strategy_ids = {'52w_chaser', '52w_target', 'accum_breakout', 'accum_adx_gated', 'gap_and_go', 'high52w_vol', 'failed_breakdown', 'ema_stack', 'ema_stack_nogate', 'adx_breakout', 'adx_breakout_nogate', 'rsi_thrust', 'base_20d', 'base_52w', 'pattern_trade'}
         if strategy_id in _daily_strategy_ids:
             _valid_tf_tokens = {'1m', '3m', '5m', '6m', '10m', '15m', '30m', '60m', '1h', '2h', '3h', '4h', '1d', '1w', '1y', '1min', '5min', '10min', '15min', '30min', '60min', '1minute', '5minute', '10minute', '15minute', '30minute', '60minute', '1440m', '1440min', '1440minute', '1day', 'daily', 'd'}
             _tf_valid = (
@@ -367,6 +413,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
             result = strategy.run(symbols, days, params, progress_callback)
         finally:
             PROCESS_POOL_ENABLED.reset(token)
+        _complete_week42_candles(strategy_id, result)
         # All-symbols-failed must surface as an aggregated error (routes turn
         # 'error' into HTTP 400), not a success-shaped 0-trade payload.
         # Partial failures keep the existing skipped_stocks success shape.

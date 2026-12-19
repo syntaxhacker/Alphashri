@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import type { Trade } from "../../types/backtest";
@@ -61,6 +61,12 @@ vi.mock("./index", async () => {
     BacktestProgress: () => null,
     BacktestSummary: () => null,
     BacktestResultsTable: () => null,
+    BacktestHistory: (props: { active?: boolean }) => {
+      const el = document.createElement("div");
+      el.setAttribute("data-testid", "history-tab-probe");
+      el.setAttribute("data-active", props.active ? "true" : "false");
+      return el;
+    },
     TradeHistoryTable: (props: {
       sortColumn: string;
       sortDirection: string;
@@ -136,7 +142,7 @@ import {
   setRunning,
   setSelectedStrategy,
 } from "../../state/backtest";
-import { fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
+import { fetchChartData, fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
 
 function makeTrade(): Trade {
@@ -181,6 +187,7 @@ function chartDataFor(symbol: string) {
   };
   return {
     symbol,
+    timeframe: 1440,
     candles: [],
     trades: [{ type: "entry", trade_id: 1, time: trade.entry_time, date: "2025-06-15", trade }],
     orb_zones: [],
@@ -358,6 +365,81 @@ describe("BacktestPage pre-run empty state", () => {
   });
 });
 
+describe("BacktestPage completed zero-trade run", () => {
+  it("shows a completed no-trades state with provenance instead of the ready-to-run workspace", async () => {
+    const zeroTotals = {
+      net_pnl: 0,
+      total_costs: 0,
+      win_rate: 0,
+      trades: 0,
+      gross_pnl: 0,
+      stocks_tested: 2,
+      skipped_stocks: [],
+    };
+    vi.mocked(runBacktest).mockImplementationOnce(async () => {
+      setResults([], zeroTotals as never);
+      return {
+        results: [],
+        totals: zeroTotals,
+        stats: null,
+        pooled_trades: [],
+      } as never;
+    });
+    mountPage(false);
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("No trades matched this run");
+    });
+    expect(screen.queryByTestId("backtest-empty-state")).not.toBeInTheDocument();
+    expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("2 symbols tested · 0 trades");
+    expect(screen.getByTestId("backtest-no-trades-provenance")).toHaveTextContent("NETWEB, SBILIFE");
+  });
+});
+
+describe("BacktestPage chart timeframe changes", () => {
+  async function changeTf(value: string) {
+    const tfSelect = within(screen.getByTestId("chart-tf-select")).getByRole("combobox");
+    fireEvent.input(tfSelect, { target: { value } });
+  }
+
+  it("fetches the selected timeframe candles and updates the tab badge", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(fetchChartData).mockResolvedValueOnce({
+      ...chartDataFor("NETWEB"),
+      timeframe: 15,
+    } as never);
+    mountPage(false);
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
+    );
+    expect(screen.getByTestId("chart-tab-tf-NETWEB")).toHaveTextContent("1D");
+
+    await changeTf("15");
+
+    await waitFor(() => expect(vi.mocked(fetchChartData)).toHaveBeenCalledWith("NETWEB", 15));
+    expect(screen.getByTestId("chart-tab-tf-NETWEB")).toHaveTextContent("15m");
+  });
+
+  it("reverts the selector and surfaces an error when the timeframe fetch fails", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(fetchChartData).mockResolvedValueOnce(null as never);
+    mountPage(false);
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
+    );
+    await changeTf("60");
+    await waitFor(() => expect(vi.mocked(fetchChartData)).toHaveBeenCalledWith("NETWEB", 60));
+    await waitFor(() =>
+      expect(screen.getByTestId("chart-tab-tf-NETWEB")).toHaveTextContent("1D"),
+    );
+    expect(screen.getByTestId("backtest-error")).toHaveTextContent(
+      "Could not load 1H candles for NETWEB. Keeping the previous chart.",
+    );
+  });
+});
+
 describe("BacktestPage strategy label (D07)", () => {
   it("shows the human strategy name from the strategies list, never the raw slug", () => {
     setStrategies([
@@ -377,6 +459,43 @@ describe("BacktestPage panel auto-open (D11)", () => {
       expect(screen.getByTestId("panel-results")).toHaveAttribute("data-open", "true");
     });
     expect(screen.getByTestId("panel-trades")).toHaveAttribute("data-open", "false");
+  });
+});
+
+describe("BacktestPage Results panel pre-run", () => {
+  it("keeps Results/History tabs usable before any run, with the centered empty state", async () => {
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("panel-toggle-results"));
+
+    expect(await screen.findByTestId("backtest-left-tabs")).toBeInTheDocument();
+    const empty = screen.getByTestId("results-empty");
+    expect(empty).toHaveTextContent("No results yet. Run a backtest.");
+    expect(empty).toHaveClass("flex", "items-center", "justify-center");
+    expect(screen.queryByTestId("run-provenance-line")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("backtest-tab-history"));
+    expect(await screen.findByTestId("history-tab-probe")).toHaveAttribute("data-active", "true");
+  });
+
+  it("shows provenance and the stale badge only on the Results tab", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+
+    setSelectedSymbols(["OTHER"]);
+    await waitFor(() => expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("backtest-tab-history"));
+    await waitFor(() => expect(screen.getByTestId("history-tab-probe")).toBeInTheDocument());
+    expect(screen.queryByTestId("run-provenance-line")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("backtest-tab-results"));
+    await waitFor(() => expect(screen.getByTestId("run-provenance-line")).toBeInTheDocument());
+    expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument();
   });
 });
 

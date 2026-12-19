@@ -23,18 +23,21 @@ _journal_import_failed = False
 from .paper_api import router, _get_user_id
 
 
-def _resolve_trade_bot_ids(trades: list) -> list:
+def _resolve_trade_bot_ids(trades: list, db=None) -> list:
     """Batch-resolve integer bot_ids to UUIDs and populate bot_name in trade dicts.
 
-    Opens its own DB session for a single batch query, so it can be
-    safely called from anywhere without requiring an existing session.
+    Reuses an existing ``db`` session when provided to avoid an extra
+    session/round-trip; otherwise opens a short-lived session.
     """
     bot_ids = {t.get('bot_id') for t in trades if isinstance(t.get('bot_id'), int)}
     if not bot_ids:
         return trades
     from db.models.bot import BotConfig
     from db.database import SessionLocal
-    with SessionLocal() as db:
+    close_db = db is None
+    if close_db:
+        db = SessionLocal()
+    try:
         bots = db.query(BotConfig).filter(BotConfig.id.in_(bot_ids)).all()
         id_to_uuid = {b.id: b.uuid for b in bots}
         id_to_name = {b.id: b.name for b in bots}
@@ -44,6 +47,9 @@ def _resolve_trade_bot_ids(trades: list) -> list:
                 t['bot_id'] = id_to_uuid[bid]
             if isinstance(bid, int) and bid in id_to_name and not t.get('bot_name'):
                 t['bot_name'] = id_to_name[bid]
+    finally:
+        if close_db:
+            db.close()
     return trades
 
 
@@ -123,7 +129,8 @@ def _get_trades_from_db(
             query = query.filter(TradeModel.exit_time >= cutoff)
 
         query = query.order_by(TradeModel.exit_time.desc()).limit(limit)
-        return [t.to_dict() for t in query.all()]
+        trades = [t.to_dict() for t in query.all()]
+        return _resolve_trade_bot_ids(trades, db=db)
     except Exception as e:
         logger.warning(f"_get_trades_from_db error: {e}", exc_info=True)
         return []

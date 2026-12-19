@@ -56,12 +56,19 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
         </Button>
       </Box>
 
-      <Box className="flex min-w-0 flex-1 items-center gap-2">
+      <Box
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-fin px-2 py-1"
+        style={{
+          "background-color": palette.NT_BG,
+          "border": `1px solid ${palette.BORDER}`,
+        }}
+      >
         <Text
           size="xs"
           c="dimmed"
           span
           truncate
+          fw={600}
           className="min-w-0"
           title={presetTitle()}
           data-testid="backtest-preset-label"

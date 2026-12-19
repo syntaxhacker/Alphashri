@@ -206,6 +206,16 @@ def _find_last_trading_day(upstox_api, symbol: str, from_date: str, max_days: in
                     actual_date = frame_last_date(df)
                     if actual_date is not None:
                         console.print(f"[dim]Requested {check_date}, got data from {actual_date}[/dim]")
+                        # Keep the successful probe: the caller looks this date
+                        # up in the chart cache right after, and without the
+                        # save it re-fetched the same session from upstream.
+                        try:
+                            sessions = ist_session_dates(df.index)
+                            keep = [s == actual_date for s in sessions]
+                            if any(keep):
+                                save_cached_candles(symbol, actual_date, df[keep])
+                        except Exception:
+                            pass
                         return actual_date
         except Exception:
             continue

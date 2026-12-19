@@ -619,6 +619,7 @@ describe("fetchBacktestHistory", () => {
       { uuid: "abc-123", strategy: "orb", created_at: "2024-01-01T00:00:00Z" },
     ];
     mockedFetch.mockResolvedValue({
+      ok: true,
       json: async () => ({ history }),
     } as Response);
 
@@ -632,6 +633,7 @@ describe("fetchBacktestHistory", () => {
 
   it("returns empty array when no history key", async () => {
     mockedFetch.mockResolvedValue({
+      ok: true,
       json: async () => ({}),
     } as Response);
 
@@ -640,12 +642,33 @@ describe("fetchBacktestHistory", () => {
     expect(result).toEqual([]);
   });
 
-  it("returns empty array on error", async () => {
-    mockedFetch.mockRejectedValue(new Error("Network error"));
+  it("returns empty array for an empty history list", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ history: [] }),
+    } as Response);
 
     const result = await fetchBacktestHistory();
 
     expect(result).toEqual([]);
+  });
+
+  it("throws on a non-ok HTTP response so the UI can show its error state", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: "unavailable" }),
+    } as Response);
+
+    await expect(fetchBacktestHistory()).rejects.toThrow(
+      "Failed to fetch backtest history (503)",
+    );
+  });
+
+  it("propagates network errors instead of hiding them behind an empty list", async () => {
+    mockedFetch.mockRejectedValue(new Error("Network error"));
+
+    await expect(fetchBacktestHistory()).rejects.toThrow("Network error");
   });
 });
 

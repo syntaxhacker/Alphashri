@@ -370,6 +370,9 @@ vi.mock("./RsiAdxScatterView", () => ({
 vi.mock("./CorrelationMatrixView", () => ({
   CorrelationMatrixView: () => <div data-testid="correlation-matrix-view" />,
 }));
+vi.mock("./QuadrantView", () => ({
+  QuadrantView: (props: any) => <div data-testid="market-quadrant-view" data-preset={props.quadrantPreset ?? "momentum"} />,
+}));
 
 const VIS_TEST_IDS: Record<string, string> = {
   Heatmap: "market-map-view",
@@ -377,8 +380,7 @@ const VIS_TEST_IDS: Record<string, string> = {
   "Money flow": "market-flow-view",
   "52W range": "range52-view",
   "Sector 52W": "sector-52w-breadth-view",
-  "RSI × ADX": "rsi-adx-view",
-  "Trend alignment": "trend-alignment-view",
+  "Quadrant": "market-quadrant-view",
   "Relative volume": "relvol-view",
   "Sector × period": "sector-period-view",
   Correlation: "correlation-matrix-view",
@@ -1278,9 +1280,10 @@ describe("MarketScreenerPanel — views & presets", () => {
     const onVisChange = vi.fn();
     renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
 
-    expect(await screen.findByTestId("rsi-adx-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-quadrant-view")).toBeInTheDocument();
+    expect(screen.getByTestId("market-quadrant-view").getAttribute("data-preset")).toBe("momentum");
     const selector = () => screen.getByTestId("market-vis-selector");
-    expect(within(selector()).getByText("RSI × ADX")).toHaveAttribute("aria-pressed", "true");
+    expect(within(selector()).getByText("Quadrant")).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(within(selector()).getByText("Relative volume"));
     expect(await screen.findByTestId("relvol-view")).toBeInTheDocument();
@@ -1291,7 +1294,7 @@ describe("MarketScreenerPanel — views & presets", () => {
   test("a vis choice survives reload when fed back in as initialVis", async () => {
     const onVisChange = vi.fn();
     renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
-    await screen.findByTestId("rsi-adx-view");
+    await screen.findByTestId("market-quadrant-view");
 
     fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Themes"));
     expect(onVisChange).toHaveBeenCalledWith("themes");
@@ -1344,8 +1347,7 @@ describe("MarketScreenerPanel — views & presets", () => {
       "Money flow",
       "52W range",
       "Sector 52W",
-      "RSI × ADX",
-      "Trend alignment",
+      "Quadrant",
       "Relative volume",
       "Sector × period",
       "Correlation",
@@ -3510,10 +3512,10 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(region()).toHaveClass("flex-1");
     expect(region().className).not.toContain("max-h-full");
 
-    // Swing scatter is the same class (flex-1 VisFrame canvas, 320px floor):
-    // a content-height region would leave the chart collapsed with a blank tail.
-    await switchViz("Extension × Strength");
-    expect(await screen.findByTestId("swing-scatter-view")).toBeInTheDocument();
+    // Quadrant scatter canvases (e.g. Swing preset) use the same fill-height
+    // contract so the chart does not collapse to its min-height floor.
+    await switchViz("Quadrant");
+    expect(await screen.findByTestId("market-quadrant-view")).toBeInTheDocument();
     expect(region()).toHaveClass("flex-1");
     expect(region().className).not.toContain("max-h-full");
 

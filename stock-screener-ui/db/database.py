@@ -2,7 +2,12 @@
 Database connection and session management for Alphashri
 """
 
+import os
+import random
+import time
+
 from sqlalchemy import create_engine, event
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 # Bot subprocesses can end up importing the parent project's config.py (the
@@ -42,9 +47,22 @@ SQLALCHEMY_DATABASE_URL = _cfg.DATABASE_URL
 # DB_POOL_OVERFLOW, default 10 + 20) that bounds worst-case cache memory,
 # whereas 64MB each reaches ~1GB on a long-running API. Local reads are
 # served by the OS page cache anyway.
+# busy_timeout: a writer queued behind a long startup/backfill transaction used
+# to fail with "database is locked" after 5s and surface as a 500 on auth login.
+# 30s comfortably outlives those transactions; SQLITE_BUSY_TIMEOUT_MS overrides.
+def _busy_timeout_ms() -> int:
+    try:
+        value = int(os.environ.get("SQLITE_BUSY_TIMEOUT_MS", "") or 30000)
+    except ValueError:
+        return 30000
+    return value if value > 0 else 30000
+
+
+SQLITE_BUSY_TIMEOUT_MS = _busy_timeout_ms()
+
 SQLITE_PRAGMAS: tuple[tuple[str, str | int], ...] = (
     ("journal_mode", "WAL"),
-    ("busy_timeout", 5000),
+    ("busy_timeout", SQLITE_BUSY_TIMEOUT_MS),
     ("synchronous", "NORMAL"),
     ("cache_size", -8192),
 )
@@ -71,6 +89,48 @@ def _attach_sqlite_pragmas(target_engine) -> None:
     event.listen(target_engine, "connect", apply_sqlite_pragmas)
 
 
+def is_sqlite_locked_error(exc: BaseException) -> bool:
+    """True for SQLite's transient write-contention errors."""
+    orig = getattr(exc, "orig", exc)
+    message = str(orig).lower()
+    return "database is locked" in message or "database table is locked" in message
+
+
+def retry_on_sqlite_lock(
+    fn,
+    *,
+    session=None,
+    attempts: int = 4,
+    base_delay: float = 0.1,
+):
+    """Run ``fn``, retrying transient SQLite lock errors with jittered backoff.
+
+    SQLite has one writer: a request can legitimately lose the race with a
+    startup migration, a background recorder flush or a VACUUM. ``busy_timeout``
+    covers most of it; this covers the rest (and the short lock-upgrade cases
+    the busy handler does not wait on). ``session`` (when given) is rolled back
+    between attempts so a half-open transaction cannot poison the retry.
+
+    Non-lock exceptions (including HTTPException) propagate immediately.
+    """
+    last_exc: BaseException | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return fn()
+        except OperationalError as exc:
+            if session is not None:
+                try:
+                    session.rollback()
+                except Exception:
+                    pass
+            if not is_sqlite_locked_error(exc) or attempt + 1 >= attempts:
+                raise
+            last_exc = exc
+            time.sleep(base_delay * (2 ** attempt) + random.uniform(0, base_delay))
+    if last_exc is not None:  # pragma: no cover - loop always returns/raises
+        raise last_exc
+
+
 def _pool_int(name: str, default: int) -> int:
     import os
 
@@ -84,7 +144,12 @@ def _pool_int(name: str, default: int) -> int:
 def _build_engine(url: str):
     engine_args = {}
     if _is_sqlite_url(url):
-        engine_args["connect_args"] = {"check_same_thread": False}
+        # The driver-level timeout is the fallback for statements outside a
+        # transaction; PRAGMA busy_timeout governs lock waits inside one.
+        engine_args["connect_args"] = {
+            "check_same_thread": False,
+            "timeout": SQLITE_BUSY_TIMEOUT_MS / 1000.0,
+        }
         # In-memory SQLite uses SingletonThreadPool, which rejects pool_size.
         if ":memory:" not in url:
             engine_args["pool_size"] = _pool_int("DB_POOL_SIZE", 10)

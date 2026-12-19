@@ -1069,6 +1069,49 @@ def test_wider_write_through_partial_daily_not_cached(cache_dir, monkeypatch):
     assert not lb_path.exists()
 
 
+def test_wider_serves_daily_lookback_beyond_nominal_max_window(cache_dir, monkeypatch):
+    """A stored default entry that covers lb500 is served even though the 1D
+    registry max window (730d) is nominally shorter than lb500's 1050d.
+
+    The frame itself proves coverage; rejecting on the days proxy refetched
+    every /results symbol upstream despite a warm default entry.
+    """
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    frame = _daily_ending(_END, 500)
+    default_path = candles_mod._cache_path("1D", "AAA", _END)
+    _write_entry(default_path, frame, 0.0, "2026-01-30")
+
+    def _feed(*a, **k):  # pragma: no cover - must not be reached
+        raise AssertionError("covering default entry must not call the feed")
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+    )
+    assert out is not None and len(out) == 500
+    assert candles_mod._cache_path("1D", "AAA", _END, variant="lb500").exists()
+
+
+def test_wider_short_daily_candidate_still_misses_to_fetch(cache_dir, monkeypatch):
+    """The relaxed proxy is still guarded by the frame's bar count: a short
+    default entry neither covers the start nor the window, so it misses."""
+    monkeypatch.setattr(candles_mod, "_is_today", lambda *_a, **_k: False)
+    default_path = candles_mod._cache_path("1D", "AAA", _END)
+    _write_entry(default_path, _daily_ending(_END, 100), 0.0, "2026-01-30")
+    calls: list = []
+
+    def _feed(*a, **k):
+        calls.append(a)
+        return _daily_ending(_END, 500)
+
+    monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
+    out = candles_mod.fetch_for_timeframe(
+        "AAA", "1D", as_of_date=_END, lookback_bars=500,
+    )
+    assert calls, "short default entry must miss to the feed"
+    assert out is not None and len(out) == 500
+
+
 def test_wider_from_part_without_coverage_misses_to_fetch(
     cache_dir, monkeypatch,
 ):

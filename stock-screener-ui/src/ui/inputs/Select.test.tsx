@@ -56,6 +56,30 @@ describe("Select — reads as a dropdown", () => {
   });
 });
 
+/**
+ * A long selected label in a 320px rail used to hard-clip at the chevron
+ * gutter. `truncate` is the shared answer for both field variants.
+ */
+describe("Select — long values at narrow widths", () => {
+  test("the native field ellipsizes instead of hard-clipping", () => {
+    render(() => (
+      <Select
+        data={[{ value: "long", label: "A very long saved combination name that cannot fit a 320px rail" }]}
+        value="long"
+        data-testid="ellipsis-native"
+      />
+    ));
+    const select = screen.getByTestId("ellipsis-native").querySelector("select")!;
+    expect(select.className).toContain("truncate");
+  });
+
+  test("the searchable input ellipsizes too", () => {
+    render(() => <Select searchable data={["a"]} value="a" data-testid="ellipsis-searchable" />);
+    const input = screen.getByTestId("ellipsis-searchable").querySelector("input")!;
+    expect(input.className).toContain("truncate");
+  });
+});
+
 const UNIVERSES = [
   { value: "all_equity", label: "All NSE" },
   { value: "nifty500", label: "Nifty 500" },

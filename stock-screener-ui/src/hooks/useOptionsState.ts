@@ -1,7 +1,7 @@
 import { createEffect, createMemo, onMount } from "solid-js";
 import * as optionsState from "../state/optionsStore";
 import {
-  subscribe,
+  OPTIONS_STORE_FIELDS,
   subscribeToFields,
   getAvailableExpiries,
   getFilteredChain,
@@ -56,11 +56,12 @@ export function buildStrikeMatrix(
 }
 
 export function useOptionsState() {
-  // The global version still drives the cheap field getters below, preserving
-  // the store's "notify every subscriber on every write" contract. The
-  // expensive derivations subscribe to their own inputs instead: a loading or
-  // positions notification must not re-filter and re-sort the option chain.
-  const version = useStoreSubscription(subscribe);
+  // Field-scoped, not the global channel: the getters below collectively read
+  // every field, so this is the same wake set without registering a wildcard
+  // listener that a spot-price tick would fan out to.
+  const version = useStoreSubscription((cb) =>
+    subscribeToFields(OPTIONS_STORE_FIELDS, cb),
+  );
   const chainVersion = useStoreSubscription((cb) =>
     subscribeToFields(["optionChain", "filters", "spotPrice"], cb),
   );

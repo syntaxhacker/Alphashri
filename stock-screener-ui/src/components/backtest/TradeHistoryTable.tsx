@@ -9,26 +9,36 @@ import * as palette from "@/ui/palette";
 import { TanStackTable } from "../common/TanStackTable";
 import { canonicalSide, DEFAULT_TRADE_FILTERS, filterTrades, tradeReason, type TradeFilters } from "./tradeFilters";
 import { formatPf } from "./BacktestSummary";
+import { tradePatternLabel } from "./tradePattern";
 /** Backend `net_pnl_pct` only; `null` when absent (renders "—", sorts last). */
 export function tradePnlPct(t: Trade): number | null {
   return Number.isFinite(t.net_pnl_pct) ? t.net_pnl_pct : null;
 }
 
 /**
- * Column-width budget (fixed layout, px). The #, Entry Time, Exit Time and
- * Side prefix sums to 390px — inside the 427px rail client at the default
- * 440px rail — so SIDE no longer straddles the viewport edge. The full
- * 18-column table (1386px without Level Lo) cannot fit any rail width
- * (max 760px), so the TanStackTable horizontal-scroll hint affords the rest,
- * matching wide-table precedent (MarketScreenerPanel minTableWidth).
+ * Column-width budget (fixed layout, px). Outcome-first order: #, P&L, P&L %,
+ * Side, Pattern and Entry Time sum to 414px, inside the table scrollport at
+ * the default 440px rail, so the outcome columns and both identifying columns
+ * are visible without horizontal scrolling. Entry/Exit time follows
+ * immediately. The full 18–19-column table cannot fit any rail width (max
+ * 760px), so the TanStackTable horizontal scroll hint affords the rest.
  */
-export const TRADE_HISTORY_MIN_WIDTH = 1386;
-export const TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO = 1462;
+export const TRADE_HISTORY_MIN_WIDTH = 1354;
+export const TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO = 1430;
+
+/**
+ * Usable table scrollport at the default 440px rail, measured in the running
+ * app: 440 − 1 rail border − 10 rail scrollbar gutter − 2 table border −
+ * 10 table scrollbar gutter. Both scroll areas reserve their gutter even
+ * without a scrollbar (`scrollbar-gutter: stable`), so this is the width the
+ * first-screen column budget must fit.
+ */
+export const TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL = 417;
 export const TRADE_HISTORY_COLUMN_IDS = [
-  "#", "entry_time", "exit_time", "side", "quantity", "entry_price",
-  "level_high", "level_low", "exit_price", "net_pnl", "net_pnl_pct",
-  "gross_pnl", "trading_costs", "cumulative_pnl", "sl_price", "tp_price",
-  "hold_duration_minutes", "exit_reason",
+  "#", "net_pnl", "net_pnl_pct", "side", "pattern", "entry_time", "exit_time",
+  "exit_reason", "quantity", "entry_price", "level_high", "level_low",
+  "exit_price", "gross_pnl", "trading_costs", "cumulative_pnl", "sl_price",
+  "tp_price", "hold_duration_minutes",
 ] as const;
 
 /**
@@ -74,6 +84,7 @@ function tradeSortValue(trade: Trade, column: string): SortableTradeValue {
     case "tp_price": return trade.tp_price ?? null;
     case "hold_duration_minutes": return trade.hold_duration_minutes;
     case "exit_reason": return trade.exit_reason || "";
+    case "pattern": return tradePatternLabel(trade);
     default: return 0; // unknown column → all values equal → stable original order
   }
 }
@@ -209,7 +220,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   const cumOf = (trade: Trade) => cumByTrade().get(trade) ?? 0;
 
   const exportCsv = () => {
-    const headers = ["#", "Entry Time", "Exit Time", "Side", "Qty", "Entry Price", "Level Hi", "Level Lo", "Exit Price", "P&L", "P&L %", "Gross P&L", "Costs", "Cum. P&L", "SL Price", "TP Price", "Hold (min)", "Type"];
+    const headers = ["#", "Entry Time", "Exit Time", "Side", "Pattern", "Qty", "Entry Price", "Level Hi", "Level Lo", "Exit Price", "P&L", "P&L %", "Gross P&L", "Costs", "Cum. P&L", "SL Price", "TP Price", "Hold (min)", "Type"];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [headers.join(",")];
     for (const t of sortedTrades()) {
@@ -217,7 +228,8 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
       const levelLo = (t as any).or_low ?? (t as any).s1 ?? "";
       const pct = tradePnlPct(t);
       lines.push([
-        numberOf(t), t.entry_time, t.exit_time, (t as any).side ?? "LONG", t.quantity,
+        numberOf(t), t.entry_time, t.exit_time, (t as any).side ?? "LONG",
+        tradePatternLabel(t), t.quantity,
         t.entry_price, levelHi, levelLo, t.exit_price, t.net_pnl,
         pct != null ? pct.toFixed(2) : "", t.gross_pnl ?? "", t.trading_costs ?? "",
         cumOf(t), t.sl_price ?? "", t.tp_price ?? "",
@@ -244,12 +256,47 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         cell: ({ row }) => <div class="flex items-center justify-end"><Text size="xs" ta="right">{numberOf(row.original)}</Text></div>,
       },
       {
+        id: "pattern",
+        accessorFn: (t: Trade) => tradeSortValue(t, "pattern"),
+        size: 60,
+        header: () => <div class="flex items-center justify-start"><span>Pattern</span></div>,
+        meta: { align: "left" },
+        cell: ({ row }) => {
+          const label = tradePatternLabel(row.original);
+          return (
+            <div class="flex min-w-0 items-center justify-start">
+              {label ? (
+                <Text
+                  size="xs"
+                  fw={500}
+                  ta="left"
+                  truncate
+                  maw={60}
+                  title={label}
+                  data-testid={`trade-pattern-${numberOf(row.original)}`}
+                  className="min-w-0"
+                >
+                  {label}
+                </Text>
+              ) : (
+                <Text size="xs" c="dimmed" ta="left" data-testid={`trade-pattern-${numberOf(row.original)}`}>
+                  —
+                </Text>
+              )}
+            </div>
+          );
+        },
+      },
+      {
         id: "entry_time",
-        size: 148,
+        size: 136,
         header: () => <div class="flex items-center justify-start"><span>Entry Time</span></div>,
         accessorKey: "entry_time",
         meta: { align: "left" },
-        cell: ({ row }) => <div class="flex items-center justify-start"><Text size="xs" ta="left" className="font-mono tabular-nums">{formatDateTimeHuman(row.original.entry_time)}</Text></div>,
+        cell: ({ row }) => {
+          const when = formatDateTimeHuman(row.original.entry_time);
+          return <div class="flex min-w-0 items-center justify-start"><Text size="xs" ta="left" truncate title={when} className="min-w-0 font-mono tabular-nums">{when}</Text></div>;
+        },
       },
       {
         id: "exit_time",
@@ -257,7 +304,10 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         header: () => <div class="flex items-center justify-start"><span>Exit Time</span></div>,
         accessorKey: "exit_time",
         meta: { align: "left" },
-        cell: ({ row }) => <div class="flex items-center justify-start"><Text size="xs" ta="left" className="font-mono tabular-nums">{formatDateTimeHuman(row.original.exit_time)}</Text></div>,
+        cell: ({ row }) => {
+          const when = formatDateTimeHuman(row.original.exit_time);
+          return <div class="flex min-w-0 items-center justify-start"><Text size="xs" ta="left" truncate title={when} className="min-w-0 font-mono tabular-nums">{when}</Text></div>;
+        },
       },
       {
         id: "side",
@@ -329,7 +379,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
       {
         id: "net_pnl",
         accessorFn: (t: Trade) => tradeSortValue(t, "net_pnl"),
-        size: 76,
+        size: 72,
         header: () => <div class="flex items-center justify-end"><span>P&L</span></div>,
         meta: { align: "right" },
         cell: ({ row }) => {
@@ -434,7 +484,10 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
         },
       },
     );
-    return cols;
+    const order = new Map(TRADE_HISTORY_COLUMN_IDS.map((id, index) => [id as string, index]));
+    return [...cols].sort(
+      (a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    );
   });
 
   const totalPnl = () => summary().totalPnl;
@@ -462,14 +515,14 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
           data-testid="trade-history-header"
           style={{ flex: "0 0 auto", "border-bottom": `1px solid ${palette.BORDER_COLOR}` }}
         >
-          <Text size="xs" c="dimmed" style={{ "white-space": "nowrap", "font-weight": 600 }}>
+          <Text size="xs" c="dimmed" truncate title={`${props.symbol} Trades (${props.trades.length})`} className="min-w-0" style={{ "font-weight": 600 }}>
             {props.symbol} Trades ({props.trades.length})
           </Text>
           <div class="flex-1" />
-          <Button size="xs" variant="subtle" color="secondary" onClick={exportCsv} leftSection={<IconDownload size={12} />} data-testid="export-trades-csv">
+          <Button size="xs" variant="subtle" color="secondary" className="shrink-0" onClick={exportCsv} leftSection={<IconDownload size={12} />} data-testid="export-trades-csv">
             CSV
           </Button>
-          <ActionIcon variant="subtle" color="secondary" size="xs" onClick={props.onClose} aria-label="Close trade history" data-testid="close-trade-history-btn" title="Close">
+          <ActionIcon variant="subtle" color="secondary" size="xs" className="shrink-0" onClick={props.onClose} aria-label="Close trade history" data-testid="close-trade-history-btn" title="Close">
             <IconX size={12} />
           </ActionIcon>
         </Stack>
@@ -533,6 +586,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
               { value: "LONG", label: "Long" },
               { value: "SHORT", label: "Short" },
             ]}
+            aria-label="Filter trades by side"
             data-testid="filter-side"
           />
           <SegmentedControl
@@ -544,15 +598,26 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
               { value: "WIN", label: "Win" },
               { value: "LOSS", label: "Loss" },
             ]}
+            aria-label="Filter trades by result"
             data-testid="filter-result"
           />
-          <div class="flex items-center gap-1">
+          {/* The reason control takes the row's spare width up to 132px (94px of
+              content after xs padding + chevron gutter, enough for TRAILING_STOP
+              ≈ 93px at 12px) and shrinks toward 96px. Its 110px flex-basis is
+              what line breaking sees, so a longer trade count can never push the
+              440px filter row onto a second line; the title keeps the exact
+              value readable whenever it does truncate. */}
+          <div
+            class="flex min-w-0 items-center gap-1"
+            style={{ flex: "1 1 110px", "min-width": "96px", "max-width": "132px" }}
+            title={reasonFilter() === "ALL" ? "All exit types" : reasonFilter()}
+          >
             <Select
               size="xs"
               value={reasonFilter()}
               onChange={(value) => setFilters({ ...active(), reason: value as string })}
               data={[{ value: "ALL", label: "All types" }, ...reasons().map((r) => ({ value: r, label: r }))]}
-              w={110}
+              aria-label="Filter trades by exit type"
               data-testid="filter-reason"
             />
           </div>

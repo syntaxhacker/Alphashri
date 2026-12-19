@@ -1,6 +1,22 @@
 import { Select, NumberInput, Checkbox } from "@/ui";
 import type { StrategyParam } from "../../types/backtest";
 import type { BackendStrategyParam } from "../../config/backtestDefaults";
+import { PATTERN_LABELS } from "@/config/patternCatalog";
+
+/** Friendly labels for backend select values whose wire tokens are slugs. */
+const PARAM_OPTION_LABELS: Record<string, Record<string, string>> = {
+  pattern_id: PATTERN_LABELS,
+  side: { auto: "Auto (pattern direction)", long: "Long", short: "Short" },
+  signal_status: {
+    confirmed: "Confirmed breakout",
+    forming: "Forming (pre-breakout)",
+    any: "Any active (includes forming)",
+  },
+};
+
+export function paramOptionLabel(key: string, value: string): string {
+  return PARAM_OPTION_LABELS[key]?.[value] ?? value;
+}
 
 export function ParamInput(props: {
   // Generated schema entries (type: string, nullable optionals) and runtime
@@ -18,7 +34,11 @@ export function ParamInput(props: {
         aria-label={props.param.label}
         value={props.value ?? props.param.default}
         onChange={(v) => v && props.onChange(v)}
-        data={(props.param.options ?? []).map((opt) => ({ value: opt, label: opt }))}
+        data={(props.param.options ?? []).map((opt) => ({
+          value: opt,
+          label: paramOptionLabel(props.param.key, opt),
+        }))}
+        searchable={props.param.key === "pattern_id"}
         size="sm"
         w="100%"
       />

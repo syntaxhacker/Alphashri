@@ -17,6 +17,7 @@ const TradingViewChart = lazy(() =>
 );
 import type { ReplayTrade } from "../../types/replay";
 import { canonicalSide } from "./tradeFilters";
+import { buildPatternChartLines, latestPatternOverlay, patternOverlayForTrade } from "./patternOverlays";
 import {
   PIVOT_OR_HIGH,
   PIVOT_OR_LOW,
@@ -217,6 +218,9 @@ interface BacktestChartProps {
   /** "all" | "30d" | "7d" | "1d" — visible time-range preset. */
   zoomValue?: string;
   highlightedTradeId?: number | null;
+  /** Trade whose captured pattern geometry is drawn on the All-trades chart.
+   *  Falls back to the latest trade with geometry when absent. */
+  patternTradeId?: number | null;
   showAllTrades?: boolean;
   /**
    * Active strategy id (lowercase slug or variation strategy_type). The RSI
@@ -283,6 +287,16 @@ export function BacktestChart(props: BacktestChartProps) {
       volume: c.volume,
     })),
   );
+  const patternOverlay = createMemo(() => {
+    const overlays = props.chartData?.pattern_overlays;
+    return (
+      patternOverlayForTrade(overlays, props.patternTradeId) ??
+      latestPatternOverlay(overlays)
+    );
+  });
+  const patternLines = createMemo(() =>
+    buildPatternChartLines(patternOverlay()?.patterns ?? [], candles()),
+  );
 
   // zoom preset (All / 30D / 7D / 1D). Reading chartHandle() makes this
   // effect re-run when the lazy chart registers after mount (F1), so a chunk
@@ -347,13 +361,13 @@ export function BacktestChart(props: BacktestChartProps) {
               ref={setChartHandle}
               chartLabel={`Price chart for ${props.symbol} with trade markers`}
               theme="nt"
-              entryLabels
+              compactMarkers
               candles={candles()}
               trades={trades()}
               highlightedTradeId={props.highlightedTradeId ?? null}
               showAllTrades={props.showAllTrades ?? true}
               markLines={markLines()}
-              emaData={input()?.emaData}
+              emaData={[...(input()?.emaData ?? []), ...patternLines()]}
               rsiData={
                 props.strategyId != null && RSI_STRATEGIES.has(props.strategyId.toLowerCase())
                   ? input()?.rsiData

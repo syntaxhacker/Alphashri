@@ -661,9 +661,9 @@ test.describe("Backtest Features", () => {
       await expect(runMenuBtn).toBeEnabled({ timeout: 5000 });
       await runMenuBtn.click();
       await expect(page.getByRole("menu")).toBeVisible({ timeout: 5000 });
-      await expect(page.getByText("Run Backtest")).toBeVisible();
-      await expect(page.getByText("Run & Save to History")).toBeVisible();
-      await expect(page.getByText("Reset Config")).toBeVisible();
+      await expect(page.getByTestId("menu-run-backtest")).toBeVisible();
+      await expect(page.getByTestId("menu-run-save")).toBeVisible();
+      await expect(page.getByTestId("reset-btn")).toBeVisible();
     });
   });
 

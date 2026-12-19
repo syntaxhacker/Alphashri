@@ -26,6 +26,11 @@ pytestmark = pytest.mark.unit
 def _clean_budget_env(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT", raising=False)
+    import api_server_fastapi as srv
+
+    srv._reset_pattern_seed_log_state()
+    yield
+    srv._reset_pattern_seed_log_state()
 
 
 def _clear_test_bypass(monkeypatch):
@@ -221,6 +226,45 @@ async def test_seed_pass_pauses_when_budget_guard_false(monkeypatch, fast_sleep,
     assert seeded_done == set()
     assert "seed paused: api budget reserve reached" in capsys.readouterr().out
     fast_sleep.assert_not_awaited()
+
+
+async def test_seed_pause_log_is_deduped_across_passes(monkeypatch, fast_sleep, capsys):
+    """The periodic rescan must not re-print the same pause every pass."""
+    import api_server_fastapi as srv
+
+    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: False)
+    live_mod = _FakeLiveMod()
+    store = _FakeStore()
+    tiers = {"AAA": "T0"}
+
+    for _ in range(3):
+        await srv._pattern_live_seed_pass(
+            live_mod, store, lambda *_a, **_k: None, _TIER_TFS, tiers,
+            seeded_done=set(),
+        )
+
+    out = capsys.readouterr().out
+    assert out.count("seed paused: api budget reserve reached") == 1
+    fast_sleep.assert_not_awaited()
+
+
+async def test_seed_failure_log_is_deduped_across_passes(monkeypatch, fast_sleep, capsys):
+    """The per-symbol retry line prints once per (symbol, pending set)."""
+    import api_server_fastapi as srv
+
+    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: True)
+    live_mod = _FakeLiveMod(result=False)
+    store = _FakeStore()
+    tiers = {"AAA": "T0"}
+
+    for _ in range(3):
+        await srv._pattern_live_seed_pass(
+            live_mod, store, lambda *_a, **_k: None, _TIER_TFS, tiers,
+            seeded_done=set(),
+        )
+
+    out = capsys.readouterr().out
+    assert out.count("seed returned False") == 1
 
 
 async def test_seed_pass_stops_midway_when_guard_turns_false(monkeypatch, fast_sleep):

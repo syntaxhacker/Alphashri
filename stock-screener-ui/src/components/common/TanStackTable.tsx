@@ -207,7 +207,10 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     const reserved = Math.max(0, el.offsetWidth - el.clientWidth);
     const overflows = max > reserved + 2 && scrollsHorizontally;
     setOverflowing(overflows);
-    setAtEnd(!overflows || el.scrollLeft >= max - 2);
+    // Chromium clamps scrollLeft to scrollWidth - offsetWidth (the gutter is not
+    // scrollable), so the old max - 2 check left "← Older" unreachable.
+    const maxScrollLeft = Math.max(0, max - reserved);
+    setAtEnd(!overflows || el.scrollLeft >= maxScrollLeft - 2);
     if (win.isVirtual()) {
       win.setViewport(el.scrollTop, el.clientHeight);
       const row = el.querySelector<HTMLElement>('tbody tr[data-row="stock"]');

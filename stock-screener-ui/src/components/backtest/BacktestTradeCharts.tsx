@@ -3,11 +3,13 @@
 // trade window. Reuses the NT TradingViewChart (lightweight-charts).
 import { createEffect, createMemo, createSignal, For, Show, onCleanup } from "solid-js";
 import * as palette from "@/ui/palette";
-import { Badge, Text, Card, Stack } from "@/ui";
+import { Badge, Select, Text, Card, Stack } from "@/ui";
 import { FOCUS_RING_INSET } from "@/ui/selection";
+import { chartTimeframeLabel, chartTfOptions } from "../../config/backtestTimeframes";
 import { TradingViewChart } from "../chart/TradingViewChart";
+import { formatTradePrice } from "@/utils/chart/tradeAnnotations";
 import type { MarkLineData } from "../../utils/chart/types";
-import type { SymbolChartData, ChartTrade } from "../../types/backtest";
+import type { SymbolChartData, ChartTrade, PatternOverlayTrade } from "../../types/backtest";
 import type { ReplayTrade } from "../../types/replay";
 import {
   PIVOT_OR_HIGH,
@@ -19,6 +21,12 @@ import {
 } from "../../config/colors";
 import { mapTrades } from "./BacktestChart";
 import { DEFAULT_TRADE_FILTERS, canonicalSide, filterTrades, type TradeFilters } from "./tradeFilters";
+import { tradePatternLabel } from "./tradePattern";
+import {
+  buildPatternChartLines,
+  patternOverlayDateRange,
+  type PatternChartLine,
+} from "./patternOverlays";
 // Times are naive IST strings; parse them explicitly as +05:30 so the browser's
 // local timezone never shifts them.
 const toSec = (s: string | undefined): number => {
@@ -31,7 +39,10 @@ const toSec = (s: string | undefined): number => {
 type BackendSLTPTrade = ReplayTrade & { sl_price?: number | null; tp_price?: number | null };
 type BackendSLTPEntry = ChartTrade["trade"] & { sl_price?: number | null; tp_price?: number | null };
 
-/** Strategy reference lines for a single trade (backend SL/TP + OR/pivots/52W + entry/exit). */
+/** Strategy reference lines for a single trade (backend SL/TP + OR/pivots/52W).
+ *  Entry and exit are plotted as trade markers (arrow / exit dot), never as
+ *  horizontal price lines — those duplicated the markers and cluttered the
+ *  per-trade chart. */
 function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLineData[] {
   const out: MarkLineData[] = [];
   const seen = new Set<string>();
@@ -63,8 +74,6 @@ function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLin
     push(t.s2, PIVOT_S1, "S2");
     push(t["52w_high"], PIVOT_52W_HIGH, "52W");
   }
-  push(trade.entry_price, palette.PRIMARY, "Entry");
-  push(trade.exit_price, trade.pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE, "Exit");
   return out;
 }
 
@@ -79,6 +88,9 @@ function findIdx(secs: number[], sec: number): number {
 }
 
 const TRADE_WINDOW_PAD = 90;
+// On daily+ bars 90 bars is ~4.5 months of irrelevant candles around a typical
+// same-day trade; keep a tight ~3-week context so the trade sits clearly in view.
+export const DAILY_TRADE_WINDOW_PAD = 15;
 
 // One shared IntersectionObserver for the whole per-trade list (instead of one
 // per row) — keeps observer count at 1 even for very large trade counts.
@@ -106,6 +118,7 @@ function observeRow(el: Element, cb: (visible: boolean) => void): () => void {
 }
 
 const EMPTY_LEVELS: MarkLineData[] = [];
+const EMPTY_PATTERN_LINES: PatternChartLine[] = [];
 
 // Only these adapters consume RSI (52w_chaser gates entries on it, rsi_thrust is
 // built on it); other strategies get no RSI pane — mirrors the all-trades gate in
@@ -117,6 +130,7 @@ function TradeChartRow(props: {
   barSecs: number[];
   trade: ReplayTrade;
   entry: ChartTrade | undefined;
+  overlay?: PatternOverlayTrade | null;
   params?: Record<string, unknown>;
   strategyType?: string;
   index: number;
@@ -160,8 +174,33 @@ function TradeChartRow(props: {
     const total = barSecs.length;
     const entryIdx = findIdx(barSecs, toSec(props.trade.entry_time));
     const exitIdx = findIdx(barSecs, toSec(props.trade.exit_time));
-    const start = Math.max(0, entryIdx - TRADE_WINDOW_PAD);
-    const end = Math.min(total - 1, exitIdx + TRADE_WINDOW_PAD);
+    const pad = props.daily ? DAILY_TRADE_WINDOW_PAD : TRADE_WINDOW_PAD;
+    let start = Math.max(0, entryIdx - pad);
+    let end = Math.min(total - 1, exitIdx + pad);
+    // Include the complete detected pattern (its start may sit well before the
+    // entry bar) so the boundary trendlines are fully visible, not cut off.
+    const range = patternOverlayDateRange(props.overlay);
+    if (range) {
+      const dates = bars.map((b) => (b.time || "").slice(0, 10));
+      let patternStartIdx = -1;
+      for (let i = 0; i < total; i++) {
+        if (dates[i]! >= range.start) {
+          patternStartIdx = i;
+          break;
+        }
+      }
+      let patternEndIdx = -1;
+      for (let i = total - 1; i >= 0; i--) {
+        if (dates[i]! <= range.end) {
+          patternEndIdx = i;
+          break;
+        }
+      }
+      if (patternStartIdx >= 0 && patternEndIdx >= 0) {
+        start = Math.min(start, Math.max(0, patternStartIdx - 3));
+        end = Math.max(end, Math.min(total - 1, patternEndIdx + 3));
+      }
+    }
     return {
       bars: bars.slice(start, end + 1),
       rsiData: rsi ? { period: rsi.period, data: rsi.data.slice(start, end + 1) } : undefined,
@@ -172,8 +211,14 @@ function TradeChartRow(props: {
   const levels = createMemo(() =>
     inView() ? tradeLevels(props.entry, props.trade) : EMPTY_LEVELS,
   );
+  const patternLines = createMemo(() =>
+    inView()
+      ? buildPatternChartLines(props.overlay?.patterns ?? [], tradeWindow().bars)
+      : EMPTY_PATTERN_LINES,
+  );
 
   const pnlColor = () => props.trade.pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE;
+  const patternText = () => tradePatternLabel(props.entry?.trade as Parameters<typeof tradePatternLabel>[0]);
 
   return (
     <Card
@@ -211,9 +256,38 @@ function TradeChartRow(props: {
         >
           {canonicalSide(props.trade.side)}
         </Badge>
+        <Show when={patternText()}>
+          <span
+            data-testid={`trade-pattern-badge-${props.index}`}
+            title={patternText()}
+            className="inline-flex max-w-[190px] items-center truncate rounded-[4px] border px-1.5 py-0.5 text-ui-micro font-medium leading-none"
+            style={{
+              "border-color": palette.BORDER,
+              "background-color": palette.SURFACE_ALT,
+              color: palette.TEXT,
+            }}
+          >
+            {patternText()}
+          </span>
+        </Show>
         <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }}>
           {fmt(props.trade.entry_time)} → {fmt(props.trade.exit_time)}
         </Text>
+        <span
+          data-testid={`trade-fills-${props.index}`}
+          className="hidden xl:inline-flex items-center gap-1 font-mono text-ui-micro"
+          style={{ "white-space": "nowrap", "font-variant-numeric": "tabular-nums" }}
+        >
+          <span style={{ color: palette.TEXT_MUTED }}>Entry</span>
+          <span style={{ color: palette.TEXT, "font-weight": 700 }}>
+            {formatTradePrice(props.trade.entry_price)}
+          </span>
+          <span style={{ color: palette.BORDER_COLOR }}>→</span>
+          <span style={{ color: palette.TEXT_MUTED }}>Exit</span>
+          <span style={{ color: palette.TEXT, "font-weight": 700 }}>
+            {formatTradePrice(props.trade.exit_price)}
+          </span>
+        </span>
         <div class="flex-1" />
         <Text size="xs" c="dimmed">{props.trade.exit_reason}</Text>
         <Text size="xs" fw={700} c={pnlColor()} style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">
@@ -228,11 +302,14 @@ function TradeChartRow(props: {
           <TradingViewChart
             theme="nt"
             entryLabels
+            executionLabels
+            hideLastPriceLine
             candles={tradeWindow().bars}
             rsiData={tradeWindow().rsiData}
             trades={[props.trade]}
             showAllTrades
             markLines={levels()}
+            emaData={patternLines()}
           />
         </Show>
       </div>
@@ -248,6 +325,8 @@ export function BacktestTradeCharts(props: {
   symbols?: string[];
   selectedSymbol?: string;
   onSymbolSelect?: (symbol: string) => void;
+  selectedTf?: string | null;
+  onTfChange?: (tf: string | null) => void;
 }) {
   const bars = createMemo(() =>
     (props.chartData?.candles ?? []).map((c) => ({
@@ -270,11 +349,18 @@ export function BacktestTradeCharts(props: {
     for (const t of props.chartData?.trades ?? []) if (t.type === "entry") m.set(t.trade_id, t);
     return m;
   });
+  const overlayByTrade = createMemo(() => {
+    const m = new Map<number, PatternOverlayTrade>();
+    for (const o of props.chartData?.pattern_overlays ?? []) m.set(o.trade_id, o);
+    return m;
+  });
 
   const symbol = () => props.chartData?.symbol ?? props.selectedSymbol ?? "";
   const rsi = () => props.chartData?.rsi;
   const symbolList = () => (props.symbols && props.symbols.length > 0 ? props.symbols : symbol() ? [symbol()] : []);
   const netPnl = () => trades().reduce((s, t) => s + (t.net_pnl ?? 0), 0);
+  const activeTfLabel = () => chartTimeframeLabel(props.chartData, props.selectedTf);
+  const tfOptions = () => chartTfOptions(props.chartData);
 
   return (
     <div class="flex h-full min-h-0 flex-col overflow-hidden" style={{ "background-color": palette.BG }}>
@@ -321,11 +407,40 @@ export function BacktestTradeCharts(props: {
               >
                 {s}
               </Badge>
+              <span
+                data-testid={`trade-symbol-tf-${s}`}
+                className="ml-1 rounded-[3px] bg-fin-surface-alt px-1 py-0.5 font-mono text-ui-micro font-semibold leading-none"
+                style={{ color: palette.TEXT_MUTED }}
+              >
+                {activeTfLabel()}
+              </span>
             </button>
           );
         }}</For>
         <div class="flex-1" />
-        <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }}>
+        <Show when={props.onTfChange}>
+          <Text
+            size="xs"
+            c="dimmed"
+            style={{ "white-space": "nowrap" }}
+            className="font-mono text-ui-micro"
+            data-testid="trade-charts-tf-caption"
+          >
+            TF
+          </Text>
+          <div class="inline-flex min-w-[126px] flex-none items-center" style={{ width: "126px" }}>
+            <Select
+              size="xs"
+              w="100%"
+              data-testid="chart-tf-select"
+              aria-label="Chart timeframe"
+              value={props.selectedTf ?? ""}
+              onChange={(value) => props.onTfChange?.(value)}
+              data={tfOptions()}
+            />
+          </div>
+        </Show>
+        <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }} className="ml-1">
           {trades().length}/{allTrades().length} trades · net{" "}
           <span style={{ color: netPnl() >= 0 ? palette.POSITIVE : palette.NEGATIVE, "font-weight": 700 }} className="font-mono tabular-nums">
             {netPnl() >= 0 ? "+" : ""}₹{netPnl().toFixed(0)}
@@ -359,6 +474,7 @@ export function BacktestTradeCharts(props: {
                 trade={t}
                 symbol={symbol()}
                 entry={entryByTrade().get(t.id)}
+                overlay={overlayByTrade().get(t.id)}
                 params={props.params}
                 strategyType={props.strategyType}
                 daily={daily()}

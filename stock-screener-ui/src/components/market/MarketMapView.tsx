@@ -48,17 +48,14 @@ import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
 import { ThemeBoard } from "./ThemeBoard";
 import { Range52View } from "./Range52View";
-import { Proximity52View } from "./Proximity52View";
 import { Sector52BreadthView } from "./Sector52BreadthView";
-import { RsiAdxScatterView } from "./RsiAdxScatterView";
-import { SwingScatterView } from "./SwingScatterView";
-import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
 import { ConnectionsView } from "./ConnectionsView";
+import { QuadrantView } from "./QuadrantView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -132,18 +129,43 @@ export const VIS_OPTIONS = [
   { value: "themes", label: "Themes" },
   { value: "flow", label: "Money flow" },
   { value: "range52", label: "52W range" },
-  { value: "proximity52", label: "52W proximity" },
   { value: "sector52", label: "Sector 52W" },
-  { value: "rsiadx", label: "RSI × ADX" },
-  { value: "trend", label: "Trend alignment" },
+  { value: "quadrant", label: "Quadrant" },
   { value: "relvol", label: "Relative volume" },
   { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
   { value: "connections", label: "Connections" },
-  { value: "swing", label: "Extension × Strength" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
+
+export type QuadrantPreset = "momentum" | "swing" | "trend" | "proximity52" | "range52";
+
+export const QUADRANT_PRESETS: ReadonlyArray<{ value: QuadrantPreset; label: string }> = [
+  { value: "momentum", label: "Momentum" },
+  { value: "swing", label: "Swing" },
+  { value: "trend", label: "Trend" },
+  { value: "proximity52", label: "52W proximity" },
+  { value: "range52", label: "52W range" },
+];
+
+export const DEFAULT_QUADRANT_PRESET: QuadrantPreset = "momentum";
+
+const LEGACY_SCATTER_PRESET: Readonly<Record<string, QuadrantPreset>> = {
+  rsiadx: "momentum",
+  swing: "swing",
+  trend: "trend",
+  proximity52: "proximity52",
+};
+
+export function quadrantPresetFromVis(raw: unknown): QuadrantPreset {
+  if (typeof raw !== "string") return DEFAULT_QUADRANT_PRESET;
+  return LEGACY_SCATTER_PRESET[raw] ?? DEFAULT_QUADRANT_PRESET;
+}
+
+export function isLegacyScatterVis(raw: unknown): raw is keyof typeof LEGACY_SCATTER_PRESET {
+  return typeof raw === "string" && raw in LEGACY_SCATTER_PRESET;
+}
 
 /** Which row snapshot a renderer reads: the selected universe or the whole market. */
 export type VisDataScope = "universe" | "overall";
@@ -172,11 +194,13 @@ const LEGACY_VIS_IDS: Readonly<Record<string, VisMode>> = { sector: "heatmap" };
 /**
  * Viz ids are the stable registry values, never display labels. A missing or
  * unknown id (stale bookmark, hand-edited URL) falls back to the first option
- * so the Vis panel always has a renderer to mount.
+ * so the Vis panel always has a renderer to mount. Legacy scatter ids map to
+ * the unified Quadrant view (preset derived separately).
  */
 export function normalizeVis(raw: unknown): VisMode {
   if (typeof raw !== "string") return DEFAULT_VIS_MODE;
   const id = LEGACY_VIS_IDS[raw] ?? raw;
+  if (id in LEGACY_SCATTER_PRESET) return "quadrant";
   return VIS_IDS.has(id) ? (id as VisMode) : DEFAULT_VIS_MODE;
 }
 
@@ -214,23 +238,24 @@ export interface VisRenderProps {
    * browser-local apply time (the bar race footer).
    */
   asOf?: string | null;
+  /** Active quadrant preset when vis mode is `quadrant`. */
+  quadrantPreset?: QuadrantPreset;
+  /** Change handler for the unified Quadrant preset selector. */
+  onQuadrantPresetChange?: (preset: QuadrantPreset) => void;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
   heatmap: (props) => <MarketMapView {...props} />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
-  range52: (props) => <Range52View {...props} />,
-  proximity52: (props) => <Proximity52View {...props} />,
+  range52: (props) => <Range52View {...props} rangeMode="range" />,
   sector52: (props) => <Sector52BreadthView {...props} />,
-  rsiadx: (props) => <RsiAdxScatterView {...props} />,
-  trend: (props) => <TrendAlignmentView {...props} />,
+  quadrant: (props) => <QuadrantView {...props} />,
   relvol: (props) => <RelVolView {...props} />,
   race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
   connections: (props) => <ConnectionsView {...props} />,
-  swing: (props) => <SwingScatterView {...props} />,
 };
 
 const EMPTY: MarketRow[] = [];

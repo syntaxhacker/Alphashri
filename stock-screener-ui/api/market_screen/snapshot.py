@@ -34,13 +34,13 @@ import pandas as pd
 import requests
 
 from api.tv import (
-    FRAME_LIMIT,
     INTRADAY_CHANGE_FIELDS,
     scan_frame,
     to_tv_ticker,
     tv_name_to_symbol,
 )
-from api.tv.auth import refresh_tv_cookies
+from api.tv.auth import get_tv_cookies, refresh_tv_cookies
+from api.tv.cache import cookies_changed, is_auth_failure
 from api.tv.status import tv_feed_status
 from chart_patterns.tags import etf_symbols, fno_symbols
 from chart_patterns.universes import get_universe
@@ -54,6 +54,8 @@ from trading.week52.math import (
 from .config import (
     ALLOWED_UNIVERSES,
     COLUMNS,
+    MAX_LIMIT,
+    MAX_SYMBOLS,
     UNIVERSES,
     CapTierSpec,
     UniverseSpec,
@@ -74,11 +76,6 @@ log = logging.getLogger("market_screen.snapshot")
 LIVE_TTL_SECONDS = max(3.0, float(os.getenv("MARKET_SCREEN_LIVE_TTL_SEC", "5")))
 #: Closed-market TTL. Prices do not move between sessions, so reuse is free.
 OFF_TTL_SECONDS = 60.0
-#: India and USA TV scans both cap at 4000 rows, so the request cap and the
-#: ladder's top rung share the canonical frame limit.
-MAX_LIMIT = FRAME_LIMIT["india"]
-#: Upper bound for the optional `symbols` filter on GET /api/market/snapshot.
-MAX_SYMBOLS = 20
 #: Bound the shaped-frame cache defensively. India's scan window is quantized
 #: (see FETCH_LIMIT_LADDER) and US uses one full frame, so real usage is far
 #: below this cap; it stays as a hard safety bound on memory growth.
@@ -371,27 +368,30 @@ def _is_delayed(mode: str | None) -> bool:
 
 
 def _fetch_frame_with_heal(universe: str, limit: int):
-    """One TV scan with a single cookie self-heal.
+    """One TV scan with the single-owner self-heal policy from api.tv.cache.
 
-    On HTTP 401 or a delayed feed, refresh the TradingView cookies once and
-    retry the scan once. When the feed is already streaming there is no extra
-    request -- cookies are never touched.
+    A 401/403 that the transport already retried (``_tv_auth_retried``) is
+    surfaced, never refreshed and retried a second time here. A delayed feed
+    only rescans when a cookie refresh actually changed the jar, so an
+    unchanged jar cannot spend a second upstream scan. When the feed is
+    already streaming there is no extra request -- cookies are never touched.
     """
     try:
         df = _fetch_frame(universe, limit)
     except requests.HTTPError as exc:
-        if exc.response is not None and exc.response.status_code == 401:
-            refresh_tv_cookies()  # self-heal: re-extract cookies
-            df = _fetch_frame(universe, limit)  # retry once
-        else:
+        if not is_auth_failure(exc) or getattr(exc, "_tv_auth_retried", False):
             raise
+        refresh_tv_cookies()  # self-heal: re-extract cookies
+        df = _fetch_frame(universe, limit)  # retry once
     # Surfaced (post-filter) frame wins; the global feed status is only a
     # fallback when the frame carries no mode (e.g. empty/no column).
     update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     if _is_delayed(update_mode):
-        refresh_tv_cookies()  # self-heal: try to regain streaming mode
-        df = _fetch_frame(universe, limit)  # retry once
-        update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
+        before = get_tv_cookies()
+        after = refresh_tv_cookies()  # self-heal: try to regain streaming mode
+        if cookies_changed(before, after):
+            df = _fetch_frame(universe, limit)  # retry once
+            update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     return df, update_mode
 
 

@@ -13,14 +13,14 @@ Detection rules (verified against the NSE instruments file at
 
 A symbol can carry both tags; unknown symbols carry none. Symbols are
 upper-cased, so lookups are case-insensitive. The instruments file is parsed
-once per path (``functools.lru_cache``) and any load failure degrades to empty
-sets -- this module never raises.
+once per path behind a lock (concurrent first lookups share the parse) and any
+load failure degrades to empty sets -- this module never raises.
 """
 
 from __future__ import annotations
 
-import functools
 import json
+import threading
 from pathlib import Path
 
 from chart_patterns._symbols import norm_symbol
@@ -60,11 +60,37 @@ def _load(path: Path) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(fno), frozenset(etf)
 
 
-@functools.lru_cache(maxsize=8)
+#: Instruments membership: a lock-guarded bounded cache. The lock is what
+#: makes it single-flight -- ``lru_cache`` is thread-safe but does not dedupe
+#: concurrent misses, so eight enrichment workers finalizing their first card
+#: each parsed the 48 MB instruments file (measured 3.8 s wall and ~8x
+#: transient memory vs 0.5 s for one parse). Now only the first caller reads
+#: the file; the rest wait and reuse the parsed tuple.
+_MEMBERSHIP_MAX = 8
+_MEMBERSHIP: dict[str, tuple[frozenset[str], frozenset[str]]] = {}
+_MEMBERSHIP_LOCK = threading.Lock()
+
+
 def _membership(path_str: str) -> tuple[frozenset[str], frozenset[str]]:
-    """Loaded ``(fno, etf)`` sets for one instruments path; parse happens once
-    per distinct path. Never raises."""
-    return _load(Path(path_str))
+    """Loaded ``(fno, etf)`` sets for one instruments path; parsed once per
+    distinct path. Never raises."""
+    hit = _MEMBERSHIP.get(path_str)
+    if hit is not None:
+        return hit
+    with _MEMBERSHIP_LOCK:
+        hit = _MEMBERSHIP.get(path_str)
+        if hit is None:
+            hit = _load(Path(path_str))
+            while len(_MEMBERSHIP) >= _MEMBERSHIP_MAX:
+                _MEMBERSHIP.pop(next(iter(_MEMBERSHIP)), None)
+            _MEMBERSHIP[path_str] = hit
+        return hit
+
+
+def _membership_cache_clear() -> None:
+    """Drop parsed membership (tests / instruments-file reload)."""
+    with _MEMBERSHIP_LOCK:
+        _MEMBERSHIP.clear()
 
 
 def fno_symbols() -> frozenset[str]:

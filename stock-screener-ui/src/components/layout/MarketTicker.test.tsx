@@ -141,9 +141,8 @@ describe("MarketTicker", () => {
     );
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining("market-ticker"), {
-      priority: "low",
-    });
+    expect(mockFetch.mock.calls[0]?.[0]).toEqual(expect.stringContaining("market-ticker"));
+    expect(mockFetch.mock.calls[0]?.[1]).toMatchObject({ priority: "low" });
   });
 
   it("displays ticker items after loading", async () => {
@@ -369,9 +368,8 @@ describe("MarketTicker", () => {
     expect(await screen.findByTestId("ticker-nsei")).toBeInTheDocument();
     expect(screen.getByTestId("ticker-nsebank")).toBeInTheDocument();
     expect(Object.keys(mockTickerData.tickers)).toEqual(["^NSEI", "^NSEBANK"]);
-    expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining("market-ticker"), {
-      priority: "low",
-    });
+    expect(mockFetch.mock.calls[0]?.[0]).toEqual(expect.stringContaining("market-ticker"));
+    expect(mockFetch.mock.calls[0]?.[1]).toMatchObject({ priority: "low" });
   });
 
   it("falls back to symbol for unknown tickers", async () => {

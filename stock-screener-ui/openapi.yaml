@@ -98,7 +98,7 @@ components:
       properties:
         days:
           default: 90
-          maximum: 365.0
+          maximum: 3650.0
           minimum: 1.0
           title: Days
           type: integer
@@ -754,6 +754,169 @@ components:
           title: Prices
           type: object
       title: CloseAllRequest
+      type: object
+    CloseAttributionCoverage:
+      properties:
+        missing:
+          items:
+            type: string
+          title: Missing
+          type: array
+        requested:
+          title: Requested
+          type: integer
+        with_data:
+          title: With Data
+          type: integer
+      required:
+      - requested
+      - with_data
+      - missing
+      title: CloseAttributionCoverage
+      type: object
+    CloseAttributionResponse:
+      properties:
+        as_of:
+          title: As Of
+          type: string
+        attributed_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Attributed Points
+        coverage:
+          $ref: '#/components/schemas/CloseAttributionCoverage'
+        date:
+          title: Date
+          type: string
+        from_time:
+          title: From Time
+          type: string
+        index:
+          enum:
+          - NIFTY
+          - SENSEX
+          title: Index
+          type: string
+        index_change_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Change Pct
+        index_close:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Close
+        index_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Points
+        index_ref:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Ref
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Message
+        residual_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Residual Points
+        rows:
+          items:
+            $ref: '#/components/schemas/CloseAttributionRow'
+          title: Rows
+          type: array
+        source:
+          title: Source
+          type: string
+        stale:
+          title: Stale
+          type: boolean
+        status:
+          enum:
+          - available
+          - pending
+          - empty
+          title: Status
+          type: string
+        to_time:
+          title: To Time
+          type: string
+        weight_coverage_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Coverage Pct
+        weights_available:
+          title: Weights Available
+          type: boolean
+        weights_source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Weights Source
+        window:
+          enum:
+          - cas
+          - 15m
+          title: Window
+          type: string
+        window_label:
+          title: Window Label
+          type: string
+      required:
+      - index
+      - date
+      - window
+      - window_label
+      - from_time
+      - to_time
+      - as_of
+      - status
+      - stale
+      - source
+      - weights_available
+      - coverage
+      - rows
+      title: CloseAttributionResponse
+      type: object
+    CloseAttributionRow:
+      properties:
+        change_pct:
+          title: Change Pct
+          type: number
+        close_price:
+          title: Close Price
+          type: number
+        contribution_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Contribution Points
+        ref_price:
+          title: Ref Price
+          type: number
+        symbol:
+          title: Symbol
+          type: string
+        weight_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Pct
+      required:
+      - symbol
+      - ref_price
+      - close_price
+      - change_pct
+      title: CloseAttributionRow
       type: object
     ClosePositionRequest:
       properties:
@@ -13394,6 +13557,53 @@ paths:
                 type: object
           description: Successful Response
       summary: Get Breadth
+      tags:
+      - reports
+  /api/reports/close-attribution:
+    get:
+      operationId: get_close_attribution_api_reports_close_attribution_get
+      parameters:
+      - description: 'Index: NIFTY or SENSEX'
+        in: query
+        name: index
+        required: true
+        schema:
+          description: 'Index: NIFTY or SENSEX'
+          title: Index
+          type: string
+      - description: 'Session date YYYY-MM-DD (default: today IST)'
+        in: query
+        name: date
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Session date YYYY-MM-DD (default: today IST)'
+          title: Date
+      - description: 'Window: cas (15:29-15:39) or 15m (15:15-15:39)'
+        in: query
+        name: window
+        required: false
+        schema:
+          default: cas
+          description: 'Window: cas (15:29-15:39) or 15m (15:15-15:39)'
+          title: Window
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseAttributionResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Close attribution for NIFTY or SENSEX
       tags:
       - reports
   /api/reports/movers:

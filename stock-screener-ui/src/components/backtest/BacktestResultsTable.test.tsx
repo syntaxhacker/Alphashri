@@ -100,12 +100,42 @@ describe("BacktestResultsTable", () => {
     expect(RESULTS_TABLE_MIN_WIDTH).toBeLessThanOrEqual(427);
   });
 
+  it("right-aligns every numeric header label on the value edge, with the sort arrow outside the wrapper", () => {
+    const results = [mockResult()];
+    render(
+      () => <BacktestResultsTable results={results} {...defaultProps} sortColumn="net_pnl" sortDirection="desc" />,
+      { wrapper: Wrapper },
+    );
+    const table = screen.getByTestId("results-table");
+    for (const id of ["net_pnl", "trades", "win_rate", "pf"]) {
+      const th = table.querySelector<HTMLElement>(`th[id="paper-tanstack-header-${id}"]`);
+      const wrapper = th?.querySelector<HTMLElement>("div");
+      expect(wrapper).not.toBeNull();
+      expect(wrapper!.className).toContain("justify-end");
+      expect(wrapper!.style.float).toBe("right");
+    }
+    // The active-sort arrow is a sibling after the wrapper, so it cannot push
+    // the label away from the column's right edge.
+    const netPnlTh = table.querySelector<HTMLElement>('th[id="paper-tanstack-header-net_pnl"]')!;
+    expect(netPnlTh.querySelector("div")?.textContent).toBe("Net PnL");
+    expect(netPnlTh.textContent).toBe("Net PnL ▼");
+  });
+
+  it("renders the win-rate value as one text run so its right edge is the whole value", () => {
+    const results = [mockResult({ win_rate: 65.5 })];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    const wr = screen.getByTestId("wr-TCS");
+    expect(wr).toHaveTextContent("66%");
+    expect(wr.childNodes).toHaveLength(1);
+  });
+
   it("toggle exposes aria-expanded/aria-controls and sticky fill layout is applied", async () => {
     const results = [mockResult()];
     const { container } = render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
     const toggle = screen.getByTestId("result-toggle-TCS");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", "result-detail-TCS");
+    expect(toggle).toHaveAttribute("aria-label", "Expand details for TCS");
     // fillContainer: Paper container flexes (no 65vh cap); stickyHeader sticks th.
     const paper = container.querySelector<HTMLElement>(".paper-tanstack-container");
     expect(paper?.style.flex).toContain("1 1 0%");
@@ -115,6 +145,7 @@ describe("BacktestResultsTable", () => {
 
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-label", "Collapse details for TCS");
     expect(screen.getByTestId("result-detail-TCS")).toBeInTheDocument();
   });
 

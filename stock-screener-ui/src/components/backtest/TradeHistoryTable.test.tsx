@@ -7,6 +7,7 @@ import { formatDateTimeHuman, formatDuration } from "../../utils/ui-helpers";
 import {
   sortTrades, sortTradeRows, TradeHistoryTable, tradePnlPct, cumulativeByTrade,
   TRADE_HISTORY_COLUMN_IDS, TRADE_HISTORY_MIN_WIDTH, TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO,
+  TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL,
 } from "./TradeHistoryTable";
 import type { Trade } from "../../types/backtest";
 import { TINT_LOSS_ROW } from "../../config/colors";
@@ -486,6 +487,69 @@ describe("TradeHistoryTable rendering", () => {
     expect(header).toHaveTextContent(/2/);
   });
 
+  test("header title truncates so CSV/close stay reachable in a narrow rail", () => {
+    render(() => <TradeHistoryTable symbol="MANGALAM-INDUSTRIES" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const title = screen.getByText("MANGALAM-INDUSTRIES Trades (1)");
+    expect(title.className).toContain("min-w-0");
+    expect(title).toHaveStyle({ textOverflow: "ellipsis", whiteSpace: "nowrap" });
+    expect(title).toHaveAttribute("title", "MANGALAM-INDUSTRIES Trades (1)");
+    expect(screen.getByTestId("export-trades-csv").className).toContain("shrink-0");
+    expect(screen.getByTestId("close-trade-history-btn").className).toContain("shrink-0");
+  });
+
+  test("time cells ellipsize with the full timestamp in title", () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const entry = screen.getByTitle(formatDateTimeHuman("2025-06-15T09:30:00Z"));
+    const exit = screen.getByTitle(formatDateTimeHuman("2025-06-15T10:45:00Z"));
+    expect(entry).toHaveStyle({ textOverflow: "ellipsis", whiteSpace: "nowrap" });
+    expect(exit).toHaveStyle({ textOverflow: "ellipsis", whiteSpace: "nowrap" });
+  });
+
+  test("filter row wraps instead of overflowing the rail", () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("trade-history-filters").className).toContain("flex-wrap");
+  });
+
+  test("filter controls carry accessible names (§ a11y audit)", () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByRole("group", { name: "Filter trades by side" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Filter trades by result" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Filter trades by exit type")).toBeInTheDocument();
+  });
+
+  test("reason filter shows the full TRAILING_STOP label and exposes the active value", async () => {
+    const trades = [
+      makeTrade({ exit_reason: "TRAILING_STOP" }),
+      makeTrade({ exit_reason: "TP" }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const reason = screen.getByTestId("filter-reason");
+    const select = reason.querySelector("select") as HTMLSelectElement;
+    const wrapper = reason.parentElement as HTMLElement;
+    // Grows to 132px (94px content: enough for TRAILING_STOP ≈ 93px at 12px)
+    // but keeps a 110px flex-basis so a longer count never wraps the 440px row.
+    expect(wrapper.style.flex).toContain("1 1 110px");
+    expect(wrapper.style.minWidth).toBe("96px");
+    expect(wrapper.style.maxWidth).toBe("132px");
+    expect([...select.options].map((o) => o.textContent)).toContain("TRAILING_STOP");
+    expect(wrapper).toHaveAttribute("title", "All exit types");
+
+    await fireEvent.input(select, { target: { value: "TRAILING_STOP" } });
+
+    expect(wrapper).toHaveAttribute("title", "TRAILING_STOP");
+    expect(screen.getByTestId("filter-count")).toHaveTextContent("1/2");
+  });
+
   test("aligns times left, numerics right, side/type centred — wrappers match meta (D14)", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
       wrapper: Wrapper,
@@ -888,16 +952,77 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
     expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("—");
   });
 
-  test("column order matches the declared budget and SIDE prefix fits 427px", () => {
+  test("Pattern column shows matched pattern(s), combo joiner and dash for non-pattern strategies", () => {
+    const trades = [
+      makeTrade({ pattern_id: "bear_flag", pattern_name: "Bear Flag" }),
+      makeTrade({
+        matched_patterns: ["bear_flag", "head_shoulders"],
+        matched_pattern_names: ["Bear Flag", "Head & Shoulders"],
+        match_mode: "any",
+      }),
+      makeTrade({
+        matched_patterns: ["bull_flag", "ascending_triangle"],
+        matched_pattern_names: ["Bull Flag", "Ascending Triangle"],
+        match_mode: "all",
+      }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("trade-pattern-1")).toHaveTextContent("Bear Flag");
+    expect(screen.getByTestId("trade-pattern-2")).toHaveTextContent(
+      "Bear Flag OR Head & Shoulders",
+    );
+    expect(screen.getByTestId("trade-pattern-3")).toHaveTextContent(
+      "Bull Flag AND Ascending Triangle",
+    );
+
+    cleanup();
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByTestId("trade-pattern-1")).toHaveTextContent("—");
+  });
+
+  test("pattern column sorts alphabetically by matched pattern label", () => {
+    const trades = [
+      makeTrade({ matched_pattern_names: ["Head & Shoulders"] }),
+      makeTrade({ matched_pattern_names: ["Bear Flag"] }),
+    ];
+    const asc = sortTrades(trades, "pattern", "asc");
+    expect(asc.map((t) => t.matched_pattern_names?.[0])).toEqual([
+      "Bear Flag",
+      "Head & Shoulders",
+    ]);
+  });
+
+  test("column order matches the declared budget and the first screen fits the 440px rail", () => {
     const trades = [makeTrade({ or_low: 90 })];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
     const table = screen.getByTestId("trade-history-table");
     const headers = Array.from(table.querySelectorAll("th[id^='paper-tanstack-header-']"));
     const ids = headers.map((th) => th.id.replace("paper-tanstack-header-", ""));
     expect(ids).toEqual([...TRADE_HISTORY_COLUMN_IDS]);
-    const widths = headers.slice(0, 4).map((th) => parseFloat((th as HTMLElement).style.width));
+    const widths = headers.map((th) => parseFloat((th as HTMLElement).style.width));
     expect(widths.every((w) => Number.isFinite(w))).toBe(true);
-    expect(widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(427);
+    // The budget is the real table scrollport (stable scrollbar gutters included),
+    // not the wider Paper box: 440 − 1 − 10 − 2 − 10 = 417.
+    expect(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL).toBeLessThan(440);
+    expect(widths.slice(0, 4).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL);
+    // Outcome columns + Pattern + Entry Time fit the default rail's scrollport.
+    expect(widths.slice(0, 6).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TRADE_HISTORY_VIEWPORT_AT_DEFAULT_RAIL);
+    expect(widths.reduce((a, b) => a + b, 0)).toBe(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO);
     expect(TRADE_HISTORY_MIN_WIDTH_WITH_LEVEL_LO - TRADE_HISTORY_MIN_WIDTH).toBe(76);
+  });
+
+  test("52W table drops the Level Lo column from the declared budget", () => {
+    const trades = [makeTrade({ "52w_high": 500 })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
+    const headers = Array.from(
+      screen.getByTestId("trade-history-table").querySelectorAll<HTMLElement>("th[id^='paper-tanstack-header-']"),
+    );
+    expect(headers.map((th) => th.id.replace("paper-tanstack-header-", ""))).not.toContain("level_low");
+    const total = headers.reduce((sum, th) => sum + parseFloat(th.style.width), 0);
+    expect(total).toBe(TRADE_HISTORY_MIN_WIDTH);
   });
 });

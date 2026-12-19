@@ -11,6 +11,9 @@ export type {
   CandleData,
   ChartTrade,
   ORBZone,
+  PatternBoundaryPoint,
+  PatternOverlayGeometry,
+  PatternOverlayTrade,
   PivotLevels,
   StrategyParam,
   Week52Levels,
@@ -280,6 +283,13 @@ export interface Trade {
   /** Backend per-trade stop-loss / take-profit prices; absent on legacy payloads. */
   sl_price?: number | null;
   tp_price?: number | null;
+  /** Pattern Backtest metadata: pattern(s) that triggered this trade. */
+  pattern_id?: string | null;
+  pattern_name?: string | null;
+  matched_patterns?: string[];
+  matched_pattern_names?: string[];
+  match_mode?: string | null;
+  signal_date?: string | null;
 }
 
 // Chart options

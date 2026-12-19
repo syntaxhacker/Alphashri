@@ -60,8 +60,13 @@ const MAX_CEILING = 600;
  */
 type TouchWindowSelection = Range52DateWindow | "bothEnds";
 
-export const Range52View = (props: VisRenderProps) => {
-  const [mode, setMode] = createSignal<Range52Mode>("range");
+export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode }) => {
+  const [modeState, setModeState] = createSignal<Range52Mode>(props.rangeMode ?? "range");
+  const mode = () => props.rangeMode ?? modeState();
+  const setMode = (next: Range52Mode | ((current: Range52Mode) => Range52Mode)) => {
+    if (props.rangeMode) return;
+    setModeState((current) => (typeof next === "function" ? next(current) : next));
+  };
   const [side, setSide] = createSignal<Range52Side>("high");
   const [distance, setDistance] = createSignal<Range52Filter>("all");
   // Session default sort: closest to the selected level first, until the
@@ -583,18 +588,20 @@ export const Range52View = (props: VisRenderProps) => {
             data-testid="range52-sort-select"
           />
         </Box>
-        <Box className="flex-shrink-0">
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => setMode((current) => (current === "range" ? "quadrant" : "range"))}
-            data-testid="range52-map-toggle"
-            title="Toggle list / quadrant map"
-            aria-label={mode() === "range" ? "Show quadrant map" : "Show range list"}
-          >
-            {mode() === "range" ? "Map" : "List"}
-          </Button>
-        </Box>
+        <Show when={!props.rangeMode}>
+          <Box className="flex-shrink-0">
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => setMode((current) => (current === "range" ? "quadrant" : "range"))}
+              data-testid="range52-map-toggle"
+              title="Toggle list / quadrant map"
+              aria-label={mode() === "range" ? "Show quadrant map" : "Show range list"}
+            >
+              {mode() === "range" ? "Map" : "List"}
+            </Button>
+          </Box>
+        </Show>
       </ToolbarRow>
 
       <Show when={freshnessIssue()}>

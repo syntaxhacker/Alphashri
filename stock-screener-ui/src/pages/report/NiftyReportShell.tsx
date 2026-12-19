@@ -13,8 +13,6 @@ import { Box, Button, Loader, Text, TYPE_CLASS } from "@/ui";
 import * as palette from "@/ui/palette";
 import { ErrorAlert } from "@/components/common/states";
 import { ReportProvider, useNiftyReport } from "./ReportContext";
-import { NiftyFuturesPanel } from "./NiftyFuturesPanel";
-import { NiftyItmPeFlowPanel } from "./NiftyItmPeFlow";
 import { istSessionDate } from "./niftyDataFreshness";
 import { formatReportClock, REPORT_DASH } from "./reportFormat";
 import type { DeskDockTab } from "./DeskDock";
@@ -23,7 +21,6 @@ import { MovingNowStrip } from "./MovingNowStrip";
 import type { CanvasSize } from "../../components/window/layout";
 import type { WindowLayout } from "../../components/window/types";
 import type { SavedConfigTransport } from "../../state/savedConfig";
-import { ReportWindowDesk } from "./ReportWindowDesk";
 import { defaultReportLayout, useReportWindowConfig } from "./reportWindowConfig";
 import { getReportPreset, resolveReportPreset } from "./reportWindowPresets";
 import {
@@ -56,6 +53,19 @@ const ReportOverlays = lazy(() =>
 );
 const NiftyPressureDesk = lazy(() =>
   import("./NiftyPressureDesk").then((m) => ({ default: m.NiftyPressureDesk })),
+);
+// The window desk and the two dock-tab panels are behind user actions
+// (desk view, opening a tab). Keeping their module graph out of the shell
+// chunk means the monitor route paints without parsing the chart, walls,
+// flow, chain and window-manager code it may never mount.
+const ReportWindowDesk = lazy(() =>
+  import("./ReportWindowDesk").then((m) => ({ default: m.ReportWindowDesk })),
+);
+const NiftyFuturesPanel = lazy(() =>
+  import("./NiftyFuturesPanel").then((m) => ({ default: m.NiftyFuturesPanel })),
+);
+const NiftyItmPeFlowPanel = lazy(() =>
+  import("./NiftyItmPeFlow").then((m) => ({ default: m.NiftyItmPeFlowPanel })),
 );
 
 // Desktop desk surface: strip / chart / rail+dock. The bottom track is content
@@ -483,7 +493,11 @@ function ReportBody(props: ReportBodyProps) {
         label: "Futures basis",
         summary: <span>spot · oi</span>,
         get content() {
-          return <NiftyFuturesPanel futures={futures} />;
+          return (
+            <Suspense fallback={<PanelSkeleton h={120} />}>
+              <NiftyFuturesPanel futures={futures} />
+            </Suspense>
+          );
         },
       });
     }
@@ -493,7 +507,11 @@ function ReportBody(props: ReportBodyProps) {
         label: "ITM PE flow",
         summary: <span>premium</span>,
         get content() {
-          return <NiftyItmPeFlowPanel flow={itm} spot={current?.spot ?? 0} />;
+          return (
+            <Suspense fallback={<PanelSkeleton h={120} />}>
+              <NiftyItmPeFlowPanel flow={itm} spot={current?.spot ?? 0} />
+            </Suspense>
+          );
         },
       });
     }
@@ -618,17 +636,19 @@ function ReportBody(props: ReportBodyProps) {
           class="flex-1 min-h-0 w-full min-w-0"
           style={{ flex: 1, "min-height": "0px", overflow: "hidden" }}
         >
-          <ReportWindowDesk
-            layout={deskLayout()}
-            onLayoutChange={commitDeskLayout}
-            context={() => windowConfig.context()}
-            canvas={windowConfig.canvas()}
-            onCanvasChange={(size) => {
-              const current = windowConfig.canvas();
-              if (current?.w === size.w && current?.h === size.h) return;
-              windowConfig.setCanvas(size);
-            }}
-          />
+          <Suspense fallback={<PanelSkeleton h={320} />}>
+            <ReportWindowDesk
+              layout={deskLayout()}
+              onLayoutChange={commitDeskLayout}
+              context={() => windowConfig.context()}
+              canvas={windowConfig.canvas()}
+              onCanvasChange={(size) => {
+                const current = windowConfig.canvas();
+                if (current?.w === size.w && current?.h === size.h) return;
+                windowConfig.setCanvas(size);
+              }}
+            />
+          </Suspense>
         </Box>
       </Show>
 
@@ -727,15 +747,17 @@ function ReportBody(props: ReportBodyProps) {
         </Suspense>
       </ErrorBoundary>
 
-      <ErrorBoundary fallback={(err) => <SectionError name="pressure desk" error={err} />}>
-        <Suspense fallback={null}>
-          <NiftyPressureDesk
-            open={store.ui.deskOpen()}
-            walls={store.walls.data()}
-            onClose={() => store.ui.setDeskOpen(false)}
-          />
-        </Suspense>
-      </ErrorBoundary>
+      <Show when={store.ui.deskOpen()}>
+        <ErrorBoundary fallback={(err) => <SectionError name="pressure desk" error={err} />}>
+          <Suspense fallback={null}>
+            <NiftyPressureDesk
+              open={true}
+              walls={store.walls.data()}
+              onClose={() => store.ui.setDeskOpen(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      </Show>
     </Box>
   );
 }

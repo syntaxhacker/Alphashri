@@ -184,6 +184,42 @@ describe("WalkForwardPanel controls", () => {
     await waitFor(() => expect(screen.getByTestId("wfo-run-btn")).toBeDisabled());
     expect(mockedRun).not.toHaveBeenCalled();
   });
+
+  it("names every control and keeps the container-query layout hooks", () => {
+    mountPanel();
+
+    expect(within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox")).toHaveAttribute(
+      "aria-label",
+      "Strategy",
+    );
+    expect(screen.getByTestId("wfo-window-mode-select").querySelector("select")).toHaveAttribute(
+      "aria-label",
+      "Window mode",
+    );
+    for (const [testId, name] of [
+      ["wfo-train-input", "Train days"],
+      ["wfo-test-input", "Test days"],
+      ["wfo-step-input", "Step days"],
+    ] as const) {
+      expect(spinbutton(testId)).toHaveAttribute("aria-label", name);
+    }
+    const textarea = symbolsInput();
+    expect(textarea.id).not.toBe("");
+    expect(document.querySelector(`label[for="${textarea.id}"]`)).toHaveTextContent(
+      "Symbols (comma list)",
+    );
+
+    // The rail is resizable (320/440/760): grids reflow from the panel's own
+    // width, not the viewport's, and the primary action fills a narrow rail.
+    const panel = screen.getByTestId("walkforward-panel");
+    expect(panel.className).toContain("@container");
+    // 8px rail-content padding, matching Results/Edge/Trades/History.
+    expect(panel).toHaveClass("p-2");
+    expect(panel.querySelector(".grid")?.className).toContain("@2xl:grid-cols-4");
+    const run = screen.getByTestId("wfo-run-btn");
+    expect(run.className).toContain("w-full");
+    expect(run.className).toContain("@sm:w-auto");
+  });
 });
 
 describe("WalkForwardPanel strategy exclusion", () => {
@@ -260,6 +296,7 @@ describe("WalkForwardPanel submit", () => {
     await waitFor(() => expect(spinbutton("wfo-train-input")).toHaveValue(100));
     expect(spinbutton("wfo-test-input")).toHaveValue(50);
     expect(spinbutton("wfo-step-input")).toHaveValue(50);
+    expect(spinbutton("wfo-train-input")).toHaveAttribute("aria-label", "Train bars");
 
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
     await waitFor(() => screen.getByTestId("wfo-results"));
@@ -355,6 +392,14 @@ describe("WalkForwardPanel results", () => {
     expect((table as HTMLElement).style.minWidth).toBe(`${WFO_WINDOWS_TABLE_MIN_WIDTH}px`);
     // Sticky header pins the th (renderers.test.tsx precedent).
     expect(table.querySelector("th")?.style.position).toBe("sticky");
+    // Bare table in a thin frame: the content-fit rail panel owns the vertical
+    // scrollport, so no 200px-min-height Paper viewport is nested inside it.
+    const frame = screen.getByTestId("wfo-windows-table-frame");
+    expect(frame.contains(table)).toBe(true);
+    expect(table.closest(".paper-tanstack-container")).toBeNull();
+    // Wide rails lay the totals out as one four-card row, narrow rails as 2×2.
+    const totalsGrid = screen.getByTestId("wfo-totals").querySelector(".grid");
+    expect(totalsGrid?.className).toContain("@2xl:grid-cols-4");
   });
 
   it("shows loading while the request is in flight, then the result", async () => {

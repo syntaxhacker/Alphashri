@@ -27,7 +27,7 @@
  * the candle basis — not a residue of it — is the aligned one.
  * Reference: https://observablehq.com/@d3/gallery (Scatterplot).
  */
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   alpha,
@@ -809,7 +809,7 @@ function Proximity52Canvas(props: {
   );
 }
 
-export function Proximity52View(props: VisRenderProps) {
+export function Proximity52View(props: VisRenderProps & { embedded?: boolean; toolbarLeading?: JSX.Element }) {
   const [narrow, setNarrow] = createSignal(false);
   let chartInstance: any = null;
   const resetChartView = () => {
@@ -914,12 +914,15 @@ export function Proximity52View(props: VisRenderProps) {
     `Plotted ${built().points.length} of ${built().total} rows; excluded ${built().excludedCount} ` +
     `(ETF, or missing 52W-high gap / 1D change).`;
 
-  return (
-    <VisFrame testId="proximity52-view">
+  const body = (
+    <>
       <VisToolbar testId="proximity52-toolbar">
-        <Text span size="xs" fw={600} c={VIZ_TEXT}>
-          52W proximity
-        </Text>
+        <Show when={props.embedded && props.toolbarLeading}>{props.toolbarLeading}</Show>
+        <Show when={!props.embedded}>
+          <Text span size="xs" fw={600} c={VIZ_TEXT}>
+            52W proximity
+          </Text>
+        </Show>
         <Text span size="xs" c={VIZ_MUTED} className="hidden sm:inline whitespace-nowrap">
           0 = at 52W high · right edge
         </Text>
@@ -1038,6 +1041,12 @@ export function Proximity52View(props: VisRenderProps) {
           Reset view
         </button>
       </ToolbarRow>
-    </VisFrame>
+    </>
+  );
+
+  return props.embedded ? (
+    <Box className="flex min-h-0 flex-1 flex-col" data-testid="proximity52-view">{body}</Box>
+  ) : (
+    <VisFrame testId="proximity52-view">{body}</VisFrame>
   );
 }

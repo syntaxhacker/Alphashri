@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   alpha,
@@ -1268,7 +1268,7 @@ const captionStyle = {
   "border-color": VIZ_GRID,
 } as const;
 
-export function SwingScatterView(props: VisRenderProps) {
+export function SwingScatterView(props: VisRenderProps & { embedded?: boolean; toolbarLeading?: JSX.Element }) {
   const [narrow, setNarrow] = createSignal(false);
   // Live chart instance handed up by SwingScatterCanvas; null before init / after dispose.
   const [chartInstance, setChartInstance] = createSignal<any>(null);
@@ -1363,12 +1363,15 @@ export function SwingScatterView(props: VisRenderProps) {
   const countTitle = () =>
     `${built().points.length} of ${total().toLocaleString()} eligible rows plotted (missing close/SMA20/1M return excluded)`;
 
-  return (
-    <VisFrame testId="swing-scatter-view">
+  const body = (
+    <>
       <VisToolbar testId="swing-scatter-toolbar">
-        <Text span size="xs" fw={600} c={VIZ_TEXT}>
-          Extension × Strength
-        </Text>
+        <Show when={props.embedded && props.toolbarLeading}>{props.toolbarLeading}</Show>
+        <Show when={!props.embedded}>
+          <Text span size="xs" fw={600} c={VIZ_TEXT}>
+            Extension × Strength
+          </Text>
+        </Show>
         <Box className="flex-1 min-w-0" />
         <button
           type="button"
@@ -1501,6 +1504,12 @@ export function SwingScatterView(props: VisRenderProps) {
           excluded {built().excludedCount} · missing close/SMA20/1M return
         </Text>
       </ToolbarRow>
-    </VisFrame>
+    </>
+  );
+
+  return props.embedded ? (
+    <Box className="flex min-h-0 flex-1 flex-col" data-testid="swing-scatter-view">{body}</Box>
+  ) : (
+    <VisFrame testId="swing-scatter-view">{body}</VisFrame>
   );
 }

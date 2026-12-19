@@ -13,11 +13,11 @@ import {
   type SavedConfigTransport,
 } from "../../state/savedConfig";
 import { isRecord } from "../../utils/isRecord";
-import { REPORT_WINDOW_TYPES } from "./reportWindowPanels";
 import { reportPresetLayout, REPORT_PRESET_CANVAS } from "./reportWindowPresets";
 import {
   DEFAULT_REPORT_CONTEXT,
   REPORT_WINDOW_SCOPE,
+  REPORT_WINDOW_TYPES,
   REPORT_WINDOW_VERSION,
   type ReportWindowContext,
 } from "./reportWindowTypes";

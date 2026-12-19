@@ -305,6 +305,24 @@ describe("mark-line overlay churn", () => {
     expect(lwMocks.series.length - start).toBe(4);
   });
 
+  test("overlay lines honor optional width and dashed style (pattern boundaries)", () => {
+    renderReactive({
+      candles: CANDLES,
+      emaData: [
+        { label: "pattern:bear_flag:0", color: "#f59e0b", data: [1, 2], width: 2, dashed: false },
+        { label: "pattern:head_shoulders:0", color: "#38bdf8", data: [2, 1], width: 1.5, dashed: true },
+      ],
+    });
+    const created = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const lineCalls = created.addSeries.mock.calls.filter(
+      ([kind]: any[]) => kind === "line",
+    );
+    const bear = lineCalls.find(([, o]: any[]) => o.color === "#f59e0b")?.[1];
+    const hs = lineCalls.find(([, o]: any[]) => o.color === "#38bdf8")?.[1];
+    expect(bear).toMatchObject({ lineWidth: 2, lineStyle: LineStyle.Solid });
+    expect(hs).toMatchObject({ lineWidth: 2, lineStyle: LineStyle.Dashed });
+  });
+
   test("identical EMA data with new candles identity does not re-push setData; changed last value does", () => {
     const ema = () => [
       { label: "EMA9", color: "#f59e0b", data: [25705, 25720] },
@@ -886,6 +904,98 @@ describe("trade markers by side", () => {
       position: "belowBar",
       shape: "circle",
       text: "SL",
+    });
+  });
+
+  test("hideLastPriceLine suppresses the engine last-price line and tag on candles", () => {
+    const start = lwMocks.series.length;
+    render(() => <TradingViewChart candles={CANDLES} hideLastPriceLine />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const [, opts] = chart.addSeries.mock.calls[0] as [string, Record<string, unknown>];
+    expect(opts.priceLineVisible).toBe(false);
+    expect(opts.lastValueVisible).toBe(false);
+    // The reactive preference effect must not re-enable the line afterwards.
+    const candle = lwMocks.series[start];
+    const lastApply = candle.applyOptions.mock.calls
+      .filter(([o]: any[]) => o && "lastValueVisible" in o)
+      .at(-1)?.[0];
+    expect(lastApply).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+  });
+
+  test("toggling hideLastValueTag keeps hideLastPriceLine suppression intact", () => {
+    const [compact, setCompact] = createSignal(true);
+    const start = lwMocks.series.length;
+    render(() => (
+      <TradingViewChart candles={CANDLES} hideLastValueTag={compact()} hideLastPriceLine />
+    ));
+    const candle = lwMocks.series[start];
+    const lastApply = () =>
+      candle.applyOptions.mock.calls
+        .filter(([o]: any[]) => o && "lastValueVisible" in o)
+        .at(-1)?.[0];
+    expect(lastApply()).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+    setCompact(false);
+    expect(lastApply()).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+  });
+
+  test("daily-bar fills at session times snap markers back to the 00:00 candle bar", () => {
+    const dailyCandles = [
+      { time: "2025-12-17T00:00:00", open: 100, high: 102, low: 99, close: 101, volume: 1000 },
+      { time: "2025-12-18T00:00:00", open: 101, high: 104, low: 100, close: 103, volume: 1100 },
+      { time: "2025-12-19T00:00:00", open: 103, high: 105, low: 102, close: 104, volume: 1200 },
+    ];
+    const trades = [
+      {
+        id: 7, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 101, exit_price: 103,
+        entry_time: "2025-12-18T09:15:00", exit_time: "2025-12-18T15:30:00",
+        pnl: -20, net_pnl: -20, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={dailyCandles} trades={trades} compactMarkers />);
+    const all = lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0] as any[];
+    const barEpoch = toEpochSeconds("2025-12-18T00:00:00");
+    expect(all).toHaveLength(2);
+    expect(all.find((m) => m.shape === "arrowDown")?.time).toBe(barEpoch);
+    expect(all.find((m) => m.shape === "circle")?.time).toBe(barEpoch);
+  });
+
+  test("executionLabels hands trade markers to the detailed overlay (engine shapes hidden)", () => {
+    const trades = [
+      {
+        id: 1, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -15, net_pnl: -15, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} entryLabels executionLabels />);
+    const plugin = lwMocks.markers[start];
+    expect(plugin).toBeTruthy();
+    expect(plugin.setMarkers.mock.calls.at(-1)?.[0]).toEqual([]);
+  });
+
+  test("compactMarkers keeps arrow/circle shapes but clears all marker text for a clean overview", () => {
+    const trades = [
+      {
+        id: 1, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -15, net_pnl: -15, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} compactMarkers />);
+    const plugin = lwMocks.markers[start];
+    expect(plugin).toBeTruthy();
+    const all = plugin.setMarkers.mock.calls.at(-1)?.[0] as any[];
+    expect(all).toHaveLength(2);
+    expect(all.every((m) => m.text === "")).toBe(true);
+    expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
+      position: "aboveBar",
+      color: TV_ENTRY_SELL,
+    });
+    expect(all.find((m) => m.shape === "circle")).toMatchObject({
+      position: "belowBar",
     });
   });
 

@@ -148,6 +148,7 @@ WEEK42_STRATEGY_IDS = (
     "base_52w",
 )
 _DAILY_52W_IDS = frozenset({"52w_chaser", "52w_target"})
+_DAILY_PATTERN_IDS = frozenset({"pattern_trade"})
 _STRATEGY_MODULES = {
     "orb": "backtest.strategies.orb",
     "sr_breakout": "backtest.strategies.sr_breakout",
@@ -155,6 +156,7 @@ _STRATEGY_MODULES = {
     "52w_target": "backtest.strategies.week52_target",
     "ema_cross": "backtest.strategies.ema_cross",
     "smc": "backtest.strategies.smc",
+    "pattern_trade": "backtest.strategies.pattern_trade",
 }
 # Adapter-id -> (module, class) for adapters that dispatch registers lazily
 # inside run_single (ema_cross, smc, week52_chaser) or at strategy import
@@ -218,7 +220,11 @@ def _validator_context(canonical_strategy_id: str) -> str:
 
 
 def _is_daily_strategy(canonical_strategy_id: str) -> bool:
-    return canonical_strategy_id in _DAILY_52W_IDS or canonical_strategy_id in WEEK42_STRATEGY_IDS
+    return (
+        canonical_strategy_id in _DAILY_52W_IDS
+        or canonical_strategy_id in WEEK42_STRATEGY_IDS
+        or canonical_strategy_id in _DAILY_PATTERN_IDS
+    )
 
 
 def _default_warmup_bars(*, daily: bool, timeframe_minutes: Optional[int]) -> int:
@@ -894,6 +900,17 @@ def _fetch_frame(symbol, *, strategy_id, timeframe, days, start=None, end=None,
         from backtest.strategies.new_patterns_week42 import fetch_daily
 
         df = fetch_daily(symbol)
+        if df is None or getattr(df, "empty", True):
+            raise ValueError("No data")
+        return df
+
+    if canonical in _DAILY_PATTERN_IDS:
+        # Daily chart-pattern strategy reads the same cached 1D frame as the
+        # Patterns page.  Explicit start/end pinning happens downstream in
+        # _frame_to_candles; day-mode windows plan over the available history.
+        from chart_patterns import candles as chart_candles
+
+        df = chart_candles.fetch_for_timeframe(symbol, "1D")
         if df is None or getattr(df, "empty", True):
             raise ValueError("No data")
         return df

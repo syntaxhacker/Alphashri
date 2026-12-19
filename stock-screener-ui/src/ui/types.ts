@@ -461,7 +461,8 @@ export interface UIMultiSelectProps extends UIInputWrapperProps {
   searchValue?: string;
   /**
    * Fired for genuine search changes only: `reason` is `"input"` (typing,
-   * including backspace-to-empty) or `"clear"` (X button / Escape). Empties from internal reset/blur handling are not forwarded.
+   * including backspace-to-empty), `"clear"` (X button / Escape), or `"select"`
+   * (the close-on-select reset after picking an option).
    */
   onSearchChange?: (value: string, reason?: string) => void;
   clearable?: boolean;
@@ -473,6 +474,12 @@ export interface UIMultiSelectProps extends UIInputWrapperProps {
   hidePickedOptions?: boolean;
   /** Hide the inline selected tags (the caller renders its own chip row). */
   hideTags?: boolean;
+  /**
+   * Close the listbox and clear the search query after picking an option.
+   * Used by pickers whose options come from a remote search (the results are
+   * stale immediately after a pick) while staying opt-in for local lists.
+   */
+  closeOnSelect?: boolean;
 }
 
 export interface UITextareaProps extends UIInputWrapperProps {

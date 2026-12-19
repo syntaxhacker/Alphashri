@@ -100,6 +100,11 @@ describe("BacktestPage walk-forward panel wiring", () => {
     );
     // initialSymbols wiring from the page store.
     expect(screen.getByTestId("wfo-symbols-input")).toHaveValue("NETWEB");
+    // The panel is content-fit in the rail: max-height only, never a fixed
+    // body height that would leave blank space below a short form.
+    const body = screen.getByTestId("panel-body-walkforward");
+    expect(body.style.height).toBe("");
+    expect(body.style.maxHeight).not.toBe("");
     // strategies wiring: orb selected, the week42 id the page fetched is filtered out.
     const combo = within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox");
     expect(combo).toHaveValue("ORB Breakout");

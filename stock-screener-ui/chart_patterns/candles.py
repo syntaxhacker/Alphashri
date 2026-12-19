@@ -1081,10 +1081,16 @@ def _wider_cached_frame(
     )
     cand_variant = _source_ns_variant(cand_variant)
     cand_path = _cache_path(tf_id, symbol, as_of_part, variant=cand_variant)
-    if not from_part:
-        # Without an explicit start, coverage is a window-size question: the
-        # default window (max_lookback days) must reach at least as far back
-        # as the lookback-derived window.
+    if not from_part and int(minutes or 0) < 1440:
+        # Intraday keeps the cheap window-size proxy: with no explicit start
+        # there is no length guard below, so a default entry nominally
+        # shorter than the requested window must not be served. Daily+ windows
+        # are instead verified against the stored frame itself
+        # (_frame_covers_start / _length_covers_window): max_lookback_days is
+        # only the scan's nominal window, while the stored frame can cover a
+        # longer lookback -- /results reads lb500 (1050d) against the 730d 1D
+        # default, and rejecting that on the proxy refetched every symbol
+        # upstream although the default entry already held the bars.
         if int(max_lookback or 90) < _lookback_days(minutes, int(lookback_bars)):
             return None, cand_path
     cand = _read_cached(

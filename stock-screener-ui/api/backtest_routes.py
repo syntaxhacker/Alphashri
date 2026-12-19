@@ -17,9 +17,9 @@ from api.upstox_token import get_upstox_token
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
 from backtest.api import (
-    BacktestRequestHandler, handle_get_strategies, handle_get_costs, handle_run_backtest,
-    list_backtest_history, get_backtest_history_details, delete_backtest_history,
-    build_backtest_inmem_cache, save_backtest_result,
+    BacktestRequestHandler, MAX_BACKTEST_DAYS, handle_get_strategies, handle_get_costs,
+    handle_run_backtest, list_backtest_history, get_backtest_history_details,
+    delete_backtest_history, build_backtest_inmem_cache, save_backtest_result,
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
@@ -130,13 +130,125 @@ _formatted_chart_cache = _BoundedTTLCache(max_entries=8, ttl_seconds=300)
 # keeps toggles cheap while still picking up new trades/candles quickly.
 _chart_tf_cache = _BoundedTTLCache(max_entries=32, ttl_seconds=60)
 
+_BACKTEST_TF_MINUTES_TO_ID = {
+    1: "1m", 5: "5m", 15: "15m", 30: "30m", 60: "1h",
+    240: "4h", 1440: "1D", 10080: "1W", 43200: "1M",
+}
+
+
+def _read_cached_tf_candles(symbol: str, tf_id: str):
+    """Best local disk cache frame for a symbol/timeframe (stale-tolerant).
+
+    Used only as a fallback when the live provider fetch fails, so switching
+    the Backtest chart timeframe still shows the requested interval instead of
+    silently returning daily bars labelled as another timeframe.
+    """
+    try:
+        from chart_patterns import candles as chart_candles
+
+        cache_dir = chart_candles.CACHE_DIR / str(tf_id)
+        if not cache_dir.exists():
+            return None
+        safe_symbol = "".join(
+            c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
+            for c in str(symbol).upper()
+        )
+        prefix = f"{safe_symbol}."
+        paths = sorted(
+            (
+                p
+                for p in cache_dir.glob(f"{safe_symbol}*.v3.pkl")
+                if p.name.startswith(prefix)
+            ),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for path in paths:
+            df = chart_candles._read_pickle_any(path)
+            if df is not None and not getattr(df, "empty", True):
+                return df
+    except Exception:
+        return None
+    return None
+
+
+def _resample_daily_cached(symbol: str, tf_id: str):
+    """Network-free 1W/1M fallback resampled from the cached 1D frame."""
+    try:
+        from chart_patterns import candles as chart_candles
+        from api.chart_patterns import _drop_resampled_after
+
+        daily = chart_candles.fetch_for_timeframe(symbol, "1D")
+        if daily is None or getattr(daily, "empty", True):
+            return None
+        rule = "W-FRI" if tf_id == "1W" else "ME"
+        out = chart_candles._resample_ohlcv(daily, rule)
+        if out is None or getattr(out, "empty", True):
+            return None
+        as_of = chart_candles.frame_last_date(daily)
+        if as_of:
+            out = _drop_resampled_after(out, as_of)
+        return out if out is not None and not getattr(out, "empty", True) else None
+    except Exception:
+        return None
+
+
+def _fallback_tf_candles(symbol: str, tf_id: str, tf_minutes: Optional[int] = None):
+    """Fetch the requested timeframe via the shared chart-pattern provider.
+
+    Falls back to a disk-cached frame (or daily resample for 1W/1M) when the
+    provider is unavailable. Returns None when no honest frame exists.
+    """
+    if tf_id in ("1W", "1M"):
+        try:
+            from chart_patterns import candles as chart_candles
+
+            df = chart_candles.fetch_for_timeframe(symbol, tf_id)
+            if df is not None and not getattr(df, "empty", True):
+                return df
+        except Exception:
+            pass
+        resampled = _resample_daily_cached(symbol, tf_id)
+        if resampled is not None:
+            return resampled
+        return _read_cached_tf_candles(symbol, tf_id)
+    try:
+        from chart_patterns import candles as chart_candles
+
+        df = chart_candles.fetch_for_timeframe(symbol, tf_id)
+        if df is not None and not getattr(df, "empty", True):
+            return df
+        minutes = tf_minutes
+        if minutes is None:
+            for mins, tid in _BACKTEST_TF_MINUTES_TO_ID.items():
+                if tid == tf_id:
+                    minutes = mins
+                    break
+        # No native frame/file: derive from a smaller cached timeframe
+        # (e.g. 30m from 15m, 4h from 1h) so every selector option can work
+        # locally while the provider is down.
+        source_tfs = {
+            30: ("15m", "5m", "1m"),
+            240: ("1h",),
+        }.get(minutes, ())
+        for source_tf in source_tfs:
+            src = _read_cached_tf_candles(symbol, source_tf)
+            if src is None or getattr(src, "empty", True):
+                continue
+            resampled = chart_candles._resample(src, int(minutes))
+            if resampled is not None and not getattr(resampled, "empty", True):
+                return resampled
+    except Exception:
+        pass
+    return _read_cached_tf_candles(symbol, tf_id)
+
 
 class BacktestRunRequest(BaseModel):
     strategy: str = 'orb'
     variation_id: Optional[str] = None
     symbols: List[str]
     params: Dict[str, Any] = {}
-    days: int = Field(default=90, ge=1, le=365)
+    days: int = Field(default=90, ge=1, le=MAX_BACKTEST_DAYS)
     include_costs: bool = True
     save_to_history: bool = False
     log_to_journal: bool = False
@@ -429,15 +541,29 @@ async def get_chart_data(
 
         include_52w_line = strategy == '52w_chaser'
         chart_cache_key = None
+        tf_minutes = None
+        tf_id = None
 
         if tf is not None:
-            tf_minutes = int(tf)
+            try:
+                tf_minutes = int(str(tf).strip())
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid timeframe {tf!r}; expected minutes one of 1,5,15,30,60,240,1440,10080,43200",
+                ) from None
+            tf_id = _BACKTEST_TF_MINUTES_TO_ID.get(tf_minutes)
+            if tf_id is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported timeframe {tf!r}; expected one of 1,5,15,30,60,240,1440,10080,43200",
+                )
 
             if isinstance(native_candles_df, dict):
                 dates = native_candles_df.get('index', [])
                 if not dates:
-                    candles_df = native_candles_df
                     date_range_start = None
+                    date_range_end = None
                 else:
                     parsed = pd.to_datetime(dates)
                     date_range_start = parsed.min()
@@ -450,56 +576,67 @@ async def get_chart_data(
                     date_range_start = pd.to_datetime(native_candles_df.index).min()
                     date_range_end = pd.to_datetime(native_candles_df.index).max()
 
-            if date_range_start is not None:
-                from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
-                to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
+            chart_cache_key = (
+                current_user.id, symbol.upper(), tf_minutes,
+                str(date_range_start), str(date_range_end),
+                or_minutes, include_52w_line, strategy,
+            )
+            cached_chart = _chart_tf_cache.get(chart_cache_key)
+            if cached_chart is not None:
+                return _sanitize_for_json(cached_chart)
 
-                sym = symbol.upper()
-                # Intraday vs historical depends on the calendar day, so it is
-                # part of the key (a cached intraday frame must not be served
-                # after midnight for the same date range).
-                use_intraday = (
-                    tf_minutes <= 60
-                    and date_range_end.date() == datetime.now(app_config.IST).date()
-                )
-                chart_cache_key = (
-                    current_user.id, sym, tf_minutes, from_date, to_date,
-                    use_intraday, or_minutes, include_52w_line,
-                )
-                cached_chart = _chart_tf_cache.get(chart_cache_key)
-                if cached_chart is not None:
-                    return _sanitize_for_json(cached_chart)
+            # 1D is the backtest's native frame — no network/provider needed.
+            if tf_id == "1D":
+                candles_df = native_candles_df
+            else:
+                df_tf = None
+                # Preferred live path (kept for environments with a working
+                # Upstox client); any failure falls through to the shared
+                # chart-pattern provider + cached-frame fallback below.
+                if date_range_start is not None and isinstance(native_candles_df, dict) is False:
+                    try:
+                        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+                        upstox_api = UpstoxAPI(
+                            api_key=app_config.UPSTOX_API_KEY or "",
+                            api_secret=app_config.UPSTOX_API_SECRET or "",
+                            quiet=True,
+                        )
+                        try:
+                            upstox_api.auth_handler.access_token = get_upstox_token()
+                        except Exception:
+                            upstox_api.auth_handler.access_token = None
+                        from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
+                        to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
+                        use_intraday = (
+                            tf_minutes <= 60
+                            and date_range_end.date() == datetime.now(app_config.IST).date()
+                        )
+                        tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 10080: ('weeks', 1), 43200: ('months', 1)}
+                        unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
+                        sym = symbol.upper()
+                        if use_intraday:
+                            df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
+                        else:
+                            df_tf = upstox_api.fetch_historical_data_v3(
+                                sym, unit=unit, interval=interval,
+                                to_date=to_date, from_date=from_date,
+                            )
+                        if df_tf is not None and not df_tf.empty and df_tf.index.tz is not None:
+                            df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
+                    except Exception:
+                        df_tf = None
 
-                from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-                upstox_api = UpstoxAPI(
-                    api_key=app_config.UPSTOX_API_KEY or "",
-                    api_secret=app_config.UPSTOX_API_SECRET or "",
-                    quiet=True,
-                )
-                try:
-                    upstox_api.auth_handler.access_token = get_upstox_token()
-                except Exception:
-                    upstox_api.auth_handler.access_token = None
-
-                tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 1440: ('days', 1), 10080: ('weeks', 1), 43200: ('months', 1)}
-                unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
-
-                if use_intraday:
-                    df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
-                else:
-                    df_tf = upstox_api.fetch_historical_data_v3(
-                        sym, unit=unit, interval=interval,
-                        to_date=to_date, from_date=from_date,
+                if df_tf is None or df_tf.empty:
+                    df_tf = await asyncio.to_thread(
+                        _fallback_tf_candles, symbol.upper(), tf_id, tf_minutes
                     )
 
-                if df_tf is not None and not df_tf.empty:
-                    if df_tf.index.tz is not None:
-                        df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
-                    candles_df = df_tf
-                else:
-                    candles_df = native_candles_df
-            else:
-                candles_df = native_candles_df
+                if df_tf is None or df_tf.empty:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"No {tf_id} chart data available for {symbol.upper()}",
+                    )
+                candles_df = df_tf
         else:
             candles_df = native_candles_df
 
@@ -512,6 +649,8 @@ async def get_chart_data(
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
         return _sanitize_for_json(chart_data)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

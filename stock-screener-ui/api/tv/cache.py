@@ -371,6 +371,13 @@ def _cookies_changed(before: Any, after: Any) -> bool:
         return after is not before
 
 
+#: Public seams for other TV consumers (market_screen.snapshot). Sharing the
+#: predicates keeps auth/delayed-feed heal policy in one owner instead of a
+#: second copy that can drift (double refresh/retry on the same failure).
+is_auth_failure = _auth_failure
+cookies_changed = _cookies_changed
+
+
 def _scan_with_heal(scan_kwargs: dict[str, Any]):
     """One scan plus at most one auth refresh and one delayed-feed retry.
 

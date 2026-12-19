@@ -29,6 +29,22 @@ interface BacktestResultsTableProps {
 export const RESULTS_TABLE_COLUMN_IDS = ["toggle", "symbol", "net_pnl", "trades", "win_rate", "pf"] as const;
 export const RESULTS_TABLE_MIN_WIDTH = 356;
 
+/**
+ * Right-aligned numeric header. The shared header renderer appends the sort
+ * arrow to the `th` after the label, so an inline label is pushed off the
+ * column's right edge by the arrow's width whenever the column is the active
+ * sort. Floating the label right keeps it on the same edge as the values and
+ * lets the arrow sit to its left; a block-level wrapper would instead drop the
+ * arrow onto a second line and grow the header row.
+ */
+function NumericHeader(props: { label: string; title?: string }) {
+  return (
+    <div class="flex items-center justify-end pl-1" style={{ float: "right" }}>
+      <span title={props.title}>{props.label}</span>
+    </div>
+  );
+}
+
 function DetailItem(props: { label: string; value: string; testid: string }) {
   return (
     <span data-testid={props.testid} className="inline-flex items-baseline gap-1 whitespace-nowrap">
@@ -53,7 +69,11 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
           type="button"
           aria-expanded={row.isExpanded()}
           aria-controls={`result-detail-${row.original.symbol}`}
-          aria-label={row.isExpanded() ? "Collapse" : "Expand"}
+          aria-label={
+            row.isExpanded()
+              ? `Collapse details for ${row.original.symbol}`
+              : `Expand details for ${row.original.symbol}`
+          }
           onClick={(e: MouseEvent) => {
             e.stopPropagation();
             row.toggle();
@@ -82,7 +102,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
     },
     {
       id: "net_pnl",
-      header: "Net PnL",
+      header: () => <NumericHeader label="Net PnL" />,
       accessorKey: "net_pnl",
       size: 88,
       meta: { align: "right" },
@@ -99,7 +119,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
     },
     {
       id: "trades",
-      header: "Trades",
+      header: () => <NumericHeader label="Trades" />,
       accessorKey: "trades",
       size: 56,
       meta: { align: "right" },
@@ -113,7 +133,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
     },
     {
       id: "win_rate",
-      header: "WR%",
+      header: () => <NumericHeader label="WR%" />,
       accessorKey: "win_rate",
       size: 52,
       meta: { align: "right" },
@@ -122,7 +142,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
         return (
           <div class="flex items-center justify-end">
             <Text c={getWinRateColor(val)} data-testid={`wr-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
-              {(val ?? 0).toFixed(0)}%
+              {`${(val ?? 0).toFixed(0)}%`}
             </Text>
           </div>
         );
@@ -131,9 +151,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
     {
       id: "pf",
       header: () => (
-        <div class="flex items-center justify-end">
-          <span title="Profit factor — gross profit ÷ |gross loss| (∞ when no losses)">PF</span>
-        </div>
+        <NumericHeader label="PF" title="Profit factor — gross profit ÷ |gross loss| (∞ when no losses)" />
       ),
       accessorKey: "pf",
       size: 48,

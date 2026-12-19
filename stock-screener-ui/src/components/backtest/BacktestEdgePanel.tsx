@@ -23,6 +23,17 @@ import {
 } from "./edgeAnalytics";
 import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
 import { formatPf } from "./BacktestSummary";
+
+// The rail can be 320px wide; every fixed cell below must be able to shrink to
+// its declared width instead of pushing the row past the panel (flex items
+// default to min-width:auto = min-content, which a nowrap label would inflate).
+const ELLIPSIS = {
+  overflow: "hidden",
+  "text-overflow": "ellipsis",
+  "white-space": "nowrap",
+} as const;
+const WRAP_ANYWHERE = { "overflow-wrap": "anywhere" } as const;
+
 function Row(props: { b: EdgeBucket; maxAbs: number }) {
   const positive = () => props.b.netPnl >= 0;
   const width = () => (props.maxAbs > 0 ? Math.max(1.5, (Math.abs(props.b.netPnl) / props.maxAbs) * 50) : 0);
@@ -40,10 +51,11 @@ function Row(props: { b: EdgeBucket; maxAbs: number }) {
     <Box
       title={`${props.b.label}: ${props.b.count} trades · ${winRate(props.b).toFixed(0)}% WR · ₹${props.b.netPnl.toFixed(0)}${hasBackendMeta() ? ` · ${metaText()}` : ""}`}
       data-testid={`edge-row-${props.b.key}`}
+      style={{ "min-width": 0 }}
     >
-      <Box className="flex items-center gap-2">
-      <Text size="xs" c="dimmed" style={{ width: "60px", flex: "0 0 auto", "white-space": "nowrap" }}>{props.b.label}</Text>
-      <div class="relative flex-1 h-[14px] rounded-sm overflow-hidden" style={{ "background-color": palette.SURFACE_ALT }}>
+      <Box className="flex items-center gap-2" style={{ "min-width": 0 }}>
+      <Text size="xs" c="dimmed" style={{ width: "60px", "min-width": 0, flex: "0 0 auto", ...ELLIPSIS }}>{props.b.label}</Text>
+      <div class="relative flex-1 h-[14px] rounded-sm overflow-hidden" style={{ "min-width": 0, "background-color": palette.SURFACE_ALT }}>
         <div class="absolute top-0 bottom-0 left-1/2 w-[1px]" style={{ "background-color": palette.BROWN }} />
         <div
           class="absolute top-1 bottom-1 rounded-xs"
@@ -56,17 +68,17 @@ function Row(props: { b: EdgeBucket; maxAbs: number }) {
       <Text
         size="xs"
         c={positive() ? palette.POSITIVE : palette.NEGATIVE}
-        style={{ width: "62px", flex: "0 0 auto", "text-align": "right", "font-variant-numeric": "tabular-nums" }}
+        style={{ width: "62px", "min-width": 0, flex: "0 0 auto", "text-align": "right", "font-variant-numeric": "tabular-nums", ...ELLIPSIS }}
       >
         {positive() ? "+" : ""}{props.b.netPnl.toFixed(0)}
       </Text>
-      <Text size="xs" c="dimmed" style={{ width: "30px", flex: "0 0 auto", "text-align": "right" }}>{props.b.count}t</Text>
+      <Text size="xs" c="dimmed" style={{ width: "30px", "min-width": 0, flex: "0 0 auto", "text-align": "right", "font-variant-numeric": "tabular-nums", ...ELLIPSIS }}>{props.b.count}t</Text>
       </Box>
       <Show when={hasBackendMeta()}>
         <Text
           size="xs"
           c="dimmed"
-          style={{ display: "block", "margin-left": "68px", "text-align": "right", "font-variant-numeric": "tabular-nums" }}
+          style={{ display: "block", "margin-left": "68px", "min-width": 0, "text-align": "right", "overflow-wrap": "anywhere", "font-variant-numeric": "tabular-nums" }}
           data-testid={`edge-row-meta-${props.b.key}`}
         >
           {metaText()}
@@ -80,8 +92,8 @@ function Section(props: { title: string; buckets: EdgeBucket[] }) {
   const maxAbs = () => Math.max(1, ...props.buckets.map((b) => Math.abs(b.netPnl)));
   return (
     <Show when={props.buckets.length > 0}>
-      <Box className="mb-2" data-testid={`edge-section-${props.title.toLowerCase().replace(/\s+/g, "-")}`}>
-        <Text size="xs" fw={600} c="dimmed" style={{ display: "block", "margin-bottom": "4px", "text-transform": "uppercase", "letter-spacing": "0.4px" }}>
+      <Box className="mb-2" data-testid={`edge-section-${props.title.toLowerCase().replace(/\s+/g, "-")}`} style={{ "min-width": 0 }}>
+        <Text size="xs" fw={600} c="dimmed" style={{ display: "block", "margin-bottom": "4px", "text-transform": "uppercase", "letter-spacing": "0.4px", "line-height": 1.2 }}>
           {props.title}
         </Text>
         <For each={props.buckets}>{(b) => <Row b={b} maxAbs={maxAbs()} />}</For>
@@ -152,57 +164,57 @@ export function BacktestEdgePanel(props: {
   return (
     <Switch>
       <Match when={!props.trades || props.trades.length === 0}>
-        <Box className="p-2">
-          <Text size="xs" c="dimmed">Select a symbol with trades to see its edge profile.</Text>
+        <Box className="p-2 min-w-0" data-testid="edge-empty">
+          <Text size="xs" c="dimmed" style={WRAP_ANYWHERE}>Select a symbol with trades to see its edge profile.</Text>
         </Box>
       </Match>
       <Match when={active().length === 0}>
-        <Box className="p-2">
-          <Text size="xs" c="dimmed">No trades match the current filters.</Text>
+        <Box className="p-2 min-w-0" data-testid="edge-filtered-empty">
+          <Text size="xs" c="dimmed" style={WRAP_ANYWHERE}>No trades match the current filters.</Text>
         </Box>
       </Match>
       <Match when={true}>
-        <Box className="p-1 overflow-auto" data-testid="edge-panel">
-          <Box className="mb-1">
-            <Text size="xs" c="dimmed">
+        <Box className="p-2 min-w-0 w-full" data-testid="edge-panel">
+          <Box className="mb-1 min-w-0">
+            <Text size="xs" c="dimmed" style={WRAP_ANYWHERE}>
               {props.symbol ?? "—"} · {active().length} trades · net{" "}
               <Text span size="xs" c={total() >= 0 ? palette.POSITIVE : palette.NEGATIVE} fw={700}>
                 {total() >= 0 ? "+" : ""}₹{total().toFixed(0)}
               </Text>
             </Text>
             <Show when={pooledScope()}>
-              <Text size="xs" c="dimmed" style={{ display: "block", "margin-top": "2px" }} data-testid="edge-scope-pooled">
+              <Text size="xs" c="dimmed" style={{ display: "block", "margin-top": "2px", ...WRAP_ANYWHERE }} data-testid="edge-scope-pooled">
                 Buckets pooled across symbols; header above counts {props.symbol ?? "the selected symbol"} only.
               </Text>
             </Show>
-            <Text size="xs" c="dimmed" style={{ display: "block", "margin-top": "2px" }} data-testid="edge-insight-best">
+            <Text size="xs" c="dimmed" style={{ display: "block", "margin-top": "2px", ...WRAP_ANYWHERE }} data-testid="edge-insight-best">
               Best window: {fmtBucket(best())}
             </Text>
-            <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-insight-worst">
+            <Text size="xs" c="dimmed" style={{ display: "block", ...WRAP_ANYWHERE }} data-testid="edge-insight-worst">
               Worst window: {fmtBucket(worst())}
             </Text>
             <Show when={symbolBestWorst().best}>
               {(b) => (
-                <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-insight-best-symbol">
+                <Text size="xs" c="dimmed" style={{ display: "block", ...WRAP_ANYWHERE }} data-testid="edge-insight-best-symbol">
                   Best by symbol: {b().symbol} ({b().netPnl >= 0 ? "+" : ""}₹{b().netPnl.toFixed(0)}, {b().count} trades)
                 </Text>
               )}
             </Show>
             <Show when={symbolBestWorst().worst}>
               {(w) => (
-                <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-insight-worst-symbol">
+                <Text size="xs" c="dimmed" style={{ display: "block", ...WRAP_ANYWHERE }} data-testid="edge-insight-worst-symbol">
                   Worst by symbol: {w().symbol} ({w().netPnl >= 0 ? "+" : ""}₹{w().netPnl.toFixed(0)}, {w().count} trades)
                 </Text>
               )}
             </Show>
             <Show when={pooledSideLine()}>
-              <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-pooled-side-line">
+              <Text size="xs" c="dimmed" style={{ display: "block", ...WRAP_ANYWHERE }} data-testid="edge-pooled-side-line">
                 {pooledSideLine()}
               </Text>
             </Show>
             <Show when={exitMix()}>
               {(mix) => (
-                <Text size="xs" c="dimmed" style={{ display: "block" }} data-testid="edge-exits-mix">
+                <Text size="xs" c="dimmed" style={{ display: "block", ...WRAP_ANYWHERE }} data-testid="edge-exits-mix">
                   Exits (run): {mix().map((m) => `${m.label} ${m.count}`).join(" · ")}
                 </Text>
               )}

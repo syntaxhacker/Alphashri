@@ -292,6 +292,8 @@ def test_cache_401_refreshes_cookies_and_retries(monkeypatch):
 
     monkeypatch.setattr(tv_cache, "scan_frame", scan)
     monkeypatch.setattr(tv_cache, "refresh_tv_cookies", lambda: refreshes.append(True))
+    # No observable baseline jar: the historical single retry is kept.
+    monkeypatch.setattr(tv_cache, "get_tv_cookies", lambda: None)
     monkeypatch.setattr(tv_cache, "tv_feed_status", lambda: {"mode": "streaming"})
 
     assert scan_frame_cached(_desc()) is frame
@@ -311,11 +313,33 @@ def test_cache_delayed_feed_refreshes_and_retries(monkeypatch):
         return frame
 
     monkeypatch.setattr(tv_cache, "scan_frame", scan)
-    monkeypatch.setattr(tv_cache, "refresh_tv_cookies", lambda: refreshes.append(True))
+    monkeypatch.setattr(tv_cache, "get_tv_cookies", lambda: {"sessionid": "old"})
+    monkeypatch.setattr(tv_cache, "refresh_tv_cookies", lambda: refreshes.append(True) or {"sessionid": "new"})
     monkeypatch.setattr(tv_cache, "tv_feed_status", lambda: {"mode": "streaming"})
 
     assert scan_frame_cached(_desc()) is frame
     assert len(calls) == 2
+    assert refreshes == [True]
+
+
+def test_cache_delayed_feed_unchanged_jar_does_not_rescan(monkeypatch):
+    # A refresh that yields the same jar cannot improve the feed, so it must
+    # not spend a second upstream scan.
+    frame = pd.DataFrame({"close": [1.0], "update_mode": ["delayed_streaming_900"]})
+    calls, refreshes = [], []
+    jar = {"sessionid": "same"}
+
+    def scan(**kwargs):
+        calls.append(kwargs)
+        return frame
+
+    monkeypatch.setattr(tv_cache, "scan_frame", scan)
+    monkeypatch.setattr(tv_cache, "get_tv_cookies", lambda: jar)
+    monkeypatch.setattr(tv_cache, "refresh_tv_cookies", lambda: refreshes.append(True) or jar)
+    monkeypatch.setattr(tv_cache, "tv_feed_status", lambda: {"mode": "streaming"})
+
+    assert scan_frame_cached(_desc()) is frame
+    assert len(calls) == 1
     assert refreshes == [True]
 
 
