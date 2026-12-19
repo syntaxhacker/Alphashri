@@ -93,7 +93,7 @@ Both are strict reversal detectors over a 180-bar trailing window (min 40 bars, 
 
 ### 3.6 Report gallery and shared scanner (implemented)
 
-Final December report (`reports/MNQ_W_PATTERN/`, summarized in `changelog/2026-12-19.md:115-124`): **197 raw** (100 W / 97 IW), **159 compact**, **128 charted** (73 W / 55 IW) across **16 charted dates**; quality A+45 / A39 / B20 / C1 / D23. The fixed 1:2 bracket (entry at breakout close, stop B2/T2, target ±2R, same-day stop-first) gives **38 TP / 72 SL / 18 open, net +4R**.
+Final December report (`reports/MNQ_W_PATTERN/`, summarized in `changelog/2026-12-19.md:115-124`): **197 raw** (100 W / 97 IW), **159 compact**, **128 charted** (73 W / 55 IW) across **16 charted dates**; quality A+ 6 / A 62 / B 36 / C 1 / D 23. The fixed 1:2 bracket (entry at breakout close, stop B2/T2, target ±2R, same-day stop-first) gives **38 TP / 72 SL / 18 open, net +4R**.
 
 Improved scanner policy: min paired span **4**; neckline = central pivot **P** with wick tolerance `max(0.05% price, 0.1 ATR)`; confirmation delay `max(12, span) + 2`; Inverse-W outer symmetry **0.35%**.
 
