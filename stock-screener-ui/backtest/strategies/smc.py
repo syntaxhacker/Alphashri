@@ -100,6 +100,29 @@ def _legacy_trades_on_frame(df_copy, symbol, timeframe, sl_pct, tp_pct, risk_rew
     return trades
 
 
+def _max_smc_bars_per_session(df: pd.DataFrame) -> int:
+    """Largest count of SMC-eligible bars in one IST session.
+
+    SMC history (highs/lows/closes/candles) resets on every IST date and the
+    entry check only runs once a session has ``swing_lookback + 2`` bars.
+    17:xx bars and 15:30+ bars are skipped before being counted, so a session
+    can never exceed its in-window bar count.
+    """
+    if df is None or len(df) == 0:
+        return 0
+    index = df.index
+    if not isinstance(index, pd.DatetimeIndex):
+        index = pd.to_datetime(index)
+    if index.tz is None:
+        index = index.tz_localize('UTC')
+    ist = index.tz_convert(IST)
+    eligible = ~((ist.hour == 17) | ((ist.hour == 15) & (ist.minute >= 30)))
+    if not eligible.any():
+        return 0
+    per_session = pd.Series(1, index=ist.date[eligible]).groupby(level=0).sum()
+    return int(per_session.max())
+
+
 def run_single_stock_backtest(args):
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
     try:
@@ -138,6 +161,21 @@ def run_single_stock_backtest(args):
             df_copy.index = df_copy.index.tz_localize('UTC')
         else:
             df_copy.index = df_copy.index.tz_convert('UTC')
+        # A session that cannot hold swing_lookback + 2 bars never reaches
+        # SMC's entry check; without this the run was a silent
+        # success=True/trades=0 with skipped_stocks=[] for every symbol.
+        max_session_bars = _max_smc_bars_per_session(df_copy)
+        if max_session_bars < swing_lookback + 2:
+            return {
+                'symbol': symbol,
+                'success': False,
+                'error': (
+                    f"Insufficient bars for SMC: {timeframe}m candles give at most "
+                    f"{max_session_bars} bars per IST session but swing_lookback={swing_lookback} "
+                    f"needs {swing_lookback + 2} (swing_lookback + 2); "
+                    "use a smaller swing lookback or timeframe"
+                ),
+            }
         if get_engine_name() == "candle":
             trades = get_adapter("smc").run_on_candles(CandleData.from_frame(df_copy), {'timeframe': timeframe, 'sl_pct': sl_pct, 'tp_pct': tp_pct, 'risk_reward': risk_reward, 'swing_lookback': swing_lookback, 'min_rr': min_rr, 'trade_size': trade_size}, symbol)
             if trades is None:
