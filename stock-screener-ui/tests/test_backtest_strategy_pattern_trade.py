@@ -1259,3 +1259,143 @@ def test_local_wm_records_failing_chart_gate_are_dropped(monkeypatch):
         )
         == []
     )
+
+
+# ---------------------------------------------------------------------------
+# gap-aware stop/target fills
+# ---------------------------------------------------------------------------
+
+_LEVEL_EXIT_CASES = [
+    # side, open, high, low, sl, tp, expected (reason, price)
+    ("LONG", 94.0, 96.0, 93.0, 95.0, 110.0, ("SL", 94.0)),  # open gaps through SL
+    ("SHORT", 106.0, 107.0, 105.0, 105.0, 90.0, ("SL", 106.0)),
+    ("LONG", 111.0, 112.0, 109.0, 95.0, 110.0, ("TP", 111.0)),  # open gaps through TP
+    ("SHORT", 89.0, 91.0, 88.0, 105.0, 90.0, ("TP", 89.0)),
+    ("LONG", 100.0, 101.0, 94.0, 95.0, 110.0, ("SL", 95.0)),  # normal intrabar touch
+    ("SHORT", 100.0, 106.0, 99.0, 105.0, 90.0, ("SL", 105.0)),
+    ("LONG", 100.0, 111.0, 99.0, 95.0, 110.0, ("TP", 110.0)),
+    ("SHORT", 100.0, 101.0, 89.0, 105.0, 90.0, ("TP", 90.0)),
+    ("LONG", 100.0, 111.0, 94.0, 95.0, 110.0, ("SL", 95.0)),  # both: stop first
+    ("SHORT", 100.0, 106.0, 89.0, 105.0, 90.0, ("SL", 105.0)),
+]
+
+
+@pytest.mark.parametrize(
+    "exit_fn",
+    [pt._position_exit_reason, pt._bracket_exit_reason],
+    ids=["hold", "bracket"],
+)
+@pytest.mark.parametrize(
+    "side,open_price,high,low,sl,tp,expected", _LEVEL_EXIT_CASES
+)
+def test_level_exits_are_gap_aware(
+    exit_fn, side, open_price, high, low, sl, tp, expected
+):
+    assert (
+        exit_fn(
+            side=side,
+            sl_price=sl,
+            tp_price=tp,
+            open_price=open_price,
+            high=high,
+            low=low,
+            bars_held=1,
+            holding_bars=5,
+            is_last_bar=False,
+        )
+        == expected
+    )
+
+
+def test_time_exits_are_unchanged():
+    common = dict(
+        side="LONG",
+        sl_price=None,
+        tp_price=None,
+        open_price=100.0,
+        high=101.0,
+        low=99.0,
+    )
+    assert (
+        pt._position_exit_reason(
+            **common, bars_held=1, holding_bars=1, is_last_bar=False
+        )
+        == ("EOD", None)
+    )
+    assert (
+        pt._position_exit_reason(
+            **common, bars_held=2, holding_bars=5, is_last_bar=False
+        )
+        == (None, None)
+    )
+    assert (
+        pt._position_exit_reason(
+            **common, bars_held=2, holding_bars=5, is_last_bar=True
+        )
+        == ("EOD", None)
+    )
+    assert (
+        pt._bracket_exit_reason(
+            **common, bars_held=1, holding_bars=1, is_last_bar=False
+        )
+        == ("MAX_HOLDING", None)
+    )
+    assert (
+        pt._bracket_exit_reason(
+            **common, bars_held=2, holding_bars=5, is_last_bar=True
+        )
+        == ("EOD", None)
+    )
+
+
+@pytest.mark.parametrize(
+    "bar_open,bar_low,bar_high,expected_reason,expected_price",
+    [
+        (117.0, 116.0, 119.0, "SL", 117.0),  # gap below the 118 stop
+        (122.0, 121.0, 123.0, "TP", 122.0),  # gap above the 120.8125 target
+    ],
+)
+def test_bracket_long_gap_fills_at_open(
+    monkeypatch, bar_open, bar_low, bar_high, expected_reason, expected_price
+):
+    df = _w_pattern_frame()
+    _fake_hit_at(monkeypatch, _hit(stop=None, pivots=_W_PIVOTS))
+    df.iloc[62, df.columns.get_loc("open")] = bar_open
+    df.iloc[62, df.columns.get_loc("low")] = bar_low
+    df.iloc[62, df.columns.get_loc("high")] = bar_high
+
+    trades = simulate_pattern_trades(
+        df, _bracket_params(pattern_id="bear_flag", side="long"), "TEST", days=None
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["exit_reason"] == expected_reason
+    assert trades[0]["exit_price"] == expected_price
+
+
+@pytest.mark.parametrize(
+    "bar_open,bar_low,bar_high,expected_reason,expected_price",
+    [
+        (83.0, 82.5, 84.0, "SL", 83.0),  # gap above the 82 stop
+        (78.0, 77.0, 79.0, "TP", 78.0),  # gap below the 79.1875 target
+    ],
+)
+def test_bracket_short_gap_fills_at_open(
+    monkeypatch, bar_open, bar_low, bar_high, expected_reason, expected_price
+):
+    df = _m_pattern_frame()
+    _fake_hit_at(
+        monkeypatch,
+        _hit("inverse_w", direction="bearish", stop=None, pivots=_M_PIVOTS),
+    )
+    df.iloc[62, df.columns.get_loc("open")] = bar_open
+    df.iloc[62, df.columns.get_loc("low")] = bar_low
+    df.iloc[62, df.columns.get_loc("high")] = bar_high
+
+    trades = simulate_pattern_trades(
+        df, _bracket_params(pattern_id="bear_flag", side="short"), "TEST", days=None
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["exit_reason"] == expected_reason
+    assert trades[0]["exit_price"] == expected_price

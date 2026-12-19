@@ -739,11 +739,52 @@ def _bracket_levels(
     return entry_price + rr_target * risk, risk
 
 
+def _level_exit(
+    *,
+    side: str,
+    sl_price: Optional[float],
+    tp_price: Optional[float],
+    open_price: float,
+    high: float,
+    low: float,
+) -> tuple:
+    """Gap-aware ``(reason, exit_price)`` for stop/target levels.
+
+    A bar that opens beyond a level fills at the open -- the first traded
+    price of the bar -- instead of the level the bar gapped through.  Stops
+    are checked before targets on the same bar (conservative).
+    """
+    if side == "LONG":
+        if sl_price is not None:
+            if open_price <= sl_price:
+                return "SL", open_price
+            if low <= sl_price:
+                return "SL", sl_price
+        if tp_price is not None:
+            if open_price >= tp_price:
+                return "TP", open_price
+            if high >= tp_price:
+                return "TP", tp_price
+    else:
+        if sl_price is not None:
+            if open_price >= sl_price:
+                return "SL", open_price
+            if high >= sl_price:
+                return "SL", sl_price
+        if tp_price is not None:
+            if open_price <= tp_price:
+                return "TP", open_price
+            if low <= tp_price:
+                return "TP", tp_price
+    return None, None
+
+
 def _bracket_exit_reason(
     *,
     side: str,
     sl_price: Optional[float],
     tp_price: Optional[float],
+    open_price: float,
     high: float,
     low: float,
     bars_held: int,
@@ -751,16 +792,16 @@ def _bracket_exit_reason(
     is_last_bar: bool,
 ) -> tuple:
     """Bracket ``(reason, exit_price)``; stop first when both levels touch."""
-    if side == "LONG":
-        if sl_price is not None and low <= sl_price:
-            return "SL", sl_price
-        if tp_price is not None and high >= tp_price:
-            return "TP", tp_price
-    else:
-        if sl_price is not None and high >= sl_price:
-            return "SL", sl_price
-        if tp_price is not None and low <= tp_price:
-            return "TP", tp_price
+    reason, price = _level_exit(
+        side=side,
+        sl_price=sl_price,
+        tp_price=tp_price,
+        open_price=open_price,
+        high=high,
+        low=low,
+    )
+    if reason is not None:
+        return reason, price
     if bars_held >= holding_bars:
         return "MAX_HOLDING", None
     if is_last_bar:
@@ -773,6 +814,7 @@ def _position_exit_reason(
     side: str,
     sl_price: Optional[float],
     tp_price: Optional[float],
+    open_price: float,
     high: float,
     low: float,
     bars_held: int,
@@ -781,19 +823,20 @@ def _position_exit_reason(
 ) -> tuple:
     """Return ``(reason, exit_price)`` or ``(None, None)`` to keep holding.
 
-    Intrabar stop/target levels are checked conservatively with SL first when
-    both are touched on the same bar.  Time exits fill at that bar's close.
+    Stop/target levels are gap-aware and checked conservatively with SL first
+    when both are touched on the same bar.  Time exits fill at that bar's
+    close.
     """
-    if side == "LONG":
-        if sl_price is not None and low <= sl_price:
-            return "SL", sl_price
-        if tp_price is not None and high >= tp_price:
-            return "TP", tp_price
-    else:
-        if sl_price is not None and high >= sl_price:
-            return "SL", sl_price
-        if tp_price is not None and low <= tp_price:
-            return "TP", tp_price
+    reason, price = _level_exit(
+        side=side,
+        sl_price=sl_price,
+        tp_price=tp_price,
+        open_price=open_price,
+        high=high,
+        low=low,
+    )
+    if reason is not None:
+        return reason, price
     if bars_held >= holding_bars:
         return ("EOD" if holding_bars == 1 else "MAX_HOLDING"), None
     if is_last_bar:
@@ -1152,6 +1195,7 @@ def simulate_pattern_trades(
                 side=position["side"],
                 sl_price=position.get("sl_price"),
                 tp_price=position.get("tp_price"),
+                open_price=float(opens[i]),
                 high=float(highs[i]),
                 low=float(lows[i]),
                 bars_held=bars_held,
