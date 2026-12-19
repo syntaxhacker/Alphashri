@@ -344,19 +344,21 @@ class TestRunSaveToHistory:
         assert len(save_calls) == 1
         assert save_calls[0][0] == 7
 
-    def test_g06_handler_persists_even_without_save_flag(self):
+    @pytest.mark.parametrize("save_flag", [
+        {"save_to_history": False},
+        {},
+    ], ids=["explicit-false", "absent"])
+    def test_g06_handler_without_save_flag_does_not_persist(self, save_flag):
         result, save_calls = self._handler_save({
             "strategy": "orb", "symbols": ["SYNTH"], "params": {}, "days": 30,
-            "save_to_history": False, "user_id": 7,
+            "user_id": 7, **save_flag,
         })
 
         assert "error" not in result
-        assert result["saved_uuid"] == "handler-uuid-9"
-        assert len(save_calls) == 1
-        assert save_calls[0][0] == 7
+        assert result.get("saved_uuid") is None
+        assert save_calls == []
 
-    def test_g06_cache_hit_persists_fresh_history_row(self):
-        cached = _run_result(saved_uuid="old-uuid")
+    def _post_cache_hit(self, cached, **body_over):
         token1, token2 = _token_patches()
         with token1, token2, \
                 mock.patch("cache.redis_client.is_cache_available", return_value=True), \
@@ -366,7 +368,24 @@ class TestRunSaveToHistory:
                            return_value="cache-uuid-2") as mock_save, \
                 mock.patch("api.backtest_routes.handle_run_backtest",
                            side_effect=AssertionError("handler must not run on cache hit")):
-            resp = _client().post("/api/backtest/run", json=_RUN_BODY)
+            resp = _client().post(
+                "/api/backtest/run", json={**_RUN_BODY, **body_over})
+        return resp, mock_save, mock_delete_pattern
+
+    def test_g06_cache_hit_without_save_flag_returns_no_uuid_and_writes_no_history(self):
+        resp, mock_save, mock_delete_pattern = self._post_cache_hit(
+            _run_result(saved_uuid="old-uuid"))
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["from_cache"] is True
+        assert body["saved_uuid"] is None
+        mock_save.assert_not_called()
+        mock_delete_pattern.assert_not_called()
+
+    def test_g06_cache_hit_with_save_flag_persists_once(self):
+        resp, mock_save, mock_delete_pattern = self._post_cache_hit(
+            _run_result(saved_uuid="old-uuid"), save_to_history=True)
 
         assert resp.status_code == 200, resp.text
         body = resp.json()
