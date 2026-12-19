@@ -1,10 +1,11 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import {
   getBacktestState,
   subscribe,
   DEFAULT_DAYS,
+  MAX_BACKTEST_DAYS,
   setSelectedStrategy,
   setSelectedVariation,
   setSelectedSymbols,
@@ -12,7 +13,10 @@ import {
   setIncludeCosts,
   setParamsKeepVariation,
 } from "../../state/backtest";
-import { getStrategyDefaults } from "../../config/backtestDefaults";
+import {
+  BACKEND_STRATEGY_PARAM_SCHEMA,
+  getStrategyDefaults,
+} from "../../config/backtestDefaults";
 
 const DEFAULT_STRATEGY = "orb";
 const URL_PARAM_KEY = "p";
@@ -30,13 +34,27 @@ const KEY_MAP_REVERSE: Record<string, string> = Object.fromEntries(
   Object.entries(KEY_MAP).map(([k, v]) => [v, k]),
 );
 
+const STRATEGY_IDS = new Set(Object.keys(BACKEND_STRATEGY_PARAM_SCHEMA));
+
+const PATTERN_IDS = new Set(
+  (BACKEND_STRATEGY_PARAM_SCHEMA["pattern_trade"] ?? []).find((p) => p.key === "pattern_id")
+    ?.options ?? [],
+);
+
+// NSE trading symbols: uppercase alphanumerics plus the punctuation used by
+// real tickers (M&M, BAJAJ-AUTO, MUTHOOTFIN.BO). Existence is a server-side
+// instruments concern; this rejects values that can never be a symbol.
+const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9&._-]{0,29}$/;
+
+export type BacktestParamValue = number | string | boolean;
+
 export type BacktestConfigPayload = {
   strategy?: string;
   variation?: string;
   symbols?: string[];
   days?: number;
   includeCosts?: boolean;
-  params?: Record<string, number | string | boolean>;
+  params?: Record<string, BacktestParamValue>;
 };
 
 export type BacktestConfigInput = {
@@ -45,7 +63,26 @@ export type BacktestConfigInput = {
   selectedSymbols: string[];
   days: number;
   includeCosts: boolean;
-  params: Record<string, number | string | boolean>;
+  params: Record<string, BacktestParamValue>;
+};
+
+export type BacktestQueryParse = {
+  payload: BacktestConfigPayload | null;
+  issues: string[];
+  source: "p" | "plain" | null;
+};
+
+export type BacktestQueryOptions = {
+  /** Known variation ids; unknown ids are dropped once the list has loaded. */
+  variationIds?: ReadonlySet<string>;
+  /** Known strategy ids; defaults to the generated backend strategy table. */
+  strategyIds?: ReadonlySet<string>;
+};
+
+export type BacktestQueryParams = {
+  issues: () => string[];
+  dismissIssues: () => void;
+  clearUrlParams: () => void;
 };
 
 function shortenKeys(obj: Record<string, any>): Record<string, any> {
@@ -80,8 +117,8 @@ function expandKeys(obj: Record<string, any>): BacktestConfigPayload {
 // ema_cross), and vice versa for orb ("5"). Normalize numeric strings to
 // numbers when the generated default is a number before comparing.
 function isAtDefaultParam(
-  value: number | string | boolean,
-  defaultValue: number | string | boolean | undefined,
+  value: BacktestParamValue,
+  defaultValue: BacktestParamValue | undefined,
 ): boolean {
   if (defaultValue === undefined) return false;
   if (value === defaultValue) return true;
@@ -105,7 +142,9 @@ export function decodeConfig(encoded: string): BacktestConfigPayload | null {
   try {
     const json = decompressFromEncodedURIComponent(encoded);
     if (!json) return null;
-    return expandKeys(JSON.parse(json));
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    return expandKeys(parsed as Record<string, unknown>);
   } catch {
     return null;
   }
@@ -128,7 +167,7 @@ export function configToPayload(state: BacktestConfigInput): BacktestConfigPaylo
   }
 
   const defaults = getStrategyDefaults(state.selectedStrategy);
-  const nonDefaultParams: Record<string, number | string | boolean> = {};
+  const nonDefaultParams: Record<string, BacktestParamValue> = {};
   for (const [key, value] of Object.entries(state.params)) {
     if (!isAtDefaultParam(value, defaults[key])) {
       nonDefaultParams[key] = value;
@@ -157,6 +196,225 @@ export function payloadToUrl(payload: BacktestConfigPayload): string | null {
   return `${URL_PARAM_KEY}=${encodeURIComponent(encodeConfig(payload))}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function strategyIdOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = value.trim().toLowerCase();
+  return id || null;
+}
+
+function normalizeSymbols(value: unknown, issues: string[]): string[] | undefined {
+  if (!Array.isArray(value)) {
+    issues.push("Ignored symbols: expected a list of symbols.");
+    return undefined;
+  }
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      issues.push(`Ignored symbol ${JSON.stringify(item)}: expected text.`);
+      continue;
+    }
+    const symbol = item.trim().toUpperCase();
+    if (!symbol) continue;
+    if (!SYMBOL_PATTERN.test(symbol)) {
+      issues.push(`Ignored invalid symbol "${item}".`);
+      continue;
+    }
+    if (!out.includes(symbol)) out.push(symbol);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function normalizeDays(value: unknown, issues: string[]): number | undefined {
+  const numeric =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(numeric)) {
+    issues.push(`Ignored days ${JSON.stringify(value)}: expected a number.`);
+    return undefined;
+  }
+  const clamped = Math.min(MAX_BACKTEST_DAYS, Math.max(1, Math.trunc(numeric)));
+  if (clamped !== numeric) {
+    issues.push(`Days ${numeric} clamped to ${clamped}.`);
+  }
+  return clamped;
+}
+
+function normalizeCosts(value: unknown, issues: string[]): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (value === 1 || value === 0) return value === 1;
+  if (typeof value === "string") {
+    const token = value.trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(token)) return true;
+    if (["false", "0", "no", "off"].includes(token)) return false;
+  }
+  issues.push(`Ignored include-costs value ${JSON.stringify(value)}.`);
+  return undefined;
+}
+
+/**
+ * Validate one param against the generated backend schema: numbers are
+ * coerced and clamped to min/max, selects are normalized to a real option and
+ * booleans accept the usual URL tokens. Keys outside the schema stay as
+ * primitives because params encode full backend keys and aliases belonging to
+ * another strategy must survive a decode.
+ */
+export function normalizeParamValue(
+  strategy: string | null,
+  key: string,
+  raw: unknown,
+  issues: string[] = [],
+): BacktestParamValue | undefined {
+  if (typeof raw !== "string" && typeof raw !== "number" && typeof raw !== "boolean") {
+    issues.push(`Ignored ${key}: expected a number, text or boolean.`);
+    return undefined;
+  }
+  if (typeof raw === "number" && !Number.isFinite(raw)) {
+    issues.push(`Ignored ${key}: expected a finite number.`);
+    return undefined;
+  }
+  const entry = strategy
+    ? (BACKEND_STRATEGY_PARAM_SCHEMA[strategy] ?? []).find((param) => param.key === key)
+    : undefined;
+  if (!entry) return raw;
+
+  if (entry.type === "number") {
+    const numeric =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string" && raw.trim() !== ""
+          ? Number(raw)
+          : Number.NaN;
+    if (!Number.isFinite(numeric)) {
+      issues.push(`Ignored ${key}: expected a number.`);
+      return undefined;
+    }
+    let value = numeric;
+    if (entry.min != null && value < entry.min) value = entry.min;
+    if (entry.max != null && value > entry.max) value = entry.max;
+    if (value !== numeric) issues.push(`${key} clamped to ${value}.`);
+    return value;
+  }
+
+  if (entry.type === "select") {
+    const options = entry.options ?? [];
+    const text = typeof raw === "string" ? raw : String(raw);
+    if (options.includes(text)) return text;
+    const fallback = typeof entry.default === "string" ? entry.default : options[0];
+    issues.push(`Invalid ${key} "${text}" - using ${fallback}.`);
+    return fallback;
+  }
+
+  if (entry.type === "boolean") {
+    if (typeof raw === "boolean") return raw;
+    const token = String(raw).trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(token)) return true;
+    if (["false", "0", "no", "off"].includes(token)) return false;
+    issues.push(`Ignored ${key}: expected true/false.`);
+    return undefined;
+  }
+
+  return raw;
+}
+
+function normalizeParams(
+  params: Record<string, unknown>,
+  strategy: string | null,
+  issues: string[],
+): Record<string, BacktestParamValue> | undefined {
+  // Null prototype so a JSON key like "__proto__" is stored as data, not
+  // routed through the inherited setter.
+  const out = Object.create(null) as Record<string, BacktestParamValue>;
+  for (const [key, raw] of Object.entries(params)) {
+    const value = normalizeParamValue(strategy, key, raw, issues);
+    if (value !== undefined) out[key] = value;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Type-check a decoded payload. Every bad field is dropped (or clamped /
+ * normalized for values that do have a valid interpretation) and reported in
+ * `issues` instead of reaching the store, so a corrupted share link can never
+ * crash the route.
+ */
+export function sanitizeConfigPayload(
+  raw: unknown,
+  options: BacktestQueryOptions = {},
+): { payload: BacktestConfigPayload; issues: string[]; valid: boolean } {
+  const issues: string[] = [];
+  if (!isPlainObject(raw)) {
+    return {
+      payload: {},
+      issues: ["The shared link payload is not a configuration object."],
+      valid: false,
+    };
+  }
+
+  const payload: BacktestConfigPayload = {};
+  const strategyIds = options.strategyIds ?? STRATEGY_IDS;
+
+  let strategyInvalid = false;
+  if (raw.strategy !== undefined) {
+    const id = strategyIdOf(raw.strategy);
+    if (id && strategyIds.has(id)) {
+      payload.strategy = id;
+    } else {
+      strategyInvalid = true;
+      issues.push(id ? `Ignored unknown strategy "${id}".` : "Ignored strategy: expected text.");
+    }
+  }
+
+  if (raw.variation !== undefined) {
+    const variation = typeof raw.variation === "string" ? raw.variation.trim() : "";
+    if (!variation) {
+      issues.push("Ignored variation: expected text.");
+    } else if (options.variationIds && !options.variationIds.has(variation)) {
+      issues.push(`Ignored unknown variation "${variation}".`);
+    } else {
+      payload.variation = variation;
+    }
+  }
+
+  if (raw.symbols !== undefined) {
+    const symbols = normalizeSymbols(raw.symbols, issues);
+    if (symbols) payload.symbols = symbols;
+  }
+
+  if (raw.days !== undefined) {
+    const days = normalizeDays(raw.days, issues);
+    if (days !== undefined) payload.days = days;
+  }
+
+  if (raw.includeCosts !== undefined) {
+    const costs = normalizeCosts(raw.includeCosts, issues);
+    if (costs !== undefined) payload.includeCosts = costs;
+  }
+
+  if (raw.params !== undefined) {
+    if (strategyInvalid) {
+      issues.push("Ignored params for an unknown strategy.");
+    } else if (!isPlainObject(raw.params)) {
+      issues.push("Ignored params: expected an object.");
+    } else {
+      const params = normalizeParams(raw.params, payload.strategy ?? null, issues);
+      if (params) payload.params = params;
+    }
+  }
+
+  return {
+    payload,
+    issues,
+    valid: issues.length === 0 && Object.keys(payload).length > 0,
+  };
+}
+
 /**
  * Read a hand-writable query string, e.g.
  * `?strategy=pattern_trade&symbols=WAAREEENER&days=365`.
@@ -165,14 +423,27 @@ export function payloadToUrl(payload: BacktestConfigPayload): string | null {
  * parameters are intentionally supported as a robust fallback: they cannot
  * decompress into a typo'd strategy id and are easy to edit/bookmark.
  */
-function plainQueryToPayload(searchParams: URLSearchParams): BacktestConfigPayload | null {
+function plainQueryToPayload(
+  searchParams: URLSearchParams,
+  issues: string[],
+  options: BacktestQueryOptions,
+): BacktestConfigPayload | null {
   const payload: BacktestConfigPayload = {};
 
-  const strategy = searchParams.get("strategy")?.trim();
-  if (strategy) payload.strategy = strategy;
+  const strategy = strategyIdOf(searchParams.get("strategy"));
+  if (strategy) {
+    if (STRATEGY_IDS.has(strategy)) payload.strategy = strategy;
+    else issues.push(`Ignored unknown strategy "${strategy}".`);
+  }
 
   const variation = searchParams.get("variation")?.trim();
-  if (variation) payload.variation = variation;
+  if (variation) {
+    if (options.variationIds && !options.variationIds.has(variation)) {
+      issues.push(`Ignored unknown variation "${variation}".`);
+    } else {
+      payload.variation = variation;
+    }
+  }
 
   const rawSymbols = [
     ...searchParams.getAll("symbol"),
@@ -181,109 +452,195 @@ function plainQueryToPayload(searchParams: URLSearchParams): BacktestConfigPaylo
     .flatMap((value) => value.split(/[\s,]+/))
     .map((value) => value.trim().toUpperCase())
     .filter(Boolean);
-  if (rawSymbols.length > 0) payload.symbols = [...new Set(rawSymbols)];
+  if (rawSymbols.length > 0) {
+    const symbols = normalizeSymbols(rawSymbols, issues);
+    if (symbols) payload.symbols = symbols;
+  }
 
   const daysRaw = searchParams.get("days");
   if (daysRaw != null && daysRaw.trim() !== "") {
-    const days = Number(daysRaw);
-    if (Number.isFinite(days) && days > 0) payload.days = Math.trunc(days);
+    const days = normalizeDays(daysRaw, issues);
+    if (days !== undefined) payload.days = days;
   }
 
   const costsRaw = searchParams.get("includeCosts") ?? searchParams.get("costs");
   if (costsRaw != null) {
-    const token = costsRaw.trim().toLowerCase();
-    if (["false", "0", "no", "off"].includes(token)) payload.includeCosts = false;
-    else if (["true", "1", "yes", "on"].includes(token)) payload.includeCosts = true;
+    const costs = normalizeCosts(costsRaw, issues);
+    if (costs !== undefined) payload.includeCosts = costs;
   }
 
   // Optional pattern-trade shortcut keys for a readable share URL.
   const pattern = searchParams.get("pattern")?.trim();
-  if (pattern) payload.params = { ...payload.params, pattern_id: pattern };
+  if (pattern) {
+    if (PATTERN_IDS.has(pattern)) payload.params = { pattern_id: pattern };
+    else issues.push(`Ignored unknown pattern "${pattern}".`);
+  }
 
   return Object.keys(payload).length > 0 ? payload : null;
 }
 
-export function urlToPayload(searchParams: URLSearchParams): BacktestConfigPayload | null {
+/**
+ * Precedence: a `p=` payload wins only when it is fully valid. A corrupt or
+ * partially invalid payload falls back to the readable plain parameters when
+ * they exist; otherwise its valid fields are still applied. Every adjustment
+ * is reported so the page can show a dismissible notice.
+ */
+export function parseBacktestQuery(
+  searchParams: URLSearchParams,
+  options: BacktestQueryOptions = {},
+): BacktestQueryParse {
+  const issues: string[] = [];
+  const plainIssues: string[] = [];
+  const plain = plainQueryToPayload(searchParams, plainIssues, options);
+
   const encoded = searchParams.get(URL_PARAM_KEY);
-  if (encoded) {
-    const decoded = decodeConfig(encoded);
-    if (decoded) return decoded;
+  if (!encoded) {
+    issues.push(...plainIssues);
+    return { payload: plain, issues, source: plain ? "plain" : null };
   }
-  return plainQueryToPayload(searchParams);
+
+  const decoded = decodeConfig(encoded);
+  if (!decoded) {
+    issues.push(...plainIssues);
+    issues.push("The shared link (p=) could not be read; used readable URL parameters instead.");
+    return { payload: plain, issues, source: plain ? "plain" : null };
+  }
+
+  const sanitized = sanitizeConfigPayload(decoded, options);
+  if (sanitized.valid) {
+    // A fully valid p wins; the shadowed plain params' issues are irrelevant.
+    return { payload: sanitized.payload, issues, source: "p" };
+  }
+
+  issues.push(...plainIssues, ...sanitized.issues);
+  if (plain) {
+    issues.push("The shared link is invalid; used readable URL parameters instead.");
+    return { payload: plain, issues, source: "plain" };
+  }
+  const recovered = Object.keys(sanitized.payload).length > 0 ? sanitized.payload : null;
+  if (recovered) {
+    issues.push("The shared link is invalid; applied only its valid fields.");
+  }
+  return { payload: recovered, issues, source: recovered ? "p" : null };
 }
 
-export function useBacktestQueryParams() {
+export function urlToPayload(
+  searchParams: URLSearchParams,
+  options: BacktestQueryOptions = {},
+): BacktestConfigPayload | null {
+  return parseBacktestQuery(searchParams, options).payload;
+}
+
+function applyPayload(
+  payload: BacktestConfigPayload,
+  snapshot: ReturnType<typeof getBacktestState>,
+  report: (issues: string[]) => void,
+): void {
+  const issues: string[] = [];
+
+  const variationIds = new Set(snapshot.variations.map((v) => v.id));
+  const strategyIds = new Set<string>([
+    ...STRATEGY_IDS,
+    ...snapshot.strategies.map((s) => s.id.toLowerCase()),
+    ...snapshot.variations.map((v) => v.strategy_type.toLowerCase()),
+  ]);
+
+  const strategy =
+    payload.strategy && strategyIds.has(payload.strategy) ? payload.strategy : undefined;
+  if (payload.strategy && !strategy) {
+    issues.push(`Ignored unknown strategy "${payload.strategy}".`);
+  }
+
+  const variation =
+    payload.variation && variationIds.has(payload.variation) ? payload.variation : undefined;
+  if (payload.variation && !variation) {
+    issues.push(`Ignored unknown variation "${payload.variation}".`);
+  }
+
+  if (variation) {
+    setSelectedVariation(variation);
+  } else if (strategy) {
+    const template = snapshot.variations.find(
+      (v) => v.is_template && v.strategy_type.toLowerCase() === strategy,
+    );
+    if (template) setSelectedVariation(template.id);
+    else setSelectedStrategy(strategy);
+  }
+
+  if (payload.symbols) setSelectedSymbols(payload.symbols);
+  if (payload.days !== undefined) setDays(payload.days);
+  if (payload.includeCosts !== undefined) setIncludeCosts(payload.includeCosts);
+
+  if (payload.params) {
+    const params = normalizeParams(
+      payload.params,
+      getBacktestState().selectedStrategy,
+      issues,
+    );
+    if (params) setParamsKeepVariation(params);
+  }
+
+  report(issues);
+}
+
+export function useBacktestQueryParams(): BacktestQueryParams {
   // `useStoreSnapshot` returns the reactive memo; reading `getBacktestState()`
   // directly returns a plain snapshot with no dependency, so the hydration
   // effect below would run once (variations still empty) and never re-run when
-  // they arrive — silently leaving the default symbols in place and dropping
+  // they arrive - silently leaving the default symbols in place and dropping
   // every URL parameter. Bind the memo instead.
   const state = useStoreSnapshot(subscribe, getBacktestState);
-  let pendingPayload: BacktestConfigPayload | null = null;
-  let syncDone = false;
+  const [hydrated, setHydrated] = createSignal(false);
+  const [issues, setIssues] = createSignal<string[]>([]);
+  const [dismissed, setDismissed] = createSignal(false);
+  let pending: BacktestConfigPayload | null = null;
+  let pendingSearch: URLSearchParams | null = null;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const report = (messages: string[]) => {
+    if (messages.length > 0) setIssues((prev) => [...prev, ...messages]);
+  };
 
   createEffect(() => {
-    if (syncDone) return;
-    const searchParams = new URLSearchParams(window.location.search);
-    const payload = urlToPayload(searchParams);
-    if (!payload) {
-      syncDone = true;
-      return;
-    }
-    pendingPayload = payload;
+    if (hydrated()) return;
+    pendingSearch = new URLSearchParams(window.location.search);
+    const parsed = parseBacktestQuery(pendingSearch);
+    setIssues(parsed.issues);
+    pending = parsed.payload;
+    if (!parsed.payload) setHydrated(true);
   });
 
   createEffect(() => {
-    if (syncDone || !pendingPayload) return;
-    const variations = state().variations;
-    if (variations.length === 0) return;
-    const payload = pendingPayload;
-
-    if (payload.variation) {
-      setSelectedVariation(payload.variation);
-    } else if (payload.strategy) {
-      const s = getBacktestState();
-      const template = s.variations.find(
-        (v) =>
-          v.is_template && v.strategy_type.toLowerCase() === (payload.strategy || "").toLowerCase(),
-      );
-      if (template) {
-        setSelectedVariation(template.id);
-      } else {
-        setSelectedStrategy(payload.strategy);
-      }
-    }
-    if (payload.symbols) {
-      setSelectedSymbols(payload.symbols);
-    }
-    if (payload.days !== undefined) {
-      setDays(payload.days);
-    }
-    if (payload.includeCosts !== undefined) {
-      setIncludeCosts(payload.includeCosts);
-    }
-    if (payload.params) {
-      const overrides: Record<string, number | string | boolean> = {};
-      for (const [key, value] of Object.entries(payload.params)) {
-        overrides[key] = value;
-      }
-      if (Object.keys(overrides).length > 0) {
-        setParamsKeepVariation(overrides);
-      }
-    }
-    syncDone = true;
-    pendingPayload = null;
+    if (hydrated() || !pending || !pendingSearch) return;
+    const snapshot = state();
+    if (snapshot.variations.length === 0) return;
+    // Re-parse with the loaded variation registry so precedence is decided on
+    // real validity: an unknown variation id in p= must not shadow plain params.
+    const parsed = parseBacktestQuery(pendingSearch, {
+      variationIds: new Set(snapshot.variations.map((v) => v.id)),
+    });
+    setIssues(parsed.issues);
+    if (parsed.payload) applyPayload(parsed.payload, snapshot, report);
+    pending = null;
+    pendingSearch = null;
+    setHydrated(true);
   });
 
   createEffect(() => {
-    if (!syncDone) return;
-    void state().selectedStrategy;
-    void state().selectedVariation;
-    void state().selectedSymbols;
-    void state().days;
-    void state().includeCosts;
-    void state().params;
+    const snapshot = state();
+    // Read every field the URL mirrors BEFORE the hydration gate: an early
+    // return before these reads leaves the effect with no dependencies on its
+    // first run, so it never re-runs once hydration flips and the address bar
+    // stops tracking edits (the stale-share-link bug).
+    void snapshot.selectedStrategy;
+    void snapshot.selectedVariation;
+    void snapshot.selectedSymbols;
+    void snapshot.days;
+    void snapshot.includeCosts;
+    void snapshot.params;
+    if (!hydrated()) return;
     const id = setTimeout(() => {
+      syncTimer = undefined;
       const currentState = getBacktestState();
       const payload = configToPayload(currentState);
       const qs = payloadToUrl(payload);
@@ -294,6 +651,20 @@ export function useBacktestQueryParams() {
         window.history.replaceState(null, "", newUrl);
       }
     }, 50);
+    syncTimer = id;
     onCleanup(() => clearTimeout(id));
   });
+
+  return {
+    issues: () => (dismissed() ? [] : issues()),
+    dismissIssues: () => setDismissed(true),
+    clearUrlParams: () => {
+      // Cancel a queued sync write so clearing is not undone 50 ms later.
+      if (syncTimer !== undefined) clearTimeout(syncTimer);
+      syncTimer = undefined;
+      window.history.replaceState(null, "", window.location.pathname);
+      setIssues([]);
+      setDismissed(true);
+    },
+  };
 }
