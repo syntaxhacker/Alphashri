@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -219,6 +219,30 @@ def test_mnq_routes_to_futures_fetch_with_timeframe_and_from_date(
     ).isoformat()
     assert call["from_date"] == expected
     assert sim_stub.calls[0]["symbol"] == FUTURES_SYMBOL
+
+
+def test_daily_futures_fetches_full_warmup_so_60_day_request_is_not_short(
+    futures_stub, chart_stub, sim_stub
+):
+    today = datetime.now(wrapper._ist_tz()).date()
+    futures_stub.frame = _frame(250, freq="D")
+
+    out = run_single_stock_backtest((FUTURES_SYMBOL, _params(timeframe="1D"), 60))
+
+    assert out["success"] is True, out
+    call = futures_stub.calls[0]
+    requested_days = (today - date.fromisoformat(call["from_date"])).days
+    assert requested_days >= 500
+    assert call["from_date"] == (today - timedelta(days=max(60 + 365, 500))).isoformat()
+    # The entry cutoff remains the user's 60 days, not the fetch window.
+    assert sim_stub.calls[0]["days"] == 60
+
+    # Intraday keeps the bounded window (no daily warm-up).
+    futures_stub.calls.clear()
+    futures_stub.frame = _frame(300, freq="5min")
+    run_single_stock_backtest((FUTURES_SYMBOL, _params(timeframe="5m"), 60))
+    intraday_days = (today - date.fromisoformat(futures_stub.calls[0]["from_date"])).days
+    assert intraday_days == 60
 
 
 def test_reliance_routes_to_chart_candles_with_timeframe(

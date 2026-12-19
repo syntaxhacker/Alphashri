@@ -194,11 +194,17 @@ def run_single_stock_backtest(args):
             futures_mod is not None and futures_mod.is_futures_symbol(symbol)
         )
         if is_futures:
-            # Futures history comes from Yahoo, whose intraday window is
-            # capped by the provider itself; ask for the user window with a
-            # 60-day floor so a short "days" still yields enough bars.
+            # Futures history comes from Yahoo. Intraday is capped by the
+            # provider itself, so ask for the user window with a 60-day floor.
+            # Daily needs the full detector warm-up: a 60-day request is only
+            # ~42 trading bars, below the daily floor, even though Yahoo
+            # serves ~1y of daily data. The entry cutoff stays with
+            # simulate_pattern_trades(days=...), not the fetch window.
+            window_days = (
+                max(days_int + 365, 500) if tf_id == "1D" else max(days_int, 60)
+            )
             from_date = (
-                datetime.now(_ist_tz()).date() - timedelta(days=max(days_int, 60))
+                datetime.now(_ist_tz()).date() - timedelta(days=window_days)
             ).isoformat()
             df = futures_mod.fetch_futures_frame(symbol, tf_id, from_date=from_date)
         else:
