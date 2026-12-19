@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from api.auth import get_current_user
 import config
+from db.database import SessionLocal
 
 router = APIRouter(prefix="/api/strategy-performance", tags=["strategy-performance"])
 
@@ -20,7 +21,6 @@ def get_strategy_performance(
 
     from sqlalchemy import case, func
 
-    from db.database import SessionLocal
     from db.models.trade import Trade
 
     with SessionLocal() as db:

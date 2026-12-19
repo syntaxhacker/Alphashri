@@ -20,14 +20,11 @@ import weakref
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session, sessionmaker
 import config
 
-
-def get_db():
-    """Lazy wrapper around ``db.database.get_db`` (deferred import)."""
-    from db.database import get_db as _get_db
-
-    yield from _get_db()
+from db.database import get_db
 
 # Configuration
 # Use centralized config for security settings
@@ -300,9 +297,6 @@ def _lookup_session(db: Session) -> Optional[Session]:
     that share it. Returns None for stub sessions without a real bind;
     callers then fall back to the passed session without touching it.
     """
-    from sqlalchemy.engine import Connection, Engine
-    from sqlalchemy.orm import sessionmaker
-
     try:
         bind = db.get_bind()
     except Exception:
