@@ -225,6 +225,44 @@ def test_short_mirror_exits(bar3, reason, exit_price, core):
     assert trades[0]["exit_price"] == exit_price
 
 
+@pytest.mark.parametrize(
+    "direction,stop,target,bar,reason,exit_price",
+    [
+        # gap through the stop fills at the open, not the stop level
+        (1, 97.0, 105.0, (95.0, 96.0, 94.0, 95.0), "SL", 95.0),
+        (-1, 106.0, 95.0, (107.0, 108.0, 106.5, 107.0), "SL", 107.0),
+        # gap through the target fills at the open, not the target level
+        (1, 97.0, 105.0, (106.0, 107.0, 105.5, 106.5), "TP", 106.0),
+        (-1, 106.0, 95.0, (94.0, 94.5, 93.0, 93.5), "TP", 94.0),
+        # normal intrabar touches fill at the exact level
+        (1, 97.0, 105.0, (101.5, 106.0, 101.0, 105.5), "TP", 105.0),
+        (1, 97.0, 105.0, (101.5, 102.0, 96.0, 97.0), "SL", 97.0),
+        (-1, 106.0, 95.0, (100.5, 107.0, 100.0, 101.0), "SL", 106.0),
+        (-1, 106.0, 95.0, (100.5, 101.0, 94.0, 96.0), "TP", 95.0),
+        # both levels touched on one bar -> stop first
+        (1, 97.0, 105.0, (101.0, 106.0, 96.0, 100.0), "SL", 97.0),
+        (-1, 106.0, 95.0, (101.0, 107.0, 94.0, 100.0), "SL", 106.0),
+    ],
+)
+def test_exit_fills_are_gap_aware(
+    direction, stop, target, bar, reason, exit_price, core
+):
+    frame = _frame(
+        [
+            (100.0, 101.0, 99.0, 100.0),
+            (100.0, 101.0, 99.0, 100.0),
+            (101.0, 102.0, 100.5, 101.5),  # entry at open 101
+            bar,
+        ]
+    )
+    trades = _run(
+        frame, core, signals=[_signal(direction=direction, stop=stop, target=target)]
+    )
+
+    assert trades[0]["exit_reason"] == reason
+    assert trades[0]["exit_price"] == exit_price
+
+
 # -- entry guards ---------------------------------------------------------
 
 

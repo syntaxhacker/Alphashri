@@ -198,6 +198,7 @@ def _exit_for_bar(
     side: str,
     stop: float,
     target: float,
+    open_price: float,
     high: float,
     low: float,
     close: float,
@@ -207,17 +208,28 @@ def _exit_for_bar(
 ):
     """``(reason, exit_price)`` for this bar, or ``(None, None)`` to hold.
 
-    Intrabar levels are checked first with the stop winning when both are
-    touched on the same bar; time exits fill at the close.
+    Levels are gap-aware: when the bar opens through a level the fill is the
+    open (honest, possibly worse for the stop and better for the target),
+    otherwise an intrabar touch fills at the exact level. The stop side is
+    evaluated first, so it wins when both levels are touched on one bar.
+    Time exits fill at the close.
     """
     if side == "LONG":
+        if open_price <= stop:
+            return "SL", open_price
         if low <= stop:
             return "SL", stop
+        if open_price >= target:
+            return "TP", open_price
         if high >= target:
             return "TP", target
     else:
+        if open_price >= stop:
+            return "SL", open_price
         if high >= stop:
             return "SL", stop
+        if open_price <= target:
+            return "TP", open_price
         if low <= target:
             return "TP", target
     if bars_held >= max_hold_bars:
@@ -405,6 +417,7 @@ def simulate_trendline_fvg_trades(
                 side=pos["side"],
                 stop=pos["stop"],
                 target=pos["target"],
+                open_price=float(opens[i]),
                 high=float(highs[i]),
                 low=float(lows[i]),
                 close=float(closes[i]),
