@@ -716,6 +716,11 @@ def _unknown_notifier_index_alerts_keys(config: dict[str, Any]) -> list[str]:
 PatternMatchMode = Literal["any", "all"]
 PatternRuleStatus = Literal["confirmed", "forming", "any"]
 PatternSide = Literal["auto", "long", "short"]
+#: Candle timeframe the pattern rules are evaluated on (mirrors
+#: ``PatternTimeframe`` in src/types/patternStrategy.ts).
+PatternTimeframe = Literal["1D", "60m", "30m", "15m", "5m"]
+#: ``hold`` exits at session close; ``bracket`` also arms the reward:risk target.
+PatternExitMode = Literal["hold", "bracket"]
 
 
 class PatternRuleV1(BaseModel):
@@ -743,6 +748,11 @@ class PatternTradePlanV1(BaseModel):
     stop_loss_pct: float = Field(default=0.0, ge=0, le=50)
     take_profit_pct: float = Field(default=0.0, ge=0, le=100)
     trade_size: int = Field(default=100, ge=1, le=5000)
+    # Defaults keep rows saved before these existed readable and give the
+    # backtest the same plan the frontend normalisers resolve.
+    timeframe: PatternTimeframe = "1D"
+    exit_mode: PatternExitMode = "hold"
+    rr_target: float = Field(default=2.0, ge=0.5, le=5.0)
 
 
 class PatternStrategyV1(BaseModel):

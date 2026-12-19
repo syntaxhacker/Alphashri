@@ -2976,3 +2976,180 @@ class TestNotifierIndexAlertsScope:
             .count()
             == 0
         )
+
+
+PATTERN_STRATEGIES_URL = "/api/user-configs/backtest.pattern_strategies"
+PATTERN_SCOPE = "backtest.pattern_strategies"
+
+
+def _pattern_strategy(**overrides) -> dict:
+    """A fully specified saved combo, so a round-trip compares equal as-is."""
+    strategy = {
+        "id": "combo-1",
+        "name": "Bear Flag Day Short",
+        "description": "Daily bear flag combo",
+        "match_mode": "any",
+        "patterns": [
+            {"pattern_id": "bear_flag", "status": "confirmed", "min_confidence": 55},
+        ],
+        "trade_plan": {
+            "side": "auto",
+            "holding_bars": 3,
+            "stop_loss_pct": 1.5,
+            "take_profit_pct": 4.0,
+            "trade_size": 250,
+            "timeframe": "15m",
+            "exit_mode": "bracket",
+            "rr_target": 3.0,
+        },
+    }
+    strategy.update(overrides)
+    return strategy
+
+
+def _pattern_payload(*strategies) -> dict:
+    return {"v": 1, "strategies": list(strategies)}
+
+
+class TestPatternStrategyTradePlan:
+    """The combo trade plan carries the execution knobs the builder writes.
+
+    ``timeframe``, ``exit_mode`` and ``rr_target`` existed on the frontend
+    ``PatternTradePlan`` but not on ``PatternTradePlanV1`` (``extra="forbid"``),
+    so saving or deleting a saved combo returned 422 and the library never
+    received it. Old rows lack the fields and must still read, with defaults.
+    """
+
+    LEGACY_PLAN = {
+        "side": "auto",
+        "holding_bars": 1,
+        "stop_loss_pct": 0.0,
+        "take_profit_pct": 0.0,
+        "trade_size": 100,
+    }
+
+    def test_trade_plan_fields_save_and_read_back(self, user_client, db):
+        strategy = _pattern_strategy()
+        put = user_client.put(
+            PATTERN_STRATEGIES_URL,
+            json={"config": _pattern_payload(strategy), "version": 1},
+        )
+        assert put.status_code == 200, put.text
+        plan = put.json()["config"]["strategies"][0]["trade_plan"]
+        assert plan == strategy["trade_plan"]
+
+        got = user_client.get(PATTERN_STRATEGIES_URL)
+        assert got.status_code == 200, got.text
+        assert got.json()["saved"] is True
+        assert got.json()["config"]["strategies"][0]["trade_plan"] == strategy["trade_plan"]
+        db.expire_all()
+        stored = db.query(UserSavedConfig).one().config
+        assert stored["strategies"][0]["trade_plan"] == strategy["trade_plan"]
+
+    def test_legacy_stored_combo_reads_with_defaults(self, user_client, db):
+        legacy = _pattern_strategy(trade_plan=dict(self.LEGACY_PLAN))
+        db.add(
+            UserSavedConfig(
+                user_id=1,
+                scope=PATTERN_SCOPE,
+                name="",
+                config=_pattern_payload(legacy),
+                version=1,
+            )
+        )
+        db.commit()
+
+        body = user_client.get(PATTERN_STRATEGIES_URL).json()
+        assert body["saved"] is True, body
+        assert "warning" not in body
+        plan = body["config"]["strategies"][0]["trade_plan"]
+        assert plan == {
+            **self.LEGACY_PLAN,
+            "timeframe": "1D",
+            "exit_mode": "hold",
+            "rr_target": 2.0,
+        }
+
+    def test_legacy_trade_plan_put_is_accepted_and_filled(self, user_client):
+        # The frontend's own normalisers fill the same defaults; a client that
+        # still sends the pre-field plan must not 422 either.
+        legacy = _pattern_strategy(trade_plan=dict(self.LEGACY_PLAN))
+        put = user_client.put(PATTERN_STRATEGIES_URL, json={"config": _pattern_payload(legacy)})
+        assert put.status_code == 200, put.text
+        plan = put.json()["config"]["strategies"][0]["trade_plan"]
+        assert plan["timeframe"] == "1D"
+        assert plan["exit_mode"] == "hold"
+        assert plan["rr_target"] == 2.0
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            pytest.param({"timeframe": "1w"}, id="unknown_timeframe"),
+            pytest.param({"timeframe": None}, id="null_timeframe"),
+            pytest.param({"exit_mode": "trail"}, id="unknown_exit_mode"),
+            pytest.param({"rr_target": 0.4}, id="rr_below_range"),
+            pytest.param({"rr_target": 5.5}, id="rr_above_range"),
+            pytest.param({"rr_target": "nope"}, id="rr_not_a_number"),
+        ],
+    )
+    def test_invalid_trade_plan_values_are_422(self, user_client, db, overrides):
+        plan = {**_pattern_strategy()["trade_plan"], **overrides}
+        response = user_client.put(
+            PATTERN_STRATEGIES_URL,
+            json={"config": _pattern_payload(_pattern_strategy(trade_plan=plan))},
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"] == "invalid_config"
+        assert (
+            db.query(UserSavedConfig)
+            .filter(UserSavedConfig.scope == PATTERN_SCOPE)
+            .count()
+            == 0
+        )
+
+    @pytest.mark.parametrize("rr_target", [0.5, 5.0])
+    def test_rr_target_bounds_are_inclusive(self, user_client, rr_target):
+        plan = {**_pattern_strategy()["trade_plan"], "rr_target": rr_target}
+        put = user_client.put(
+            PATTERN_STRATEGIES_URL,
+            json={"config": _pattern_payload(_pattern_strategy(trade_plan=plan))},
+        )
+        assert put.status_code == 200, put.text
+        assert put.json()["config"]["strategies"][0]["trade_plan"]["rr_target"] == rr_target
+
+    def test_delete_of_a_saved_combo_works(self, user_client, db):
+        assert user_client.put(
+            PATTERN_STRATEGIES_URL,
+            json={"config": _pattern_payload(_pattern_strategy()), "version": 1},
+        ).status_code == 200
+
+        deleted = user_client.delete(PATTERN_STRATEGIES_URL)
+        assert deleted.status_code == 200
+        assert deleted.json() == {"scope": PATTERN_SCOPE, "deleted": True}
+        assert (
+            db.query(UserSavedConfig)
+            .filter(UserSavedConfig.scope == PATTERN_SCOPE)
+            .count()
+            == 0
+        )
+        assert user_client.get(PATTERN_STRATEGIES_URL).json()["saved"] is False
+
+    def test_timeframe_and_exit_mode_literals_track_the_frontend_registry(self):
+        from typing import get_args
+
+        import api.user_configs as uc
+
+        ts_path = ROOT / "src" / "config" / "patternStrategy.ts"
+        source = ts_path.read_text()
+        for const, backend in (
+            ("PATTERN_TIMEFRAME_OPTIONS", uc.PatternTimeframe),
+            ("PATTERN_EXIT_MODE_OPTIONS", uc.PatternExitMode),
+        ):
+            match = re.search(rf"{const}[^=]*=\s*\[(?P<body>.*?)\];", source, re.DOTALL)
+            assert match is not None, f"{const} not found in {ts_path}"
+            frontend = _VIEW_VALUE_RE.findall(match.group("body"))
+            assert frontend, f"no values parsed from {const}"
+            assert set(frontend) == set(get_args(backend)), (
+                f"{const} and the backend Literal drifted"
+            )
+

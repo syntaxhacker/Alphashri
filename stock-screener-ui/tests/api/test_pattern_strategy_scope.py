@@ -5,6 +5,7 @@ envelope; writes are strict (unknown keys / duplicate patterns / invalid bounds
 rejected) and reads round-trip the named list.
 """
 
+import copy
 import sys
 from pathlib import Path
 
@@ -13,11 +14,17 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from db.models import UserSavedConfig  # noqa: E402
 from tests.api.conftest import auth_client, client, db, test_engine  # noqa: E402,F401
 
 pytestmark = pytest.mark.unit
 
-URL = "/api/user-configs/backtest.pattern_strategies"
+SCOPE = "backtest.pattern_strategies"
+URL = f"/api/user-configs/{SCOPE}"
+
+#: Fields added to ``PatternTradePlanV1`` after rows were already saved; the
+#: read path fills them so old payloads stay readable.
+TRADE_PLAN_DEFAULTS = {"timeframe": "1D", "exit_mode": "hold", "rr_target": 2.0}
 
 SAMPLE = {
     "v": 1,
@@ -37,6 +44,7 @@ SAMPLE = {
                 "stop_loss_pct": 0,
                 "take_profit_pct": 0,
                 "trade_size": 100,
+                **TRADE_PLAN_DEFAULTS,
             },
         }
     ],
@@ -64,6 +72,27 @@ def test_scope_defaults_and_roundtrip(auth_client):
     got = auth_client.get(URL)
     assert got.status_code == 200, got.text
     assert got.json()["config"] == SAMPLE
+
+
+def test_legacy_trade_plan_reads_with_defaults(auth_client, db):
+    legacy = copy.deepcopy(SAMPLE)
+    legacy_plan = legacy["strategies"][0]["trade_plan"]
+    for key in TRADE_PLAN_DEFAULTS:
+        legacy_plan.pop(key)
+
+    db.add(UserSavedConfig(user_id=1, scope=SCOPE, name="", config=legacy, version=1))
+    db.commit()
+
+    got = auth_client.get(URL)
+    assert got.status_code == 200, got.text
+    body = got.json()
+    assert body["saved"] is True, body
+    assert "warning" not in body
+    assert body["config"]["strategies"][0]["trade_plan"] == {
+        **legacy_plan,
+        **TRADE_PLAN_DEFAULTS,
+    }
+    assert body["config"] == SAMPLE
 
 
 def test_rejects_unknown_top_level_keys(auth_client):
