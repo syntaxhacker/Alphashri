@@ -67,6 +67,8 @@ data_cache/
 !historical_sector_cycles/rotation_dashboard_data.json
 # nse_instruments.json is untracked — fetch with scripts/fetch_instruments.py
 *.html
+# Report HTML is part of the tracked reports tree
+!stock-screener-ui/reports/**/*.html
 !stock-screener-ui/index.html
 !stock-screener-ui/tests/e2e/fixtures/tooltip-harness.html
 # Upstox token (explicitly listed)
