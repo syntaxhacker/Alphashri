@@ -1,0 +1,584 @@
+{
+  "generated_at": "2026-12-19T06:35:44.838573+00:00",
+  "symbol": "MNQ=F",
+  "data_source": "reports/MNQ_W_PATTERN/data/MNQ_{5m,15m,30m,60m}_UTC.csv (read-only cached bars)",
+  "method": "production detectors run over every bar; one real exemplar per pattern; detector geometry drawn as-is",
+  "status_method": "status = detector _status_from_close evaluated 6 bars after the pattern end",
+  "outcome_method": "direction-signed close-to-close % at +5/+10/+20 bars vs the all-bar mean of the same signed horizon on the same timeframe",
+  "entries": [
+    {
+      "file": "figures/gallery/candle_hammer_15m_2026-12-17.png",
+      "pattern": "hammer",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-17T19:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-17 \u00b7 15m \u00b7 Hammer \u00b7 bullish/confirmed",
+      "caption": "candlestick.detect_hammer \u00b7 quality fair (conf 62) \u00b7 outcome +5b +1.32% vs base -0.01% \u00b7 +10b +2.04% vs base -0.02% \u00b7 +20b +2.19% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Hammer (bullish, confirmed) on 2026-12-17 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 1.32,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 2.044,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": 2.192,
+          "baseline_pct": -0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_shooting_star_15m_2026-12-10.png",
+      "pattern": "shooting_star",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-10T16:45:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-12-10 \u00b7 15m \u00b7 Shooting Star \u00b7 bearish/confirmed",
+      "caption": "candlestick.detect_shooting_star \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.25% vs base +0.01% \u00b7 +10b +0.65% vs base +0.02% \u00b7 +20b +1.17% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Shooting Star (bearish, confirmed) on 2026-12-10 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.247,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 0.651,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 1.172,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_bullish_engulfing_15m_2026-12-18.png",
+      "pattern": "bullish_engulfing",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-18T19:15:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-18 \u00b7 15m \u00b7 Bullish Engulfing \u00b7 bullish/confirmed",
+      "caption": "candlestick.detect_bullish_engulfing \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.45% vs base -0.01% \u00b7 +10b +1.55% vs base -0.02% \u00b7 +20b +1.99% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Bullish Engulfing (bullish, confirmed) on 2026-12-18 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.446,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 1.552,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": 1.99,
+          "baseline_pct": -0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_bearish_engulfing_15m_2026-12-11.png",
+      "pattern": "bearish_engulfing",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-11T02:15:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-12-11 \u00b7 15m \u00b7 Bearish Engulfing \u00b7 bearish/confirmed",
+      "caption": "candlestick.detect_bearish_engulfing \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.01% vs base +0.01% \u00b7 +10b +0.59% vs base +0.02% \u00b7 +20b +0.91% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Bearish Engulfing (bearish, confirmed) on 2026-12-11 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.014,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 0.592,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 0.905,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_morning_star_15m_2026-12-17.png",
+      "pattern": "morning_star",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-17T13:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-17 \u00b7 15m \u00b7 Morning Star \u00b7 bullish/confirmed",
+      "caption": "candlestick.detect_morning_star \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.41% vs base -0.01% \u00b7 +10b +0.57% vs base -0.02% \u00b7 +20b +0.61% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Morning Star (bullish, confirmed) on 2026-12-17 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.409,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 0.571,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": 0.61,
+          "baseline_pct": -0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_evening_star_15m_2026-12-16.png",
+      "pattern": "evening_star",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-16T18:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-12-16 \u00b7 15m \u00b7 Evening Star \u00b7 bearish/confirmed",
+      "caption": "candlestick.detect_evening_star \u00b7 quality fair (conf 62) \u00b7 outcome +5b -0.11% vs base +0.01% \u00b7 +10b +0.54% vs base +0.02% \u00b7 +20b +0.13% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Evening Star (bearish, confirmed) on 2026-12-16 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": -0.108,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 0.544,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 0.128,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_bullish_harami_15m_2026-12-11.png",
+      "pattern": "bullish_harami",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-11T14:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-11 \u00b7 15m \u00b7 Bullish Harami \u00b7 bullish/confirmed",
+      "caption": "candlestick.detect_bullish_harami \u00b7 quality fair (conf 62) \u00b7 outcome +5b +1.24% vs base -0.01% \u00b7 +10b +1.64% vs base -0.02% \u00b7 +20b +1.33% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Bullish Harami (bullish, confirmed) on 2026-12-11 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 1.237,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 1.643,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": 1.327,
+          "baseline_pct": -0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_bearish_harami_15m_2026-12-18.png",
+      "pattern": "bearish_harami",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-18T17:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-12-18 \u00b7 15m \u00b7 Bearish Harami \u00b7 bearish/confirmed",
+      "caption": "candlestick.detect_bearish_harami \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.23% vs base +0.01% \u00b7 +10b -0.48% vs base +0.02% \u00b7 +20b -1.75% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Bearish Harami (bearish, confirmed) on 2026-12-18 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.23,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": -0.484,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": -1.754,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_piercing_line_5m_2026-12-10.png",
+      "pattern": "piercing_line",
+      "family": "candlestick",
+      "timeframe": "5m",
+      "time_ist": "2026-12-10T09:40:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-10 \u00b7 5m \u00b7 Piercing Line \u00b7 bullish/confirmed",
+      "caption": "candlestick.detect_piercing_line \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.20% vs base -0.00% \u00b7 +10b -0.23% vs base -0.01% \u00b7 +20b -0.10% vs base -0.01% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around a detected Piercing Line (bullish, confirmed) on 2026-12-10 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.205,
+          "baseline_pct": -0.004
+        },
+        "10": {
+          "signed_pct": -0.232,
+          "baseline_pct": -0.007
+        },
+        "20": {
+          "signed_pct": -0.095,
+          "baseline_pct": -0.014
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_dark_cloud_cover_5m_2026-11-10.png",
+      "pattern": "dark_cloud_cover",
+      "family": "candlestick",
+      "timeframe": "5m",
+      "time_ist": "2026-11-10T17:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-10 \u00b7 5m \u00b7 Dark Cloud Cover \u00b7 bearish/confirmed",
+      "caption": "candlestick.detect_dark_cloud_cover \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.07% vs base +0.00% \u00b7 +10b +0.18% vs base +0.01% \u00b7 +20b +0.89% vs base +0.01% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around a detected Dark Cloud Cover (bearish, confirmed) on 2026-11-10 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.072,
+          "baseline_pct": 0.004
+        },
+        "10": {
+          "signed_pct": 0.18,
+          "baseline_pct": 0.007
+        },
+        "20": {
+          "signed_pct": 0.885,
+          "baseline_pct": 0.014
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_three_white_soldiers_15m_2026-12-17.png",
+      "pattern": "three_white_soldiers",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-12-17T22:00:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-17 \u00b7 15m \u00b7 Three White Soldiers \u00b7 bullish/confirmed",
+      "caption": "candlestick.detect_three_white_soldiers \u00b7 quality fair (conf 62) \u00b7 outcome +5b +0.16% vs base -0.01% \u00b7 +10b +0.14% vs base -0.02% \u00b7 +20b -0.00% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Three White Soldiers (bullish, confirmed) on 2026-12-17 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.16,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 0.145,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": -0.004,
+          "baseline_pct": -0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/candle_black_crows_15m_2026-11-05.png",
+      "pattern": "black_crows",
+      "family": "candlestick",
+      "timeframe": "15m",
+      "time_ist": "2026-11-05T20:00:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-05 \u00b7 15m \u00b7 Three Black Crows \u00b7 bearish/confirmed",
+      "caption": "candlestick.detect_black_crows \u00b7 quality fair (conf 62) \u00b7 outcome +5b +2.64% vs base +0.01% \u00b7 +10b +2.14% vs base +0.02% \u00b7 +20b +3.48% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Three Black Crows (bearish, confirmed) on 2026-11-05 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 2.644,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 2.14,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 3.477,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_ascending_channel_30m_2026-12-17.png",
+      "pattern": "ascending_channel",
+      "family": "continuation",
+      "timeframe": "30m",
+      "time_ist": "2026-12-17T20:00:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-17 \u00b7 30m \u00b7 Ascending Channel \u00b7 bullish/confirmed",
+      "caption": "continuation.detect_ascending_channel \u00b7 quality textbook (conf 97) \u00b7 outcome +5b +0.86% vs base -0.02% \u00b7 +10b +1.30% vs base -0.04% \u00b7 +20b +0.61% vs base -0.09% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 30m bars around a detected Ascending Channel (bullish, confirmed) on 2026-12-17 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.857,
+          "baseline_pct": -0.021
+        },
+        "10": {
+          "signed_pct": 1.301,
+          "baseline_pct": -0.043
+        },
+        "20": {
+          "signed_pct": 0.607,
+          "baseline_pct": -0.093
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_descending_channel_5m_2026-10-14.png",
+      "pattern": "descending_channel",
+      "family": "continuation",
+      "timeframe": "5m",
+      "time_ist": "2026-10-14T22:55:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-10-14 \u00b7 5m \u00b7 Descending Channel \u00b7 bearish/confirmed",
+      "caption": "continuation.detect_descending_channel \u00b7 quality textbook (conf 97) \u00b7 outcome +5b +0.09% vs base +0.00% \u00b7 +10b -0.01% vs base +0.01% \u00b7 +20b +0.23% vs base +0.01% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around a detected Descending Channel (bearish, confirmed) on 2026-10-14 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.088,
+          "baseline_pct": 0.004
+        },
+        "10": {
+          "signed_pct": -0.008,
+          "baseline_pct": 0.007
+        },
+        "20": {
+          "signed_pct": 0.226,
+          "baseline_pct": 0.014
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_bull_flag_60m_2026-11-30.png",
+      "pattern": "bull_flag",
+      "family": "continuation",
+      "timeframe": "60m",
+      "time_ist": "2026-11-30T12:30:00+05:30",
+      "status": "forming",
+      "direction": "bullish",
+      "title": "2026-11-30 \u00b7 60m \u00b7 Bull Flag \u00b7 bullish/forming",
+      "caption": "continuation.detect_bull_flag \u00b7 quality fair (conf 53) \u00b7 outcome +5b -0.21% vs base -0.04% \u00b7 +10b +0.38% vs base -0.09% \u00b7 +20b +0.28% vs base -0.20% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 60m bars around a detected Bull Flag (bullish, forming) on 2026-11-30 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": -0.213,
+          "baseline_pct": -0.043
+        },
+        "10": {
+          "signed_pct": 0.376,
+          "baseline_pct": -0.092
+        },
+        "20": {
+          "signed_pct": 0.276,
+          "baseline_pct": -0.197
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_bear_flag_15m_2026-11-06.png",
+      "pattern": "bear_flag",
+      "family": "continuation",
+      "timeframe": "15m",
+      "time_ist": "2026-11-06T01:15:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-06 \u00b7 15m \u00b7 Bear Flag \u00b7 bearish/confirmed",
+      "caption": "continuation.detect_bear_flag \u00b7 quality fair (conf 51) \u00b7 outcome +5b +1.54% vs base +0.01% \u00b7 +10b +1.93% vs base +0.02% \u00b7 +20b +0.53% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Bear Flag (bearish, confirmed) on 2026-11-06 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 1.541,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 1.934,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 0.526,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_pennant_60m_2026-11-24.png",
+      "pattern": "pennant",
+      "family": "continuation",
+      "timeframe": "60m",
+      "time_ist": "2026-11-24T04:30:00+05:30",
+      "status": "forming",
+      "direction": "bullish",
+      "title": "2026-11-24 \u00b7 60m \u00b7 Pennant \u00b7 bullish/forming",
+      "caption": "continuation.detect_pennant \u00b7 quality fair (conf 63) \u00b7 outcome +5b +0.22% vs base -0.04% \u00b7 +10b -0.96% vs base -0.09% \u00b7 +20b -2.15% vs base -0.20% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 60m bars around a detected Pennant (bullish, forming) on 2026-11-24 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.221,
+          "baseline_pct": -0.043
+        },
+        "10": {
+          "signed_pct": -0.956,
+          "baseline_pct": -0.092
+        },
+        "20": {
+          "signed_pct": -2.145,
+          "baseline_pct": -0.197
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_rectangle_15m_2026-11-13.png",
+      "pattern": "rectangle",
+      "family": "continuation",
+      "timeframe": "15m",
+      "time_ist": "2026-11-13T19:00:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-13 \u00b7 15m \u00b7 Rectangle \u00b7 bearish/confirmed",
+      "caption": "continuation.detect_rectangle \u00b7 quality textbook (conf 89) \u00b7 outcome +5b +1.40% vs base +0.01% \u00b7 +10b +2.58% vs base +0.02% \u00b7 +20b +1.77% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Rectangle (bearish, confirmed) on 2026-11-13 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 1.399,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 2.577,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 1.775,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_ascending_triangle_15m_2026-12-17.png",
+      "pattern": "ascending_triangle",
+      "family": "continuation",
+      "timeframe": "15m",
+      "time_ist": "2026-12-17T20:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-17 \u00b7 15m \u00b7 Ascending Triangle \u00b7 bullish/confirmed",
+      "caption": "continuation.detect_ascending_triangle \u00b7 quality textbook (conf 94) \u00b7 outcome +5b +0.37% vs base -0.01% \u00b7 +10b +0.61% vs base -0.02% \u00b7 +20b +0.99% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Ascending Triangle (bullish, confirmed) on 2026-12-17 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.37,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 0.612,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": 0.991,
+          "baseline_pct": -0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_descending_triangle_15m_2026-11-20.png",
+      "pattern": "descending_triangle",
+      "family": "continuation",
+      "timeframe": "15m",
+      "time_ist": "2026-11-20T20:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-20 \u00b7 15m \u00b7 Descending Triangle \u00b7 bearish/confirmed",
+      "caption": "continuation.detect_descending_triangle \u00b7 quality textbook (conf 93) \u00b7 outcome +5b +1.68% vs base +0.01% \u00b7 +10b +2.54% vs base +0.02% \u00b7 +20b +3.74% vs base +0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Descending Triangle (bearish, confirmed) on 2026-11-20 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 1.682,
+          "baseline_pct": 0.01
+        },
+        "10": {
+          "signed_pct": 2.537,
+          "baseline_pct": 0.021
+        },
+        "20": {
+          "signed_pct": 3.742,
+          "baseline_pct": 0.043
+        }
+      }
+    },
+    {
+      "file": "figures/gallery/cont_consolidation_15m_2026-12-03.png",
+      "pattern": "consolidation",
+      "family": "continuation",
+      "timeframe": "15m",
+      "time_ist": "2026-12-03T21:15:00+05:30",
+      "status": "confirmed",
+      "direction": "neutral",
+      "title": "2026-12-03 \u00b7 15m \u00b7 Consolidation \u00b7 neutral/confirmed",
+      "caption": "continuation.detect_consolidation \u00b7 quality textbook (conf 98) \u00b7 outcome +5b +0.38% vs base -0.01% \u00b7 +10b +0.09% vs base -0.02% \u00b7 +20b +0.15% vs base -0.04% \u00b7 detector example; not evidence of edge",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around a detected Consolidation (neutral, confirmed) on 2026-12-03 IST.",
+      "outcome": {
+        "5": {
+          "signed_pct": 0.377,
+          "baseline_pct": -0.01
+        },
+        "10": {
+          "signed_pct": 0.089,
+          "baseline_pct": -0.021
+        },
+        "20": {
+          "signed_pct": 0.146,
+          "baseline_pct": -0.043
+        }
+      }
+    }
+  ],
+  "unavailable": [
+    {
+      "file": null,
+      "pattern": "symmetric_triangle",
+      "family": "continuation",
+      "timeframe": null,
+      "time_ist": null,
+      "status": "unavailable",
+      "direction": "neutral",
+      "title": "Symmetric Triangle \u00b7 unavailable on MNQ",
+      "caption": "Detector produced no hit on any cached MNQ timeframe (5m/15m/30m/60m).",
+      "alt": "No real MNQ example for Symmetric Triangle.",
+      "outcome": null
+    },
+    {
+      "file": null,
+      "pattern": "broadening_formation",
+      "family": "reversal",
+      "timeframe": null,
+      "time_ist": null,
+      "status": "unavailable",
+      "direction": "neutral",
+      "title": "Broadening Formation \u00b7 unavailable on MNQ",
+      "caption": "Detector produced no hit on any cached MNQ timeframe (5m/15m/30m/60m).",
+      "alt": "No real MNQ example for Broadening Formation.",
+      "outcome": null
+    }
+  ]
+}

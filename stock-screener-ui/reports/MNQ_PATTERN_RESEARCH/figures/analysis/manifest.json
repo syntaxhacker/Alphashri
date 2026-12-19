@@ -1,0 +1,72 @@
+[
+  {
+    "file": "figures/analysis/candlestick_edges.png",
+    "title": "Candlestick edges vs baseline by timeframe",
+    "caption": "Edge (pp, 10-bar hold) for candlestick patterns with n\u226510 across 5m/15m/30m/60m, with approximate 95% CIs and uncorrected significance stars. Most edges sit within noise of zero; the highlighted 5m bullish harami and 15m evening star are among the few uncorrected hits, and none survive Bonferroni across 144 tests. 1 pp = 0.01% of entry price. Source: candlestick-intraday/summary.csv.",
+    "alt": "Four-panel horizontal bar chart of candlestick pattern edge versus baseline per timeframe, centered on zero with CI whiskers and amber significance stars; only a handful of bars have stars.",
+    "section": "Candlestick intraday"
+  },
+  {
+    "file": "figures/analysis/broad_5m_effects.png",
+    "title": "5m broad lane effects and follow-up verdicts",
+    "caption": "Left: top positive and negative 20-bar edges from the 5m broad scan with bootstrap CIs and BH q. Right: all-hit versus clean-subset edge for five followed-up patterns, coloured by verdict. Only bullish harami is a robust lead; head & shoulders is small-n and triple/double bottom are degenerate-level artifacts. Units are pp (1 pp = 0.01%). Source: mnq-5m-broad/summary.csv, mnq-5m-broad/followup_verdict.csv.",
+    "alt": "Two-panel chart: ranked 5m pattern edges with confidence intervals, and paired bars comparing all hits with clean subsets for five patterns; harami stays positive, triple bottom collapses.",
+    "section": "5m broad scan"
+  },
+  {
+    "file": "figures/analysis/reversal_effects.png",
+    "title": "Reversal pattern effects and 30m IHS robustness",
+    "caption": "Top: 20-bar edge versus baseline for six reversal-core patterns across four timeframes with bootstrap CIs and marker area proportional to n. Bottom-left: 30m inverse head & shoulders robustness slices (mean with CI, amber baseline tick, \u0394 and p). Bottom-right: pooled wedge, diamond, 1-2-3 and rounding edges with \u03c3-based CIs. V-variant pooled 10-bar edges (not drawn): 3%\u219220b +0.10% (n=18), 3%\u219240b +0.32% (n=32), 4%\u219240b +0.41% (n=16). All units are pp. Sources: reversal-core-intraday/summary.csv and followup_ihs_slices.csv; reversal-patterns-intraday/pooled_by_pattern.csv and v_variants_summary.csv.",
+    "alt": "Three-panel dark chart: a dot-and-CI forest by reversal pattern and timeframe, a set of IHS robustness slices around a baseline tick, and pooled family bars; most intervals cross zero.",
+    "section": "Reversal patterns"
+  },
+  {
+    "file": "figures/analysis/continuation_effects.png",
+    "title": "Continuation pattern edges by timeframe",
+    "caption": "Ten-bar excess return in bp for continuation patterns with at least five 50-bar episodes, coloured by sign with amber labels for rectangles, triangles and channels. The largest edge is the 30m rectangle at +0.42 bp; every BH q is \u22650.71, so nothing survives FDR. Units: bp of edge (100 bp = 1 pp). Source: continuation-intraday/summary.csv, followup_multiple_testing.csv.",
+    "alt": "Horizontal bar chart of continuation pattern edges in basis points, nearly all within a fraction of a basis point of zero, with q-values above 0.7 annotated.",
+    "section": "Continuation patterns"
+  },
+  {
+    "file": "figures/analysis/wiw_edges.png",
+    "title": "W / Inverse W validation across slices",
+    "caption": "Three panels from the W/Inverse-W validation lane: (a) overall, W, IW and 60m-extended W 20-bar edges with CIs; (b) session \u00d7 pattern edges with CI and verdicts; (c) reward:risk geometry buckets showing target-first versus stop-first rates and mean R. Edges and forward means are in pp of price return; mean R is a ratio and target/stop are first-touch rates. CIs are wide and only isolated slices are robust. Source: w-iw-validation/summary.csv.",
+    "alt": "Three-panel dark figure: bars with CI for overall W and IW, a long forest of session slices, and paired target/stop bars by reward-risk bucket.",
+    "section": "W / Inverse W validation"
+  },
+  {
+    "file": "figures/analysis/daily_abcd.png",
+    "title": "Daily ABCD and hammer horizon effects",
+    "caption": "Daily bullish ABCD (n=19) and hammer (n=18) confirmed setups. Panel (a) shows +5/+10/+20 mean returns against the same-timeframe baseline, panel (b) the +20 CI under de-overlap, and panel (c) the ABCD +20 mean by year with small-n warnings. Units are % of entry price; pp deltas are percentage points. Sources: mnq-60m-daily/summary.csv, followup_deoverlap.csv, followup_oos.csv.",
+    "alt": "Three-panel chart: horizon curves for ABCD and hammer versus dashed baselines, de-overlap error bars, and per-year ABCD bars with whiskers.",
+    "section": "Daily patterns"
+  },
+  {
+    "file": "figures/analysis/mfe_mae_by_lane.png",
+    "title": "MFE / MAE excursion geometry by lane",
+    "caption": "Scatter of mean maximum favourable excursion versus mean maximum adverse excursion for every pattern \u00d7 timeframe row across eight lanes, plus median MFE/|MAE| per lane. Points cluster on or below the MFE=|MAE| diagonal, i.e. excursions are roughly symmetric and mostly stop-dominated. Units are % of entry price (MAE sign normalised to negative); lanes use different timeframes and windows so the comparison is indicative.",
+    "alt": "Left: scatter of MFE against negative MAE coloured by lane with a dashed equality diagonal and a shaded stop-dominated region. Right: horizontal bars of median MFE over absolute MAE by lane.",
+    "section": "Excursion geometry"
+  },
+  {
+    "file": "figures/analysis/fdr_multiplicity.png",
+    "title": "p-value and multiplicity overview across lanes",
+    "caption": "Left: empirical CDFs of p-values per lane against the uniform diagonal; several lanes sit above the diagonal, i.e. have more small p-values than chance. Right: each lane's smallest p versus its BH q=0.10 and Bonferroni 0.05 thresholds on a log scale. Across 379 tests, 37 uncorrected p<0.05 hits were observed versus ~19 expected by chance; only the 5m broad harami clears BH. Sources: the p-value columns of each lane's summary/multiplicity CSV.",
+    "alt": "Two-panel dark figure: stepped p-value CDFs by lane against a uniform diagonal, and a dot plot of each lane's minimum p with BH and Bonferroni threshold ticks.",
+    "section": "Multiple testing"
+  },
+  {
+    "file": "figures/analysis/cross_tf_leaders.png",
+    "title": "Cross-timeframe leaders with confidence intervals",
+    "caption": "Forest plot of 15m/30m leaders and losers: evening star, 1-2-3, inverse W, descending channel, bullish engulfing, hammer, rising wedge and double bottom, showing the 10-bar edge versus baseline in pp with t-based 95% CIs (bootstrap CI overlaid where available) and n. Every candidate fails BH FDR; several flip sign under a 60-bar cooldown. Sources: mnq-15m-30m/summary.csv, followup_multiplicity.csv, followup_bootstrap.csv.",
+    "alt": "Horizontal lollipop forest of 15m and 30m pattern edges with red/green CI whiskers, white bootstrap intervals for a few rows, and amber robustness notes on the right.",
+    "section": "Cross-timeframe leaders"
+  },
+  {
+    "file": "figures/analysis/horizon_curves.png",
+    "title": "Horizon curves for watch-list candidates",
+    "caption": "Left: edge versus baseline at +5/+10/+20 bars for 5m bullish harami, 15m evening star, 15m hammer, and daily ABCD/hammer bulls; curves are flat or noisy rather than decaying smoothly. Right: W and IW raw mean forward returns across horizons (n-weighted over timeframes) with the published 20-bar baseline marked \u00d7. Units are pp for edge and % for raw mean. Sources: candlestick-intraday/summary.csv, mnq-60m-daily/summary.csv, w-iw-validation/summary.csv.",
+    "alt": "Two-panel line chart: several flat edge curves across 5, 10 and 20 bars on the left; W and inverse-W raw mean curves with baseline crosses on the right.",
+    "section": "Horizon decay"
+  }
+]

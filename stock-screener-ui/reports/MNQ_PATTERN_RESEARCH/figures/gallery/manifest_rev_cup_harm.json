@@ -1,0 +1,623 @@
+{
+  "generated_from": "cached MNQ=F bars (MNQ_W_PATTERN/data) + chart_patterns detectors",
+  "figures": [
+    {
+      "file": "rev_head_shoulders_15m_2026-11-02.png",
+      "pattern": "head_shoulders",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-11-02 20:45 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-02 \u00b7 15m \u00b7 Head & Shoulders \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +0.79% (base +0.01%) \u00b7 +10 +1.14% (base +0.02%) \u00b7 +20 +2.16% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around 2026-11-02 20:45 IST showing a detected Head & Shoulders (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28886.75,
+        "signed_pct": {
+          "h5": 0.7936,
+          "h10": 1.1363,
+          "h20": 2.1567
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0105,
+          "h10": 0.021,
+          "h20": 0.0431
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "rev_inverse_head_shoulders_60m_2026-11-27.png",
+      "pattern": "inverse_head_shoulders",
+      "family": "reversal",
+      "timeframe": "60m",
+      "time_ist": "2026-11-27 21:00 IST",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-11-27 \u00b7 60m \u00b7 Inverse H&S \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 +1.63% (base -0.04%) \u00b7 +10 +2.26% (base -0.09%) \u00b7 +20 +1.94% (base -0.20%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 60m bars around 2026-11-27 21:00 IST showing a detected Inverse H&S (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 26541.75,
+        "signed_pct": {
+          "h5": 1.6267,
+          "h10": 2.2587,
+          "h20": 1.9403
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0427,
+          "h10": -0.0921,
+          "h20": -0.197
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_double_bottom_5m_2026-10-15.png",
+      "pattern": "double_bottom",
+      "family": "reversal",
+      "timeframe": "5m",
+      "time_ist": "2026-10-15 09:45 IST",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-10-15 \u00b7 5m \u00b7 Double Bottom \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 +0.16% (base -0.00%) \u00b7 +10 +0.23% (base -0.01%) \u00b7 +20 -0.03% (base -0.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around 2026-10-15 09:45 IST showing a detected Double Bottom (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 29888.25,
+        "signed_pct": {
+          "h5": 0.1648,
+          "h10": 0.23,
+          "h20": -0.0343
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0035,
+          "h10": -0.007,
+          "h20": -0.0141
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_triple_bottom_5m_2026-10-15.png",
+      "pattern": "triple_bottom",
+      "family": "reversal",
+      "timeframe": "5m",
+      "time_ist": "2026-10-15 09:45 IST",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-10-15 \u00b7 5m \u00b7 Triple Bottom \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 +0.16% (base -0.00%) \u00b7 +10 +0.23% (base -0.01%) \u00b7 +20 -0.03% (base -0.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around 2026-10-15 09:45 IST showing a detected Triple Bottom (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 29888.25,
+        "signed_pct": {
+          "h5": 0.1648,
+          "h10": 0.23,
+          "h20": -0.0343
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0035,
+          "h10": -0.007,
+          "h20": -0.0141
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_triple_top_5m_2026-10-12.png",
+      "pattern": "triple_top",
+      "family": "reversal",
+      "timeframe": "5m",
+      "time_ist": "2026-10-12 19:00 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-10-12 \u00b7 5m \u00b7 Triple Top \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 -0.03% (base +0.00%) \u00b7 +10 +0.24% (base +0.01%) \u00b7 +20 +0.15% (base +0.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around 2026-10-12 19:00 IST showing a detected Triple Top (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 30952.25,
+        "signed_pct": {
+          "h5": -0.0275,
+          "h10": 0.2415,
+          "h20": 0.1527
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0035,
+          "h10": 0.007,
+          "h20": 0.0141
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "rev_falling_wedge_15m_2026-11-12.png",
+      "pattern": "falling_wedge",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-11-12 20:00 IST",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-11-12 \u00b7 15m \u00b7 Falling Wedge \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 +0.74% (base -0.01%) \u00b7 +10 +0.66% (base -0.02%) \u00b7 +20 +0.16% (base -0.04%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around 2026-11-12 20:00 IST showing a detected Falling Wedge (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28328.0,
+        "signed_pct": {
+          "h5": 0.7369,
+          "h10": 0.6601,
+          "h20": 0.1553
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0105,
+          "h10": -0.021,
+          "h20": -0.0431
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_rising_wedge_15m_2026-11-04.png",
+      "pattern": "rising_wedge",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-11-04 05:45 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-04 \u00b7 15m \u00b7 Rising Wedge \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +1.31% (base +0.01%) \u00b7 +10 +1.49% (base +0.02%) \u00b7 +20 +0.16% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around 2026-11-04 05:45 IST showing a detected Rising Wedge (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28149.75,
+        "signed_pct": {
+          "h5": 1.3091,
+          "h10": 1.4902,
+          "h20": 0.1572
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0105,
+          "h10": 0.021,
+          "h20": 0.0431
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "rev_diamond_bottom_15m_2026-10-27.png",
+      "pattern": "diamond_bottom",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-10-27 05:30 IST",
+      "status": "forming",
+      "direction": "bullish",
+      "title": "2026-10-27 \u00b7 15m \u00b7 Diamond Bottom \u00b7 forming \u00b7 bullish",
+      "caption": "After breakout close: +5 -0.19% (base -0.01%) \u00b7 +10 -0.35% (base -0.02%) \u00b7 +20 -0.47% (base -0.04%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around 2026-10-27 05:30 IST showing a detected Diamond Bottom (forming, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 29557.75,
+        "signed_pct": {
+          "h5": -0.1928,
+          "h10": -0.3527,
+          "h20": -0.472
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0105,
+          "h10": -0.021,
+          "h20": -0.0431
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_diamond_top_15m_2026-11-30.png",
+      "pattern": "diamond_top",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-11-30 14:15 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-30 \u00b7 15m \u00b7 Diamond Top \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +0.20% (base +0.01%) \u00b7 +10 +0.03% (base +0.02%) \u00b7 +20 +0.51% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around 2026-11-30 14:15 IST showing a detected Diamond Top (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 27051.75,
+        "signed_pct": {
+          "h5": 0.1959,
+          "h10": 0.0342,
+          "h20": 0.5083
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0105,
+          "h10": 0.021,
+          "h20": 0.0431
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "rev_rounding_bottom_30m_2026-10-26.png",
+      "pattern": "rounding_bottom",
+      "family": "reversal",
+      "timeframe": "30m",
+      "time_ist": "2026-10-26 20:30 IST",
+      "status": "forming",
+      "direction": "bullish",
+      "title": "2026-10-26 \u00b7 30m \u00b7 Rounding Bottom \u00b7 forming \u00b7 bullish",
+      "caption": "After breakout close: +5 -0.08% (base -0.02%) \u00b7 +10 -0.29% (base -0.04%) \u00b7 +20 -0.21% (base -0.09%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 30m bars around 2026-10-26 20:30 IST showing a detected Rounding Bottom (forming, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 29545.0,
+        "signed_pct": {
+          "h5": -0.0804,
+          "h10": -0.2877,
+          "h20": -0.2141
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0209,
+          "h10": -0.0429,
+          "h20": -0.0929
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_v_bottom_1d_2025-04-09.png",
+      "pattern": "v_bottom",
+      "family": "reversal",
+      "timeframe": "1D",
+      "time_ist": "2025-04-09 (daily)",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2025-04-09 \u00b7 1D \u00b7 V Bottom \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 -4.68% (base +0.25%) \u00b7 +10 +0.17% (base +0.48%) \u00b7 +20 +4.45% (base +1.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 1D bars around 2025-04-09 (daily) showing a detected V Bottom (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 19288.75,
+        "signed_pct": {
+          "h5": -4.6841,
+          "h10": 0.1724,
+          "h20": 4.4547
+        },
+        "baseline_signed_pct": {
+          "h5": 0.2508,
+          "h10": 0.4839,
+          "h20": 1.011
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "rev_v_top_1d_2026-06-05.png",
+      "pattern": "v_top",
+      "family": "reversal",
+      "timeframe": "1D",
+      "time_ist": "2026-06-05 (daily)",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-06-05 \u00b7 1D \u00b7 V Top \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 -2.19% (base -0.25%) \u00b7 +10 -5.61% (base -0.48%) \u00b7 +20 -1.26% (base -1.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 1D bars around 2026-06-05 (daily) showing a detected V Top (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 29026.5,
+        "signed_pct": {
+          "h5": -2.1894,
+          "h10": -5.6052,
+          "h20": -1.2575
+        },
+        "baseline_signed_pct": {
+          "h5": -0.2508,
+          "h10": -0.4839,
+          "h20": -1.011
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "rev_one_two_three_reversal_60m_2026-10-22.png",
+      "pattern": "one_two_three_reversal",
+      "family": "reversal",
+      "timeframe": "60m",
+      "time_ist": "2026-10-22 21:30 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-10-22 \u00b7 60m \u00b7 1-2-3 Reversal \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +0.39% (base +0.04%) \u00b7 +10 +0.25% (base +0.09%) \u00b7 +20 +0.24% (base +0.20%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 60m bars around 2026-10-22 21:30 IST showing a detected 1-2-3 Reversal (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 29239.0,
+        "signed_pct": {
+          "h5": 0.3942,
+          "h10": 0.248,
+          "h20": 0.2351
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0427,
+          "h10": 0.0921,
+          "h20": 0.197
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "cup_curve_bearish_5m_2026-11-03.png",
+      "pattern": "curve_bearish",
+      "family": "curve_cup",
+      "timeframe": "5m",
+      "time_ist": "2026-11-03 02:20 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-03 \u00b7 5m \u00b7 Curve Pattern (Bearish) \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 -0.22% (base +0.00%) \u00b7 +10 -0.23% (base +0.01%) \u00b7 +20 -0.25% (base +0.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around 2026-11-03 02:20 IST showing a detected Curve Pattern (Bearish) (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28174.5,
+        "signed_pct": {
+          "h5": -0.2192,
+          "h10": -0.2325,
+          "h20": -0.2538
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0035,
+          "h10": 0.007,
+          "h20": 0.0141
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "cup_cup_handle_30m_2026-12-17.png",
+      "pattern": "cup_handle",
+      "family": "curve_cup",
+      "timeframe": "30m",
+      "time_ist": "2026-12-17 19:30 IST",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-17 \u00b7 30m \u00b7 Cup & Handle \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 +1.92% (base -0.02%) \u00b7 +10 +1.97% (base -0.04%) \u00b7 +20 +1.52% (base -0.09%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 30m bars around 2026-12-17 19:30 IST showing a detected Cup & Handle (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 27007.5,
+        "signed_pct": {
+          "h5": 1.9198,
+          "h10": 1.9745,
+          "h20": 1.5162
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0209,
+          "h10": -0.0429,
+          "h20": -0.0929
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "cup_inverse_cup_handle_5m_2026-11-06.png",
+      "pattern": "inverse_cup_handle",
+      "family": "curve_cup",
+      "timeframe": "5m",
+      "time_ist": "2026-11-06 00:10 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-06 \u00b7 5m \u00b7 Inverse Cup & Handle \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 -0.08% (base +0.00%) \u00b7 +10 -0.16% (base +0.01%) \u00b7 +20 -0.12% (base +0.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around 2026-11-06 00:10 IST showing a detected Inverse Cup & Handle (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 26900.5,
+        "signed_pct": {
+          "h5": -0.079,
+          "h10": -0.1552,
+          "h20": -0.119
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0035,
+          "h10": 0.007,
+          "h20": 0.0141
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "gap_breakaway_gap_5m_2026-11-04.png",
+      "pattern": "breakaway_gap",
+      "family": "continuation",
+      "timeframe": "5m",
+      "time_ist": "2026-11-04 10:45 IST",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-11-04 \u00b7 5m \u00b7 Breakaway Gap \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 +0.19% (base -0.00%) \u00b7 +10 +0.33% (base -0.01%) \u00b7 +20 +0.36% (base -0.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 5m bars around 2026-11-04 10:45 IST showing a detected Breakaway Gap (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28115.5,
+        "signed_pct": {
+          "h5": 0.1912,
+          "h10": 0.3326,
+          "h20": 0.3575
+        },
+        "baseline_signed_pct": {
+          "h5": -0.0035,
+          "h10": -0.007,
+          "h20": -0.0141
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "harm_abcd_1d_2023-08-07.png",
+      "pattern": "abcd",
+      "family": "harmonic",
+      "timeframe": "1D",
+      "time_ist": "2023-08-07 (daily)",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2023-08-07 \u00b7 1D \u00b7 ABCD \u00b7 confirmed \u00b7 bullish",
+      "caption": "After breakout close: +5 -1.39% (base +0.25%) \u00b7 +10 -3.23% (base +0.48%) \u00b7 +20 +0.32% (base +1.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 1D bars around 2023-08-07 (daily) showing a detected ABCD (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 15485.5,
+        "signed_pct": {
+          "h5": -1.39,
+          "h10": -3.2272,
+          "h20": 0.3164
+        },
+        "baseline_signed_pct": {
+          "h5": 0.2508,
+          "h10": 0.4839,
+          "h20": 1.011
+        },
+        "sign": 1
+      }
+    },
+    {
+      "file": "harm_gartley_1d_2023-09-01.png",
+      "pattern": "gartley",
+      "family": "harmonic",
+      "timeframe": "1D",
+      "time_ist": "2023-09-01 (daily)",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2023-09-01 \u00b7 1D \u00b7 Gartley \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +0.26% (base -0.25%) \u00b7 +10 +0.66% (base -0.48%) \u00b7 +20 +3.43% (base -1.01%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 1D bars around 2023-09-01 (daily) showing a detected Gartley (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 15516.25,
+        "signed_pct": {
+          "h5": 0.261,
+          "h10": 0.6558,
+          "h20": 3.4254
+        },
+        "baseline_signed_pct": {
+          "h5": -0.2508,
+          "h10": -0.4839,
+          "h20": -1.011
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "harm_bat_60m_2026-11-11.png",
+      "pattern": "bat",
+      "family": "harmonic",
+      "timeframe": "60m",
+      "time_ist": "2026-11-11 20:30 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-11 \u00b7 60m \u00b7 Bat \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +0.23% (base +0.04%) \u00b7 +10 +0.85% (base +0.09%) \u00b7 +20 +1.29% (base +0.20%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 60m bars around 2026-11-11 20:30 IST showing a detected Bat (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28549.5,
+        "signed_pct": {
+          "h5": 0.2286,
+          "h10": 0.8459,
+          "h20": 1.2916
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0427,
+          "h10": 0.0921,
+          "h20": 0.197
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "harm_butterfly_15m_2026-11-10.png",
+      "pattern": "butterfly",
+      "family": "harmonic",
+      "timeframe": "15m",
+      "time_ist": "2026-11-10 01:00 IST",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-11-10 \u00b7 15m \u00b7 Butterfly \u00b7 confirmed \u00b7 bearish",
+      "caption": "After breakout close: +5 +0.14% (base +0.01%) \u00b7 +10 -0.10% (base +0.02%) \u00b7 +20 +0.17% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars around 2026-11-10 01:00 IST showing a detected Butterfly (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked.",
+      "outcome": {
+        "entry": 28044.5,
+        "signed_pct": {
+          "h5": 0.1408,
+          "h10": -0.1025,
+          "h20": 0.1694
+        },
+        "baseline_signed_pct": {
+          "h5": 0.0105,
+          "h10": 0.021,
+          "h20": 0.0431
+        },
+        "sign": -1
+      }
+    },
+    {
+      "file": "wiw_W_15m_2026-12-04.png",
+      "pattern": "w_pattern",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-12-04 15:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bullish",
+      "title": "2026-12-04 \u00b7 15m \u00b7 W \u00b7 confirmed \u00b7 bullish",
+      "caption": "Curated from the MNQ W report gallery (same cached bars); full L-B1-P-B2-R structure drawn by the W scanner. Detector example; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars showing the five-point W structure with neckline and target.",
+      "outcome": {
+        "source": "MNQ_W_PATTERN/events.csv",
+        "after5_pct": 0.071
+      }
+    },
+    {
+      "file": "wiw_InverseW_15m_2026-12-04.png",
+      "pattern": "inverse_w",
+      "family": "reversal",
+      "timeframe": "15m",
+      "time_ist": "2026-12-04 07:30:00+05:30",
+      "status": "confirmed",
+      "direction": "bearish",
+      "title": "2026-12-04 \u00b7 15m \u00b7 Inverse W \u00b7 confirmed \u00b7 bearish",
+      "caption": "Curated from the MNQ W report gallery (same cached bars); full L-B1-P-B2-R structure drawn by the W scanner. Detector example; not evidence of edge.",
+      "alt": "Dark candlestick chart of MNQ=F 15m bars showing the five-point Inverse W structure with neckline and target.",
+      "outcome": {
+        "source": "MNQ_W_PATTERN/events.csv",
+        "after5_pct": 1.474
+      }
+    }
+  ],
+  "covered": [
+    "head_shoulders",
+    "inverse_head_shoulders",
+    "double_bottom",
+    "triple_bottom",
+    "triple_top",
+    "falling_wedge",
+    "rising_wedge",
+    "diamond_bottom",
+    "diamond_top",
+    "rounding_bottom",
+    "v_bottom",
+    "v_top",
+    "one_two_three_reversal",
+    "curve_bearish",
+    "cup_handle",
+    "inverse_cup_handle",
+    "breakaway_gap",
+    "abcd",
+    "gartley",
+    "bat",
+    "butterfly",
+    "wiw_W",
+    "wiw_Inverse W"
+  ],
+  "skipped": {
+    "double_top": "no registered detector (only a probe in the core lane); not charted",
+    "island_reversal": "zero detections at every TF in the cached MNQ data",
+    "exhaustion_gap": "zero detections at every TF in the cached MNQ data",
+    "crab": "zero detections at every TF in the cached MNQ data"
+  },
+  "superseded_files": [
+    "cup_cup_handle_1d_2026-06-24.png",
+    "cup_curve_bearish_5m_2026-10-12.png",
+    "cup_inverse_cup_handle_5m_2026-10-22.png",
+    "gap_breakaway_gap_1d_2025-05-14.png",
+    "harm_bat_30m_2026-11-11.png",
+    "rev_v_top_1d_2022-02-11.png"
+  ],
+  "superseded_note": "Earlier renders from the same run with different exemplar anchors; kept per the never-delete-report-artifacts rule, NOT part of the gallery set."
+}
