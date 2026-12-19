@@ -205,13 +205,12 @@ def test_detect_fvg_bullish_exact_zone():
     fvg = detect_fvg(frame, BREAK_IDX, 1)
 
     assert fvg is not None
+    assert set(fvg) == {"index", "direction", "bottom", "top", "size"}
     assert fvg["index"] == BREAK_IDX
     assert fvg["direction"] == 1
     assert fvg["bottom"] == pytest.approx(97.5)
     assert fvg["top"] == pytest.approx(98.5)
     assert fvg["size"] == pytest.approx(1.0)
-    expected_atr = float(atr_series(frame, 14).iloc[BREAK_IDX])
-    assert fvg["size_atr"] == pytest.approx(1.0 / expected_atr)
 
 
 def test_detect_fvg_bearish_exact_zone():
@@ -219,13 +218,30 @@ def test_detect_fvg_bearish_exact_zone():
     fvg = detect_fvg(frame, BREAK_IDX, -1)
 
     assert fvg is not None
+    assert set(fvg) == {"index", "direction", "bottom", "top", "size"}
     assert fvg["index"] == BREAK_IDX
     assert fvg["direction"] == -1
     assert fvg["bottom"] == pytest.approx(101.5)
     assert fvg["top"] == pytest.approx(102.5)
     assert fvg["size"] == pytest.approx(1.0)
-    expected_atr = float(atr_series(frame, 14).iloc[BREAK_IDX])
-    assert fvg["size_atr"] == pytest.approx(1.0 / expected_atr)
+
+
+def test_detect_fvg_accepts_tiny_positive_gap():
+    closes = list(LONG_CLOSES)
+    closes[BREAK_IDX] = 98.25  # low[17] - high[15] = 0.25
+    fvg = detect_fvg(_frame(closes), BREAK_IDX, 1)
+
+    assert fvg is not None
+    assert fvg["size"] == pytest.approx(0.25)
+
+
+def test_detect_fvg_rejects_touching_wicks():
+    closes = list(LONG_CLOSES)
+    closes[BREAK_IDX] = 98.0  # low[17] == high[15]
+    assert detect_fvg(_frame(closes), BREAK_IDX, 1) is None
+
+    mirror = [200 - close for close in closes]
+    assert detect_fvg(_frame(mirror), BREAK_IDX, -1) is None
 
 
 def test_detect_fvg_none_when_no_gap():

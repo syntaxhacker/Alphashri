@@ -274,11 +274,15 @@ def build_trendlines(
 def _fvg_at(
     high: np.ndarray,
     low: np.ndarray,
-    atr: np.ndarray,
     i: int,
     direction: int,
 ) -> dict | None:
-    """FVG at bar ``i`` (third candle), or ``None`` when it does not exist."""
+    """Three-candle wick FVG at bar ``i``, or ``None``.
+
+    The FVG is defined only by the candle highs/lows: bullish when
+    ``low[i] > high[i-2]``, bearish when ``high[i] < low[i-2]``.  There is no
+    size threshold beyond that strict inequality.
+    """
     if direction not in (1, -1) or i < 2 or i >= len(high) or i >= len(low):
         return None
     if direction == 1:
@@ -289,33 +293,29 @@ def _fvg_at(
         if not high[i] < low[i - 2]:
             return None
         bottom, top = float(high[i]), float(low[i - 2])
-    size = top - bottom
-    a = float(atr[i]) if 0 <= i < len(atr) else 0.0
-    size_atr = size / a if a > 0 and np.isfinite(a) else 0.0
     return {
         "index": int(i),
         "direction": int(direction),
         "bottom": bottom,
         "top": top,
-        "size": size,
-        "size_atr": size_atr,
+        "size": top - bottom,
     }
 
 
 def detect_fvg(df, i: int, direction: int) -> dict | None:
     """Detect a bullish (``direction=1``) or bearish (``-1``) FVG at bar ``i``.
 
-    Bullish: ``low[i] > high[i-2]`` with zone ``[high[i-2], low[i]]``.
-    Bearish: ``high[i] < low[i-2]`` with zone ``[high[i], low[i-2]]``.
-    ``size_atr`` divides the zone height by ATR14 at ``i`` (0 when ATR is 0).
+    FVG is defined only by the candle highs/lows (three-candle imbalance):
+    bullish ``low[i] > high[i-2]`` with zone ``[high[i-2], low[i]]``, bearish
+    ``high[i] < low[i-2]`` with zone ``[high[i], low[i-2]]``.  No ATR or points
+    threshold is applied.
     """
     frame = _prepare(df)
     if frame is None or i < 2 or i >= len(frame):
         return None
     high = frame["high"].to_numpy(dtype=float, copy=False)
     low = frame["low"].to_numpy(dtype=float, copy=False)
-    atr = _atr_array(frame)
-    return _fvg_at(high, low, atr, int(i), int(direction))
+    return _fvg_at(high, low, int(i), int(direction))
 
 
 def _make_signal(
@@ -387,7 +387,8 @@ def detect_signals(
     A resistance break is the first bar whose close is above the line (plus
     ``break_tol_atr * ATR``) after a close at or below it; support breaks mirror
     that below the line.  The most recent FVG in
-    ``[i - fvg_lookback + 1, i]`` must agree with the break direction.
+    ``[i - fvg_lookback + 1, i]`` must agree with the break direction; the FVG
+    is the pure three-candle high/low imbalance (no ATR or points threshold).
     Near-identical lines are deduplicated first, and at most one long and one
     short signal is emitted per bar (best by touches, then distance to the
     line, then ``p2`` recency).  A line is deactivated once it produces a
@@ -424,8 +425,8 @@ def detect_signals(
     lines = _dedupe_trendlines(lines, atr, tol_atr=_DEFAULT_TOL_ATR)
 
     # FVG per bar is independent of the lines, so compute each zone once.
-    bull_fvg = [_fvg_at(high, low, atr, i, 1) for i in range(n)]
-    bear_fvg = [_fvg_at(high, low, atr, i, -1) for i in range(n)]
+    bull_fvg = [_fvg_at(high, low, i, 1) for i in range(n)]
+    bear_fvg = [_fvg_at(high, low, i, -1) for i in range(n)]
 
     starts: dict[int, list[Trendline]] = {}
     for line in lines:

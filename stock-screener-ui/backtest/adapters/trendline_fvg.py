@@ -238,6 +238,14 @@ class TrendlineFvgCandleAdapter:
                     return _bar_time(candles, df, idx).isoformat()
                 return None
 
+            # Pure 3-candle gap: bottom/top are the only FVG inputs the
+            # adapter needs. Size is plain arithmetic, never a filter.
+            fvg_bottom = _first_finite(sig.get("fvg_bottom"), zone.get("bottom"))
+            fvg_top = _first_finite(sig.get("fvg_top"), zone.get("top"))
+            fvg_size = _first_finite(sig.get("fvg_size"), zone.get("size"))
+            if fvg_size is None and fvg_bottom is not None and fvg_top is not None:
+                fvg_size = fvg_top - fvg_bottom
+
             extra = {
                 "trendline_kind": sig.get("trendline_kind") or line.get("kind"),
                 "trendline_p1_time": _time_field("trendline_p1_time", "p1_idx"),
@@ -248,8 +256,9 @@ class TrendlineFvgCandleAdapter:
                 "trendline_p2_price": _first_finite(
                     sig.get("trendline_p2_price"), line.get("p2_price")
                 ),
-                "fvg_bottom": _first_finite(sig.get("fvg_bottom"), zone.get("bottom")),
-                "fvg_top": _first_finite(sig.get("fvg_top"), zone.get("top")),
+                "fvg_bottom": fvg_bottom,
+                "fvg_top": fvg_top,
+                "fvg_size": fvg_size,
                 "signal_rr": _finite(sig.get("rr")),
                 "signal_idx": pos["signal_idx"],
                 "entry_mode": "next_open",

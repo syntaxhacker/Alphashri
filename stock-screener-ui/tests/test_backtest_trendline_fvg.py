@@ -356,6 +356,8 @@ def test_trade_record_fields_and_contract(core):
     assert trade["trendline_p2_price"] == 94.0
     assert trade["fvg_bottom"] == 98.0
     assert trade["fvg_top"] == 99.5
+    assert trade["fvg_size"] == pytest.approx(1.5)
+    assert "fvg_size_atr" not in trade
     assert trade["signal_rr"] == pytest.approx(5.0 / 3.0)
     assert trade["signal_idx"] == 1
     assert trade["entry_mode"] == "next_open"
@@ -393,6 +395,23 @@ def test_nested_core_trendline_and_fvg_fields_are_mapped(core):
     assert trade["trendline_p2_price"] == 98.0
     assert trade["fvg_bottom"] == 97.5
     assert trade["fvg_top"] == 98.5
+    assert trade["fvg_size"] == pytest.approx(1.0)  # top - bottom, no ATR
+
+
+def test_fvg_size_is_plain_arithmetic_and_size_atr_is_never_required(core):
+    signal = _signal(
+        # Tiny gap on purpose: the adapter must never threshold on gap size.
+        fvg={"bottom": 98.0, "top": 98.01, "size": 0.01, "size_atr": 123.0},
+    )
+    for key in ("fvg_bottom", "fvg_top"):
+        signal.pop(key)
+    trades = _run(_long_frame(), core, signals=[signal])
+
+    assert len(trades) == 1
+    assert trades[0]["fvg_bottom"] == 98.0
+    assert trades[0]["fvg_top"] == 98.01
+    assert trades[0]["fvg_size"] == pytest.approx(0.01)
+    assert "fvg_size_atr" not in trades[0]
 
 
 def test_adapter_is_registered_on_import():
