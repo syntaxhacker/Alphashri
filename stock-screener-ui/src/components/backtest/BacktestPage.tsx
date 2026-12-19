@@ -1,12 +1,12 @@
 import { Alert, Text, Box, Button, Center, Loader } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconAlertCircle } from "@/components/common/Icons";
-import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense } from "solid-js";
+import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense, onCleanup } from "solid-js";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { useBacktestQueryParams } from "./useBacktestQueryParams";
-import { BacktestConfig, BacktestProgress, TradeHistoryTable } from ".";
-import { BacktestLeftPanel } from "./BacktestPanels";
+import { BacktestConfig, TradeHistoryTable } from ".";
+import { BacktestLeftPanel, BacktestRunProgress } from "./BacktestPanels";
 import { BacktestToolbar } from "./BacktestToolbar";
 import { BacktestRightRail } from "./BacktestRightRail";
 import { CollapsiblePanel } from "./CollapsiblePanel";
@@ -46,6 +46,7 @@ import {
   setSelectedSymbols,
   resetBacktestState,
   applyPatternStrategy,
+  setProgress,
 } from "../../state/backtest";
 import { paramsToPatternStrategy, patternComboExpression } from "../../config/patternStrategy";
 import { timeframeLabel } from "../../config/backtestTimeframes";
@@ -54,6 +55,7 @@ import {
   fetchStrategies,
   fetchVariations,
   fetchChartData,
+  fetchProgress,
   getLastBacktestRunCapture,
 } from "../../api/backtest";
 import type { BacktestStats, PooledRawTrade } from "../../types/backtest";
@@ -65,6 +67,22 @@ function humanizeStrategyId(id: string | null | undefined): string {
     .replace(/[_-]+/g, " ")
     .trim()
     .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Map a raw error string to what the user should see. Fetch rejects with
+ * "Failed to fetch" / "Load failed" on a dead connection; that is actionable
+ * (retry) but unreadable as-is. Backend 400/500 details already arrive
+ * human-readable and keep their exact text with no retry affordance.
+ */
+export function describeBacktestError(message: string): { text: string; retryable: boolean } {
+  if (/failed to fetch|network\s*error|load failed|network request failed|fetch failed/i.test(message)) {
+    return {
+      text: "Could not reach the backtest API. Check your connection and try again.",
+      retryable: true,
+    };
+  }
+  return { text: message, retryable: false };
 }
 
 function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
@@ -375,7 +393,7 @@ function EmptyPanel(props: { children?: string; testId?: string }) {
 export function BacktestPage() {
   const state = useStoreSnapshot(subscribe, getBacktestState);
   const holidaySnap = useStoreSnapshot(subscribeToHolidays, getHolidayState);
-  useBacktestQueryParams();
+  const queryParams = useBacktestQueryParams();
   const [activeTab, setActiveTab] = createSignal<string>("results");
   const [tradeFilters, setTradeFilters] = createSignal<TradeFilters>(DEFAULT_TRADE_FILTERS);
   const [equityOpen, setEquityOpen] = createSignal(true);
@@ -392,6 +410,33 @@ export function BacktestPage() {
   const symbols = createMemo(() => state().results?.map((r: any) => r.symbol) ?? []);
   const hasResults = () => Boolean(state().results && state().results!.length > 0);
   const hasRun = () => state().results !== null;
+  // Rows can exist with every symbol at zero trades (the API now returns them
+  // so the table shows what was tested). That is still a no-trades run: keep
+  // the rows in Results, but do not claim there is a chart to show.
+  const hasTradeRows = () => (state().results ?? []).some((r: any) => (r.trades ?? 0) > 0);
+  const backtestError = createMemo(() => {
+    const message = state().error;
+    return message ? describeBacktestError(message) : null;
+  });
+
+  // The run is one long request, so the page polls the backend's progress
+  // state while it runs; without this the overlay stays at "0/N Starting…".
+  createEffect(() => {
+    if (!state().isRunning) return;
+    let active = true;
+    const poll = async () => {
+      const progress = await fetchProgress();
+      // Ignore the previous run's final state until this run flips `running`.
+      if (!active || !progress || !progress.running || !getBacktestState().isRunning) return;
+      setProgress({ current: progress.current, total: progress.total, message: progress.message });
+    };
+    void poll();
+    const timer = setInterval(poll, 1000);
+    onCleanup(() => {
+      active = false;
+      clearInterval(timer);
+    });
+  });
 
   // Single-symbol invariant (D12): the chart symbol is the one source. The
   // trades panel derives its symbol and rows from it instead of trusting the
@@ -518,6 +563,41 @@ export function BacktestPage() {
       data-testid="backtest-view"
       id="backtest-main"
     >
+      <Show when={queryParams.issues().length > 0}>
+        <Box className="flex-shrink-0 px-2 pt-2" data-testid="backtest-url-notice">
+          <Alert
+            icon={<IconAlertCircle size={16} />}
+            title="URL parameters adjusted"
+            color="warning"
+            variant="light"
+            data-testid="backtest-url-banner"
+            withCloseButton
+            onClose={queryParams.dismissIssues}
+            action={
+              <Button
+                size="xs"
+                variant="subtle"
+                color="warning"
+                onClick={queryParams.clearUrlParams}
+                data-testid="backtest-url-clear"
+              >
+                Clear URL params
+              </Button>
+            }
+          >
+            <div className="flex flex-col gap-0.5" data-testid="backtest-url-issues">
+              <For each={queryParams.issues()}>
+                {(issue) => (
+                  <Text size="xs" span>
+                    {issue}
+                  </Text>
+                )}
+              </For>
+            </div>
+          </Alert>
+        </Box>
+      </Show>
+
       <BacktestToolbar
         strategyLabel={strategyLabel()}
         symbolCount={state().selectedSymbols.length}
@@ -535,7 +615,7 @@ export function BacktestPage() {
         <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden" style={{ position: "relative", flex: 1, "min-width": 0, "min-height": 0, display: "flex", "flex-direction": "column", overflow: "hidden" }}>
           <Box className="relative flex-1 min-h-0 min-w-0">
           <Show
-            when={hasResults()}
+            when={hasTradeRows()}
             fallback={
               <Show
                 when={hasRun()}
@@ -811,12 +891,12 @@ export function BacktestPage() {
               data-testid="progress-overlay"
               style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", "z-index": 5 }}
             >
-              <BacktestProgress progress={{ current: state().progress.current, total: state().progress.total, message: state().progress.message }} />
+              <BacktestRunProgress progress={{ current: state().progress.current, total: state().progress.total, message: state().progress.message }} />
             </Box>
           </Show>
 
-          <Show when={state().error}>
-            {(message) => (
+          <Show when={backtestError()}>
+            {(info) => (
               <Box style={{ position: "absolute", top: "8px", left: "50%", transform: "translateX(-50%)", "z-index": 6, "max-width": "560px" }}>
                 <Alert
                   icon={<IconAlertCircle size={16} />}
@@ -826,8 +906,23 @@ export function BacktestPage() {
                   data-testid="backtest-error"
                   withCloseButton
                   onClose={() => setError(null)}
+                  action={
+                    info().retryable ? (
+                      <Button
+                        size="xs"
+                        variant="white"
+                        data-testid="backtest-error-retry"
+                        onClick={() => {
+                          setError(null);
+                          void actions.handleRunBacktest();
+                        }}
+                      >
+                        Retry
+                      </Button>
+                    ) : undefined
+                  }
                 >
-                  {message()}
+                  {info().text}
                 </Alert>
               </Box>
             )}

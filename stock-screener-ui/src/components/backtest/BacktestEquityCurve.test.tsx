@@ -23,6 +23,7 @@ import {
   BacktestEquityCurve,
   buildEquityCurveOption,
   deriveEquityCurve,
+  maxDrawdownPctText,
   niceDrawdownInterval,
   EQUITY_CHART_HEIGHT,
 } from "./BacktestEquityCurve";
@@ -211,23 +212,35 @@ describe("axis configuration (drawdown pane density)", () => {
     expect(opt.grid[1]).toMatchObject({ top: 156, height: 68 });
   });
 
-  test("Max DD annotation flips inside the plot at the edges, full text kept", () => {
-    const posFor = (nets: number[]) => {
-      const series = deriveEquityCurve(
-        nets.map((net_pnl, i) =>
-          trade({ exit_time: `2026-01-${String(5 + i).padStart(2, "0")}T04:30:00Z`, net_pnl }),
-        ),
-      );
-      return (buildEquityCurveOption(series) as any).series[1].markPoint.label;
-    };
-    // Trough index 2 of 4 points (frac 0.67) -> label to the left of the point.
-    const late = posFor([100, -150, 100]);
-    expect(late.position).toBe("left");
-    expect(late.formatter).toBe("Max DD ₹150 (150.0% of peak)");
-    // Trough early (frac < 0.25) -> label to the right.
-    expect(posFor([1000, -500, ...Array(10).fill(10)]).position).toBe("right");
-    // Trough mid-plot -> above the point.
-    expect(posFor([100, 100, -150, 100, 100, 100]).position).toBe("top");
+  test("Max DD dot marks the trough with no in-plot label (the footer carries the text)", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    const [dot] = opt.series[1].markPoint.data;
+    expect(dot.coord).toEqual([2, -150]);
+    expect(dot.label.show).toBe(false);
+  });
+
+  test("no positive peak: pct reads '— of peak', never a measured 0.0%", () => {
+    expect(maxDrawdownPctText(150, 150)).toBe("150.0% of peak");
+    expect(maxDrawdownPctText(100, 0)).toBe("— of peak");
+    expect(maxDrawdownPctText(0, 0)).toBe("0.0% of peak");
+    const allLosses = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: -50 }),
+      trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: -50 }),
+    ]);
+    // The drawdown pane still gets its trough dot; only the misleading 0.0%
+    // text is gone (rendered as the footer's "— of peak").
+    expect((buildEquityCurveOption(allLosses) as any).series[1].markPoint.data[0].coord).toEqual([2, -100]);
+  });
+
+  test("repeated session dates render one x-axis tick, not duplicates", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    const formatter = opt.xAxis[1].axisLabel.formatter;
+    // The synthetic start point reuses the first trade's date.
+    expect(opt.xAxis[1].data).toEqual(["2026-01-05", "2026-01-05", "2026-01-06", "2026-01-07"]);
+    expect(formatter("2026-01-05", 0)).toBe("2026-01-05");
+    expect(formatter("2026-01-05", 1)).toBe("");
+    expect(formatter("2026-01-06", 2)).toBe("2026-01-06");
+    expect(formatter("2026-01-07", 3)).toBe("2026-01-07");
   });
 });
 
@@ -255,6 +268,19 @@ describe("BacktestEquityCurve component", () => {
     expect(opt.series[0].data).toEqual([0, 100, -50, 50]);
     expect(opt.series[1].data).toEqual([0, 0, -150, -50]);
     expect(mocks.init.mock.calls[0]![0]).toBe(host);
+  });
+
+  test("footer dashes the MaxDD percentage when there is no positive peak", () => {
+    render(() => (
+      <BacktestEquityCurve
+        trades={[
+          trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: -50 }),
+          trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: -50 }),
+        ]}
+      />
+    ));
+    expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("Max DD ₹100 (— of peak)");
+    expect(screen.getByTestId("backtest-equity-maxdd")).not.toHaveTextContent("0.0% of peak");
   });
 
   test("custom title replaces the default", () => {

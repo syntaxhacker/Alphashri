@@ -240,12 +240,26 @@ describe("BacktestResultsTable", () => {
     expect(screen.getByTestId("pf-TCS")).toHaveTextContent("∞");
   });
 
-  it("handles zero values", () => {
+  it("handles zero values: a zero-trade row dashes PF/WR instead of claiming 0.0 / 0%", () => {
     const results = [mockResult({ net_pnl: 0, trades: 0, win_rate: 0, pf: 0 })];
     render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
     expect(screen.getByTestId("net-pnl-TCS")).toHaveTextContent("₹0.0K");
     expect(screen.getByTestId("trades-TCS")).toHaveTextContent("0");
+    expect(screen.getByTestId("wr-TCS")).toHaveTextContent("—");
+    expect(screen.getByTestId("pf-TCS")).toHaveTextContent("—");
+  });
+
+  it("keeps a real 0% WR / 0.0 PF when the row actually traded", () => {
+    const results = [mockResult({ trades: 3, win_rate: 0, pf: 0 })];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
     expect(screen.getByTestId("wr-TCS")).toHaveTextContent("0%");
     expect(screen.getByTestId("pf-TCS")).toHaveTextContent("0.0");
+  });
+
+  it("drops the sign from a P&L that rounds to zero (never ₹-0.0K)", () => {
+    const results = [mockResult({ net_pnl: -0.004, expectancy: -49.9, avg_loss: -0.0001 })];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("net-pnl-TCS")).toHaveTextContent("₹0.0K");
+    expect(screen.getByTestId("net-pnl-TCS")).not.toHaveTextContent("-0.0K");
   });
 });

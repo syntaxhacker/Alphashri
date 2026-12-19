@@ -4,8 +4,8 @@ import * as palette from "@/ui/palette";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import type { TableColumnDef } from "../common/TanStackTable";
 import type { BacktestResult } from "../../types/backtest";
-import { getPnLTextColor, getWinRateColor, formatPnl } from "../../utils/ui-helpers";
-import { formatPf, formatInrK } from "./BacktestSummary";
+import { getPnLTextColor, getWinRateColor } from "../../utils/ui-helpers";
+import { formatPf, formatInrK, formatPnlDisplay } from "./BacktestSummary";
 import { TanStackTable } from "../common/TanStackTable";
 
 interface BacktestResultsTableProps {
@@ -111,7 +111,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
         return (
           <div class="flex items-center justify-end">
             <Text c={getPnLTextColor(val)} fw={500} data-testid={`net-pnl-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
-              {formatPnl(val)}
+              {formatPnlDisplay(val)}
             </Text>
           </div>
         );
@@ -139,10 +139,11 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.win_rate;
+        const noTrades = (row.original.trades ?? 0) === 0;
         return (
           <div class="flex items-center justify-end">
-            <Text c={getWinRateColor(val)} data-testid={`wr-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
-              {`${(val ?? 0).toFixed(0)}%`}
+            <Text c={noTrades ? undefined : getWinRateColor(val)} data-testid={`wr-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
+              {noTrades ? "—" : `${(val ?? 0).toFixed(0)}%`}
             </Text>
           </div>
         );
@@ -159,7 +160,9 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       cell: ({ row }) => (
         <div class="flex items-center justify-end">
           <Text data-testid={`pf-${row.original.symbol}`} ta="right" className="font-mono tabular-nums">
-            {formatPf(row.original.pf !== undefined ? row.original.pf : row.original.profit_factor)}
+            {(row.original.trades ?? 0) === 0
+              ? "—"
+              : formatPf(row.original.pf !== undefined ? row.original.pf : row.original.profit_factor)}
           </Text>
         </div>
       ),
@@ -190,26 +193,26 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
         />
         <DetailItem
           label="Expectancy"
-          value={r.expectancy != null && hasTrades ? formatPnl(r.expectancy) : "—"}
+          value={r.expectancy != null && hasTrades ? formatPnlDisplay(r.expectancy) : "—"}
           testid={`detail-expectancy-${r.symbol}`}
         />
         <DetailItem
           label="MaxDD"
           value={
             showMaxDD
-              ? `${formatInrK(r.max_drawdown!.abs_inr)}${r.max_drawdown!.pct != null ? ` (${r.max_drawdown!.pct.toFixed(1)}% of peak)` : " (— of peak)"}`
+              ? `${formatInrK(r.max_drawdown!.abs_inr)}${r.max_drawdown!.pct != null && (r.max_drawdown!.pct > 0 || r.max_drawdown!.abs_inr === 0) ? ` (${r.max_drawdown!.pct.toFixed(1)}% of peak)` : " (— of peak)"}`
               : "—"
           }
           testid={`detail-maxdd-${r.symbol}`}
         />
         <DetailItem
           label="Avg W/L"
-          value={`${showAvgWin ? formatPnl(r.avg_win!) : "—"} / ${showAvgLoss ? formatPnl(r.avg_loss!) : "—"}`}
+          value={`${showAvgWin ? formatPnlDisplay(r.avg_win!) : "—"} / ${showAvgLoss ? formatPnlDisplay(r.avg_loss!) : "—"}`}
           testid={`detail-avgwl-${r.symbol}`}
         />
         <DetailItem
           label="Gross P/L"
-          value={`${r.gross_profit != null && (r.wins == null || r.wins > 0) ? formatPnl(r.gross_profit) : "—"} / ${r.gross_loss != null && (r.losses == null || r.losses > 0) ? formatPnl(-Math.abs(r.gross_loss)) : "—"}`}
+          value={`${r.gross_profit != null && (r.wins == null || r.wins > 0) ? formatPnlDisplay(r.gross_profit) : "—"} / ${r.gross_loss != null && (r.losses == null || r.losses > 0) ? formatPnlDisplay(-Math.abs(r.gross_loss)) : "—"}`}
           testid={`detail-grosspl-${r.symbol}`}
         />
         <DetailItem

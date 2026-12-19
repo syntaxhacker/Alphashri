@@ -35,6 +35,7 @@ vi.mock("../../api/backtest", () => ({
   fetchStrategies: vi.fn(async () => {}),
   fetchVariations: vi.fn(async () => {}),
   fetchChartData: vi.fn(async () => {}),
+  fetchProgress: vi.fn(async () => null),
 }));
 
 vi.mock("../../api/walkforward", () => ({

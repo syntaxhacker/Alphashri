@@ -60,6 +60,15 @@ export function formatPf(pf: number | null | undefined): string {
   return pf.toFixed(1);
 }
 
+/**
+ * Signed compact P&L for display. A value that rounds to ₹0.0K at one decimal
+ * loses its sign: "₹-0.0K" reads as a real loss and "+₹0.0K" as a real gain.
+ */
+export function formatPnlDisplay(value: number): string {
+  if (Number((value / 1000).toFixed(1)) === 0) return "₹0.0K";
+  return formatPnlShared(value);
+}
+
 export function formatCosts(totalCosts: number): string {
   return `₹${(totalCosts / 1000).toFixed(1)}K`;
 }
@@ -235,13 +244,16 @@ export function BacktestSummary(props: BacktestSummaryProps) {
             >
               <Metric
                 label="Net PnL"
-                value={formatPnlShared(netPnl)}
+                value={formatPnlDisplay(netPnl)}
                 tone={toneFor(netPnl)}
                 testid="summary-net-pnl"
               />
+              {/* A run with no trades has no measured PF/WR: 0.0 / 0% would
+                  read as real performance, so dash them like the other
+                  inapplicable metrics. */}
               <Metric
                 label="PF"
-                value={formatPf(t.pf !== undefined ? t.pf : t.profit_factor)}
+                value={hasTrades ? formatPf(t.pf !== undefined ? t.pf : t.profit_factor) : "—"}
                 title="Profit factor — gross profit ÷ |gross loss| (∞ when no losses)"
                 testid="summary-pf"
               />
@@ -253,7 +265,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="WR"
-                value={`${winRate.toFixed(0)}%`}
+                value={hasTrades ? `${winRate.toFixed(0)}%` : "—"}
                 subtext="all symbols"
                 title="Win rate (all symbols) — wins ÷ (wins + losses); breakeven trades excluded"
                 testid="summary-wr"
@@ -265,7 +277,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
             >
               <Metric
                 label="Expectancy"
-                value={showExpectancy ? formatPnlShared(t.expectancy!) : "—"}
+                value={showExpectancy ? formatPnlDisplay(t.expectancy!) : "—"}
                 tone={showExpectancy ? toneFor(t.expectancy) : undefined}
                 title="Expectancy — average net P&L per trade"
                 testid="summary-expectancy"
@@ -277,7 +289,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 tone={showMaxDD ? "error" : undefined}
                 subtext={
                   showMaxDD
-                    ? maxDD!.pct != null
+                    ? maxDD!.pct != null && (maxDD!.pct > 0 || maxDD!.abs_inr === 0)
                       ? `${maxDD!.pct.toFixed(1)}% of peak`
                       : "— of peak"
                     : undefined
@@ -336,7 +348,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="Gross"
-                value={formatPnlShared(grossPnl)}
+                value={formatPnlDisplay(grossPnl)}
                 tone={toneFor(grossPnl)}
                 title="Gross P&L before trading costs"
                 testid="summary-gross"
@@ -344,7 +356,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="Gross Profit"
-                value={showGrossProfit ? formatPnlShared(t.gross_profit!) : "—"}
+                value={showGrossProfit ? formatPnlDisplay(t.gross_profit!) : "—"}
                 tone={showGrossProfit ? "success" : undefined}
                 title="Sum of winning trades' net P&L"
                 testid="summary-gross-profit"
@@ -353,7 +365,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               <Metric
                 label="Gross Loss"
                 // Backend gross_loss is a positive magnitude — negate for signed display.
-                value={showGrossLoss ? formatPnlShared(-Math.abs(t.gross_loss!)) : "—"}
+                value={showGrossLoss ? formatPnlDisplay(-Math.abs(t.gross_loss!)) : "—"}
                 tone={showGrossLoss ? "error" : undefined}
                 title="Sum of losing trades' net P&L (backend magnitude, shown negative)"
                 testid="summary-gross-loss"
@@ -361,14 +373,14 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="Avg Win"
-                value={showAvgWin ? formatPnlShared(t.avg_win!) : "—"}
+                value={showAvgWin ? formatPnlDisplay(t.avg_win!) : "—"}
                 tone={showAvgWin ? "success" : undefined}
                 testid="summary-avg-win"
                 valueSize="md"
               />
               <Metric
                 label="Avg Loss"
-                value={showAvgLoss ? formatPnlShared(t.avg_loss!) : "—"}
+                value={showAvgLoss ? formatPnlDisplay(t.avg_loss!) : "—"}
                 tone={showAvgLoss ? "error" : undefined}
                 testid="summary-avg-loss"
                 valueSize="md"

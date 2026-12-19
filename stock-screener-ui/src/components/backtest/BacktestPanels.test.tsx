@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestLeftPanel } from "./BacktestPanels";
+import { BacktestLeftPanel, BacktestRunProgress } from "./BacktestPanels";
 import type { BacktestHistoryItem } from "../../types/backtest";
 import "@testing-library/jest-dom/vitest";
 
@@ -162,6 +162,21 @@ describe("BacktestLeftPanel tabs (rail-ux)", () => {
     expect(screen.queryByTestId("results-empty")).not.toBeInTheDocument();
   });
 
+  it("dashes PF/WR on a zero-trade row while keeping the row visible", () => {
+    const rows = [{ symbol: "ITC", net_pnl: -0.004, trades: 0, win_rate: 0, pf: 0 }];
+    renderPanel({
+      results: rows,
+      sortedResults: rows,
+      totals: { net_pnl: 0, total_costs: 0, win_rate: 0, trades: 0, gross_pnl: 0, pf: 0 },
+    });
+    expect(screen.getByTestId("result-row-ITC")).toBeInTheDocument();
+    expect(screen.getByTestId("wr-ITC")).toHaveTextContent("—");
+    expect(screen.getByTestId("pf-ITC")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("—");
+    expect(screen.queryByTestId("results-no-trades")).not.toBeInTheDocument();
+  });
+
   it("renders a zero summary even when a zero-trade run carries no totals", () => {
     render(
       () => (
@@ -232,6 +247,29 @@ describe("BacktestLeftPanel tabs (rail-ux)", () => {
   });
 });
 
+describe("BacktestRunProgress", () => {
+  it("renders an indeterminate message instead of 0/1 for a single-symbol run", () => {
+    render(
+      () => <BacktestRunProgress progress={{ current: 0, total: 1, message: "Starting..." }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("progress-container")).toBeInTheDocument();
+    expect(screen.getByTestId("progress-message")).toHaveTextContent("Running backtest…");
+    expect(screen.queryByTestId("progress-counter")).not.toBeInTheDocument();
+    expect(screen.queryByText("0/1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Starting...")).not.toBeInTheDocument();
+  });
+
+  it("keeps the real counter for a multi-symbol run", () => {
+    render(
+      () => <BacktestRunProgress progress={{ current: 1, total: 3, message: "Completed AAA..." }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("progress-counter")).toHaveTextContent("1/3");
+    expect(screen.getByTestId("progress-message")).toHaveTextContent("Completed AAA...");
+  });
+});
+
 describe("BacktestLeftPanel accessibility", () => {
   it("names the tablist and links each mounted tab to its labelled tabpanel", () => {
     renderPanel();
@@ -284,7 +322,11 @@ describe("BacktestLeftPanel accessibility", () => {
     await fireEvent.scroll(region);
     const cue = screen.getByTestId("backtest-results-scroll-cue");
     expect(cue).toBeInTheDocument();
-    expect(region).toContainElement(cue);
+    // The cue is a sibling strip below the scrollport, never an overlay on the
+    // last visible row.
+    expect(region).not.toContainElement(cue);
+    expect(screen.getByTestId("backtest-panel-results")).toContainElement(cue);
+    expect(cue.style.height).toBe("18px");
     expect(region).toContainElement(screen.getByTestId("summary-more-stats-toggle"));
 
     region.scrollTop = 300;

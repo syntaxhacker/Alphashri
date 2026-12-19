@@ -233,6 +233,15 @@ export function niceDrawdownInterval(maxDrawdown: number): number {
   return factor * pow;
 }
 
+/** Max-DD percentage text shared by the footer, tooltip and chart annotation.
+ *  A drawdown with no positive peak has no meaningful denominator (the derived
+ *  pct is 0 by construction), so it reads "— of peak" like the summary instead
+ *  of claiming a measured "0.0%". */
+export function maxDrawdownPctText(maxDrawdown: number, pct: number): string {
+  if (maxDrawdown > 0 && pct === 0) return "— of peak";
+  return `${pct.toFixed(1)}% of peak`;
+}
+
 /** Dual-grid ECharts option: equity pane on top, underwater drawdown pane below, shared category axis. */
 export function buildEquityCurveOption(series: EquityCurveSeries) {
   const points = series.points;
@@ -240,11 +249,12 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
   const equityColor = series.finalEquity >= 0 ? palette.POSITIVE : palette.NEGATIVE;
   const splitLine = { lineStyle: { color: alpha(palette.TEXT_MUTED, 0.12) } };
   const axisLabel = { fontSize: typeSize("micro"), color: palette.TEXT_MUTED };
-  const fmtPct = (v: number) => `${v.toFixed(1)}% of peak`;
-  // Keep the full Max DD text inside the plot: label beside the trough point,
-  // flipped at the edges instead of overflowing the right (or left) border.
-  const troughFrac = points.length > 1 ? series.maxDrawdownIndex / (points.length - 1) : 0;
-  const maxDdLabelPosition = troughFrac > 0.6 ? "left" : troughFrac < 0.25 ? "right" : "top";
+  // Trades sharing a session date repeat the same category label; blank every
+  // adjacent repeat so the axis reads one tick per date instead of
+  // "2025-01-31 2025-01-31 2025-02-25 …".
+  const dedupeTick = (value: string, index: number) =>
+    index > 0 && labels[index - 1] === value ? "" : value;
+  const fmtPct = (drawdown: number, pct: number) => maxDrawdownPctText(drawdown, pct);
 
   return {
     animation: false,
@@ -270,7 +280,7 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
         const lines = [
           dateLabel,
           `${EQUITY_SERIES_NAME}: ${fmtSignedInr(p.equity)}`,
-          `${DRAWDOWN_SERIES_NAME}: ${fmtSignedInr(-p.drawdown)} (${fmtPct(p.drawdownPct)})`,
+          `${DRAWDOWN_SERIES_NAME}: ${fmtSignedInr(-p.drawdown)} (${fmtPct(p.drawdown, p.drawdownPct)})`,
         ];
         if (p.tradeIndex >= 0) lines.push(`Trade #${p.tradeIndex + 1}: ${fmtSignedInr(p.netPnl)}`);
         return lines.join("<br/>");
@@ -293,7 +303,7 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
         type: "category" as const,
         gridIndex: 1,
         data: labels,
-        axisLabel: { ...axisLabel, hideOverlap: true },
+        axisLabel: { ...axisLabel, hideOverlap: true, formatter: dedupeTick },
         axisTick: { show: false },
         splitLine: { show: false },
       },
@@ -348,20 +358,18 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
         ...(series.maxDrawdown > 0 && series.maxDrawdownIndex >= 0
           ? {
               markPoint: {
+                silent: true,
                 symbol: "circle",
                 symbolSize: 7,
                 itemStyle: { color: palette.NEGATIVE },
-                label: {
-                  color: palette.NEGATIVE,
-                  fontSize: typeSize("micro"),
-                  position: maxDdLabelPosition,
-                  distance: 6,
-                  formatter: `Max DD ${fmtInr(series.maxDrawdown)} (${fmtPct(series.maxDrawdownPct)})`,
-                },
                 data: [
                   {
                     coord: [series.maxDrawdownIndex, -series.maxDrawdown],
                     value: fmtInr(series.maxDrawdown),
+                    // The trough sits on the pane floor; any label there lands
+                    // on the x-axis text. The dot marks the spot and the footer
+                    // above the chart carries the amount and percentage.
+                    label: { show: false },
                   },
                 ],
               },
@@ -416,7 +424,7 @@ export function BacktestEquityCurve(props: BacktestEquityCurveProps) {
             title="Drawdown % denominator is the running peak of cumulative P&L (starting at 0) — there is no capital base, so this is % of peak, not % of capital"
             data-testid="backtest-equity-maxdd"
           >
-            Max DD {fmtInr(series().maxDrawdown)} ({series().maxDrawdownPct.toFixed(1)}% of peak)
+            Max DD {fmtInr(series().maxDrawdown)} ({maxDrawdownPctText(series().maxDrawdown, series().maxDrawdownPct)})
           </Text>
         </Box>
         {/* Fixed-height host box: EChartsHost lazy-loads via loadEcharts and

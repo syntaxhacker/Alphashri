@@ -4,7 +4,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestSummary, resolveTotals, formatCosts, formatWinRate, formatPf } from "./BacktestSummary";
+import { BacktestSummary, resolveTotals, formatCosts, formatWinRate, formatPf, formatPnlDisplay } from "./BacktestSummary";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(() => {
@@ -110,6 +110,20 @@ describe("formatPf", () => {
   it("renders numeric pf to one decimal, including a real zero", () => {
     expect(formatPf(1.823)).toBe("1.8");
     expect(formatPf(0)).toBe("0.0");
+  });
+});
+
+describe("formatPnlDisplay", () => {
+  it("keeps real signed values", () => {
+    expect(formatPnlDisplay(15000)).toBe("+₹15.0K");
+    expect(formatPnlDisplay(-5000)).toBe("₹-5.0K");
+  });
+
+  it("drops the sign when the value rounds to zero (never ₹-0.0K / +₹0.0K)", () => {
+    expect(formatPnlDisplay(-0.004)).toBe("₹0.0K");
+    expect(formatPnlDisplay(-49.9)).toBe("₹0.0K");
+    expect(formatPnlDisplay(0)).toBe("₹0.0K");
+    expect(formatPnlDisplay(49.9)).toBe("₹0.0K");
   });
 });
 
@@ -311,16 +325,19 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-payoff")).toHaveTextContent("—");
   });
 
-  it("handles zero values", () => {
+  it("handles zero values: a no-trade run dashes PF/WR instead of claiming 0.0 / 0%", () => {
     const zeroTotals = {
       net_pnl: 0,
       total_costs: 0,
       win_rate: 0,
       trades: 0,
+      pf: 0,
     };
     render(() => <BacktestSummary totals={zeroTotals} />, { wrapper: Wrapper });
-    expect(screen.getByTestId("summary-net-pnl")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("₹0.0K");
     expect(screen.getByTestId("summary-trades")).toHaveTextContent("0");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("—");
   });
 
   it("has proper labels for each stat", () => {
@@ -437,8 +454,7 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("+₹0.7K");
   });
 
-  it("renders 0.0 backend sentinels as em dashes: no-trades run", () => {
-    render(
+  it("renders 0.0 backend sentinels as em dashes: no-trades run", () => {    render(
       () => (
         <BacktestSummary
           totals={{
@@ -468,6 +484,21 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-maxdd")).toHaveTextContent("—");
     expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("—");
     expect(screen.getByTestId("summary-avg-loss")).toHaveTextContent("—");
+  });
+
+  it("dashes the MaxDD percentage when a drawdown has no positive peak", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{ ...richTotals, trades: 33, max_drawdown: { abs_inr: 5977, pct: 0, peak_inr: 0 } }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    const value = screen.getByTestId("summary-maxdd");
+    expect(value).toHaveTextContent("₹6.0K");
+    expect(value.parentElement).toHaveTextContent("— of peak");
+    expect(value.parentElement).not.toHaveTextContent("0.0% of peak");
   });
 
   it("renders em dashes (never 0) for metrics the payload omits", () => {

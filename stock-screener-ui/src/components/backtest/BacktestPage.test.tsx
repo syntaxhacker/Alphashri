@@ -60,7 +60,14 @@ vi.mock("./index", async () => {
     BacktestConfig: () => null,
     BacktestProgress: () => null,
     BacktestSummary: () => null,
-    BacktestResultsTable: () => null,
+    BacktestResultsTable: (props: { results?: Array<{ symbol: string; trades?: number }> }) => {
+      const el = document.createElement("div");
+      el.setAttribute("data-testid", "results-table-probe");
+      createEffect(() => {
+        el.textContent = (props.results ?? []).map((r) => r.symbol).join(",");
+      });
+      return el;
+    },
     BacktestHistory: (props: { active?: boolean }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "history-tab-probe");
@@ -106,6 +113,7 @@ vi.mock("../../api/backtest", () => ({
   fetchStrategies: vi.fn(async () => {}),
   fetchVariations: vi.fn(async () => {}),
   fetchChartData: vi.fn(async () => {}),
+  fetchProgress: vi.fn(async () => null),
   getLastBacktestRunCapture: vi.fn(() => null),
 }));
 
@@ -132,18 +140,28 @@ vi.mock("./BacktestChart", async () => {
 });
 
 import { BacktestPage } from "./BacktestPage";
+import { decodeConfig } from "./useBacktestQueryParams";
 import {
+  DEFAULT_DAYS,
+  getBacktestState,
   resetBacktestState,
+  setDays,
+  setParams,
   setSelectedSymbols,
+  setSelectedStrategy,
+  setSelectedVariationId,
   setTradeHistory,
   setResults,
   setChartDataBatch,
   setStrategies,
   setRunning,
-  setSelectedStrategy,
+  setProgress,
+  setError,
+  setVariations,
 } from "../../state/backtest";
-import { fetchChartData, fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
+import { fetchChartData, fetchProgress, fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
+import { compressToEncodedURIComponent } from "lz-string";
 
 function makeTrade(): Trade {
   return {
@@ -217,12 +235,28 @@ const lastProps = () => tradeTable.props[tradeTable.props.length - 1];
 const seed = (sorting: SortEntry[]) =>
   prefsMock.setPrefs?.({ sorting, order: [], hidden: [] });
 
+const setUrl = (search: string) => {
+  window.history.replaceState(null, "", `/backtest${search}`);
+};
+const encodedP = (raw: unknown) =>
+  `?p=${compressToEncodedURIComponent(JSON.stringify(raw))}`;
+const ORB_VARIATION = {
+  id: "orb-template",
+  internal_id: 1,
+  name: "ORB Template",
+  strategy_type: "orb",
+  description: "",
+  is_template: true,
+  is_default: true,
+};
+
 beforeEach(() => {
   localStorage.clear();
   prefsMock.ids.length = 0;
   prefsMock.sortingCalls.length = 0;
   tradeTable.props.length = 0;
   seed([]);
+  setUrl("");
   resetBacktestState();
   setTradeHistory([makeTrade()], "TEST");
 });
@@ -230,6 +264,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  setUrl("");
 });
 
 describe("BacktestPage viewport shell", () => {
@@ -304,6 +339,48 @@ describe("BacktestPage mount effects", () => {
   });
 });
 
+describe("BacktestPage error surfacing", () => {
+  it("maps a network failure to a human message with a Retry action", async () => {
+    setError("Failed to fetch");
+    mountPage(false);
+
+    const alert = await screen.findByTestId("backtest-error");
+    expect(alert).toHaveTextContent("Could not reach the backtest API");
+    expect(alert).not.toHaveTextContent("Failed to fetch");
+
+    fireEvent.click(screen.getByTestId("backtest-error-retry"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    expect(screen.queryByTestId("backtest-error")).not.toBeInTheDocument();
+  });
+
+  it("keeps backend error text and offers no retry for a validation failure", async () => {
+    setError("Invalid parameters: min_touches must be >= 1");
+    mountPage(false);
+
+    const alert = await screen.findByTestId("backtest-error");
+    expect(alert).toHaveTextContent("Invalid parameters: min_touches must be >= 1");
+    expect(screen.queryByTestId("backtest-error-retry")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage progress polling", () => {
+  it("mirrors backend progress into the overlay while running", async () => {
+    vi.mocked(fetchProgress).mockResolvedValueOnce({
+      current: 0,
+      total: 1,
+      message: "Fetching candles...",
+      running: true,
+    } as never);
+    setRunning(true);
+    setProgress({ current: 0, total: 1, message: "Starting..." });
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("progress-overlay")).toHaveTextContent("Fetching candles..."),
+    );
+  });
+});
+
 describe("BacktestPage edge stats wiring", () => {
   it("passes the run response stats to the edge panel and clears them on symbol change", async () => {
     const stats = {
@@ -357,8 +434,14 @@ describe("BacktestPage pre-run empty state", () => {
     setRunning(true);
     mountPage(false);
     expect(screen.queryByText("Ready to backtest")).not.toBeInTheDocument();
-    expect(screen.queryByText("Running backtest…")).not.toBeInTheDocument();
-    expect(screen.getByTestId("progress-overlay")).toBeInTheDocument();
+    expect(screen.queryByTestId("backtest-empty-card")).not.toBeInTheDocument();
+    const overlay = screen.getByTestId("progress-overlay");
+    expect(overlay).toBeInTheDocument();
+    // No intermediate backend unit exists before the run reports one, so the
+    // overlay is indeterminate instead of a frozen "0/1 Starting…".
+    expect(overlay).toHaveTextContent("Running backtest…");
+    expect(overlay).not.toHaveTextContent("0/1");
+    expect(overlay).not.toHaveTextContent("Starting...");
     await waitFor(() => {
       expect(screen.getByTestId("toolbar-run-btn")).toHaveTextContent("Running…");
     });
@@ -395,6 +478,45 @@ describe("BacktestPage completed zero-trade run", () => {
     expect(screen.queryByTestId("backtest-empty-state")).not.toBeInTheDocument();
     expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("2 symbols tested · 0 trades");
     expect(screen.getByTestId("backtest-no-trades-provenance")).toHaveTextContent("NETWEB, SBILIFE");
+  });
+
+  it("shows the no-trades card when every returned symbol row has zero trades, keeping the rows", async () => {
+    setResults(
+      [
+        { symbol: "RELIANCE", net_pnl: 0, trades: 0, win_rate: 0, pf: 0 },
+        { symbol: "TCS", net_pnl: 0, trades: 0, win_rate: 0, pf: 0 },
+      ] as never,
+      { net_pnl: 0, total_costs: 0, win_rate: 0, trades: 0, gross_pnl: 0, stocks_tested: 2 } as never,
+    );
+    mountPage(false);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("No trades matched this run"),
+    );
+    expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("2 symbols tested · 0 trades");
+    expect(screen.queryByTestId("backtest-empty-state")).not.toBeInTheDocument();
+    // The zero-trade symbol rows stay visible in the Results panel.
+    const probe = await screen.findByTestId("results-table-probe");
+    expect(probe).toHaveTextContent("RELIANCE");
+    expect(probe).toHaveTextContent("TCS");
+  });
+
+  it("keeps the chart when at least one row traded, even beside a zero-trade row", async () => {
+    setResults(
+      [
+        { symbol: "NETWEB", net_pnl: 0, trades: 0, win_rate: 0, pf: 0 },
+        { symbol: "SBILIFE", net_pnl: 20, trades: 1, win_rate: 100, pf: 2 },
+      ] as never,
+      { net_pnl: 20, total_costs: 0, win_rate: 100, trades: 1, gross_pnl: 20 } as never,
+    );
+    setChartDataBatch({
+      NETWEB: chartDataFor("NETWEB"),
+      SBILIFE: chartDataFor("SBILIFE"),
+    } as never);
+    mountPage(false);
+
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    expect(screen.queryByTestId("backtest-no-trades")).not.toBeInTheDocument();
   });
 });
 
@@ -631,6 +753,140 @@ describe("BacktestPage RSI gate wiring", () => {
     await waitFor(() => {
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-strategy", "rsi_thrust");
     });
+  });
+});
+
+describe("BacktestPage URL state", () => {
+  it.each([
+    ["symbols string", { y: "NIFTY" }],
+    ["strategy number", { s: 123 }],
+    ["symbols object", { y: { a: 1 } }],
+  ])("renders safely for a malformed p= payload (%s)", async (_label, raw) => {
+    setVariations([ORB_VARIATION]);
+    setUrl(encodedP(raw));
+    mountPage(false);
+
+    expect(screen.getByTestId("backtest-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("backtest-url-banner")).toBeInTheDocument();
+    expect(screen.queryByText("Page hit an error")).not.toBeInTheDocument();
+    expect(getBacktestState().selectedSymbols).toEqual(["NETWEB", "SBILIFE"]);
+  });
+
+  it("dismisses the URL notice", async () => {
+    setUrl("?p=not-valid-lz");
+    mountPage(false);
+
+    const banner = await screen.findByTestId("backtest-url-banner");
+    fireEvent.click(within(banner).getByLabelText("Close"));
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+  });
+
+  it("clears the URL params from the notice action", async () => {
+    setUrl("?p=not-valid-lz");
+    mountPage(false);
+
+    await screen.findByTestId("backtest-url-banner");
+    fireEvent.click(screen.getByTestId("backtest-url-clear"));
+    expect(window.location.search).toBe("");
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+    // A queued sync write must not resurrect the params after clearing.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(window.location.search).toBe("");
+  });
+
+  it("resumes URL syncing after a URL config loads", async () => {
+    setVariations([ORB_VARIATION]);
+    setUrl("?strategy=trendline_fvg&symbols=NIFTY&days=365");
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().days).toBe(365));
+    setDays(45);
+    await waitFor(() => {
+      const encoded = new URLSearchParams(window.location.search).get("p");
+      expect(encoded).toBeTruthy();
+      expect(decodeConfig(encoded!)?.days).toBe(45);
+    });
+  });
+
+  it("rewrites the URL when the config is reset after a URL load", async () => {
+    setVariations([ORB_VARIATION]);
+    setUrl("?strategy=trendline_fvg&days=365");
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().days).toBe(365));
+    resetBacktestState();
+    await waitFor(() => {
+      // Defaults still carry the seeded symbol list, so the payload is not
+      // empty - but the loaded strategy/days must be gone.
+      const encoded = new URLSearchParams(window.location.search).get("p");
+      const decoded = encoded ? decodeConfig(encoded) : null;
+      expect(decoded?.strategy).toBeUndefined();
+      expect(decoded?.days).toBeUndefined();
+    });
+  });
+
+  it("persists a history-style config load in the URL", async () => {
+    mountPage(false);
+    await waitFor(() => expect(fetchVariations).toHaveBeenCalled());
+
+    // Same setters BacktestHistory.handleLoad uses for a saved run.
+    setSelectedStrategy("ema_cross");
+    setParams({
+      ema_fast_period: 8,
+      ema_slow_period: 34,
+      stop_loss_pct: 1,
+      take_profit_pct: 2,
+      timeframe: 15,
+      trade_size: 100,
+      enable_shorts: false,
+      cooldown_bars: 3,
+      include_costs: true,
+    });
+    setDays(30);
+    setSelectedSymbols(["TCS"]);
+    setSelectedVariationId(null);
+
+    await waitFor(() => {
+      const encoded = new URLSearchParams(window.location.search).get("p");
+      const decoded = encoded ? decodeConfig(encoded) : null;
+      expect(decoded?.strategy).toBe("ema_cross");
+      expect(decoded?.days).toBe(30);
+      expect(decoded?.symbols).toEqual(["TCS"]);
+    });
+  });
+
+  it("clamps out-of-range URL params against the generated schema", async () => {
+    setVariations([ORB_VARIATION]);
+    setUrl(
+      encodedP({
+        s: "trendline_fvg",
+        d: 1000000000,
+        r: { min_touches: -5, max_hold_bars: 999999 },
+      }),
+    );
+    mountPage(false);
+
+    await waitFor(() => expect(getBacktestState().days).toBe(3650));
+    expect(getBacktestState().selectedStrategy).toBe("trendline_fvg");
+    expect(getBacktestState().params.min_touches).toBe(2);
+    expect(getBacktestState().params.max_hold_bars).toBe(500);
+  });
+
+  it("drops unknown variation ids instead of keeping them in state", async () => {
+    setVariations([ORB_VARIATION]);
+    setUrl("?variation=does-not-exist-123");
+    mountPage(false);
+
+    await waitFor(() => expect(screen.getByTestId("backtest-url-banner")).toBeInTheDocument());
+    expect(getBacktestState().selectedVariation).toBeNull();
+  });
+
+  it("normalizes a wrong-typed days value to the default instead of blanking it", async () => {
+    setUrl("?days=abc");
+    mountPage(false);
+
+    await waitFor(() => expect(screen.getByTestId("backtest-url-banner")).toBeInTheDocument());
+    expect(getBacktestState().days).toBe(DEFAULT_DAYS);
   });
 });
 

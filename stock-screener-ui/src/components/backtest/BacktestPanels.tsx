@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
-import { Tabs, Box, Flex } from "@/ui";
+import { Tabs, Box, Flex, Loader, Stack, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import { IconTable, IconHistory } from "@/components/common/Icons";
 import {
@@ -75,6 +75,49 @@ function createScrollCue(): ScrollCue {
   });
 
   return { overflowing, atEnd, setRef: setNode };
+}
+
+export interface RunProgressLike {
+  current: number;
+  total: number;
+  message: string;
+}
+
+/**
+ * Progress surface for a run. The backend reports one unit per symbol, so a
+ * single-symbol run has no intermediate value: a "0/1" counter just sits at
+ * zero until the run ends. Show an indeterminate message for it, and keep the
+ * real counter for multi-symbol runs (fed by progress polling in the page).
+ */
+export function BacktestRunProgress(props: { progress: RunProgressLike }) {
+  const indeterminate = () => props.progress.total <= 1;
+  const message = () => {
+    const msg = props.progress.message;
+    return !msg || msg === "Starting..." ? "Running backtest…" : msg;
+  };
+  return (
+    <Show
+      when={!indeterminate()}
+      fallback={
+        <Stack
+          className="backtest-progress gap-2 p-2 rounded-fin border border-fin-border bg-fin-surface shadow-lg"
+          spacing={1}
+          style={{ "min-width": "280px" }}
+          data-testid="progress-container"
+        >
+          <Stack direction="row" align="center" spacing={1}>
+            <Loader size="lg" data-testid="progress-spinner" />
+            <Text size="xs" fw={600}>Running...</Text>
+          </Stack>
+          <Text size="xs" c="dimmed" ta="center" data-testid="progress-message">
+            {message()}
+          </Text>
+        </Stack>
+      }
+    >
+      <BacktestProgress progress={props.progress} />
+    </Show>
+  );
 }
 
 export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
@@ -157,7 +200,7 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
           <div className="backtest-results-scroll-content min-h-full min-w-0">
             {props.isRunning ? (
               <Box data-testid="backtest-running" className="flex items-center justify-center p-2" style={{ display: "flex", "align-items": "center", "justify-content": "center", padding: "16px" }}>
-                <BacktestProgress
+                <BacktestRunProgress
                   progress={{
                     current: props.progress.current,
                     total: props.progress.total,
@@ -220,24 +263,23 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
               </Flex>
             )}
           </div>
-          <Show when={resultsCue.overflowing() && !resultsCue.atEnd()}>
-            <div
-              aria-hidden="true"
-              data-testid="backtest-results-scroll-cue"
-              className="pointer-events-none sticky bottom-0 z-10 flex items-center justify-end px-2 text-ui-micro"
-              style={{
-                position: "sticky",
-                bottom: 0,
-                height: "18px",
-                "margin-top": "-18px",
-                background: `linear-gradient(to top, ${palette.SURFACE}, transparent)`,
-                color: palette.TEXT_MUTED,
-              }}
-            >
-              More below ↓
-            </div>
-          </Show>
         </div>
+        {/* Outside the scrollport: a cue pinned over the content covered the
+            last visible row's cells. As a sibling strip it can never overlap. */}
+        <Show when={resultsCue.overflowing() && !resultsCue.atEnd()}>
+          <div
+            aria-hidden="true"
+            data-testid="backtest-results-scroll-cue"
+            className="flex flex-shrink-0 items-center justify-end px-2 text-ui-micro"
+            style={{
+              height: "18px",
+              "background-color": palette.SURFACE,
+              color: palette.TEXT_MUTED,
+            }}
+          >
+            More below ↓
+          </div>
+        </Show>
       </Tabs.Panel>
 
       <Tabs.Panel
