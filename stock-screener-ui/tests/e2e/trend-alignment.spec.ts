@@ -10,7 +10,7 @@ import { apiRoute, json } from "../mocks/routeHelper";
 
 /**
  * Hermetic page-level E2E for Market → Vis "Trend alignment" (`/screener?view=vis`,
- * Vis tab `trend`), driven by a mocked `/api/market/snapshot` fixture.
+ * Vis tab `Quadrant` → preset `Trend`), driven by a mocked `/api/market/snapshot` fixture.
  *
  * Fixture shape (25 aligned rows, 24 plotted):
  * - 22 bulk rows (TRD01–TRD22) with dist200 = close vs SMA200 in +1%…+11.5%
@@ -301,14 +301,23 @@ async function heroPointFraction(
   });
 }
 
-/** Open /screener?view=vis and pick the Trend alignment Vis tab. */
+/**
+ * Open /screener?view=vis and pick Trend alignment.
+ * The vis is the unified Quadrant tab; Trend is one of its presets (the old
+ * standalone `trend` vis id is a legacy alias that normalizes to Quadrant).
+ */
 async function selectTrendVis(page: Page): Promise<void> {
   const selector = page.getByTestId("market-vis-selector");
   await expect(selector).toBeVisible();
-  const tab = selector.locator('[data-value="trend"]');
+  const tab = selector.locator('[data-value="quadrant"]');
   await expect(tab).toBeVisible();
   await tab.click();
   await expect(tab).toHaveAttribute("aria-pressed", "true");
+  const preset = page.getByTestId("market-quadrant-preset");
+  const trend = preset.locator('[data-value="trend"]');
+  await expect(trend).toBeVisible();
+  await trend.click();
+  await expect(trend).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("trend-alignment-view")).toBeVisible();
 }
 
