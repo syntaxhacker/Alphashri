@@ -674,7 +674,8 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """W Pattern (strict bullish double-bottom reversal).
 
     Two swing lows B1/B2 separated by <=4% of the window mean price bracket an
-    intervening swing-high pivot P with at least 2 bars on each leg. B1/B2 must
+    intervening swing-high pivot P with at least 2 bars on each leg, so the
+    paired span B1->B2 has a 4-bar minimum (two 2-bar inner legs). B1/B2 must
     be the true bottoms of the span (no lower low between them) and support
     must hold after B2 until breakout. The neckline is P's high, and P must be
     the highest high across ``[B1, B2]`` (so the neckline is a true upper
@@ -717,7 +718,8 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
         if b1[0] < start + 2:
             continue
         for b2 in L[i + 1 :]:
-            if b2[0] - b1[0] < 6:
+            # Two inner legs of >=2 bars each: 4 bars is the tightest valid W.
+            if b2[0] - b1[0] < 4:
                 continue
             sim_pct = abs(b1[1] - b2[1]) / mean_price * 100.0
             if sim_pct > 4.0:
@@ -866,7 +868,8 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
 
     Mirror of the W pattern using swing highs T1/T2 separated by <=4% of the
     window mean price, bracketing an intervening swing-low pivot P with at
-    least 2 bars on each leg. T1/T2 must be the true tops of the span (no
+    least 2 bars on each leg, so the paired span T1->T2 has a 4-bar minimum
+    (two 2-bar inner legs). T1/T2 must be the true tops of the span (no
     higher high between them) and resistance must hold after T2 until
     breakdown. The neckline is P's low, and P must be the lowest low across
     ``[T1, T2]`` (a true lower envelope and the breakout level, never a wick
@@ -908,7 +911,8 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
         if t1[0] < start + 2:
             continue
         for t2 in H[i + 1 :]:
-            if t2[0] - t1[0] < 6:
+            # Two inner legs of >=2 bars each: 4 bars is the tightest valid M.
+            if t2[0] - t1[0] < 4:
                 continue
             sim_pct = abs(t1[1] - t2[1]) / mean_price * 100.0
             if sim_pct > 4.0:

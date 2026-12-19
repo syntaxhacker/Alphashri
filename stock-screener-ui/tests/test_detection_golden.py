@@ -133,9 +133,13 @@ def test_golden_seeded_random_walk():
     # "box" only tests the high early and the low late — a trend, not a range.
     # The stricter both-halves oscillation check (see ``_range_bound_swings``)
     # now rejects it.
+    # W/IW span floor 6→4 (two 2-bar inner legs): the span-4 Inverse W now fires
+    # and, at 74.9 vs the 1-2-3's 74.8, wins the same-family/direction overlap
+    # dedupe against the bearish 1-2-3; the triple top it used to shadow is kept.
     assert detect(closes) == [
-        ["one_two_three_reversal", "failed", None, 80.6204, 74.8, "2024-08-15", "2024-10-23"],
+        ["inverse_w", "confirmed", None, 85.4687, 74.9, "2024-09-09", "2024-09-16"],
         ["one_two_three_reversal", "failed", None, 91.4521, 74.3, "2024-09-03", "2024-10-21"],
+        ["triple_top", "confirmed", None, 87.2894, 70.8, "2024-07-12", "2024-08-26"],
         ["v_bottom", "failed", None, 91.7284, 58.2, "2024-07-22", "2024-08-14"],
         ["breakaway_gap", "confirmed", None, 87.5896, 51.0, "2024-10-10", "2024-10-22"],
         ["bullish_engulfing", "failed", None, 90.5606, 47.5, "2024-10-04", "2024-10-05"],

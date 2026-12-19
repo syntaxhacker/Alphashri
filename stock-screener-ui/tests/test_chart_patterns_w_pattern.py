@@ -622,6 +622,64 @@ def test_inverse_w_rejects_one_bar_inner_leg():
     assert detector("inverse_w")(df, {"timeframe": "5m"}) == []
 
 
+def _tight_span_w(b2_idx: int = 26):
+    """W with B1 at 22, P at 24 and B2 at ``b2_idx`` (2+2 inner legs by default)."""
+    n = 72
+    anchors = [
+        (18, 27090), (20, 27139), (22, 27028), (24, 27088),
+        (b2_idx, 27012.25), (b2_idx + 2, 27040), (b2_idx + 3, 27142.25),
+        (b2_idx + 4, 27150), (n - 1, 27250),
+    ]
+    return frame(interp(anchors, n))
+
+
+def _tight_span_inverse_w(t2_idx: int = 26):
+    """M mirror: T1 at 22, P at 24 and T2 at ``t2_idx`` (2+2 legs by default)."""
+    n = 72
+    anchors = [
+        (18, 27110), (20, 27061), (22, 27172), (24, 27112),
+        (t2_idx, 27187.75), (t2_idx + 2, 27160), (t2_idx + 3, 27057.75),
+        (t2_idx + 4, 27050), (n - 1, 26950),
+    ]
+    return frame(interp(anchors, n))
+
+
+def test_w_pattern_accepts_two_plus_two_bar_inner_legs_span4():
+    df = F.normalize_ohlcv(_tight_span_w())
+    hits = detector("w_pattern")(df, {"timeframe": "5m"})
+    assert hits, "4-bar paired span (2+2 inner legs) must be a valid W"
+    hit = hits[0]
+    assert hit.status == "confirmed"
+    assert hit.breakout_level == pytest.approx(27088.5)
+    assert [p["price"] for p in hit.pivots] == pytest.approx(
+        [27027.5, 27088.5, 27011.75]
+    )
+    assert "legs 2/2" in hit.notes
+
+
+def test_inverse_w_accepts_two_plus_two_bar_inner_legs_span4():
+    df = F.normalize_ohlcv(_tight_span_inverse_w())
+    hits = detector("inverse_w")(df, {"timeframe": "5m"})
+    assert hits, "4-bar paired span (2+2 inner legs) must be a valid M"
+    hit = hits[0]
+    assert hit.status == "confirmed"
+    assert hit.breakout_level == pytest.approx(27111.5)
+    assert [p["price"] for p in hit.pivots] == pytest.approx(
+        [27172.5, 27111.5, 27188.25]
+    )
+    assert "legs 2/2" in hit.notes
+
+
+def test_w_pattern_rejects_span3_inner_legs():
+    df = F.normalize_ohlcv(_tight_span_w(b2_idx=25))
+    assert detector("w_pattern")(df, {"timeframe": "5m"}) == []
+
+
+def test_inverse_w_rejects_span3_inner_legs():
+    df = F.normalize_ohlcv(_tight_span_inverse_w(t2_idx=25))
+    assert detector("inverse_w")(df, {"timeframe": "5m"}) == []
+
+
 def test_inverse_w_confirmed_geometry():
     df, hits = _detect("inverse_w", _inverse_w())
     assert hits, "Inverse W did not fire on its synthetic geometry"
