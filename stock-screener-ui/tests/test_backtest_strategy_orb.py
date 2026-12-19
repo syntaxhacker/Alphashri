@@ -323,6 +323,87 @@ class TestORBStrategyValidateParams:
         assert errors == []
 
 
+# key -> (declared min, declared max, fragment of the bound error message)
+_ORB_NUMERIC_BOUNDS = {
+    'or_minutes': (15, 120, 'OR Period'),
+    'sl_pct': (0.1, 5.0, 'Stop Loss %'),
+    'take_profit_pct': (0.2, 4.0, 'Take Profit %'),
+    'trade_size': (1, 5000, 'Trade Size'),
+    'cooldown_bars': (0, 20, 'Cooldown Bars'),
+    'breakout_buffer_pct': (0.0, 1.0, 'Breakout Buffer %'),
+}
+
+# Audit-evidence values (121, 999, 999999, 0.01) plus one step past each edge.
+_ORB_OUT_OF_RANGE = [
+    ('or_minutes', 5),
+    ('or_minutes', 14),
+    ('or_minutes', 121),
+    ('or_minutes', 999),
+    ('sl_pct', 0.01),
+    ('sl_pct', 0.09),
+    ('sl_pct', 5.01),
+    ('sl_pct', 10.0),
+    ('take_profit_pct', 0.01),
+    ('take_profit_pct', 0.19),
+    ('take_profit_pct', 4.01),
+    ('take_profit_pct', 10.0),
+    ('trade_size', -1),
+    ('trade_size', 0),
+    ('trade_size', 5001),
+    ('trade_size', 999999),
+    ('cooldown_bars', -1),
+    ('cooldown_bars', 21),
+    ('breakout_buffer_pct', -0.01),
+    ('breakout_buffer_pct', 1.01),
+]
+
+_ORB_BOUNDARIES = [
+    (key, value)
+    for key, (low, high, _) in _ORB_NUMERIC_BOUNDS.items()
+    for value in (low, high)
+]
+
+
+class TestORBParamBounds:
+    """Every numeric min/max declared in get_params() is enforced, inclusive."""
+
+    def test_covers_every_declared_numeric_param(self):
+        declared = {
+            p.key: (p.min, p.max)
+            for p in ORBStrategy.get_params()
+            if p.type == 'number'
+        }
+        assert declared == {
+            key: (low, high)
+            for key, (low, high, _) in _ORB_NUMERIC_BOUNDS.items()
+        }
+
+    @pytest.mark.parametrize(
+        'key, value',
+        _ORB_OUT_OF_RANGE,
+        ids=[f'{key}={value}' for key, value in _ORB_OUT_OF_RANGE],
+    )
+    def test_out_of_range_rejected(self, key, value):
+        fragment = _ORB_NUMERIC_BOUNDS[key][2]
+        errors = ORBStrategy().validate_params({key: value})
+        assert any(fragment in e for e in errors), errors
+
+    @pytest.mark.parametrize(
+        'key, value',
+        _ORB_BOUNDARIES,
+        ids=[f'{key}={value}' for key, value in _ORB_BOUNDARIES],
+    )
+    def test_inclusive_boundary_accepted(self, key, value):
+        """A boundary value raises no bound error.
+
+        The SL < TP cross-check may still fire (e.g. sl_pct=5.0 with the
+        default TP 1.2), so only the bound message is asserted absent.
+        """
+        fragment = _ORB_NUMERIC_BOUNDS[key][2]
+        errors = ORBStrategy().validate_params({key: value})
+        assert all(fragment not in e for e in errors), errors
+
+
 class TestORBStrategyDefaultParams:
     """Tests for ORBStrategy default params method."""
 
@@ -946,18 +1027,18 @@ class TestEdgeCases:
         assert all("OR Period" not in e for e in errors)
 
     def test_or_period_above_max(self):
-        """Test: OR period above max is not caught by validation."""
+        """Test: OR period above max is rejected."""
         strategy = ORBStrategy()
         errors = strategy.validate_params({'or_minutes': 150})
-        assert all("OR Period" not in e for e in errors)
+        assert any("OR Period" in e and "120" in e for e in errors)
 
-    def test_zero_trade_size_not_validated(self):
-        """Test: Zero trade size handling."""
+    def test_zero_trade_size_rejected(self):
+        """Test: Zero trade size is below the declared minimum."""
         strategy = ORBStrategy()
         params = strategy.get_default_params()
         params['trade_size'] = 0
         errors = strategy.validate_params(params)
-        assert errors == []
+        assert any("Trade Size" in e for e in errors)
 
     def test_negative_values_not_caught(self):
         """Test: Negative values behavior."""

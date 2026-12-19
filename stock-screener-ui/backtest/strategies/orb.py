@@ -654,8 +654,46 @@ class ORBStrategy(BaseStrategy):
             _or_minutes = -1  # fails the minimum check below instead of raising
         if _or_minutes < 15:
             errors.append("OR Period must be at least 15 minutes")
-        if float(params.get('sl_pct', 1.0)) >= resolve_take_profit_pct(params):
+        elif _or_minutes > 120:
+            errors.append("OR Period must be at most 120 minutes")
+
+        try:
+            _sl_pct = float(params.get('sl_pct', 1.0))
+        except (TypeError, ValueError):
+            _sl_pct = -1.0  # fails the range check below instead of raising
+        if not 0.1 <= _sl_pct <= 5.0:
+            errors.append("Stop Loss % must be between 0.1 and 5.0")
+
+        try:
+            _tp_pct = resolve_take_profit_pct(params)
+        except (TypeError, ValueError):
+            _tp_pct = -1.0  # fails the range check below instead of raising
+        if not 0.2 <= _tp_pct <= 4.0:
+            errors.append("Take Profit % must be between 0.2 and 4.0")
+        if _sl_pct >= _tp_pct:
             errors.append("Stop Loss must be less than Take Profit")
+
+        try:
+            _trade_size = int(params.get('trade_size', 100))
+        except (TypeError, ValueError):
+            _trade_size = -1  # fails the range check below instead of raising
+        if not 1 <= _trade_size <= 5000:
+            errors.append("Trade Size must be between 1 and 5000")
+
+        try:
+            _cooldown_bars = int(params.get('cooldown_bars', 3))
+        except (TypeError, ValueError):
+            _cooldown_bars = -1  # fails the range check below instead of raising
+        if not 0 <= _cooldown_bars <= 20:
+            errors.append("Cooldown Bars must be between 0 and 20")
+
+        try:
+            _breakout_buffer_pct = float(params.get('breakout_buffer_pct', 0.3))
+        except (TypeError, ValueError):
+            _breakout_buffer_pct = -1.0  # fails the range check below instead of raising
+        if not 0.0 <= _breakout_buffer_pct <= 1.0:
+            errors.append("Breakout Buffer % must be between 0.0 and 1.0")
+
         if str(params.get('timeframe', '5')) not in {'1', '5', '15'}:
             errors.append("Timeframe must be one of 1, 5, 15")
 
