@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from chart_patterns.features import atr as atr_series
 from backtest.trendline_fvg import (
     Trendline,
+    _dedupe_trendlines,
+    _htf_trend_by_bar,
+    _infer_htf_rule,
     build_trendlines,
     detect_fvg,
     detect_signals,
@@ -48,7 +52,7 @@ MIRROR_BEHIND_TARGET_CLOSES = [200 - close for close in LONG_BEHIND_TARGET_CLOSE
 # Support rises 90 -> 110 (slope 2).  The latest bearish FVG tops out below the
 # breakout close, so the short stop would land below entry.
 SHORT_STOP_BELOW_CLOSES = [
-    100, 98, 94, 90.5, 96, 100, 104, 107, 109, 111, 112, 111, 111.5, 110.5, 117.8, 116, 116.5, 117.5,
+    100, 98, 94, 90.5, 96, 100, 104, 107, 100.5, 111, 112, 111, 111.5, 110.5, 117.8, 116, 116.5, 117.5,
 ]
 
 
@@ -64,10 +68,23 @@ def _frame(closes: list[float]) -> pd.DataFrame:
     )
 
 
+def _dt_frame(closes: list[float], freq: str = "5min") -> pd.DataFrame:
+    frame = _frame(closes)
+    frame.index = pd.date_range("2026-01-01", periods=len(closes), freq=freq)
+    return frame
+
+
+def _patch_htf_trend(monkeypatch, trend: str) -> None:
+    monkeypatch.setattr(
+        "backtest.trendline_fvg._htf_trend_by_bar",
+        lambda frame, *args, **kwargs: [trend] * len(frame),
+    )
+
+
 def _expected_long() -> dict:
     entry = float(LONG_CLOSES[BREAK_IDX])
     bottom = LONG_CLOSES[BREAK_IDX - 2] + WIDTH  # high[15]
-    stop = bottom * (1 - SL_BUFFER_PCT / 100)
+    stop = bottom
     target = LONG_CLOSES[3] + WIDTH  # p1 high
     return {
         "entry": entry,
@@ -82,7 +99,7 @@ def _expected_long() -> dict:
 def _expected_short() -> dict:
     entry = float(MIRROR_CLOSES[BREAK_IDX])
     top = MIRROR_CLOSES[BREAK_IDX - 2] - WIDTH  # low[15]
-    stop = top * (1 + SL_BUFFER_PCT / 100)
+    stop = top
     target = MIRROR_CLOSES[3] - WIDTH  # p1 low
     return {
         "entry": entry,
@@ -136,6 +153,26 @@ def test_build_trendlines_respects_min_touches():
     assert build_trendlines(frame, min_touches=4) == []
 
 
+def test_two_touch_line_rejected():
+    lines = build_trendlines(_frame(LONG_CLOSES), min_touches=2)
+
+    assert not any((line.p1_idx, line.p2_idx) == (3, 8) for line in lines)
+    assert not any((line.p1_idx, line.p2_idx) == (8, 13) for line in lines)
+
+
+def test_three_touch_line_with_intermediate_pivot_accepted():
+    lines = build_trendlines(_frame(LONG_CLOSES), min_touches=3)
+
+    assert len(lines) == 1
+    assert lines[0].touches == [3, 8, 13]
+    assert any(lines[0].p1_idx < idx < lines[0].p2_idx for idx in lines[0].touches)
+
+
+def test_min_touches_two_cannot_bypass_intermediate_touch():
+    two_anchor_frame = _frame(LONG_CLOSES[:12])  # only two swing highs exist
+    assert build_trendlines(two_anchor_frame, min_touches=2) == []
+
+
 def test_build_trendlines_tolerance_controls_touch():
     closes = list(LONG_CLOSES)
     closes[8] = 105.2  # 0.2 above the p1-p2 line, inside 0.35 * ATR
@@ -151,20 +188,14 @@ def test_build_trendlines_tolerance_controls_touch():
 
 def test_resistance_envelope_rejects_intermediate_high():
     closes = list(LONG_CLOSES)
-    closes[8] = 106.5  # high 107 cuts the 3->13 line (105.5)
-    lines = build_trendlines(_frame(closes), min_touches=2)
-
-    assert not any((line.p1_idx, line.p2_idx) == (3, 13) for line in lines)
-    assert any((line.p1_idx, line.p2_idx) == (3, 8) for line in lines)
+    closes[5] = 109.0  # high 109.5 cuts the 3->13 line (108.5); 8 still touches
+    assert build_trendlines(_frame(closes), min_touches=3) == []
 
 
 def test_support_envelope_rejects_intermediate_low():
     closes = [200 - close for close in LONG_CLOSES]
-    closes[8] = 200 - 106.5  # low 93 cuts the 3->13 support line (94.5)
-    lines = build_trendlines(_frame(closes), min_touches=2)
-
-    assert not any((line.p1_idx, line.p2_idx) == (3, 13) for line in lines)
-    assert any((line.p1_idx, line.p2_idx) == (3, 8) for line in lines)
+    closes[5] = 200 - 109.0  # low 90.5 cuts the 3->13 support line (91.5)
+    assert build_trendlines(_frame(closes), min_touches=3) == []
 
 
 def test_envelope_true_line_is_kept():
@@ -302,6 +333,40 @@ def test_short_signal_exact_fields():
     assert signal["fvg"]["top"] == pytest.approx(102.5)
 
 
+def test_default_stop_sits_on_fvg_edge():
+    long_signal = detect_signals(_frame(LONG_CLOSES), min_touches=3, side="long")[0]
+    assert long_signal["stop"] == pytest.approx(long_signal["fvg"]["bottom"])
+
+    short_signal = detect_signals(_frame(MIRROR_CLOSES), min_touches=3, side="short")[0]
+    assert short_signal["stop"] == pytest.approx(short_signal["fvg"]["top"])
+
+
+def test_sl_buffer_widens_stop():
+    base_long = detect_signals(_frame(LONG_CLOSES), min_touches=3, side="long")[0]
+    buffered_long = detect_signals(
+        _frame(LONG_CLOSES),
+        min_touches=3,
+        side="long",
+        sl_buffer_pct=SL_BUFFER_PCT,
+    )[0]
+    assert buffered_long["stop"] == pytest.approx(
+        base_long["fvg"]["bottom"] * (1 - SL_BUFFER_PCT / 100)
+    )
+    assert buffered_long["stop"] < base_long["stop"]
+
+    base_short = detect_signals(_frame(MIRROR_CLOSES), min_touches=3, side="short")[0]
+    buffered_short = detect_signals(
+        _frame(MIRROR_CLOSES),
+        min_touches=3,
+        side="short",
+        sl_buffer_pct=SL_BUFFER_PCT,
+    )[0]
+    assert buffered_short["stop"] == pytest.approx(
+        base_short["fvg"]["top"] * (1 + SL_BUFFER_PCT / 100)
+    )
+    assert buffered_short["stop"] > base_short["stop"]
+
+
 def test_no_fvg_no_signal():
     closes = list(LONG_CLOSES)
     closes[BREAK_IDX] = 97.6  # still breaks the line, but low[17] <= high[15]
@@ -355,31 +420,25 @@ def test_side_filter():
 
 
 def test_dedupe_collapses_near_identical_lines():
-    frame = _frame(LONG_CLOSES)
-    # Three pivot pairs describe the same line; dedupe keeps the 3-touch one.
-    assert len(build_trendlines(frame, min_touches=2)) == 3
+    near = [
+        Trendline("resistance", 3, 110.5, 13, 100.5, -1.0, [3, 8, 13]),
+        Trendline("resistance", 3, 110.5, 8, 105.5, -1.0, [3, 5, 8]),
+    ]
+    kept = _dedupe_trendlines(near, np.full(20, 1.0), tol_atr=0.35)
 
-    signals = detect_signals(frame, min_touches=2, side="long")
-    assert len(signals) == 1
-    line = signals[0]["trendline"]
-    assert (line["p1_idx"], line["p2_idx"]) == (3, 13)
-    assert line["touches"] == [3, 8, 13]
-
-
-def test_dedupe_representative_suppresses_inferior_earlier_line():
-    closes = list(LONG_CLOSES)
-    closes[14] = 99.8
-    closes[BREAK_IDX] = 96.5
-    frame = _frame(closes)
-
-    # The (3,8) line would break on bar 14, but the higher-touch (3,13)
-    # representative is not confirmed until bar 15, so no signal exists.
-    assert detect_signals(frame, min_touches=2, side="long") == []
+    assert len(kept) == 1
+    assert kept[0].touches == [3, 8, 13]
 
 
 def test_one_signal_per_bar_direction_keeps_best_line(monkeypatch):
-    # Isolate the per-bar cap: with the envelope off, the shorter line stays
-    # alive past p2 and both lines break on bar 17.
+    lines = [
+        Trendline("resistance", 3, 110.5, 13, 100.5, -1.0, [3, 8, 13]),
+        Trendline("resistance", 3, 110.5, 8, 104.0, -1.3, [3, 5, 8]),
+    ]
+    monkeypatch.setattr(
+        "backtest.trendline_fvg._build_trendlines",
+        lambda *args, **kwargs: list(lines),
+    )
     monkeypatch.setattr(
         "backtest.trendline_fvg._bar_breaks_envelope",
         lambda *args, **kwargs: False,
@@ -429,10 +488,121 @@ def test_short_stop_below_entry_no_signal():
 
     fvg = detect_fvg(frame, BREAK_IDX - 1, -1)
     assert fvg is not None
-    stop = fvg["top"] * (1 + SL_BUFFER_PCT / 100)
+    stop = fvg["top"]
     assert stop < entry
 
     assert detect_signals(frame, min_touches=2, side="short") == []
+
+
+# --------------------------------------------------------------------------
+# Higher-timeframe trend filter
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("freq", "rule"),
+    [
+        ("5min", "60min"),
+        ("15min", "60min"),
+        ("30min", "60min"),
+        ("60min", "1D"),
+        ("4h", "1D"),
+        ("1D", "1W"),
+    ],
+)
+def test_infer_htf_rule_map(freq, rule):
+    index = pd.date_range("2026-01-01", periods=10, freq=freq)
+    assert _infer_htf_rule(index) == rule
+
+
+def test_infer_htf_rule_unsupported():
+    assert _infer_htf_rule(pd.date_range("2026-01-01", periods=10, freq="2min")) is None
+    assert _infer_htf_rule(pd.RangeIndex(10)) is None
+
+
+def test_htf_trend_reads_last_completed_bar():
+    closes = [100 + 0.2 * i for i in range(48)] + [
+        109.6 - 0.3 * (i - 47) for i in range(48, 120)
+    ]
+    frame = _dt_frame(closes, "5min")
+    trends = _htf_trend_by_bar(frame, "60min", 20, 50)
+
+    htf = (
+        frame.resample("60min")
+        .agg({"open": "first", "high": "max", "low": "min", "close": "last"})
+        .dropna(subset=["close"])
+    )
+    fast = htf["close"].ewm(span=20, adjust=False).mean()
+    slow = htf["close"].ewm(span=50, adjust=False).mean()
+    labels = []
+    for c, f, s in zip(htf["close"], fast, slow):
+        if c > f > s:
+            labels.append("up")
+        elif c < f < s:
+            labels.append("down")
+        else:
+            labels.append("range")
+
+    period = htf.index.searchsorted(frame.index, side="right") - 1
+    assert trends == [labels[p - 1] if p >= 1 else None for p in period]
+
+    # Rewriting a bar inside a period never changes that period's own read.
+    cut = int(np.flatnonzero(period == 4)[-1])
+    changed = frame.copy()
+    changed.iloc[cut, changed.columns.get_loc("close")] = 999.0
+    changed.iloc[cut, changed.columns.get_loc("high")] = 999.5
+    assert _htf_trend_by_bar(changed, "60min", 20, 50)[: cut + 1] == trends[: cut + 1]
+
+
+@pytest.mark.parametrize(
+    ("trend", "side", "closes", "expected"),
+    [
+        ("up", "long", LONG_CLOSES, 0),
+        ("up", "short", MIRROR_CLOSES, 1),
+        ("down", "short", MIRROR_CLOSES, 0),
+        ("down", "long", LONG_CLOSES, 1),
+        ("range", "long", LONG_CLOSES, 1),
+        ("range", "short", MIRROR_CLOSES, 1),
+    ],
+)
+def test_htf_trend_restricts_line_kind(monkeypatch, trend, side, closes, expected):
+    _patch_htf_trend(monkeypatch, trend)
+    signals = detect_signals(
+        _dt_frame(closes), min_touches=3, side=side, htf_tf="60min"
+    )
+
+    assert len(signals) == expected
+    if signals:
+        assert signals[0]["htf_tf"] == "60min"
+        assert signals[0]["htf_trend"] == trend
+        assert signals[0]["htf_ema_fast"] == 20
+        assert signals[0]["htf_ema_slow"] == 50
+
+
+@pytest.mark.parametrize(
+    ("trend", "side", "closes"),
+    [("up", "long", LONG_CLOSES), ("down", "short", MIRROR_CLOSES)],
+)
+def test_htf_filter_false_restores_both(monkeypatch, trend, side, closes):
+    _patch_htf_trend(monkeypatch, trend)
+    signals = detect_signals(
+        _dt_frame(closes),
+        min_touches=3,
+        side=side,
+        htf_tf="60min",
+        htf_filter=False,
+    )
+
+    assert len(signals) == 1
+    assert signals[0]["htf_trend"] == trend
+
+
+def test_unsupported_cadence_disables_htf_filter():
+    signals = detect_signals(_dt_frame(LONG_CLOSES, "2min"), min_touches=3, side="long")
+
+    assert len(signals) == 1
+    assert signals[0]["htf_tf"] is None
+    assert signals[0]["htf_trend"] is None
 
 
 # --------------------------------------------------------------------------
@@ -464,6 +634,8 @@ def test_mnq_5m_sanity(capsys):
         assert signal["fvg"]["index"] <= signal["entry_idx"]
         assert signal["fvg"]["index"] >= signal["entry_idx"] - 2
         assert signal["rr"] is not None and signal["rr"] > 0
+        assert signal["htf_tf"] == "60min"
+        assert signal["htf_trend"] in {"up", "down", "range"}
     assert [signal["entry_idx"] for signal in signals] == sorted(
         signal["entry_idx"] for signal in signals
     )

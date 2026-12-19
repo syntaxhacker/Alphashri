@@ -66,6 +66,71 @@ def _atr_array(frame: pd.DataFrame) -> np.ndarray:
     return np.maximum(values, 0.0)
 
 
+# LTF cadence (minutes) -> HTF resample rule.
+_HTF_RULES = {
+    5: "60min",
+    15: "60min",
+    30: "60min",
+    60: "1D",
+    240: "1D",
+    1440: "1W",
+}
+
+
+def _infer_htf_rule(index: pd.Index) -> str | None:
+    """Auto HTF rule from the frame's median bar spacing, or ``None``."""
+    if not isinstance(index, pd.DatetimeIndex) or len(index) < 2:
+        return None
+    deltas = index.to_series().diff().dropna()
+    if deltas.empty:
+        return None
+    minutes = deltas.median().total_seconds() / 60.0
+    return _HTF_RULES.get(int(round(minutes)))
+
+
+def _htf_trend_by_bar(
+    frame: pd.DataFrame, rule: str, ema_fast: int, ema_slow: int
+) -> list[str | None]:
+    """HTF trend visible at each LTF bar, using only completed HTF bars.
+
+    The HTF series is resampled from the LTF frame, its EMAs are computed on
+    HTF closes, and each LTF bar reads the label of the last HTF bar that
+    finished strictly before it (one-bar shift, so the forming HTF bar is
+    never used).
+    """
+    htf = frame.resample(rule).agg(
+        {"open": "first", "high": "max", "low": "min", "close": "last"}
+    )
+    htf = htf.dropna(subset=["close"])
+    if htf.empty:
+        return [None] * len(frame)
+
+    close = htf["close"].to_numpy(dtype=float)
+    fast = (
+        htf["close"]
+        .ewm(span=max(1, int(ema_fast)), adjust=False)
+        .mean()
+        .to_numpy(dtype=float)
+    )
+    slow = (
+        htf["close"]
+        .ewm(span=max(1, int(ema_slow)), adjust=False)
+        .mean()
+        .to_numpy(dtype=float)
+    )
+    labels: list[str] = []
+    for c, f, s in zip(close, fast, slow):
+        if c > f > s:
+            labels.append("up")
+        elif c < f < s:
+            labels.append("down")
+        else:
+            labels.append("range")
+
+    positions = htf.index.searchsorted(frame.index, side="right") - 1
+    return [labels[p - 1] if p >= 1 else None for p in positions]
+
+
 def _touches(
     pivots: list[tuple[int, float]],
     *,
@@ -133,7 +198,10 @@ def _build_trendlines(
                     atr=atr,
                     tol_atr=tol_atr,
                 )
-                if len(touches) < min_touches:
+                # A trendline needs a pivot strictly between its anchors: two
+                # endpoints alone are just a line drawn between two points.
+                intermediate = [idx for idx in touches if p1_idx < idx < p2_idx]
+                if not intermediate or len(touches) < max(3, min_touches):
                     continue
                 end = p2_idx + 1
                 bars = idx[:end]
@@ -246,17 +314,19 @@ def build_trendlines(
     *,
     left: int = 2,
     right: int = 2,
-    min_touches: int = 2,
+    min_touches: int = 3,
     max_span_bars: int = 180,
     tol_atr: float = 0.35,
 ) -> list[Trendline]:
     """Build support/resistance lines from confirmed swing pivots.
 
     Resistance lines connect descending swing highs, support lines ascending
-    swing lows.  A pair is kept when at least ``min_touches`` same-side pivots
-    (endpoints included) sit within ``tol_atr * ATR14`` of the line and the two
-    pivots are at most ``max_span_bars`` apart.  Lines are not required to be
-    unbroken -- :func:`detect_signals` handles the break.
+    swing lows.  A pair is kept when at least three same-side pivots (endpoints
+    included) sit within ``tol_atr * ATR14`` of the line -- with at least one
+    pivot strictly between the anchors -- and the two pivots are at most
+    ``max_span_bars`` apart.  ``min_touches`` can raise but never lower that
+    floor: a two-touch line is rejected even with ``min_touches=2``.  Lines are
+    not required to be unbroken -- :func:`detect_signals` handles the break.
     """
     frame = _prepare(df)
     if frame is None:
@@ -374,13 +444,17 @@ def detect_signals(
     *,
     left: int = 2,
     right: int = 2,
-    min_touches: int = 2,
+    min_touches: int = 3,
     fvg_lookback: int = 3,
-    sl_buffer_pct: float = 0.05,
+    sl_buffer_pct: float = 0.0,
     max_hold_bars: int = 60,
     side: str = "both",
     break_tol_atr: float = 0.05,
     max_trendline_age: int = 180,
+    htf_filter: bool = True,
+    htf_tf: str | None = None,
+    htf_ema_fast: int = 20,
+    htf_ema_slow: int = 50,
 ) -> list[dict]:
     """Scan the frame for causal trendline breaks confirmed by an FVG.
 
@@ -389,10 +463,21 @@ def detect_signals(
     that below the line.  The most recent FVG in
     ``[i - fvg_lookback + 1, i]`` must agree with the break direction; the FVG
     is the pure three-candle high/low imbalance (no ATR or points threshold).
-    Near-identical lines are deduplicated first, and at most one long and one
-    short signal is emitted per bar (best by touches, then distance to the
-    line, then ``p2`` recency).  A line is deactivated once it produces a
-    signal.
+    Trendlines require at least three touches, one of them strictly between
+    the anchors.  Near-identical lines are deduplicated first, and at most one
+    long and one short signal is emitted per bar (best by touches, then
+    distance to the line, then ``p2`` recency).  A line is deactivated once it
+    produces a signal.
+
+    The stop sits exactly on the FVG edge by default (``sl_buffer_pct=0``);
+    a positive ``sl_buffer_pct`` widens it by that percentage of the edge price.
+
+    With ``htf_filter`` (default on), the higher-timeframe EMA trend restricts
+    eligible lines: ``up`` keeps only support, ``down`` only resistance,
+    ``range`` both.  ``htf_tf`` overrides the auto cadence map (5m/15m/30m ->
+    60m, 60m/4h -> 1D, 1D -> 1W); an unsupported cadence disables the
+    restriction.  Every signal reports ``htf_tf``, ``htf_trend`` and the EMA
+    spans used.
 
     ``max_hold_bars`` is accepted for the execution layer; the pure core does
     not simulate exits, so it never appears in a signal.
@@ -409,6 +494,20 @@ def detect_signals(
     low = frame["low"].to_numpy(dtype=float, copy=False)
     close = frame["close"].to_numpy(dtype=float, copy=False)
     atr = _atr_array(frame)
+
+    htf_rule: str | None = None
+    htf_trend_by_bar: list[str | None] = [None] * n
+    if isinstance(frame.index, pd.DatetimeIndex) and len(frame.index) >= 2:
+        rule = htf_tf if htf_tf is not None else _infer_htf_rule(frame.index)
+        if rule:
+            try:
+                htf_trend_by_bar = _htf_trend_by_bar(
+                    frame, rule, htf_ema_fast, htf_ema_slow
+                )
+            except (TypeError, ValueError):
+                htf_trend_by_bar = [None] * n
+            else:
+                htf_rule = rule
 
     lines = _build_trendlines(
         frame,
@@ -479,8 +578,16 @@ def detect_signals(
         a = float(atr[i])
         tol = break_tol_atr * a if a > 0 and np.isfinite(a) else 0.0
         entry = float(close[i])
+        htf_trend = htf_trend_by_bar[i]
+        allowed_kind = None
+        if htf_filter and htf_trend == "up":
+            allowed_kind = "support"
+        elif htf_filter and htf_trend == "down":
+            allowed_kind = "resistance"
         best: dict[int, tuple[tuple, int, dict]] = {}
         for line_id, line in list(active.items()):
+            if allowed_kind is not None and line.kind != allowed_kind:
+                continue
             line_now = line.price_at(i)
             line_prev = line.price_at(i - 1)
             if line.kind == "resistance":
@@ -520,6 +627,14 @@ def detect_signals(
                 del active[line_id]
                 continue
 
+            signal.update(
+                {
+                    "htf_tf": htf_rule,
+                    "htf_trend": htf_trend,
+                    "htf_ema_fast": int(htf_ema_fast),
+                    "htf_ema_slow": int(htf_ema_slow),
+                }
+            )
             key = _candidate_key(line, line_now, entry, line_id)
             current = best.get(direction)
             if current is None or key < current[0]:
