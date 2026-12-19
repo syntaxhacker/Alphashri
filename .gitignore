@@ -119,10 +119,8 @@ mutants/
 # ---------------------------------------------------------------------------
 # The ignore rules for these lived only in stock-screener-ui/.gitignore, so a
 # `git add .` at the repo root could commit a 1 GB node_modules or test output.
-# `reports/` is deliberately ignored, not deleted: the artifacts stay on disk.
 node_modules/
 test-results/
-reports/
 venv/
 
 # SQLite WAL/SHM sidecars: live, transient, and unsafe to commit. The .db is
