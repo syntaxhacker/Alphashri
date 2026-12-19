@@ -13,6 +13,89 @@ import { fetchWithAuth } from "@/state/auth";
 const TOKEN_KEY = "alphashri_token";
 const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
 const USER_KEY = "alphashri_user";
+const RETURN_TO_KEY = "alphashri_auth_return_to";
+
+// In-memory mirror so the return path survives when sessionStorage is
+// unavailable (storage disabled, private modes, SSR).
+let memoryReturnTo: string | null = null;
+
+function currentUrl(): string {
+  if (typeof window === "undefined") return "";
+  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+}
+
+/**
+ * Only same-origin app paths are valid post-login destinations. `//evil.com`,
+ * `/\evil.com` and `https://evil.com` would all turn the login redirect into
+ * an open redirect, so they are rejected rather than normalised.
+ */
+export function sanitizeReturnTo(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length === 0) return null;
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return null;
+  // Scheme-looking values (`/http://…`, `javascript:…`) are not paths.
+  if (/^\/?[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
+  if (typeof window === "undefined") return raw;
+  try {
+    const url = new URL(raw, window.location.origin);
+    if (url.origin !== window.location.origin) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember the page the auth gate interrupted so login can return to it. */
+export function rememberReturnTo(target: string = currentUrl()): void {
+  const safe = sanitizeReturnTo(target);
+  // "/" is the app root and already redirects to the default /screener page, so
+  // a fresh visit there drops any stale deep link from an earlier page load.
+  if (!safe || safe === "/") {
+    clearReturnTo();
+    return;
+  }
+  memoryReturnTo = safe;
+  try {
+    window.sessionStorage.setItem(RETURN_TO_KEY, safe);
+  } catch {
+    // The in-memory copy is enough for this tab.
+  }
+}
+
+/** Read and clear the remembered destination (single use). */
+export function takeReturnTo(): string | null {
+  let raw = memoryReturnTo;
+  try {
+    raw = window.sessionStorage.getItem(RETURN_TO_KEY) ?? raw;
+    window.sessionStorage.removeItem(RETURN_TO_KEY);
+  } catch {
+    // Fall back to the in-memory copy.
+  }
+  memoryReturnTo = null;
+  return sanitizeReturnTo(raw);
+}
+
+/**
+ * Point the address bar back at the gated page. The router mounts after login
+ * and reads window.location, so replacing the URL here is what makes it land
+ * on the original deep link instead of the default route.
+ */
+export function restoreReturnTo(): string | null {
+  const target = takeReturnTo();
+  if (!target || typeof window === "undefined") return null;
+  if (target !== currentUrl()) {
+    window.history.replaceState(window.history.state, "", target);
+  }
+  return target;
+}
+
+export function clearReturnTo(): void {
+  memoryReturnTo = null;
+  try {
+    window.sessionStorage.removeItem(RETURN_TO_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
 
 export interface User {
   id: number;
@@ -101,6 +184,10 @@ export function AuthProvider(props: { children?: JSX.Element }) {
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
   const authed = () => !!user() && !!getStoredToken();
+  // The URL this app booted at, captured before any router can normalise it.
+  // If the session turns out to be missing or expired, this is where login
+  // should return instead of the default route.
+  const entryUrl = currentUrl();
 
   const getAccessToken = () => getStoredToken();
 
@@ -126,6 +213,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
     const token = getStoredToken();
     const storedUser = getStoredUser();
     if (!token) {
+      rememberReturnTo(entryUrl);
       setUser(null);
       setLoading(false);
       return;
@@ -139,6 +227,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
       }
       if (userData) setUser(userData);
       else {
+        rememberReturnTo(entryUrl);
         clearStoredAuth();
         setUser(null);
       }
@@ -193,6 +282,9 @@ export function AuthProvider(props: { children?: JSX.Element }) {
           fetch(url, { headers: { Authorization: `Bearer ${data.access_token}` } }),
         );
         if (userData) setUser(userData);
+        // The gated router mounts right after this resolves; restore the
+        // interrupted deep link while it is still unread.
+        restoreReturnTo();
         return { success: true };
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Network error";
@@ -226,6 +318,8 @@ export function AuthProvider(props: { children?: JSX.Element }) {
       void 0;
     }
     clearStoredAuth();
+    // Do not carry one session's destination into the next login.
+    clearReturnTo();
     setUser(null);
   };
 
