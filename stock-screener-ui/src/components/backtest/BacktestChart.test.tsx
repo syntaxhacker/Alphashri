@@ -3,7 +3,15 @@ import { describe, expect, test, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestChart, mapTrades, zoomToTrade } from "./BacktestChart";
+import {
+  BACKTEST_PRICE_AXIS_MIN_WIDTH,
+  BacktestChart,
+  backtestPriceScaleOptions,
+  candlePriceSpan,
+  dedupeNearLevels,
+  mapTrades,
+  zoomToTrade,
+} from "./BacktestChart";
 
 // Delayed-handle mock for the lazy TradingViewChart wrapper (F1): the ref
 // callback fires `delayMs` after mount, simulating a slow chart chunk.
@@ -22,15 +30,25 @@ const tvMock = vi.hoisted(() => {
     handle,
     capturedRsiData: [] as unknown[],
     capturedEmaData: [] as unknown[],
+    capturedHideLastValueTag: [] as unknown[],
+    capturedOnChartReady: [] as unknown[],
   };
 });
 
 vi.mock("../chart/TradingViewChart", async () => {
   const { onMount, onCleanup } = await import("solid-js");
   return {
-    TradingViewChart: (props: { ref?: (h: unknown) => void; rsiData?: unknown; emaData?: unknown }) => {
+    TradingViewChart: (props: {
+      ref?: (h: unknown) => void;
+      rsiData?: unknown;
+      emaData?: unknown;
+      hideLastValueTag?: boolean;
+      onChartReady?: unknown;
+    }) => {
       tvMock.capturedRsiData.push(props.rsiData);
       tvMock.capturedEmaData.push(props.emaData);
+      tvMock.capturedHideLastValueTag.push(props.hideLastValueTag);
+      tvMock.capturedOnChartReady.push(props.onChartReady);
       onMount(() => {
         const t = setTimeout(() => props.ref?.(tvMock.handle), tvMock.delayMs);
         onCleanup(() => clearTimeout(t));
@@ -62,6 +80,53 @@ describe("normalizeTime", () => {
   test("handles various date formats", () => {
     expect(normalizeTime("2025-12-31T23:59:00Z")).toBe("2025-12-31T23:59");
     expect(normalizeTime("2024-02-29T00:00:00+00:00")).toBe("2024-02-29T00:00");
+  });
+});
+
+describe("BacktestChart price-axis layout", () => {
+  const line = (y: number, label = `L${y}`) => ({
+    yAxis: y,
+    lineStyle: { color: "#fff", type: "solid", width: 1 },
+    label: { position: "insideEndTop", formatter: label },
+  });
+
+  test("candlePriceSpan measures the rendered high-low range", () => {
+    expect(candlePriceSpan([{ high: 110, low: 90 }, { high: 120, low: 100 }])).toBe(30);
+    expect(candlePriceSpan([])).toBe(0);
+    expect(candlePriceSpan([{ high: 100, low: 100 }])).toBe(0);
+    expect(candlePriceSpan([{ high: NaN, low: 100 }, { high: 110, low: 90 }])).toBe(20);
+  });
+
+  test("dedupeNearLevels keeps the first of a near-duplicate cluster", () => {
+    const lines = [line(100, "OR-H"), line(101, "R1"), line(150, "S1")];
+    // span 1000 → 2% gap = 20, so only 100/101 collide.
+    expect(dedupeNearLevels(lines, 1000).map((l) => l.label.formatter)).toEqual(["OR-H", "S1"]);
+  });
+
+  test("keeps levels separated by at least the gap", () => {
+    expect(dedupeNearLevels([line(100), line(121), line(142)], 1000)).toHaveLength(3);
+  });
+
+  test("returns the input untouched when the span is unknown", () => {
+    const lines = [line(100), line(101)];
+    expect(dedupeNearLevels(lines, 0)).toBe(lines);
+  });
+
+  test("non-finite prices pass through to the chart's own guard", () => {
+    expect(dedupeNearLevels([line(NaN), line(NaN)], 1000)).toHaveLength(2);
+  });
+
+  test("price-scale options give the axis more vertical room and a minimum width", () => {
+    const withVolume = backtestPriceScaleOptions(true);
+    // Engine default top margin is 0.2; the backtest chart needs the pane.
+    expect(withVolume.scaleMargins.top).toBeLessThan(0.2);
+    expect(withVolume.scaleMargins.bottom).toBe(0.1);
+    expect(withVolume.minimumWidth).toBe(BACKTEST_PRICE_AXIS_MIN_WIDTH);
+    expect(withVolume.entireTextOnly).toBe(true);
+    // Without the volume strip the bottom margin can shrink too.
+    expect(backtestPriceScaleOptions(false).scaleMargins.bottom).toBeLessThan(
+      withVolume.scaleMargins.bottom,
+    );
   });
 });
 
@@ -174,6 +239,24 @@ describe("BacktestChart lazy handle registry (F1)", () => {
   afterEach(() => {
     tvMock.calls.length = 0;
     tvMock.delayMs = 30;
+    tvMock.capturedHideLastValueTag.length = 0;
+    tvMock.capturedOnChartReady.length = 0;
+  });
+
+  test("hides the duplicate last-value tag and applies the price-scale layout", async () => {
+    const cd = chartDataFor("NETWEB");
+    render(() => <BacktestChart symbol="NETWEB" chartData={cd} />, { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+
+    expect(tvMock.capturedHideLastValueTag.at(-1)).toBe(true);
+
+    const applyOptions = vi.fn();
+    const priceScale = vi.fn(() => ({ applyOptions }));
+    (tvMock.capturedOnChartReady.at(-1) as (chart: unknown) => void)({ priceScale });
+
+    expect(priceScale).toHaveBeenCalledWith("right");
+    // chartDataFor's candle carries volume, so the volume strip keeps its margin.
+    expect(applyOptions).toHaveBeenCalledWith(backtestPriceScaleOptions(true));
   });
 
   test("zoomToTrade reaches the handle on first mount even when the chart chunk is delayed", async () => {

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense } from "solid-js";
+import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense, untrack } from "solid-js";
 import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { SymbolChartData, ChartTrade } from "../../types/backtest";
@@ -177,6 +177,77 @@ function buildLevelLines(chartData: SymbolChartData): MarkLineData[] {
   return lines;
 }
 
+/**
+ * Minimum price gap between two labelled levels, as a fraction of the visible
+ * price span. The price axis paints a ~16px badge per label; on a typical
+ * pane that is roughly 2% of the span, so closer levels stack their labels
+ * (and the last-value tag) on the same pixels. Anything nearer is a visual
+ * duplicate even though the prices differ.
+ */
+export const MIN_LEVEL_LABEL_GAP_PCT = 0.02;
+
+/** Visible high-low span of the candles (0 when there is nothing to measure). */
+export function candlePriceSpan(candles: { high: number; low: number }[]): number {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const c of candles) {
+    if (Number.isFinite(c.low)) low = Math.min(low, c.low);
+    if (Number.isFinite(c.high)) high = Math.max(high, c.high);
+  }
+  return Number.isFinite(low) && Number.isFinite(high) && high > low ? high - low : 0;
+}
+
+/**
+ * Drop level lines whose axis label would collide with an already-kept line.
+ * Priority is the caller's order (the first line of a cluster wins), so
+ * trade-specific levels are passed before generic ones. The same OR/pivot
+ * level arrives from two sources (normalizeBacktest's highlighted-trade lines
+ * and buildLevelLines), and exact duplicates painted two labels on one row.
+ * Non-finite prices are left for the chart's own guard.
+ */
+export function dedupeNearLevels(
+  lines: MarkLineData[],
+  priceSpan: number,
+  minGapPct = MIN_LEVEL_LABEL_GAP_PCT,
+): MarkLineData[] {
+  if (!(priceSpan > 0) || !Number.isFinite(priceSpan)) return lines;
+  const minGap = priceSpan * minGapPct;
+  const kept: MarkLineData[] = [];
+  for (const line of lines) {
+    if (!Number.isFinite(line.yAxis)) {
+      kept.push(line);
+      continue;
+    }
+    if (kept.some((k) => Number.isFinite(k.yAxis) && Math.abs(k.yAxis - line.yAxis) < minGap)) {
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept;
+}
+
+/** Minimum width of the right price axis so a full price badge is never clipped. */
+export const BACKTEST_PRICE_AXIS_MIN_WIDTH = 80;
+
+/**
+ * Price-scale layout for the backtest chart. The engine default (top 0.2 /
+ * bottom 0.1) squeezes the session into 70% of the pane, so axis ticks, the
+ * last-value tag and the OR/pivot price-line labels land on top of each
+ * other. The volume histogram is an overlay on its own scale in the bottom
+ * 15%, so the bottom margin only has to clear it when volume is present.
+ */
+export function backtestPriceScaleOptions(hasVolume: boolean): {
+  scaleMargins: { top: number; bottom: number };
+  minimumWidth: number;
+  entireTextOnly: boolean;
+} {
+  return {
+    scaleMargins: { top: 0.06, bottom: hasVolume ? 0.1 : 0.06 },
+    minimumWidth: BACKTEST_PRICE_AXIS_MIN_WIDTH,
+    entireTextOnly: true,
+  };
+}
+
 export function mapTrades(chartData: SymbolChartData): ReplayTrade[] {
   const entries = new Map<number, ChartTrade>();
   const exits = new Map<number, ChartTrade>();
@@ -267,16 +338,6 @@ export function BacktestChart(props: BacktestChartProps) {
     const cd = props.chartData;
     return cd ? mapTrades(cd) : [];
   });
-  const markLines = createMemo(() => {
-    const cd = props.chartData;
-    if (!cd) return [];
-    // Force solid lines (the shared normalizer emits dashed/dotted).
-    const forced = (input()?.markLines ?? []).map((ml) => ({
-      ...ml,
-      lineStyle: { ...ml.lineStyle, type: "solid" },
-    }));
-    return [...forced, ...buildLevelLines(cd)];
-  });
   const candles = createMemo(() =>
     (input()?.candles ?? []).map((c) => ({
       time: c.time,
@@ -287,6 +348,18 @@ export function BacktestChart(props: BacktestChartProps) {
       volume: c.volume,
     })),
   );
+  const markLines = createMemo(() => {
+    const cd = props.chartData;
+    if (!cd) return [];
+    // Force solid lines (the shared normalizer emits dashed/dotted).
+    const forced = (input()?.markLines ?? []).map((ml) => ({
+      ...ml,
+      lineStyle: { ...ml.lineStyle, type: "solid" },
+    }));
+    // Trade-specific lines first: they win a label collision against the
+    // generic OR/pivot/52W levels buildLevelLines adds.
+    return dedupeNearLevels([...forced, ...buildLevelLines(cd)], candlePriceSpan(candles()));
+  });
   const patternOverlay = createMemo(() => {
     const overlays = props.chartData?.pattern_overlays;
     return (
@@ -367,6 +440,16 @@ export function BacktestChart(props: BacktestChartProps) {
               highlightedTradeId={props.highlightedTradeId ?? null}
               showAllTrades={props.showAllTrades ?? true}
               markLines={markLines()}
+              // The candle series' last-value tag duplicates the axis tick (and
+              // collides with OR/SL price-line labels); the last-price line
+              // stays as the in-plot cue.
+              hideLastValueTag
+              onChartReady={(chart) => {
+                const hasVolume = untrack(() =>
+                  (props.chartData?.candles ?? []).some((c) => (c.volume ?? 0) > 0),
+                );
+                chart.priceScale("right").applyOptions(backtestPriceScaleOptions(hasVolume));
+              }}
               emaData={[...(input()?.emaData ?? []), ...patternLines()]}
               rsiData={
                 props.strategyId != null && RSI_STRATEGIES.has(props.strategyId.toLowerCase())
